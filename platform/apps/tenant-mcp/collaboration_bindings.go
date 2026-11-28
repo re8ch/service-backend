@@ -197,12 +197,15 @@ func (s *server) collaborationConnectionByRef(ctx context.Context, ref string) (
 }
 func (c collaborationConnection) public() map[string]any {
 	state := c.State
-	if (state == "Ready" || state == "AuthorizationRequired") && c.Expires <= time.Now().Unix() {
+	if state == "AuthorizationRequired" && c.Expires <= time.Now().Unix() {
 		state = "Expired"
 	}
 	var scopes []string
 	_ = json.Unmarshal([]byte(c.Scopes), &scopes)
 	out := map[string]any{"connectionRef": c.Ref, "bindingRef": c.Ref, "state": state, "scopes": scopes, "expiresAt": c.Expires, "credentialMaterialReturned": false}
+	if state == "Ready" && c.Expires <= time.Now().Unix()+60 {
+		out["refreshRequired"] = true
+	}
 	if state == "AuthorizationRequired" {
 		out["verificationUri"] = c.VerificationURI
 		if c.UserCode != "" {
@@ -213,6 +216,27 @@ func (c collaborationConnection) public() map[string]any {
 		out["pollAfterSeconds"] = c.PollInterval
 	}
 	return out
+}
+
+func (s *server) reusableCollaborationConnection(ctx context.Context, id identity, requestHash string) (collaborationConnection, error) {
+	return scanCollaboration(s.db.QueryRowContext(ctx, `SELECT `+collaborationColumns+` FROM collaboration_connections
+		WHERE tenant=? AND subject=? AND request_hash=? AND state='Ready'
+		ORDER BY expires DESC, ref DESC LIMIT 1`, id.Tenant, id.Subject, requestHash))
+}
+
+func (s *server) reuseCollaborationConnection(ctx context.Context, id identity, requestHash string) (map[string]any, bool) {
+	c, err := s.reusableCollaborationConnection(ctx, id, requestHash)
+	if err != nil {
+		return nil, false
+	}
+	if c.Expires <= time.Now().Unix()+60 {
+		if refreshed, refreshErr := s.refreshCollaboration(ctx, id, c); refreshErr == nil {
+			c = refreshed
+		} else {
+			return nil, false
+		}
+	}
+	return c.public(), true
 }
 func collaborationSecretPath(ref string) (string, error) {
 	suffix := strings.TrimPrefix(ref, "collaboration://")
@@ -355,6 +379,9 @@ func (s *server) startDeviceCollaboration(ctx context.Context, id identity, scop
 	if planHash != plan["planHash"] {
 		return nil, errors.New("review the current collaboration plan first")
 	}
+	if existing, ok := s.reuseCollaborationConnection(ctx, id, planHash); ok {
+		return existing, nil
+	}
 	ref := "collaboration://" + tokenDigest(id.Tenant + "\x00" + id.Subject + "\x00" + key)[:32]
 	if old, e := s.collaborationConnection(ctx, id, ref); e == nil {
 		if old.RequestHash != planHash {
@@ -441,6 +468,9 @@ func (s *server) startAuthHubCollaboration(ctx context.Context, id identity, sco
 	}
 	if planHash != plan["planHash"] {
 		return nil, errors.New("review the current collaboration plan first")
+	}
+	if existing, ok := s.reuseCollaborationConnection(ctx, id, planHash); ok {
+		return existing, nil
 	}
 	ref := "collaboration://" + tokenDigest(id.Tenant + "\x00" + id.Subject + "\x00" + key)[:32]
 	if old, e := s.collaborationConnection(ctx, id, ref); e == nil {
@@ -877,6 +907,53 @@ func (s *server) revokeCollaboration(ctx context.Context, id identity, ref strin
 		}
 	}
 	return map[string]any{"connectionRef": ref, "state": "Revoked", "credentialCleanup": cleanup, "providerDataDeleted": false}, nil
+}
+
+func (s *server) cleanupCollaborationConnections(ctx context.Context, id identity, keepRef string) (map[string]any, error) {
+	if keepRef != "" {
+		if _, err := s.collaborationConnection(ctx, id, keepRef); err != nil {
+			return nil, err
+		}
+	} else {
+		_ = s.db.QueryRowContext(ctx, `SELECT ref FROM collaboration_connections WHERE tenant=? AND subject=? AND state='Ready' ORDER BY expires DESC,ref DESC LIMIT 1`, id.Tenant, id.Subject).Scan(&keepRef)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+collaborationColumns+` FROM collaboration_connections
+		WHERE tenant=? AND subject=? AND ref<>? AND (state IN ('Revoked','ReauthorizationRequired') OR (state='AuthorizationRequired' AND expires<=?))
+		ORDER BY ref LIMIT 100`, id.Tenant, id.Subject, keepRef, time.Now().Unix())
+	if err != nil {
+		return nil, err
+	}
+	var stale []collaborationConnection
+	for rows.Next() {
+		c, scanErr := scanCollaboration(rows)
+		if scanErr != nil {
+			rows.Close()
+			return nil, scanErr
+		}
+		stale = append(stale, c)
+	}
+	if err = rows.Close(); err != nil {
+		return nil, err
+	}
+	removed, pending := 0, 0
+	for _, c := range stale {
+		secret, _, readErr := collaborationSecret(ctx, id, c)
+		if readErr == nil {
+			path, _ := collaborationSecretPath(c.Ref)
+			_, readErr = collaborationBrokerRequest(ctx, http.MethodDelete, path, map[string]any{"apiVersion": "v1", "kind": "DeleteOptions", "preconditions": map[string]any{"uid": object(secret["metadata"])["uid"]}})
+		}
+		if readErr != nil && !errors.Is(readErr, errCollaborationCredentialMissing) {
+			pending++
+			continue
+		}
+		result, deleteErr := s.db.ExecContext(ctx, `DELETE FROM collaboration_connections WHERE ref=? AND tenant=? AND subject=? AND ref<>?`, c.Ref, id.Tenant, id.Subject, keepRef)
+		if deleteErr != nil {
+			return nil, deleteErr
+		}
+		count, _ := result.RowsAffected()
+		removed += int(count)
+	}
+	return map[string]any{"state": "Cleaned", "keptConnectionRef": keepRef, "removed": removed, "credentialCleanupPending": pending, "truncated": len(stale) == 100}, nil
 }
 
 func collaborationNumber(v any) float64 { n, _ := v.(float64); return n }
