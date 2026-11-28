@@ -31,7 +31,7 @@ def test_bootstrap_profiles_are_exact_and_credential_safe():
         ('RoleBinding','pg-re8ch-mcp-upstream-credential')]
     assert credential[0]['rules']==[{'apiGroups':[''], 'resources':['secrets'],
                                       'resourceNames':['supabase-pg-re8ch-secrets'], 'verbs':['get']}]
-    assert credential[1]['subjects']==[{'kind':'ServiceAccount','name':'pg-re8ch-mcp',
+    assert credential[1]['subjects']==[{'apiGroup':'','kind':'ServiceAccount','name':'pg-re8ch-mcp',
                                          'namespace':'tenant-infrastructure'}]
     assert any(rule['verbs']==['create'] for rule in exact[1]['rules'])
     assert all('secrets' not in rule['resources'] for rule in exact[1]['rules'])

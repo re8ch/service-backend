@@ -19,6 +19,7 @@ roleRef:
   kind: Role
   name: pg-re8ch-mcp-upstream-credential
 subjects:
-- kind: ServiceAccount
+- apiGroup: ""
+  kind: ServiceAccount
   name: pg-re8ch-mcp
   namespace: tenant-infrastructure
