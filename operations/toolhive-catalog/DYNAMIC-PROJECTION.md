@@ -15,12 +15,19 @@ Invocation is never retried because a failed response may follow a committed
 write. Catalog stores only opaque OAuth application or binding references; it
 does not store credentials.
 
-ToolHive has one stable `MCPServerEntry` (`tenant-api-backend`) and one stable
+ToolHive has one stable `MCPServerEntry` (`re8ch-catalog-runtime-backend`) and one stable
 `VirtualMCPServer` (`re8ch-native`). Those objects, static cluster-control tools,
 placement, OIDC and network policy remain reviewed Git desired state delivered
 by the bounded Cloud SSA executor. Dynamic tenant tools are data-plane Catalog
 state: registration, revision changes and withdrawal do not create Kubernetes
 objects and do not require a Git commit. A runtime process must never apply a per-tool ToolHive CRD.
+
+A revision may bind an independently operated upstream MCP, including the
+official Supabase/PostgreSQL MCP surface. Catalog stores its endpoint, protocol,
+immutable schema revision, owner organization, audience and opaque OAuth or
+service-binding references. It does not copy or reimplement the upstream tool
+code, and ToolHive aggregates the validated Catalog projection through the same
+stable backend.
 
 The sole PostgreSQL schema contract is
 `operations/supabase-billing/dynamic-mcp-catalog-authority.sql`. The projector
