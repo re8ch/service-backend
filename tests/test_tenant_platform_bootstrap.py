@@ -16,6 +16,8 @@ def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
     assert 'pg-re8ch-exact-access|pg-re8ch-credential-access' in text
     assert 'preview_root=' in text and 'apply_root=' in text
     assert 'preview-operation.json' in text and 'apply-operation.json' in text
+    assert 'escalate role/pg-re8ch-mcp-upstream-credential' in text
+    assert 'bind role/pg-re8ch-mcp-upstream-credential' in text
     assert 'get secret/supabase-pg-re8ch-secrets' in text and '= no' in text
     assert 'list secrets -n supabase-pg-re8ch' in text and 'impersonate users' in text
 
@@ -60,6 +62,9 @@ def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
                           policies['github-tenant-platform-bootstrap']['spec']['validations'])
     assert "object.rules ==" in validations
     assert "object.roleRef ==" in validations and "object.subjects ==" in validations
+    assert "object.subjects.size() == 1" in validations
+    assert "!has(object.subjects[0].apiGroup)" in validations
+    assert "object.subjects[0].apiGroup == ''" in validations
     assert "supabase-pg-re8ch-secrets" in validations
     assert "re8ch:release-executor:agent-runtime" in validations
     roles={d['metadata']['name']:d for d in items if d['kind']=='Role'}
