@@ -56,12 +56,19 @@ def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
     assert "'pg-re8ch-mcp-upstream-credential'" in expression
     resources=policies['github-tenant-platform-bootstrap']['spec']['matchConstraints']['resourceRules'][0]['resources']
     assert 'rolebindings' in resources
+    validations='\n'.join(item['expression'] for item in
+                          policies['github-tenant-platform-bootstrap']['spec']['validations'])
+    assert "object.rules ==" in validations
+    assert "object.roleRef ==" in validations and "object.subjects ==" in validations
+    assert "supabase-pg-re8ch-secrets" in validations
+    assert "re8ch:release-executor:agent-runtime" in validations
     roles={d['metadata']['name']:d for d in items if d['kind']=='Role'}
     assert 'github-pg-re8ch-credential-bootstrap' in roles
     for name in ('github-tenant-platform-bootstrap','github-pg-re8ch-credential-bootstrap'):
         rules=roles[name]['rules']
         assert any('escalate' in rule['verbs'] and rule.get('resourceNames') for rule in rules)
-        assert any('bind' in rule['verbs'] and rule.get('resourceNames') for rule in rules)
+        bind=[rule for rule in rules if 'bind' in rule['verbs']]
+        assert len(bind)==1 and bind[0]['resources']==['roles'] and bind[0].get('resourceNames')
     all_rules=[rule for role in roles.values() for rule in role['rules']]
     assert all('impersonate' not in rule['verbs'] for rule in all_rules)
     assert all('secrets' not in rule['resources'] for rule in all_rules)
