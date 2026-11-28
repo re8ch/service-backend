@@ -852,6 +852,8 @@ modules:
       quarantined: missing-or-invalid-signature
     - codename: torch-silver
       digest: sha256:4d6154bb94a09e7cb9f66c736b07a2aca46f482af6718407cc38cf1578a5d8fc
+    - codename: aurora-umber
+      digest: sha256:0eb0ed02eefa1ed8c7567cf3c5f41aa478ee002d91c6309dd22275e129fec381
   platform/apps/access-subscription:
     releases:
     - codename: aegis

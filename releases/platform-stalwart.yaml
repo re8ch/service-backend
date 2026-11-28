@@ -1,10 +1,10 @@
 apiVersion: delivery.re8ch.com/v1alpha1
 kind: DomainRelease
 module: platform/stalwart
-codename: torch-silver
+codename: aurora-umber
 bundle:
   url: oci://registry.re8ch.com/gitops-controlplane/platform-stalwart
-  digest: sha256:4d6154bb94a09e7cb9f66c736b07a2aca46f482af6718407cc38cf1578a5d8fc
+  digest: sha256:0eb0ed02eefa1ed8c7567cf3c5f41aa478ee002d91c6309dd22275e129fec381
   signature: github-attestation
   identity: https://github.com/re8ch/service-backend/.github/workflows/domain-oci-release.yml@refs/heads/main
   issuer: https://token.actions.githubusercontent.com
