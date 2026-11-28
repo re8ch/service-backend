@@ -25,6 +25,14 @@ def identity(item: dict) -> tuple[str, str | None, str]:
     return item["kind"], metadata.get("namespace"), metadata["name"]
 
 
+def cel_literal(value) -> str:
+    if isinstance(value, dict):
+        return "{" + ",".join(f"'{key}':{cel_literal(item)}" for key, item in value.items()) + "}"
+    if isinstance(value, list):
+        return "[" + ",".join(cel_literal(item) for item in value) + "]"
+    return repr(value)
+
+
 def test_release_projection_matches_authoritative_seed():
     authoritative = docs(ROOT / "operations/releases/tenant-platform-bootstrap-access.yaml")
     expected = [
@@ -40,6 +48,34 @@ def test_release_projection_matches_authoritative_seed():
     ]
     projected = docs(ADMISSION_SOURCE / "resources.yaml") + docs(ACCESS_SOURCE / "resources.yaml")
     assert projected == expected
+
+
+def test_admission_allows_only_the_exact_seed_access_rbac_shape():
+    items = docs(ROOT / "operations/releases/tenant-platform-bootstrap-access.yaml")
+    policy = next(item for item in items if item["kind"] == "ValidatingAdmissionPolicy")
+    role = next(item for item in items if identity(item) ==
+                ("Role", "tenant-infrastructure", "github-tenant-platform-bootstrap"))
+    binding = next(item for item in items if identity(item) ==
+                   ("RoleBinding", "tenant-infrastructure", "github-tenant-platform-bootstrap"))
+    validations = ["".join(item["expression"].split())
+                   for item in policy["spec"]["validations"]]
+
+    assert (
+        "(object.kindin['Role','RoleBinding']&&"
+        "object.metadata.namespace=='tenant-infrastructure'&&"
+        "object.metadata.name=='github-tenant-platform-bootstrap')"
+    ) in validations[0]
+    assert (
+        "(object.metadata.namespace=='tenant-infrastructure'&&"
+        "object.metadata.name=='github-tenant-platform-bootstrap'&&"
+        f"object.roleRef=={cel_literal(binding['roleRef'])}&&"
+        f"object.subjects=={cel_literal(binding['subjects'])})"
+    ) in validations[2]
+    assert (
+        "(object.metadata.namespace=='tenant-infrastructure'&&"
+        "object.metadata.name=='github-tenant-platform-bootstrap'&&"
+        f"object.rules=={cel_literal(role['rules'])})"
+    ) in validations[3]
 
 
 def test_root_prerequisite_is_exact_and_non_mutating_outside_seed():
