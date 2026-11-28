@@ -129,7 +129,7 @@ jobs:
           install-dir: ${{ runner.temp }}/cosign-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
       - run: ./operations/mcp-conformance/tenant-canary.sh
         env:
-          TENANT_CANARY_REFRESH_TOKEN: ${{ secrets.TENANT_CANARY_REFRESH_TOKEN }}
+          TENANT_CANARY_OPENOAUTH_REFRESH_TOKEN: ${{ secrets.TENANT_CANARY_OPENOAUTH_REFRESH_TOKEN }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: tenant-canary-${{ github.sha }}
