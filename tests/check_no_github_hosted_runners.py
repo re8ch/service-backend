@@ -96,6 +96,27 @@ def isolated_private_docs(path: Path, job_name: str, document: dict, job: dict) 
     )
 
 
+def tenant_cutover_gate(path: Path, job_name: str, document: dict, job: dict) -> bool:
+    """Keep short-lived cutover tokens off persistent untrusted runners."""
+    triggers = document.get('on', document.get(True))
+    dispatch = triggers.get('workflow_dispatch') if isinstance(triggers, dict) else None
+    mode = ((dispatch or {}).get('inputs') or {}).get('mode') if isinstance(dispatch, dict) else None
+    return (
+        path == Path('.github/workflows/tenant-provider-contracts.yml')
+        and job_name == 'cutover'
+        and isinstance(triggers, dict) and set(triggers) == {'schedule', 'workflow_dispatch'}
+        and isinstance(mode, dict) and 'cutover' in (mode.get('options') or [])
+        and document.get('permissions') == {'contents': 'read'}
+        and job.get('permissions', {'contents': 'read'}) == {'contents': 'read'}
+        and job.get('if') == (
+            "github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' "
+            "&& inputs.mode == 'cutover'"
+        )
+        and job.get('environment') == 'production'
+        and job.get('runs-on') == 'ubuntu-24.04'
+    )
+
+
 def arc_scale_set_smoke(path: Path, job_name: str, document: dict, job: dict) -> bool:
     triggers = document.get('on', document.get(True))
     byok_smoke = (
@@ -135,6 +156,7 @@ def main() -> None:
                     continue
                 if ("self-hosted" not in runner_labels
                         and not isolated_private_docs(path, job_name, document, job)
+                        and not tenant_cutover_gate(path, job_name, document, job)
                         and not arc_scale_set_smoke(path, job_name, document, job)
                         and not reviewed_cloud_job(path, job_name, job)):
                     failures.append(
