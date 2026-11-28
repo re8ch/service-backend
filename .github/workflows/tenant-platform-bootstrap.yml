@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: Exact pg-re8ch bootstrap profile
+        description: Exact tenant cutover bootstrap profile
         required: true
         type: choice
-        options: [pg-re8ch-exact-access, pg-re8ch-credential-access]
+        options: [pg-re8ch-exact-access, pg-re8ch-credential-access, catalog-runtime-exact-access, tenant-service-api-exact-access]
       execute: {description: Apply after the bounded server-side preview, default: false, type: boolean}
 permissions: {contents: read}
 concurrency:
@@ -40,7 +40,10 @@ jobs:
       name: Compile, publish and sign the exact profile once
       run: |
         set -euo pipefail
-        case '${{ inputs.target }}' in pg-re8ch-exact-access|pg-re8ch-credential-access) ;; *) exit 1;; esac
+        case '${{ inputs.target }}' in
+          pg-re8ch-exact-access|pg-re8ch-credential-access|catalog-runtime-exact-access|tenant-service-api-exact-access) ;;
+          *) exit 1;;
+        esac
         source_path="operations/releases/tenant-platform-bootstrap/${{ inputs.target }}"
         kubectl kustomize "$source_path" > "$RUNNER_TEMP/rendered.yaml"
         python operations/releases/unified_bundle.py --contract "$CONTRACT" --rendered "$RUNNER_TEMP/rendered.yaml" \
@@ -83,12 +86,20 @@ jobs:
         ns='${{ steps.profile.outputs.namespace }}'
         test "$(kubectl auth can-i create roles -n "$ns")" = yes
         test "$(kubectl auth can-i create rolebindings -n "$ns")" = yes
-        if [[ '${{ inputs.target }}' == pg-re8ch-exact-access ]]; then
-          test "$(kubectl auth can-i create configmaps -n "$ns")" = yes
-        else
+        if [[ '${{ inputs.target }}' == pg-re8ch-credential-access ]]; then
           test "$(kubectl auth can-i escalate role/pg-re8ch-mcp-upstream-credential -n "$ns")" = yes
           test "$(kubectl auth can-i bind role/pg-re8ch-mcp-upstream-credential -n "$ns")" = yes
           test "$(kubectl auth can-i get secret/supabase-pg-re8ch-secrets -n "$ns")" = no
+        else
+          case '${{ inputs.target }}' in
+            pg-re8ch-exact-access) role=agent-runtime-exact-pg-re8ch-mcp ;;
+            catalog-runtime-exact-access) role=agent-runtime-exact-catalog-runtime-manager ;;
+            tenant-service-api-exact-access) role=agent-runtime-exact-tenant-service-api-manager ;;
+            *) exit 1 ;;
+          esac
+          test "$(kubectl auth can-i create configmaps -n "$ns")" = yes
+          test "$(kubectl auth can-i escalate "role/$role" -n "$ns")" = yes
+          test "$(kubectl auth can-i bind "role/$role" -n "$ns")" = yes
         fi
         for denied in "get secrets -n tenant-infrastructure" "list secrets -n supabase-pg-re8ch" \
           "create deployments -n $ns" 'create clusterroles' 'impersonate users'; do
@@ -123,13 +134,23 @@ jobs:
       run: |
         set -euo pipefail
         ns='${{ steps.profile.outputs.namespace }}'
-        if [[ '${{ inputs.target }}' == pg-re8ch-exact-access ]]; then
-          kubectl get configmap/ssa-state-agent-runtime-exact-pg-re8ch-mcp role/agent-runtime-exact-pg-re8ch-mcp \
-            rolebinding/agent-runtime-exact-pg-re8ch-mcp -n "$ns" -o name
-        else
-          kubectl get role/pg-re8ch-mcp-upstream-credential rolebinding/pg-re8ch-mcp-upstream-credential \
-            -n "$ns" -o name
-        fi
+        case '${{ inputs.target }}' in
+          pg-re8ch-exact-access)
+            state=ssa-state-agent-runtime-exact-pg-re8ch-mcp
+            role=agent-runtime-exact-pg-re8ch-mcp ;;
+          catalog-runtime-exact-access)
+            state=ssa-state-agent-runtime-exact-catalog-runtime-manager
+            role=agent-runtime-exact-catalog-runtime-manager ;;
+          tenant-service-api-exact-access)
+            state=ssa-state-agent-runtime-exact-tenant-service-api-manager
+            role=agent-runtime-exact-tenant-service-api-manager ;;
+          pg-re8ch-credential-access)
+            kubectl get role/pg-re8ch-mcp-upstream-credential rolebinding/pg-re8ch-mcp-upstream-credential \
+              -n "$ns" -o name
+            exit 0 ;;
+          *) exit 1 ;;
+        esac
+        kubectl get "configmap/$state" "role/$role" "rolebinding/$role" -n "$ns" -o name
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       if: always()
       with:

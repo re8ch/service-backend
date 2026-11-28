@@ -5,29 +5,52 @@ import yaml
 ROOT=pathlib.Path(__file__).parents[1]
 def docs(path): return [d for d in yaml.safe_load_all((ROOT/path).read_text()) if d]
 
+EXACT_PROFILES = {
+    'pg-re8ch-exact-access': 'agent-runtime-exact-pg-re8ch-mcp',
+    'catalog-runtime-exact-access': 'agent-runtime-exact-catalog-runtime-manager',
+    'tenant-service-api-exact-access': 'agent-runtime-exact-tenant-service-api-manager',
+}
+ALL_PROFILES = (*EXACT_PROFILES, 'pg-re8ch-credential-access')
+
 def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
     text=(ROOT/'.github/workflows/tenant-platform-bootstrap.yml').read_text()
-    assert 'options: [pg-re8ch-exact-access, pg-re8ch-credential-access]' in text
+    assert ('options: [pg-re8ch-exact-access, pg-re8ch-credential-access, '
+            'catalog-runtime-exact-access, tenant-service-api-exact-access]') in text
     assert 'platform-bootstrap-tenant-infrastructure' in text
     assert 'unified_bundle.py' in text and 'flux push artifact' in text and 'cosign sign' in text
     assert 'operations/releases/ssa_executor.py --observe-only' in text
     assert 'operations/releases/ssa_executor.py --apply-only' in text
     assert 'kubectl apply' not in text and '--force-conflicts' not in text
-    assert 'pg-re8ch-exact-access|pg-re8ch-credential-access' in text
+    assert ('pg-re8ch-exact-access|pg-re8ch-credential-access|'
+            'catalog-runtime-exact-access|tenant-service-api-exact-access') in text
     assert 'preview_root=' in text and 'apply_root=' in text
     assert 'preview-operation.json' in text and 'apply-operation.json' in text
     assert 'escalate role/pg-re8ch-mcp-upstream-credential' in text
     assert 'bind role/pg-re8ch-mcp-upstream-credential' in text
     assert 'get secret/supabase-pg-re8ch-secrets' in text and '= no' in text
     assert 'list secrets -n supabase-pg-re8ch' in text and 'impersonate users' in text
+    for role in EXACT_PROFILES.values():
+        assert role in text
+    assert 'agent-runtime-exact-tenant-api-manager' not in text
 
 def test_bootstrap_profiles_are_exact_and_credential_safe():
-    exact=docs('operations/releases/tenant-platform-bootstrap/pg-re8ch-exact-access/resources.yaml')
+    exact_profiles={name: docs(
+        f'operations/releases/tenant-platform-bootstrap/{name}/resources.yaml')
+        for name in EXACT_PROFILES}
     credential=docs('operations/releases/tenant-platform-bootstrap/pg-re8ch-credential-access/resources.yaml')
-    assert [(d['kind'],d['metadata']['name']) for d in exact] == [
-        ('ConfigMap','ssa-state-agent-runtime-exact-pg-re8ch-mcp'),
-        ('Role','agent-runtime-exact-pg-re8ch-mcp'),
-        ('RoleBinding','agent-runtime-exact-pg-re8ch-mcp')]
+    for name, role_name in EXACT_PROFILES.items():
+        exact=exact_profiles[name]
+        assert [(d['kind'],d['metadata']['name']) for d in exact] == [
+            ('ConfigMap',f'ssa-state-{role_name}'),
+            ('Role',role_name),
+            ('RoleBinding',role_name)]
+        assert exact[2]['roleRef']['name'] == role_name
+        assert exact[2]['subjects'] == [{
+            'apiGroup':'rbac.authorization.k8s.io', 'kind':'Group',
+            'name':'re8ch:release-executor:agent-runtime'}]
+        assert any(rule['verbs']==['create'] for rule in exact[1]['rules'])
+        assert all('secrets' not in rule['resources'] for rule in exact[1]['rules'])
+        assert all('delete' not in rule['verbs'] for rule in exact[1]['rules'])
     assert [(d['kind'],d['metadata']['name']) for d in credential] == [
         ('Role','pg-re8ch-mcp-upstream-credential'),
         ('RoleBinding','pg-re8ch-mcp-upstream-credential')]
@@ -35,11 +58,20 @@ def test_bootstrap_profiles_are_exact_and_credential_safe():
                                       'resourceNames':['supabase-pg-re8ch-secrets'], 'verbs':['get']}]
     assert credential[1]['subjects']==[{'apiGroup':'','kind':'ServiceAccount','name':'pg-re8ch-mcp',
                                          'namespace':'tenant-infrastructure'}]
-    assert any(rule['verbs']==['create'] for rule in exact[1]['rules'])
-    assert all('secrets' not in rule['resources'] for rule in exact[1]['rules'])
+
+    catalog=exact_profiles['catalog-runtime-exact-access'][1]
+    assert {'apiGroups':['gateway.networking.k8s.io'], 'resources':['httproutes'],
+            'resourceNames':['catalog-runtime-mcp'], 'verbs':['get','patch','update']} in catalog['rules']
+    assert {'apiGroups':['networking.k8s.io'], 'resources':['ingresses'],
+            'resourceNames':['catalog-runtime-dns-authority'],
+            'verbs':['get','patch','update']} in catalog['rules']
+    tenant_service=exact_profiles['tenant-service-api-exact-access'][1]
+    assert {'apiGroups':['apps'], 'resources':['deployments'],
+            'resourceNames':['tenant-control-controller','tenant-service-api'],
+            'verbs':['get','patch','update']} in tenant_service['rules']
 
 def test_profiles_compile_against_their_strict_contracts(tmp_path):
-    for name in ('pg-re8ch-exact-access','pg-re8ch-credential-access'):
+    for name in ALL_PROFILES:
         rendered=subprocess.check_output(['kubectl','kustomize',
             str(ROOT/'operations/releases/tenant-platform-bootstrap'/name)],text=True)
         rendered_path=tmp_path/f'{name}.yaml'; rendered_path.write_text(rendered)
@@ -55,6 +87,10 @@ def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
     expression=policies['github-tenant-platform-bootstrap']['spec']['validations'][0]['expression']
     assert "'ssa-state-agent-runtime-exact-pg-re8ch-mcp'" in expression
     assert "'agent-runtime-exact-pg-re8ch-mcp'" in expression
+    assert "'ssa-state-agent-runtime-exact-catalog-runtime-manager'" in expression
+    assert "'agent-runtime-exact-catalog-runtime-manager'" in expression
+    assert "'ssa-state-agent-runtime-exact-tenant-service-api-manager'" in expression
+    assert "'agent-runtime-exact-tenant-service-api-manager'" in expression
     assert "'pg-re8ch-mcp-upstream-credential'" in expression
     resources=policies['github-tenant-platform-bootstrap']['spec']['matchConstraints']['resourceRules'][0]['resources']
     assert 'rolebindings' in resources
@@ -67,6 +103,10 @@ def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
     assert "object.subjects[0].apiGroup == ''" in validations
     assert "supabase-pg-re8ch-secrets" in validations
     assert "re8ch:release-executor:agent-runtime" in validations
+    assert "'catalog-runtime-mcp'" in validations
+    assert "'catalog-runtime-dns-authority'" in validations
+    assert "'tenant-service-api-gateway'" in validations
+    assert 'agent-runtime-exact-tenant-api-manager' not in validations
     roles={d['metadata']['name']:d for d in items if d['kind']=='Role'}
     assert 'github-pg-re8ch-credential-bootstrap' in roles
     for name in ('github-tenant-platform-bootstrap','github-pg-re8ch-credential-bootstrap'):
@@ -77,6 +117,11 @@ def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
     all_rules=[rule for role in roles.values() for rule in role['rules']]
     assert all('impersonate' not in rule['verbs'] for rule in all_rules)
     assert all('secrets' not in rule['resources'] for rule in all_rules)
+    bootstrap=roles['github-tenant-platform-bootstrap']['rules']
+    assert next(rule for rule in bootstrap if rule['resources']==['roles'] and
+                rule.get('resourceNames'))['resourceNames'] == list(EXACT_PROFILES.values())
+    assert next(rule for rule in bootstrap if rule['resources']==['rolebindings'] and
+                rule.get('resourceNames'))['resourceNames'] == list(EXACT_PROFILES.values())
 
 def test_authentication_configuration_binds_only_exact_workflow():
     text=(ROOT/'clusters/re8ch/components/ops/dex-dual-issuer-authentication.yaml').read_text()
