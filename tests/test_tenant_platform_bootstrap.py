@@ -69,6 +69,12 @@ def test_bootstrap_profiles_are_exact_and_credential_safe():
     assert {'apiGroups':['networking.k8s.io'], 'resources':['ingresses'],
             'resourceNames':['catalog-runtime-dns-authority'],
             'verbs':['get','patch','update']} in catalog['rules']
+    pg=exact_profiles['pg-re8ch-exact-access'][1]
+    assert {'apiGroups':['networking.k8s.io'],
+            'resources':['networkpolicies','ingresses'],
+            'resourceNames':['pg-re8ch-mcp','pg-re8ch-mcp-dns-authority',
+                             'tenant-control-controller-from-pg-re8ch-mcp'],
+            'verbs':['get','patch','update']} in pg['rules']
     tenant_service=exact_profiles['tenant-service-api-exact-access'][1]
     assert {'apiGroups':['apps'], 'resources':['deployments'],
             'resourceNames':['tenant-control-controller','tenant-service-api'],

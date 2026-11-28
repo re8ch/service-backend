@@ -59,7 +59,7 @@ spec:
       {'apiGroups':['apps'],'resources':['deployments'],'verbs':['create']},
       {'apiGroups':['policy'],'resources':['poddisruptionbudgets'],'resourceNames':['pg-re8ch-mcp'],'verbs':['get','patch','update']},
       {'apiGroups':['policy'],'resources':['poddisruptionbudgets'],'verbs':['create']},
-      {'apiGroups':['networking.k8s.io'],'resources':['networkpolicies','ingresses'],'resourceNames':['pg-re8ch-mcp','pg-re8ch-mcp-dns-authority'],'verbs':['get','patch','update']},
+      {'apiGroups':['networking.k8s.io'],'resources':['networkpolicies','ingresses'],'resourceNames':['pg-re8ch-mcp','pg-re8ch-mcp-dns-authority','tenant-control-controller-from-pg-re8ch-mcp'],'verbs':['get','patch','update']},
       {'apiGroups':['networking.k8s.io'],'resources':['networkpolicies','ingresses'],'verbs':['create']},
       {'apiGroups':['gateway.networking.k8s.io'],'resources':['httproutes'],'resourceNames':['pg-re8ch-mcp-http','pg-re8ch-mcp-https'],'verbs':['get','patch','update']},
       {'apiGroups':['gateway.networking.k8s.io'],'resources':['httproutes'],'verbs':['create']},
