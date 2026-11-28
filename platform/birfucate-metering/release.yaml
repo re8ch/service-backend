@@ -50,7 +50,7 @@ spec:
         nodeNames: [r640]
       tolerations:
         - {operator: Exists}
-      image: registry.re8ch.com/image/re8ch-ai-operations@sha256:efc3344c17f82b49c6d5c65376e51c02160acd9ea6aeac2b02c7c22d208b3fcd
+      image: registry.re8ch.com/image/re8ch-ai-operations@sha256:93fb60757de8f79ed503c46751d7a1074ec5688853b1c787e3cb1682265d6248
       tenantAPI:
         # Public ownership proof for the existing OpenAI Re8ch draft (not a credential).
         openAIAppsChallengeToken: "6n3O48vy3O89euYVrri4aHJMeUJ_vkofxLpzxv-6TTE"
@@ -70,12 +70,16 @@ spec:
           credentialKey: TENANT_CLAIM_SERVICE_TOKEN
       provider:
         enabled: true
-        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:efc3344c17f82b49c6d5c65376e51c02160acd9ea6aeac2b02c7c22d208b3fcd
+        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:93fb60757de8f79ed503c46751d7a1074ec5688853b1c787e3cb1682265d6248
         githubEnterpriseGovernance:
           enabled: true
         databaseBindings:
           - {tenantRef: re8ch, database: anysite, namespace: re8ch-anysite, secretName: anysite-db-credentials, secretUID: ecb4edf3-eb40-4b0e-ab28-7bf3dab490c4}
           - {tenantRef: re8ch, database: secretary, namespace: re8ch-secretary, secretName: secretary-db-credentials, secretUID: e31d554c-5cf8-4663-adcd-811849a31b3c}
+      postgresqlProvider:
+        enabled: true
+        image: registry.re8ch.com/image/re8ch-postgresql-provider@sha256:9a07ba54c4762970abe3b3c2b235e4dddc0cb2315c2bf37a6c3e94b404d1528c
+        primaryHost: pg-re8ch-primary.pigsty-external.svc.cluster.local
       tenantReadinessPath: /readyz
       state:
         storageClassName: rbd-r640
