@@ -81,7 +81,8 @@ def graph() -> dict[str, Any]:
             "kind": "gitops-repository",
             "domain": domain,
             "repository": spec["repository"],
-            "controllerNamespace": spec["controllerNamespace"],
+            "workflow": spec["workflow"],
+            "environment": spec["environment"],
             "declaration": declaration["spec"]["sources"]["gitops"],
         })
         edges.append({"from": node_id, "to": "service-backend-context", "type": "governed-by"})
