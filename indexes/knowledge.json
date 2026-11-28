@@ -665,7 +665,7 @@
     "kind": "agent-memory",
     "module": "advanced-fabric",
     "ref": "catalogs/platform/modules/advanced-fabric/MEMORY.md",
-    "sha256": "25654433ff7e8a19650698cfedce5e1a281c1c360c2e25faf60cfb95f03c8e51"
+    "sha256": "115facef01279f48b8d78aaccf33599d1853ca361d725a63e205b27e05ba5fba"
   },
   {
     "module": "among-clusters",
@@ -685,7 +685,7 @@
     "kind": "agent-memory",
     "module": "among-clusters",
     "ref": "catalogs/platform/modules/among-clusters/MEMORY.md",
-    "sha256": "64f576d24720144f62ecdd8f1024df887cfb79c25c3144ab5dcd809ccc22c1ac"
+    "sha256": "721bb0d567e8adf8301982d4d6416dcdcc4b8d07134334b32b59f1327a3cd3dc"
   },
   {
     "module": "bifurcate",
@@ -813,7 +813,7 @@
     "kind": "agent-memory",
     "module": "codex-admin-plugins",
     "ref": "catalogs/platform/modules/codex-admin-plugins/MEMORY.md",
-    "sha256": "fe4cd206f10642fafc613e0c08ed9acacbbbf80c0aa47b70f921ac2ac45c0464"
+    "sha256": "b5d0d33c2c3cfa2b3a29d1300403076aa2461e60d1564c07cb57f20587571c6e"
   },
   {
     "module": "connectool",
@@ -837,7 +837,7 @@
     "kind": "agent-memory",
     "module": "connectool",
     "ref": "catalogs/platform/modules/connectool/MEMORY.md",
-    "sha256": "050600e6455b44490c4f4f9fb5f3d0bdf242a2a49a50891ed55e2402cb9325a8"
+    "sha256": "167c3338f701074dd92bb6146d1098603b471deee89c58a25636c72acd667730"
   },
   {
     "module": "headlamp-advanced-fabric",
@@ -857,7 +857,7 @@
     "kind": "agent-memory",
     "module": "headlamp-advanced-fabric",
     "ref": "catalogs/platform/modules/headlamp-advanced-fabric/MEMORY.md",
-    "sha256": "c23049d9d9e79677f9c79db5fc42e3a54c1ba5e69448db1a9124a71b3e50c767"
+    "sha256": "35289f1e8e28f6d5e8f62348d144f54103a7352b501393773e1ef9d0b208e8f4"
   },
   {
     "module": "headlamp-birfucate",
@@ -937,7 +937,7 @@
     "kind": "agent-memory",
     "module": "mihomos-cluster",
     "ref": "catalogs/platform/modules/mihomos-cluster/MEMORY.md",
-    "sha256": "9939ca0779bca6aeed39c9449dad0c0e00d6a77df65d8426880b631e3479e169"
+    "sha256": "a641ec98c38d99ab26b704d4131f25c9921120caf3210ddaeee8d96eb6f44afe"
   },
   {
     "module": "observable-website",
@@ -1053,7 +1053,7 @@
     "kind": "agent-memory",
     "module": "service-backend",
     "ref": "catalogs/platform/modules/service-backend/MEMORY.md",
-    "sha256": "ce01a00ce17e44638aa3ff9b31c6044847c54051c3d94e18b616479ee45ab803"
+    "sha256": "29937f44fe2866bdf2073d67422ca2f0572cb5172837f1995210bdac79b80010"
   },
   {
     "module": "tool-distribution",
@@ -1073,7 +1073,7 @@
     "kind": "agent-memory",
     "module": "tool-distribution",
     "ref": "catalogs/platform/modules/tool-distribution/MEMORY.md",
-    "sha256": "bdba2fe34c1364c7d8e9bf02eb9dceddc189d98c9d6f85b257c288eedaad7bff"
+    "sha256": "b6327ae712fbe631a479328c5197d61a94c8472d77e7012e26a871071694ff0b"
   },
   {
     "module": "user-hub",
