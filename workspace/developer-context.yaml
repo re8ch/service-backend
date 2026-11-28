@@ -8,7 +8,7 @@ spec:
     rule: Git declarations are authoritative; GitHub collaboration surfaces are projections and evidence.
   sources:
     modules: catalogs/*/modules/*/module.yaml
-    gitops: operations/flux-federation/authority.yaml
+    gitops: operations/delivery/authority.yaml
     context:
       - AGENTS.md
       - catalogs/_shared/backend-platform-context.md

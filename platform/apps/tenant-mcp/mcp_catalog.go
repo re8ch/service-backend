@@ -143,6 +143,11 @@ func catalogRevision(tenant string, d mcpCatalogDefinition, operation string) st
 	return "mcp_" + hex.EncodeToString(h[:16])
 }
 
+func catalogToolRegistrationRef(revision, tool string) string {
+	hash := sha256.Sum256([]byte(revision + "\x00" + tool))
+	return "toolreg_" + hex.EncodeToString(hash[:16])
+}
+
 func (s *server) applyMCPCatalog(ctx context.Context, cmd mcpCatalogCommand, actor string) (map[string]any, error) {
 	if cmd.OperationKey == "" || len(cmd.OperationKey) > 200 {
 		return nil, errors.New("operationKey is required")
@@ -193,8 +198,25 @@ func (s *server) applyMCPCatalog(ctx context.Context, cmd mcpCatalogCommand, act
 	_ = tx.QueryRowContext(ctx, `SELECT revision FROM mcp_catalog_heads WHERE tenant_ref=? AND service_name=?`, cmd.TenantRef, definition.ServiceName).Scan(&previous)
 	revision := catalogRevision(cmd.TenantRef, definition, cmd.OperationKey)
 	raw, _ := json.Marshal(definition)
-	if _, err = tx.ExecContext(ctx, `INSERT INTO mcp_catalog_revisions(revision,tenant_ref,service_name,definition_json,state,previous_revision,operation_key,actor,created_at) VALUES(?,?,?,?,?,?,?,?,?)`, revision, cmd.TenantRef, definition.ServiceName, raw, state, previous, cmd.OperationKey, actor, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+	createdAt := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err = tx.ExecContext(ctx, `INSERT INTO mcp_catalog_revisions(revision,tenant_ref,service_name,definition_json,state,previous_revision,operation_key,actor,created_at) VALUES(?,?,?,?,?,?,?,?,?)`, revision, cmd.TenantRef, definition.ServiceName, raw, state, previous, cmd.OperationKey, actor, createdAt); err != nil {
 		return nil, err
+	}
+	for _, tool := range definition.Tools {
+		inputSchema := tool.InputSchema
+		if inputSchema == nil {
+			inputSchema = map[string]any{}
+		}
+		schemaJSON, _ := json.Marshal(inputSchema)
+		toolJSON, _ := json.Marshal(tool)
+		schemaDigest := sha256.Sum256(schemaJSON)
+		definitionDigest := sha256.Sum256(toolJSON)
+		if _, err = tx.ExecContext(ctx, `INSERT INTO tool_registrations(registration_ref,revision,tenant_ref,service_name,tool_name,input_schema_json,tool_definition_json,schema_sha256,definition_sha256,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+			catalogToolRegistrationRef(revision, tool.Name), revision, cmd.TenantRef, definition.ServiceName,
+			tool.Name, schemaJSON, toolJSON, hex.EncodeToString(schemaDigest[:]),
+			hex.EncodeToString(definitionDigest[:]), createdAt); err != nil {
+			return nil, err
+		}
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO mcp_catalog_heads(tenant_ref,service_name,revision) VALUES(?,?,?) ON CONFLICT(tenant_ref,service_name) DO UPDATE SET revision=excluded.revision`, cmd.TenantRef, definition.ServiceName, revision); err != nil {
 		return nil, err
@@ -202,7 +224,7 @@ func (s *server) applyMCPCatalog(ctx context.Context, cmd mcpCatalogCommand, act
 	eventID := "mcpevt_" + strings.TrimPrefix(revision, "mcp_")
 	event := mcpCatalogEvent{EventID: eventID, TenantRef: cmd.TenantRef, ServiceName: definition.ServiceName, Revision: revision, PreviousRevision: previous.String, State: state, Definition: definition}
 	eventJSON, _ := json.Marshal(event)
-	if _, err = tx.ExecContext(ctx, `INSERT INTO mcp_catalog_outbox(event_id,tenant_ref,service_name,revision,event_json,created_at) VALUES(?,?,?,?,?,?)`, eventID, cmd.TenantRef, definition.ServiceName, revision, eventJSON, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO mcp_catalog_outbox(event_id,tenant_ref,service_name,revision,event_json,created_at) VALUES(?,?,?,?,?,?)`, eventID, cmd.TenantRef, definition.ServiceName, revision, eventJSON, createdAt); err != nil {
 		return nil, err
 	}
 	if err = tx.Commit(); err != nil {

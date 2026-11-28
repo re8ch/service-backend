@@ -1,27 +1,70 @@
-# Tenant platform GitHub bootstrap
+# Tenant platform bounded bootstrap
 
-`tenant-platform-bootstrap.yml` is the one-time GitHub-native creator for two
-exact inventories: the reviewed `tenant-infrastructure` workload inventory and
-the ToolHive approved-catalog takeover inventory. It consumes the same
-immutable, signed agent-runtime OCI bundles used by the ordinary publisher. It
-does not read Secrets, impersonate users, or invoke Flux. The ToolHive target
-may update only `Role/agent-runtime-domain-toolhive-system` and create or update
-only `ConfigMap/re8ch-approved-tool-catalog`; this is the minimum handoff needed
-before the ordinary `requireExisting` publisher can take over.
+`tenant-platform-bootstrap.yml` publishes and verifies one immutable signed OCI
+bundle, then delegates both preview and execution to `ssa_executor.py`. It has
+four exact profiles:
 
-The platform access seed is
-`operations/releases/tenant-platform-bootstrap-access.yaml`. A platform
-administrator must install that seed and the reviewed AuthenticationConfiguration
-change before the first run. This is intentionally not part of a Flux root and
-cannot bootstrap its own authority. The admission policy restricts CREATE and
-UPDATE to the exact namespaces and object names; Kubernetes RBAC alone cannot
-restrict CREATE by `resourceNames`. ToolHive Role escalation is restricted by
-RBAC to the existing executor Role and by admission to that exact name.
+- `pg-re8ch-exact-access`: the exact release state ConfigMap and the exact
+  agent-runtime Role/RoleBinding in `tenant-infrastructure`;
+- `pg-re8ch-credential-access`: the Role/RoleBinding in `supabase-pg-re8ch`
+  that grants only `get` on `Secret/supabase-pg-re8ch-secrets` to
+  `ServiceAccount/tenant-infrastructure/pg-re8ch-mcp`;
+- `catalog-runtime-exact-access`: the existing Catalog accepted-state ConfigMap
+  and exact release Role/RoleBinding, including the reviewed public HTTPRoute
+  and DNS-authority Ingress object bounds. Its one-time bootstrap uses a
+  `force-reconcile` only for that exact Role because the pre-existing atomic
+  RBAC `rules` field is owned by the historical platform SSA manager;
+- `tenant-service-api-exact-access`: the accepted-state ConfigMap and exact
+  release Role/RoleBinding required to create the independent tenant-service
+  runtime before the canonical route changes.
 
-Create the protected GitHub Environment
-`platform-bootstrap-tenant-infrastructure`, require the platform reviewer, and
-provision only `KUBE_API_CA_PEM`. Then dispatch the workflow with the signed
-agent-runtime bundle digest and exact target. Run once with `execute=false`;
-after the server-side preflight succeeds, approve the same digest and target
-with `execute=true`. The ordinary agent-runtime publisher remains
-`requireExisting=true` and takes over subsequent updates.
+The two cutover profiles reproduce the reviewed access objects from
+`8iops/agent-gitops#450` and `8iops/agent-gitops#442`. They do not include the
+tenant-api retirement Role; that separate deletion authority remains outside
+this bootstrap concern.
+
+The preview and apply use different operation IDs and state directories so an
+observe-only result can never satisfy or suppress the apply operation. The
+workflow never reads a Secret and never uses direct `kubectl apply` or Flux as
+a cluster writer. The Catalog ownership transfer is contract-authorized for
+only `Role/tenant-infrastructure/agent-runtime-exact-catalog-runtime-manager`;
+all other objects and profiles use ordinary reconciliation. Read-back returns
+object names only.
+
+## One-time authority seed
+
+`operations/releases/tenant-platform-bootstrap-access.yaml` is desired state,
+not a self-installing resource. Its cluster-scoped policy and
+`tenant-infrastructure` access projections are the signed releases
+`main-tenant-runtime-platform-bootstrap-admission` and
+`tenant-platform-bootstrap-seed-access`. The first uses the existing
+`main-domain-release.yml` tenant-runtime identity and is bounded to the existing
+policy and binding. The second uses `tenant-platform-bootstrap.yml` and is
+bounded to the existing Role and RoleBinding named
+`github-tenant-platform-bootstrap`. Neither identity can update both halves.
+
+That identity deliberately cannot seed its own authority. The exact root
+prerequisite is checked in at
+`operations/releases/platform-root-seed/tenant-platform-bootstrap-access.yaml`.
+It contains only the admission release state, two exact namespaced
+Role/RoleBinding pairs and one exact cluster Role/RoleBinding needed for those
+four objects. Until the platform root
+has reconciled and read back that artifact through bounded Cloud SSA,
+`main-domain-release.yml` fails closed at its state and authorization preflight.
+Local `kubectl`, Flux and direct platform apply are not substitutes.
+
+After the root prerequisite is verified, dispatch the admission contract via
+`main-domain-release.yml`, then dispatch the `seed-access` target via
+`tenant-platform-bootstrap.yml`, once each with `execute=true`. Each signed
+digest is built and applied by its own workflow run. Read back all four objects
+before running any other `tenant-platform-bootstrap` target. The namespace
+bootstrap identity retains no Secret read, workload mutation, impersonation or
+cluster-role authority.
+
+After projection read-back and `can-i` evidence, dispatch each target once with
+`execute=true`; that single run previews and applies the same signed digest.
+`execute=false` is optional diagnostics only. Its artifact is not promotable and
+must not be followed by a second build for the same revision and build
+configuration. Then publish the selected pg-re8ch, Catalog or tenant-service
+exact release through its own bounded Cloud SSA workflow; bootstrap success is
+not runtime acceptance.
