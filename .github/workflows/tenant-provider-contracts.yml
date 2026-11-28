@@ -35,7 +35,7 @@ jobs:
           TEST_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || (github.event.schedule == '41 1 * * 0' && 'full' || 'contract') }}
         run: python3 operations/tenant-provider-acceptance/live.py --mode "$TEST_MODE"
   cutover:
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'cutover'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'cutover'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: production
