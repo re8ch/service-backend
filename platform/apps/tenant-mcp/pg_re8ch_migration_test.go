@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -12,6 +13,71 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+func TestPgRe8chMCPRemainsStatelessAcrossReplicas(t *testing.T) {
+	newReplica := func(name string) http.Handler {
+		server := mcp.NewServer(&mcp.Implementation{Name: name, Version: "1"}, nil)
+		mcp.AddTool(server, &mcp.Tool{Name: "pg_re8ch_list_tables"},
+			func(context.Context, *mcp.CallToolRequest, map[string]any) (*mcp.CallToolResult, any, error) {
+				return nil, map[string]any{"tables": []any{}}, nil
+			})
+		return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
+			&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	}
+
+	request := func(replica http.Handler, method string, id int, session string) *httptest.ResponseRecorder {
+		body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": map[string]any{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/pg-re8ch/mcp", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		if session != "" {
+			req.Header.Set("Mcp-Session-Id", session)
+		}
+		ctx := context.WithValue(req.Context(), pgRe8chPublicationKey{}, true)
+		if method == "initialize" {
+			ctx = context.WithValue(ctx, mcpInitializeKey{}, true)
+		}
+		req = req.WithContext(ctx)
+		response := httptest.NewRecorder()
+		mcpRequestHandler(req, replica, http.NotFoundHandler(), http.NotFoundHandler()).ServeHTTP(response, req)
+		return response
+	}
+
+	first := request(newReplica("pg-re8ch-a"), "initialize", 1, "")
+	if first.Code != http.StatusOK || first.Header().Get("Mcp-Session-Id") != "" {
+		t.Fatalf("PG initialize created an in-memory session: status=%d session=%q body=%s", first.Code, first.Header().Get("Mcp-Session-Id"), first.Body.String())
+	}
+	second := request(newReplica("pg-re8ch-b"), "tools/list", 2, "session-from-another-replica")
+	if second.Code != http.StatusOK || !bytes.Contains(second.Body.Bytes(), []byte("pg_re8ch_list_tables")) {
+		t.Fatalf("PG tools/list depended on replica-local session state: status=%d body=%s", second.Code, second.Body.String())
+	}
+}
+
+func TestMCPRequestHandlerPreservesStatefulTenantSessions(t *testing.T) {
+	marker := func(status int) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) })
+	}
+	stateless := marker(http.StatusNoContent)
+	modern := marker(http.StatusAccepted)
+	stateful := marker(http.StatusCreated)
+	for name, req := range map[string]*http.Request{
+		"initialize": httptest.NewRequest(http.MethodPost, "/mcp", nil).WithContext(context.WithValue(context.Background(), mcpInitializeKey{}, true)),
+		"session":    httptest.NewRequest(http.MethodPost, "/plugin/mcp", nil),
+		"stream":     httptest.NewRequest(http.MethodGet, "/mcp", nil),
+	} {
+		if name == "session" {
+			req.Header.Set("Mcp-Session-Id", "tenant-session")
+		}
+		response := httptest.NewRecorder()
+		mcpRequestHandler(req, stateless, modern, stateful).ServeHTTP(response, req)
+		if response.Code != http.StatusCreated {
+			t.Errorf("%s no longer uses the stateful tenant handler: status=%d", name, response.Code)
+		}
+	}
+}
 
 func TestPgRe8chMigrationFacadeBindsPlanAdminAndIdempotency(t *testing.T) {
 	var calls atomic.Int32
