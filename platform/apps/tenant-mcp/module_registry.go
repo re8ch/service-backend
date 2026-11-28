@@ -32,6 +32,7 @@ type platformRegistryDocument struct {
 }
 
 var moduleName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+var moduleSecretKey = regexp.MustCompile(`^[A-Za-z0-9][-._A-Za-z0-9]*$`)
 
 func decodePlatformRegistry(data []byte) (platformRegistryDocument, error) {
 	var doc platformRegistryDocument
@@ -51,8 +52,20 @@ func decodePlatformRegistry(data []byte) (platformRegistryDocument, error) {
 		if !moduleName.MatchString(name) || err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 			return doc, fmt.Errorf("invalid endpoint for module %q", name)
 		}
-		if b.AuthMode != "" && b.AuthMode != "none" {
+		if b.AuthMode != "" && b.AuthMode != "none" && b.AuthMode != "basic" {
 			return doc, fmt.Errorf("unsupported auth mode for module %q", name)
+		}
+		if b.AuthMode == "basic" {
+			if u.Scheme != "https" || !validKubernetesName(b.Namespace) || !validKubernetesName(b.Secret) ||
+				len(b.UsernameSecretKey) > 253 || len(b.PasswordSecretKey) > 253 ||
+				!moduleSecretKey.MatchString(b.UsernameSecretKey) || !moduleSecretKey.MatchString(b.PasswordSecretKey) ||
+				b.SecretKey != "" || b.Header != "" {
+				return doc, fmt.Errorf("incomplete HTTPS Basic module %q", name)
+			}
+			continue
+		}
+		if b.UsernameSecretKey != "" || b.PasswordSecretKey != "" {
+			return doc, fmt.Errorf("Basic credential fields require Basic auth for module %q", name)
 		}
 		if b.AuthMode != "none" && (b.Namespace == "" || b.Secret == "" || b.SecretKey == "" || b.Header == "" || strings.ContainsAny(b.Header, "\r\n :")) {
 			return doc, fmt.Errorf("incomplete module %q", name)
@@ -248,10 +261,6 @@ func (e *platformModule) acquire(ctx context.Context, name string) (*mcp.ClientS
 func connectPlatformModule(ctx context.Context, name string, b platformBackend) (*mcp.ClientSession, error) {
 	ctx, cancel := context.WithTimeout(ctx, moduleConnectBudget)
 	defer cancel()
-	token, err := platformCredential(ctx, b)
-	if err != nil {
-		return nil, err
-	}
 	endpoint := b.URL
 	if override := os.Getenv("PLATFORM_" + strings.ToUpper(name) + "_MCP_URL"); override != "" {
 		endpoint = override
@@ -261,7 +270,22 @@ func connectPlatformModule(ctx context.Context, name string, b platformBackend) 
 	connecting.Store(true)
 	deadline, _ := ctx.Deadline()
 	var transport http.RoundTripper = http.DefaultTransport
-	if b.AuthMode != "none" {
+	switch b.AuthMode {
+	case "none":
+	case "basic":
+		if err := validateBasicModuleEndpoint(endpoint); err != nil {
+			return nil, err
+		}
+		username, password, err := platformBasicCredentials(ctx, b)
+		if err != nil {
+			return nil, err
+		}
+		transport = platformBasicAuthTransport{base: http.DefaultTransport, username: username, password: password}
+	default:
+		token, err := platformCredential(ctx, b)
+		if err != nil {
+			return nil, err
+		}
 		transport = platformAuthTransport{base: http.DefaultTransport, token: token, header: b.Header, connecting: connecting, connectDeadline: deadline}
 	}
 	if name == "native" {
@@ -271,6 +295,14 @@ func connectPlatformModule(ctx context.Context, name string, b platformBackend) 
 	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: endpoint, HTTPClient: httpClient, DisableStandaloneSSE: true, MaxRetries: -1}, nil)
 	connecting.Store(false)
 	return session, err
+}
+
+func validateBasicModuleEndpoint(endpoint string) error {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return errors.New("Basic module endpoint must use HTTPS")
+	}
+	return nil
 }
 
 func platformModuleHTTPClient(transport http.RoundTripper) *http.Client {

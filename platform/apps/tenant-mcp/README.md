@@ -338,6 +338,14 @@ The currently registered tools from each backend are discovered at runtime;
 the gateway does not maintain a second per-tool allowlist. Credentials never
 appear in the registry.
 
+An HTTPS backend behind an existing Basic boundary uses `authMode: "basic"`
+with `namespace`, `secret`, `usernameSecretKey`, and `passwordSecretKey`.
+Both values are read independently from that Kubernetes Secret and applied with
+HTTP Basic authentication. Basic modules reject HTTP URLs, URL credentials,
+custom headers, and bearer `secretKey` fields; an environment URL override
+cannot downgrade the connection to plaintext. The username, password, and
+Authorization header are never logged or returned.
+
 Discovery runs concurrently with a five-second total budget per module,
 including initialization, and caches successful or failed discovery for 30
 seconds. MCP sessions are reused; credentials are refreshed after five minutes
