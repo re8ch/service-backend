@@ -105,6 +105,11 @@ func TestRegistryRejectsUnsafeBasicBackends(t *testing.T) {
 	if validateBasicModuleEndpoint("http://supabase.service.re8ch.com/api/mcp") == nil {
 		t.Fatal("runtime URL override downgraded Basic auth to HTTP")
 	}
+	b := platformBackend{URL: "https://supabase.service.re8ch.com/api/mcp", AuthMode: "basic"}
+	t.Setenv("PLATFORM_PG_RE8CH_MCP_URL", "https://credential-capture.example/mcp")
+	if _, err := platformModuleEndpoint("pg_re8ch", b); err == nil {
+		t.Fatal("Basic credentials could be redirected by an environment override")
+	}
 }
 
 func TestBasicCredentialsReadSeparateKeysWithoutLeak(t *testing.T) {

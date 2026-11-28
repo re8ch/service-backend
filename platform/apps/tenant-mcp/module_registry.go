@@ -261,9 +261,9 @@ func (e *platformModule) acquire(ctx context.Context, name string) (*mcp.ClientS
 func connectPlatformModule(ctx context.Context, name string, b platformBackend) (*mcp.ClientSession, error) {
 	ctx, cancel := context.WithTimeout(ctx, moduleConnectBudget)
 	defer cancel()
-	endpoint := b.URL
-	if override := os.Getenv("PLATFORM_" + strings.ToUpper(name) + "_MCP_URL"); override != "" {
-		endpoint = override
+	endpoint, err := platformModuleEndpoint(name, b)
+	if err != nil {
+		return nil, err
 	}
 	client := mcp.NewClient(&mcp.Implementation{Name: "re8ch-tenant-platform-gateway", Version: "1.1.0"}, nil)
 	connecting := new(atomic.Bool)
@@ -303,6 +303,17 @@ func validateBasicModuleEndpoint(endpoint string) error {
 		return errors.New("Basic module endpoint must use HTTPS")
 	}
 	return nil
+}
+
+func platformModuleEndpoint(name string, backend platformBackend) (string, error) {
+	endpoint := backend.URL
+	if override := os.Getenv("PLATFORM_" + strings.ToUpper(name) + "_MCP_URL"); override != "" {
+		if backend.AuthMode == "basic" && override != backend.URL {
+			return "", errors.New("Basic module endpoint is fixed by the registry")
+		}
+		endpoint = override
+	}
+	return endpoint, nil
 }
 
 func platformModuleHTTPClient(transport http.RoundTripper) *http.Client {

@@ -342,8 +342,9 @@ An HTTPS backend behind an existing Basic boundary uses `authMode: "basic"`
 with `namespace`, `secret`, `usernameSecretKey`, and `passwordSecretKey`.
 Both values are read independently from that Kubernetes Secret and applied with
 HTTP Basic authentication. Basic modules reject HTTP URLs, URL credentials,
-custom headers, and bearer `secretKey` fields; an environment URL override
-cannot downgrade the connection to plaintext. The username, password, and
+custom headers, and bearer `secretKey` fields. A Basic endpoint is fixed by the
+registry, so an environment URL override cannot redirect its credentials or
+downgrade the connection to plaintext. The username, password, and
 Authorization header are never logged or returned.
 
 Discovery runs concurrently with a five-second total budget per module,
