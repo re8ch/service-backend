@@ -22,13 +22,21 @@ func catalogFixture(t *testing.T) *server {
 	return s
 }
 
+func customCatalogDefinition(service, endpoint, audience string) mcpCatalogDefinition {
+	return mcpCatalogDefinition{
+		ServiceName: service, Class: "integration.mcp.byoc.v1", Endpoint: endpoint,
+		Protocol: "streamable-http", UpstreamRevision: "release:test-v1.0.0",
+		AuthMode: "binding-reference", BindingRef: "binding://" + audience + "/catalog/test",
+		Health: "ready", AudienceOrgRefs: []string{audience}, Meters: map[string]string{"requests": "request"},
+	}
+}
+
 func TestMCPCatalogIsTenantIsolatedAndIdempotent(t *testing.T) {
 	s := catalogFixture(t)
 	definition := func(endpoint string) *mcpCatalogDefinition {
-		return &mcpCatalogDefinition{
-			ServiceName: "orders", Class: "integration.mcp.byoc.v1", Endpoint: endpoint, AudienceOrgRefs: []string{"acme"}, Meters: map[string]string{"requests": "request"},
-			AuthMode: "binding-reference", Health: "ready", Tools: []mcpCatalogTool{{Name: "orders_search"}},
-		}
+		value := customCatalogDefinition("orders", endpoint, "acme")
+		value.Tools = []mcpCatalogTool{{Name: "orders_search"}}
+		return &value
 	}
 	for _, tenant := range []string{"alpha", "beta"} {
 		cmd := mcpCatalogCommand{Action: "apply", TenantRef: tenant, OperationKey: "op-1", Definition: definition("https://" + tenant + ".example/mcp")}
@@ -68,7 +76,8 @@ func TestMCPCatalogIsTenantIsolatedAndIdempotent(t *testing.T) {
 }
 
 func TestMCPCatalogRejectsStandardNameOverride(t *testing.T) {
-	d := mcpCatalogDefinition{ServiceName: "custom", Class: "integration.mcp.managed.v1", Endpoint: "https://custom.example/mcp", AuthMode: "service-token", AudienceOrgRefs: []string{"acme"}, Meters: map[string]string{"requests": "request"}, Tools: []mcpCatalogTool{{Name: "postgresql_drop"}}}
+	d := customCatalogDefinition("custom", "https://custom.example/mcp", "acme")
+	d.Tools = []mcpCatalogTool{{Name: "postgresql_drop"}}
 	if err := validateMCPDefinition("alpha", d); err == nil {
 		t.Fatal("custom provider overrode standard prefix")
 	}
@@ -97,7 +106,9 @@ func TestMCPCatalogPauseKeepsHistory(t *testing.T) {
 func TestMCPCatalogOutboxIsOrderedIdempotentAndRollbackable(t *testing.T) {
 	s := catalogFixture(t)
 	definition := func(tool string) *mcpCatalogDefinition {
-		return &mcpCatalogDefinition{ServiceName: "orders", Class: "integration.mcp.byoc.v1", Endpoint: "https://orders.example/mcp", AuthMode: "binding-reference", AudienceOrgRefs: []string{"acme"}, Meters: map[string]string{"requests": "request"}, Tools: []mcpCatalogTool{{Name: tool}}}
+		value := customCatalogDefinition("orders", "https://orders.example/mcp", "acme")
+		value.Tools = []mcpCatalogTool{{Name: tool}}
+		return &value
 	}
 	first, err := s.applyMCPCatalog(context.Background(), mcpCatalogCommand{Action: "apply", TenantRef: "acme", OperationKey: "register-1", Definition: definition("orders_search")}, "operator")
 	if err != nil {
