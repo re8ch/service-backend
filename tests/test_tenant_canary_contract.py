@@ -52,6 +52,21 @@ def test_release_canary_reads_only_openoauth_environment_secret():
     }
 
 
+def test_tenant_release_is_triggered_by_every_canary_runtime_input():
+    workflow = yaml.load(
+        (ROOT / ".github/workflows/tenant-release.yml").read_text(),
+        Loader=yaml.BaseLoader,
+    )
+    paths = set(workflow["on"]["push"]["paths"])
+    assert {
+        ".github/workflows/tenant-release.yml",
+        "operations/mcp-conformance/collections/tenant-canary.json",
+        "operations/mcp-conformance/mcp_collection.py",
+        "operations/mcp-conformance/openoauth-refresh-token.sh",
+        "operations/mcp-conformance/tenant-canary.sh",
+    } <= paths
+
+
 def test_mcp_conformance_docs_contain_no_legacy_tenant_resource_or_dex():
     paths = [
         ROOT / "operations/mcp-conformance/README.md",

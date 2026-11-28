@@ -15,10 +15,15 @@ on:
   push:
     branches: [main]
     paths:
+      - .github/workflows/tenant-release.yml
       - clusters/re8ch/components/ai-operations/**
       - operations/cloud-platform/re8ch_observability.py
       - operations/cloud-platform/requirements-observability.txt
+      - operations/mcp-conformance/collections/tenant-canary.json
+      - operations/mcp-conformance/mcp_collection.py
+      - operations/mcp-conformance/openoauth-refresh-token.sh
       - operations/mcp-conformance/release-tenant-infrastructure.sh
+      - operations/mcp-conformance/tenant-canary.sh
 permissions:
   contents: read
   id-token: write
