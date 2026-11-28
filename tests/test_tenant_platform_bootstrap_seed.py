@@ -3,7 +3,7 @@ from pathlib import Path
 
 import yaml
 
-from operations.releases import main_domain_profile, unified_bundle
+from operations.releases import main_domain_profile, ssa_executor, unified_bundle
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -103,6 +103,19 @@ def test_signed_release_contracts_compile_exact_inventory():
     )
     assert profile["release-id"] == ADMISSION_ID
     assert profile["kubernetes-group"] == "re8ch:release-executor:tenant-runtime"
+
+
+def test_admission_takeover_is_exact_and_not_globally_protected():
+    contract = yaml.safe_load(
+        (ROOT / "contracts/releases/main-domain" / f"{ADMISSION_ID}.yaml").read_text()
+    )
+    assert contract["spec"]["authorization"]["forceConflictObjects"] == [
+        "admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/github-tenant-platform-bootstrap",
+        "admissionregistration.k8s.io/ValidatingAdmissionPolicyBinding/_/github-tenant-platform-bootstrap",
+    ]
+    assert {"ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"}.isdisjoint(
+        ssa_executor.PROTECTED_KINDS
+    )
 
 
 def test_workflow_fails_closed_before_seed_apply():
