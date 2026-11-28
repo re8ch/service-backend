@@ -204,7 +204,7 @@ def run_gate(tenant_token, admin_token, expected_migration, hot_reload_tool="", 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--expected-migration", default="tenant_runtime_state_v1_e2d72720")
+    parser.add_argument("--expected-migration", default="tenant_runtime_state_v1_2b93741b")
     parser.add_argument("--hot-reload-tool", default="")
     parser.add_argument("--hot-reload-timeout", type=int, default=300)
     parser.add_argument("--evidence-file", default="")
