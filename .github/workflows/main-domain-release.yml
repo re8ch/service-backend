@@ -168,6 +168,12 @@ jobs:
           export KUBECONFIG="$kubeconfig"
           state_name="$(python operations/releases/operation_materialize.py state-name --release-id "$RELEASE_ID")"
           test "$(kubectl auth can-i patch "configmap/$state_name" -n "$TARGET_NAMESPACE")" = yes
+          if [[ "$RELEASE_ID" == main-tenant-runtime-platform-bootstrap-admission ]]; then
+            test "$(kubectl auth can-i patch validatingadmissionpolicy/github-tenant-platform-bootstrap)" = yes
+            test "$(kubectl auth can-i patch validatingadmissionpolicybinding/github-tenant-platform-bootstrap)" = yes
+            test "$(kubectl auth can-i create validatingadmissionpolicies.admissionregistration.k8s.io)" = no
+            test "$(kubectl auth can-i delete validatingadmissionpolicy/github-tenant-platform-bootstrap)" = no
+          fi
           for denied in "create configmaps -n $TARGET_NAMESPACE" "get secrets -n $TARGET_NAMESPACE" \
             'patch kustomizations.kustomize.toolkit.fluxcd.io -n flux-system' "get pods/log -n $TARGET_NAMESPACE" \
             "create serviceaccounts/token -n $TARGET_NAMESPACE" 'impersonate users'; do

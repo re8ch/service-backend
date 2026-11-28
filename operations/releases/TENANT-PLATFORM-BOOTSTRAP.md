@@ -34,15 +34,34 @@ object names only.
 ## One-time authority seed
 
 `operations/releases/tenant-platform-bootstrap-access.yaml` is desired state,
-not a self-installing resource. A platform administrator must install this
-reviewed seed once through the platform-owned bounded SSA authority. The seed
-adds the exact namespace Roles/RoleBindings plus the admission policy that
-restricts the bootstrap identity to the eleven reviewed objects across the two
-namespaces. `escalate` and `bind` are granted only for those exact Role names;
-the bootstrap identity has no Secret read, workload mutation, impersonation or
+not a self-installing resource. Its cluster-scoped policy and
+`tenant-infrastructure` access projections are the signed releases
+`main-tenant-runtime-platform-bootstrap-admission` and
+`tenant-platform-bootstrap-seed-access`. The first uses the existing
+`main-domain-release.yml` tenant-runtime identity and is bounded to the existing
+policy and binding. The second uses `tenant-platform-bootstrap.yml` and is
+bounded to the existing Role and RoleBinding named
+`github-tenant-platform-bootstrap`. Neither identity can update both halves.
+
+That identity deliberately cannot seed its own authority. The exact root
+prerequisite is checked in at
+`operations/releases/platform-root-seed/tenant-platform-bootstrap-access.yaml`.
+It contains only the admission release state, two exact namespaced
+Role/RoleBinding pairs and one exact cluster Role/RoleBinding needed for those
+four objects. Until the platform root
+has reconciled and read back that artifact through bounded Cloud SSA,
+`main-domain-release.yml` fails closed at its state and authorization preflight.
+Local `kubectl`, Flux and direct platform apply are not substitutes.
+
+After the root prerequisite is verified, dispatch the admission contract via
+`main-domain-release.yml`, then dispatch the `seed-access` target via
+`tenant-platform-bootstrap.yml`, once each with `execute=true`. Each signed
+digest is built and applied by its own workflow run. Read back all four objects
+before running any other `tenant-platform-bootstrap` target. The namespace
+bootstrap identity retains no Secret read, workload mutation, impersonation or
 cluster-role authority.
 
-After seed read-back and `can-i` evidence, dispatch each target once with
+After projection read-back and `can-i` evidence, dispatch each target once with
 `execute=true`; that single run previews and applies the same signed digest.
 `execute=false` is optional diagnostics only. Its artifact is not promotable and
 must not be followed by a second build for the same revision and build
