@@ -1,0 +1,29 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: DeliveryAuthority
+metadata:
+  name: re8ch
+spec:
+  writer: bounded-cloud-ssa
+  runtimeAuthority: kubernetes
+  objectOwnership: single-active-writer
+  domains:
+    agent-runtime:
+      repository: https://github.com/8iops/agent-gitops
+      ref: refs/heads/main
+      workflow: .github/workflows/static-release.yml
+      environment: release-executor-agent-runtime
+    identity-access:
+      repository: https://github.com/re8ch/identity-gitops
+      ref: refs/heads/main
+      workflow: .github/workflows/static-release.yml
+      environment: release-executor-identity-access
+    networking:
+      repository: https://github.com/pillars-infra/network-gitops
+      ref: refs/heads/main
+      workflow: .github/workflows/static-release.yml
+      environment: release-executor-networking
+    observability-metering:
+      repository: https://github.com/siren-observer/observability-gitops
+      ref: refs/heads/main
+      workflow: .github/workflows/static-release.yml
+      environment: release-executor-observability-metering

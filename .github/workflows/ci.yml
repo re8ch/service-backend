@@ -192,9 +192,9 @@ jobs:
       - name: Verify compiled domain bundles
         if: fromJSON(needs.impact.outputs.checks).domain_bundles
         run: python operations/releases/compile_domain_bundles.py --check
-      - name: Verify federation ownership
-        if: fromJSON(needs.impact.outputs.checks).federation
-        run: python operations/flux-federation/validate.py
+      - name: Verify delivery authority
+        if: fromJSON(needs.impact.outputs.checks).delivery
+        run: python operations/delivery/validate.py
       - name: Render only affected deployable roots
         env: {ROOTS: "${{ needs.impact.outputs.roots }}"}
         run: |

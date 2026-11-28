@@ -206,6 +206,20 @@ It does not replace GitOps: deterministic cluster resources, database workload
 configuration and other static control-plane changes continue through reviewed
 Git and the bounded Cloud SSA executor.
 
+The standalone pg-re8ch publication is a separate resource server at
+`https://pg-re8ch-mcp.service.re8ch.com/mcp`. It reuses the same verified
+PG Identity bearer and requires active `admin` organization platform-admin
+membership. It never publishes the internal Supabase Studio address or its
+credentials. `pg_re8ch_migration_preview` binds the fixed `pg-re8ch` project,
+migration name and SQL SHA-256 into a plan hash. Only
+`pg_re8ch_migration_apply` accepts that exact plan together with a reviewed
+approval ID and idempotency key; raw `apply_migration` is not published.
+`pg_re8ch_list_migrations`, `pg_re8ch_list_tables`, and
+`pg_re8ch_execute_sql` provide post-apply readback using the upstream schemas,
+but force the same project and reject mutating or multi-statement SQL. SQL and
+credentials remain request/runtime data and never become Catalog or GitOps
+records.
+
 ### Re8ch Admin GitHub Enterprise governance service
 
 GitHub Enterprise governance is exposed as the provider-backed singleton
@@ -238,9 +252,8 @@ contract:
 ```
 
 Execution is cloud-to-cloud from the provider to the allowlisted GitHub REST
-endpoint. Flux, GitRepository artifacts, local checkouts, SSH proxies, and
-Kubernetes write operations are outside this operation contract and must not
-be used as fallback transports.
+endpoint. Local checkouts, SSH proxies and Kubernetes writes are outside this
+operation contract.
 
 The caller must be an `admin` member in the hidden `admin` organization, the
 `integration.github.enterprise-governance.v1` grant must be Active, and the
@@ -303,7 +316,7 @@ The `tenant-go-release` GitHub workflow validates PRs. On `main`, a GitHub-hoste
 runner publishes one amd64 GHCR image with provenance and SBOM, then attests its
 immutable digest. Its scoped promotion PR updates
 `clusters/re8ch/tenant-mcp-image/image.yaml`; the active observability
-HelmRelease reads that ConfigMap through a required `valuesFrom` reference.
+bundle reads that ConfigMap as a required input.
 Verify the image digest, deployment readiness, tenant ToolHive canary, billing,
 and credential redemption through the runtime before calling the release
 complete. Rollback is a signed PR restoring the previous image digest.
@@ -324,6 +337,15 @@ Only GitOps administrators may change module URLs and credential references.
 The currently registered tools from each backend are discovered at runtime;
 the gateway does not maintain a second per-tool allowlist. Credentials never
 appear in the registry.
+
+An HTTPS backend behind an existing Basic boundary uses `authMode: "basic"`
+with `namespace`, `secret`, `usernameSecretKey`, and `passwordSecretKey`.
+Both values are read independently from that Kubernetes Secret and applied with
+HTTP Basic authentication. Basic modules reject HTTP URLs, URL credentials,
+custom headers, and bearer `secretKey` fields. A Basic endpoint is fixed by the
+registry, so an environment URL override cannot redirect its credentials or
+downgrade the connection to plaintext. The username, password, and
+Authorization header are never logged or returned.
 
 Discovery runs concurrently with a five-second total budget per module,
 including initialization, and caches successful or failed discovery for 30
