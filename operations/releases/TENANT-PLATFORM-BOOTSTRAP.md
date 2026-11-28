@@ -1,27 +1,34 @@
-# Tenant platform GitHub bootstrap
+# Tenant platform bounded bootstrap
 
-`tenant-platform-bootstrap.yml` is the one-time GitHub-native creator for two
-exact inventories: the reviewed `tenant-infrastructure` workload inventory and
-the ToolHive approved-catalog takeover inventory. It consumes the same
-immutable, signed agent-runtime OCI bundles used by the ordinary publisher. It
-does not read Secrets or impersonate users. The ToolHive target
-may update only `Role/agent-runtime-domain-toolhive-system` and create or update
-only `ConfigMap/re8ch-approved-tool-catalog`; this is the minimum handoff needed
-before the ordinary `requireExisting` publisher can take over.
+`tenant-platform-bootstrap.yml` publishes and verifies one immutable signed OCI
+bundle, then delegates both preview and execution to `ssa_executor.py`. It has
+two exact pg-re8ch profiles:
 
-The platform access seed is
-`operations/releases/tenant-platform-bootstrap-access.yaml`. A platform
-administrator must install that seed and the reviewed AuthenticationConfiguration
-change before the first run. It cannot bootstrap its own authority. The
-admission policy restricts CREATE and
-UPDATE to the exact namespaces and object names; Kubernetes RBAC alone cannot
-restrict CREATE by `resourceNames`. ToolHive Role escalation is restricted by
-RBAC to the existing executor Role and by admission to that exact name.
+- `pg-re8ch-exact-access`: the exact release state ConfigMap and the exact
+  agent-runtime Role/RoleBinding in `tenant-infrastructure`;
+- `pg-re8ch-credential-access`: the Role/RoleBinding in `supabase-pg-re8ch`
+  that grants only `get` on `Secret/supabase-pg-re8ch-secrets` to
+  `ServiceAccount/tenant-infrastructure/pg-re8ch-mcp`.
 
-Create the protected GitHub Environment
-`platform-bootstrap-tenant-infrastructure`, require the platform reviewer, and
-provision only `KUBE_API_CA_PEM`. Then dispatch the workflow with the signed
-agent-runtime bundle digest and exact target. Run once with `execute=false`;
-after the server-side preflight succeeds, approve the same digest and target
-with `execute=true`. The ordinary agent-runtime publisher remains
-`requireExisting=true` and takes over subsequent updates.
+The preview and apply use different operation IDs and state directories so an
+observe-only result can never satisfy or suppress the apply operation. The
+workflow never reads a Secret and never uses direct `kubectl apply` or Flux as
+a cluster writer. Read-back returns object names only.
+
+## One-time authority seed
+
+`operations/releases/tenant-platform-bootstrap-access.yaml` is desired state,
+not a self-installing resource. A platform administrator must install this
+reviewed seed once through the platform-owned bounded SSA authority. The seed
+adds the exact namespace Roles/RoleBindings plus the admission policy that
+restricts the bootstrap identity to the five reviewed objects across the two
+namespaces. `escalate` and `bind` are granted only for those exact Role names;
+the bootstrap identity has no Secret read, workload mutation, impersonation or
+cluster-role authority.
+
+After seed read-back and `can-i` evidence, dispatch each target once with
+`execute=true`; that single run previews and applies the same signed digest.
+`execute=false` is optional diagnostics only. Its artifact is not promotable and
+must not be followed by a second build for the same revision and build
+configuration. Then publish the ordinary tenant domain and exact pg-re8ch
+release through their own bounded Cloud SSA workflows.

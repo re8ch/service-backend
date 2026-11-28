@@ -2,64 +2,66 @@ name: tenant-platform-bootstrap
 on:
   workflow_dispatch:
     inputs:
-      bundle_digest: {description: Signed agent-runtime tenant-infrastructure bundle digest, required: true, type: string}
       target:
-        description: Exact bootstrap inventory
+        description: Exact pg-re8ch bootstrap profile
         required: true
         type: choice
-        default: tenant-infrastructure
-        options: [tenant-infrastructure, tenant-observation-access, toolhive-catalog]
-      execute: {description: Create or update the reviewed bootstrap inventory, default: false, type: boolean}
+        options: [pg-re8ch-exact-access, pg-re8ch-credential-access]
+      execute: {description: Apply after the bounded server-side preview, default: false, type: boolean}
 permissions: {contents: read}
-concurrency: {group: tenant-platform-bootstrap, cancel-in-progress: false}
+concurrency:
+  group: 'tenant-platform-bootstrap-${{ inputs.target }}'
+  cancel-in-progress: false
 jobs:
   bootstrap:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: platform-bootstrap-tenant-infrastructure
-    permissions: {contents: read, id-token: write, packages: read}
+    permissions: {contents: read, id-token: write, packages: write}
     env:
       EXECUTOR_AUDIENCE: https://kube-api.re8ch.com/release-executor-tenant-runtime
-      BUNDLE_REFERENCE: ${{ inputs.target == 'toolhive-catalog' && 'ghcr.io/8iops/agent-gitops-release/agent-runtime-domain-toolhive-system' || 'ghcr.io/8iops/agent-gitops-release/agent-runtime-domain-tenant-infrastructure' }}
-      BUNDLE_DIGEST: '${{ inputs.bundle_digest }}'
+      CONTRACT: contracts/releases/bootstrap/tenant-platform-bootstrap-${{ inputs.target }}.yaml
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with: {persist-credentials: false}
     - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415
       with: {version: v1.33.1}
-    - uses: oras-project/setup-oras@8d34698a59f5ffe24821f0b48ab62a3de8b64b20 # v1.2.3
+    - uses: fluxcd/flux2/action@dede56a8fdcd1e0edca28630a979a51415bb56f8
+      with: {version: '2.9.5'}
     - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62
-    - run: python -m pip install --disable-pip-version-check 'PyYAML>=6.0.2'
-    - name: Verify and materialize the immutable bundle
+    - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+      with:
+        registry: ghcr.io
+        username: '${{ github.actor }}'
+        password: '${{ secrets.GITHUB_TOKEN }}'
+    - run: python -m pip install --disable-pip-version-check 'PyYAML>=6.0.2' 'jsonschema>=4.23'
+    - id: profile
+      name: Compile, publish and sign the exact profile once
       run: |
         set -euo pipefail
-        [[ "$BUNDLE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
-        immutable="$BUNDLE_REFERENCE@$BUNDLE_DIGEST"
-        cosign verify --key operations/releases/keys/agent-runtime-static-release.pub \
-          --insecure-ignore-tlog "$immutable" >/dev/null
-        manifest="$RUNNER_TEMP/bundle-manifest.json"
-        oras manifest fetch "$immutable" --output "$manifest"
-        test "$(jq '.layers | length' "$manifest")" = 1
-        test "$(jq -r '.layers[0].mediaType' "$manifest")" = application/vnd.cncf.flux.content.v1.tar+gzip
-        layer_digest="$(jq -r '.layers[0].digest' "$manifest")"
-        [[ "$layer_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-        layer="$RUNNER_TEMP/bundle-layer.tar.gz"
-        oras blob fetch --output "$layer" "$BUNDLE_REFERENCE@$layer_digest"
-        install -d "$RUNNER_TEMP/bundle"
-        tar -xzf "$layer" -C "$RUNNER_TEMP/bundle" release.bundle
-        if [[ '${{ inputs.target }}' == toolhive-catalog ]]; then
-          python operations/releases/toolhive_catalog_bootstrap.py \
-            --bundle "$RUNNER_TEMP/bundle/release.bundle" \
-            --access clusters/re8ch/components/ops/github-actions-cloud-domains-executor-rbac.yaml \
-            --output "$RUNNER_TEMP/bootstrap.yaml"
-        else
-          python operations/releases/tenant_platform_bootstrap.py \
-            --bundle "$RUNNER_TEMP/bundle/release.bundle" \
-            --access clusters/re8ch/components/ops/github-actions-agent-runtime-executor-rbac.yaml \
-            ${{ inputs.target == 'tenant-observation-access' && '--role-only' || '' }} \
-            --output "$RUNNER_TEMP/bootstrap.yaml"
-        fi
+        case '${{ inputs.target }}' in pg-re8ch-exact-access|pg-re8ch-credential-access) ;; *) exit 1;; esac
+        source_path="operations/releases/tenant-platform-bootstrap/${{ inputs.target }}"
+        kubectl kustomize "$source_path" > "$RUNNER_TEMP/rendered.yaml"
+        python operations/releases/unified_bundle.py --contract "$CONTRACT" --rendered "$RUNNER_TEMP/rendered.yaml" \
+          --output "$RUNNER_TEMP/release.bundle" > "$RUNNER_TEMP/bundle-metadata.json"
+        release_id="$(python -c 'import sys,yaml; print(yaml.safe_load(open(sys.argv[1]))["metadata"]["name"])' "$CONTRACT")"
+        target_namespace="$(python -c 'import sys,yaml; print(yaml.safe_load(open(sys.argv[1]))["spec"]["target"]["namespace"])' "$CONTRACT")"
+        reference="oci://ghcr.io/re8ch/service-backend-release/$release_id"
+        install -d "$RUNNER_TEMP/oci"
+        cp "$RUNNER_TEMP/release.bundle" "$RUNNER_TEMP/bundle-metadata.json" "$RUNNER_TEMP/oci/"
+        flux push artifact "$reference:run-${GITHUB_RUN_ID}" --path "$RUNNER_TEMP/oci" --reproducible \
+          --source "https://github.com/${GITHUB_REPOSITORY}" --revision "main@sha1:${GITHUB_SHA}" \
+          --annotations "delivery.re8ch.com/release-id=$release_id" --output json > "$RUNNER_TEMP/oci-result.json"
+        digest="$(jq -r .digest "$RUNNER_TEMP/oci-result.json")"
+        cosign sign --yes "${reference#oci://}@$digest"
+        cosign verify --certificate-identity \
+          'https://github.com/re8ch/service-backend/.github/workflows/tenant-platform-bootstrap.yml@refs/heads/main' \
+          --certificate-oidc-issuer https://token.actions.githubusercontent.com "${reference#oci://}@$digest" >/dev/null
+        echo "reference=$reference" >> "$GITHUB_OUTPUT"
+        echo "digest=$digest" >> "$GITHUB_OUTPUT"
+        echo "release_id=$release_id" >> "$GITHUB_OUTPUT"
+        echo "namespace=$target_namespace" >> "$GITHUB_OUTPUT"
     - name: Acquire exact GitHub OIDC identity
       env: {KUBE_API_CA: '${{ secrets.KUBE_API_CA_PEM }}'}
       run: |
@@ -68,48 +70,70 @@ jobs:
         curl -fsS --get -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
           --data-urlencode "audience=$EXECUTOR_AUDIENCE" "$ACTIONS_ID_TOKEN_REQUEST_URL" > "$RUNNER_TEMP/oidc.json"
         token="$(jq -r .value "$RUNNER_TEMP/oidc.json")"; echo "::add-mask::$token"
-        OIDC_TOKEN="$token" python - <<'PY'
-        import base64, json, os
-        encoded = os.environ["OIDC_TOKEN"].split(".")[1]
-        claims = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
-        allowed = ["aud", "environment", "event_name", "ref", "repository", "repository_id",
-                   "repository_owner_id", "repository_visibility", "runner_environment", "workflow_ref"]
-        print("OIDC authorization claims: " + json.dumps({key: claims.get(key) for key in allowed}, sort_keys=True))
-        PY
-        kubeconfig="$RUNNER_TEMP/bootstrap.kubeconfig"
-        kubectl config --kubeconfig "$kubeconfig" set-cluster re8ch --server=https://kube-api.service.re8ch.com \
+        export KUBECONFIG="$RUNNER_TEMP/bootstrap.kubeconfig"
+        kubectl config set-cluster re8ch --server=https://kube-api.service.re8ch.com \
           --certificate-authority="$RUNNER_TEMP/re8ch-ca.crt" --embed-certs=true
-        kubectl config --kubeconfig "$kubeconfig" set-credentials bootstrap --token="$token"
-        kubectl config --kubeconfig "$kubeconfig" set-context bootstrap --cluster=re8ch --user=bootstrap
-        kubectl config --kubeconfig "$kubeconfig" use-context bootstrap
-        echo "KUBECONFIG=$kubeconfig" >> "$GITHUB_ENV"
-    - name: Prove bootstrap boundaries
+        kubectl config set-credentials bootstrap --token="$token"
+        kubectl config set-context bootstrap --cluster=re8ch --user=bootstrap
+        kubectl config use-context bootstrap
+        echo "KUBECONFIG=$KUBECONFIG" >> "$GITHUB_ENV"
+    - name: Prove exact seed authority and denials
       run: |
         set -euo pipefail
-        if [[ '${{ inputs.target }}' == toolhive-catalog ]]; then
-          ns=toolhive-system
-          test "$(kubectl auth can-i update role/agent-runtime-domain-toolhive-system -n "$ns")" = yes
+        ns='${{ steps.profile.outputs.namespace }}'
+        test "$(kubectl auth can-i create roles -n "$ns")" = yes
+        test "$(kubectl auth can-i create rolebindings -n "$ns")" = yes
+        if [[ '${{ inputs.target }}' == pg-re8ch-exact-access ]]; then
           test "$(kubectl auth can-i create configmaps -n "$ns")" = yes
-          test "$(kubectl auth can-i get configmap/re8ch-approved-tool-catalog -n "$ns")" = yes
         else
-          ns=tenant-infrastructure
-          test "$(kubectl auth can-i create deployments -n "$ns")" = yes
-          test "$(kubectl auth can-i get role/agent-runtime-domain-tenant-infrastructure -n "$ns")" = yes
-          test "$(kubectl auth can-i update role/agent-runtime-domain-tenant-infrastructure -n "$ns")" = yes
-          test "$(kubectl auth can-i get rolebinding/agent-runtime-domain-tenant-infrastructure -n "$ns")" = yes
-          test "$(kubectl auth can-i get configmap/ssa-state-agent-runtime-domain-tenant-infrastructure -n "$ns")" = yes
+          test "$(kubectl auth can-i get secret/supabase-pg-re8ch-secrets -n "$ns")" = no
         fi
-        for denied in "get secrets -n $ns" "create secrets -n $ns" "create deployments -n default" \
-          "create roles -n $ns" "create rolebindings -n $ns" "create clusterroles" "impersonate users"; do
+        for denied in "get secrets -n tenant-infrastructure" "list secrets -n supabase-pg-re8ch" \
+          "create deployments -n $ns" 'create clusterroles' 'impersonate users'; do
           read -r -a request <<<"$denied"; test "$(kubectl auth can-i "${request[@]}")" = no
         done
-    - name: Server-side preflight and optional bootstrap
-      env: {EXECUTE: '${{ inputs.execute }}'}
+    - name: Bounded SSA preview and optional apply
+      env:
+        EXECUTE: '${{ inputs.execute }}'
+        OCI_REFERENCE: '${{ steps.profile.outputs.reference }}'
+        OCI_DIGEST: '${{ steps.profile.outputs.digest }}'
+        RELEASE_ID: '${{ steps.profile.outputs.release_id }}'
       run: |
         set -euo pipefail
-        kubectl apply --server-side --force-conflicts --dry-run=server --field-manager=re8ch-platform-bootstrap \
-          -f "$RUNNER_TEMP/bootstrap.yaml" -o name
+        preview_root="$RUNNER_TEMP/preview-state"; install -d "$preview_root/state" "$preview_root/results/$RELEASE_ID"
+        python operations/releases/operation_materialize.py request --contract "$CONTRACT" \
+          --metadata "$RUNNER_TEMP/bundle-metadata.json" --state-dir "$preview_root" \
+          --reference "$OCI_REFERENCE" --digest "$OCI_DIGEST" --output "$RUNNER_TEMP/preview-operation.json"
+        python operations/releases/ssa_executor.py --observe-only --contract "$CONTRACT" \
+          --operation "$RUNNER_TEMP/preview-operation.json" --bundle "$RUNNER_TEMP/release.bundle" --state-dir "$preview_root" \
+          > "$RUNNER_TEMP/preview.json"
         if [[ "$EXECUTE" == true ]]; then
-          kubectl apply --server-side --force-conflicts --field-manager=re8ch-platform-bootstrap \
-            -f "$RUNNER_TEMP/bootstrap.yaml" -o name
+          apply_root="$RUNNER_TEMP/apply-state"; install -d "$apply_root/state" "$apply_root/results/$RELEASE_ID"
+          python operations/releases/operation_materialize.py request --contract "$CONTRACT" \
+            --metadata "$RUNNER_TEMP/bundle-metadata.json" --state-dir "$apply_root" \
+            --reference "$OCI_REFERENCE" --digest "$OCI_DIGEST" --output "$RUNNER_TEMP/apply-operation.json"
+          python operations/releases/ssa_executor.py --apply-only --contract "$CONTRACT" \
+            --operation "$RUNNER_TEMP/apply-operation.json" --bundle "$RUNNER_TEMP/release.bundle" --state-dir "$apply_root" \
+            > "$RUNNER_TEMP/result.json"
         fi
+    - name: Read back exact objects without credentials
+      if: inputs.execute
+      run: |
+        set -euo pipefail
+        ns='${{ steps.profile.outputs.namespace }}'
+        if [[ '${{ inputs.target }}' == pg-re8ch-exact-access ]]; then
+          kubectl get configmap/ssa-state-agent-runtime-exact-pg-re8ch-mcp role/agent-runtime-exact-pg-re8ch-mcp \
+            rolebinding/agent-runtime-exact-pg-re8ch-mcp -n "$ns" -o name
+        else
+          kubectl get role/pg-re8ch-mcp-upstream-credential rolebinding/pg-re8ch-mcp-upstream-credential \
+            -n "$ns" -o name
+        fi
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: always()
+      with:
+        name: tenant-platform-bootstrap-${{ inputs.target }}-${{ github.run_id }}
+        path: |
+          ${{ runner.temp }}/preview.json
+          ${{ runner.temp }}/result.json
+        retention-days: 30
+        if-no-files-found: warn
