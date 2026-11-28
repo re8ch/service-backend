@@ -6,9 +6,9 @@ executor is the only platform delivery writer.
 
 ## Authority
 
-[`operations/flux-federation/authority.yaml`](../flux-federation/authority.yaml)
-is the delivery ledger. Each target declares `deliveryMode:
-github-actions-ssa` and `objectOwnership: single-active-writer`.
+[`operations/delivery/authority.yaml`](../delivery/authority.yaml) is the
+delivery ledger. It declares the bounded executor as the sole writer and binds
+each domain to its repository, workflow and protected Environment.
 
 Kubernetes is runtime authority. A merged declaration, successful build or
 accepted grant is not completion evidence.
