@@ -113,10 +113,16 @@ jobs:
         RELEASE_ID: '${{ steps.profile.outputs.release_id }}'
       run: |
         set -euo pipefail
+        materialize_args=()
+        if [[ '${{ inputs.target }}' == catalog-runtime-exact-access ]]; then
+          materialize_args=(--action force-reconcile --force-object \
+            rbac.authorization.k8s.io/Role/tenant-infrastructure/agent-runtime-exact-catalog-runtime-manager)
+        fi
         preview_root="$RUNNER_TEMP/preview-state"; install -d "$preview_root/state" "$preview_root/results/$RELEASE_ID"
         python operations/releases/operation_materialize.py request --contract "$CONTRACT" \
           --metadata "$RUNNER_TEMP/bundle-metadata.json" --state-dir "$preview_root" \
-          --reference "$OCI_REFERENCE" --digest "$OCI_DIGEST" --output "$RUNNER_TEMP/preview-operation.json"
+          --reference "$OCI_REFERENCE" --digest "$OCI_DIGEST" --output "$RUNNER_TEMP/preview-operation.json" \
+          "${materialize_args[@]}"
         python operations/releases/ssa_executor.py --observe-only --contract "$CONTRACT" \
           --operation "$RUNNER_TEMP/preview-operation.json" --bundle "$RUNNER_TEMP/release.bundle" --state-dir "$preview_root" \
           > "$RUNNER_TEMP/preview.json"
@@ -124,7 +130,8 @@ jobs:
           apply_root="$RUNNER_TEMP/apply-state"; install -d "$apply_root/state" "$apply_root/results/$RELEASE_ID"
           python operations/releases/operation_materialize.py request --contract "$CONTRACT" \
             --metadata "$RUNNER_TEMP/bundle-metadata.json" --state-dir "$apply_root" \
-            --reference "$OCI_REFERENCE" --digest "$OCI_DIGEST" --output "$RUNNER_TEMP/apply-operation.json"
+            --reference "$OCI_REFERENCE" --digest "$OCI_DIGEST" --output "$RUNNER_TEMP/apply-operation.json" \
+            "${materialize_args[@]}"
           python operations/releases/ssa_executor.py --apply-only --contract "$CONTRACT" \
             --operation "$RUNNER_TEMP/apply-operation.json" --bundle "$RUNNER_TEMP/release.bundle" --state-dir "$apply_root" \
             > "$RUNNER_TEMP/result.json"

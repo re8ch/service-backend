@@ -11,7 +11,9 @@ four exact profiles:
   `ServiceAccount/tenant-infrastructure/pg-re8ch-mcp`;
 - `catalog-runtime-exact-access`: the existing Catalog accepted-state ConfigMap
   and exact release Role/RoleBinding, including the reviewed public HTTPRoute
-  and DNS-authority Ingress object bounds;
+  and DNS-authority Ingress object bounds. Its one-time bootstrap uses a
+  `force-reconcile` only for that exact Role because the pre-existing atomic
+  RBAC `rules` field is owned by the historical platform SSA manager;
 - `tenant-service-api-exact-access`: the accepted-state ConfigMap and exact
   release Role/RoleBinding required to create the independent tenant-service
   runtime before the canonical route changes.
@@ -24,7 +26,10 @@ this bootstrap concern.
 The preview and apply use different operation IDs and state directories so an
 observe-only result can never satisfy or suppress the apply operation. The
 workflow never reads a Secret and never uses direct `kubectl apply` or Flux as
-a cluster writer. Read-back returns object names only.
+a cluster writer. The Catalog ownership transfer is contract-authorized for
+only `Role/tenant-infrastructure/agent-runtime-exact-catalog-runtime-manager`;
+all other objects and profiles use ordinary reconciliation. Read-back returns
+object names only.
 
 ## One-time authority seed
 

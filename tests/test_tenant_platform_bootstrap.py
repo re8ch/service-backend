@@ -21,6 +21,10 @@ def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
     assert 'operations/releases/ssa_executor.py --observe-only' in text
     assert 'operations/releases/ssa_executor.py --apply-only' in text
     assert 'kubectl apply' not in text and '--force-conflicts' not in text
+    assert 'materialize_args=()' in text
+    assert 'materialize_args=(--action force-reconcile --force-object' in text
+    assert ('rbac.authorization.k8s.io/Role/tenant-infrastructure/'
+            'agent-runtime-exact-catalog-runtime-manager') in text
     assert ('pg-re8ch-exact-access|pg-re8ch-credential-access|'
             'catalog-runtime-exact-access|tenant-service-api-exact-access') in text
     assert 'preview_root=' in text and 'apply_root=' in text
@@ -79,6 +83,20 @@ def test_profiles_compile_against_their_strict_contracts(tmp_path):
             '--contract',f'contracts/releases/bootstrap/tenant-platform-bootstrap-{name}.yaml',
             '--rendered',str(rendered_path),'--output',str(tmp_path/f'{name}.bundle')],
             cwd=ROOT,check=True,capture_output=True,text=True)
+
+def test_only_existing_catalog_role_allows_reviewed_ownership_takeover():
+    contracts = {
+        name: yaml.safe_load((ROOT / 'contracts/releases/bootstrap' /
+            f'tenant-platform-bootstrap-{name}.yaml').read_text())
+        for name in ALL_PROFILES
+    }
+    force_object = ('rbac.authorization.k8s.io/Role/tenant-infrastructure/'
+                    'agent-runtime-exact-catalog-runtime-manager')
+    assert contracts['catalog-runtime-exact-access']['spec']['authorization'][
+        'forceConflictObjects'] == [force_object]
+    for name, contract in contracts.items():
+        if name != 'catalog-runtime-exact-access':
+            assert 'forceConflictObjects' not in contract['spec']['authorization']
 
 def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
     items=docs('operations/releases/tenant-platform-bootstrap-access.yaml')

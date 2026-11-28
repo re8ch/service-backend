@@ -17,6 +17,8 @@ spec:
     fieldManager: re8ch-release/catalog-runtime-exact-bootstrap
     resources: [core/ConfigMap, rbac.authorization.k8s.io/Role, rbac.authorization.k8s.io/RoleBinding]
     objectNames: [ssa-state-agent-runtime-exact-catalog-runtime-manager, agent-runtime-exact-catalog-runtime-manager]
+    forceConflictObjects:
+    - rbac.authorization.k8s.io/Role/tenant-infrastructure/agent-runtime-exact-catalog-runtime-manager
     allowClusterScoped: false
     requireExisting: false
   inventory: {digest: sha256:fab30349c0f94c9a5e117da66ff5d2174b0d18dc0e04ce8370c48743006a85ed}
