@@ -40,7 +40,7 @@ rules:
   verbs: [create]
 - apiGroups: [networking.k8s.io]
   resources: [networkpolicies, ingresses]
-  resourceNames: [pg-re8ch-mcp, pg-re8ch-mcp-dns-authority]
+  resourceNames: [pg-re8ch-mcp, pg-re8ch-mcp-dns-authority, tenant-control-controller-from-pg-re8ch-mcp]
   verbs: [get, patch, update]
 - apiGroups: [networking.k8s.io]
   resources: [networkpolicies, ingresses]
