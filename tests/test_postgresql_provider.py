@@ -22,7 +22,10 @@ provider_spec.loader.exec_module(provider)
 
 class FakeKube:
     def __init__(self):
-        self.secrets = {"mcp-catalog-database": {"metadata": {"labels": {}}, "data": {}}}
+        self.secrets = {
+            "mcp-catalog-database": {"metadata": {"labels": {}}, "data": {}},
+            "re8ch-commerce-db-credentials": {"metadata": {"labels": {}, "annotations": {}}, "data": {}},
+        }
         self.status = None
 
     def get(self, plural, name, namespace=None, api=None):
@@ -39,9 +42,10 @@ class FakeKube:
         return self.secrets[value["metadata"]["name"]]
 
     def patch(self, plural, name, value, namespace=None, api=None):
-        assert plural == "secrets" and namespace in {"credential-broker", "tenant-infrastructure"}
+        assert plural == "secrets" and namespace in {"credential-broker", "tenant-infrastructure", "re8ch-default"}
         secret = self.secrets[name]
-        secret["metadata"]["labels"].update(value["metadata"]["labels"])
+        secret["metadata"]["labels"].update(value["metadata"].get("labels", {}))
+        secret["metadata"].setdefault("annotations", {}).update(value["metadata"].get("annotations", {}))
         for key, item in value.get("stringData", {}).items():
             secret["data"][key] = base64.b64encode(item.encode()).decode()
         return secret
@@ -61,6 +65,9 @@ class FakePigsty:
 
     def ensure_catalog_runtime(self, role, password):
         self.calls.append(("ensure_catalog_runtime", role, bool(password)))
+
+    def verify_database(self, database):
+        self.calls.append(("verify_database", database))
 
     def login(self, role, enabled):
         self.calls.append(("login", role, enabled))
@@ -99,12 +106,22 @@ def test_suspend_and_delete_use_pigsty_role_and_database_lifecycle():
     assert kube.status["phase"] == "Deleted" and FakePigsty.calls[-1][0] == "drop"
 
 
-def test_admin_authority_is_adopted_but_not_provisioned():
+def test_re8ch_authority_verifies_existing_database_binding_without_provisioning():
     kube = FakeKube(); FakePigsty.calls = []
-    provider.reconcile(kube, instance("admin", "postgresql-shared", parameters={}), FakePigsty)
-    assert kube.status["phase"] == "Ready"
-    assert kube.status["access"]["authorityRefs"] == ["pg-identity", "pg-billing", "pg-re8ch"]
-    assert FakePigsty.calls == []
+    provider.reconcile(kube, instance("re8ch", "pg-re8ch", parameters={}), FakePigsty)
+    assert kube.status is None
+    assert FakePigsty.calls == [("verify_database", "re8ch_commerce")]
+    assert kube.secrets["re8ch-commerce-db-credentials"]["metadata"]["annotations"] == {
+        "re8ch.com/database-state": "Ready",
+    }
+
+
+def test_admin_authorities_are_left_to_official_supabase_mcp_reconciler():
+    for name in ("pg-identity", "pg-billing"):
+        kube = FakeKube(); FakePigsty.calls = []
+        provider.reconcile(kube, instance("admin", name, parameters={}), FakePigsty)
+        assert kube.status is None
+        assert FakePigsty.calls == []
 
 
 def test_catalog_runtime_uses_fixed_existing_database_profile_and_broker_url():

@@ -865,18 +865,19 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
         return
     if service_class == "database.postgresql.shared.v1":
         # Tenant-created databases are reconciled by the independently released
-        # provider. The three existing Admin authorities are adopted here so
-        # their native Supabase MCP endpoints remain ordinary Service Instances.
+        # provider. Existing authorities publish their official Supabase MCP
+        # endpoints as ordinary Service Instances without coupling Catalog
+        # registration to this execution adapter.
         adopted = {
-            "pg-re8ch": ("supabase-pg-re8ch", "supabase-studio", "http://supabase-studio.supabase-pg-re8ch.svc.cluster.local:3000/mcp"),
-            "pg-identity": ("supabase-identity", "supabase-identity-studio", "http://supabase-identity-studio.supabase-identity.svc.cluster.local:3000/mcp"),
-            "pg-billing": ("supabase-billing", "supabase-billing-studio", "http://supabase-billing-studio.supabase-billing.svc.cluster.local:3000/mcp"),
+            ("re8ch", "pg-re8ch"): ("supabase-pg-re8ch", "supabase-studio", "http://supabase-studio.supabase-pg-re8ch.svc.cluster.local:3000/api/mcp"),
+            ("admin", "pg-identity"): ("supabase-identity", "supabase-identity-studio", "http://supabase-identity-studio.supabase-identity.svc.cluster.local:3000/api/mcp"),
+            ("admin", "pg-billing"): ("supabase-billing", "supabase-billing-studio", "http://supabase-billing-studio.supabase-billing.svc.cluster.local:3000/api/mcp"),
         }
-        target = adopted.get(meta["name"]) if tenant == "admin" else None
+        target = adopted.get((tenant, meta["name"]))
         if not target:
             return
         if spec.get("parameters") or spec.get("plan") != "standard":
-            raise PermissionError("Admin PostgreSQL adoption is parameterless")
+            raise PermissionError("PostgreSQL authority adoption is parameterless")
         if lifecycle in {"Suspended", "Deleting"}:
             phase = "Suspended" if lifecycle == "Suspended" else "Deleted"
             kube.patch_status("tenantserviceinstances", meta["name"], {
@@ -891,7 +892,7 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
             raise RuntimeError("Supabase Studio MCP service endpoint is not ready")
         kube.patch_status("tenantserviceinstances", meta["name"], {
             "observedGeneration": meta.get("generation", 1), "phase": "Ready", "reason": None,
-            "access": {"accessRef": f"capability://supabase-mcp/admin/{meta['name']}",
+            "access": {"accessRef": f"capability://supabase-mcp/{tenant}/{meta['name']}",
                        "mcpRef": endpoint, "credentialMaterialReturned": False},
             "humanCredentialRef": None,
             "conditions": [control.condition("Ready", True, "NativeSupabaseMCPReady")],
