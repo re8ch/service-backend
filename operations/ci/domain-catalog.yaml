@@ -67,7 +67,7 @@ focused_suites:
     - operations/releases/compile_main_domain_ssa.py
     - operations/releases/unified_bundle.py
     - operations/workspace-controller/workspace.py
-    - operations/flux-federation/validate.py
+    - operations/delivery/validate.py
     - tests/test_domain_reconcilers.py
     - tests/test_main_domain_ssa.py
     - tests/test_flux_controller_ha.py
@@ -103,7 +103,7 @@ domains:
       - clusters/re8ch/domains/agent-runtime/**
       - operations/agent-runtime/**
       - clusters/re8ch/flux-federation/**
-      - operations/flux-federation/**
+      - operations/delivery/**
     roots:
       - platform/workspace-controller
       - clusters/re8ch/components/gitops-events
@@ -351,7 +351,7 @@ check_paths:
   encrypted: [contracts/infrastructure/**, operations/infrastructure-contract/**, clusters/re8ch/secrets/**]
   public_authority: [operations/network/**, platform/advanced-fabric/**, platform/among-clusters/**, operations/scripts/validate-r640-public-authority.py]
   domain_bundles: [clusters/re8ch/domains/**, operations/releases/compile_domain_bundles.py]
-  federation: [operations/flux-federation/**, clusters/re8ch/flux-federation/**]
+  delivery: [operations/delivery/**]
 
 # Input declarations select tests and fingerprint reviewed main-baseline candidates.
 # Directory patterns include new and removed members, not just existing files.
@@ -490,7 +490,7 @@ validation_units:
     data:
     - clusters/re8ch/**
     - operations/releases/runtime-authority.yaml
-    - operations/flux-federation/**
+    - operations/delivery/**
     - platform/**
     helpers: []
     tools: []

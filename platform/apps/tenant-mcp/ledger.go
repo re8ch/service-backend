@@ -50,6 +50,18 @@ func openLedger(path string) (*runtimeDB, error) {
 		previous_revision TEXT, operation_key TEXT NOT NULL, actor TEXT NOT NULL, created_at TEXT NOT NULL,
 		UNIQUE(tenant_ref, operation_key));
 		CREATE INDEX IF NOT EXISTS mcp_catalog_current ON mcp_catalog_revisions(tenant_ref,service_name,created_at);
+		CREATE UNIQUE INDEX IF NOT EXISTS mcp_catalog_revision_owner
+			ON mcp_catalog_revisions(revision,tenant_ref,service_name);
+		CREATE TABLE IF NOT EXISTS tool_registrations (
+			registration_ref TEXT PRIMARY KEY, revision TEXT NOT NULL, tenant_ref TEXT NOT NULL,
+			service_name TEXT NOT NULL, tool_name TEXT NOT NULL, input_schema_json TEXT NOT NULL,
+			tool_definition_json TEXT NOT NULL, schema_sha256 TEXT NOT NULL,
+			definition_sha256 TEXT NOT NULL, created_at TEXT NOT NULL,
+			FOREIGN KEY(revision,tenant_ref,service_name)
+				REFERENCES mcp_catalog_revisions(revision,tenant_ref,service_name),
+			UNIQUE(revision,tool_name));
+		CREATE INDEX IF NOT EXISTS tool_registrations_catalog_lookup
+			ON tool_registrations(tenant_ref,service_name,tool_name,revision);
 		CREATE TABLE IF NOT EXISTS mcp_catalog_heads (
 			tenant_ref TEXT NOT NULL, service_name TEXT NOT NULL, revision TEXT NOT NULL,
 			PRIMARY KEY(tenant_ref,service_name), FOREIGN KEY(revision) REFERENCES mcp_catalog_revisions(revision));

@@ -1,0 +1,23 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata: {name: tenant-platform-bootstrap-tenant-service-api-exact-access}
+spec:
+  authorityDomain: platform-bootstrap
+  target: {cluster: re8ch, namespace: tenant-infrastructure}
+  source: {renderer: kustomize, revision: github-main-reviewed, repository: re8ch/service-backend, path: operations/releases/tenant-platform-bootstrap/tenant-service-api-exact-access}
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/tenant-platform-bootstrap.yml
+    ref: refs/heads/main
+    environment: platform-bootstrap-tenant-infrastructure
+    audience: https://kube-api.re8ch.com/release-executor-tenant-runtime
+    signer: https://github.com/re8ch/service-backend/.github/workflows/tenant-platform-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/tenant-service-api-exact-bootstrap
+    resources: [core/ConfigMap, rbac.authorization.k8s.io/Role, rbac.authorization.k8s.io/RoleBinding]
+    objectNames: [ssa-state-agent-runtime-exact-tenant-service-api-manager, agent-runtime-exact-tenant-service-api-manager]
+    allowClusterScoped: false
+    requireExisting: false
+  inventory: {digest: sha256:4b8c9832d64ebd4953cf099a67afd6db6072988e763bf1f561a3eda47e0b6726}
+  lifecycle: {prune: false, healthTimeoutSeconds: 120, protectedKinds: [Namespace, CustomResourceDefinition, PersistentVolume, PersistentVolumeClaim, StorageClass], deletionAllowlist: []}

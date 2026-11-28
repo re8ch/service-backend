@@ -279,12 +279,14 @@ type controlPlaneAuthenticationInput struct {
 }
 
 type platformBackend struct {
-	URL       string `json:"url"`
-	AuthMode  string `json:"authMode,omitempty"`
-	Namespace string `json:"namespace"`
-	Secret    string `json:"secret"`
-	SecretKey string `json:"secretKey"`
-	Header    string `json:"header"`
+	URL               string `json:"url"`
+	AuthMode          string `json:"authMode,omitempty"`
+	Namespace         string `json:"namespace"`
+	Secret            string `json:"secret"`
+	SecretKey         string `json:"secretKey"`
+	UsernameSecretKey string `json:"usernameSecretKey,omitempty"`
+	PasswordSecretKey string `json:"passwordSecretKey,omitempty"`
+	Header            string `json:"header"`
 }
 
 // Defaults are also published as the GitOps module registry. Runtime configuration
@@ -331,6 +333,44 @@ func platformCredential(ctx context.Context, backend platformBackend) (string, e
 		return "", errors.New("invalid platform credential")
 	}
 	return string(value), nil
+}
+
+func platformBasicCredentials(ctx context.Context, backend platformBackend) (string, string, error) {
+	return platformBasicCredentialsWith(ctx, backend, kubeRequest)
+}
+
+func platformBasicCredentialsWith(ctx context.Context, backend platformBackend, request func(context.Context, string, string, any) (map[string]any, error)) (string, string, error) {
+	secret, err := platformCredentialSecret(ctx, "/api/v1/namespaces/"+backend.Namespace+"/secrets/"+backend.Secret, request)
+	if err != nil {
+		return "", "", err
+	}
+	data, ok := secret["data"].(map[string]any)
+	if !ok {
+		return "", "", errors.New("invalid platform Basic credential")
+	}
+	decode := func(key string) (string, error) {
+		encoded, ok := data[key].(string)
+		if !ok {
+			return "", errors.New("missing platform Basic credential")
+		}
+		value, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil || len(value) == 0 {
+			return "", errors.New("invalid platform Basic credential")
+		}
+		return string(value), nil
+	}
+	username, err := decode(backend.UsernameSecretKey)
+	if err != nil {
+		return "", "", err
+	}
+	if strings.Contains(username, ":") {
+		return "", "", errors.New("invalid platform Basic username")
+	}
+	password, err := decode(backend.PasswordSecretKey)
+	if err != nil {
+		return "", "", err
+	}
+	return username, password, nil
 }
 
 // Retry only this idempotent credential GET, never an MCP tool invocation.
@@ -384,6 +424,18 @@ type platformAuthTransport struct {
 	header          string
 	connecting      *atomic.Bool
 	connectDeadline time.Time
+}
+
+type platformBasicAuthTransport struct {
+	base     http.RoundTripper
+	username string
+	password string
+}
+
+func (t platformBasicAuthTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	copy := req.Clone(req.Context())
+	copy.SetBasicAuth(t.username, t.password)
+	return t.base.RoundTrip(copy)
 }
 
 func (t platformAuthTransport) RoundTrip(req *http.Request) (*http.Response, error) {

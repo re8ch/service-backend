@@ -168,6 +168,12 @@ jobs:
           export KUBECONFIG="$kubeconfig"
           state_name="$(python operations/releases/operation_materialize.py state-name --release-id "$RELEASE_ID")"
           test "$(kubectl auth can-i patch "configmap/$state_name" -n "$TARGET_NAMESPACE")" = yes
+          if [[ "$RELEASE_ID" == main-tenant-runtime-platform-bootstrap-admission ]]; then
+            test "$(kubectl auth can-i patch validatingadmissionpolicy/github-tenant-platform-bootstrap)" = yes
+            test "$(kubectl auth can-i patch validatingadmissionpolicybinding/github-tenant-platform-bootstrap)" = yes
+            test "$(kubectl auth can-i create validatingadmissionpolicies.admissionregistration.k8s.io)" = no
+            test "$(kubectl auth can-i delete validatingadmissionpolicy/github-tenant-platform-bootstrap)" = no
+          fi
           for denied in "create configmaps -n $TARGET_NAMESPACE" "get secrets -n $TARGET_NAMESPACE" \
             'patch kustomizations.kustomize.toolkit.fluxcd.io -n flux-system' "get pods/log -n $TARGET_NAMESPACE" \
             "create serviceaccounts/token -n $TARGET_NAMESPACE" 'impersonate users'; do
@@ -208,11 +214,15 @@ jobs:
               main-operations-ui-headlamp) takeover_object=apps/Deployment/headlamp/headlamp ;;
               main-tenant-runtime-ai-operations) takeover_object=apps/Deployment/ai-operations/re8ch-cloud-platform ;;
               main-tenant-runtime-scheduling-system) takeover_object=apps/Deployment/scheduling-system/penrose-controller ;;
+              main-tenant-runtime-platform-bootstrap-admission) takeover_object=admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/github-tenant-platform-bootstrap ;;
               *) echo 'No reviewed deployment takeover for this release' >&2; exit 1 ;;
             esac
             takeover_args=(--action force-reconcile --force-object "$takeover_object")
             if [[ "$RELEASE_ID" == main-operations-ui-headlamp ]]; then
               takeover_args+=(--force-object core/ConfigMap/headlamp/headlamp-public-edge-v033-mb4t89f2c6)
+            fi
+            if [[ "$RELEASE_ID" == main-tenant-runtime-platform-bootstrap-admission ]]; then
+              takeover_args+=(--force-object admissionregistration.k8s.io/ValidatingAdmissionPolicyBinding/_/github-tenant-platform-bootstrap)
             fi
           fi
           python operations/releases/operation_materialize.py request --contract "$CONTRACT" --metadata "$RUNNER_TEMP/pulled/bundle-metadata.json" \

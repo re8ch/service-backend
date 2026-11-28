@@ -1,4 +1,4 @@
--- Apply to re8ch_billing through the reviewed postgres_admin_sql workflow only.
+-- Apply to re8ch_billing through the reviewed database-native Supabase MCP workflow only.
 -- Runtime credentials remain server-held; this migration contains no secrets.
 
 begin transaction isolation level serializable;
@@ -71,6 +71,32 @@ create table if not exists tenant_runtime.mcp_catalog_revisions (
   previous_revision text, operation_key text not null, actor text not null, created_at text not null,
   unique(tenant_ref,operation_key));
 create index if not exists mcp_catalog_current on tenant_runtime.mcp_catalog_revisions(tenant_ref,service_name,created_at);
+create unique index if not exists mcp_catalog_revision_owner
+  on tenant_runtime.mcp_catalog_revisions(revision,tenant_ref,service_name);
+create table if not exists tenant_runtime.tool_registrations (
+  registration_ref text primary key check (registration_ref ~ '^toolreg_[a-f0-9]{32}$'),
+  revision text not null, tenant_ref text not null, service_name text not null,
+  tool_name text not null check (tool_name ~ '^[a-z][a-z0-9_]{0,127}$'),
+  input_schema_json text not null, tool_definition_json text not null,
+  schema_sha256 text not null check (schema_sha256 ~ '^[a-f0-9]{64}$'),
+  definition_sha256 text not null check (definition_sha256 ~ '^[a-f0-9]{64}$'),
+  created_at text not null,
+  foreign key (revision,tenant_ref,service_name)
+    references tenant_runtime.mcp_catalog_revisions(revision,tenant_ref,service_name),
+  unique(revision,tool_name));
+create index if not exists tool_registrations_catalog_lookup
+  on tenant_runtime.tool_registrations(tenant_ref,service_name,tool_name,revision);
+comment on table tenant_runtime.tool_registrations is
+  'Immutable per-tool projection of an MCP Catalog revision; registration approval remains in the Catalog authority.';
+alter table tenant_runtime.tool_registrations enable row level security;
+do $$ begin
+  create policy tool_registrations_runtime_read on tenant_runtime.tool_registrations
+    for select to billing_commerce_runtime using (true);
+exception when duplicate_object then null; end $$;
+do $$ begin
+  create policy tool_registrations_runtime_insert on tenant_runtime.tool_registrations
+    for insert to billing_commerce_runtime with check (true);
+exception when duplicate_object then null; end $$;
 create table if not exists tenant_runtime.mcp_catalog_heads (
   tenant_ref text not null, service_name text not null, revision text not null references tenant_runtime.mcp_catalog_revisions(revision),
   primary key(tenant_ref,service_name));
@@ -89,5 +115,6 @@ create table if not exists tenant_runtime.credential_adoptions (
 grant usage on schema tenant_runtime to billing_commerce_runtime;
 grant select,insert,update,delete on all tables in schema tenant_runtime to billing_commerce_runtime;
 grant usage,select on all sequences in schema tenant_runtime to billing_commerce_runtime;
+revoke update,delete on tenant_runtime.tool_registrations from billing_commerce_runtime;
 
 commit;

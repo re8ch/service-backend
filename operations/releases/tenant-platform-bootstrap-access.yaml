@@ -6,23 +6,107 @@ spec:
   failurePolicy: Fail
   matchConstraints:
     resourceRules:
-    - apiGroups: ["", apps, policy, networking.k8s.io, gateway.networking.k8s.io, cilium.io, rbac.authorization.k8s.io]
+    - apiGroups: ["", rbac.authorization.k8s.io]
       apiVersions: ["*"]
       operations: [CREATE, UPDATE]
-      resources: [configmaps, persistentvolumeclaims, serviceaccounts, services, deployments, daemonsets, poddisruptionbudgets, networkpolicies, httproutes, ciliumnetworkpolicies, roles]
+      resources: [configmaps, roles, rolebindings]
   matchConditions:
   - name: bootstrap-group
     expression: "'re8ch:platform-bootstrap:tenant-infrastructure' in request.userInfo.groups"
   validations:
   - expression: >-
-      (object.metadata.namespace == 'tenant-infrastructure' && object.metadata.name in [
-      'tenant-runtime-image-cache','admin-api','tenant-api','tenant-control-controller','tenant-provider-reconciler',
-      'tenant-api-gateway','tenant-platform-modules','tenant-platform-state','tenant-infrastructure',
-      'tenant-billing-auth-center','tenant-billing-read','tenant-credential-redemption','tenant-native-mcp',
-      'tenant-self-service-capabilities','agent-runtime-domain-tenant-infrastructure']) ||
-      (object.metadata.namespace == 'toolhive-system' && object.metadata.name in [
-      'agent-runtime-domain-toolhive-system','re8ch-approved-tool-catalog'])
-    message: platform bootstrap may write only the reviewed exact inventory
+      (object.kind == 'ConfigMap' && object.metadata.namespace == 'tenant-infrastructure' &&
+      object.metadata.name in ['ssa-state-agent-runtime-exact-pg-re8ch-mcp',
+      'ssa-state-agent-runtime-exact-catalog-runtime-manager',
+      'ssa-state-agent-runtime-exact-tenant-service-api-manager']) ||
+      (object.kind in ['Role','RoleBinding'] && object.metadata.namespace == 'tenant-infrastructure' &&
+      object.metadata.name in ['agent-runtime-exact-pg-re8ch-mcp',
+      'agent-runtime-exact-catalog-runtime-manager',
+      'agent-runtime-exact-tenant-service-api-manager']) ||
+      (object.kind in ['Role','RoleBinding'] && object.metadata.namespace == 'tenant-infrastructure' &&
+      object.metadata.name == 'github-tenant-platform-bootstrap') ||
+      (object.kind in ['Role','RoleBinding'] && object.metadata.namespace == 'supabase-pg-re8ch' &&
+      object.metadata.name == 'pg-re8ch-mcp-upstream-credential')
+    message: platform bootstrap may write only the reviewed thirteen-object inventory
+  - expression: >-
+      object.kind != 'ConfigMap' ||
+      (object.metadata.labels['delivery.re8ch.com/state'] == 'accepted' &&
+      object.metadata.labels['delivery.re8ch.com/authority-domain'] == 'agent-runtime')
+    message: bootstrap state labels must match the exact agent-runtime state contract
+  - expression: >-
+      object.kind != 'RoleBinding' ||
+      (object.metadata.namespace == 'tenant-infrastructure' &&
+      object.metadata.name in ['agent-runtime-exact-pg-re8ch-mcp',
+      'agent-runtime-exact-catalog-runtime-manager',
+      'agent-runtime-exact-tenant-service-api-manager'] &&
+      object.roleRef.apiGroup == 'rbac.authorization.k8s.io' && object.roleRef.kind == 'Role' &&
+      object.roleRef.name == object.metadata.name &&
+      object.subjects == [{'apiGroup':'rbac.authorization.k8s.io','kind':'Group','name':'re8ch:release-executor:agent-runtime'}]) ||
+      (object.metadata.namespace == 'tenant-infrastructure' &&
+      object.metadata.name == 'github-tenant-platform-bootstrap' &&
+      object.roleRef == {'apiGroup':'rbac.authorization.k8s.io','kind':'Role','name':'github-tenant-platform-bootstrap'} &&
+      object.subjects == [{'apiGroup':'rbac.authorization.k8s.io','kind':'Group','name':'re8ch:platform-bootstrap:tenant-infrastructure'}]) ||
+      (object.metadata.namespace == 'supabase-pg-re8ch' &&
+      object.roleRef == {'apiGroup':'rbac.authorization.k8s.io','kind':'Role','name':'pg-re8ch-mcp-upstream-credential'} &&
+      object.subjects.size() == 1 && object.subjects[0].kind == 'ServiceAccount' &&
+      object.subjects[0].name == 'pg-re8ch-mcp' && object.subjects[0].namespace == 'tenant-infrastructure' &&
+      (!has(object.subjects[0].apiGroup) || object.subjects[0].apiGroup == ''))
+    message: bootstrap bindings must use the exact reviewed role and subject
+  - expression: >-
+      object.kind != 'Role' ||
+      (object.metadata.namespace == 'supabase-pg-re8ch' && object.rules == [
+      {'apiGroups':[''],'resources':['secrets'],'resourceNames':['supabase-pg-re8ch-secrets'],'verbs':['get']}]) ||
+      (object.metadata.namespace == 'tenant-infrastructure' &&
+      object.metadata.name == 'github-tenant-platform-bootstrap' && object.rules == [
+      {'apiGroups':[''],'resources':['configmaps'],'resourceNames':['ssa-state-agent-runtime-exact-pg-re8ch-mcp','ssa-state-agent-runtime-exact-catalog-runtime-manager','ssa-state-agent-runtime-exact-tenant-service-api-manager'],'verbs':['get','patch','update']},
+      {'apiGroups':[''],'resources':['configmaps'],'verbs':['create']},
+      {'apiGroups':['rbac.authorization.k8s.io'],'resources':['roles'],'resourceNames':['agent-runtime-exact-pg-re8ch-mcp','agent-runtime-exact-catalog-runtime-manager','agent-runtime-exact-tenant-service-api-manager'],'verbs':['get','patch','update','escalate','bind']},
+      {'apiGroups':['rbac.authorization.k8s.io'],'resources':['roles'],'verbs':['create']},
+      {'apiGroups':['rbac.authorization.k8s.io'],'resources':['rolebindings'],'resourceNames':['agent-runtime-exact-pg-re8ch-mcp','agent-runtime-exact-catalog-runtime-manager','agent-runtime-exact-tenant-service-api-manager'],'verbs':['get','patch','update']},
+      {'apiGroups':['rbac.authorization.k8s.io'],'resources':['rolebindings'],'verbs':['create']}]) ||
+      (object.metadata.namespace == 'tenant-infrastructure' &&
+      object.metadata.name == 'agent-runtime-exact-pg-re8ch-mcp' && object.rules == [
+      {'apiGroups':[''],'resources':['configmaps'],'resourceNames':['ssa-state-agent-runtime-exact-pg-re8ch-mcp'],'verbs':['get','patch','update']},
+      {'apiGroups':[''],'resources':['configmaps','services','serviceaccounts'],'resourceNames':['pg-re8ch-mcp','pg-re8ch-mcp-modules'],'verbs':['get','patch','update']},
+      {'apiGroups':[''],'resources':['configmaps','services','serviceaccounts'],'verbs':['create']},
+      {'apiGroups':['apps'],'resources':['deployments'],'resourceNames':['pg-re8ch-mcp'],'verbs':['get','patch','update']},
+      {'apiGroups':['apps'],'resources':['deployments'],'verbs':['create']},
+      {'apiGroups':['policy'],'resources':['poddisruptionbudgets'],'resourceNames':['pg-re8ch-mcp'],'verbs':['get','patch','update']},
+      {'apiGroups':['policy'],'resources':['poddisruptionbudgets'],'verbs':['create']},
+      {'apiGroups':['networking.k8s.io'],'resources':['networkpolicies','ingresses'],'resourceNames':['pg-re8ch-mcp','pg-re8ch-mcp-dns-authority','tenant-control-controller-from-pg-re8ch-mcp'],'verbs':['get','patch','update']},
+      {'apiGroups':['networking.k8s.io'],'resources':['networkpolicies','ingresses'],'verbs':['create']},
+      {'apiGroups':['gateway.networking.k8s.io'],'resources':['httproutes'],'resourceNames':['pg-re8ch-mcp-http','pg-re8ch-mcp-https'],'verbs':['get','patch','update']},
+      {'apiGroups':['gateway.networking.k8s.io'],'resources':['httproutes'],'verbs':['create']},
+      {'apiGroups':['cilium.io'],'resources':['ciliumnetworkpolicies'],'resourceNames':['pg-re8ch-mcp-egress'],'verbs':['get','patch','update']},
+      {'apiGroups':['cilium.io'],'resources':['ciliumnetworkpolicies'],'verbs':['create']}]) ||
+      (object.metadata.namespace == 'tenant-infrastructure' &&
+      object.metadata.name == 'agent-runtime-exact-catalog-runtime-manager' && object.rules == [
+      {'apiGroups':[''],'resources':['configmaps'],'resourceNames':['ssa-state-agent-runtime-exact-catalog-runtime-manager'],'verbs':['get','patch','update']},
+      {'apiGroups':[''],'resources':['persistentvolumeclaims','services','serviceaccounts'],'verbs':['create']},
+      {'apiGroups':['apps'],'resources':['deployments'],'verbs':['create']},
+      {'apiGroups':['gateway.networking.k8s.io'],'resources':['httproutes'],'verbs':['create']},
+      {'apiGroups':['networking.k8s.io'],'resources':['ingresses'],'verbs':['create']},
+      {'apiGroups':['networking.k8s.io'],'resources':['networkpolicies'],'verbs':['create']},
+      {'apiGroups':['policy'],'resources':['poddisruptionbudgets'],'verbs':['create']},
+      {'apiGroups':[''],'resources':['persistentvolumeclaims','services','serviceaccounts'],'resourceNames':['re8ch-catalog-runtime','re8ch-catalog-runtime-state','re8ch-catalog-runtime-state-rbd'],'verbs':['get','patch','update']},
+      {'apiGroups':['apps'],'resources':['deployments'],'resourceNames':['re8ch-catalog-runtime'],'verbs':['get','patch','update']},
+      {'apiGroups':['gateway.networking.k8s.io'],'resources':['httproutes'],'resourceNames':['catalog-runtime-mcp'],'verbs':['get','patch','update']},
+      {'apiGroups':['networking.k8s.io'],'resources':['ingresses'],'resourceNames':['catalog-runtime-dns-authority'],'verbs':['get','patch','update']},
+      {'apiGroups':['networking.k8s.io'],'resources':['networkpolicies'],'resourceNames':['re8ch-catalog-runtime','postgresql-provider-catalog-runtime'],'verbs':['get','patch','update']},
+      {'apiGroups':['policy'],'resources':['poddisruptionbudgets'],'resourceNames':['re8ch-catalog-runtime'],'verbs':['get','patch','update']}]) ||
+      (object.metadata.namespace == 'tenant-infrastructure' &&
+      object.metadata.name == 'agent-runtime-exact-tenant-service-api-manager' && object.rules == [
+      {'apiGroups':[''],'resources':['configmaps'],'resourceNames':['ssa-state-agent-runtime-exact-tenant-service-api-manager'],'verbs':['get','patch','update']},
+      {'apiGroups':['apps'],'resources':['deployments'],'verbs':['create']},
+      {'apiGroups':[''],'resources':['persistentvolumeclaims','services','serviceaccounts'],'verbs':['create']},
+      {'apiGroups':['cilium.io'],'resources':['ciliumnetworkpolicies'],'verbs':['create']},
+      {'apiGroups':['networking.k8s.io'],'resources':['networkpolicies'],'verbs':['create']},
+      {'apiGroups':['apps'],'resources':['deployments'],'resourceNames':['tenant-control-controller','tenant-service-api'],'verbs':['get','patch','update']},
+      {'apiGroups':[''],'resources':['persistentvolumeclaims'],'resourceNames':['tenant-platform-state'],'verbs':['get','patch','update']},
+      {'apiGroups':[''],'resources':['services','serviceaccounts'],'resourceNames':['tenant-service-api'],'verbs':['get','patch','update']},
+      {'apiGroups':['cilium.io'],'resources':['ciliumnetworkpolicies'],'resourceNames':['tenant-service-api-gateway'],'verbs':['get','patch','update']},
+      {'apiGroups':['networking.k8s.io'],'resources':['networkpolicies'],'resourceNames':['tenant-service-api'],'verbs':['get','patch','update']}])
+    message: bootstrap roles must contain exactly the reviewed rules
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
@@ -38,32 +122,36 @@ metadata:
   name: github-tenant-platform-bootstrap
   namespace: tenant-infrastructure
 rules:
-- apiGroups: [apps]
-  resources: [deployments, daemonsets]
-  verbs: [get, create, patch, update]
 - apiGroups: [""]
-  resources: [configmaps, persistentvolumeclaims, services, serviceaccounts]
-  verbs: [get, create, patch, update]
-- apiGroups: [policy]
-  resources: [poddisruptionbudgets]
-  verbs: [get, create, patch, update]
-- apiGroups: [networking.k8s.io]
-  resources: [networkpolicies]
-  verbs: [get, create, patch, update]
-- apiGroups: [gateway.networking.k8s.io]
-  resources: [httproutes]
-  verbs: [get, create, patch, update]
-- apiGroups: [cilium.io]
-  resources: [ciliumnetworkpolicies]
-  verbs: [get, create, patch, update]
-- apiGroups: [rbac.authorization.k8s.io]
-  resources: [rolebindings]
-  resourceNames: [agent-runtime-domain-tenant-infrastructure]
-  verbs: [get]
+  resources: [configmaps]
+  resourceNames:
+  - ssa-state-agent-runtime-exact-pg-re8ch-mcp
+  - ssa-state-agent-runtime-exact-catalog-runtime-manager
+  - ssa-state-agent-runtime-exact-tenant-service-api-manager
+  verbs: [get, patch, update]
+- apiGroups: [""]
+  resources: [configmaps]
+  verbs: [create]
 - apiGroups: [rbac.authorization.k8s.io]
   resources: [roles]
-  resourceNames: [agent-runtime-domain-tenant-infrastructure]
-  verbs: [get, patch, update, escalate]
+  resourceNames:
+  - agent-runtime-exact-pg-re8ch-mcp
+  - agent-runtime-exact-catalog-runtime-manager
+  - agent-runtime-exact-tenant-service-api-manager
+  verbs: [get, patch, update, escalate, bind]
+- apiGroups: [rbac.authorization.k8s.io]
+  resources: [roles]
+  verbs: [create]
+- apiGroups: [rbac.authorization.k8s.io]
+  resources: [rolebindings]
+  resourceNames:
+  - agent-runtime-exact-pg-re8ch-mcp
+  - agent-runtime-exact-catalog-runtime-manager
+  - agent-runtime-exact-tenant-service-api-manager
+  verbs: [get, patch, update]
+- apiGroups: [rbac.authorization.k8s.io]
+  resources: [rolebindings]
+  verbs: [create]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -77,26 +165,29 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: github-toolhive-catalog-bootstrap
-  namespace: toolhive-system
+  name: github-pg-re8ch-credential-bootstrap
+  namespace: supabase-pg-re8ch
 rules:
-- apiGroups: [""]
-  resources: [configmaps]
-  resourceNames: [re8ch-approved-tool-catalog]
-  verbs: [get, patch, update]
-- apiGroups: [""]
-  resources: [configmaps]
-  verbs: [create]
 - apiGroups: [rbac.authorization.k8s.io]
   resources: [roles]
-  resourceNames: [agent-runtime-domain-toolhive-system]
-  verbs: [get, patch, update, escalate]
+  resourceNames: [pg-re8ch-mcp-upstream-credential]
+  verbs: [get, patch, update, escalate, bind]
+- apiGroups: [rbac.authorization.k8s.io]
+  resources: [roles]
+  verbs: [create]
+- apiGroups: [rbac.authorization.k8s.io]
+  resources: [rolebindings]
+  resourceNames: [pg-re8ch-mcp-upstream-credential]
+  verbs: [get, patch, update]
+- apiGroups: [rbac.authorization.k8s.io]
+  resources: [rolebindings]
+  verbs: [create]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: github-toolhive-catalog-bootstrap
-  namespace: toolhive-system
-roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: github-toolhive-catalog-bootstrap}
+  name: github-pg-re8ch-credential-bootstrap
+  namespace: supabase-pg-re8ch
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: github-pg-re8ch-credential-bootstrap}
 subjects:
 - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: 're8ch:platform-bootstrap:tenant-infrastructure'}

@@ -9,8 +9,7 @@ stores reviewed intent and delivery evidence; Kubernetes owns runtime state;
 GitHub Actions and the bounded cloud SSA executor apply accepted immutable
 artifacts; Headlamp and observability systems expose live state.
 
-The bounded cloud SSA executor is the permanently selected write path. All
-other cluster delivery write paths are forbidden.
+The bounded cloud SSA executor is the sole cluster delivery writer.
 
 ## Collaboration model
 
@@ -47,7 +46,7 @@ and `Timeline`.
 - `tests/`: policy and contract verification
 
 Product source remains in its independent repository. The authority ledger is
-[`operations/flux-federation/authority.yaml`](operations/flux-federation/authority.yaml),
+[`operations/delivery/authority.yaml`](operations/delivery/authority.yaml),
 and Cloud SSA delivery is described in
 [`operations/releases/CLOUD-SSA-DELIVERY.md`](operations/releases/CLOUD-SSA-DELIVERY.md).
 
@@ -72,3 +71,4 @@ approved secret systems contain values.
 - Static public sites: [`operations/public-sites/README.md`](operations/public-sites/README.md)
 - Tenant self-service: [`platform/apps/tenant-mcp/README.md`](platform/apps/tenant-mcp/README.md)
 - Restricted topology access: [`contracts/network-topology/README.md`](contracts/network-topology/README.md)
+- Public evidence privacy: [`contracts/public-evidence-privacy/README.md`](contracts/public-evidence-privacy/README.md)
