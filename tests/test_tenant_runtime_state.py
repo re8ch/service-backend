@@ -57,9 +57,39 @@ def test_runtime_schema_covers_existing_state_stores(runtime_database):
         "cluster_registrations", "collaboration_connections", "collaboration_writes",
         "credential_adoptions", "credential_redemptions", "dynamic_skills", "instances",
         "mcp_catalog_heads", "mcp_catalog_outbox", "mcp_catalog_revisions", "operations",
-        "received_usage", "usage_outbox",
+        "received_usage", "tool_registrations", "usage_outbox",
     }
     assert sql("select has_schema_privilege('billing_commerce_runtime','tenant_runtime','usage')") == "t"
+
+
+def test_tool_registration_projection_is_immutable_and_runtime_scoped(runtime_database):
+    sql = runtime_database
+    assert sql("""
+      select relrowsecurity from pg_class c join pg_namespace n on n.oid=c.relnamespace
+      where n.nspname='tenant_runtime' and c.relname='tool_registrations'
+    """) == "t"
+    assert sql("select has_table_privilege('public','tenant_runtime.tool_registrations','select')") == "f"
+    assert sql("select has_table_privilege('billing_commerce_runtime','tenant_runtime.tool_registrations','select,insert')") == "t"
+    assert sql("select has_table_privilege('billing_commerce_runtime','tenant_runtime.tool_registrations','update,delete')") == "f"
+    sql("""
+      set role billing_commerce_runtime;
+      set search_path=tenant_runtime,public;
+      insert into mcp_catalog_revisions(revision,tenant_ref,service_name,definition_json,state,
+        operation_key,actor,created_at)
+      values('mcp_revision','re8ch','catalog','{}','active','operation-1','subject-1',
+        '2026-11-29T00:00:00Z');
+      insert into tool_registrations(registration_ref,revision,tenant_ref,service_name,tool_name,
+        input_schema_json,tool_definition_json,schema_sha256,definition_sha256,created_at)
+      values('toolreg_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','mcp_revision','re8ch','catalog',
+        'catalog_search','{}','{}',repeat('a',64),repeat('b',64),'2026-11-29T00:00:00Z')
+      on conflict (revision,tool_name) do nothing;
+      insert into tool_registrations(registration_ref,revision,tenant_ref,service_name,tool_name,
+        input_schema_json,tool_definition_json,schema_sha256,definition_sha256,created_at)
+      values('toolreg_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','mcp_revision','re8ch','catalog',
+        'catalog_search','{}','{}',repeat('a',64),repeat('b',64),'2026-11-29T00:00:00Z')
+      on conflict (revision,tool_name) do nothing;
+    """)
+    assert sql("select count(*) from tenant_runtime.tool_registrations") == "1"
 
 
 def test_runtime_role_can_persist_opaque_state(runtime_database):

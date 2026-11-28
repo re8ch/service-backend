@@ -46,7 +46,7 @@ def test_protected_resource_binds_exact_rfc9728_metadata_and_auth_server():
 
 
 def test_database_readback_requires_exact_safe_facade_and_schema():
-    migration = "tenant_runtime_state_v1_e2d72720"
+    migration = "tenant_runtime_state_v1_2b93741b"
     results = {
         "pg_re8ch_list_migrations": {"migrations": [{"name": migration}]},
         "pg_re8ch_list_tables": {"tables": ["tenant_runtime.tool_registrations", "tenant_runtime.mcp_catalog_heads"]},
