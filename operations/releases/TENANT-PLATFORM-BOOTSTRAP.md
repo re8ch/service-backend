@@ -26,7 +26,9 @@ namespaces. `escalate` and `bind` are granted only for those exact Role names;
 the bootstrap identity has no Secret read, workload mutation, impersonation or
 cluster-role authority.
 
-After seed read-back and `can-i` evidence, dispatch each target with
-`execute=false`. Approve `execute=true` only for the same reviewed revision.
-Then publish the ordinary tenant domain and exact pg-re8ch release through their
-own bounded Cloud SSA workflows.
+After seed read-back and `can-i` evidence, dispatch each target once with
+`execute=true`; that single run previews and applies the same signed digest.
+`execute=false` is optional diagnostics only. Its artifact is not promotable and
+must not be followed by a second build for the same revision and build
+configuration. Then publish the ordinary tenant domain and exact pg-re8ch
+release through their own bounded Cloud SSA workflows.
