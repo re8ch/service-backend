@@ -86,6 +86,8 @@ jobs:
         if [[ '${{ inputs.target }}' == pg-re8ch-exact-access ]]; then
           test "$(kubectl auth can-i create configmaps -n "$ns")" = yes
         else
+          test "$(kubectl auth can-i escalate role/pg-re8ch-mcp-upstream-credential -n "$ns")" = yes
+          test "$(kubectl auth can-i bind role/pg-re8ch-mcp-upstream-credential -n "$ns")" = yes
           test "$(kubectl auth can-i get secret/supabase-pg-re8ch-secrets -n "$ns")" = no
         fi
         for denied in "get secrets -n tenant-infrastructure" "list secrets -n supabase-pg-re8ch" \

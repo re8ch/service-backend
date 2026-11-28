@@ -34,7 +34,9 @@ spec:
       object.subjects == [{'apiGroup':'rbac.authorization.k8s.io','kind':'Group','name':'re8ch:release-executor:agent-runtime'}]) ||
       (object.metadata.namespace == 'supabase-pg-re8ch' &&
       object.roleRef == {'apiGroup':'rbac.authorization.k8s.io','kind':'Role','name':'pg-re8ch-mcp-upstream-credential'} &&
-      object.subjects == [{'apiGroup':'','kind':'ServiceAccount','name':'pg-re8ch-mcp','namespace':'tenant-infrastructure'}])
+      object.subjects.size() == 1 && object.subjects[0].kind == 'ServiceAccount' &&
+      object.subjects[0].name == 'pg-re8ch-mcp' && object.subjects[0].namespace == 'tenant-infrastructure' &&
+      (!has(object.subjects[0].apiGroup) || object.subjects[0].apiGroup == ''))
     message: bootstrap bindings must use the exact reviewed role and subject
   - expression: >-
       object.kind != 'Role' ||
