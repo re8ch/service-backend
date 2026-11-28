@@ -31,7 +31,8 @@ def test_authority_contract_forbids_per_tool_crds():
     assert "do not create Kubernetes" in contract
     assert "must never apply a per-tool ToolHive CRD" in contract
     assert "bounded Cloud SSA executor" in contract
-    assert "official Supabase/PostgreSQL MCP" in contract
+    assert "official Supabase or a reviewed PostgreSQL MCP" in contract
+    assert "generic tenant PostgreSQL provisioner is not Ready" in contract
     assert "does not copy or reimplement" in contract
 
 
