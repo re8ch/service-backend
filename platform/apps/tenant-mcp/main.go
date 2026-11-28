@@ -228,6 +228,20 @@ func mcpInitialize(ctx context.Context) bool {
 	return initialize
 }
 
+func mcpRequestHandler(r *http.Request, stateless, modern, stateful http.Handler) http.Handler {
+	if pgRe8chPublication(r.Context()) {
+		return stateless
+	}
+	handler := stateless
+	if r.Method == http.MethodPost && r.Header.Get("Mcp-Session-Id") == "" && r.Header.Get("Mcp-Protocol-Version") >= "2026-07-28" {
+		handler = modern
+	}
+	if mcpInitialize(r.Context()) || r.Header.Get("Mcp-Session-Id") != "" || r.Method == http.MethodGet || r.Method == http.MethodDelete {
+		handler = stateful
+	}
+	return handler
+}
+
 func rewriteReviewDemoToolCall(r *http.Request) error {
 	if r.Method != http.MethodPost || r.Body == nil {
 		return nil
@@ -511,13 +525,7 @@ func (s *server) handler() http.Handler {
 			return
 		}
 		recordToolAliasUses(r.Context())
-		handler := http.Handler(mcpHandler)
-		if r.Method == http.MethodPost && r.Header.Get("Mcp-Session-Id") == "" && r.Header.Get("Mcp-Protocol-Version") >= "2026-07-28" {
-			handler = modernHandler
-		}
-		if mcpInitialize(r.Context()) || r.Header.Get("Mcp-Session-Id") != "" || r.Method == http.MethodGet || r.Method == http.MethodDelete {
-			handler = statefulMCPHandler
-		}
+		handler := mcpRequestHandler(r, mcpHandler, modernHandler, statefulMCPHandler)
 		withVerifiedMCPSession(handler).ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)))
 	}
 	mux.Handle("/mcp", s.diagnostics().http(http.HandlerFunc(mcpEndpoint)))
