@@ -6,7 +6,7 @@ on:
         description: Exact tenant cutover bootstrap profile
         required: true
         type: choice
-        options: [pg-re8ch-exact-access, pg-re8ch-credential-access, catalog-runtime-exact-access, tenant-service-api-exact-access]
+        options: [seed-access, pg-re8ch-exact-access, pg-re8ch-credential-access, catalog-runtime-exact-access, tenant-service-api-exact-access]
       execute: {description: Apply after the bounded server-side preview, default: false, type: boolean}
 permissions: {contents: read}
 concurrency:
@@ -41,7 +41,7 @@ jobs:
       run: |
         set -euo pipefail
         case '${{ inputs.target }}' in
-          pg-re8ch-exact-access|pg-re8ch-credential-access|catalog-runtime-exact-access|tenant-service-api-exact-access) ;;
+          seed-access|pg-re8ch-exact-access|pg-re8ch-credential-access|catalog-runtime-exact-access|tenant-service-api-exact-access) ;;
           *) exit 1;;
         esac
         source_path="operations/releases/tenant-platform-bootstrap/${{ inputs.target }}"
@@ -84,13 +84,23 @@ jobs:
       run: |
         set -euo pipefail
         ns='${{ steps.profile.outputs.namespace }}'
-        test "$(kubectl auth can-i create roles -n "$ns")" = yes
-        test "$(kubectl auth can-i create rolebindings -n "$ns")" = yes
-        if [[ '${{ inputs.target }}' == pg-re8ch-credential-access ]]; then
+        if [[ '${{ inputs.target }}' == seed-access ]]; then
+          test "$(kubectl auth can-i patch role/github-tenant-platform-bootstrap -n "$ns")" = yes
+          test "$(kubectl auth can-i patch rolebinding/github-tenant-platform-bootstrap -n "$ns")" = yes
+          test "$(kubectl auth can-i escalate role/github-tenant-platform-bootstrap -n "$ns")" = yes
+          test "$(kubectl auth can-i bind role/github-tenant-platform-bootstrap -n "$ns")" = yes
+          test "$(kubectl auth can-i create roles -n "$ns")" = no
+          test "$(kubectl auth can-i create rolebindings -n "$ns")" = no
+          test "$(kubectl auth can-i delete role/github-tenant-platform-bootstrap -n "$ns")" = no
+        elif [[ '${{ inputs.target }}' == pg-re8ch-credential-access ]]; then
+          test "$(kubectl auth can-i create roles -n "$ns")" = yes
+          test "$(kubectl auth can-i create rolebindings -n "$ns")" = yes
           test "$(kubectl auth can-i escalate role/pg-re8ch-mcp-upstream-credential -n "$ns")" = yes
           test "$(kubectl auth can-i bind role/pg-re8ch-mcp-upstream-credential -n "$ns")" = yes
           test "$(kubectl auth can-i get secret/supabase-pg-re8ch-secrets -n "$ns")" = no
         else
+          test "$(kubectl auth can-i create roles -n "$ns")" = yes
+          test "$(kubectl auth can-i create rolebindings -n "$ns")" = yes
           case '${{ inputs.target }}' in
             pg-re8ch-exact-access) role=agent-runtime-exact-pg-re8ch-mcp ;;
             catalog-runtime-exact-access) role=agent-runtime-exact-catalog-runtime-manager ;;
@@ -142,6 +152,10 @@ jobs:
         set -euo pipefail
         ns='${{ steps.profile.outputs.namespace }}'
         case '${{ inputs.target }}' in
+          seed-access)
+            kubectl get role/github-tenant-platform-bootstrap rolebinding/github-tenant-platform-bootstrap \
+              -n "$ns" -o name
+            exit 0 ;;
           pg-re8ch-exact-access)
             state=ssa-state-agent-runtime-exact-pg-re8ch-mcp
             role=agent-runtime-exact-pg-re8ch-mcp ;;

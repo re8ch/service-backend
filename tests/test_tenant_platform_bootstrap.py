@@ -10,11 +10,11 @@ EXACT_PROFILES = {
     'catalog-runtime-exact-access': 'agent-runtime-exact-catalog-runtime-manager',
     'tenant-service-api-exact-access': 'agent-runtime-exact-tenant-service-api-manager',
 }
-ALL_PROFILES = (*EXACT_PROFILES, 'pg-re8ch-credential-access')
+ALL_PROFILES = ('seed-access', *EXACT_PROFILES, 'pg-re8ch-credential-access')
 
 def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
     text=(ROOT/'.github/workflows/tenant-platform-bootstrap.yml').read_text()
-    assert ('options: [pg-re8ch-exact-access, pg-re8ch-credential-access, '
+    assert ('options: [seed-access, pg-re8ch-exact-access, pg-re8ch-credential-access, '
             'catalog-runtime-exact-access, tenant-service-api-exact-access]') in text
     assert 'platform-bootstrap-tenant-infrastructure' in text
     assert 'unified_bundle.py' in text and 'flux push artifact' in text and 'cosign sign' in text
@@ -25,7 +25,7 @@ def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
     assert 'materialize_args=(--action force-reconcile --force-object' in text
     assert ('rbac.authorization.k8s.io/Role/tenant-infrastructure/'
             'agent-runtime-exact-catalog-runtime-manager') in text
-    assert ('pg-re8ch-exact-access|pg-re8ch-credential-access|'
+    assert ('seed-access|pg-re8ch-exact-access|pg-re8ch-credential-access|'
             'catalog-runtime-exact-access|tenant-service-api-exact-access') in text
     assert 'preview_root=' in text and 'apply_root=' in text
     assert 'preview-operation.json' in text and 'apply-operation.json' in text
