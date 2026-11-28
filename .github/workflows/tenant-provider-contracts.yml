@@ -36,7 +36,7 @@ jobs:
         run: python3 operations/tenant-provider-acceptance/live.py --mode "$TEST_MODE"
   cutover:
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'cutover'
-    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: production
     steps:
