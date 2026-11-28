@@ -148,6 +148,22 @@ def test_postgresql_provider_has_independent_image_and_narrow_credentials():
     projection_role = next(item for item in docs if item.get("kind") == "Role" and item["metadata"]["name"] == "postgresql-provider-catalog-projection")
     assert projection_role["rules"] == [{"apiGroups": [""], "resources": ["secrets"],
                                          "resourceNames": ["mcp-catalog-database"], "verbs": ["get", "patch"]}]
+    binding_role = next(item for item in docs if item.get("kind") == "Role" and item["metadata"]["name"] == "postgresql-provider-re8ch-binding-state")
+    assert binding_role["metadata"]["namespace"] == "re8ch-default"
+    assert binding_role["rules"] == [{"apiGroups": [""], "resources": ["secrets"],
+                                      "resourceNames": ["re8ch-commerce-db-credentials"], "verbs": ["patch"]}]
+    authorities = {
+        (item["spec"]["tenantRef"], item["metadata"]["name"], item["metadata"]["namespace"])
+        for item in docs
+        if item.get("kind") == "TenantServiceInstance"
+        and item.get("spec", {}).get("serviceClass") == "database.postgresql.shared.v1"
+        and item["metadata"]["name"] != "mcp-catalog-runtime"
+    }
+    assert authorities == {
+        ("re8ch", "pg-re8ch", "re8ch-default"),
+        ("admin", "pg-identity", "tenant-infrastructure"),
+        ("admin", "pg-billing", "tenant-infrastructure"),
+    }
     policy = next(item for item in docs if item.get("kind") == "CiliumNetworkPolicy" and item["metadata"]["name"] == "postgresql-provider")
     assert policy["spec"]["egress"][1]["toServices"][0]["k8sService"] == {
         "serviceName": "pg-re8ch-primary", "namespace": "pigsty-external"}
