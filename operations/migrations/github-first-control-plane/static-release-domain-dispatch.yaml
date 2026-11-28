@@ -13,7 +13,7 @@ authority:
 references:
   standard: operations/releases/static-domain-standard.yaml
   deliveryContract: operations/releases/CLOUD-SSA-DELIVERY.md
-  autonomousAuthority: operations/flux-federation/authority.yaml
+  autonomousAuthority: operations/delivery/authority.yaml
   mainCohort: operations/releases/main-domain-ssa/cohort.yaml
   staticDomainAuthority: operations/releases/static-domain-authority.yaml
 provenBaseline:

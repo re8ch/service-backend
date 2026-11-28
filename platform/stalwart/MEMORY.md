@@ -16,7 +16,7 @@
 - Kubernetes runtime state is authoritative only in the explicitly named
   cluster. Git holds reviewed desired state; it is not runtime evidence.
 - Networking desired-state ownership is `pillars-infra/network-gitops`, with
-  Cloud SSA delivery recorded in `operations/flux-federation/authority.yaml`.
+  Cloud SSA delivery recorded in `operations/delivery/authority.yaml`.
   The local canonical source
   snapshot used by repository validation is
   `clusters/re8ch/components/cilium/gateway-api-canary.yaml`.

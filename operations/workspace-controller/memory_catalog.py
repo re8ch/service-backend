@@ -56,8 +56,7 @@ def recovery_context(module) -> list[str]:
         "`Grant Active` is authorization intent, not health: verify exact target/RBAC, peer/session or",
         "PublicEdge transport, and a functional probe from the real consumer identity before acceptance.",
         "Never widen RBAC or grants to compensate for endpoint, transport or session failure.",
-        "The bounded cloud SSA executor is the permanently selected delivery writer after signed",
-        "PR and CI review. All other cluster delivery write paths are forbidden.",
+        "The bounded cloud SSA executor is the sole cluster delivery writer after signed PR and CI review.",
         "Normative contract: `operations/network/docs/multicluster-federation-contract.md`.",
         "",
     ]
@@ -153,9 +152,8 @@ def render(module, document: dict, checkout: Path | None, root: Path) -> str:
             "Discover `tenant_self_service_capabilities`, use the specific published operation, "
             "and verify its real result. Check the active organization before provider-backed work. "
             "Tenant Kubernetes tools are restricted to allowlisted kinds and Ready namespaces owned "
-            "by that organization. Older Cloud Platform connections and the retired generic "
-            "platform catalog/call bridge are not tenant self-service prerequisites or health checks. "
-            "Use only an explicitly published administrator tool for an authorized platform task. "
+            "by that organization. Use only an explicitly published administrator tool for an "
+            "authorized platform task. "
             "For Pigsty schema changes, discover the current "
             "authorized plan/apply operation, keep credentials inside the cluster, follow GitOps "
             "review, and retain migration evidence."
