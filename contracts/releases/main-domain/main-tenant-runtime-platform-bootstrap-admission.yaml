@@ -25,6 +25,9 @@ spec:
     objectNames: [github-tenant-platform-bootstrap]
     allowClusterScoped: true
     requireExisting: true
+    forceConflictObjects:
+    - admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/github-tenant-platform-bootstrap
+    - admissionregistration.k8s.io/ValidatingAdmissionPolicyBinding/_/github-tenant-platform-bootstrap
   inventory: {digest: sha256:26f86f39375b70c48fe919fe4479d7eeacaef49a2b372407f23bac49b8eb8d4f}
   lifecycle:
     prune: false
