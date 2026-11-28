@@ -1,12 +1,14 @@
 import subprocess
+import sys
 from pathlib import Path
 
 import yaml
 
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "operations/releases"))
 from operations.releases import main_domain_profile, ssa_executor, unified_bundle
 
 
-ROOT = Path(__file__).resolve().parents[1]
 ADMISSION_ID = "main-tenant-runtime-platform-bootstrap-admission"
 ACCESS_ID = "tenant-platform-bootstrap-seed-access"
 ADMISSION_SOURCE = ROOT / "operations/releases/platform-bootstrap-seed-release" / ADMISSION_ID
@@ -130,6 +132,11 @@ def test_workflow_fails_closed_before_seed_apply():
         assert check in main_workflow
     bootstrap_workflow = (ROOT / ".github/workflows/tenant-platform-bootstrap.yml").read_text()
     assert "seed-access|pg-re8ch-exact-access" in bootstrap_workflow
+    seed_preflight = bootstrap_workflow.split(
+        "if [[ '${{ inputs.target }}' == seed-access ]]", 1
+    )[1].split("elif [[ '${{ inputs.target }}' == pg-re8ch-credential-access ]]", 1)[0]
+    assert 'can-i create roles -n "$ns"' not in seed_preflight
+    assert 'can-i create rolebindings -n "$ns"' not in seed_preflight
     for check in (
         'patch role/github-tenant-platform-bootstrap -n "$ns"',
         'escalate role/github-tenant-platform-bootstrap -n "$ns"',
