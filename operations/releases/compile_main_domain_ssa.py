@@ -264,6 +264,9 @@ def compile_outputs() -> dict[Path, str]:
             if name == "main-operations-ui-headlamp":
                 contract["spec"]["authorization"]["forceConflictObjects"].append(
                     "core/ConfigMap/headlamp/headlamp-public-edge-v033-mb4t89f2c6")
+            if name == "main-tenant-runtime-ai-operations":
+                contract["spec"]["authorization"]["forceConflictObjects"].append(
+                    "core/ConfigMap/ai-operations/cloud-cluster-bindings")
         if cluster:
             contract["spec"]["authorization"]["requireExisting"] = True
         files[CONTRACTS / f"{name}.yaml"] = yaml.safe_dump(contract, sort_keys=False)
