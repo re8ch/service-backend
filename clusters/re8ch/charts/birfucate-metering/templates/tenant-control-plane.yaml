@@ -226,6 +226,18 @@ metadata: {name: postgresql-provider-catalog-projection, namespace: tenant-infra
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: postgresql-provider-catalog-projection}
 subjects: [{kind: ServiceAccount, name: postgresql-provider, namespace: tenant-infrastructure}]
 ---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: postgresql-provider-re8ch-binding-state, namespace: re8ch-default}
+rules:
+  - {apiGroups: [""], resources: [secrets], resourceNames: [re8ch-commerce-db-credentials], verbs: [patch]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: postgresql-provider-re8ch-binding-state, namespace: re8ch-default}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: postgresql-provider-re8ch-binding-state}
+subjects: [{kind: ServiceAccount, name: postgresql-provider, namespace: tenant-infrastructure}]
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata: {name: postgresql-provider, namespace: tenant-infrastructure}

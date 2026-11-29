@@ -22,27 +22,33 @@ import (
 
 var mcpServiceName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 var mcpToolName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,127}$`)
+var mcpUpstreamRevision = regexp.MustCompile(`^(sha256:[a-f0-9]{64}|git:[a-f0-9]{40}|release:[A-Za-z0-9][A-Za-z0-9._+-]{0,199})$`)
+var mcpOAuthBinding = regexp.MustCompile(`^oauthcl_[A-Za-z0-9_-]{16,200}$`)
+var mcpServiceBinding = regexp.MustCompile(`^binding://[A-Za-z0-9._:/-]{1,450}$`)
 
 var standardMCPPrefixes = map[string]bool{"postgresql": true, "registry": true, "observability": true}
 
 type mcpCatalogTool struct {
-	Name        string               `json:"name"`
-	Description string               `json:"description,omitempty"`
-	InputSchema map[string]any       `json:"inputSchema,omitempty"`
-	Annotations *mcp.ToolAnnotations `json:"annotations,omitempty"`
+	Name         string               `json:"name"`
+	UpstreamName string               `json:"upstreamName,omitempty"`
+	Description  string               `json:"description,omitempty"`
+	InputSchema  map[string]any       `json:"inputSchema,omitempty"`
+	Annotations  *mcp.ToolAnnotations `json:"annotations,omitempty"`
 }
 
 type mcpCatalogDefinition struct {
-	ServiceName         string            `json:"serviceName"`
-	Class               string            `json:"class"`
-	Endpoint            string            `json:"endpoint"`
-	AuthMode            string            `json:"authMode"`
-	Health              string            `json:"health"`
-	Tools               []mcpCatalogTool  `json:"tools"`
-	AudienceOrgRefs     []string          `json:"audienceOrgRefs,omitempty"`
-	OAuthApplicationRef string            `json:"oauthApplicationRef,omitempty"`
-	Meters              map[string]string `json:"meters,omitempty"`
-	Shared              bool              `json:"shared,omitempty"`
+	ServiceName      string            `json:"serviceName"`
+	Class            string            `json:"class"`
+	Endpoint         string            `json:"endpoint"`
+	Protocol         string            `json:"protocol,omitempty"`
+	UpstreamRevision string            `json:"upstreamRevision,omitempty"`
+	AuthMode         string            `json:"authMode"`
+	BindingRef       string            `json:"bindingRef,omitempty"`
+	Health           string            `json:"health"`
+	Tools            []mcpCatalogTool  `json:"tools"`
+	AudienceOrgRefs  []string          `json:"audienceOrgRefs,omitempty"`
+	Meters           map[string]string `json:"meters,omitempty"`
+	Shared           bool              `json:"shared,omitempty"`
 }
 
 type mcpCatalogCommand struct {
@@ -91,6 +97,10 @@ func validateMCPDefinition(tenant string, d mcpCatalogDefinition) error {
 		return errors.New("unsupported authentication mode")
 	}
 	if custom {
+		if (d.Class == "integration.mcp.managed.v1" && u.Scheme != "https") ||
+			d.Protocol != "streamable-http" || !mcpUpstreamRevision.MatchString(d.UpstreamRevision) {
+			return errors.New("custom MCP requires HTTPS Streamable HTTP and an immutable upstream revision")
+		}
 		if len(d.AudienceOrgRefs) < 1 || len(d.AudienceOrgRefs) > 64 {
 			return errors.New("custom MCP publication requires 1 to 64 audienceOrgRefs")
 		}
@@ -101,8 +111,10 @@ func validateMCPDefinition(tenant string, d mcpCatalogDefinition) error {
 			}
 			seenAudiences[audience] = true
 		}
-		if d.AuthMode == "oauth-forward" && d.OAuthApplicationRef == "" {
-			return errors.New("oauth-forward requires oauthApplicationRef")
+		if (d.AuthMode == "oauth-forward" && !mcpOAuthBinding.MatchString(d.BindingRef)) ||
+			(d.AuthMode == "binding-reference" && !mcpServiceBinding.MatchString(d.BindingRef)) ||
+			d.AuthMode == "service-token" {
+			return errors.New("custom MCP requires one opaque OpenOAuth or service-binding reference")
 		}
 		if len(d.Meters) < 1 || len(d.Meters) > 32 {
 			return errors.New("custom MCP publication requires 1 to 32 unpriced meters")
@@ -122,6 +134,9 @@ func validateMCPDefinition(tenant string, d mcpCatalogDefinition) error {
 			return fmt.Errorf("invalid or duplicate tool %q", tool.Name)
 		}
 		seen[tool.Name] = true
+		if tool.UpstreamName != "" && !mcpToolName.MatchString(tool.UpstreamName) {
+			return fmt.Errorf("invalid upstream tool name %q", tool.UpstreamName)
+		}
 		prefix := strings.SplitN(tool.Name, "_", 2)[0]
 		if custom {
 			if standardMCPPrefixes[prefix] || !strings.HasPrefix(tool.Name, strings.ReplaceAll(d.ServiceName, "-", "_")+"_") {

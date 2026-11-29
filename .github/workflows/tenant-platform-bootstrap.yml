@@ -89,8 +89,6 @@ jobs:
           test "$(kubectl auth can-i patch rolebinding/github-tenant-platform-bootstrap -n "$ns")" = yes
           test "$(kubectl auth can-i escalate role/github-tenant-platform-bootstrap -n "$ns")" = yes
           test "$(kubectl auth can-i bind role/github-tenant-platform-bootstrap -n "$ns")" = yes
-          test "$(kubectl auth can-i create roles -n "$ns")" = no
-          test "$(kubectl auth can-i create rolebindings -n "$ns")" = no
           test "$(kubectl auth can-i delete role/github-tenant-platform-bootstrap -n "$ns")" = no
         elif [[ '${{ inputs.target }}' == pg-re8ch-credential-access ]]; then
           test "$(kubectl auth can-i create roles -n "$ns")" = yes

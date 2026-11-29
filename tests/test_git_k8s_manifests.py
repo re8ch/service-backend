@@ -51,11 +51,11 @@ def test_auth_host_routes_prefixed_login_actions_to_the_broker():
     assert ("PathPrefix", "/callback") in matches
 
 
-def test_single_native_route_bypasses_the_mcp_session_router():
+def test_single_native_route_targets_the_toolhive_publication():
     runtime = (ROOT / "clusters/re8ch/charts/birfucate-metering/templates/tenant-runtime.yaml").read_text()
     assert "metadata: {name: tenant-native-mcp, namespace: tenant-infrastructure}" in runtime
     assert "value: /tenant-native/mcp" in runtime
-    assert "backendRefs: [{name: tenant-api, port: 80}]" in runtime
+    assert "name: vmcp-re8ch-native, namespace: toolhive-system, port: 4483" in runtime
 
 def test_live_nodes_receive_optional_mihomos_placement():
     root = yaml.safe_load((ROOT / "clusters/re8ch/kustomization.yaml").read_text())
@@ -187,7 +187,7 @@ def test_toolhive_mcp_workloads_match_capacity_and_node_local_policy():
     assert {item["name"]: item["replicas"] for item in publications} == {"re8ch-native": 1}
     native = publications[0]
     assert native["resourceUrl"] == "https://tools.service.re8ch.com/tenant-native/mcp"
-    assert native["workloads"] == [{"name": "tenant-api-backend"}]
+    assert native["workloads"] == [{"name": "re8ch-catalog-runtime-backend"}]
     toolhive = release["spec"]["values"]["toolhive"]
     assert toolhive["placement"]["nodeSelector"] == {
         "scheduling.re8ch.com/pool-service-core-r640": "true",

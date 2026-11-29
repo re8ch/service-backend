@@ -181,7 +181,7 @@ spec:
           replicas: 1
           allowSingleReplicaWhenCapacityLimited: true
           workloads:
-            - {name: tenant-api-backend}
+            - {name: re8ch-catalog-runtime-backend}
           outgoingAuth:
             source: inline
             default: {type: externalAuthConfigRef, externalAuthConfigRef: {name: tenant-vmcp-backend-auth}}

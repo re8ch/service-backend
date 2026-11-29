@@ -1,12 +1,14 @@
 import subprocess
+import sys
 from pathlib import Path
 
 import yaml
 
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "operations/releases"))
 from operations.releases import main_domain_profile, ssa_executor, unified_bundle
 
 
-ROOT = Path(__file__).resolve().parents[1]
 ADMISSION_ID = "main-tenant-runtime-platform-bootstrap-admission"
 ACCESS_ID = "tenant-platform-bootstrap-seed-access"
 ADMISSION_SOURCE = ROOT / "operations/releases/platform-bootstrap-seed-release" / ADMISSION_ID
@@ -21,6 +23,14 @@ def docs(path: Path) -> list[dict]:
 def identity(item: dict) -> tuple[str, str | None, str]:
     metadata = item["metadata"]
     return item["kind"], metadata.get("namespace"), metadata["name"]
+
+
+def cel_literal(value) -> str:
+    if isinstance(value, dict):
+        return "{" + ",".join(f"'{key}':{cel_literal(item)}" for key, item in value.items()) + "}"
+    if isinstance(value, list):
+        return "[" + ",".join(cel_literal(item) for item in value) + "]"
+    return repr(value)
 
 
 def test_release_projection_matches_authoritative_seed():
@@ -38,6 +48,34 @@ def test_release_projection_matches_authoritative_seed():
     ]
     projected = docs(ADMISSION_SOURCE / "resources.yaml") + docs(ACCESS_SOURCE / "resources.yaml")
     assert projected == expected
+
+
+def test_admission_allows_only_the_exact_seed_access_rbac_shape():
+    items = docs(ROOT / "operations/releases/tenant-platform-bootstrap-access.yaml")
+    policy = next(item for item in items if item["kind"] == "ValidatingAdmissionPolicy")
+    role = next(item for item in items if identity(item) ==
+                ("Role", "tenant-infrastructure", "github-tenant-platform-bootstrap"))
+    binding = next(item for item in items if identity(item) ==
+                   ("RoleBinding", "tenant-infrastructure", "github-tenant-platform-bootstrap"))
+    validations = ["".join(item["expression"].split())
+                   for item in policy["spec"]["validations"]]
+
+    assert (
+        "(object.kindin['Role','RoleBinding']&&"
+        "object.metadata.namespace=='tenant-infrastructure'&&"
+        "object.metadata.name=='github-tenant-platform-bootstrap')"
+    ) in validations[0]
+    assert (
+        "(object.metadata.namespace=='tenant-infrastructure'&&"
+        "object.metadata.name=='github-tenant-platform-bootstrap'&&"
+        f"object.roleRef=={cel_literal(binding['roleRef'])}&&"
+        f"object.subjects=={cel_literal(binding['subjects'])})"
+    ) in validations[2]
+    assert (
+        "(object.metadata.namespace=='tenant-infrastructure'&&"
+        "object.metadata.name=='github-tenant-platform-bootstrap'&&"
+        f"object.rules=={cel_literal(role['rules'])})"
+    ) in validations[3]
 
 
 def test_root_prerequisite_is_exact_and_non_mutating_outside_seed():
@@ -130,6 +168,11 @@ def test_workflow_fails_closed_before_seed_apply():
         assert check in main_workflow
     bootstrap_workflow = (ROOT / ".github/workflows/tenant-platform-bootstrap.yml").read_text()
     assert "seed-access|pg-re8ch-exact-access" in bootstrap_workflow
+    seed_preflight = bootstrap_workflow.split(
+        "if [[ '${{ inputs.target }}' == seed-access ]]", 1
+    )[1].split("elif [[ '${{ inputs.target }}' == pg-re8ch-credential-access ]]", 1)[0]
+    assert 'can-i create roles -n "$ns"' not in seed_preflight
+    assert 'can-i create rolebindings -n "$ns"' not in seed_preflight
     for check in (
         'patch role/github-tenant-platform-bootstrap -n "$ns"',
         'escalate role/github-tenant-platform-bootstrap -n "$ns"',

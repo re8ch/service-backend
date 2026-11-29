@@ -23,9 +23,11 @@ spec:
       object.metadata.name in ['agent-runtime-exact-pg-re8ch-mcp',
       'agent-runtime-exact-catalog-runtime-manager',
       'agent-runtime-exact-tenant-service-api-manager']) ||
+      (object.kind in ['Role','RoleBinding'] && object.metadata.namespace == 'tenant-infrastructure' &&
+      object.metadata.name == 'github-tenant-platform-bootstrap') ||
       (object.kind in ['Role','RoleBinding'] && object.metadata.namespace == 'supabase-pg-re8ch' &&
       object.metadata.name == 'pg-re8ch-mcp-upstream-credential')
-    message: platform bootstrap may write only the reviewed eleven-object inventory
+    message: platform bootstrap may write only the reviewed thirteen-object inventory
   - expression: >-
       object.kind != 'ConfigMap' ||
       (object.metadata.labels['delivery.re8ch.com/state'] == 'accepted' &&
@@ -40,6 +42,10 @@ spec:
       object.roleRef.apiGroup == 'rbac.authorization.k8s.io' && object.roleRef.kind == 'Role' &&
       object.roleRef.name == object.metadata.name &&
       object.subjects == [{'apiGroup':'rbac.authorization.k8s.io','kind':'Group','name':'re8ch:release-executor:agent-runtime'}]) ||
+      (object.metadata.namespace == 'tenant-infrastructure' &&
+      object.metadata.name == 'github-tenant-platform-bootstrap' &&
+      object.roleRef == {'apiGroup':'rbac.authorization.k8s.io','kind':'Role','name':'github-tenant-platform-bootstrap'} &&
+      object.subjects == [{'apiGroup':'rbac.authorization.k8s.io','kind':'Group','name':'re8ch:platform-bootstrap:tenant-infrastructure'}]) ||
       (object.metadata.namespace == 'supabase-pg-re8ch' &&
       object.roleRef == {'apiGroup':'rbac.authorization.k8s.io','kind':'Role','name':'pg-re8ch-mcp-upstream-credential'} &&
       object.subjects.size() == 1 && object.subjects[0].kind == 'ServiceAccount' &&
@@ -50,6 +56,14 @@ spec:
       object.kind != 'Role' ||
       (object.metadata.namespace == 'supabase-pg-re8ch' && object.rules == [
       {'apiGroups':[''],'resources':['secrets'],'resourceNames':['supabase-pg-re8ch-secrets'],'verbs':['get']}]) ||
+      (object.metadata.namespace == 'tenant-infrastructure' &&
+      object.metadata.name == 'github-tenant-platform-bootstrap' && object.rules == [
+      {'apiGroups':[''],'resources':['configmaps'],'resourceNames':['ssa-state-agent-runtime-exact-pg-re8ch-mcp','ssa-state-agent-runtime-exact-catalog-runtime-manager','ssa-state-agent-runtime-exact-tenant-service-api-manager'],'verbs':['get','patch','update']},
+      {'apiGroups':[''],'resources':['configmaps'],'verbs':['create']},
+      {'apiGroups':['rbac.authorization.k8s.io'],'resources':['roles'],'resourceNames':['agent-runtime-exact-pg-re8ch-mcp','agent-runtime-exact-catalog-runtime-manager','agent-runtime-exact-tenant-service-api-manager'],'verbs':['get','patch','update','escalate','bind']},
+      {'apiGroups':['rbac.authorization.k8s.io'],'resources':['roles'],'verbs':['create']},
+      {'apiGroups':['rbac.authorization.k8s.io'],'resources':['rolebindings'],'resourceNames':['agent-runtime-exact-pg-re8ch-mcp','agent-runtime-exact-catalog-runtime-manager','agent-runtime-exact-tenant-service-api-manager'],'verbs':['get','patch','update']},
+      {'apiGroups':['rbac.authorization.k8s.io'],'resources':['rolebindings'],'verbs':['create']}]) ||
       (object.metadata.namespace == 'tenant-infrastructure' &&
       object.metadata.name == 'agent-runtime-exact-pg-re8ch-mcp' && object.rules == [
       {'apiGroups':[''],'resources':['configmaps'],'resourceNames':['ssa-state-agent-runtime-exact-pg-re8ch-mcp'],'verbs':['get','patch','update']},

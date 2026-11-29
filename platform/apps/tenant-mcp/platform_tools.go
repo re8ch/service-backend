@@ -161,6 +161,22 @@ var platformPostgresDatabases = map[string]struct{}{
 	"re8ch_commerce": {},
 }
 
+const platformPGRe8chExecutorRoleDigest = "sha256:bda0c24c08c00bb7cb3299edeae4df73560c12fd36182c1ff936ce0c04757551"
+
+func platformFieldOwnershipTakeover(manifest, binding map[string]any) (map[string]any, bool) {
+	metadata := object(manifest["metadata"])
+	digest, err := canonicalHash(manifest)
+	if err != nil || digest != platformPGRe8chExecutorRoleDigest || asString(binding, "clusterRef") != "re8ch" ||
+		asString(manifest, "apiVersion") != "rbac.authorization.k8s.io/v1" || asString(manifest, "kind") != "Role" ||
+		asString(metadata, "namespace") != "supabase-pg-re8ch" || asString(metadata, "name") != "identity-access-domain-supabase-pg-re8ch" {
+		return nil, false
+	}
+	return map[string]any{
+		"policy":         "root-seed/identity-access-pg-re8ch-executor-access",
+		"manifestDigest": platformPGRe8chExecutorRoleDigest,
+	}, true
+}
+
 func validatePlatformPostgresInput(input map[string]any) error {
 	database, _ := input["database"].(string)
 	if _, allowed := platformPostgresDatabases[database]; !allowed {
@@ -573,6 +589,10 @@ func (s *server) registerPlatformTools(ms *mcp.Server) {
 				return nil, nil, err
 			}
 			planInput := map[string]any{"manifest": input.Manifest, "cluster": binding}
+			takeover, reviewedTakeover := platformFieldOwnershipTakeover(input.Manifest, binding)
+			if reviewedTakeover {
+				planInput["fieldOwnershipTakeover"] = takeover
+			}
 			planHash, err := platformMutationPlan("apply", planInput)
 			if err != nil {
 				return nil, nil, err
@@ -590,7 +610,7 @@ func (s *server) registerPlatformTools(ms *mcp.Server) {
 				}
 				arguments["namespace"] = namespace
 			}
-			if !input.Apply {
+			if !input.Apply && !reviewedTakeover {
 				manifest, _ := json.Marshal(input.Manifest)
 				preview := map[string]any{"argv": []string{"apply", "--server-side", "--dry-run=server", "--field-manager=" + nativeKubernetesApplyFieldManager, "-f", "-", "-o", "name"}, "stdin": string(manifest), "timeout": 120}
 				for key, value := range binding {
@@ -599,8 +619,11 @@ func (s *server) registerPlatformTools(ms *mcp.Server) {
 				result, callErr := callNativePlatformTool(ctx, s, "kubectl.exec", preview)
 				return result, map[string]any{"planHash": planHash, "applied": false}, callErr
 			}
+			if reviewedTakeover {
+				arguments["dryRun"] = !input.Apply
+			}
 			result, callErr := callNativePlatformTool(ctx, s, "kube.resource.apply", arguments)
-			return result, map[string]any{"planHash": planHash, "applied": callErr == nil}, callErr
+			return result, map[string]any{"planHash": planHash, "applied": input.Apply && callErr == nil, "fieldOwnershipTakeover": takeover}, callErr
 		})
 	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("platform_kubernetes_resource_delete"), Name: "platform_kubernetes_resource_delete", Description: "Preview or delete one Kubernetes object in any namespace or at cluster scope through a reviewed clusterRef (default self/re8ch). Re8ch Admin membership and the exact preview planHash are required for deletion.", InputSchema: json.RawMessage(`{"type":"object","properties":{"resource":{"type":"string"},"name":{"type":"string"},"namespace":{"type":"string"},"apply":{"type":"boolean"},"planHash":{"type":"string","pattern":"^[0-9a-f]{64}$"},"clusterRef":{"type":"string","description":"Reviewed callable clusterRef from platform_cluster_bindings_list; omission preserves the existing self cluster."}},"required":["resource","name"],"additionalProperties":false}`)},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input platformResourceDeleteInput) (*mcp.CallToolResult, any, error) {
