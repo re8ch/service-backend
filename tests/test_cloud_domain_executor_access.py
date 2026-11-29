@@ -287,3 +287,8 @@ def test_toolhive_executor_matches_locked_collaboration_inventory():
         ('toolhive.stacklok.dev', 'mcpservers', 'stalwart-agent-tools-shadow'),
         ('toolhive.stacklok.dev', 'mcpservers', 'stalwart-agent-tools-shadow-v2'),
     } <= names
+    network_policy_rule = next(rule for rule in role['rules']
+                               if rule['apiGroups'] == ['networking.k8s.io']
+                               and rule['resources'] == ['networkpolicies']
+                               and 'stalwart-agent-tools-shadow-v2' in rule['resourceNames'])
+    assert network_policy_rule['verbs'] == ['get', 'patch', 'update', 'create']
