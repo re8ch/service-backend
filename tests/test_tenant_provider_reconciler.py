@@ -315,14 +315,11 @@ def test_stalwart_account_upsert_uses_native_disk_quota_path(monkeypatch):
     assert "quotas" not in value
 
 
-def test_cubesandbox_reconcile_requires_live_endpoints_and_returns_capability(monkeypatch):
+def test_cubesandbox_reconcile_uses_published_provider_without_kubernetes_discovery(monkeypatch):
     class CubeKube(FakeKube):
         def get(self, plural, name, namespace=None, api=None):
-            if plural == "services":
-                assert namespace == "cube-trial" and name in {"cube-trial-api", "cube-trial-ops", "cube-trial-proxy"}
-                return {"spec": {"clusterIP": "10.43.0.10"}}
-            if plural == "endpoints":
-                return {"subsets": [{"addresses": [{"ip": "10.42.0.10"}]}]}
+            if plural in {"services", "endpoints"}:
+                raise AssertionError("per-instance reconciliation must not discover Kubernetes endpoints")
             return super().get(plural, name, namespace, api)
 
     parameters = {"imageDigest": "ghcr.io/re8ch/codex@sha256:" + "a" * 64,
@@ -335,8 +332,10 @@ def test_cubesandbox_reconcile_requires_live_endpoints_and_returns_capability(mo
     assert kube.status["phase"] == "Ready"
     assert kube.status["access"]["accessRef"].startswith("capability://cubesandbox/acme/")
     assert kube.status["access"]["runtimeRef"] == "runtime://cubesandbox/cube-trial/v0.6.0"
+    assert "placement" not in kube.status["access"]
     assert kube.status["access"]["publicIngress"] is False
     assert kube.status["access"]["credentialMaterialReturned"] is False
+    assert kube.status["conditions"][0]["reason"] == "PublishedCubeSandboxProviderReady"
 
 
 class FakeKube:
