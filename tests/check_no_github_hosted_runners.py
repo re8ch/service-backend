@@ -102,7 +102,7 @@ def arc_scale_set_smoke(path: Path, job_name: str, document: dict, job: dict) ->
         path == Path('.github/workflows/copilot-byok-arc-smoke.yml')
         and job_name == 'byok-model'
         and isinstance(triggers, dict)
-        and set(triggers) == {'pull_request', 'workflow_dispatch'}
+        and set(triggers) == {'workflow_dispatch'}
         and job.get('environment') == 'copilot-byok'
     )
     centurion_smoke = (
