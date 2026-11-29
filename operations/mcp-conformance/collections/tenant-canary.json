@@ -3,11 +3,11 @@
   "kind": "MCPCollection",
   "metadata": {"name": "tenant-canary", "version": "1.0.0"},
   "spec": {
-    "endpoint": "https://tools.service.re8ch.com/tenant/mcp",
+    "endpoint": "https://tools.service.re8ch.com/tenant-native/mcp",
     "oauth": {
-      "resource": "https://tools.service.re8ch.com/tenant/mcp",
-      "tokenAudience": "re8ch-tenant",
-      "protectedResourceMetadata": "https://tools.service.re8ch.com/.well-known/oauth-protected-resource/tenant/mcp",
+      "resource": "https://tools.service.re8ch.com/tenant-native/mcp",
+      "tokenAudience": "2981225a-da08-5aaa-9e84-8fd151696113",
+      "protectedResourceMetadata": "https://tools.service.re8ch.com/.well-known/oauth-protected-resource/tenant-native/mcp",
       "tokenEnv": "TENANT_CANARY_TOKEN",
       "pkce": "S256"
     },

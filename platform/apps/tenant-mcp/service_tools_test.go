@@ -197,3 +197,27 @@ func TestProviderBindingsOnlyExposeCurrentOwnedOpaqueAccess(t *testing.T) {
 		t.Fatal("admin GitHub governance binding leaked to a tenant")
 	}
 }
+
+func TestPostgreSQLProviderBindingsRespectAuthorityOwnership(t *testing.T) {
+	instance := func(tenant, name, access string) any {
+		return map[string]any{
+			"metadata": map[string]any{"name": name, "uid": "uid-" + tenant + "-" + name, "generation": float64(1)},
+			"spec":     map[string]any{"tenantRef": tenant, "serviceClass": "database.postgresql.shared.v1"},
+			"status": map[string]any{"phase": "Ready", "observedGeneration": float64(1),
+				"access": map[string]any{"accessRef": access}},
+		}
+	}
+	items := []any{
+		instance("re8ch", "pg-re8ch", "capability://supabase-mcp/re8ch/pg-re8ch"),
+		instance("re8ch", "pg-identity", "capability://supabase-mcp/re8ch/pg-identity"),
+		instance("admin", "pg-identity", "capability://supabase-mcp/admin/pg-identity"),
+		instance("admin", "pg-billing", "capability://supabase-mcp/admin/pg-billing"),
+		instance("admin", "pg-re8ch", "capability://supabase-mcp/admin/pg-re8ch"),
+	}
+	if got := providerBindings(items, "re8ch", ""); len(got) != 1 || got[0]["resourceRef"] != "service://re8ch/pg-re8ch" {
+		t.Fatalf("re8ch PostgreSQL authority binding was not isolated: %v", got)
+	}
+	if got := providerBindings(items, "admin", ""); len(got) != 2 {
+		t.Fatalf("Admin PostgreSQL logical authority bindings were not isolated: %v", got)
+	}
+}

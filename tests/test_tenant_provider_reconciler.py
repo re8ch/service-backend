@@ -116,7 +116,7 @@ def test_ssh_broker_reconcile_publishes_only_opaque_admin_binding():
     assert "privatekey" not in serialized and "token" not in serialized and "secret" not in serialized
 
 
-def test_admin_postgresql_instance_adopts_native_supabase_mcp():
+def test_exact_postgresql_owner_adopts_official_supabase_mcp():
     class AdminKube(FakeKube):
         def get(self, plural, name, namespace=None, api=None):
             if plural == "services":
@@ -141,9 +141,51 @@ def test_admin_postgresql_instance_adopts_native_supabase_mcp():
     assert kube.status["phase"] == "Ready"
     assert kube.status["access"] == {
         "accessRef": "capability://supabase-mcp/admin/pg-identity",
-        "mcpRef": "http://supabase-identity-studio.supabase-identity.svc.cluster.local:3000/mcp",
+        "mcpRef": "http://supabase-identity-studio.supabase-identity.svc.cluster.local:3000/api/mcp",
         "credentialMaterialReturned": False,
     }
+
+
+def test_re8ch_pg_authority_adopts_official_supabase_mcp():
+    class Re8chKube(FakeKube):
+        def get(self, plural, name, namespace=None, api=None):
+            if plural == "services":
+                assert (name, namespace) == ("supabase-studio", "supabase-pg-re8ch")
+                return {"spec": {"clusterIP": "10.43.0.11"}}
+            return super().get(plural, name, namespace, api)
+
+        def patch_status(self, plural, name, status, namespace):
+            assert plural == "tenantserviceinstances" and namespace == "re8ch-default"
+            self.status = status
+
+    kube = Re8chKube("database.postgresql.shared.v1")
+    value = {
+        "metadata": {"name": "pg-re8ch", "namespace": "re8ch-default", "uid": "pg-re8ch-uid",
+                     "generation": 1, "labels": {"tenancy.re8ch.com/tenant": "re8ch"}},
+        "spec": {"tenantRef": "re8ch", "serviceClass": "database.postgresql.shared.v1",
+                 "plan": "standard", "lifecycle": "Requested", "parameters": {}},
+        "status": {},
+    }
+    provider.reconcile_instance(kube, value)
+    assert kube.status["access"] == {
+        "accessRef": "capability://supabase-mcp/re8ch/pg-re8ch",
+        "mcpRef": "http://supabase-studio.supabase-pg-re8ch.svc.cluster.local:3000/api/mcp",
+        "credentialMaterialReturned": False,
+    }
+
+
+def test_postgresql_adoption_rejects_cross_organization_authority_names():
+    for tenant, name in (("admin", "pg-re8ch"), ("re8ch", "pg-identity"), ("re8ch", "pg-billing")):
+        kube = FakeKube("database.postgresql.shared.v1")
+        value = {
+            "metadata": {"name": name, "namespace": "tenant-infrastructure", "uid": "uid", "generation": 1,
+                         "labels": {"tenancy.re8ch.com/tenant": tenant}},
+            "spec": {"tenantRef": tenant, "serviceClass": "database.postgresql.shared.v1",
+                     "plan": "standard", "lifecycle": "Requested", "parameters": {}},
+            "status": {},
+        }
+        provider.reconcile_instance(kube, value)
+        assert kube.status is None
 
 
 def test_litellm_reconcile_stores_key_and_publishes_only_opaque_reference(monkeypatch):

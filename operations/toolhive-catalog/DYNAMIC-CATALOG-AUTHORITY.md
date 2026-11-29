@@ -65,6 +65,10 @@ endpoint but never share authority:
 
 Catalog is the dynamic control-plane authority, not an execution engine. A
 revision selects a real MCP endpoint or an approved compatibility backend.
+An official upstream MCP such as Supabase/PostgreSQL is registered by endpoint,
+protocol, immutable tool-schema revision, owner organization, audience and
+opaque OAuth or service-binding references. Catalog and ToolHive must aggregate
+that upstream implementation; they must not fork or reimplement its tools.
 The existing `tenant-api`/`tenant-mcp` workload may host inherited adapters
 while they are extracted, but it does not own publication, grants, ownership or
 pricing. New tools do not require changes to that image when an independently

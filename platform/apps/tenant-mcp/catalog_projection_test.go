@@ -14,11 +14,9 @@ func TestCatalogProjectionPublishesSchemaAndNotifiesWithdrawal(t *testing.T) {
 	endpoint := "http://orders.platform.svc/mcp"
 	s.modules = &platformRegistry{entries: map[string]*platformModule{"orders": {backend: platformBackend{URL: endpoint, AuthMode: "none"}}}}
 	s.modulesOnce.Do(func() {})
-	definition := &mcpCatalogDefinition{
-		ServiceName: "orders", Class: "integration.mcp.byoc.v1", Endpoint: endpoint,
-		AuthMode: "binding-reference", AudienceOrgRefs: []string{"acme"}, Meters: map[string]string{"requests": "request"},
-		Tools: []mcpCatalogTool{{Name: "orders_search", Description: "Search orders", InputSchema: map[string]any{"type": "object", "required": []any{"query"}, "properties": map[string]any{"query": map[string]any{"type": "string"}}}}},
-	}
+	definitionValue := customCatalogDefinition("orders", endpoint, "acme")
+	definitionValue.Tools = []mcpCatalogTool{{Name: "orders_search", UpstreamName: "list_orders", Description: "Search orders", InputSchema: map[string]any{"type": "object", "required": []any{"query"}, "properties": map[string]any{"query": map[string]any{"type": "string"}}}}}
+	definition := &definitionValue
 	applied, err := s.applyMCPCatalog(context.Background(), mcpCatalogCommand{Action: "apply", TenantRef: "acme", OperationKey: "register", Definition: definition}, "operator")
 	if err != nil {
 		t.Fatal(err)

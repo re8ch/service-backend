@@ -83,6 +83,10 @@ func (s *server) installCatalogProjection(ms *mcp.Server, id identity, entries [
 		}
 		for _, published := range definition.Tools {
 			toolName := published.Name
+			upstreamName := published.UpstreamName
+			if upstreamName == "" {
+				upstreamName = toolName
+			}
 			backendName := backend
 			description := published.Description
 			if description == "" {
@@ -96,7 +100,7 @@ func (s *server) installCatalogProjection(ms *mcp.Server, id identity, entries [
 			mcp.AddTool(ms, &mcp.Tool{Name: toolName, Description: description, InputSchema: published.InputSchema, Annotations: annotations},
 				func(ctx context.Context, _ *mcp.CallToolRequest, arguments map[string]any) (*mcp.CallToolResult, any, error) {
 					value, err := registry.call(ctx, backendName, func(session *mcp.ClientSession) (any, error) {
-						return session.CallTool(ctx, &mcp.CallToolParams{Name: toolName, Arguments: arguments})
+						return session.CallTool(ctx, &mcp.CallToolParams{Name: upstreamName, Arguments: arguments})
 					})
 					if err != nil {
 						return nil, nil, err

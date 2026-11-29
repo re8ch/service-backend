@@ -1,0 +1,57 @@
+from pathlib import Path
+
+import pytest
+
+from operations.security.portable_secrets import ENCRYPTED_REGEX, Rejected, validate_document
+
+
+RECIPIENT = "age1repositoryowned"
+PATH = Path("clusters/re8ch/secrets/example.sops.yaml")
+
+
+def secret(*, recipient=RECIPIENT, recipients=None, encrypted_regex=ENCRYPTED_REGEX):
+    return {
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "metadata": {"name": "example", "namespace": "example"},
+        "stringData": {"token": "ENC[AES256_GCM,data:ciphertext]"},
+        "sops": {
+            "age": recipients if recipients is not None else [{"recipient": recipient}],
+            "encrypted_regex": encrypted_regex,
+        },
+    }
+
+
+def test_accepts_repository_owned_ciphertext():
+    validate_document(secret(), RECIPIENT, PATH)
+
+
+def test_rejects_plaintext_secret():
+    document = secret()
+    document["stringData"]["token"] = "plaintext"
+    with pytest.raises(Rejected, match="plaintext"):
+        validate_document(document, RECIPIENT, PATH)
+
+
+def test_rejects_legacy_recipient():
+    with pytest.raises(Rejected, match="repository recipient"):
+        validate_document(secret(recipient="age1sharedlegacy"), RECIPIENT, PATH)
+
+
+def test_rejects_recipient_fanout():
+    with pytest.raises(Rejected, match="exactly one"):
+        validate_document(
+            secret(recipients=[{"recipient": RECIPIENT}, {"recipient": "age1other"}]),
+            RECIPIENT,
+            PATH,
+        )
+
+
+def test_rejects_missing_encrypted_field_boundary():
+    with pytest.raises(Rejected, match="data\\|stringData"):
+        validate_document(secret(encrypted_regex="^data$"), RECIPIENT, PATH)
+
+
+def test_rejects_plain_yaml_secret():
+    with pytest.raises(Rejected, match="must be a .sops.yaml"):
+        validate_document(secret(), RECIPIENT, Path("clusters/re8ch/secrets/example.yaml"))

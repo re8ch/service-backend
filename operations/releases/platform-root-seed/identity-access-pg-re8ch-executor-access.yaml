@@ -1,0 +1,36 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: identity-access-domain-supabase-pg-re8ch
+  namespace: supabase-pg-re8ch
+  annotations:
+    delivery.re8ch.com/source-repository: re8ch/identity-gitops
+    delivery.re8ch.com/source-revision: a29e300700660cfcf0de60fc4cec39991664b953
+    delivery.re8ch.com/source-path: operations/releases/domain-access.yaml
+    delivery.re8ch.com/source-sha256: e61328bcbdd8dc27ffa3ce5f051ed45683aef93110b335c2c3e74e409ea617b9
+rules:
+- apiGroups: [apps]
+  resources: [deployments]
+  resourceNames: [supabase-kong, supabase-rest]
+  verbs: [get, patch, update]
+- apiGroups: [batch]
+  resources: [jobs]
+  resourceNames: [supabase-billing-dynamic-mcp-catalog-v2]
+  verbs: [get, patch, update]
+- apiGroups: [cilium.io]
+  resources: [ciliumnetworkpolicies]
+  resourceNames: [supabase-billing-schema-migrator]
+  verbs: [get, patch, update]
+- apiGroups: [""]
+  resources: [configmaps]
+  resourceNames:
+  - ssa-state-identity-access-domain-supabase-pg-re8ch
+  - supabase-billing-dynamic-mcp-catalog-v2
+  - supabase-billing-org-cluster-bindings-v1
+  - supabase-billing-tool-publication-authority-v1
+  - supabase-kong-config
+  verbs: [get, patch, update]
+- apiGroups: [""]
+  resources: [serviceaccounts]
+  resourceNames: [supabase-billing-schema-migrator]
+  verbs: [get, patch, update]
