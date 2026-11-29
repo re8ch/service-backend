@@ -13,8 +13,8 @@ import (
 
 func (s *server) authoritativeCatalog(ctx context.Context, tenant string) ([]mcpCatalogEntry, error) {
 	rows, err := s.catalogAuthority.QueryContext(ctx, `SELECT server_ref,owner_org_ref,slug,revision_ref,
-		activation_sequence,revision_definition,tool_name,input_schema,tool_definition
-		FROM bifurcate.active_mcp_catalog WHERE owner_org_ref=$1
+		activation_sequence,revision_definition,audience_org_ref,tool_name,input_schema,tool_definition
+		FROM bifurcate.active_mcp_catalog WHERE audience_org_ref=$1
 		ORDER BY server_ref,activation_sequence,tool_name`, tenant)
 	if err != nil {
 		return nil, err
@@ -23,10 +23,10 @@ func (s *server) authoritativeCatalog(ctx context.Context, tenant string) ([]mcp
 	byRevision := map[string]*mcpCatalogEntry{}
 	var order []string
 	for rows.Next() {
-		var serverRef, owner, slug, revision, toolName string
+		var serverRef, owner, slug, revision, audience, toolName string
 		var sequence int64
 		var definitionRaw, schemaRaw, toolRaw []byte
-		if err = rows.Scan(&serverRef, &owner, &slug, &revision, &sequence, &definitionRaw, &toolName, &schemaRaw, &toolRaw); err != nil {
+		if err = rows.Scan(&serverRef, &owner, &slug, &revision, &sequence, &definitionRaw, &audience, &toolName, &schemaRaw, &toolRaw); err != nil {
 			return nil, err
 		}
 		entry := byRevision[revision]
@@ -36,14 +36,15 @@ func (s *server) authoritativeCatalog(ctx context.Context, tenant string) ([]mcp
 				return nil, err
 			}
 			entry.Definition.ServiceName = slug
-			entry.Definition.AudienceOrgRefs = []string{owner}
+			entry.Definition.AudienceOrgRefs = []string{audience}
 			byRevision[revision] = entry
 			order = append(order, revision)
 		}
 		var schema map[string]any
 		var toolDefinition struct {
-			Description string               `json:"description"`
-			Annotations *mcp.ToolAnnotations `json:"annotations"`
+			Description  string               `json:"description"`
+			UpstreamName string               `json:"upstreamName"`
+			Annotations  *mcp.ToolAnnotations `json:"annotations"`
 		}
 		if err = json.Unmarshal(schemaRaw, &schema); err != nil {
 			return nil, err
@@ -51,7 +52,7 @@ func (s *server) authoritativeCatalog(ctx context.Context, tenant string) ([]mcp
 		if err = json.Unmarshal(toolRaw, &toolDefinition); err != nil {
 			return nil, err
 		}
-		entry.Definition.Tools = append(entry.Definition.Tools, mcpCatalogTool{Name: toolName, Description: toolDefinition.Description, InputSchema: schema, Annotations: toolDefinition.Annotations})
+		entry.Definition.Tools = append(entry.Definition.Tools, mcpCatalogTool{Name: toolName, UpstreamName: toolDefinition.UpstreamName, Description: toolDefinition.Description, InputSchema: schema, Annotations: toolDefinition.Annotations})
 	}
 	entries := make([]mcpCatalogEntry, 0, len(order))
 	for _, revision := range order {

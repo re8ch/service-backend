@@ -148,6 +148,22 @@ def test_postgresql_provider_has_independent_image_and_narrow_credentials():
     projection_role = next(item for item in docs if item.get("kind") == "Role" and item["metadata"]["name"] == "postgresql-provider-catalog-projection")
     assert projection_role["rules"] == [{"apiGroups": [""], "resources": ["secrets"],
                                          "resourceNames": ["mcp-catalog-database"], "verbs": ["get", "patch"]}]
+    binding_role = next(item for item in docs if item.get("kind") == "Role" and item["metadata"]["name"] == "postgresql-provider-re8ch-binding-state")
+    assert binding_role["metadata"]["namespace"] == "re8ch-default"
+    assert binding_role["rules"] == [{"apiGroups": [""], "resources": ["secrets"],
+                                      "resourceNames": ["re8ch-commerce-db-credentials"], "verbs": ["patch"]}]
+    authorities = {
+        (item["spec"]["tenantRef"], item["metadata"]["name"], item["metadata"]["namespace"])
+        for item in docs
+        if item.get("kind") == "TenantServiceInstance"
+        and item.get("spec", {}).get("serviceClass") == "database.postgresql.shared.v1"
+        and item["metadata"]["name"] != "mcp-catalog-runtime"
+    }
+    assert authorities == {
+        ("re8ch", "pg-re8ch", "re8ch-default"),
+        ("admin", "pg-identity", "tenant-infrastructure"),
+        ("admin", "pg-billing", "tenant-infrastructure"),
+    }
     policy = next(item for item in docs if item.get("kind") == "CiliumNetworkPolicy" and item["metadata"]["name"] == "postgresql-provider")
     assert policy["spec"]["egress"][1]["toServices"][0]["k8sService"] == {
         "serviceName": "pg-re8ch-primary", "namespace": "pigsty-external"}
@@ -241,11 +257,15 @@ def test_tenant_runtime_has_only_admin_and_tenant_audiences_and_digest_gate():
     native_paths = {match["path"]["value"] for rule in native_route["spec"]["rules"] for match in rule["matches"]}
     assert native_paths == {
         "/tenant-native/mcp", "/.well-known/oauth-protected-resource/tenant-native/mcp",
-        "/tenant-self-service/mcp", "/.well-known/oauth-protected-resource/tenant-self-service/mcp",
         "/.well-known/openai-apps-challenge",
     }
-    plugin_rule = next(rule for rule in native_route["spec"]["rules"] if rule["matches"][0]["path"]["value"] == "/tenant-native/mcp")
-    assert plugin_rule["filters"][0]["urlRewrite"]["path"]["replaceFullPath"] == "/plugin/mcp"
+    mcp_rule = next(rule for rule in native_route["spec"]["rules"]
+                    if rule["matches"][0]["path"]["value"] == "/tenant-native/mcp")
+    assert mcp_rule["backendRefs"] == [{
+        "group": "", "kind": "Service", "name": "vmcp-re8ch-native",
+        "namespace": "toolhive-system", "port": 4483,
+    }]
+    assert mcp_rule["filters"][0]["urlRewrite"]["path"]["replaceFullPath"] == "/mcp"
     assert tenant_env["OPENAI_APPS_CHALLENGE_TOKEN"] == ""
     challenge_rule = next(rule for rule in native_route["spec"]["rules"] if rule["matches"][0]["path"]["value"] == "/.well-known/openai-apps-challenge")
     assert challenge_rule["backendRefs"] == [{"name": "tenant-api", "port": 80}]
@@ -357,7 +377,7 @@ def test_admin_vmcp_uses_one_user_boundary_and_private_service_auth():
     admin = next(item for item in docs if item["kind"] == "Deployment" and item["metadata"]["name"] == "admin-api")
     service_token = next(item for item in admin["spec"]["template"]["spec"]["containers"][0]["env"] if item["name"] == "SERVICE_API_TOKEN")
     assert service_token["valueFrom"]["secretKeyRef"] == {"name": "admin-vmcp-backend-auth", "key": "token"}
-    tenant_entry = next(item for item in docs if item["kind"] == "MCPServerEntry" and item["metadata"]["name"] == "tenant-api-backend")
+    tenant_entry = next(item for item in docs if item["kind"] == "MCPServerEntry" and item["metadata"]["name"] == "re8ch-catalog-runtime-backend")
     assert tenant_entry["spec"]["externalAuthConfigRef"] == {"name": "tenant-vmcp-backend-auth"}
     tenant_backend_auth = next(
         item for item in docs
@@ -367,7 +387,7 @@ def test_admin_vmcp_uses_one_user_boundary_and_private_service_auth():
     assert tenant_backend_auth["spec"] == {
         "type": "tokenExchange",
         "tokenExchange": {
-            "tokenUrl": "http://tenant-api.tenant-infrastructure.svc/oauth/token",
+            "tokenUrl": "https://db-rw.re8ch.com/auth/v1/oauth/token",
             "audience": "re8ch-tenant",
             "subjectTokenType": "access_token",
         },
@@ -502,7 +522,7 @@ def test_connectool_has_one_native_re8ch_publication():
     tenant = publications[0]
     assert tenant["clientId"] == "2981225a-da08-5aaa-9e84-8fd151696113"
     assert tenant["resourceUrl"] == "https://tools.service.re8ch.com/tenant-native/mcp"
-    assert tenant["workloads"] == [{"name": "tenant-api-backend"}]
+    assert tenant["workloads"] == [{"name": "re8ch-catalog-runtime-backend"}]
     serialized = json.dumps(publications)
     for legacy in ("tenant-admin", "tenant-registry", "tenant-observability", "tenant-byoc", "tenant-artchais"):
         assert legacy not in serialized
@@ -513,9 +533,11 @@ def test_native_toolhive_instance_does_not_publish_a_second_public_route():
     assert not any(item["kind"] == "HTTPRoute" and item["metadata"]["name"] == "tenant-mcp" for item in docs)
     assert not any(item["kind"] == "ReferenceGrant" and item["metadata"]["name"] == "tenant-mcp-publicedge" for item in docs)
     assert not any(item["kind"] == "CiliumNetworkPolicy" and item["metadata"]["name"] == "tenant-api-publicedge" for item in docs)
-    backend = next(item for item in docs if item["kind"] == "MCPServerEntry" and item["metadata"]["name"] == "tenant-api-backend")
-    assert backend["spec"]["remoteUrl"] == "http://tenant-api.tenant-infrastructure.svc/mcp"
+    backend = next(item for item in docs if item["kind"] == "MCPServerEntry" and item["metadata"]["name"] == "re8ch-catalog-runtime-backend")
+    assert backend["spec"]["remoteUrl"] == "https://catalog-runtime.service.re8ch.com/mcp"
     assert backend["spec"]["externalAuthConfigRef"]["name"] == "tenant-vmcp-backend-auth"
+    auth = next(item for item in docs if item["kind"] == "MCPExternalAuthConfig" and item["metadata"]["name"] == "tenant-vmcp-backend-auth")
+    assert auth["spec"]["tokenExchange"]["tokenUrl"] == "https://db-rw.re8ch.com/auth/v1/oauth/token"
 
 
 def test_tenant_resource_claim_schema_is_bounded():
@@ -707,12 +729,12 @@ def test_tenant_provider_reads_the_native_harbor_admin_authority():
             check=True, capture_output=True, text=True).stdout, Loader=YAML_SAFE_LOADER) if item]
     role = next(item for item in docs if item.get("kind") == "Role"
                 and item["metadata"]["name"] == "tenant-provider-harbor-admin-read")
-    assert role["metadata"]["namespace"] == "harbor-system"
+    assert role["metadata"]["namespace"] == "harbor"
     assert role["rules"] == [{"apiGroups": [""], "resources": ["secrets"],
-                               "resourceNames": ["harbor-admin-core"], "verbs": ["get"]}]
+                               "resourceNames": ["harbor-core-env"], "verbs": ["get"]}]
     binding = next(item for item in docs if item.get("kind") == "RoleBinding"
                    and item["metadata"]["name"] == "tenant-provider-harbor-admin-read")
-    assert binding["metadata"]["namespace"] == "harbor-system"
+    assert binding["metadata"]["namespace"] == "harbor"
     assert binding["subjects"] == [{"kind": "ServiceAccount", "name": "tenant-provider-reconciler",
                                      "namespace": "tenant-infrastructure"}]
 

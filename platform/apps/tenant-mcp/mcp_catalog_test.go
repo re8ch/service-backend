@@ -22,13 +22,21 @@ func catalogFixture(t *testing.T) *server {
 	return s
 }
 
+func customCatalogDefinition(service, endpoint, audience string) mcpCatalogDefinition {
+	return mcpCatalogDefinition{
+		ServiceName: service, Class: "integration.mcp.byoc.v1", Endpoint: endpoint,
+		Protocol: "streamable-http", UpstreamRevision: "release:test-v1.0.0",
+		AuthMode: "binding-reference", BindingRef: "binding://" + audience + "/catalog/test",
+		Health: "ready", AudienceOrgRefs: []string{audience}, Meters: map[string]string{"requests": "request"},
+	}
+}
+
 func TestMCPCatalogIsTenantIsolatedAndIdempotent(t *testing.T) {
 	s := catalogFixture(t)
 	definition := func(endpoint string) *mcpCatalogDefinition {
-		return &mcpCatalogDefinition{
-			ServiceName: "orders", Class: "integration.mcp.byoc.v1", Endpoint: endpoint, AudienceOrgRefs: []string{"acme"}, Meters: map[string]string{"requests": "request"},
-			AuthMode: "binding-reference", Health: "ready", Tools: []mcpCatalogTool{{Name: "orders_search"}},
-		}
+		value := customCatalogDefinition("orders", endpoint, "acme")
+		value.Tools = []mcpCatalogTool{{Name: "orders_search"}}
+		return &value
 	}
 	for _, tenant := range []string{"alpha", "beta"} {
 		cmd := mcpCatalogCommand{Action: "apply", TenantRef: tenant, OperationKey: "op-1", Definition: definition("https://" + tenant + ".example/mcp")}
@@ -51,10 +59,25 @@ func TestMCPCatalogIsTenantIsolatedAndIdempotent(t *testing.T) {
 	if len(alpha) != 1 || alpha[0].Definition.Endpoint != "https://alpha.example/mcp" {
 		t.Fatalf("tenant leaked or missing: %#v", alpha)
 	}
+	var registrations, uniqueRefs, uniqueDefinitions int
+	if err = s.ledger.QueryRow(`SELECT COUNT(*),COUNT(DISTINCT registration_ref),COUNT(DISTINCT definition_sha256) FROM tool_registrations`).Scan(&registrations, &uniqueRefs, &uniqueDefinitions); err != nil {
+		t.Fatal(err)
+	}
+	if registrations != 2 || uniqueRefs != 2 || uniqueDefinitions != 1 {
+		t.Fatalf("tool registration projection is not tenant-isolated or idempotent: registrations=%d refs=%d definitions=%d", registrations, uniqueRefs, uniqueDefinitions)
+	}
+	var tenant, service, tool, schemaDigest string
+	if err = s.ledger.QueryRow(`SELECT tenant_ref,service_name,tool_name,schema_sha256 FROM tool_registrations WHERE tenant_ref='alpha'`).Scan(&tenant, &service, &tool, &schemaDigest); err != nil {
+		t.Fatal(err)
+	}
+	if tenant != "alpha" || service != "orders" || tool != "orders_search" || len(schemaDigest) != 64 {
+		t.Fatalf("invalid tool registration projection: %q %q %q %q", tenant, service, tool, schemaDigest)
+	}
 }
 
 func TestMCPCatalogRejectsStandardNameOverride(t *testing.T) {
-	d := mcpCatalogDefinition{ServiceName: "custom", Class: "integration.mcp.managed.v1", Endpoint: "https://custom.example/mcp", AuthMode: "service-token", AudienceOrgRefs: []string{"acme"}, Meters: map[string]string{"requests": "request"}, Tools: []mcpCatalogTool{{Name: "postgresql_drop"}}}
+	d := customCatalogDefinition("custom", "https://custom.example/mcp", "acme")
+	d.Tools = []mcpCatalogTool{{Name: "postgresql_drop"}}
 	if err := validateMCPDefinition("alpha", d); err == nil {
 		t.Fatal("custom provider overrode standard prefix")
 	}
@@ -83,7 +106,9 @@ func TestMCPCatalogPauseKeepsHistory(t *testing.T) {
 func TestMCPCatalogOutboxIsOrderedIdempotentAndRollbackable(t *testing.T) {
 	s := catalogFixture(t)
 	definition := func(tool string) *mcpCatalogDefinition {
-		return &mcpCatalogDefinition{ServiceName: "orders", Class: "integration.mcp.byoc.v1", Endpoint: "https://orders.example/mcp", AuthMode: "binding-reference", AudienceOrgRefs: []string{"acme"}, Meters: map[string]string{"requests": "request"}, Tools: []mcpCatalogTool{{Name: tool}}}
+		value := customCatalogDefinition("orders", "https://orders.example/mcp", "acme")
+		value.Tools = []mcpCatalogTool{{Name: tool}}
+		return &value
 	}
 	first, err := s.applyMCPCatalog(context.Background(), mcpCatalogCommand{Action: "apply", TenantRef: "acme", OperationKey: "register-1", Definition: definition("orders_search")}, "operator")
 	if err != nil {

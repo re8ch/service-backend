@@ -1125,6 +1125,7 @@ rules:
   - ""
   resourceNames:
   - ssa-state-networking-native-qianwen-ops
+  - ssa-state-observability-domain-qianwen-ops
   resources:
   - configmaps
   verbs:
@@ -1133,6 +1134,7 @@ rules:
   - apps
   resourceNames:
   - external-dns-cloudflare
+  - panel-pg-re8ch-primary-vmagent
   resources:
   - deployments
   verbs:

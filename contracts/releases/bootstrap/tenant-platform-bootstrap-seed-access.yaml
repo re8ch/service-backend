@@ -1,0 +1,31 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata: {name: tenant-platform-bootstrap-seed-access}
+spec:
+  authorityDomain: platform-bootstrap
+  target: {cluster: re8ch, namespace: tenant-infrastructure}
+  source:
+    renderer: kustomize
+    revision: github-main-reviewed
+    repository: re8ch/service-backend
+    path: operations/releases/tenant-platform-bootstrap/seed-access
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/tenant-platform-bootstrap.yml
+    ref: refs/heads/main
+    environment: platform-bootstrap-tenant-infrastructure
+    audience: https://kube-api.re8ch.com/release-executor-tenant-runtime
+    signer: https://github.com/re8ch/service-backend/.github/workflows/tenant-platform-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/tenant-platform-bootstrap-seed-access
+    resources: [rbac.authorization.k8s.io/Role, rbac.authorization.k8s.io/RoleBinding]
+    objectNames: [github-tenant-platform-bootstrap]
+    allowClusterScoped: false
+    requireExisting: true
+  inventory: {digest: sha256:d7c06eff24894972edfec4112f6da38e3ec60c0559a29ec9825ddea5b185c746}
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 120
+    protectedKinds: [Namespace, Secret, ClusterRole, ClusterRoleBinding]
+    deletionAllowlist: []

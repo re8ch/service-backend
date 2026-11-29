@@ -1,0 +1,99 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-state-main-tenant-runtime-platform-bootstrap-admission
+  namespace: tenant-infrastructure
+  labels:
+    delivery.re8ch.com/state: accepted
+    delivery.re8ch.com/cohort: main-domain
+    delivery.re8ch.com/authority-domain: tenant-runtime
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: main-tenant-runtime-platform-bootstrap-admission
+  namespace: tenant-infrastructure
+  labels:
+    delivery.re8ch.com/rbac-profile: tenant-runtime
+rules:
+- apiGroups: [""]
+  resources: [configmaps]
+  resourceNames:
+  - ssa-state-main-tenant-runtime-platform-bootstrap-admission
+  verbs: [get, patch, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: main-tenant-runtime-platform-bootstrap-admission
+  namespace: tenant-infrastructure
+  labels:
+    delivery.re8ch.com/rbac-profile: tenant-runtime
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: main-tenant-runtime-platform-bootstrap-admission
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:tenant-runtime
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: main-tenant-runtime-platform-bootstrap-admission
+  labels:
+    delivery.re8ch.com/rbac-profile: tenant-runtime
+rules:
+- apiGroups: [admissionregistration.k8s.io]
+  resources: [validatingadmissionpolicies, validatingadmissionpolicybindings]
+  resourceNames: [github-tenant-platform-bootstrap]
+  verbs: [get, patch, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: main-tenant-runtime-platform-bootstrap-admission
+  labels:
+    delivery.re8ch.com/rbac-profile: tenant-runtime
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: main-tenant-runtime-platform-bootstrap-admission
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:tenant-runtime
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: github-tenant-platform-bootstrap-seed-access
+  namespace: tenant-infrastructure
+  labels:
+    delivery.re8ch.com/rbac-profile: platform-bootstrap
+rules:
+- apiGroups: [rbac.authorization.k8s.io]
+  resources: [roles]
+  resourceNames: [github-tenant-platform-bootstrap]
+  verbs: [get, patch, update, escalate, bind]
+- apiGroups: [rbac.authorization.k8s.io]
+  resources: [rolebindings]
+  resourceNames: [github-tenant-platform-bootstrap]
+  verbs: [get, patch, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: github-tenant-platform-bootstrap-seed-access
+  namespace: tenant-infrastructure
+  labels:
+    delivery.re8ch.com/rbac-profile: platform-bootstrap
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: github-tenant-platform-bootstrap-seed-access
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:platform-bootstrap:tenant-infrastructure

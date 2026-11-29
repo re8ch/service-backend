@@ -51,11 +51,11 @@ def test_auth_host_routes_prefixed_login_actions_to_the_broker():
     assert ("PathPrefix", "/callback") in matches
 
 
-def test_single_native_route_bypasses_the_mcp_session_router():
+def test_single_native_route_targets_the_toolhive_publication():
     runtime = (ROOT / "clusters/re8ch/charts/birfucate-metering/templates/tenant-runtime.yaml").read_text()
     assert "metadata: {name: tenant-native-mcp, namespace: tenant-infrastructure}" in runtime
     assert "value: /tenant-native/mcp" in runtime
-    assert "backendRefs: [{name: tenant-api, port: 80}]" in runtime
+    assert "name: vmcp-re8ch-native, namespace: toolhive-system, port: 4483" in runtime
 
 def test_live_nodes_receive_optional_mihomos_placement():
     root = yaml.safe_load((ROOT / "clusters/re8ch/kustomization.yaml").read_text())
@@ -187,7 +187,7 @@ def test_toolhive_mcp_workloads_match_capacity_and_node_local_policy():
     assert {item["name"]: item["replicas"] for item in publications} == {"re8ch-native": 1}
     native = publications[0]
     assert native["resourceUrl"] == "https://tools.service.re8ch.com/tenant-native/mcp"
-    assert native["workloads"] == [{"name": "tenant-api-backend"}]
+    assert native["workloads"] == [{"name": "re8ch-catalog-runtime-backend"}]
     toolhive = release["spec"]["values"]["toolhive"]
     assert toolhive["placement"]["nodeSelector"] == {
         "scheduling.re8ch.com/pool-service-core-r640": "true",
@@ -862,3 +862,47 @@ def test_opensandbox_proxy_health_is_local_and_embedded_python_compiles():
     deployment = next(item for item in resources if item["kind"] == "Deployment")
     env = {item["name"]: item for item in deployment["spec"]["template"]["spec"]["containers"][0]["env"]}
     assert env["TEABLE_INFRA_API_KEY"]["valueFrom"]["secretKeyRef"] == {"name": "teable-infra-api-key", "key": "teable-api-key"}
+
+
+def test_pg_re8ch_metrics_collect_only_from_the_r640_authority():
+    resources = documents(
+        ROOT / "clusters/re8ch/components/qianwen-ops/panel-observability.yaml"
+    )
+    by_kind_name = {
+        (item["kind"], item["metadata"]["name"]): item for item in resources
+    }
+
+    service = by_kind_name[("Service", "pigsty-pg-re8ch-exporters")]
+    expected_ports = {
+        "metrics-pg": 9630,
+        "metrics-pgbouncer": 9631,
+        "metrics-patroni": 8008,
+        "metrics-haproxy": 9101,
+        "metrics-pgbackrest": 9854,
+    }
+    assert {item["name"]: item["port"] for item in service["spec"]["ports"]} == expected_ports
+
+    endpoints = by_kind_name[("Endpoints", "pigsty-pg-re8ch-exporters")]
+    assert endpoints["subsets"][0]["addresses"] == [
+        {"hostname": "pg-re8ch-1", "ip": "10.181.22.128"}
+    ]
+    assert {
+        item["name"]: item["port"] for item in endpoints["subsets"][0]["ports"]
+    } == expected_ports
+
+    config = by_kind_name[("ConfigMap", "panel-pg-re8ch-primary-vmagent-config")]
+    scrape_config = config["data"]["prometheus.yml"]
+    assert "scrape_timeout: 20s" in scrape_config
+    assert scrape_config.count("tenant: re8ch") == 1
+    for port in expected_ports.values():
+        assert f'10.181.22.128:{port}' in scrape_config
+
+    deployment = by_kind_name[("Deployment", "panel-pg-re8ch-primary-vmagent")]
+    assert deployment["spec"]["replicas"] == 1
+    pod_spec = deployment["spec"]["template"]["spec"]
+    assert pod_spec["nodeSelector"] == {
+        "kubernetes.io/hostname": "suxunji",
+        "kubernetes.io/os": "linux",
+    }
+    image = pod_spec["containers"][0]["image"]
+    assert image.startswith("docker.io/victoriametrics/vmagent:v1.142.0@sha256:")

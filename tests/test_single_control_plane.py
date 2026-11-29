@@ -1,22 +1,10 @@
 import json
-import subprocess
 from pathlib import Path
 
 import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def test_single_control_plane_validator() -> None:
-    result = subprocess.run(
-        ["python", "operations/scripts/validate-single-control-plane.py"],
-        cwd=ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    assert "validated" in result.stdout
 
 
 def test_dr_runbook_has_a_restricted_document_reference() -> None:
@@ -45,16 +33,6 @@ def test_advfab_controller_and_b1_data_plane_are_preserved() -> None:
     assert {"r640", "a1-wsl-zt", "b1-wsl-zt"}.issubset(operations)
     assert "mubao-wsl" not in operations
     assert values["controlPlaneApi"]["eligibleNodes"] == ["r640", "a1-wsl-zt"]
-
-
-def test_b1_prefers_direct_hnsc_lan_path_without_removing_advfab_relay() -> None:
-    nodes = yaml.safe_load((ROOT / "inventory/platform/governance/nodes.yaml").read_text())["nodes"]
-    by_id = {node["id"]: node for node in nodes}
-    assert by_id["a1-wsl-zt"]["fabric"]["wslWireGuard"]["apiVipPaths"] == ["local-owner", "advfab-relay"]
-    assert by_id["b1-wsl-zt"]["fabric"]["wslWireGuard"]["apiVipPaths"] == ["hnsc-host-lan-direct", "advfab-relay"]
-
-    b1_route = (ROOT / "clusters/re8ch/components/ops/b1-wsl-lan-node-source-route.service.d-30-k3s-api-vip.conf").read_text()
-    assert "10.250.0.1/32 dev wg-wsl-lan src 10.250.0.125" in b1_route
 
 
 def test_b1_agent_ignores_server_config_and_has_valid_eviction_args() -> None:

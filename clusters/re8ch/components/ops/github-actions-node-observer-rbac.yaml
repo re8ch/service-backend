@@ -1522,6 +1522,7 @@ rules:
   - configmaps
   resourceNames:
   - ssa-state-networking-native-qianwen-ops
+  - ssa-state-observability-domain-qianwen-ops
   verbs:
   - get
 - apiGroups:
@@ -1530,6 +1531,7 @@ rules:
   - deployments
   resourceNames:
   - external-dns-cloudflare
+  - panel-pg-re8ch-primary-vmagent
   verbs:
   - get
 ---

@@ -41,8 +41,8 @@ def test_retired_promoter_has_no_side_effect_path():
     assert workflow['jobs']['release']['if'] == '${{ false }}'
 
 
-def test_governance_forbids_every_local_flux_writer():
-    required = ('permanently', 'forbidden', 'bounded cloud SSA executor')
+def test_governance_declares_one_delivery_writer():
+    required = ('bounded cloud SSA executor', 'sole cluster delivery writer')
     for path in ('README.md', 'AGENTS.md', 'catalogs/platform/modules/service-backend/MEMORY.md'):
         text = (ROOT / path).read_text()
         for phrase in required:

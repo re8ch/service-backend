@@ -13,7 +13,7 @@ def test_dynamic_catalog_keeps_one_gitops_owned_toolhive_projection():
         item for item in release["spec"]["values"]["toolhive"]["publications"]
         if item["name"] == "re8ch-native"
     )
-    assert publication["workloads"] == [{"name": "tenant-api-backend"}]
+    assert publication["workloads"] == [{"name": "re8ch-catalog-runtime-backend"}]
     assert publication["operational"]["listChanged"]["disabledWorkloads"] == []
 
 
@@ -31,3 +31,12 @@ def test_authority_contract_forbids_per_tool_crds():
     assert "do not create Kubernetes" in contract
     assert "must never apply a per-tool ToolHive CRD" in contract
     assert "bounded Cloud SSA executor" in contract
+    assert "official Supabase or a reviewed PostgreSQL MCP" in contract
+    assert "generic tenant PostgreSQL provisioner is not Ready" in contract
+    assert "does not copy or reimplement" in contract
+
+
+def test_catalog_contract_reuses_official_upstream_mcp_implementations():
+    contract = (ROOT / "operations/toolhive-catalog/DYNAMIC-CATALOG-AUTHORITY.md").read_text()
+    assert "official upstream MCP such as Supabase/PostgreSQL" in contract
+    assert "must not fork or reimplement its tools" in contract

@@ -22,27 +22,33 @@ import (
 
 var mcpServiceName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 var mcpToolName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,127}$`)
+var mcpUpstreamRevision = regexp.MustCompile(`^(sha256:[a-f0-9]{64}|git:[a-f0-9]{40}|release:[A-Za-z0-9][A-Za-z0-9._+-]{0,199})$`)
+var mcpOAuthBinding = regexp.MustCompile(`^oauthcl_[A-Za-z0-9_-]{16,200}$`)
+var mcpServiceBinding = regexp.MustCompile(`^binding://[A-Za-z0-9._:/-]{1,450}$`)
 
 var standardMCPPrefixes = map[string]bool{"postgresql": true, "registry": true, "observability": true}
 
 type mcpCatalogTool struct {
-	Name        string               `json:"name"`
-	Description string               `json:"description,omitempty"`
-	InputSchema map[string]any       `json:"inputSchema,omitempty"`
-	Annotations *mcp.ToolAnnotations `json:"annotations,omitempty"`
+	Name         string               `json:"name"`
+	UpstreamName string               `json:"upstreamName,omitempty"`
+	Description  string               `json:"description,omitempty"`
+	InputSchema  map[string]any       `json:"inputSchema,omitempty"`
+	Annotations  *mcp.ToolAnnotations `json:"annotations,omitempty"`
 }
 
 type mcpCatalogDefinition struct {
-	ServiceName         string            `json:"serviceName"`
-	Class               string            `json:"class"`
-	Endpoint            string            `json:"endpoint"`
-	AuthMode            string            `json:"authMode"`
-	Health              string            `json:"health"`
-	Tools               []mcpCatalogTool  `json:"tools"`
-	AudienceOrgRefs     []string          `json:"audienceOrgRefs,omitempty"`
-	OAuthApplicationRef string            `json:"oauthApplicationRef,omitempty"`
-	Meters              map[string]string `json:"meters,omitempty"`
-	Shared              bool              `json:"shared,omitempty"`
+	ServiceName      string            `json:"serviceName"`
+	Class            string            `json:"class"`
+	Endpoint         string            `json:"endpoint"`
+	Protocol         string            `json:"protocol,omitempty"`
+	UpstreamRevision string            `json:"upstreamRevision,omitempty"`
+	AuthMode         string            `json:"authMode"`
+	BindingRef       string            `json:"bindingRef,omitempty"`
+	Health           string            `json:"health"`
+	Tools            []mcpCatalogTool  `json:"tools"`
+	AudienceOrgRefs  []string          `json:"audienceOrgRefs,omitempty"`
+	Meters           map[string]string `json:"meters,omitempty"`
+	Shared           bool              `json:"shared,omitempty"`
 }
 
 type mcpCatalogCommand struct {
@@ -91,6 +97,10 @@ func validateMCPDefinition(tenant string, d mcpCatalogDefinition) error {
 		return errors.New("unsupported authentication mode")
 	}
 	if custom {
+		if (d.Class == "integration.mcp.managed.v1" && u.Scheme != "https") ||
+			d.Protocol != "streamable-http" || !mcpUpstreamRevision.MatchString(d.UpstreamRevision) {
+			return errors.New("custom MCP requires HTTPS Streamable HTTP and an immutable upstream revision")
+		}
 		if len(d.AudienceOrgRefs) < 1 || len(d.AudienceOrgRefs) > 64 {
 			return errors.New("custom MCP publication requires 1 to 64 audienceOrgRefs")
 		}
@@ -101,8 +111,10 @@ func validateMCPDefinition(tenant string, d mcpCatalogDefinition) error {
 			}
 			seenAudiences[audience] = true
 		}
-		if d.AuthMode == "oauth-forward" && d.OAuthApplicationRef == "" {
-			return errors.New("oauth-forward requires oauthApplicationRef")
+		if (d.AuthMode == "oauth-forward" && !mcpOAuthBinding.MatchString(d.BindingRef)) ||
+			(d.AuthMode == "binding-reference" && !mcpServiceBinding.MatchString(d.BindingRef)) ||
+			d.AuthMode == "service-token" {
+			return errors.New("custom MCP requires one opaque OpenOAuth or service-binding reference")
 		}
 		if len(d.Meters) < 1 || len(d.Meters) > 32 {
 			return errors.New("custom MCP publication requires 1 to 32 unpriced meters")
@@ -122,6 +134,9 @@ func validateMCPDefinition(tenant string, d mcpCatalogDefinition) error {
 			return fmt.Errorf("invalid or duplicate tool %q", tool.Name)
 		}
 		seen[tool.Name] = true
+		if tool.UpstreamName != "" && !mcpToolName.MatchString(tool.UpstreamName) {
+			return fmt.Errorf("invalid upstream tool name %q", tool.UpstreamName)
+		}
 		prefix := strings.SplitN(tool.Name, "_", 2)[0]
 		if custom {
 			if standardMCPPrefixes[prefix] || !strings.HasPrefix(tool.Name, strings.ReplaceAll(d.ServiceName, "-", "_")+"_") {
@@ -141,6 +156,11 @@ func catalogRevision(tenant string, d mcpCatalogDefinition, operation string) st
 	b, _ := json.Marshal(d)
 	h := sha256.Sum256(append(append([]byte(tenant+"\x00"+operation+"\x00"), b...), byte(time.Now().UnixNano())))
 	return "mcp_" + hex.EncodeToString(h[:16])
+}
+
+func catalogToolRegistrationRef(revision, tool string) string {
+	hash := sha256.Sum256([]byte(revision + "\x00" + tool))
+	return "toolreg_" + hex.EncodeToString(hash[:16])
 }
 
 func (s *server) applyMCPCatalog(ctx context.Context, cmd mcpCatalogCommand, actor string) (map[string]any, error) {
@@ -193,8 +213,25 @@ func (s *server) applyMCPCatalog(ctx context.Context, cmd mcpCatalogCommand, act
 	_ = tx.QueryRowContext(ctx, `SELECT revision FROM mcp_catalog_heads WHERE tenant_ref=? AND service_name=?`, cmd.TenantRef, definition.ServiceName).Scan(&previous)
 	revision := catalogRevision(cmd.TenantRef, definition, cmd.OperationKey)
 	raw, _ := json.Marshal(definition)
-	if _, err = tx.ExecContext(ctx, `INSERT INTO mcp_catalog_revisions(revision,tenant_ref,service_name,definition_json,state,previous_revision,operation_key,actor,created_at) VALUES(?,?,?,?,?,?,?,?,?)`, revision, cmd.TenantRef, definition.ServiceName, raw, state, previous, cmd.OperationKey, actor, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+	createdAt := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err = tx.ExecContext(ctx, `INSERT INTO mcp_catalog_revisions(revision,tenant_ref,service_name,definition_json,state,previous_revision,operation_key,actor,created_at) VALUES(?,?,?,?,?,?,?,?,?)`, revision, cmd.TenantRef, definition.ServiceName, raw, state, previous, cmd.OperationKey, actor, createdAt); err != nil {
 		return nil, err
+	}
+	for _, tool := range definition.Tools {
+		inputSchema := tool.InputSchema
+		if inputSchema == nil {
+			inputSchema = map[string]any{}
+		}
+		schemaJSON, _ := json.Marshal(inputSchema)
+		toolJSON, _ := json.Marshal(tool)
+		schemaDigest := sha256.Sum256(schemaJSON)
+		definitionDigest := sha256.Sum256(toolJSON)
+		if _, err = tx.ExecContext(ctx, `INSERT INTO tool_registrations(registration_ref,revision,tenant_ref,service_name,tool_name,input_schema_json,tool_definition_json,schema_sha256,definition_sha256,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+			catalogToolRegistrationRef(revision, tool.Name), revision, cmd.TenantRef, definition.ServiceName,
+			tool.Name, schemaJSON, toolJSON, hex.EncodeToString(schemaDigest[:]),
+			hex.EncodeToString(definitionDigest[:]), createdAt); err != nil {
+			return nil, err
+		}
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO mcp_catalog_heads(tenant_ref,service_name,revision) VALUES(?,?,?) ON CONFLICT(tenant_ref,service_name) DO UPDATE SET revision=excluded.revision`, cmd.TenantRef, definition.ServiceName, revision); err != nil {
 		return nil, err
@@ -202,7 +239,7 @@ func (s *server) applyMCPCatalog(ctx context.Context, cmd mcpCatalogCommand, act
 	eventID := "mcpevt_" + strings.TrimPrefix(revision, "mcp_")
 	event := mcpCatalogEvent{EventID: eventID, TenantRef: cmd.TenantRef, ServiceName: definition.ServiceName, Revision: revision, PreviousRevision: previous.String, State: state, Definition: definition}
 	eventJSON, _ := json.Marshal(event)
-	if _, err = tx.ExecContext(ctx, `INSERT INTO mcp_catalog_outbox(event_id,tenant_ref,service_name,revision,event_json,created_at) VALUES(?,?,?,?,?,?)`, eventID, cmd.TenantRef, definition.ServiceName, revision, eventJSON, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO mcp_catalog_outbox(event_id,tenant_ref,service_name,revision,event_json,created_at) VALUES(?,?,?,?,?,?)`, eventID, cmd.TenantRef, definition.ServiceName, revision, eventJSON, createdAt); err != nil {
 		return nil, err
 	}
 	if err = tx.Commit(); err != nil {

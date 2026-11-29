@@ -285,7 +285,7 @@ def select(paths: list[str], full: bool = False, *, base_definitions=None, fallb
         for name, patterns in catalog["check_paths"].items()
     }
     checks["helm_inventory"] |= bool(roots)
-    checks["federation"] |= bool(roots)
+    checks["delivery"] |= bool(roots)
     if not checks["domain_bundles"]:
         sources = {str(path.parent.relative_to(ROOT))
                    for path in (ROOT / "clusters/re8ch/domains").glob("*/source/kustomization.yaml")}
@@ -296,7 +296,7 @@ def select(paths: list[str], full: bool = False, *, base_definitions=None, fallb
         "contract": any(checks[key] for key in ("workspace", "helm_inventory", "commerce")),
         "schema": any(checks[key] for key in ("schemas", "fabric", "encrypted", "public_authority")),
         "unit": bool(selected or shared or changed_tests or selected_suites or unit_reasons or unit_roots),
-        "render": bool(roots or checks["domain_bundles"] or checks["federation"]),
+        "render": bool(roots or checks["domain_bundles"] or checks["delivery"]),
         "k6-contracts": bool(shared or checks["k6"] or "observability" in selected),
         "dependency-review": bool(shared),
         "supply-chain": bool(shared or selected.intersection({"delivery", "tenant-runtime"})),

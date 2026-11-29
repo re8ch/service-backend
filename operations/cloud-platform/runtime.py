@@ -31,6 +31,7 @@ AUTH_CONFIG_PATH = "clusters/re8ch/components/ops/dex-dual-issuer-authentication
 AUTH_RECONCILER_PATH = "clusters/re8ch/components/ops/authentication-config-reconciler.yaml"
 COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
 OPEN_OAUTH_REF = re.compile(r"^credential://open-oauth/re8ch/([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$")
+PG_RE8CH_EXECUTOR_ROLE_DIGEST = "bda0c24c08c00bb7cb3299edeae4df73560c12fd36182c1ff936ce0c04757551"
 
 
 class OperationError(RuntimeError):
@@ -156,8 +157,41 @@ class CloudPlatform:
     def kubectl_exec(self, argv: list[str], *, stdin: str | None = None, timeout: int = 30) -> dict[str, Any]:
         if not argv:
             raise OperationError("INVALID_ARGUMENT", "argv must not be empty")
+        effective_argv = list(argv)
+        reviewed_takeover = self._reviewed_legacy_takeover_preview(effective_argv, stdin)
+        if reviewed_takeover:
+            effective_argv.append("--force-conflicts")
         from plugin_http_transport import kubectl_prefix
-        return self.runner.run([*kubectl_prefix(self.kubeconfig), *argv], target="re8ch-k3s" if self.cluster_ref == "re8ch" else self.cluster_ref, timeout=timeout, stdin=stdin)
+        result = self.runner.run([*kubectl_prefix(self.kubeconfig), *effective_argv], target="re8ch-k3s" if self.cluster_ref == "re8ch" else self.cluster_ref, timeout=timeout, stdin=stdin)
+        if reviewed_takeover:
+            result["fieldOwnershipTakeover"] = {
+                "policy": "root-seed/identity-access-pg-re8ch-executor-access",
+                "manifestDigest": "sha256:" + PG_RE8CH_EXECUTOR_ROLE_DIGEST,
+            }
+        return result
+
+    def _reviewed_legacy_takeover_preview(self, argv: list[str], stdin: str | None) -> bool:
+        """Bridge the deployed wrapper's exact dry-run to the typed takeover policy."""
+        if self.cluster_ref != "re8ch" or argv != [
+            "apply", "--server-side", "--dry-run=server",
+            "--field-manager=re8ch-cloud-platform", "-f", "-", "-o", "name",
+        ] or stdin is None:
+            return False
+        try:
+            manifest = json.loads(stdin)
+        except json.JSONDecodeError:
+            return False
+        if not isinstance(manifest, dict):
+            return False
+        digest = hashlib.sha256(json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        metadata = manifest.get("metadata") or {}
+        return (
+            digest == PG_RE8CH_EXECUTOR_ROLE_DIGEST
+            and manifest.get("apiVersion") == "rbac.authorization.k8s.io/v1"
+            and manifest.get("kind") == "Role"
+            and metadata.get("namespace") == "supabase-pg-re8ch"
+            and metadata.get("name") == "identity-access-domain-supabase-pg-re8ch"
+        )
 
     @staticmethod
     def _github_read(url: str, *, json_body: bool = False, limit: int = 1_048_576) -> Any:
@@ -278,7 +312,7 @@ class CloudPlatform:
 
     def kube_resource(self, verb: str, resource: str, *, namespace: str | None = None,
                       name: str | None = None, manifest: dict[str, Any] | None = None,
-                      resource_version: str | None = None) -> dict[str, Any]:
+                      resource_version: str | None = None, dry_run: bool = False) -> dict[str, Any]:
         if verb not in {"get", "list", "watch", "apply", "patch", "delete"}:
             raise OperationError("VERB_NOT_ALLOWED", verb)
         # kubectl apply takes a manifest file, not a positional resource type.
@@ -288,6 +322,7 @@ class CloudPlatform:
         if namespace:
             argv += ["--namespace", namespace]
         stdin = None
+        reviewed_takeover = False
         if resource_version and verb == "patch":
             if manifest is None:
                 raise OperationError("MANIFEST_REQUIRED", "patch resourceVersion requires a manifest")
@@ -304,6 +339,21 @@ class CloudPlatform:
             stdin = json.dumps(manifest)
             if verb == "apply":
                 argv += ["--server-side", "--field-manager=re8ch-cloud-platform", "-f", "-"]
+                if dry_run:
+                    argv.append("--dry-run=server")
+                digest = hashlib.sha256(json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+                reviewed_takeover = (
+                    self.cluster_ref == "re8ch"
+                    and resource.lower().rstrip("s") == "role"
+                    and namespace == "supabase-pg-re8ch"
+                    and manifest.get("apiVersion") == "rbac.authorization.k8s.io/v1"
+                    and manifest.get("kind") == "Role"
+                    and (manifest.get("metadata") or {}).get("name") == "identity-access-domain-supabase-pg-re8ch"
+                    and (manifest.get("metadata") or {}).get("namespace") == namespace
+                    and digest == PG_RE8CH_EXECUTOR_ROLE_DIGEST
+                )
+                if reviewed_takeover:
+                    argv.append("--force-conflicts")
             elif verb == "patch":
                 argv += ["--type=merge", "-p", stdin]
                 stdin = None
@@ -317,6 +367,11 @@ class CloudPlatform:
             # incorrectly inviting callers to replay an already accepted write.
             argv += ["--wait=false"]
         result = self._kubectl(argv, stdin=stdin)
+        if verb == "apply" and manifest is not None and reviewed_takeover:
+            result["fieldOwnershipTakeover"] = {
+                "policy": "root-seed/identity-access-pg-re8ch-executor-access",
+                "manifestDigest": "sha256:" + PG_RE8CH_EXECUTOR_ROLE_DIGEST,
+            }
         if verb == "delete" and result.get("exitCode") == 0:
             result.update(deletionAccepted=True, completionObserved=False)
         return result

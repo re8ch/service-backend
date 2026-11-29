@@ -3,12 +3,13 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 PATH = ROOT / 'clusters/re8ch/components/ops/github-actions-cloud-domains-executor-rbac.yaml'
+PG_RE8CH_ROOT_SEED = ROOT / 'operations/releases/platform-root-seed/identity-access-pg-re8ch-executor-access.yaml'
 
 
 def test_cloud_domain_adoption_is_named_and_non_destructive():
     docs = list(yaml.safe_load_all(PATH.read_text()))
     states = [d for d in docs if d['kind'] == 'ConfigMap']
-    assert len(states) == 81
+    assert len(states) == 82
     for d in docs:
         if d['kind'] == 'ConfigMap':
             assert 'data' not in d
@@ -51,6 +52,31 @@ def test_restricted_helm_cluster_access_only_covers_existing_fabric_identities()
     assert len(bindings) == 1
     assert bindings[0]['roleRef'] == {'apiGroup': 'rbac.authorization.k8s.io', 'kind': 'ClusterRole', 'name': roles[0]['metadata']['name']}
     assert bindings[0]['subjects'] == [{'apiGroup': 'rbac.authorization.k8s.io', 'kind': 'Group', 'name': 're8ch:release-executor:networking'}]
+
+
+def test_qianwen_observability_access_is_exact_and_secret_free():
+    docs = list(yaml.safe_load_all(PATH.read_text()))
+    by_name = {(d['kind'], d['metadata']['name']): d for d in docs}
+    state = by_name['ConfigMap', 'ssa-state-observability-domain-qianwen-ops']
+    assert state['metadata']['namespace'] == 'qianwen-ops'
+    role = by_name['Role', 'observability-domain-qianwen-ops']
+    assert role['metadata']['namespace'] == 'qianwen-ops'
+    grants = {(group, resource, name, tuple(rule['verbs']))
+              for rule in role['rules']
+              for group in rule['apiGroups']
+              for resource in rule['resources']
+              for name in rule['resourceNames']}
+    assert grants == {
+        ('apps', 'deployments', 'panel-pg-re8ch-primary-vmagent', ('get', 'patch', 'update')),
+        ('', 'configmaps', 'panel-pg-re8ch-primary-vmagent-config', ('get', 'patch', 'update')),
+        ('', 'configmaps', 'ssa-state-observability-domain-qianwen-ops', ('get', 'patch', 'update')),
+        ('', 'endpoints', 'pigsty-pg-re8ch-exporters', ('get', 'patch', 'update')),
+        ('', 'services', 'pigsty-pg-re8ch-exporters', ('get', 'patch', 'update')),
+    }
+    binding = by_name['RoleBinding', 'observability-domain-qianwen-ops']
+    assert binding['subjects'] == [{
+        'apiGroup': 'rbac.authorization.k8s.io', 'kind': 'Group',
+        'name': 're8ch:release-executor:observability-metering'}]
 
 
 def test_networking_topology_diagnostic_is_exact_read_only_platform_owned():
@@ -127,6 +153,49 @@ def test_open_oauth_release_has_exact_configmap_and_route_access():
         'revision': '35af58117fed3946d9827b8886329a85d8148632',
         'path': 'operations/releases/domain-access.yaml',
         'sha256': 'bdbd236e054b4bbe9af0fb341b84c7a8b4e5d1bdcebe7484d7c451d3d41eb801',
+    }
+
+
+def test_pg_re8ch_root_seed_is_one_exact_existing_role():
+    seed = [item for item in yaml.safe_load_all(PG_RE8CH_ROOT_SEED.read_text()) if item]
+    assert len(seed) == 1
+    role = seed[0]
+    assert (role['apiVersion'], role['kind']) == ('rbac.authorization.k8s.io/v1', 'Role')
+    assert role['metadata'] == {
+        'name': 'identity-access-domain-supabase-pg-re8ch',
+        'namespace': 'supabase-pg-re8ch',
+        'annotations': {
+            'delivery.re8ch.com/source-repository': 're8ch/identity-gitops',
+            'delivery.re8ch.com/source-revision': 'a29e300700660cfcf0de60fc4cec39991664b953',
+            'delivery.re8ch.com/source-path': 'operations/releases/domain-access.yaml',
+            'delivery.re8ch.com/source-sha256': 'e61328bcbdd8dc27ffa3ce5f051ed45683aef93110b335c2c3e74e409ea617b9',
+        },
+    }
+    assert role['rules'] == [
+        {'apiGroups': ['apps'], 'resources': ['deployments'],
+         'resourceNames': ['supabase-kong', 'supabase-rest'],
+         'verbs': ['get', 'patch', 'update']},
+        {'apiGroups': ['batch'], 'resources': ['jobs'],
+         'resourceNames': ['supabase-billing-dynamic-mcp-catalog-v2'],
+         'verbs': ['get', 'patch', 'update']},
+        {'apiGroups': ['cilium.io'], 'resources': ['ciliumnetworkpolicies'],
+         'resourceNames': ['supabase-billing-schema-migrator'],
+         'verbs': ['get', 'patch', 'update']},
+        {'apiGroups': [''], 'resources': ['configmaps'], 'resourceNames': [
+            'ssa-state-identity-access-domain-supabase-pg-re8ch',
+            'supabase-billing-dynamic-mcp-catalog-v2',
+            'supabase-billing-org-cluster-bindings-v1',
+            'supabase-billing-tool-publication-authority-v1',
+            'supabase-kong-config',
+        ], 'verbs': ['get', 'patch', 'update']},
+        {'apiGroups': [''], 'resources': ['serviceaccounts'],
+         'resourceNames': ['supabase-billing-schema-migrator'],
+         'verbs': ['get', 'patch', 'update']},
+    ]
+    assert {verb for rule in role['rules'] for verb in rule['verbs']} == {'get', 'patch', 'update'}
+    assert all(rule['resourceNames'] and '*' not in rule['resourceNames'] for rule in role['rules'])
+    assert not {'secrets', 'roles', 'rolebindings'} & {
+        resource for rule in role['rules'] for resource in rule['resources']
     }
 
 

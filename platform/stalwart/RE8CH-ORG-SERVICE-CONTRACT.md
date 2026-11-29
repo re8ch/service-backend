@@ -29,6 +29,11 @@ Admin 身份、恢复管理员或平台 Secret 暴露给租户。
 4. 用户通过 User Hub SSO 建立个人 `collaboration_connection`。
 5. ServiceBinding 将账户实例与当前 subject 绑定；共享账户另走 Stalwart 原生 ACL。
 
+同一 tenant、subject 和精确 scope 集合必须复用已有 Ready Binding；短期 access token
+到期表示需要服务端 refresh，不得把仍有有效 refresh grant 的 Binding 对外显示为
+`Expired`。清理历史连接必须是显式操作，只删除同一 owner 下已撤销、重新授权失败或授权
+窗口已经结束的记录，并保留当前 Ready Binding。普通 `list` 不得隐式删除连接。
+
 创建账户与使用账户是两个独立授权面：创建需要服务实例权限；读取邮件、日历、联系人、
 文件或执行用户操作需要用户自己的 connection 和 scope。
 

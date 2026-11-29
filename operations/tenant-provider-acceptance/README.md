@@ -64,6 +64,54 @@ Supply secrets through the approved secret manager; do not put them in a shell
 command, Git, CI logs, or issue comments. The script prints no credential
 material. Run it with `python operations/tenant-provider-acceptance/run.py`.
 
+## Final PG Catalog to ToolHive cutover gate
+
+`cutover.py` is the final, read-only acceptance gate for the canonical
+`/tenant-native/mcp` migration. It requires all three public resource servers
+(ToolHive aggregate, PostgreSQL Catalog runtime, and the pg-re8ch migration
+facade) to publish exact RFC9728 metadata, use PG Identity/OpenOAuth, reject
+anonymous MCP initialization, and accept authenticated MCP sessions. It then
+requires the PG facade's exact five-tool surface, reads the expected migration
+and Catalog tables through Supabase, requires every database credential binding
+reported by `tenant_kubernetes_get` to have `databaseState=Ready`, verifies that ToolHive contains the Catalog tool set without any
+`tenant-api-backend_` compatibility names, and requires the three legacy MCP
+paths to return 404 or 410. The evidence JSON contains only URLs, status codes,
+tool counts and hashes, migration name, and readiness states; bearer tokens and
+SQL results are never written.
+
+Set `TENANT_ACCESS_TOKEN` to a PG Identity token whose active organization is
+`re8ch`, and `PG_RE8CH_ADMIN_ACCESS_TOKEN` to a PG Identity token whose active
+organization is `admin` and whose membership is platform-admin. Run:
+
+```text
+python operations/tenant-provider-acceptance/cutover.py \
+  --evidence-file cutover-evidence.json
+```
+
+To prove hot reload, start the same read-only observer with a unique tool name
+that is absent from the initial Catalog snapshot, then activate that tool using
+the separately reviewed database registration workflow. The observer fails if
+the tool was present before the run or does not appear in both Catalog and the
+ToolHive aggregate before the timeout:
+
+```text
+python operations/tenant-provider-acceptance/cutover.py \
+  --hot-reload-tool acceptance.dynamic.<unique-name> \
+  --hot-reload-timeout 600 --evidence-file cutover-evidence.json
+```
+
+The observer itself never applies a migration, changes Catalog data, or writes
+to Kubernetes. Keep the registration approval and the redacted evidence JSON
+on the release Issue. Do not run the final gate before the Cloud SSA releases
+have completed; a pre-cutover legacy endpoint is an intentional hard failure.
+The `tenant provider live contracts` workflow exposes the same gate as its
+manual `cutover` mode behind the protected `production` environment. Store the
+short-lived tokens only in that environment as
+`TENANT_CUTOVER_RE8CH_ACCESS_TOKEN` and
+`TENANT_CUTOVER_ADMIN_ACCESS_TOKEN`; rotate or remove them after attaching the
+workflow artifact to the release Issue. Scheduled contract runs never enter
+the protected environment or consume these secrets.
+
 If the run fails after creating an instance, leave its resource reference in
 the output for investigation. Do not report the integration as available until
 both providers complete the full run and the identity config RPC and live

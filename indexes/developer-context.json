@@ -861,36 +861,40 @@
       "role": "Human navigation and rendered context summaries."
     },
     {
-      "controllerNamespace": "flux-agent-system",
-      "declaration": "operations/flux-federation/authority.yaml",
+      "declaration": "operations/delivery/authority.yaml",
       "domain": "agent-runtime",
+      "environment": "release-executor-agent-runtime",
       "id": "gitops:agent-runtime",
       "kind": "gitops-repository",
-      "repository": "ssh://git@ssh.github.com:443/8iops/agent-gitops.git"
+      "repository": "https://github.com/8iops/agent-gitops",
+      "workflow": ".github/workflows/static-release.yml"
     },
     {
-      "controllerNamespace": "flux-identity-system",
-      "declaration": "operations/flux-federation/authority.yaml",
+      "declaration": "operations/delivery/authority.yaml",
       "domain": "identity-access",
+      "environment": "release-executor-identity-access",
       "id": "gitops:identity-access",
       "kind": "gitops-repository",
-      "repository": "ssh://git@ssh.github.com:443/re8ch/identity-gitops.git"
+      "repository": "https://github.com/re8ch/identity-gitops",
+      "workflow": ".github/workflows/static-release.yml"
     },
     {
-      "controllerNamespace": "flux-network-system",
-      "declaration": "operations/flux-federation/authority.yaml",
+      "declaration": "operations/delivery/authority.yaml",
       "domain": "networking",
+      "environment": "release-executor-networking",
       "id": "gitops:networking",
       "kind": "gitops-repository",
-      "repository": "https://github.com/pillars-infra/network-gitops"
+      "repository": "https://github.com/pillars-infra/network-gitops",
+      "workflow": ".github/workflows/static-release.yml"
     },
     {
-      "controllerNamespace": "flux-observability-system",
-      "declaration": "operations/flux-federation/authority.yaml",
+      "declaration": "operations/delivery/authority.yaml",
       "domain": "observability-metering",
+      "environment": "release-executor-observability-metering",
       "id": "gitops:observability-metering",
       "kind": "gitops-repository",
-      "repository": "ssh://git@ssh.github.com:443/siren-observer/observability-gitops.git"
+      "repository": "https://github.com/siren-observer/observability-gitops",
+      "workflow": ".github/workflows/static-release.yml"
     },
     {
       "catalog": "platform",
@@ -1340,5 +1344,5 @@
       "repository": "https://github.com/Z-Anatomy/Models-of-human-anatomy.git"
     }
   ],
-  "sourceSha256": "f5689a7df9c1d5a3978e67c521324d039a80bced31c529979810b4a759809fb9"
+  "sourceSha256": "548efb671d5b88a5a15c70d6739abfd696dc74d15f1c5f4d74db44542ece115d"
 }
