@@ -129,6 +129,9 @@ jobs:
           seed-access)
             materialize_args=(--action force-reconcile --force-object \
               rbac.authorization.k8s.io/Role/tenant-infrastructure/github-tenant-platform-bootstrap) ;;
+          agent-domain-access)
+            materialize_args=(--action force-reconcile --force-object \
+              rbac.authorization.k8s.io/Role/tenant-infrastructure/agent-runtime-domain-tenant-infrastructure) ;;
         esac
         preview_root="$RUNNER_TEMP/preview-state"; install -d "$preview_root/state" "$preview_root/results/$RELEASE_ID"
         python operations/releases/operation_materialize.py request --contract "$CONTRACT" \

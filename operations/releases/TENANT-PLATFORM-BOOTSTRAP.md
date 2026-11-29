@@ -33,7 +33,9 @@ a cluster writer. The Catalog ownership transfer is contract-authorized for
 only `Role/tenant-infrastructure/agent-runtime-exact-catalog-runtime-manager`.
 The seed profile separately authorizes ownership reconciliation only for its
 pre-existing `Role/tenant-infrastructure/github-tenant-platform-bootstrap`;
-its RoleBinding and every other object remain ordinary reconciliation.
+the agent domain access profile does the same only for the pre-existing
+`Role/tenant-infrastructure/agent-runtime-domain-tenant-infrastructure`.
+Their RoleBindings and every other object remain ordinary reconciliation.
 Read-back returns object names only.
 
 ## One-time authority seed

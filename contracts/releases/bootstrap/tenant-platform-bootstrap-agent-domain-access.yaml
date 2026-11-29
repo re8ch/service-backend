@@ -19,5 +19,7 @@ spec:
     objectNames: [agent-runtime-domain-tenant-infrastructure]
     allowClusterScoped: false
     requireExisting: true
+    forceConflictObjects:
+    - rbac.authorization.k8s.io/Role/tenant-infrastructure/agent-runtime-domain-tenant-infrastructure
   inventory: {digest: sha256:51acdb28e0284f9a5a959f544d8453ddec1051585162802fce3cbeaf06ef3e32}
   lifecycle: {prune: false, healthTimeoutSeconds: 120, protectedKinds: [Namespace, CustomResourceDefinition, PersistentVolume, PersistentVolumeClaim, StorageClass], deletionAllowlist: []}
