@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"regexp"
 	"sync/atomic"
 	"testing"
 
@@ -40,6 +41,9 @@ func TestAdminDatabaseGovernanceIsOrganizationBoundInventoryFirstAndIdempotent(t
 	inventory, inventoryHash, err := adminDatabaseInventory()
 	if err != nil || inventory["organizationRef"] != "admin" || inventory["credentialMaterialReturned"] != false {
 		t.Fatalf("unsafe inventory: %#v %v", inventory, err)
+	}
+	if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(inventoryHash) {
+		t.Fatalf("inventory hash does not match the published write contract: %q", inventoryHash)
 	}
 	input := map[string]any{
 		"database": "re8ch_billing", "sql": "select 1", "readOnly": false,

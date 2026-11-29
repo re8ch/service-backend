@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -34,9 +36,9 @@ func TestPostgresSQLUsesOpsAdminModuleAndRetainsCallerAndDatabaseGuards(t *testi
 	defer tenantAdmin.Close()
 	path := filepath.Join(t.TempDir(), "modules.json")
 	writeRegistry(t, path, map[string]platformBackend{
-		"ops_admin":   {URL: upstream.URL, AuthMode: "none"},
+		"ops_admin":    {URL: upstream.URL, AuthMode: "none"},
 		"tenant_admin": {URL: tenantAdmin.URL, AuthMode: "none"},
-		"native":      {URL: native.URL, AuthMode: "none"},
+		"native":       {URL: native.URL, AuthMode: "none"},
 	})
 	t.Setenv("PLATFORM_MODULE_REGISTRY", path)
 	for _, tc := range []struct {
@@ -72,6 +74,28 @@ func TestPostgresSQLUsesOpsAdminModuleAndRetainsCallerAndDatabaseGuards(t *testi
 				t.Fatal(err)
 			}
 			defer session.Close()
+			listed, err := session.ListTools(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var schema []byte
+			for _, tool := range listed.Tools {
+				if tool.Name == "platform_postgres_admin_sql" {
+					schema, err = json.Marshal(tool.InputSchema)
+					if err != nil {
+						t.Fatal(err)
+					}
+					break
+				}
+			}
+			if len(schema) == 0 || !json.Valid(schema) {
+				t.Fatal("platform_postgres_admin_sql schema is not published")
+			}
+			for _, field := range []string{`"inventoryHash"`, `"idempotencyKey"`} {
+				if !bytes.Contains(schema, []byte(field)) {
+					t.Fatalf("platform_postgres_admin_sql schema omits write guard %s: %s", field, schema)
+				}
+			}
 			result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "platform_postgres_admin_sql", Arguments: map[string]any{
 				"database": tc.database, "sql": "SELECT 1", "readOnly": true, "maxRows": 1,
 			}})
