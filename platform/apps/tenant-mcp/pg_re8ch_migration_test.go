@@ -106,10 +106,19 @@ func TestPgRe8chMigrationFacadeBindsPlanAdminAndIdempotency(t *testing.T) {
 		func(context.Context, *mcp.CallToolRequest, map[string]any) (*mcp.CallToolResult, any, error) {
 			return nil, map[string]any{"tables": []any{}}, nil
 		})
-	upstream := httptest.NewServer(mcp.NewStreamableHTTPHandler(
+	upstreamHandler := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return upstreamServer },
 		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true},
-	))
+	)
+	var delayed atomic.Bool
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The public Studio endpoint may need more than one second to establish its
+		// first MCP session; readback publication uses the shared bounded budget.
+		if delayed.CompareAndSwap(false, true) {
+			time.Sleep(1100 * time.Millisecond)
+		}
+		upstreamHandler.ServeHTTP(w, r)
+	}))
 	defer upstream.Close()
 
 	registry := filepath.Join(t.TempDir(), "modules.json")
