@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+
+if [ "${1:-}" != plan ]; then
+  echo "usage: gitops plan --service SERVICE --environment ENVIRONMENT [--output human|json]" >&2
+  exit 2
+fi
+shift
+exec python3 "$(dirname "$0")/plan.py" "$@"
