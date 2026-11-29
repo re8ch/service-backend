@@ -747,10 +747,42 @@ def test_tenant_module_registry_projection_matches_gateway_defaults():
     assert registry == json.loads((ROOT / "platform/apps/tenant-mcp/platform-modules.json").read_text())
     assert not {"cloud", "infra", "admin"} & registry["backends"].keys()
     assert registry["backends"]["native"]["url"].endswith(":19443/mcp")
+    assert registry["backends"]["ops_admin"] == {
+        "namespace": "toolhive-system",
+        "secret": "ops-mcp-admin-upstream",
+        "secretKey": "x-ops-token",
+        "header": "X-Ops-Token",
+        "url": "http://mcp-ops-admin-vmcp-internal.toolhive-system.svc.cluster.local:8088/mcp",
+    }
     runtime = (chart / "templates/tenant-runtime.yaml").read_text()
     assert "PLATFORM_MODULE_REGISTRY" in runtime
     assert "mountPath: /etc/re8ch/modules, readOnly: true" in runtime
     assert "subPath: modules.json" not in runtime
+
+
+def test_tenant_api_ops_admin_access_is_secret_exact():
+    chart = ROOT / "clusters/re8ch/charts/birfucate-metering"
+    rendered = subprocess.check_output([
+        "helm", "template", "birfucate", str(chart),
+        "--set", "tenantPlatform.enabled=true",
+        "--set", "tenantPlatform.tenantAPI.enabled=true",
+        "--set", "tenantPlatform.tenantAPI.image=registry.example/tenant@sha256:" + "1" * 64,
+        "--set", "tenantPlatform.image=registry.example/admin@sha256:" + "2" * 64,
+    ], text=True)
+    items = [item for item in yaml.safe_load_all(rendered) if item]
+    role = next(item for item in items if item.get("kind") == "Role" and
+                item["metadata"]["name"] == "tenant-platform-tool-upstream-read")
+    assert role["metadata"]["namespace"] == "toolhive-system"
+    assert role["rules"] == [{
+        "apiGroups": [""], "resources": ["secrets"],
+        "resourceNames": ["ops-mcp-observe-upstream", "ops-mcp-admin-upstream"],
+        "verbs": ["get"],
+    }]
+    binding = next(item for item in items if item.get("kind") == "RoleBinding" and
+                   item["metadata"]["name"] == "tenant-platform-tool-upstream-read")
+    assert binding["subjects"] == [{
+        "kind": "ServiceAccount", "name": "tenant-api", "namespace": "tenant-infrastructure",
+    }]
 
 
 def test_shared_session_authority_is_opt_in_and_only_on_go_tenant():
