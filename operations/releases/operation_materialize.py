@@ -137,7 +137,8 @@ def persist(state_dir: Path, release_id: str, result_path: Path, output: Path) -
     output.write_text(compact({
         "apiVersion": "v1",
         "kind": "ConfigMap",
-        "metadata": {"name": state_configmap_name(release_id), "namespace": "rook-ceph"},
+        "metadata": {"name": state_configmap_name(release_id), "namespace": "rook-ceph",
+                     "labels": {"delivery.re8ch.com/accepted-state": "true"}},
         "data": {"accepted-state.json": compact(state), "last-result.json": compact(result)},
     }))
 
@@ -166,7 +167,9 @@ def state_patch(configmap: Path, state_dir: Path, release_id: str, result_path: 
         if result != json.loads(original.get("last-result.json", "{}")):
             changed["last-result.json"] = compact(result)
     if changed:
-        output.write_text(compact({"metadata": {"resourceVersion": metadata["resourceVersion"]}, "data": changed}))
+        output.write_text(compact({"metadata": {"resourceVersion": metadata["resourceVersion"],
+                                                "labels": {"delivery.re8ch.com/accepted-state": "true"}},
+                                   "data": changed}))
     else:
         output.unlink(missing_ok=True)
 

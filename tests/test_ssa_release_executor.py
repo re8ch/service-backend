@@ -423,7 +423,8 @@ def test_durable_state_is_a_server_side_apply_configmap(monkeypatch, tmp_path):
     manifest = json.loads(output.read_text())
     assert manifest["apiVersion"] == "v1"
     assert manifest["kind"] == "ConfigMap"
-    assert manifest["metadata"] == {"name": "ssa-state-demo", "namespace": "rook-ceph"}
+    assert manifest["metadata"] == {"name": "ssa-state-demo", "namespace": "rook-ceph",
+                                    "labels": {"delivery.re8ch.com/accepted-state": "true"}}
     assert json.loads(manifest["data"]["accepted-state.json"]) == state
     assert json.loads(manifest["data"]["last-result.json"]) == result
 
@@ -558,7 +559,8 @@ def test_failed_rollback_remains_blocked_on_next_cloud_worker(tmp_path, monkeypa
     patch_path = tmp_path / "patch.json"
     materialize.state_patch(cm_path, state_root, "demo", result_path, patch_path)
     patch = json.loads(patch_path.read_text())
-    assert patch["metadata"] == {"resourceVersion": "71"}
+    assert patch["metadata"] == {"resourceVersion": "71",
+                                 "labels": {"delivery.re8ch.com/accepted-state": "true"}}
     assert set(patch["data"]) == {"accepted-state.json"}
     assert json.loads(patch["data"]["accepted-state.json"])["blocked"] is True
     assert "not ready; rollback failed" in json.loads(patch["data"]["accepted-state.json"])["blockedReason"]
@@ -812,7 +814,8 @@ def test_first_health_timeout_persists_failed_result_without_acceptance(tmp_path
     cm=tmp_path/'cm.json';cm.write_text(json.dumps({'metadata':{'name':'ssa-state-demo','namespace':'demo','resourceVersion':'7'},'data':{}}))
     result_path=tmp_path/'result.json';result_path.write_text(json.dumps(result));patch=tmp_path/'patch.json'
     materialize.state_patch(cm,root,'demo',result_path,patch)
-    payload=json.loads(patch.read_text());assert payload['metadata']=={'resourceVersion':'7'}
+    payload=json.loads(patch.read_text());assert payload['metadata']=={
+        'resourceVersion':'7','labels':{'delivery.re8ch.com/accepted-state':'true'}}
     assert set(payload['data'])=={'last-result.json'}
     cm.write_text(json.dumps({'metadata':{'name':'ssa-state-demo','namespace':'demo','resourceVersion':'8'},'data':payload['data']}))
     hydrated=tmp_path/'hydrated';materialize.hydrate(cm,hydrated,'demo')
