@@ -769,7 +769,7 @@ def test_tenant_api_ops_admin_access_is_secret_exact():
         "--set", "tenantPlatform.tenantAPI.image=registry.example/tenant@sha256:" + "1" * 64,
         "--set", "tenantPlatform.image=registry.example/admin@sha256:" + "2" * 64,
     ], text=True)
-    items = [item for item in yaml.safe_load_all(rendered) if item]
+    items = [item for item in yaml.load_all(rendered, Loader=YAML_SAFE_LOADER) if item]
     role = next(item for item in items if item.get("kind") == "Role" and
                 item["metadata"]["name"] == "tenant-platform-tool-upstream-read")
     assert role["metadata"]["namespace"] == "toolhive-system"
