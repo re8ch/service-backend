@@ -187,7 +187,7 @@ def test_adopted_platform_resource_emits_unpriced_dependency_fact(tmp_path, monk
         "adoptedResources": [{"tenantRef": "admin", "resourceRef": "service://admin/pg-identity",
             "serviceClass": "database.postgresql.shared.v1", "resourceType": "logical-database",
             "purpose": "identity-database", "sourceRef": "identity-gitops",
-            "dependencyRefs": ["service://admin/pg-re8ch"], "availabilityQuery": "pg_up"}],
+            "dependencyRefs": ["service://re8ch/pg-re8ch"], "availabilityQuery": "pg_up"}],
     }
     monkeypatch.setattr(collector, "ready_service_instances", lambda _config: [])
     monkeypatch.setattr(collector, "prometheus_query", lambda *_args: [{"metric": {}, "value": [0, "1"]}])
@@ -196,7 +196,7 @@ def test_adopted_platform_resource_emits_unpriced_dependency_fact(tmp_path, monk
     collector.collect_once(config, outbox, 100, 160)
     event = outbox.pending()[0][1]
     assert event["resourceRef"] == "service://admin/pg-identity"
-    assert event["dimensions"]["dependencyRefs"] == ["service://admin/pg-re8ch"]
+    assert event["dimensions"]["dependencyRefs"] == ["service://re8ch/pg-re8ch"]
     assert event["dimensions"]["billingEligible"] is False
     assert event["pricingApplied"] is False and event["accountingPosted"] is False
 
@@ -222,10 +222,10 @@ def test_release_enables_ledger_billing_path():
                       "serviceRef": "platform/application.ledger.v1", "meterCode": "instance_runtime"}],
     }
     adopted = {item["resourceRef"]: item for item in values["adoptedResources"]}
-    assert set(adopted) == {"service://admin/pg-re8ch", "service://admin/pg-identity",
+    assert set(adopted) == {"service://re8ch/pg-re8ch", "service://admin/pg-identity",
                             "service://admin/pg-billing", "service://admin/grafana",
                             "service://admin/kube-metrics", "service://admin/harbor-registry"}
-    assert adopted["service://admin/pg-identity"]["dependencyRefs"] == ["service://admin/pg-re8ch"]
+    assert adopted["service://admin/pg-identity"]["dependencyRefs"] == ["service://re8ch/pg-re8ch"]
 
 
 def test_crds_use_status_subresources_cel_and_selectable_fields():

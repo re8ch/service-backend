@@ -22,7 +22,8 @@ LOG = logging.getLogger("postgresql-provider")
 PROVIDER_NAME = "re8ch-postgresql-provider"
 SERVICE_CLASS = "database.postgresql.shared.v1"
 CATALOG_RUNTIME_PROFILE = "mcp-catalog-runtime-v1"
-PROTECTED_AUTHORITIES = ("pg-identity", "pg-billing", "pg-re8ch")
+ADOPTED_RE8CH_AUTHORITY = ("re8ch", "pg-re8ch")
+RE8CH_DATABASE_BINDING = ("re8ch-default", "re8ch-commerce-db-credentials", "re8ch_commerce")
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
 EXTENSIONS = {"citext", "pg_trgm", "pgcrypto", "uuid-ossp", "vector"}
 
@@ -123,6 +124,13 @@ class Pigsty:
                            .format(sql.Identifier(role)))
             cursor.execute(sql.SQL("GRANT EXECUTE ON FUNCTION bifurcate_api.ack_mcp_catalog_projection_event(bigint) TO {}")
                            .format(sql.Identifier(role)))
+
+    def verify_database(self, database: str) -> None:
+        with self.connect(database) as connection, connection.cursor() as cursor:
+            cursor.execute("SELECT current_database()")
+            row = cursor.fetchone()
+            if row != (database,):
+                raise RuntimeError("PostgreSQL authority returned a different database identity")
 
     def login(self, role: str, enabled: bool) -> None:
         from psycopg import sql
@@ -227,6 +235,13 @@ def status(kube: control.Kubernetes, instance: dict[str, Any], phase: str, reaso
     }, meta["namespace"])
 
 
+def project_database_state(kube: control.Kubernetes, namespace: str, name: str, state: str) -> None:
+    if state not in {"Ready", "Unavailable"}:
+        raise ValueError("invalid database binding state")
+    kube.patch("secrets", name, {"metadata": {"annotations": {"re8ch.com/database-state": state}}},
+               namespace, "api/v1")
+
+
 def reconcile(kube: control.Kubernetes, instance: dict[str, Any], pigsty_factory=Pigsty) -> None:
     spec, meta = instance["spec"], instance["metadata"]
     if spec.get("serviceClass") != SERVICE_CLASS:
@@ -256,17 +271,27 @@ def reconcile(kube: control.Kubernetes, instance: dict[str, Any], pigsty_factory
         else:
             raise PermissionError("Catalog runtime credential may be requested or suspended, not deleted")
         return
-    if tenant == "admin" and name == "postgresql-shared":
+    if (tenant, name) == ADOPTED_RE8CH_AUTHORITY:
         if spec.get("parameters"):
-            raise PermissionError("Admin PostgreSQL authority adoption is parameterless")
-        service = kube.get("services", "pg-re8ch-primary", "pigsty-external", "api/v1")
-        if not (service.get("spec") or {}).get("clusterIP"):
-            raise RuntimeError("PostgreSQL primary service authority is not ready")
-        phase = "Ready" if lifecycle == "Requested" else ("Suspended" if lifecycle == "Suspended" else "Deleted")
-        status(kube, instance, phase, "ExistingPostgreSQLAuthorityReady", {
-            "accessRef": "capability://postgresql-admin/admin/pg-re8ch", "authorityRefs": list(PROTECTED_AUTHORITIES),
-            "credentialMaterialReturned": False,
-        })
+            raise PermissionError("PostgreSQL authority adoption is parameterless")
+        if lifecycle != "Requested":
+            raise PermissionError("adopted PostgreSQL authorities cannot be suspended or deleted")
+        namespace, secret_name, database = RE8CH_DATABASE_BINDING
+        try:
+            service = kube.get("services", "pg-re8ch-primary", "pigsty-external", "api/v1")
+            if not (service.get("spec") or {}).get("clusterIP"):
+                raise RuntimeError("PostgreSQL primary service authority is not ready")
+            pigsty = pigsty_factory(kube)
+            pigsty.verify_database(database)
+        except Exception:
+            project_database_state(kube, namespace, secret_name, "Unavailable")
+            raise
+        project_database_state(kube, namespace, secret_name, "Ready")
+        # The generic provider reconciler owns the ServiceInstance status and
+        # publishes the official Supabase MCP reference. This provider owns
+        # only Pigsty/database readiness and never competes for that status.
+        return
+    if (tenant, name) in {("admin", "pg-identity"), ("admin", "pg-billing")}:
         return
     parameters = validate_parameters(spec.get("parameters") or {})
     database, role = database_identity(tenant, name, meta.get("uid"))
@@ -298,6 +323,10 @@ def run_once(kube: control.Kubernetes) -> None:
         except Exception as exc:
             LOG.exception("PostgreSQL reconcile failed for %s", item.get("metadata", {}).get("name"))
             meta = item["metadata"]
+            if (item.get("spec", {}).get("tenantRef"), meta.get("name")) == ADOPTED_RE8CH_AUTHORITY:
+                # The Supabase adapter owns adopted-instance status. Database
+                # readiness is already projected on the exact tenant binding.
+                continue
             kube.patch_status("tenantserviceinstances", meta["name"], {
                 "observedGeneration": meta.get("generation", 1), "phase": "Failed", "reason": str(exc)[:256],
                 "conditions": [control.condition("Ready", False, "ProviderReconcileFailed")],

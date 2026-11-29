@@ -1,8 +1,8 @@
 #!/usr/bin/env sh
 set -eu
 
-endpoint=https://tools.service.re8ch.com/tenant/mcp
-metadata_url=https://tools.service.re8ch.com/.well-known/oauth-protected-resource/tenant/mcp
+endpoint=https://tools.service.re8ch.com/tenant-native/mcp
+metadata_url=https://tools.service.re8ch.com/.well-known/oauth-protected-resource/tenant-native/mcp
 evidence=tenant-canary.evidence.json
 
 # Always prove the new publication is routed, advertises the canonical resource,
@@ -30,14 +30,14 @@ anonymous_status=$(curl --silent --show-error --output "$response_file" --write-
   "$endpoint")
 case "$anonymous_status" in 401|403) ;; *) echo "tenant MCP did not fail closed: HTTP $anonymous_status" >&2; exit 1 ;; esac
 
-if [ -n "${TENANT_CANARY_REFRESH_TOKEN:-}" ]; then
-  export DEX_REFRESH_TOKEN="$TENANT_CANARY_REFRESH_TOKEN"
-  export DEX_CLIENT_ID=re8ch-tenant
-  export DEX_RESOURCE="$endpoint"
-  export TENANT_CANARY_TOKEN="$(./operations/mcp-conformance/dex-refresh-token.sh)"
+if [ -n "${TENANT_CANARY_OPENOAUTH_REFRESH_TOKEN:-}" ]; then
+  export OPENOAUTH_REFRESH_TOKEN="$TENANT_CANARY_OPENOAUTH_REFRESH_TOKEN"
+  export OPENOAUTH_CLIENT_ID=2981225a-da08-5aaa-9e84-8fd151696113
+  export OPENOAUTH_RESOURCE="$endpoint"
+  export TENANT_CANARY_TOKEN="$(./operations/mcp-conformance/openoauth-refresh-token.sh)"
   python3 operations/mcp-conformance/mcp_collection.py \
     operations/mcp-conformance/collections/tenant-canary.json --output "$evidence"
-  unset TENANT_CANARY_TOKEN DEX_REFRESH_TOKEN
+  unset TENANT_CANARY_TOKEN OPENOAUTH_REFRESH_TOKEN
 else
   ENDPOINT="$endpoint" METADATA_URL="$metadata_url" ANONYMOUS_STATUS="$anonymous_status" \
     python3 - "$evidence" <<'PY'

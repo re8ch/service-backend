@@ -16,7 +16,42 @@ REGISTRATION = "mcpreg_" + "4" * 32
 REQUESTOR = "11111111-1111-1111-1111-111111111111"
 REVIEWER = "22222222-2222-2222-2222-222222222222"
 DIGEST = "a" * 64
-SCHEMA_DIGEST = "b" * 64
+
+DEFINITION_SQL = """jsonb_build_object(
+  'class','integration.mcp.managed.v1',
+  'endpoint','https://mcp.supabase.com/mcp',
+  'protocol','streamable-http',
+  'upstreamRevision','release:mcp-server-supabase-v0.21.0',
+  'authMode','oauth-forward',
+  'bindingRef','oauthcl_abcdefghijklmnop',
+  'health','ready',
+  'meters',jsonb_build_object('requests','request'),
+  'shared',false
+)"""
+INPUT_SCHEMA_SQL = """jsonb_build_object(
+  'type','object','properties',jsonb_build_object('schemas',jsonb_build_object('type','array'))
+)"""
+TOOL_DEFINITION_SQL = """jsonb_build_object(
+  'upstreamName','list_tables','description','List tables through the official Supabase MCP'
+)"""
+
+
+def submission_sql(definition=DEFINITION_SQL, input_schema=INPUT_SCHEMA_SQL,
+                   tool_definition=TOOL_DEFINITION_SQL, audiences="jsonb_build_array('org_one')",
+                   revision_number=1):
+    return f"""jsonb_build_object(
+      'serverRef','{SERVER}','slug','supabase','displayName','Official Supabase MCP',
+      'serviceInstanceRef','service://org_one/supabase-mcp',
+      'revisionRef','{REVISION}','revisionNumber',{revision_number},
+      'definition',{definition},'definitionSha256',bifurcate.mcp_json_sha256({definition}),
+      'audienceOrgRefs',{audiences},
+      'tools',jsonb_build_array(jsonb_build_object(
+        'toolRef','{TOOL}','name','supabase_list_tables',
+        'inputSchema',{input_schema},'schemaSha256',bifurcate.mcp_json_sha256({input_schema}),
+        'toolDefinition',{tool_definition},
+        'toolDefinitionSha256',bifurcate.mcp_json_sha256({tool_definition})
+      ))
+    )"""
 
 
 @pytest.fixture
@@ -53,22 +88,9 @@ def catalog_database(tmp_path):
           alter database postgres owner to re8ch_billing_owner;
         """)
         sql((BASE / "dynamic-mcp-catalog-authority.sql").read_text())
-        sql(f"""
-          insert into bifurcate.mcp_servers(server_ref, owner_org_ref, slug, display_name,
-            service_instance_ref, lifecycle, created_by_subject)
-          values('{SERVER}', 'org_one', 'catalog', 'Catalog', 'toolhive/instance', 'active',
-            '{REQUESTOR}');
-          insert into bifurcate.mcp_tools(tool_ref, server_ref, owner_org_ref, tool_name,
-            created_by_subject)
-          values('{TOOL}', '{SERVER}', 'org_one', 'tenant.list', '{REQUESTOR}');
-          insert into bifurcate.mcp_server_revisions(revision_ref, server_ref, owner_org_ref,
-            revision_number, definition, definition_sha256, created_by_subject)
-          values('{REVISION}', '{SERVER}', 'org_one', 1, '{{}}', '{DIGEST}', '{REQUESTOR}');
-          insert into bifurcate.mcp_revision_tools(revision_ref, server_ref, owner_org_ref,
-            tool_ref, ordinal, input_schema, tool_definition, schema_sha256)
-          values('{REVISION}', '{SERVER}', 'org_one', '{TOOL}', 0,
-            '{{"type":"object"}}', '{{"name":"tenant.list"}}', '{SCHEMA_DIGEST}');
-        """)
+        assert sql(f"select * from bifurcate_api.submit_mcp_server_revision("
+                   f"'org_one','{REQUESTOR}',{submission_sql()})")[0] == \
+            f"{SERVER}|{REVISION}|sealed"
         yield sql
     finally:
         subprocess.run(["pg_ctl", "-D", str(data), "-m", "immediate", "-w", "stop"],
@@ -108,11 +130,6 @@ def test_publication_requires_separation_of_duties_and_sealed_revision(catalog_d
     assert "different subject" in error
     sql(f"select * from bifurcate_api.transition_mcp_catalog_registration('{REGISTRATION}',"
         f"'validated','approved','{REVIEWER}',null)")
-    _, error = sql(f"select * from bifurcate_api.transition_mcp_catalog_registration("
-                   f"'{REGISTRATION}','approved','published','{REVIEWER}',null)", succeeds=False)
-    assert "sealed revision" in error
-    sql(f"update bifurcate.mcp_server_revisions set state='sealed', sealed_at=now() "
-        f"where revision_ref='{REVISION}'")
     assert sql(f"select * from bifurcate_api.transition_mcp_catalog_registration("
                f"'{REGISTRATION}','approved','published','{REVIEWER}',null)")[0] == \
         f"{REGISTRATION}|published"
@@ -121,8 +138,6 @@ def test_publication_requires_separation_of_duties_and_sealed_revision(catalog_d
 def test_activation_exposes_one_atomic_revision_and_preserves_history(catalog_database):
     sql = catalog_database
     request_registration(sql)
-    sql(f"update bifurcate.mcp_server_revisions set state='sealed', sealed_at=now() "
-        f"where revision_ref='{REVISION}'")
     sql(f"select * from bifurcate_api.transition_mcp_catalog_registration('{REGISTRATION}',"
         f"'requested','validated','{REQUESTOR}',null)")
     sql(f"select * from bifurcate_api.transition_mcp_catalog_registration('{REGISTRATION}',"
@@ -134,8 +149,12 @@ def test_activation_exposes_one_atomic_revision_and_preserves_history(catalog_da
     _, error = sql(f"select * from bifurcate_api.activate_mcp_catalog_revision("
                    f"'{REGISTRATION}','{REVIEWER}',null)", succeeds=False)
     assert "active MCP revision changed" in error
-    assert sql("select tool_name || '|' || schema_sha256 from bifurcate.active_mcp_catalog")[0] == \
-        f"tenant.list|{SCHEMA_DIGEST}"
+    expected_schema = sql(f"select bifurcate.mcp_json_sha256({INPUT_SCHEMA_SQL})")[0]
+    assert sql("select audience_org_ref || '|' || tool_name || '|' || schema_sha256 "
+               "from bifurcate.active_mcp_catalog")[0] == \
+        f"org_one|supabase_list_tables|{expected_schema}"
+    assert sql("select count(*) from bifurcate.active_mcp_catalog "
+               "where audience_org_ref='org_two'")[0] == "0"
     assert sql("select count(*) from bifurcate.mcp_catalog_outbox")[0] == "5"
     _, error = sql(f"update bifurcate.mcp_revision_tools set ordinal=1 "
                    f"where revision_ref='{REVISION}'", succeeds=False)
@@ -151,6 +170,9 @@ def test_runtime_role_only_sees_bounded_projection_and_rpcs(catalog_database):
     assert sql("select has_table_privilege('billing_commerce_runtime',"
                "'bifurcate.mcp_catalog_outbox','select')")[0] == "f"
     assert sql("select has_function_privilege('billing_commerce_runtime',"
+               "'bifurcate_api.submit_mcp_server_revision(text,uuid,jsonb)',"
+               "'execute')")[0] == "t"
+    assert sql("select has_function_privilege('billing_commerce_runtime',"
                "'bifurcate_api.request_mcp_catalog_registration(text,text,text,text,uuid,text,text,text)',"
                "'execute')")[0] == "t"
     assert sql("select has_function_privilege('billing_commerce_runtime',"
@@ -159,4 +181,48 @@ def test_runtime_role_only_sees_bounded_projection_and_rpcs(catalog_database):
     assert sql("select has_function_privilege('billing_commerce_runtime',"
                "'bifurcate_api.ack_mcp_catalog_projection_event(bigint)',"
                "'execute')")[0] == "t"
+
+
+def test_migration_replay_preserves_rows_and_leaves_legacy_checks_unvalidated(catalog_database):
+    sql = catalog_database
+    sql((BASE / "dynamic-mcp-catalog-authority.sql").read_text())
+    assert sql("select count(*) from bifurcate.mcp_server_revisions")[0] == "1"
+    assert sql("select string_agg(conname || ':' || convalidated, ',' order by conname) "
+               "from pg_constraint where conname in ("
+               "'mcp_servers_dynamic_owner_check',"
+               "'mcp_server_revisions_upstream_definition_check',"
+               "'mcp_revision_tools_tool_definition_sha256_check')")[0] == \
+        "mcp_revision_tools_tool_definition_sha256_check:false," \
+        "mcp_server_revisions_upstream_definition_check:false," \
+        "mcp_servers_dynamic_owner_check:false"
+
+
+@pytest.mark.parametrize("sensitive_key", [
+    "apiKey", "x-api-key", "accessToken", "refreshToken", "clientSecret", "privateKey",
+])
+def test_submission_rejects_embedded_sensitive_keys(catalog_database, sensitive_key):
+    sql = catalog_database
+    second_revision = "mcprev_" + "5" * 32
+    second_tool = "mcptool_" + "6" * 32
+    unsafe_schema = f"jsonb_build_object('type','object','properties',jsonb_build_object('{sensitive_key}',jsonb_build_object('type','string')))"
+    payload = submission_sql(input_schema=unsafe_schema, revision_number=2).replace(REVISION, second_revision).replace(TOOL, second_tool)
+    _, error = sql(f"select * from bifurcate_api.submit_mcp_server_revision("
+                   f"'org_one','{REQUESTOR}',{payload})", succeeds=False)
+    assert "invalid MCP tool submission shape" in error
+
+
+def test_submission_recomputes_hashes_and_rejects_admin_audience(catalog_database):
+    sql = catalog_database
+    second_revision = "mcprev_" + "7" * 32
+    second_tool = "mcptool_" + "8" * 32
+    payload = submission_sql(revision_number=2).replace(REVISION, second_revision).replace(TOOL, second_tool)
+    wrong_digest = payload.replace(f"bifurcate.mcp_json_sha256({DEFINITION_SQL})", f"'{DIGEST}'", 1)
+    _, error = sql(f"select * from bifurcate_api.submit_mcp_server_revision("
+                   f"'org_one','{REQUESTOR}',{wrong_digest})", succeeds=False)
+    assert "invalid MCP revision definition" in error
+    admin_payload = submission_sql(audiences="jsonb_build_array('admin')", revision_number=2).replace(
+        REVISION, second_revision).replace(TOOL, second_tool)
+    _, error = sql(f"select * from bifurcate_api.submit_mcp_server_revision("
+                   f"'org_one','{REQUESTOR}',{admin_payload})", succeeds=False)
+    assert "Admin audiences" in error
 
