@@ -291,4 +291,11 @@ def test_toolhive_executor_matches_locked_collaboration_inventory():
                                if rule['apiGroups'] == ['networking.k8s.io']
                                and rule['resources'] == ['networkpolicies']
                                and 'stalwart-agent-tools-shadow-v2' in rule['resourceNames'])
-    assert network_policy_rule['verbs'] == ['get', 'patch', 'update', 'create']
+    expected_verbs = ['get', 'create', 'patch', 'update', 'delete']
+    assert network_policy_rule['verbs'] == expected_verbs
+    assert all(rule['verbs'] == expected_verbs for rule in role['rules']
+               if rule.get('resourceNames'))
+    assert all(rule['verbs'] == ['get', 'list'] for rule in role['rules']
+               if not rule.get('resourceNames'))
+    assert all('*' not in rule['resources'] and '*' not in rule['verbs']
+               and 'secrets' not in rule['resources'] for rule in role['rules'])

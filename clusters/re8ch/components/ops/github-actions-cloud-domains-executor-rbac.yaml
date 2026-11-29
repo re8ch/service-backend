@@ -1030,8 +1030,10 @@ rules:
   - toolhive-cloud-ui
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - ''
   resources:
@@ -1044,8 +1046,10 @@ rules:
   - ssa-state-agent-runtime-domain-toolhive-system
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - ''
   resources:
@@ -1062,9 +1066,10 @@ rules:
   - stalwart-agent-tools
   verbs:
   - get
+  - create
   - patch
   - update
-  - create
+  - delete
 - apiGroups:
   - ''
   resources:
@@ -1074,8 +1079,10 @@ rules:
   - toolhive-cloud-ui
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - gateway.networking.k8s.io
   resources:
@@ -1087,8 +1094,10 @@ rules:
   - toolhive-cloud-ui
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - networking.k8s.io
   resources:
@@ -1100,8 +1109,10 @@ rules:
   - tools-re8ch-com
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - networking.k8s.io
   resources:
@@ -1113,9 +1124,10 @@ rules:
   - vmcp-internal-backends
   verbs:
   - get
+  - create
   - patch
   - update
-  - create
+  - delete
 - apiGroups:
   - policy
   resources:
@@ -1125,8 +1137,10 @@ rules:
   - toolhive-operator
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - toolhive.stacklok.dev
   resources:
@@ -1136,8 +1150,10 @@ rules:
   - vmcp-observe-backend-auth
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - toolhive.stacklok.dev
   resources:
@@ -1150,9 +1166,10 @@ rules:
   - tenant-public
   verbs:
   - get
+  - create
   - patch
   - update
-  - create
+  - delete
 - apiGroups:
   - toolhive.stacklok.dev
   resources:
@@ -1161,9 +1178,10 @@ rules:
   - re8ch-native-issuer
   verbs:
   - get
+  - create
   - patch
   - update
-  - create
+  - delete
 - apiGroups:
   - toolhive.stacklok.dev
   resources:
@@ -1174,9 +1192,10 @@ rules:
   - stalwart-agent-tools-shadow-v2
   verbs:
   - get
+  - create
   - patch
   - update
-  - create
+  - delete
 - apiGroups:
   - toolhive.stacklok.dev
   resources:
@@ -1185,8 +1204,10 @@ rules:
   - platform-tools-telemetry
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - toolhive.stacklok.dev
   resources:
@@ -1197,8 +1218,10 @@ rules:
   - ops-public-read-tools
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - toolhive.stacklok.dev
   resources:
@@ -1207,9 +1230,10 @@ rules:
   - re8ch-native
   verbs:
   - get
+  - create
   - patch
   - update
-  - create
+  - delete
 - apiGroups:
   - toolhive.stacklok.dev
   resources:
@@ -1219,6 +1243,9 @@ rules:
   - vmcp-internal-backend
   verbs:
   - get
+  - create
+  - patch
+  - update
   - delete
 - apiGroups:
   - toolhive.stacklok.dev
@@ -1230,6 +1257,9 @@ rules:
   - platform-operate
   verbs:
   - get
+  - create
+  - patch
+  - update
   - delete
 - apiGroups:
   - toolhive.stacklok.dev
@@ -1248,6 +1278,9 @@ rules:
   - tenant-vmcp-issuer
   verbs:
   - get
+  - create
+  - patch
+  - update
   - delete
 - apiGroups:
   - toolhive.stacklok.dev
@@ -1260,6 +1293,9 @@ rules:
   - ops-operate-vmcp-backend
   verbs:
   - get
+  - create
+  - patch
+  - update
   - delete
 - apiGroups:
   - toolhive.stacklok.dev
@@ -1269,6 +1305,9 @@ rules:
   - ops-observe-tools
   verbs:
   - get
+  - create
+  - patch
+  - update
   - delete
 - apiGroups:
   - toolhive.stacklok.dev
@@ -1281,6 +1320,9 @@ rules:
   - tenant-vmcp
   verbs:
   - get
+  - create
+  - patch
+  - update
   - delete
 ---
 apiVersion: rbac.authorization.k8s.io/v1
