@@ -9,7 +9,7 @@ jobs:
   initialize:
     runs-on:
       group: RE8CH Self-Hosted
-      labels: re8ch-self-hosted-ephemeral
+      labels: [self-hosted, re8ch-self-hosted-ephemeral]
     timeout-minutes: 10
     container:
       image: python:3.13.9-slim@sha256:cb2566d7bfe504ed605fd9c1653bb1907dc5c54a55de07f7745e60e8219b031e
@@ -36,7 +36,7 @@ jobs:
     needs: initialize
     runs-on:
       group: RE8CH Self-Hosted
-      labels: re8ch-self-hosted-ephemeral
+      labels: [self-hosted, re8ch-self-hosted-ephemeral]
     timeout-minutes: 10
     container:
       image: python:3.13.9-slim@sha256:cb2566d7bfe504ed605fd9c1653bb1907dc5c54a55de07f7745e60e8219b031e
