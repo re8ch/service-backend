@@ -24,7 +24,7 @@ func toolAnnotations(name string) *mcp.ToolAnnotations {
 		readOnly = true
 	case "tenant_secret_metadata_list", "tenant_exposure_list", "tenant_exposure_get":
 		readOnly = true
-	case "byoc_cluster_register", "tenant_namespace_create", "service_binding_create", "tenant_human_access_issue", "harbor_artifact_scan_start", "harbor_tag_create", "oauth_application_register_litellm":
+	case "byoc_cluster_register", "tenant_namespace_create", "service_binding_create", "tenant_human_access_issue", "harbor_artifact_scan_start", "harbor_tag_create", "oauth_application_register_litellm", "oauth_application_register_platform_service":
 		// Additive operations against the configured tenant platform.
 	case "collaboration_connection", "calendar_respond", "stalwart_mail_send", "stalwart_calendar_respond", "service_instance_invoke":
 		destructive, openWorld = true, true
@@ -52,7 +52,7 @@ func toolAnnotations(name string) *mcp.ToolAnnotations {
 	case "reconcile_control_plane_authentication_config":
 		// Replaces two fixed control-plane resources from a verified Git revision.
 		destructive = true
-	case "platform_litellm_openoauth_credential_project":
+	case "platform_litellm_openoauth_credential_project", "platform_service_openoauth_credential_project", "platform_harbor_openoauth_reconcile":
 		// Replaces only the fixed LiteLLM Secret from an approved broker reference.
 		destructive = true
 	case "pg_re8ch_migration_apply":

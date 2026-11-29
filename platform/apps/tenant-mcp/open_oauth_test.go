@@ -38,6 +38,22 @@ func TestOpenOAuthRegisterUsesFixedConfidentialLiteLLMContract(t *testing.T) {
 	}
 }
 
+func TestPlatformOAuthApplicationsUseExactReviewedCallbacks(t *testing.T) {
+	want := map[string]string{
+		"harbor":  "https://registry.re8ch.com/c/oidc/callback",
+		"grafana": "https://grafana.service.re8ch.com/grafana/login/generic_oauth",
+	}
+	for service, callback := range want {
+		application := platformOAuthApplications[service]
+		if application.Callback != callback || application.ProjectionTarget != service+"-pg-identity-oauth" {
+			t.Fatalf("unsafe %s OAuth application: %#v", service, application)
+		}
+	}
+	if _, err := registerPlatformOAuth(context.Background(), identity{Tenant: "re8ch", Role: "admin", PlatformAdmin: true}, "other", "key"); err == nil {
+		t.Fatal("arbitrary platform OAuth service was accepted")
+	}
+}
+
 func TestOpenOAuthRegistrationNeverReturnsSecret(t *testing.T) {
 	original := openOAuthCredentialStore
 	originalReady := openOAuthCredentialReady
