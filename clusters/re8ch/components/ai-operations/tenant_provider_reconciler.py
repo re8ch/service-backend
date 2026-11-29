@@ -32,6 +32,7 @@ METRICS_VMSELECT_URL = "http://vmselect-re8ch-metrics.observability-system.svc.c
 VMUSER_API = "apis/operator.victoriametrics.com/v1beta1"
 METRICS_PATHS = [r"/api/v1/(query|query_range|labels|label/[^/]+/values|series|metadata|status/buildinfo)"]
 IDENTITY_REST_URL = os.getenv("IDENTITY_REST_URL", "http://supabase-identity-rest.supabase-identity.svc:3000")
+IDENTITY_OAUTH_ISSUER = "https://db-rw.re8ch.com/auth/v1"
 
 
 class IdentityStore:
@@ -315,6 +316,22 @@ def managed_credential(kube, instance: dict[str, Any], provider: str, project: s
             raise
         return managed_credential(kube, instance, provider, project, username, create_if_missing=create_if_missing)
     return reference, password
+
+
+def oauth_web_identity(identity_user_ref: str, email: str) -> dict[str, Any]:
+    """Publish identity intent without copying a token, session, or client secret."""
+    try:
+        identity_user_ref = str(uuid.UUID(identity_user_ref))
+    except ValueError as exc:
+        raise PermissionError("pg-identity user reference is invalid") from exc
+    return {
+        "authentication": "oauth",
+        "issuer": IDENTITY_OAUTH_ISSUER,
+        "subjectRef": f"identity://pg-identity/{identity_user_ref}",
+        "email": email,
+        "state": "Declared",
+        "runtimeVerified": False,
+    }
 
 
 class GrafanaAdmin:
@@ -608,7 +625,9 @@ def reconcile_harbor(kube, instance: dict[str, Any], client: HarborClient, ident
         client.disable_robot(int(robot_id), False)
     if not client.find_user(desired["username"]) or not client.find_project(project):
         raise RuntimeError("Harbor project or human account verification failed")
-    return {"project": project, "humanLogin": desired["username"], "humanCredentialRef": reference, "webUrl": HARBOR_URL, "quotaGiB": quota, "nativeRoleId": role_id, "credentialMaterialReturned": False}
+    return {"project": project, "humanLogin": desired["username"], "humanCredentialRef": reference,
+            "webIdentity": oauth_web_identity(instance["spec"]["parameters"]["identityUserRef"], identity_email),
+            "webUrl": HARBOR_URL, "quotaGiB": quota, "nativeRoleId": role_id, "credentialMaterialReturned": False}
 
 
 def reconcile_harbor_robot(kube, instance: dict[str, Any], client: HarborClient) -> dict[str, Any]:
@@ -796,7 +815,9 @@ def reconcile_grafana(kube, instance: dict[str, Any], client: GrafanaAdmin, iden
     if not reference:
         raise RuntimeError("existing Grafana human account requires credential adoption")
     client.ensure_human(org_id, login, email, "Viewer" if instance["spec"]["plan"] == "viewer" else "Editor", password)
-    return {"organizationId": org_id, "humanLogin": login, "humanCredentialRef": reference, "webUrl": GRAFANA_URL, "datasourceRefs": sorted(requested), "credentialMaterialReturned": False}
+    return {"organizationId": org_id, "humanLogin": login, "humanCredentialRef": reference,
+            "webIdentity": oauth_web_identity(instance["spec"]["parameters"]["identityUserRef"], identity_email),
+            "webUrl": GRAFANA_URL, "datasourceRefs": sorted(requested), "credentialMaterialReturned": False}
 
 
 def revoke_grafana(instance: dict[str, Any], client: GrafanaAdmin) -> None:

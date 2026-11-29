@@ -213,6 +213,7 @@
     "adapter": "grafana-access",
     "bindings": [
       "identity:user",
+      "identity:oauth-web",
       "grafana:organization-member",
       "grafana:datasource-scope"
     ],
@@ -243,6 +244,7 @@
     "accessUnit": "ProjectMembershipRobot",
     "adapter": "harbor-project-rbac",
     "bindings": [
+      "identity:oauth-web",
       "project:membership",
       "access:broker-reference"
     ],
