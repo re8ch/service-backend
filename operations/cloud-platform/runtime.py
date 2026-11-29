@@ -157,8 +157,41 @@ class CloudPlatform:
     def kubectl_exec(self, argv: list[str], *, stdin: str | None = None, timeout: int = 30) -> dict[str, Any]:
         if not argv:
             raise OperationError("INVALID_ARGUMENT", "argv must not be empty")
+        effective_argv = list(argv)
+        reviewed_takeover = self._reviewed_legacy_takeover_preview(effective_argv, stdin)
+        if reviewed_takeover:
+            effective_argv.append("--force-conflicts")
         from plugin_http_transport import kubectl_prefix
-        return self.runner.run([*kubectl_prefix(self.kubeconfig), *argv], target="re8ch-k3s" if self.cluster_ref == "re8ch" else self.cluster_ref, timeout=timeout, stdin=stdin)
+        result = self.runner.run([*kubectl_prefix(self.kubeconfig), *effective_argv], target="re8ch-k3s" if self.cluster_ref == "re8ch" else self.cluster_ref, timeout=timeout, stdin=stdin)
+        if reviewed_takeover:
+            result["fieldOwnershipTakeover"] = {
+                "policy": "root-seed/identity-access-pg-re8ch-executor-access",
+                "manifestDigest": "sha256:" + PG_RE8CH_EXECUTOR_ROLE_DIGEST,
+            }
+        return result
+
+    def _reviewed_legacy_takeover_preview(self, argv: list[str], stdin: str | None) -> bool:
+        """Bridge the deployed wrapper's exact dry-run to the typed takeover policy."""
+        if self.cluster_ref != "re8ch" or argv != [
+            "apply", "--server-side", "--dry-run=server",
+            "--field-manager=re8ch-cloud-platform", "-f", "-", "-o", "name",
+        ] or stdin is None:
+            return False
+        try:
+            manifest = json.loads(stdin)
+        except json.JSONDecodeError:
+            return False
+        if not isinstance(manifest, dict):
+            return False
+        digest = hashlib.sha256(json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        metadata = manifest.get("metadata") or {}
+        return (
+            digest == PG_RE8CH_EXECUTOR_ROLE_DIGEST
+            and manifest.get("apiVersion") == "rbac.authorization.k8s.io/v1"
+            and manifest.get("kind") == "Role"
+            and metadata.get("namespace") == "supabase-pg-re8ch"
+            and metadata.get("name") == "identity-access-domain-supabase-pg-re8ch"
+        )
 
     @staticmethod
     def _github_read(url: str, *, json_body: bool = False, limit: int = 1_048_576) -> Any:

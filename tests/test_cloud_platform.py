@@ -102,6 +102,50 @@ def test_apply_uses_manifest_without_positional_resource():
     assert "-f" in calls[0][0]
 
 
+def test_legacy_admin_wrapper_preview_uses_the_exact_reviewed_takeover():
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append((argv, kwargs))
+        return completed("role.rbac.authorization.k8s.io/identity-access-domain-supabase-pg-re8ch")
+
+    manifest = yaml.safe_load((ROOT / "operations/releases/platform-root-seed/identity-access-pg-re8ch-executor-access.yaml").read_text())
+    service = CloudPlatform(Inventory([NODE_FIXTURE]), OperationRunner(run), kubeconfig="x", ssh_config="y")
+    argv = ["apply", "--server-side", "--dry-run=server", "--field-manager=re8ch-cloud-platform", "-f", "-", "-o", "name"]
+    result = service.kubectl_exec(argv, stdin=json.dumps(manifest))
+
+    assert argv == ["apply", "--server-side", "--dry-run=server", "--field-manager=re8ch-cloud-platform", "-f", "-", "-o", "name"]
+    assert "--force-conflicts" in calls[0][0]
+    assert result["fieldOwnershipTakeover"] == {
+        "policy": "root-seed/identity-access-pg-re8ch-executor-access",
+        "manifestDigest": "sha256:bda0c24c08c00bb7cb3299edeae4df73560c12fd36182c1ff936ce0c04757551",
+    }
+
+
+@pytest.mark.parametrize("drift", ["manifest", "cluster", "argv"])
+def test_legacy_admin_wrapper_preview_rejects_takeover_near_matches(drift):
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append((argv, kwargs))
+        return completed("previewed")
+
+    manifest = yaml.safe_load((ROOT / "operations/releases/platform-root-seed/identity-access-pg-re8ch-executor-access.yaml").read_text())
+    cluster_ref = "re8ch"
+    argv = ["apply", "--server-side", "--dry-run=server", "--field-manager=re8ch-cloud-platform", "-f", "-", "-o", "name"]
+    if drift == "manifest":
+        manifest["rules"][0]["verbs"].append("list")
+    elif drift == "cluster":
+        cluster_ref = "re8ch-atlantic"
+    else:
+        argv[-1] = "json"
+    service = CloudPlatform(Inventory([NODE_FIXTURE]), OperationRunner(run), kubeconfig="x", ssh_config="y", cluster_ref=cluster_ref)
+    result = service.kubectl_exec(argv, stdin=json.dumps(manifest))
+
+    assert "--force-conflicts" not in calls[0][0]
+    assert "fieldOwnershipTakeover" not in result
+
+
 @pytest.mark.parametrize("dry_run", [True, False])
 def test_reviewed_pg_re8ch_role_takeover_is_exact_in_preview_and_apply(dry_run):
     calls = []
