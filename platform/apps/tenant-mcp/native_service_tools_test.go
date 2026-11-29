@@ -12,13 +12,26 @@ func TestNativeServiceToolPublicationIsReadOnly(t *testing.T) {
 		want    bool
 	}{
 		{"pg_re8ch", "execute_sql", true},
+		{"pg_re8ch", "list_migrations", true},
 		{"pg_identity", "list_tables", true},
 		{"pg_billing", "apply_migration", false},
+		{"pg_re8ch", "create_migration", false},
 		{"grafana", "search_dashboards", true},
 		{"grafana", "update_dashboard", false},
 	} {
 		if got := nativeServiceToolAllowed(tc.backend, tc.name); got != tc.want {
 			t.Fatalf("nativeServiceToolAllowed(%q, %q) = %v, want %v", tc.backend, tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestMigrationHistoryReadbackDoesNotOpenMigrationWrites(t *testing.T) {
+	if err := validateNativeServiceCall("pg_re8ch", "list_migrations", map[string]any{}); err != nil {
+		t.Fatalf("migration history readback rejected: %v", err)
+	}
+	for _, name := range []string{"apply_migration", "create_migration", "update_migration", "delete_migration"} {
+		if err := validateNativeServiceCall("pg_re8ch", name, map[string]any{}); err == nil {
+			t.Fatalf("migration write operation accepted: %s", name)
 		}
 	}
 }
