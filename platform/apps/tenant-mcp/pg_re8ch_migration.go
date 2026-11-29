@@ -136,9 +136,8 @@ func (s *server) pgRe8chAdminMCP() *mcp.Server {
 		}
 		value, err := s.moduleRegistry().call(ctx, "pg_re8ch", func(session *mcp.ClientSession) (any, error) {
 			return session.CallTool(ctx, &mcp.CallToolParams{Name: "apply_migration", Arguments: map[string]any{
-				"project_id": pgRe8chProjectID,
-				"name":       input.Name,
-				"query":      input.Query,
+				"name":  input.Name,
+				"query": input.Query,
 			}})
 		})
 		if err != nil {
@@ -211,10 +210,6 @@ func (s *server) registerPgRe8chReadbackTools(ms *mcp.Server) {
 			if _, err := adminDatabaseIdentity(ctx); err != nil {
 				return nil, nil, err
 			}
-			if projectID := asString(input, "project_id"); projectID != "" && projectID != pgRe8chProjectID {
-				return nil, nil, errors.New("readback is fixed to the pg-re8ch project")
-			}
-			input["project_id"] = pgRe8chProjectID
 			if err := validateNativeServiceCall("pg_re8ch", upstreamName, input); err != nil {
 				return nil, nil, err
 			}
