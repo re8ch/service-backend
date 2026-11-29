@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -26,7 +27,7 @@ func adminDatabaseInventory() (map[string]any, string, error) {
 		"staticClusterChanges":       "gitops-cloud-ssa",
 	}
 	hash, err := canonicalHash(inventory)
-	return inventory, hash, err
+	return inventory, strings.TrimPrefix(hash, "sha256:"), err
 }
 
 func adminDatabaseIdentity(ctx context.Context) (identity, error) {
