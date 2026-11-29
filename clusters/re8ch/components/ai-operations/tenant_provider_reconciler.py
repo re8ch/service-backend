@@ -168,7 +168,7 @@ class CubeSandboxAdmin:
 
 
 def cubesandbox_client(kube) -> CubeSandboxAdmin:
-    return CubeSandboxAdmin(CUBE_API_URL, secret_value(kube, "cube-trial", "cube-trial-secret", "cube-admin-token"))
+    return CubeSandboxAdmin(CUBE_API_URL, secret_value(kube, "cube-trial", "cube-recovery-secret", "cube-admin-token"))
 
 
 class LiteLLMAdmin:
