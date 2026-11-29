@@ -1,8 +1,8 @@
 # Tenant platform bounded bootstrap
 
 `tenant-platform-bootstrap.yml` publishes and verifies one immutable signed OCI
-bundle, then delegates both preview and execution to `ssa_executor.py`. It has
-four exact profiles:
+bundle, then delegates both preview and execution to `ssa_executor.py`. Its
+exact profiles include:
 
 - `pg-re8ch-exact-access`: the exact release state ConfigMap and the exact
   agent-runtime Role/RoleBinding in `tenant-infrastructure`;
@@ -17,6 +17,9 @@ four exact profiles:
 - `tenant-service-api-exact-access`: the accepted-state ConfigMap and exact
   release Role/RoleBinding required to create the independent tenant-service
   runtime before the canonical route changes.
+- `agent-domain-access`: the existing agent-runtime tenant-infrastructure Role
+  only, refreshed from the locked domain-access source when the domain inventory
+  grows beyond its previously bootstrapped object bounds.
 
 The two cutover profiles reproduce the reviewed access objects from
 `8iops/agent-gitops#450` and `8iops/agent-gitops#442`. They do not include the

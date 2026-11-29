@@ -6,7 +6,7 @@ on:
         description: Exact tenant cutover bootstrap profile
         required: true
         type: choice
-        options: [seed-access, pg-re8ch-exact-access, pg-re8ch-credential-access, catalog-runtime-exact-access, tenant-service-api-exact-access]
+        options: [seed-access, pg-re8ch-exact-access, pg-re8ch-credential-access, catalog-runtime-exact-access, tenant-service-api-exact-access, agent-domain-access]
       execute: {description: Apply after the bounded server-side preview, default: false, type: boolean}
 permissions: {contents: read}
 concurrency:
@@ -40,7 +40,7 @@ jobs:
       run: |
         set -euo pipefail
         case '${{ inputs.target }}' in
-          seed-access|pg-re8ch-exact-access|pg-re8ch-credential-access|catalog-runtime-exact-access|tenant-service-api-exact-access) ;;
+          seed-access|pg-re8ch-exact-access|pg-re8ch-credential-access|catalog-runtime-exact-access|tenant-service-api-exact-access|agent-domain-access) ;;
           *) exit 1;;
         esac
         source_path="operations/releases/tenant-platform-bootstrap/${{ inputs.target }}"
@@ -102,6 +102,7 @@ jobs:
             pg-re8ch-exact-access) role=agent-runtime-exact-pg-re8ch-mcp ;;
             catalog-runtime-exact-access) role=agent-runtime-exact-catalog-runtime-manager ;;
             tenant-service-api-exact-access) role=agent-runtime-exact-tenant-service-api-manager ;;
+            agent-domain-access) role=agent-runtime-domain-tenant-infrastructure ;;
             *) exit 1 ;;
           esac
           test "$(kubectl auth can-i create configmaps -n "$ns")" = yes
@@ -162,6 +163,9 @@ jobs:
           tenant-service-api-exact-access)
             state=ssa-state-agent-runtime-exact-tenant-service-api-manager
             role=agent-runtime-exact-tenant-service-api-manager ;;
+          agent-domain-access)
+            kubectl get role/agent-runtime-domain-tenant-infrastructure -n "$ns" -o name
+            exit 0 ;;
           pg-re8ch-credential-access)
             kubectl get role/pg-re8ch-mcp-upstream-credential rolebinding/pg-re8ch-mcp-upstream-credential \
               -n "$ns" -o name
