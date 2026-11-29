@@ -315,7 +315,7 @@ def test_stalwart_account_upsert_uses_native_disk_quota_path(monkeypatch):
     assert "quotas" not in value
 
 
-def test_cubesandbox_reconcile_uses_published_provider_without_kubernetes_discovery(monkeypatch):
+def test_cubesandbox_reconcile_creates_and_reads_back_real_provider_session(monkeypatch):
     class CubeKube(FakeKube):
         def get(self, plural, name, namespace=None, api=None):
             if plural in {"services", "endpoints"}:
@@ -327,15 +327,45 @@ def test_cubesandbox_reconcile_uses_published_provider_without_kubernetes_discov
                   "networkClass": "restricted", "retentionClass": "checkpoint"}
     value = instance("sandbox.runtime.v1", parameters, "artifact-retained")
     kube = CubeKube("sandbox.runtime.v1")
+    class Cube:
+        def ensure(self, actual):
+            assert actual is value
+            return {"sandboxID": "sb-real-123", "state": "running"}
+
     monkeypatch.setattr(provider.control, "provider_service_spec", lambda *_args: parameters)
-    provider.reconcile_instance(kube, value)
+    provider.reconcile_instance(kube, value, cubesandbox_factory=lambda _kube: Cube())
     assert kube.status["phase"] == "Ready"
     assert kube.status["access"]["accessRef"].startswith("capability://cubesandbox/acme/")
     assert kube.status["access"]["runtimeRef"] == "runtime://cubesandbox/cube-trial/v0.6.0"
+    assert kube.status["access"]["providerSandboxId"] == "sb-real-123"
+    assert kube.status["access"]["providerState"] == "running"
     assert "placement" not in kube.status["access"]
     assert kube.status["access"]["publicIngress"] is False
     assert kube.status["access"]["credentialMaterialReturned"] is False
-    assert kube.status["conditions"][0]["reason"] == "PublishedCubeSandboxProviderReady"
+    assert kube.status["conditions"][0]["reason"] == "CubeSandboxSessionReady"
+
+
+def test_cubesandbox_admin_adopts_by_instance_uid_without_duplicate_create():
+    calls = []
+    class Response:
+        def __init__(self, value): self.value = value
+        def __enter__(self): return self
+        def __exit__(self, *_args): return None
+        def read(self): return json.dumps(self.value).encode()
+
+    def open_request(request, timeout):
+        calls.append((request.method, request.full_url, request.data))
+        if request.full_url.endswith("/v2/sandboxes"):
+            return Response({"sandboxes": [{"sandboxID": "sb-existing", "metadata": {"re8ch.instance_uid": "uid-1"}}]})
+        if request.full_url.endswith("/sandboxes/sb-existing"):
+            return Response({"sandboxID": "sb-existing", "state": "running"})
+        raise AssertionError(request.full_url)
+
+    client = provider.CubeSandboxAdmin("http://cube-api:3000", "secret", opener=open_request)
+    value = instance("sandbox.runtime.v1", {"ttlSeconds": 3600, "networkClass": "restricted", "retentionClass": "checkpoint"}, "artifact-retained")
+    value["metadata"]["uid"] = "uid-1"
+    assert client.ensure(value)["sandboxID"] == "sb-existing"
+    assert [method for method, _url, _data in calls] == ["GET", "GET"]
 
 
 class FakeKube:
