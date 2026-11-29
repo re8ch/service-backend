@@ -122,10 +122,14 @@ jobs:
       run: |
         set -euo pipefail
         materialize_args=()
-        if [[ '${{ inputs.target }}' == catalog-runtime-exact-access ]]; then
-          materialize_args=(--action force-reconcile --force-object \
-            rbac.authorization.k8s.io/Role/tenant-infrastructure/agent-runtime-exact-catalog-runtime-manager)
-        fi
+        case '${{ inputs.target }}' in
+          catalog-runtime-exact-access)
+            materialize_args=(--action force-reconcile --force-object \
+              rbac.authorization.k8s.io/Role/tenant-infrastructure/agent-runtime-exact-catalog-runtime-manager) ;;
+          seed-access)
+            materialize_args=(--action force-reconcile --force-object \
+              rbac.authorization.k8s.io/Role/tenant-infrastructure/github-tenant-platform-bootstrap) ;;
+        esac
         preview_root="$RUNNER_TEMP/preview-state"; install -d "$preview_root/state" "$preview_root/results/$RELEASE_ID"
         python operations/releases/operation_materialize.py request --contract "$CONTRACT" \
           --metadata "$RUNNER_TEMP/bundle-metadata.json" --state-dir "$preview_root" \
