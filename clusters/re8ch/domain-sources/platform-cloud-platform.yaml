@@ -5,13 +5,13 @@ metadata:
   namespace: flux-system
   annotations:
     delivery.re8ch.com/module: platform/cloud-platform
-    delivery.re8ch.com/codename: wetland-pearl
+    delivery.re8ch.com/codename: atoll-silver
     delivery.re8ch.com/attestation: github-native
 spec:
   interval: 1m
   url: oci://registry.re8ch.com/gitops-controlplane/platform-cloud-platform
   ref:
-    digest: sha256:3fd51d7a9cab864652a055aab4c2462895527433f479579f1810546ad7162020
+    digest: sha256:4f65898091d80da2fc8a41b4ee81f49b6194e11f49dbeb47ba8fe859bf683d17
   secretRef:
     name: gitops-oci-reader
 ---
@@ -22,7 +22,7 @@ metadata:
   namespace: flux-system
   annotations:
     delivery.re8ch.com/module: platform/cloud-platform
-    delivery.re8ch.com/codename: wetland-pearl
+    delivery.re8ch.com/codename: atoll-silver
 spec:
   interval: 1m
   retryInterval: 1m

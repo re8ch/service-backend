@@ -1,10 +1,10 @@
 apiVersion: delivery.re8ch.com/v1alpha1
 kind: DomainRelease
 module: platform/cloud-platform
-codename: wetland-pearl
+codename: atoll-silver
 bundle:
   url: oci://registry.re8ch.com/gitops-controlplane/platform-cloud-platform
-  digest: sha256:3fd51d7a9cab864652a055aab4c2462895527433f479579f1810546ad7162020
+  digest: sha256:4f65898091d80da2fc8a41b4ee81f49b6194e11f49dbeb47ba8fe859bf683d17
   signature: github-attestation
   identity: https://github.com/re8ch/service-backend/.github/workflows/domain-oci-release.yml@refs/heads/main
   issuer: https://token.actions.githubusercontent.com
