@@ -247,7 +247,32 @@ def test_observe_only_dry_run_conflict_is_degraded_without_sensitive_diagnostics
     result = executor.Executor(runner=runner, now=lambda: NOW).reconcile(
         value, operation, bundle_path, tmp_path / "state", verify_signature=False, observe_only=True)
     assert result["outcome"] == "degraded" and result["health"]["status"] == "degraded"
-    assert result["health"]["reason"] == "server-side dry-run unavailable; diagnostics withheld"
+    assert result["health"]["reason"] == (
+        "server-side dry-run rejected (conflict; object=apps/Deployment/demo/demo)")
+    assert "fixture-secret" not in json.dumps(result)
+
+
+@pytest.mark.parametrize(("message", "category"), [
+    ("Error from server (Forbidden): bearer fixture-secret", "forbidden"),
+    ("field manager conflict contains fixture-secret", "conflict"),
+    ("resource is invalid: fixture-secret", "invalid"),
+    ("Error from server (NotFound): fixture-secret", "not-found"),
+    ("request deadline exceeded fixture-secret", "timeout"),
+    ("unexpected backend failure fixture-secret", "rejected"),
+])
+def test_rejection_categories_are_closed_and_redacted(message, category):
+    error=executor.Rejected(message, object_identity="core/ConfigMap/demo/reviewed")
+    reason=executor.safe_rejection_reason("SSA rejected", error)
+    assert reason == f"SSA rejected ({category}; object=core/ConfigMap/demo/reviewed)"
+    assert "fixture-secret" not in reason
+
+
+def test_cli_failure_reports_only_safe_rejection_category_and_reviewed_identity(tmp_path):
+    _, operation, _ = prepare(tmp_path)
+    error=executor.Rejected("Forbidden token=fixture-secret", object_identity="core/ConfigMap/demo/demo")
+    result=executor.cli_failure_result(operation, NOW.isoformat(), error)
+    assert result["health"]["reason"] == (
+        "executor aborted; application state unknown (forbidden; object=core/ConfigMap/demo/demo)")
     assert "fixture-secret" not in json.dumps(result)
 
 
