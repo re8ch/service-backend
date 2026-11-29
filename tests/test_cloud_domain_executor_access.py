@@ -4,6 +4,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 PATH = ROOT / 'clusters/re8ch/components/ops/github-actions-cloud-domains-executor-rbac.yaml'
 PG_RE8CH_ROOT_SEED = ROOT / 'operations/releases/platform-root-seed/identity-access-pg-re8ch-executor-access.yaml'
+IDENTITY_ROOT_SEED = ROOT / 'operations/releases/platform-root-seed/identity-access-supabase-identity-executor-access.yaml'
 
 
 def test_cloud_domain_adoption_is_named_and_non_destructive():
@@ -197,6 +198,33 @@ def test_pg_re8ch_root_seed_is_one_exact_existing_role():
     assert not {'secrets', 'roles', 'rolebindings'} & {
         resource for rule in role['rules'] for resource in rule['resources']
     }
+
+
+def test_supabase_identity_root_seed_is_exact_and_source_locked():
+    seed = [item for item in yaml.safe_load_all(IDENTITY_ROOT_SEED.read_text()) if item]
+    assert len(seed) == 1
+    role = seed[0]
+    assert (role['kind'], role['metadata']['namespace'], role['metadata']['name']) == (
+        'Role', 'supabase-identity', 'identity-access-domain-supabase-identity')
+    assert role['metadata']['annotations'] == {
+        'delivery.re8ch.com/source-repository': 're8ch/identity-gitops',
+        'delivery.re8ch.com/source-revision': '01822264aeeab308539d36a60532ed095fce21ed',
+        'delivery.re8ch.com/source-path': 'operations/releases/domain-access.yaml',
+        'delivery.re8ch.com/source-sha256': '04ede28589e13792d23bd27306ff827be17c51a8e8dc199d517ec041550f2632',
+    }
+    grants = {(group, resource, name, tuple(rule['verbs']))
+              for rule in role['rules'] if rule.get('resourceNames')
+              for group in rule['apiGroups'] for resource in rule['resources']
+              for name in rule['resourceNames']}
+    assert ('batch', 'jobs', 'supabase-agent-town-presence-v1',
+            ('get', 'patch', 'update')) in grants
+    assert ('', 'configmaps', 'supabase-agent-town-presence-v1',
+            ('get', 'patch', 'update')) in grants
+    assert {resource for rule in role['rules'] for resource in rule['resources']} <= {
+        'deployments', 'jobs', 'configmaps', 'resourcequotas', 'services',
+        'httproutes', 'referencegrants', 'ingresses',
+    }
+    assert all(rule['verbs'] == ['create'] for rule in role['rules'] if not rule.get('resourceNames'))
 
 
 def test_networking_executor_scopes_kube_api_to_its_own_release():
