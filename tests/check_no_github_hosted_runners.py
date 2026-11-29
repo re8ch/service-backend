@@ -105,11 +105,17 @@ def arc_scale_set_smoke(path: Path, job_name: str, document: dict, job: dict) ->
         and set(triggers) == {'pull_request', 'workflow_dispatch'}
         and job.get('environment') == 'copilot-byok'
     )
+    centurion_smoke = (
+        path == Path('.github/workflows/centurion-handoff-smoke.yml')
+        and job_name in {'initialize', 'resume'}
+        and isinstance(triggers, dict) and set(triggers) == {'workflow_dispatch'}
+    )
     return (
         (path == Path('.github/workflows/arc-agent-runtime-smoke.yml')
          and job_name == 'ephemeral-boundary'
          and isinstance(triggers, dict) and set(triggers) == {'workflow_dispatch'})
         or byok_smoke
+        or centurion_smoke
     ) and (
         job.get('runs-on') == {
             'group': 'RE8CH Self-Hosted',
