@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://re8ch.com/schemas/gitops-rollback-authorization.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "authorizationId", "sourceOperationId", "sourceSequence", "receiptId", "releaseId", "service", "environment", "clusterRef", "bindingDigest", "bundleReference", "artifactDigest", "payloadDigest", "inventoryDigest", "approvalRef", "nonce", "issuedAt", "expiresAt", "signature"],
+  "properties": {
+    "apiVersion": {"const": "delivery.re8ch.com/gitops-rollback-authorization/v1alpha1"},
+    "authorizationId": {"type": "string", "pattern": "^rba_[0-9a-f]{24}$"},
+    "sourceOperationId": {"type": "string", "pattern": "^op_[0-9a-f]{24}$"},
+    "sourceSequence": {"type": "integer", "minimum": 2},
+    "receiptId": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "releaseId": {"type": "string"}, "service": {"type": "string"}, "environment": {"type": "string"},
+    "clusterRef": {"type": "string"}, "bindingDigest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "bundleReference": {"type": "string", "pattern": "^oci://"},
+    "artifactDigest": {"$ref": "#/$defs/digest"}, "payloadDigest": {"$ref": "#/$defs/digest"},
+    "inventoryDigest": {"$ref": "#/$defs/digest"}, "approvalRef": {"type": "string"},
+    "nonce": {"type": "string", "minLength": 32},
+    "signature": {"type": "string", "pattern": "^hmac-sha256:[0-9a-f]{64}$"},
+    "issuedAt": {"type": "string", "format": "date-time"}, "expiresAt": {"type": "string", "format": "date-time"}
+  },
+  "$defs": {"digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}}
+}

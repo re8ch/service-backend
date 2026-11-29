@@ -22,7 +22,9 @@ def test_apply_requires_remote_identity_without_checkout():
     assert failure["guidance"]
 
 
-def test_rollback_fails_closed_until_workflow_supports_history_digest():
-    result = invoke("rollback", "op_" + "a" * 24, "--to", "previous-healthy")
+def test_rollback_requires_remote_identity_and_explicit_history_receipt():
+    result = invoke("rollback", "op_" + "a" * 24, "--receipt", "sha256:" + "b" * 64,
+                    "--approval", "issue://3622/approved", "--idempotency-key", "rollback-1234",
+                    env={"GITOPS_CLOUD_URL": "", "GITOPS_TOKEN": ""})
     assert result.returncode == 2
-    assert "history-bound" in json.loads(result.stderr)["error"]
+    assert "short-lived" in json.loads(result.stderr)["error"]

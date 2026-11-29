@@ -798,6 +798,24 @@ def test_materialized_replay_keeps_publisher_signature_and_actual_repository(tmp
         materialize.request(contract_path, metadata_path, root, replay['bundle']['reference'], replay['bundle']['digest'], output, action='rollback', replay_only=True)
 
 
+def test_materialized_explicit_rollback_preserves_approval_reference(tmp_path, monkeypatch):
+    import yaml
+    value, replay, _path, root, _runner, _instance = prepared_cloud_replay(tmp_path)
+    contract_path = tmp_path / 'contract.yaml'; contract_path.write_text(yaml.safe_dump(value))
+    metadata_path = tmp_path / 'metadata.json'; metadata_path.write_text(json.dumps({
+        'payloadDigest': replay['bundle']['payloadDigest'], 'inventoryDigest': replay['inventoryDigest']}))
+    for key, value_env in {'GITHUB_REPOSITORY': 're8ch/service-backend', 'GITHUB_REF': 'refs/heads/main',
+                           'GITHUB_SHA': 'a' * 40, 'GITHUB_RUN_ID': '123'}.items():
+        monkeypatch.setenv(key, value_env)
+    output = tmp_path / 'rollback.json'
+    materialize.request(contract_path, metadata_path, root, replay['bundle']['reference'],
+                        replay['bundle']['digest'], output, action='rollback',
+                        approval_ref='issue://3622/approved')
+    operation = json.loads(output.read_text())
+    assert operation['action'] == 'rollback'
+    assert operation['approvalRef'] == 'issue://3622/approved'
+
+
 def test_first_health_timeout_persists_failed_result_without_acceptance(tmp_path,monkeypatch):
     import itertools
     import uuid

@@ -15,6 +15,10 @@
       "properties": {"clusterRef": {"type": "string", "minLength": 1}, "namespace": {"type": "string", "minLength": 1}}
     },
     "requestedDigest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "action": {"enum": ["apply", "rollback"]},
+    "sourceOperationId": {"type": "string", "pattern": "^op_[0-9a-f]{24}$"},
+    "authorizationId": {"type": "string", "pattern": "^rba_[0-9a-f]{24}$"},
+    "executorOperationId": {"type": "string", "format": "uuid"},
     "phase": {"enum": ["queued", "building", "applying", "accepted", "applied", "healthy", "functional", "degraded", "rejected"]},
     "github": {
       "type": "object", "additionalProperties": false, "required": ["repository", "workflow", "ref", "runId"],
