@@ -4,11 +4,14 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 from jsonschema import ValidationError
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "operations/releases"))
-from cluster_receipt import ReceiptRejected, materialize, recover
+from cluster_receipt import ReceiptRejected, materialize, outbox_entries, outbox_key, recover
+from receipt_delivery import CloudIntake, DurableQueue, Gone, IntakeRejected, ReceiptAgent
+import operation_materialize
 from unified_bundle import validate_schema
 
 
@@ -104,3 +107,109 @@ def test_acknowledgement_is_narrow_and_cannot_carry_a_cluster_command():
     ack["command"] = {"patch": {"kind": "Deployment"}}
     with pytest.raises(ValidationError, match="Additional properties"):
         validate_schema(ack, "cluster-receipt-ack.schema.json")
+
+
+def test_outbox_entries_are_exact_target_bound_and_operation_keyed():
+    cm = accepted_configmap()
+    receipt = materialize(cm, "re8ch-atlantic", BINDING)
+    cm["data"][outbox_key(OPERATION)] = json.dumps(receipt)
+    assert outbox_entries(cm, "re8ch-atlantic", BINDING) == [receipt]
+    cm["data"]["receipt-outbox.wrong.json"] = json.dumps(receipt)
+    with pytest.raises(ReceiptRejected, match="outbox key"):
+        outbox_entries(cm, "re8ch-atlantic", BINDING)
+
+
+def test_durable_queue_replays_until_narrow_ack(tmp_path):
+    receipt = materialize(accepted_configmap(), "re8ch-atlantic", BINDING)
+    queue = DurableQueue(tmp_path / "queue")
+    queue.enqueue(receipt)
+    queue.enqueue(receipt)
+    assert queue.pending() == [receipt]
+    ack = {"apiVersion": "delivery.re8ch.com/cluster-receipt-ack/v1alpha1",
+           "receiptId": receipt["receiptId"], "disposition": "accepted",
+           "acceptedAt": "2026-11-30T01:04:00Z", "cloudSequence": 1}
+    queue.acknowledge(ack)
+    assert queue.pending() == []
+
+
+def test_cloud_intake_is_idempotent_identity_bound_and_monotonic(tmp_path):
+    receipt = materialize(accepted_configmap(), "re8ch-atlantic", BINDING)
+    intake = CloudIntake(tmp_path / "intake.sqlite", {
+        "system:serviceaccount:gitops-events:receipt-agent": {
+            "clusterRef": "re8ch-atlantic", "bindingDigest": BINDING}})
+    identity = {"subject": "system:serviceaccount:gitops-events:receipt-agent",
+                "audience": "https://receipts.re8ch.com/v1/intake"}
+    assert intake.accept(receipt, identity)["disposition"] == "accepted"
+    assert intake.accept(receipt, identity)["disposition"] == "duplicate"
+    with pytest.raises(IntakeRejected, match="unregistered"):
+        intake.accept(receipt, {**identity, "subject": "another-agent"})
+
+
+def test_agent_relists_after_gone_and_replays_offline_queue(tmp_path):
+    cm = accepted_configmap()
+    receipt = materialize(cm, "re8ch-atlantic", BINDING)
+    cm["data"][outbox_key(OPERATION)] = json.dumps(receipt)
+    sent = []
+    def sender(value):
+        sent.append(value["receiptId"])
+        return {"apiVersion": "delivery.re8ch.com/cluster-receipt-ack/v1alpha1",
+                "receiptId": value["receiptId"], "disposition": "accepted",
+                "acceptedAt": "2026-11-30T01:04:00Z", "cloudSequence": len(sent)}
+    agent = ReceiptAgent("re8ch-atlantic", BINDING, DurableQueue(tmp_path / "queue"), sender)
+    lists = iter([([cm], "40"), ([cm], "41")])
+    watches = iter([Gone(), []])
+    def watch(_):
+        outcome = next(watches)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+    assert agent.recover(lambda: next(lists), watch) == "41"
+    assert sent == [receipt["receiptId"], receipt["receiptId"]]
+
+
+def test_state_patch_appends_outbox_entry_and_refuses_rewrite(tmp_path):
+    cm = accepted_configmap(sequence=2)
+    old_state = json.loads(cm["data"]["accepted-state.json"])
+    old_result = json.loads(cm["data"]["last-result.json"])
+    new_operation = "22222222-3333-4444-8555-666666666666"
+    state = {**old_state, "lastOperationId": new_operation, "sequence": 3,
+             "updatedAt": "2026-11-30T01:05:00Z"}
+    result = {**old_result, "operationId": new_operation,
+              "finishedAt": "2026-11-30T01:05:00Z"}
+    root = tmp_path / "state"
+    (root / "state").mkdir(parents=True)
+    (root / "state/demo.json").write_text(json.dumps(state))
+    cm_path = tmp_path / "cm.json"
+    cm_path.write_text(json.dumps(cm))
+    result_path = tmp_path / "result.json"
+    result_path.write_text(json.dumps(result))
+    output = tmp_path / "patch.json"
+    operation_materialize.state_patch(cm_path, root, "demo", result_path, output)
+    patch = json.loads(output.read_text())
+    key = outbox_key(new_operation)
+    assert key in patch["data"]
+    receipt = json.loads(patch["data"][key])
+    assert receipt["release"]["operationId"] == new_operation
+    tampered = copy.deepcopy(cm)
+    tampered["data"][key] = json.dumps({"tampered": True})
+    cm_path.write_text(json.dumps(tampered))
+    with pytest.raises(ValueError, match="immutable receipt"):
+        operation_materialize.state_patch(cm_path, root, "demo", result_path, output)
+
+
+def test_receipt_agent_manifest_is_outbound_read_only_and_short_lived():
+    documents = [item for item in yaml.safe_load_all(
+        (ROOT / "clusters/re8ch/components/gitops-receipts/resources.yaml").read_text()) if item]
+    by_identity = {(item["kind"], item["metadata"]["namespace"], item["metadata"]["name"]): item
+                   for item in documents if item["metadata"].get("namespace")}
+    role = by_identity[("Role", "observability-system", "cloud-ssa-receipt-reader")]
+    assert role["rules"] == [{"apiGroups": [""], "resources": ["configmaps"],
+                               "verbs": ["get", "list", "watch"]}]
+    deployment = by_identity[("Deployment", "gitops-events", "receipt-agent")]
+    pod = deployment["spec"]["template"]["spec"]
+    assert pod["automountServiceAccountToken"] is False
+    token = pod["volumes"][1]["projected"]["sources"][0]["serviceAccountToken"]
+    assert token == {"path": "token", "audience": "https://receipts.re8ch.com/v1/intake",
+                     "expirationSeconds": 600}
+    source = (ROOT / "clusters/re8ch/components/gitops-receipts/receipt_agent.py").read_text()
+    assert "kubectl" not in source and "PATCH" not in source and "DELETE" not in source
