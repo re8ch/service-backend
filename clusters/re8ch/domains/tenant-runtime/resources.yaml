@@ -874,6 +874,24 @@ data:
           "peerRef": {"name": "re8ch-atlantic", "uid": "d876a0ff-2001-4348-b9d4-c57a93670ef0"},
           "grantRef": {"name": "re8ch-atlantic-headlamp-admin", "uid": "d9fae24e-cea9-4014-8c93-0837bd8e7e60"},
           "grantScope": {"scope": "Cluster", "rules": [{"apiGroups": ["*"], "resources": ["*"], "verbs": ["*"]}]},
+          "executionBindings": {
+            "networking-native-atlantic-mail-system": {
+              "grantRef": {"name": "re8ch-atlantic-networking-mail-system", "uid": "9f9c6ecb-ce02-4a74-8756-766f89b282f6"},
+              "grantScope": {
+                "scope": "Namespaced",
+                "namespaces": ["mail-system"],
+                "rules": [
+                  {"apiGroups": [""], "resources": ["configmaps"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["ssa-state-agent-runtime-exact-atlantic-stalwart-token-trust", "ssa-state-agent-runtime-stalwart-token-trust-run", "ssa-state-networking-native-atlantic-mail-system", "stalwart-config", "stalwart-idp-config"]},
+                  {"apiGroups": ["batch"], "resources": ["cronjobs"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["stalwart-tls-reloader"]},
+                  {"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["get", "create", "patch", "update", "delete"], "resourceNames": ["stalwart-token-trust-apply-v1"]},
+                  {"apiGroups": [""], "resources": ["services"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["stalwart", "stalwart-direct-mail", "stalwart-headless", "stalwart-idp", "stalwart-webmail"]},
+                  {"apiGroups": ["apps"], "resources": ["deployments"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["stalwart-webmail"]},
+                  {"apiGroups": ["apps"], "resources": ["statefulsets"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["stalwart-flk", "stalwart-idp-flk"]},
+                  {"apiGroups": ["cert-manager.io"], "resources": ["certificates"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["stalwart-mail-re8ch"]}
+                ]
+              }
+            }
+          },
           "brokerURL": "http://among-clusters-credential-broker.credential-broker.svc.cluster.local"
         }
       }
