@@ -9,7 +9,7 @@ PG_RE8CH_ROOT_SEED = ROOT / 'operations/releases/platform-root-seed/identity-acc
 def test_cloud_domain_adoption_is_named_and_non_destructive():
     docs = list(yaml.safe_load_all(PATH.read_text()))
     states = [d for d in docs if d['kind'] == 'ConfigMap']
-    assert len(states) == 81
+    assert len(states) == 82
     for d in docs:
         if d['kind'] == 'ConfigMap':
             assert 'data' not in d
@@ -52,6 +52,31 @@ def test_restricted_helm_cluster_access_only_covers_existing_fabric_identities()
     assert len(bindings) == 1
     assert bindings[0]['roleRef'] == {'apiGroup': 'rbac.authorization.k8s.io', 'kind': 'ClusterRole', 'name': roles[0]['metadata']['name']}
     assert bindings[0]['subjects'] == [{'apiGroup': 'rbac.authorization.k8s.io', 'kind': 'Group', 'name': 're8ch:release-executor:networking'}]
+
+
+def test_qianwen_observability_access_is_exact_and_secret_free():
+    docs = list(yaml.safe_load_all(PATH.read_text()))
+    by_name = {(d['kind'], d['metadata']['name']): d for d in docs}
+    state = by_name['ConfigMap', 'ssa-state-observability-domain-qianwen-ops']
+    assert state['metadata']['namespace'] == 'qianwen-ops'
+    role = by_name['Role', 'observability-domain-qianwen-ops']
+    assert role['metadata']['namespace'] == 'qianwen-ops'
+    grants = {(group, resource, name, tuple(rule['verbs']))
+              for rule in role['rules']
+              for group in rule['apiGroups']
+              for resource in rule['resources']
+              for name in rule['resourceNames']}
+    assert grants == {
+        ('apps', 'deployments', 'panel-pg-re8ch-primary-vmagent', ('get', 'patch', 'update')),
+        ('', 'configmaps', 'panel-pg-re8ch-primary-vmagent-config', ('get', 'patch', 'update')),
+        ('', 'configmaps', 'ssa-state-observability-domain-qianwen-ops', ('get', 'patch', 'update')),
+        ('', 'endpoints', 'pigsty-pg-re8ch-exporters', ('get', 'patch', 'update')),
+        ('', 'services', 'pigsty-pg-re8ch-exporters', ('get', 'patch', 'update')),
+    }
+    binding = by_name['RoleBinding', 'observability-domain-qianwen-ops']
+    assert binding['subjects'] == [{
+        'apiGroup': 'rbac.authorization.k8s.io', 'kind': 'Group',
+        'name': 're8ch:release-executor:observability-metering'}]
 
 
 def test_networking_topology_diagnostic_is_exact_read_only_platform_owned():
