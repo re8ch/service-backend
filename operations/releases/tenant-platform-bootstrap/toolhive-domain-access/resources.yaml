@@ -31,7 +31,7 @@ rules:
 - apiGroups: [networking.k8s.io]
   resources: [networkpolicies]
   resourceNames: [re8ch-plugin-runtime, stalwart-agent-tools-shadow, stalwart-agent-tools-shadow-v2, vmcp-internal-backends]
-  verbs: [get, patch, update]
+  verbs: [get, patch, update, create]
 - apiGroups: [policy]
   resources: [poddisruptionbudgets]
   resourceNames: [re8ch-plugin-runtime, toolhive-operator]

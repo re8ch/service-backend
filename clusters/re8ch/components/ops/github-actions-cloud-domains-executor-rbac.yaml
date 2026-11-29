@@ -1115,6 +1115,7 @@ rules:
   - get
   - patch
   - update
+  - create
 - apiGroups:
   - policy
   resources:
