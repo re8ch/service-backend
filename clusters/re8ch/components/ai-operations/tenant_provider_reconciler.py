@@ -33,6 +33,8 @@ VMUSER_API = "apis/operator.victoriametrics.com/v1beta1"
 METRICS_PATHS = [r"/api/v1/(query|query_range|labels|label/[^/]+/values|series|metadata|status/buildinfo)"]
 IDENTITY_REST_URL = os.getenv("IDENTITY_REST_URL", "http://supabase-identity-rest.supabase-identity.svc:3000")
 IDENTITY_OAUTH_ISSUER = "https://db-rw.re8ch.com/auth/v1"
+CUBE_API_URL = os.getenv("CUBE_API_URL", "http://cube-trial-api.cube-trial.svc.cluster.local:3000")
+CUBE_TEMPLATE_ID = os.getenv("CUBE_TEMPLATE_ID", "tpl-0a3c5cfb6f2847b881b24668")
 
 
 class IdentityStore:
@@ -97,6 +99,76 @@ def secret_value(kube, namespace: str, name: str, key: str) -> str:
     if not encoded:
         raise RuntimeError("provider credential is unavailable")
     return base64.b64decode(encoded).decode()
+
+
+class CubeSandboxAdmin:
+    """Bounded CubeAPI client; Cube owns scheduling, isolation and snapshots."""
+
+    def __init__(self, base_url: str, api_key: str, opener=urllib.request.urlopen):
+        if not api_key:
+            raise RuntimeError("CubeSandbox provider credential is unavailable")
+        self.base_url, self.api_key, self.opener = base_url.rstrip("/"), api_key, opener
+
+    def request(self, method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
+        data = None if payload is None else json.dumps(payload, separators=(",", ":")).encode()
+        request = urllib.request.Request(self.base_url + path, data=data, method=method,
+            headers={"X-API-Key": self.api_key, "Accept": "application/json", "Content-Type": "application/json"})
+        try:
+            with self.opener(request, timeout=90) as response:
+                raw = response.read()
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return None
+            raise RuntimeError(f"CubeAPI returned HTTP {exc.code}") from None
+        except urllib.error.URLError as exc:
+            raise RuntimeError("CubeAPI is unreachable") from exc
+        return json.loads(raw) if raw else {}
+
+    def list(self) -> list[dict[str, Any]]:
+        value = self.request("GET", "/v2/sandboxes")
+        if isinstance(value, list):
+            return value
+        if isinstance(value, dict):
+            for key in ("sandboxes", "items"):
+                if isinstance(value.get(key), list):
+                    return value[key]
+        raise RuntimeError("CubeAPI returned an invalid sandbox list")
+
+    def ensure(self, instance: dict[str, Any]) -> dict[str, Any]:
+        meta, spec = instance["metadata"], instance["spec"]
+        prior_id = str((((instance.get("status") or {}).get("access") or {}).get("providerSandboxId") or ""))
+        candidates = self.list()
+        sandbox = next((item for item in candidates if item.get("sandboxID") == prior_id), None) if prior_id else None
+        if sandbox is None:
+            sandbox = next((item for item in candidates if (item.get("metadata") or {}).get("re8ch.instance_uid") == meta["uid"]), None)
+        if sandbox is None:
+            parameters = spec["parameters"]
+            sandbox = self.request("POST", "/sandboxes", {
+                "templateID": CUBE_TEMPLATE_ID, "timeout": parameters["ttlSeconds"],
+                "allow_internet_access": parameters["networkClass"] != "restricted",
+                "lifecycle": {"onTimeout": "pause" if parameters["retentionClass"] == "checkpoint" else "kill", "autoResume": False},
+                "metadata": {"re8ch.tenant": spec["tenantRef"], "re8ch.instance_uid": meta["uid"], "re8ch.instance_name": meta["name"]},
+            })
+        if not isinstance(sandbox, dict) or not sandbox.get("sandboxID"):
+            raise RuntimeError("CubeAPI did not return a sandbox ID")
+        sandbox_id = str(sandbox["sandboxID"])
+        detail = self.request("GET", "/sandboxes/" + urllib.parse.quote(sandbox_id, safe=""))
+        if not isinstance(detail, dict) or detail.get("sandboxID") != sandbox_id:
+            raise RuntimeError("CubeSandbox creation could not be read back")
+        if str(detail.get("state", "")).lower() not in {"running", "ready"}:
+            raise RuntimeError("CubeSandbox is not running")
+        return detail
+
+    def pause(self, sandbox_id: str) -> None:
+        if self.request("POST", f"/sandboxes/{urllib.parse.quote(sandbox_id, safe='')}/pause", {}) is None:
+            raise RuntimeError("CubeSandbox no longer exists")
+
+    def delete(self, sandbox_id: str) -> None:
+        self.request("DELETE", f"/sandboxes/{urllib.parse.quote(sandbox_id, safe='')}")
+
+
+def cubesandbox_client(kube) -> CubeSandboxAdmin:
+    return CubeSandboxAdmin(CUBE_API_URL, secret_value(kube, "cube-trial", "cube-trial-secret", "cube-admin-token"))
 
 
 class LiteLLMAdmin:
@@ -849,7 +921,7 @@ def revoke_grafana(instance: dict[str, Any], client: GrafanaAdmin) -> None:
 
 def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_client, grafana_factory=grafana_client,
                        identity_factory=identity_store, litellm_factory=litellm_client,
-                       stalwart_factory=stalwart_client) -> None:
+                       stalwart_factory=stalwart_client, cubesandbox_factory=cubesandbox_client) -> None:
     spec, meta = instance["spec"], instance["metadata"]
     service_class = spec.get("serviceClass")
     if service_class not in control.PROVIDER_SERVICE_CLASSES:
@@ -973,6 +1045,10 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
             raise PermissionError("CubeSandbox parameters differ from the controller contract")
         prior = instance.get("status") or {}
         if lifecycle in {"Suspended", "Deleting"}:
+            sandbox_id = str(((prior.get("access") or {}).get("providerSandboxId") or ""))
+            if sandbox_id:
+                client = cubesandbox_factory(kube)
+                client.pause(sandbox_id) if lifecycle == "Suspended" else client.delete(sandbox_id)
             phase = "Suspended" if lifecycle == "Suspended" else "Deleted"
             kube.patch_status("tenantserviceinstances", meta["name"], {
                 "observedGeneration": meta.get("generation", 1), "phase": phase, "reason": None,
@@ -982,10 +1058,13 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
             return
         if lifecycle != "Requested":
             raise PermissionError("unsupported provider lifecycle")
+        detail = cubesandbox_factory(kube).ensure(instance)
         digest = hashlib.sha256((tenant + "\n" + meta["uid"]).encode()).hexdigest()[:32]
         access = {"accessRef": f"capability://cubesandbox/{tenant}/{digest}",
                   "runtimeRef": "runtime://cubesandbox/cube-trial/v0.6.0",
                   "templateRef": "template://cubesandbox/tpl-0a3c5cfb6f2847b881b24668",
+                  "providerSandboxId": detail["sandboxID"],
+                  "providerState": detail["state"],
                   "publicIngress": False,
                   "imageDigest": spec["parameters"]["imageDigest"],
                   "ttlSeconds": spec["parameters"]["ttlSeconds"],
@@ -995,7 +1074,7 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
         kube.patch_status("tenantserviceinstances", meta["name"], {
             "observedGeneration": meta.get("generation", 1), "phase": "Ready", "reason": None,
             "access": access, "humanCredentialRef": None,
-            "conditions": [control.condition("Ready", True, "PublishedCubeSandboxProviderReady")],
+            "conditions": [control.condition("Ready", True, "CubeSandboxSessionReady")],
         }, namespace)
         return
     if service_class == "integration.github.enterprise-governance.v1":
