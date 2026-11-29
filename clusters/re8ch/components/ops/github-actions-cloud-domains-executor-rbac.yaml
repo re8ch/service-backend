@@ -1109,6 +1109,7 @@ rules:
   resourceNames:
   - re8ch-plugin-runtime
   - stalwart-agent-tools-shadow
+  - stalwart-agent-tools-shadow-v2
   - vmcp-internal-backends
   verbs:
   - get
@@ -1169,6 +1170,7 @@ rules:
   resourceNames:
   - re8ch-catalog-runtime-backend
   - stalwart-agent-tools-shadow
+  - stalwart-agent-tools-shadow-v2
   verbs:
   - get
   - patch

@@ -282,6 +282,8 @@ def test_toolhive_executor_matches_locked_collaboration_inventory():
         ('', 'serviceaccounts', 'stalwart-agent-tools'),
         ('gateway.networking.k8s.io', 'httproutes', 'tenant-mcp'),
         ('networking.k8s.io', 'networkpolicies', 'stalwart-agent-tools-shadow'),
+        ('networking.k8s.io', 'networkpolicies', 'stalwart-agent-tools-shadow-v2'),
         ('toolhive.stacklok.dev', 'mcpgroups', 'collaboration-user-shadow'),
         ('toolhive.stacklok.dev', 'mcpservers', 'stalwart-agent-tools-shadow'),
+        ('toolhive.stacklok.dev', 'mcpservers', 'stalwart-agent-tools-shadow-v2'),
     } <= names

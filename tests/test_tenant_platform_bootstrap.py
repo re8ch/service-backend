@@ -174,6 +174,7 @@ def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
     assert 'rolebindings' in resources
     validations='\n'.join(item['expression'] for item in
                           policies['github-tenant-platform-bootstrap']['spec']['validations'])
+    assert 'stalwart-agent-tools-shadow-v2' in validations
     assert "object.rules ==" in validations
     assert "object.roleRef ==" in validations and "object.subjects ==" in validations
     assert "object.subjects.size() == 1" in validations
