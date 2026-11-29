@@ -198,6 +198,32 @@ func TestProviderBindingsOnlyExposeCurrentOwnedOpaqueAccess(t *testing.T) {
 	}
 }
 
+func TestProviderBindingsProjectOAuthWebIdentityBesideBrokerCredential(t *testing.T) {
+	item := map[string]any{
+		"metadata": map[string]any{"name": "registry", "uid": "uid-oauth", "generation": float64(1)},
+		"spec":     map[string]any{"tenantRef": "acme", "serviceClass": "registry.harbor.v1"},
+		"status": map[string]any{"phase": "Ready", "observedGeneration": float64(1),
+			"humanCredentialRef": "credential://harbor/acme/opaque",
+			"access": map[string]any{"webIdentity": map[string]any{
+				"issuer":     "https://db-rw.re8ch.com/auth/v1",
+				"subjectRef": "identity://pg-identity/11111111-1111-4111-8111-111111111111",
+			}}},
+	}
+	bindings := providerBindings([]any{item}, "acme", "service://acme/registry")
+	if len(bindings) != 2 || bindings[0]["bindingType"] != "access:broker-reference" ||
+		bindings[1]["bindingType"] != "identity:oauth-web" ||
+		bindings[1]["identityRef"] != "identity://pg-identity/11111111-1111-4111-8111-111111111111" ||
+		bindings[1]["state"] != "Declared" || bindings[1]["runtimeVerified"] != false ||
+		bindings[1]["credentialMaterialReturned"] != false {
+		t.Fatalf("OAuth web identity binding was not safely projected: %v", bindings)
+	}
+	item["status"].(map[string]any)["access"].(map[string]any)["webIdentity"].(map[string]any)["issuer"] = "https://attacker.invalid"
+	bindings = providerBindings([]any{item}, "acme", "")
+	if len(bindings) != 1 {
+		t.Fatalf("untrusted OAuth issuer was projected: %v", bindings)
+	}
+}
+
 func TestPostgreSQLProviderBindingsRespectAuthorityOwnership(t *testing.T) {
 	instance := func(tenant, name, access string) any {
 		return map[string]any{

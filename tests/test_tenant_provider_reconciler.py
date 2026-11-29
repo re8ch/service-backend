@@ -67,6 +67,21 @@ def test_identity_store_resolves_membership_and_records_only_opaque_config():
     assert all(header == "Bearer service-key" for _, _, header in requests)
 
 
+def test_oauth_web_identity_is_an_opaque_pg_identity_reference():
+    value = provider.oauth_web_identity(IDENTITY_USER, "admin@acme.example")
+    assert value == {
+        "authentication": "oauth",
+        "issuer": "https://db-rw.re8ch.com/auth/v1",
+        "subjectRef": f"identity://pg-identity/{IDENTITY_USER}",
+        "email": "admin@acme.example",
+        "state": "Declared",
+        "runtimeVerified": False,
+    }
+    assert "token" not in json.dumps(value).lower()
+    with pytest.raises(PermissionError, match="reference is invalid"):
+        provider.oauth_web_identity("not-a-uuid", "admin@acme.example")
+
+
 def test_github_governance_reconcile_publishes_only_opaque_admin_binding():
     class AdminKube(FakeKube):
         def patch_status(self, plural, name, status, namespace):
@@ -465,6 +480,8 @@ def test_harbor_reconcile_creates_private_project_quota_and_human_account():
     assert kube.status["reason"] is None
     assert kube.status["access"]["quotaGiB"] == 10
     assert kube.status["access"]["humanCredentialRef"].startswith("credential://harbor/acme/")
+    assert kube.status["access"]["webIdentity"]["subjectRef"] == f"identity://pg-identity/{IDENTITY_USER}"
+    assert kube.status["access"]["webIdentity"]["issuer"] == "https://db-rw.re8ch.com/auth/v1"
     assert "password" not in json.dumps(kube.status)
     assert harbor.quota == (7, 10)
     assert harbor.created_users == 1
@@ -731,6 +748,8 @@ def test_grafana_reconcile_uses_tenant_org_and_managed_human_account(monkeypatch
     assert kube.status["phase"] == "Ready"
     assert kube.status["access"]["organizationId"] == 4
     assert kube.status["access"]["humanCredentialRef"].startswith("credential://grafana/acme/")
+    assert kube.status["access"]["webIdentity"]["subjectRef"] == f"identity://pg-identity/{IDENTITY_USER}"
+    assert kube.status["access"]["webIdentity"]["issuer"] == "https://db-rw.re8ch.com/auth/v1"
     assert "password" not in json.dumps(kube.status)
 
 
