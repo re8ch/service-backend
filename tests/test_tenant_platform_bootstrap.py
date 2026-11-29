@@ -116,8 +116,15 @@ def test_bootstrap_profiles_are_exact_and_credential_safe():
     service_accounts=next(rule for rule in toolhive[0]['rules']
                           if rule['resources']==['serviceaccounts'])
     assert 're8ch-catalog-runtime-backend' in service_accounts['resourceNames']
-    assert service_accounts['verbs'] == ['get','patch','update','create']
+    expected_verbs = ['get','create','patch','update','delete']
+    assert service_accounts['verbs'] == expected_verbs
+    assert all(rule['verbs'] == expected_verbs for rule in toolhive[0]['rules']
+               if rule.get('resourceNames'))
+    assert all(rule['verbs'] == ['get','list'] for rule in toolhive[0]['rules']
+               if not rule.get('resourceNames'))
     assert all('secrets' not in rule['resources'] for rule in toolhive[0]['rules'])
+    assert all('*' not in rule['resources'] and '*' not in rule['verbs']
+               for rule in toolhive[0]['rules'])
 
 def test_profiles_compile_against_their_strict_contracts(tmp_path):
     for name in ALL_PROFILES:
