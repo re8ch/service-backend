@@ -21,10 +21,22 @@ class SharedGrafanaGitOpsTests(unittest.TestCase):
         self.assertIn("kubernetes.io/metadata.name: toolhive-system", manifest)
         self.assertIn("nodeSelector: {kubernetes.io/hostname: r640}", manifest)
 
-    def test_admin_org_mapping_is_not_split_on_spaces(self):
+    def test_service_instance_org_contract_remains_authoritative(self):
         manifest = (ROOT / "platform/observability/production/grafana.yaml").read_text()
-        self.assertIn("RE8CH Platform:1:Admin,Qianwen:Qianwen:Viewer", manifest)
-        self.assertNotIn("RE8CH Platform:RE8CH Platform:Admin", manifest)
+        self.assertIn('{"name":"RE8CH Platform","group":"re8ch:k8s-admins","role":"Admin"}', manifest)
+        self.assertNotIn("GF_AUTH_GENERIC_OAUTH_ORG_MAPPING", manifest)
+
+    def test_web_login_uses_pg_identity_without_overwriting_service_instance_roles(self):
+        manifest = (ROOT / "platform/observability/production/grafana.yaml").read_text()
+        self.assertIn("name: GF_AUTH_GENERIC_OAUTH_NAME, value: RE8CH User Hub", manifest)
+        self.assertIn("name: grafana-pg-identity-oauth, key: client-id", manifest)
+        self.assertIn("name: grafana-pg-identity-oauth, key: client-secret", manifest)
+        self.assertIn("https://db-rw.re8ch.com/auth/v1/oauth/authorize", manifest)
+        self.assertIn("https://db-rw.re8ch.com/auth/v1/oauth/token", manifest)
+        self.assertIn("https://db-rw.re8ch.com/auth/v1/oauth/userinfo", manifest)
+        self.assertIn("GF_AUTH_GENERIC_OAUTH_SKIP_ORG_ROLE_SYNC", manifest)
+        self.assertIn("GF_AUTH_OAUTH_ALLOW_INSECURE_EMAIL_LOOKUP", manifest)
+        self.assertNotIn("https://auth.re8ch.com/dex", manifest)
 
     def test_cost_dashboard_binds_every_panel_to_cost_metrics(self):
         import json

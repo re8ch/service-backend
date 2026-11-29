@@ -521,6 +521,32 @@ func (s *server) registerPlatformTools(ms *mcp.Server) {
 			result, err := callNativePlatformTool(ctx, s, "credentials.litellm-openoauth.project", input)
 			return result, nil, err
 		})
+	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("platform_service_openoauth_credential_project"), Name: "platform_service_openoauth_credential_project", Description: "Preview or project one brokered pg-identity OpenOAuth credential to the fixed Harbor or Grafana Secret through the bounded cloud SSA executor. Secret material is never returned.", InputSchema: json.RawMessage(`{"type":"object","properties":{"service":{"type":"string","enum":["harbor","grafana"]},"credentialRef":{"type":"string","pattern":"^credential://open-oauth/re8ch/[0-9a-f-]{36}$"},"apply":{"type":"boolean","default":false},"planHash":{"type":"string","pattern":"^[0-9a-f]{64}$"}},"required":["service","credentialRef"],"additionalProperties":false}`)},
+		func(ctx context.Context, _ *mcp.CallToolRequest, input map[string]any) (*mcp.CallToolResult, any, error) {
+			if _, err := platformIdentity(ctx); err != nil {
+				return nil, nil, err
+			}
+			service, _ := input["service"].(string)
+			if service != "harbor" && service != "grafana" {
+				return nil, nil, errors.New("service must be harbor or grafana")
+			}
+			arguments := make(map[string]any, len(input)-1)
+			for key, value := range input {
+				if key != "service" {
+					arguments[key] = value
+				}
+			}
+			result, err := callNativePlatformTool(ctx, s, "credentials."+service+"-openoauth.project", arguments)
+			return result, nil, err
+		})
+	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("platform_harbor_openoauth_reconcile"), Name: "platform_harbor_openoauth_reconcile", Description: "Preview or switch Harbor web authentication to the fixed pg-identity OIDC client, then read back the effective native configuration. The local administrator recovery URL remains available.", InputSchema: json.RawMessage(`{"type":"object","properties":{"apply":{"type":"boolean","default":false},"planHash":{"type":"string","pattern":"^[0-9a-f]{64}$"}},"additionalProperties":false}`)},
+		func(ctx context.Context, _ *mcp.CallToolRequest, input map[string]any) (*mcp.CallToolResult, any, error) {
+			if _, err := platformIdentity(ctx); err != nil {
+				return nil, nil, err
+			}
+			result, err := callNativePlatformTool(ctx, s, "harbor.openoauth.reconcile", input)
+			return result, nil, err
+		})
 	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("platform_postgres_admin_sql"), Name: "platform_postgres_admin_sql", Description: "Run bounded SQL against the adopted pg-re8ch PostgreSQL authority. The active organization must be admin. Read the governance inventory first; writes require its exact inventoryHash, approvalId, preview planHash, and idempotencyKey. Credential material is never returned.", InputSchema: json.RawMessage(`{"type":"object","properties":{"database":{"type":"string"},"sql":{"type":"string"},"readOnly":{"type":"boolean","default":true},"transactional":{"type":"boolean","default":true},"approvalId":{"type":"string"},"inventoryHash":{"type":"string","pattern":"^[0-9a-f]{64}$"},"idempotencyKey":{"type":"string","minLength":8,"maxLength":128},"apply":{"type":"boolean","default":false},"planHash":{"type":"string"},"maxRows":{"type":"integer","minimum":1,"maximum":1000,"default":100},"timeoutSeconds":{"type":"integer","minimum":1,"maximum":120,"default":30}},"required":["database","sql"],"additionalProperties":false}`)},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input map[string]any) (*mcp.CallToolResult, any, error) {
 			result, err := s.callAdminDatabaseSQL(ctx, input)

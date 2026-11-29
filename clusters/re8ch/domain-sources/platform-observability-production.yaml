@@ -5,12 +5,12 @@ metadata:
   namespace: flux-system
   annotations:
     delivery.re8ch.com/module: platform/observability/production
-    delivery.re8ch.com/codename: viewport-pearl
+    delivery.re8ch.com/codename: zenith-pearl
     delivery.re8ch.com/attestation: github-native
 spec:
   interval: 1m
   url: oci://registry.re8ch.com/gitops-controlplane/platform-observability-production
   ref:
-    digest: sha256:f323659351eb8451fd7f69b58d3f78d20c72ea3a1263a55b7cc75050cd8d8f91
+    digest: sha256:d89fcd8edb742cf64e913d86f9e92ace3eea1467d1d5d5ebde2c1d54721fc998
   secretRef:
     name: gitops-oci-reader

@@ -61,13 +61,13 @@ CATALOG: dict[str, dict[str, Any]] = {
         "plans": ["pull", "build-push", "project-admin"], "regions": ["global", "loudi"],
         "parameters": {"project", "quotaGiB", "robotDurationDays", "identityUserRef"},
         "meters": {"artifact_storage": "GiB-hour", "pull_bytes": "byte", "push_bytes": "byte", "scans": "scan"},
-        "adapter": "harbor-project-rbac", "accessUnit": "ProjectMembershipRobot", "bindings": ["project:membership", "access:broker-reference"],
+        "adapter": "harbor-project-rbac", "accessUnit": "ProjectMembershipRobot", "bindings": ["identity:oauth-web", "project:membership", "access:broker-reference"],
     },
     "observability.grafana.v1": {
         "plans": ["viewer", "editor"], "regions": ["global", "loudi"],
         "parameters": {"folderRefs", "datasourceRefs", "humanLogin", "identityUserRef"},
         "meters": {"active_series": "series-hour", "samples": "sample", "logs": "byte", "retained_data": "GiB-hour", "queries": "query"},
-        "adapter": "grafana-access", "accessUnit": "OrganizationFolderDatasourceGrant", "bindings": ["identity:user", "grafana:organization-member", "grafana:datasource-scope"],
+        "adapter": "grafana-access", "accessUnit": "OrganizationFolderDatasourceGrant", "bindings": ["identity:user", "identity:oauth-web", "grafana:organization-member", "grafana:datasource-scope"],
     },
     "application.ledger.v1": {
         "plans": ["managed-access"], "regions": ["loudi"],
