@@ -18,7 +18,11 @@ def test_cloud_domain_adoption_is_named_and_non_destructive():
         if d['kind'] in {'Role', 'ClusterRole'}:
             for rule in d['rules']:
                 assert rule['resourceNames'] and '*' not in rule['resourceNames']
-                assert set(rule['verbs']) <= {'get', 'patch', 'update'}
+                if (d['metadata'].get('namespace'), d['metadata']['name']) == (
+                        'toolhive-system', 'agent-runtime-domain-toolhive-system'):
+                    assert set(rule['verbs']) <= {'get', 'patch', 'update', 'create', 'delete'}
+                else:
+                    assert set(rule['verbs']) <= {'get', 'patch', 'update'}
                 restricted = set(rule['resources']) & {'secrets', 'roles', 'rolebindings', 'clusterroles', 'clusterrolebindings', 'jobs'}
                 if restricted:
                     assert d['metadata']['name'] == 'observability-domain-tenant-infrastructure'

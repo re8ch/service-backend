@@ -14,13 +14,14 @@ EXACT_PROFILES = {
 }
 ALL_PROFILES = ('seed-access', *EXACT_PROFILES, 'pg-re8ch-credential-access')
 DOMAIN_ACCESS_PROFILE = 'agent-domain-access'
-ALL_PROFILES = (*ALL_PROFILES, DOMAIN_ACCESS_PROFILE)
+TOOLHIVE_DOMAIN_ACCESS_PROFILE = 'toolhive-domain-access'
+ALL_PROFILES = (*ALL_PROFILES, DOMAIN_ACCESS_PROFILE, TOOLHIVE_DOMAIN_ACCESS_PROFILE)
 
 def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
     text=(ROOT/'.github/workflows/tenant-platform-bootstrap.yml').read_text()
     assert ('options: [seed-access, pg-re8ch-exact-access, pg-re8ch-credential-access, '
             'catalog-runtime-exact-access, tenant-service-api-exact-access, '
-            'agent-domain-access]') in text
+            'agent-domain-access, toolhive-domain-access]') in text
     assert 'platform-bootstrap-tenant-infrastructure' in text
     assert 'unified_bundle.py' in text and 'gitops artifact push' in text and 'cosign sign' in text
     assert 'operations/releases/ssa_executor.py --observe-only' in text
@@ -34,9 +35,11 @@ def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
             'github-tenant-platform-bootstrap') in text
     assert ('rbac.authorization.k8s.io/Role/tenant-infrastructure/'
             'agent-runtime-domain-tenant-infrastructure') in text
+    assert ('rbac.authorization.k8s.io/Role/toolhive-system/'
+            'agent-runtime-domain-toolhive-system') in text
     assert ('seed-access|pg-re8ch-exact-access|pg-re8ch-credential-access|'
             'catalog-runtime-exact-access|tenant-service-api-exact-access|'
-            'agent-domain-access') in text
+            'agent-domain-access|toolhive-domain-access') in text
     assert 'preview_root=' in text and 'apply_root=' in text
     assert 'preview-operation.json' in text and 'apply-operation.json' in text
     assert 'escalate role/pg-re8ch-mcp-upstream-credential' in text
@@ -105,6 +108,17 @@ def test_bootstrap_profiles_are_exact_and_credential_safe():
     assert all(not ({'create','delete','bind','escalate','impersonate'} & set(rule['verbs']))
                for rule in domain[0]['rules'])
 
+    toolhive=docs(
+        'operations/releases/tenant-platform-bootstrap/'
+        'toolhive-domain-access/resources.yaml')
+    assert [(d['kind'],d['metadata']['name']) for d in toolhive] == [
+        ('Role','agent-runtime-domain-toolhive-system')]
+    service_accounts=next(rule for rule in toolhive[0]['rules']
+                          if rule['resources']==['serviceaccounts'])
+    assert 're8ch-catalog-runtime-backend' in service_accounts['resourceNames']
+    assert service_accounts['verbs'] == ['get','patch','update','create']
+    assert all('secrets' not in rule['resources'] for rule in toolhive[0]['rules'])
+
 def test_profiles_compile_against_their_strict_contracts(tmp_path):
     for name in ALL_PROFILES:
         rendered=subprocess.check_output(['kubectl','kustomize',
@@ -131,6 +145,9 @@ def test_only_reviewed_existing_roles_allow_ownership_takeover():
         'agent-domain-access':
             'rbac.authorization.k8s.io/Role/tenant-infrastructure/'
             'agent-runtime-domain-tenant-infrastructure',
+        'toolhive-domain-access':
+            'rbac.authorization.k8s.io/Role/toolhive-system/'
+            'agent-runtime-domain-toolhive-system',
     }
     for name, force_object in allowed.items():
         assert contracts[name]['spec']['authorization'][
@@ -151,6 +168,7 @@ def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
     assert "'ssa-state-agent-runtime-exact-tenant-service-api-manager'" in expression
     assert "'agent-runtime-exact-tenant-service-api-manager'" in expression
     assert "'agent-runtime-domain-tenant-infrastructure'" in expression
+    assert "'agent-runtime-domain-toolhive-system'" in expression
     assert "'pg-re8ch-mcp-upstream-credential'" in expression
     resources=policies['github-tenant-platform-bootstrap']['spec']['matchConstraints']['resourceRules'][0]['resources']
     assert 'rolebindings' in resources
