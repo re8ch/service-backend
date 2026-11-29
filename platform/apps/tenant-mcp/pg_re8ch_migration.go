@@ -9,7 +9,6 @@ import (
 	"errors"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -184,7 +183,7 @@ func (s *server) registerPgRe8chReadbackTools(ms *mcp.Server) {
 	if entry == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), moduleDiscoveryBudget)
 	tools, err := entry.discover(ctx, "pg_re8ch")
 	cancel()
 	if err != nil {
