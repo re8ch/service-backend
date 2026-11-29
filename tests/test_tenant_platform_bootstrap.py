@@ -32,6 +32,8 @@ def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
             'agent-runtime-exact-catalog-runtime-manager') in text
     assert ('rbac.authorization.k8s.io/Role/tenant-infrastructure/'
             'github-tenant-platform-bootstrap') in text
+    assert ('rbac.authorization.k8s.io/Role/tenant-infrastructure/'
+            'agent-runtime-domain-tenant-infrastructure') in text
     assert ('seed-access|pg-re8ch-exact-access|pg-re8ch-credential-access|'
             'catalog-runtime-exact-access|tenant-service-api-exact-access|'
             'agent-domain-access') in text
@@ -126,6 +128,9 @@ def test_only_reviewed_existing_roles_allow_ownership_takeover():
         'seed-access':
             'rbac.authorization.k8s.io/Role/tenant-infrastructure/'
             'github-tenant-platform-bootstrap',
+        'agent-domain-access':
+            'rbac.authorization.k8s.io/Role/tenant-infrastructure/'
+            'agent-runtime-domain-tenant-infrastructure',
     }
     for name, force_object in allowed.items():
         assert contracts[name]['spec']['authorization'][
