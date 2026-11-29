@@ -33,7 +33,7 @@ VMUSER_API = "apis/operator.victoriametrics.com/v1beta1"
 METRICS_PATHS = [r"/api/v1/(query|query_range|labels|label/[^/]+/values|series|metadata|status/buildinfo)"]
 IDENTITY_REST_URL = os.getenv("IDENTITY_REST_URL", "http://supabase-identity-rest.supabase-identity.svc:3000")
 IDENTITY_OAUTH_ISSUER = "https://db-rw.re8ch.com/auth/v1"
-CUBE_API_URL = os.getenv("CUBE_API_URL", "http://cube-trial-api.cube-trial.svc.cluster.local:3000")
+CUBE_API_URL = os.getenv("CUBE_API_URL", "http://cube-recovery-api.cube-trial.svc.cluster.local:3000")
 CUBE_TEMPLATE_ID = os.getenv("CUBE_TEMPLATE_ID", "tpl-0a3c5cfb6f2847b881b24668")
 
 
