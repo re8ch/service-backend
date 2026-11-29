@@ -88,6 +88,8 @@ def test_root_prerequisite_is_exact_and_non_mutating_outside_seed():
         ("ClusterRoleBinding", None, ADMISSION_ID),
         ("Role", "tenant-infrastructure", "github-tenant-platform-bootstrap-seed-access"),
         ("RoleBinding", "tenant-infrastructure", "github-tenant-platform-bootstrap-seed-access"),
+        ("Role", "toolhive-system", "github-tenant-platform-bootstrap-toolhive-access"),
+        ("RoleBinding", "toolhive-system", "github-tenant-platform-bootstrap-toolhive-access"),
     }
     roles = {(item["kind"], item["metadata"]["name"]): item
              for item in items if item["kind"] in {"Role", "ClusterRole"}}
@@ -103,6 +105,11 @@ def test_root_prerequisite_is_exact_and_non_mutating_outside_seed():
         {"apiGroups": ["rbac.authorization.k8s.io"], "resources": ["rolebindings"],
          "resourceNames": ["github-tenant-platform-bootstrap"],
          "verbs": ["get", "patch", "update"]},
+    ]
+    assert roles[("Role", "github-tenant-platform-bootstrap-toolhive-access")]["rules"] == [
+        {"apiGroups": ["rbac.authorization.k8s.io"], "resources": ["roles"],
+         "resourceNames": ["agent-runtime-domain-toolhive-system"],
+         "verbs": ["get", "patch", "update", "escalate", "bind"]},
     ]
     cluster_role = next(item for item in items if item["kind"] == "ClusterRole")
     assert cluster_role["rules"] == [{
@@ -170,7 +177,7 @@ def test_workflow_fails_closed_before_seed_apply():
     assert "seed-access|pg-re8ch-exact-access" in bootstrap_workflow
     seed_preflight = bootstrap_workflow.split(
         "if [[ '${{ inputs.target }}' == seed-access ]]", 1
-    )[1].split("elif [[ '${{ inputs.target }}' == pg-re8ch-credential-access ]]", 1)[0]
+    )[1].split("elif [[ '${{ inputs.target }}' == toolhive-domain-access ]]", 1)[0]
     assert 'can-i create roles -n "$ns"' not in seed_preflight
     assert 'can-i create rolebindings -n "$ns"' not in seed_preflight
     for check in (

@@ -6,7 +6,7 @@ on:
         description: Exact tenant cutover bootstrap profile
         required: true
         type: choice
-        options: [seed-access, pg-re8ch-exact-access, pg-re8ch-credential-access, catalog-runtime-exact-access, tenant-service-api-exact-access, agent-domain-access]
+        options: [seed-access, pg-re8ch-exact-access, pg-re8ch-credential-access, catalog-runtime-exact-access, tenant-service-api-exact-access, agent-domain-access, toolhive-domain-access]
       execute: {description: Apply after the bounded server-side preview, default: false, type: boolean}
 permissions: {contents: read}
 concurrency:
@@ -40,7 +40,7 @@ jobs:
       run: |
         set -euo pipefail
         case '${{ inputs.target }}' in
-          seed-access|pg-re8ch-exact-access|pg-re8ch-credential-access|catalog-runtime-exact-access|tenant-service-api-exact-access|agent-domain-access) ;;
+          seed-access|pg-re8ch-exact-access|pg-re8ch-credential-access|catalog-runtime-exact-access|tenant-service-api-exact-access|agent-domain-access|toolhive-domain-access) ;;
           *) exit 1;;
         esac
         source_path="operations/releases/tenant-platform-bootstrap/${{ inputs.target }}"
@@ -89,6 +89,13 @@ jobs:
           test "$(kubectl auth can-i escalate role/github-tenant-platform-bootstrap -n "$ns")" = yes
           test "$(kubectl auth can-i bind role/github-tenant-platform-bootstrap -n "$ns")" = yes
           test "$(kubectl auth can-i delete role/github-tenant-platform-bootstrap -n "$ns")" = no
+        elif [[ '${{ inputs.target }}' == toolhive-domain-access ]]; then
+          test "$ns" = toolhive-system
+          role=agent-runtime-domain-toolhive-system
+          test "$(kubectl auth can-i patch "role/$role" -n "$ns")" = yes
+          test "$(kubectl auth can-i escalate "role/$role" -n "$ns")" = yes
+          test "$(kubectl auth can-i create roles -n "$ns")" = no
+          test "$(kubectl auth can-i create rolebindings -n "$ns")" = no
         elif [[ '${{ inputs.target }}' == pg-re8ch-credential-access ]]; then
           test "$(kubectl auth can-i create roles -n "$ns")" = yes
           test "$(kubectl auth can-i create rolebindings -n "$ns")" = yes
@@ -132,6 +139,9 @@ jobs:
           agent-domain-access)
             materialize_args=(--action force-reconcile --force-object \
               rbac.authorization.k8s.io/Role/tenant-infrastructure/agent-runtime-domain-tenant-infrastructure) ;;
+          toolhive-domain-access)
+            materialize_args=(--action force-reconcile --force-object \
+              rbac.authorization.k8s.io/Role/toolhive-system/agent-runtime-domain-toolhive-system) ;;
         esac
         preview_root="$RUNNER_TEMP/preview-state"; install -d "$preview_root/state" "$preview_root/results/$RELEASE_ID"
         python operations/releases/operation_materialize.py request --contract "$CONTRACT" \
@@ -172,6 +182,9 @@ jobs:
             role=agent-runtime-exact-tenant-service-api-manager ;;
           agent-domain-access)
             kubectl get role/agent-runtime-domain-tenant-infrastructure -n "$ns" -o name
+            exit 0 ;;
+          toolhive-domain-access)
+            kubectl get role/agent-runtime-domain-toolhive-system -n "$ns" -o name
             exit 0 ;;
           pg-re8ch-credential-access)
             kubectl get role/pg-re8ch-mcp-upstream-credential rolebinding/pg-re8ch-mcp-upstream-credential \
