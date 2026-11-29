@@ -122,6 +122,18 @@ path authorized by pg-identity and OpenOAuth. Pigsty remains responsible for
 database cluster topology, not application-schema execution. Git records the
 SQL, digest, and audit reference but is not the SQL execution control plane.
 
+The initial migration is named
+`tenant_runtime_state_v1_2b93741b`. Because it creates the
+`tenant_runtime.admin_database_operations` ledger used by later migrations,
+tenant-mcp permits exactly this name and the adjacent recorded SHA-256 to reach
+the upstream idempotent `apply_migration` operation when PostgreSQL reports
+that the ledger relation does not exist. No other migration, hash, permission
+error or database failure receives this bootstrap treatment. After applying
+it, reconcile the fixed `mcp-catalog-runtime-v1` provider profile, read back
+the exact schema and role privileges through the Admin SQL interface, and only
+then retry tenant service operations. The bootstrap never enables SQLite and
+never performs SQL locally.
+
 PostgREST continues to expose only `payment_api,commerce_api`. Org Cluster
 Binding is available through its three `commerce_api` RPCs. The raw
 `bifurcate` schema is intentionally not exposed: Catalog/Bifurcate services use

@@ -73,6 +73,10 @@ def test_authority_sql_is_packaged_as_versioned_migrations_not_registration_gito
     assert "tenant-runtime-state" not in str(kustomization)
     readme = (BASE / "README.md").read_text()
     assert "never create a per-registration GitOps object" in readme
+    assert "tenant_runtime_state_v1_2b93741b" in readme
+    migration_source = (ROOT / "platform/apps/tenant-mcp/pg_re8ch_migration.go").read_text()
+    assert recorded in migration_source
+    assert 'postgresError.Code == "42P01"' in migration_source
 
 
 def test_migration_jobs_reuse_managed_supabase_admin_credential_without_copying_it():
