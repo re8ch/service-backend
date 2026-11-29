@@ -45,7 +45,7 @@ spec:
         - name: SENTRY_ENVIRONMENT
           value: production
         - name: SENTRY_RELEASE
-          value: re8ch-cloud-platform@65e8729405c01dc865912a23d11f478af1d7a409
+          value: re8ch-cloud-platform@2139eb4b2d0a1d8beee5f06956c6bc23918915c6
         - name: CONFIG_ROOT
           value: /etc/re8ch-platform
         - name: KUBECONFIG
@@ -75,7 +75,7 @@ spec:
             secretKeyRef:
               key: token
               name: cluster-infra-service-auth
-        image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:91144bcc1a29778f03b8388968f6b9dd8283dacc9237955de15e6d5d4400ee8d
+        image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:59614af1a44083771e2fec36451aabfcfe12380ecf32e9f61af7fced66359fc5
         livenessProbe:
           httpGet:
             path: /healthz
