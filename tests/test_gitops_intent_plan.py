@@ -42,6 +42,8 @@ def test_plan_is_deterministic_read_only_and_schema_valid():
     assert first == second
     assert first["planId"] == "pln_" + first["planDigest"].removeprefix("sha256:")[:24]
     assert first["target"] == {"clusterRef": "re8ch", "namespace": "api-conformance-runners"}
+    assert first["compatibility"] == {"status": "compatible", "renderer": "kustomize",
+                                      "deliveryBoundary": "cloud-ssa-release-contract"}
     assert first["mutatesRuntime"] is False
     assert "Runtime changes: no (plan only)" in plan_module.human(first)
 
