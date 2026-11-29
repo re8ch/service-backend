@@ -61,6 +61,15 @@ TENANT_NAME_RE = re.compile(r"^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$")
 PERSONAL_RUNTIME_CLASS = "personal-standard"
 PERSONAL_OWNER_RE = re.compile(r"^personal-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 PERSONAL_NAMESPACE_DECLARED = set()
+TENANT_SNAPSHOT_MAX_AGE_SECONDS = 30.0
+TENANT_SNAPSHOT_REFRESH_SECONDS = 5.0
+TENANT_SNAPSHOT_LOCK = threading.Lock()
+TENANT_SNAPSHOT = {}
+TENANT_SNAPSHOT_REFRESHED_AT = 0.0
+
+
+class TenantAuthorityUnavailable(RuntimeError):
+    pass
 
 
 class Kubernetes:
@@ -203,6 +212,33 @@ def kube():
     return KUBE
 
 
+def publish_tenant_snapshot(items, refreshed_at=None):
+    snapshot = {item["metadata"]["name"]: copy.deepcopy(item) for item in items}
+    active = {name: item for name, item in snapshot.items() if item.get("spec", {}).get("lifecycle") == "Active"}
+    with TENANT_SNAPSHOT_LOCK:
+        global TENANT_SNAPSHOT, TENANT_SNAPSHOT_REFRESHED_AT
+        TENANT_SNAPSHOT = snapshot
+        TENANT_SNAPSHOT_REFRESHED_AT = time.monotonic() if refreshed_at is None else refreshed_at
+    return active
+
+
+def fresh_tenant_snapshot(now=None):
+    current = time.monotonic() if now is None else now
+    with TENANT_SNAPSHOT_LOCK:
+        if not TENANT_SNAPSHOT_REFRESHED_AT or current - TENANT_SNAPSHOT_REFRESHED_AT > TENANT_SNAPSHOT_MAX_AGE_SECONDS:
+            raise TenantAuthorityUnavailable("active Tenant snapshot is unavailable")
+        return copy.deepcopy(TENANT_SNAPSHOT)
+
+
+def tenant_snapshot_loop():
+    while True:
+        try:
+            publish_tenant_snapshot(kube().list("tenants"))
+        except Exception as exc:
+            LOG.warning("active Tenant snapshot refresh failed: %s", exc)
+        time.sleep(TENANT_SNAPSHOT_REFRESH_SECONDS)
+
+
 def invocation_issuer():
     """Load signer dependencies only in the tenant-control runtime image."""
     global INVOCATION_ISSUER
@@ -311,6 +347,7 @@ def resolve_supabase_membership(access_token, requested_tenant):
     if len(selected_rows) != 1 or selected_rows[0].get("tenant_role") not in ROLE_ORDER:
         raise PermissionError("identity is not an active member of the selected tenant")
     selected = selected_rows[0]
+    tenants = fresh_tenant_snapshot()
     runtime_ref = requested_tenant
     if selected.get("tenant_kind") == "personal":
         if not requested_tenant.startswith("personal-"):
@@ -318,8 +355,7 @@ def resolve_supabase_membership(access_token, requested_tenant):
         # Existing Personal runtime Tenants keep their own resources. Newly
         # registered Personal organizations share a class without inheriting
         # one another's resource ownership.
-        dedicated = next((item for item in kube().list("tenants")
-                          if item.get("metadata", {}).get("name") == requested_tenant), None)
+        dedicated = tenants.get(requested_tenant)
         if dedicated and dedicated.get("spec", {}).get("lifecycle") != "Active":
             raise PermissionError("the dedicated Personal tenant is not active")
         if not dedicated:
@@ -330,7 +366,7 @@ def resolve_supabase_membership(access_token, requested_tenant):
         except Exception as exc:
             # Namespace provisioning must not turn a verified login into 403.
             LOG.warning("Personal namespace declaration pending for %s: %s", requested_tenant, exc)
-    tenant = tenant_definition(requested_tenant)
+    tenant = tenant_definition_from(tenants, requested_tenant)
     policy = tenant.get("spec", {}).get("namespacePolicy", {})
     namespace = policy.get("defaultNamespace") or tenant.get("spec", {}).get("runtimeNamespaceRef") or runtime_ref
     spec = tenant.get("spec", {})
@@ -349,17 +385,15 @@ def iso(value):
     return value.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def tenant_definition(tenant_ref):
-    tenants = kube().list("tenants")
-    for tenant in tenants:
-        if tenant.get("metadata", {}).get("name") == tenant_ref:
-            if tenant.get("spec", {}).get("lifecycle") != "Active":
-                raise PermissionError("active tenant definition is unavailable")
-            return tenant
+def tenant_definition_from(tenants, tenant_ref):
+    tenant = tenants.get(tenant_ref)
+    if tenant:
+        if tenant.get("spec", {}).get("lifecycle") != "Active":
+            raise PermissionError("active tenant definition is unavailable")
+        return tenant
     if PERSONAL_OWNER_RE.fullmatch(tenant_ref):
-        runtime = next((item for item in tenants if item.get("metadata", {}).get("name") == PERSONAL_RUNTIME_CLASS
-                        and item.get("spec", {}).get("lifecycle") == "Active"), None)
-        if runtime:
+        runtime = tenants.get(PERSONAL_RUNTIME_CLASS)
+        if runtime and runtime.get("spec", {}).get("lifecycle") == "Active":
             virtual = copy.deepcopy(runtime)
             virtual["metadata"]["name"] = tenant_ref
             policy = virtual["spec"]["namespacePolicy"]
@@ -369,6 +403,11 @@ def tenant_definition(tenant_ref):
             virtual["spec"]["harborProjectRef"] = tenant_ref
             return virtual
     raise PermissionError("active tenant definition is unavailable")
+
+
+def tenant_definition(tenant_ref):
+    tenants = {item["metadata"]["name"]: item for item in kube().list("tenants")}
+    return tenant_definition_from(tenants, tenant_ref)
 
 
 def tenant_grant_projection(tenant_ref):
@@ -1600,6 +1639,7 @@ class Handler(BaseHTTPRequestHandler):
                 value = kube().patch("tenantresourceclaims", name, {"metadata": {"annotations": annotations}, "spec": proposed["spec"]}, namespace)
                 kube().patch_status("tenantresourceclaims", name, {**current.get("status", {}), "phase": "Updating", "claimHash": result["claimHash"], "imagePolicy": image_policy}, namespace)
             self.send_json(200, value)
+        except TenantAuthorityUnavailable: self.send_json(503, {"error": "tenant_authority_unavailable"})
         except PermissionError as exc: self.send_json(403, {"error": str(exc)})
         except ContractError as exc: self.send_json(422, {"error": str(exc)})
         except urllib.error.HTTPError as exc: self.send_json(exc.code, {"error": "cluster_api_error"})
@@ -1641,5 +1681,6 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     observation.initialize("tenant-control")
     KUBE = Kubernetes()
+    threading.Thread(target=tenant_snapshot_loop, daemon=True).start()
     threading.Thread(target=reconcile_loop, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
