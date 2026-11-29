@@ -1,0 +1,6 @@
+apiVersion: delivery.re8ch.com/gitops-service-profiles/v1alpha1
+kind: GitOpsServiceProfiles
+profiles:
+  api-conformance-runner:
+    sandbox:
+      contract: contracts/releases/api-conformance-runner-projection.yaml
