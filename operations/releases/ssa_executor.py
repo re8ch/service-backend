@@ -403,8 +403,8 @@ class Executor:
                 bound.extend(bind_existing([item], self.command))
             except Rejected as error:
                 raise error.for_object(identity) from None
-            except ExistingObjectError:
-                raise Rejected("existing object unavailable", category="not-found",
+            except ExistingObjectError as error:
+                raise Rejected(str(error), category="not-found",
                                object_identity=identity) from None
         return bound
 
