@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
 
 from cluster_bindings import ClusterBindings, binding_digest
 from runtime import OperationError
@@ -139,6 +140,15 @@ def test_atlantic_mail_release_has_the_reviewed_runtime_grant(authority):
     assert result["grantRef"] == execution["grantRef"]
     assert result["scope"] == execution["grantScope"]
     assert result["bindingDigest"] == binding_digest(source)
+
+
+def test_atlantic_mail_execution_binding_is_in_the_main_domain_projection():
+    root = Path(__file__).parents[1]
+    resources = yaml.safe_load_all((root / "operations/releases/main-domain-ssa/main-tenant-runtime-ai-operations/resources.yaml").read_text())
+    config_map = next(item for item in resources if item.get("kind") == "ConfigMap" and item["metadata"]["name"] == "cloud-cluster-bindings")
+    bindings = json.loads(config_map["data"]["cluster-bindings.json"])
+
+    assert "networking-native-atlantic-mail-system" in bindings["clusters"]["re8ch-atlantic"]["executionBindings"]
 
 
 def test_release_cannot_inherit_admin_grant_or_wildcard_scope(authority):
