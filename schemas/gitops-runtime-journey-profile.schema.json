@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://re8ch.com/schemas/gitops-runtime-journey-profile.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "metadata", "spec"],
+  "properties": {
+    "apiVersion": {"const": "acceptance.re8ch.com/v1alpha1"},
+    "kind": {"const": "GitOpsRuntimeJourneyProfile"},
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {"name": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"}}
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["service", "environment", "authority", "target", "release", "status", "functionalProbe", "rollback"],
+      "properties": {
+        "service": {"const": "observability-grafana-recovery"},
+        "environment": {"const": "sandbox"},
+        "authority": {
+          "type": "object", "additionalProperties": false,
+          "required": ["domain", "repository", "ref", "workflow", "protectedEnvironment", "writer"],
+          "properties": {
+            "domain": {"const": "observability-metering"},
+            "repository": {"const": "siren-observer/observability-gitops"},
+            "ref": {"const": "refs/heads/main"},
+            "workflow": {"const": ".github/workflows/static-release.yml"},
+            "protectedEnvironment": {"const": "release-executor-observability-metering"},
+            "writer": {"const": "bounded-cloud-ssa"}
+          }
+        },
+        "target": {
+          "type": "object", "additionalProperties": false,
+          "required": ["clusterRef", "namespace"],
+          "properties": {"clusterRef": {"const": "re8ch"}, "namespace": {"const": "observability-system"}}
+        },
+        "release": {
+          "type": "object", "additionalProperties": false,
+          "required": ["releaseId", "objectSelector"],
+          "properties": {
+            "releaseId": {"const": "observability-metering"},
+            "objectSelector": {"const": "apps/Deployment/observability-system/re8ch-grafana"}
+          }
+        },
+        "status": {
+          "type": "object", "additionalProperties": false,
+          "required": ["phases", "receiptSource"],
+          "properties": {
+            "phases": {"const": ["accepted", "applied", "healthy"]},
+            "receiptSource": {"const": "cluster"}
+          }
+        },
+        "functionalProbe": {
+          "type": "object", "additionalProperties": false,
+          "required": ["transport", "tool", "serviceClass", "phase", "selection"],
+          "properties": {
+            "transport": {"const": "tenant-mcp"},
+            "tool": {"const": "service_instance_list"},
+            "serviceClass": {"const": "observability.grafana.v1"},
+            "phase": {"const": "Ready"},
+            "selection": {"const": "exactly-one"}
+          }
+        },
+        "rollback": {
+          "type": "object", "additionalProperties": false,
+          "required": ["target", "repeatFunctionalProbe"],
+          "properties": {"target": {"const": "previous-healthy"}, "repeatFunctionalProbe": {"const": true}}
+        }
+      }
+    }
+  }
+}
