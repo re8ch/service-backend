@@ -12,8 +12,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func TestPostgresSQLUsesAdminModuleAndRetainsCallerAndDatabaseGuards(t *testing.T) {
-	var calls, nativeRequests atomic.Int32
+func TestPostgresSQLUsesOpsAdminModuleAndRetainsCallerAndDatabaseGuards(t *testing.T) {
+	var calls, tenantAdminRequests, nativeRequests atomic.Int32
 	admin := mcp.NewServer(&mcp.Implementation{Name: "admin-profile", Version: "1"}, nil)
 	mcp.AddTool(admin, &mcp.Tool{Name: "postgres_admin_sql"},
 		func(_ context.Context, _ *mcp.CallToolRequest, input map[string]any) (*mcp.CallToolResult, any, error) {
@@ -27,10 +27,16 @@ func TestPostgresSQLUsesAdminModuleAndRetainsCallerAndDatabaseGuards(t *testing.
 		http.Error(w, "wrong tool catalog", http.StatusBadRequest)
 	}))
 	defer native.Close()
+	tenantAdmin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		tenantAdminRequests.Add(1)
+		http.Error(w, "wrong tenant admin profile", http.StatusForbidden)
+	}))
+	defer tenantAdmin.Close()
 	path := filepath.Join(t.TempDir(), "modules.json")
 	writeRegistry(t, path, map[string]platformBackend{
-		"tenant_admin": {URL: upstream.URL, AuthMode: "none"},
-		"native":       {URL: native.URL, AuthMode: "none"},
+		"ops_admin":   {URL: upstream.URL, AuthMode: "none"},
+		"tenant_admin": {URL: tenantAdmin.URL, AuthMode: "none"},
+		"native":      {URL: native.URL, AuthMode: "none"},
 	})
 	t.Setenv("PLATFORM_MODULE_REGISTRY", path)
 	for _, tc := range []struct {
@@ -91,7 +97,8 @@ func TestPostgresSQLUsesAdminModuleAndRetainsCallerAndDatabaseGuards(t *testing.
 			}
 		})
 	}
-	if calls.Load() != 1 || nativeRequests.Load() != 0 {
-		t.Fatalf("wrong SQL route: admin=%d native requests=%d", calls.Load(), nativeRequests.Load())
+	if calls.Load() != 1 || tenantAdminRequests.Load() != 0 || nativeRequests.Load() != 0 {
+		t.Fatalf("wrong SQL route: ops-admin=%d tenant-admin=%d native=%d",
+			calls.Load(), tenantAdminRequests.Load(), nativeRequests.Load())
 	}
 }
