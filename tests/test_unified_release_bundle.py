@@ -112,5 +112,7 @@ def test_wave5_schemas_are_valid_draft_2020_12():
         "release-operation.schema.json",
         "release-operation-result.schema.json",
         "release-accepted-state.schema.json",
+        "gitops-plan-request.schema.json",
+        "gitops-plan-result.schema.json",
     ):
         Draft202012Validator.check_schema(json.loads((ROOT / "schemas" / name).read_text()))
