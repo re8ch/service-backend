@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -106,10 +107,22 @@ func TestPgRe8chMigrationFacadeBindsPlanAdminAndIdempotency(t *testing.T) {
 		func(context.Context, *mcp.CallToolRequest, map[string]any) (*mcp.CallToolResult, any, error) {
 			return nil, map[string]any{"tables": []any{}}, nil
 		})
-	upstream := httptest.NewServer(mcp.NewStreamableHTTPHandler(
+	upstreamHandler := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return upstreamServer },
 		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true},
-	))
+	)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		if bytes.Contains(body, []byte(`"method":"tools/list"`)) {
+			time.Sleep(1100 * time.Millisecond)
+		}
+		upstreamHandler.ServeHTTP(w, r)
+	}))
 	defer upstream.Close()
 
 	registry := filepath.Join(t.TempDir(), "modules.json")
