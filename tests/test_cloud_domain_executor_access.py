@@ -4,6 +4,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 PATH = ROOT / 'clusters/re8ch/components/ops/github-actions-cloud-domains-executor-rbac.yaml'
 PG_RE8CH_ROOT_SEED = ROOT / 'operations/releases/platform-root-seed/identity-access-pg-re8ch-executor-access.yaml'
+POSTGRESQL_PROVIDER_ROOT_SEED = ROOT / 'operations/releases/platform-root-seed/observability-postgresql-provider-executor-access.yaml'
 
 
 def test_cloud_domain_adoption_is_named_and_non_destructive():
@@ -197,6 +198,54 @@ def test_pg_re8ch_root_seed_is_one_exact_existing_role():
     assert not {'secrets', 'roles', 'rolebindings'} & {
         resource for rule in role['rules'] for resource in rule['resources']
     }
+
+
+def test_postgresql_provider_root_seed_is_exact_unapplied_access_cohort():
+    seed = [item for item in yaml.safe_load_all(POSTGRESQL_PROVIDER_ROOT_SEED.read_text()) if item]
+    assert [(item['kind'], item['metadata']['namespace'], item['metadata']['name']) for item in seed] == [
+        ('ConfigMap', 'tenant-infrastructure',
+         'ssa-state-observability-chart-birfucate-metering-pos-b1c782e3c9'),
+        ('Role', 'tenant-infrastructure',
+         'observability-chart-birfucate-metering-postgresql-provider'),
+        ('RoleBinding', 'tenant-infrastructure',
+         'observability-chart-birfucate-metering-postgresql-provider'),
+    ]
+    source = {
+        'delivery.re8ch.com/source-repository': 'siren-observer/observability-gitops',
+        'delivery.re8ch.com/source-revision': 'f2f3146e988bf40b1a743ff571b210b4ec7076da',
+        'delivery.re8ch.com/source-path': 'operations/releases/chart-access.yaml',
+        'delivery.re8ch.com/source-sha256':
+            '93b0bc82a06ae240b9bdeeeb3173a48eb28195e475f55c01afd83390305f6b75',
+    }
+    assert all(item['metadata']['annotations'] == source for item in seed)
+
+    state, role, binding = seed
+    assert state['metadata']['labels'] == {
+        'delivery.re8ch.com/state': 'accepted',
+        'delivery.re8ch.com/authority-domain': 'observability-metering',
+    }
+    assert 'data' not in state
+    assert role['rules'] == [
+        {'apiGroups': ['apps'], 'resources': ['deployments'],
+         'resourceNames': ['postgresql-provider'], 'verbs': ['get', 'patch', 'update']},
+        {'apiGroups': [''], 'resources': ['configmaps'],
+         'resourceNames': ['ssa-state-observability-chart-birfucate-metering-pos-b1c782e3c9'],
+         'verbs': ['get', 'patch', 'update']},
+    ]
+    assert binding['roleRef'] == {
+        'apiGroup': 'rbac.authorization.k8s.io', 'kind': 'Role',
+        'name': 'observability-chart-birfucate-metering-postgresql-provider',
+    }
+    assert binding['subjects'] == [{
+        'apiGroup': 'rbac.authorization.k8s.io', 'kind': 'Group',
+        'name': 're8ch:release-executor:observability-metering',
+    }]
+    assert {verb for rule in role['rules'] for verb in rule['verbs']} == {'get', 'patch', 'update'}
+    assert not {'secrets', 'roles', 'rolebindings'} & {
+        resource for rule in role['rules'] for resource in rule['resources']
+    }
+    assert POSTGRESQL_PROVIDER_ROOT_SEED.name not in (
+        ROOT / 'clusters/re8ch/kustomization.yaml').read_text()
 
 
 def test_networking_executor_scopes_kube_api_to_its_own_release():
