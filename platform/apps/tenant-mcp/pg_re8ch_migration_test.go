@@ -83,19 +83,27 @@ func TestMCPRequestHandlerPreservesStatefulTenantSessions(t *testing.T) {
 func TestPgRe8chMigrationFacadeBindsPlanAdminAndIdempotency(t *testing.T) {
 	var calls atomic.Int32
 	upstreamServer := mcp.NewServer(&mcp.Implementation{Name: "supabase-studio", Version: "1"}, nil)
-	mcp.AddTool(upstreamServer, &mcp.Tool{Name: "apply_migration"},
+	mcp.AddTool(upstreamServer, &mcp.Tool{Name: "apply_migration", InputSchema: map[string]any{
+		"type": "object", "additionalProperties": false,
+		"properties": map[string]any{
+			"name":  map[string]any{"type": "string"},
+			"query": map[string]any{"type": "string"},
+		},
+		"required": []any{"name", "query"},
+	}},
 		func(_ context.Context, _ *mcp.CallToolRequest, input map[string]any) (*mcp.CallToolResult, any, error) {
 			calls.Add(1)
-			if input["project_id"] != pgRe8chProjectID || input["name"] != "tenant_runtime_state_v1" || input["query"] != "CREATE TABLE tenant_runtime.test(id bigint);" {
-				t.Fatalf("migration target changed: %#v", input)
+			if _, ok := input["project_id"]; ok || input["name"] != "tenant_runtime_state_v1" || input["query"] != "CREATE TABLE tenant_runtime.test(id bigint);" {
+				t.Fatalf("migration arguments changed: %#v", input)
 			}
 			return nil, map[string]any{"success": true}, nil
 		})
 	mcp.AddTool(upstreamServer, &mcp.Tool{Name: "execute_sql", InputSchema: map[string]any{
-		"type": "object", "properties": map[string]any{"query": map[string]any{"type": "string"}},
+		"type": "object", "additionalProperties": false,
+		"properties": map[string]any{"query": map[string]any{"type": "string"}}, "required": []any{"query"},
 	}}, func(_ context.Context, _ *mcp.CallToolRequest, input map[string]any) (*mcp.CallToolResult, any, error) {
-		if input["project_id"] != pgRe8chProjectID {
-			t.Fatalf("readback target changed: %#v", input)
+		if _, ok := input["project_id"]; ok || input["query"] != "SELECT * FROM tenant_runtime.tool_registrations" {
+			t.Fatalf("execute_sql arguments changed: %#v", input)
 		}
 		return nil, map[string]any{"query": input["query"]}, nil
 	})
@@ -103,10 +111,21 @@ func TestPgRe8chMigrationFacadeBindsPlanAdminAndIdempotency(t *testing.T) {
 		func(context.Context, *mcp.CallToolRequest, map[string]any) (*mcp.CallToolResult, any, error) {
 			return nil, map[string]any{"migrations": []any{}}, nil
 		})
-	mcp.AddTool(upstreamServer, &mcp.Tool{Name: "list_tables"},
-		func(context.Context, *mcp.CallToolRequest, map[string]any) (*mcp.CallToolResult, any, error) {
-			return nil, map[string]any{"tables": []any{}}, nil
-		})
+	mcp.AddTool(upstreamServer, &mcp.Tool{Name: "list_tables", InputSchema: map[string]any{
+		"type": "object", "additionalProperties": false, "properties": map[string]any{
+			"schemas": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+			"verbose": map[string]any{"type": "boolean"},
+		},
+	}}, func(_ context.Context, _ *mcp.CallToolRequest, input map[string]any) (*mcp.CallToolResult, any, error) {
+		if _, ok := input["project_id"]; ok || input["verbose"] != false {
+			t.Fatalf("list_tables arguments changed: %#v", input)
+		}
+		schemas, ok := input["schemas"].([]any)
+		if !ok || len(schemas) != 2 || schemas[0] != "tenant_runtime" || schemas[1] != "public" {
+			t.Fatalf("list_tables schemas changed: %#v", input)
+		}
+		return nil, map[string]any{"tables": []any{}}, nil
+	})
 	upstreamHandler := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return upstreamServer },
 		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true},
@@ -176,6 +195,12 @@ func TestPgRe8chMigrationFacadeBindsPlanAdminAndIdempotency(t *testing.T) {
 	}})
 	if err != nil || readback.IsError {
 		t.Fatalf("readback failed: %#v %v", readback, err)
+	}
+	tables, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "pg_re8ch_list_tables", Arguments: map[string]any{
+		"schemas": []any{"tenant_runtime", "public"}, "verbose": false,
+	}})
+	if err != nil || tables.IsError {
+		t.Fatalf("table readback failed: %#v %v", tables, err)
 	}
 	deniedWrite, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "pg_re8ch_execute_sql", Arguments: map[string]any{
 		"query": "DELETE FROM tenant_runtime.tool_registrations",

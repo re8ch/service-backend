@@ -216,7 +216,7 @@ migration name and SQL SHA-256 into a plan hash. Only
 approval ID and idempotency key; raw `apply_migration` is not published.
 `pg_re8ch_list_migrations`, `pg_re8ch_list_tables`, and
 `pg_re8ch_execute_sql` provide post-apply readback using the upstream schemas,
-but force the same project and reject mutating or multi-statement SQL. SQL and
+through the fixed project backend and reject mutating or multi-statement SQL. SQL and
 credentials remain request/runtime data and never become Catalog or GitOps
 records.
 
