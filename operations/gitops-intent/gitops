@@ -1,9 +1,17 @@
 #!/bin/sh
 set -eu
 
-if [ "${1:-}" != plan ]; then
-  echo "usage: gitops plan --service SERVICE --environment ENVIRONMENT [--output human|json]" >&2
-  exit 2
-fi
-shift
-exec python3 "$(dirname "$0")/plan.py" "$@"
+command=${1:-}
+case "$command" in
+  plan)
+    shift
+    exec python3 "$(dirname "$0")/plan.py" "$@"
+    ;;
+  apply|status|rollback)
+    exec python3 "$(dirname "$0")/cloud_client.py" "$@"
+    ;;
+  *)
+    echo "usage: gitops plan|apply|status|rollback ..." >&2
+    exit 2
+    ;;
+esac
