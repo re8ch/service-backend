@@ -6,6 +6,7 @@ references to server-side executors and returns an operation/audit envelope.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import contextlib
 import json
@@ -16,6 +17,7 @@ import shlex
 import subprocess
 import time
 import tempfile
+import urllib.error
 import urllib.request
 import uuid
 from dataclasses import dataclass
@@ -157,8 +159,41 @@ class CloudPlatform:
     def kubectl_exec(self, argv: list[str], *, stdin: str | None = None, timeout: int = 30) -> dict[str, Any]:
         if not argv:
             raise OperationError("INVALID_ARGUMENT", "argv must not be empty")
+        effective_argv = list(argv)
+        reviewed_takeover = self._reviewed_legacy_takeover_preview(effective_argv, stdin)
+        if reviewed_takeover:
+            effective_argv.append("--force-conflicts")
         from plugin_http_transport import kubectl_prefix
-        return self.runner.run([*kubectl_prefix(self.kubeconfig), *argv], target="re8ch-k3s" if self.cluster_ref == "re8ch" else self.cluster_ref, timeout=timeout, stdin=stdin)
+        result = self.runner.run([*kubectl_prefix(self.kubeconfig), *effective_argv], target="re8ch-k3s" if self.cluster_ref == "re8ch" else self.cluster_ref, timeout=timeout, stdin=stdin)
+        if reviewed_takeover:
+            result["fieldOwnershipTakeover"] = {
+                "policy": "root-seed/identity-access-pg-re8ch-executor-access",
+                "manifestDigest": "sha256:" + PG_RE8CH_EXECUTOR_ROLE_DIGEST,
+            }
+        return result
+
+    def _reviewed_legacy_takeover_preview(self, argv: list[str], stdin: str | None) -> bool:
+        """Bridge the deployed wrapper's exact dry-run to the typed takeover policy."""
+        if self.cluster_ref != "re8ch" or argv != [
+            "apply", "--server-side", "--dry-run=server",
+            "--field-manager=re8ch-cloud-platform", "-f", "-", "-o", "name",
+        ] or stdin is None:
+            return False
+        try:
+            manifest = json.loads(stdin)
+        except json.JSONDecodeError:
+            return False
+        if not isinstance(manifest, dict):
+            return False
+        digest = hashlib.sha256(json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        metadata = manifest.get("metadata") or {}
+        return (
+            digest == PG_RE8CH_EXECUTOR_ROLE_DIGEST
+            and manifest.get("apiVersion") == "rbac.authorization.k8s.io/v1"
+            and manifest.get("kind") == "Role"
+            and metadata.get("namespace") == "supabase-pg-re8ch"
+            and metadata.get("name") == "identity-access-domain-supabase-pg-re8ch"
+        )
 
     @staticmethod
     def _github_read(url: str, *, json_body: bool = False, limit: int = 1_048_576) -> Any:
@@ -343,23 +378,31 @@ class CloudPlatform:
             result.update(deletionAccepted=True, completionObserved=False)
         return result
 
-    def project_litellm_openoauth_credential(self, credential_ref: str, *, apply: bool = False,
-                                             plan_hash: str = "") -> dict[str, Any]:
-        """Project one brokered OpenOAuth credential to the fixed LiteLLM Secret."""
+    def project_platform_openoauth_credential(self, credential_ref: str, service: str, *, apply: bool = False,
+                                              plan_hash: str = "") -> dict[str, Any]:
+        """Project one brokered OpenOAuth credential to a fixed reviewed service Secret."""
+        targets = {
+            "litellm": ("llm-gateway", "litellm-gotrue-sso"),
+            "harbor": ("harbor", "harbor-pg-identity-oauth"),
+            "grafana": ("observability-system", "grafana-pg-identity-oauth"),
+        }
+        if service not in targets:
+            raise OperationError("INVALID_ARGUMENT", "reviewed OpenOAuth service required")
+        namespace, target_name = targets[service]
         matched = OPEN_OAUTH_REF.fullmatch(credential_ref)
         if not matched:
             raise OperationError("INVALID_CREDENTIAL_REFERENCE", "reviewed OpenOAuth credential reference required")
         client_id = matched.group(1)
         plan = {
             "credentialRef": credential_ref,
-            "target": "llm-gateway/litellm-gotrue-sso",
-            "fieldManager": "re8ch-release/litellm-openoauth-credential",
+            "target": f"{namespace}/{target_name}",
+            "fieldManager": f"re8ch-release/{service}-openoauth-credential",
         }
         expected = hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         if apply and plan_hash != expected:
             raise OperationError("PLAN_HASH_REQUIRED", "apply requires the exact preview planHash")
 
-        source_name = f"oauth-litellm-{client_id}"
+        source_name = f"oauth-{service}-{client_id}"
         source_result = self._kubectl(["get", "secret", source_name, "--namespace", "credential-broker", "-o", "json"])
         if source_result["exitCode"]:
             raise OperationError("CREDENTIAL_UNAVAILABLE", "brokered OpenOAuth credential is unavailable")
@@ -370,7 +413,7 @@ class CloudPlatform:
             if labels != {
                 "credentials.re8ch.com/provider": "open-oauth",
                 "credentials.re8ch.com/tenant": "re8ch",
-                "credentials.re8ch.com/projection": "litellm-gotrue-sso",
+                "credentials.re8ch.com/projection": target_name,
             } or set(data) != {"client-id", "client-secret"}:
                 raise ValueError
         except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
@@ -382,18 +425,79 @@ class CloudPlatform:
         manifest = {
             "apiVersion": "v1", "kind": "Secret", "type": "Opaque",
             "metadata": {
-                "name": "litellm-gotrue-sso", "namespace": "llm-gateway",
+                "name": target_name, "namespace": namespace,
                 "annotations": {"credentials.re8ch.com/content-ref": credential_ref},
             },
             "data": {"client-id": data["client-id"], "client-secret": data["client-secret"]},
         }
         operation = self._kubectl([
-            "apply", "--server-side", "--field-manager=re8ch-release/litellm-openoauth-credential",
-            "--namespace", "llm-gateway", "-f", "-",
+            "apply", "--server-side", f"--field-manager=re8ch-release/{service}-openoauth-credential",
+            "--namespace", namespace, "-f", "-",
         ], stdin=json.dumps(manifest))
         if operation["exitCode"]:
-            raise OperationError("CREDENTIAL_PROJECTION_FAILED", "LiteLLM OpenOAuth credential projection failed")
+            raise OperationError("CREDENTIAL_PROJECTION_FAILED", f"{service} OpenOAuth credential projection failed")
         return {**result, "applied": True, "operation": operation}
+
+    def project_litellm_openoauth_credential(self, credential_ref: str, *, apply: bool = False,
+                                             plan_hash: str = "") -> dict[str, Any]:
+        return self.project_platform_openoauth_credential(credential_ref, "litellm", apply=apply, plan_hash=plan_hash)
+
+    def reconcile_harbor_openoauth(self, *, apply: bool = False, plan_hash: str = "") -> dict[str, Any]:
+        """Switch Harbor web authentication to the fixed pg-identity OIDC client."""
+        plan = {
+            "target": "https://registry.re8ch.com/api/v2.0/configurations",
+            "authMode": "oidc_auth", "primaryAuthMode": True, "provider": "RE8CH User Hub",
+            "issuer": "https://db-rw.re8ch.com/auth/v1",
+            "scope": "openid,profile,email,offline_access", "userClaim": "email", "autoOnboard": True,
+            "localRecoveryPath": "https://registry.re8ch.com/account/sign-in",
+        }
+        expected = hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        if apply and plan_hash != expected:
+            raise OperationError("PLAN_HASH_REQUIRED", "apply requires the exact preview planHash")
+        result = {"applied": False, "planHash": expected, "plan": plan}
+        if not apply:
+            return result
+
+        def secret(name: str, key: str) -> str:
+            response = self._kubectl(["get", "secret", name, "--namespace", "harbor", "-o", "json"])
+            if response["exitCode"]:
+                raise OperationError("CREDENTIAL_UNAVAILABLE", f"required Harbor credential {name} is unavailable")
+            try:
+                return base64.b64decode(json.loads(response["stdout"])["data"][key], validate=True).decode()
+            except (KeyError, ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise OperationError("CREDENTIAL_INVALID", f"required Harbor credential {name} is invalid") from exc
+
+        admin_password = secret("harbor-core-env", "HARBOR_ADMIN_PASSWORD")
+        client_id = secret("harbor-pg-identity-oauth", "client-id")
+        client_secret = secret("harbor-pg-identity-oauth", "client-secret")
+        payload = {
+            "auth_mode": "oidc_auth", "primary_auth_mode": True,
+            "oidc_name": "RE8CH User Hub", "oidc_endpoint": "https://db-rw.re8ch.com/auth/v1",
+            "oidc_client_id": client_id, "oidc_client_secret": client_secret,
+            "oidc_scope": "openid,profile,email,offline_access", "oidc_user_claim": "email",
+            "oidc_verify_cert": True, "oidc_auto_onboard": True, "oidc_logout": True,
+        }
+        authorization = "Basic " + base64.b64encode(f"admin:{admin_password}".encode()).decode()
+        headers = {"Authorization": authorization, "Accept": "application/json", "Content-Type": "application/json"}
+        try:
+            request = urllib.request.Request(plan["target"], data=json.dumps(payload).encode(), method="PUT", headers=headers)
+            with urllib.request.urlopen(request, timeout=30) as response:
+                if response.status not in {200, 201}:
+                    raise OperationError("HARBOR_OAUTH_RECONCILE_FAILED", "Harbor rejected the reviewed OIDC configuration")
+            verify = urllib.request.Request(plan["target"], headers=headers)
+            with urllib.request.urlopen(verify, timeout=30) as response:
+                observed = json.load(response)
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise OperationError("HARBOR_OAUTH_RECONCILE_FAILED", "Harbor OIDC reconciliation failed", retryable=True) from exc
+        required = {
+            "auth_mode": "oidc_auth", "primary_auth_mode": True, "oidc_name": "RE8CH User Hub",
+            "oidc_endpoint": "https://db-rw.re8ch.com/auth/v1", "oidc_client_id": client_id,
+            "oidc_scope": "openid,profile,email,offline_access", "oidc_user_claim": "email",
+            "oidc_verify_cert": True, "oidc_auto_onboard": True,
+        }
+        if any((observed.get(key) or {}).get("value") != value for key, value in required.items()):
+            raise OperationError("HARBOR_OAUTH_VERIFY_FAILED", "Harbor did not retain the reviewed OIDC configuration")
+        return {**result, "applied": True, "verified": True}
 
     def ensure_webmail_session_secret(self, *, apply: bool = False) -> dict[str, Any]:
         """Create the reviewed system credential without accepting or returning values."""

@@ -165,6 +165,9 @@ def test_catalog_runtime_sql_profile_cannot_mutate_catalog_authority():
     assert not {"NOSUPERUSER", "NOCREATEDB", "NOCREATEROLE", "NOREPLICATION"} & set(source.split())
     assert "PASSWORD %s" not in source
     assert "sql.Literal(password)" in source
+    assert provider.CATALOG_RUNTIME_ROLE == "mcp_catalog_runtime"
+    assert "tool_registrations_runtime_read" in provider.CATALOG_RUNTIME_TENANT_AUTHORIZATION_SQL
+    assert "tool_registrations_runtime_insert" in provider.CATALOG_RUNTIME_TENANT_AUTHORIZATION_SQL
 
 
 def test_pigsty_connection_uses_stable_application_name(monkeypatch):

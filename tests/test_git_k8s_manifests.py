@@ -862,3 +862,47 @@ def test_opensandbox_proxy_health_is_local_and_embedded_python_compiles():
     deployment = next(item for item in resources if item["kind"] == "Deployment")
     env = {item["name"]: item for item in deployment["spec"]["template"]["spec"]["containers"][0]["env"]}
     assert env["TEABLE_INFRA_API_KEY"]["valueFrom"]["secretKeyRef"] == {"name": "teable-infra-api-key", "key": "teable-api-key"}
+
+
+def test_pg_re8ch_metrics_collect_only_from_the_r640_authority():
+    resources = documents(
+        ROOT / "clusters/re8ch/components/qianwen-ops/panel-observability.yaml"
+    )
+    by_kind_name = {
+        (item["kind"], item["metadata"]["name"]): item for item in resources
+    }
+
+    service = by_kind_name[("Service", "pigsty-pg-re8ch-exporters")]
+    expected_ports = {
+        "metrics-pg": 9630,
+        "metrics-pgbouncer": 9631,
+        "metrics-patroni": 8008,
+        "metrics-haproxy": 9101,
+        "metrics-pgbackrest": 9854,
+    }
+    assert {item["name"]: item["port"] for item in service["spec"]["ports"]} == expected_ports
+
+    endpoints = by_kind_name[("Endpoints", "pigsty-pg-re8ch-exporters")]
+    assert endpoints["subsets"][0]["addresses"] == [
+        {"hostname": "pg-re8ch-1", "ip": "10.181.22.128"}
+    ]
+    assert {
+        item["name"]: item["port"] for item in endpoints["subsets"][0]["ports"]
+    } == expected_ports
+
+    config = by_kind_name[("ConfigMap", "panel-pg-re8ch-primary-vmagent-config")]
+    scrape_config = config["data"]["prometheus.yml"]
+    assert "scrape_timeout: 20s" in scrape_config
+    assert scrape_config.count("tenant: re8ch") == 1
+    for port in expected_ports.values():
+        assert f'10.181.22.128:{port}' in scrape_config
+
+    deployment = by_kind_name[("Deployment", "panel-pg-re8ch-primary-vmagent")]
+    assert deployment["spec"]["replicas"] == 1
+    pod_spec = deployment["spec"]["template"]["spec"]
+    assert pod_spec["nodeSelector"] == {
+        "kubernetes.io/hostname": "suxunji",
+        "kubernetes.io/os": "linux",
+    }
+    image = pod_spec["containers"][0]["image"]
+    assert image.startswith("docker.io/victoriametrics/vmagent:v1.142.0@sha256:")

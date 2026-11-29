@@ -188,6 +188,19 @@ func providerBindings(instances []any, tenant, ref string) []map[string]any {
 			"revokeWith":                 "service_instance_suspend",
 			"credentialMaterialReturned": false,
 		})
+		webIdentity := object(object(status["access"])["webIdentity"])
+		subjectRef, issuer := asString(webIdentity, "subjectRef"), asString(webIdentity, "issuer")
+		if issuer == "https://db-rw.re8ch.com/auth/v1" &&
+			strings.HasPrefix(subjectRef, "identity://pg-identity/") &&
+			len(strings.TrimPrefix(subjectRef, "identity://pg-identity/")) == 36 {
+			bindings = append(bindings, map[string]any{
+				"bindingRef":  "binding://" + tenant + "/provider/" + uid + "/oauth-web",
+				"resourceRef": resourceRef, "bindingType": "identity:oauth-web",
+				"identityRef": subjectRef, "issuer": issuer, "serviceClass": serviceClass,
+				"source": "provider-status", "state": "Declared", "runtimeVerified": false, "revocable": false,
+				"revokeWith": "service_instance_suspend", "credentialMaterialReturned": false,
+			})
+		}
 	}
 	return bindings
 }

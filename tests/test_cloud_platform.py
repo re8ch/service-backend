@@ -102,6 +102,50 @@ def test_apply_uses_manifest_without_positional_resource():
     assert "-f" in calls[0][0]
 
 
+def test_legacy_admin_wrapper_preview_uses_the_exact_reviewed_takeover():
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append((argv, kwargs))
+        return completed("role.rbac.authorization.k8s.io/identity-access-domain-supabase-pg-re8ch")
+
+    manifest = yaml.safe_load((ROOT / "operations/releases/platform-root-seed/identity-access-pg-re8ch-executor-access.yaml").read_text())
+    service = CloudPlatform(Inventory([NODE_FIXTURE]), OperationRunner(run), kubeconfig="x", ssh_config="y")
+    argv = ["apply", "--server-side", "--dry-run=server", "--field-manager=re8ch-cloud-platform", "-f", "-", "-o", "name"]
+    result = service.kubectl_exec(argv, stdin=json.dumps(manifest))
+
+    assert argv == ["apply", "--server-side", "--dry-run=server", "--field-manager=re8ch-cloud-platform", "-f", "-", "-o", "name"]
+    assert "--force-conflicts" in calls[0][0]
+    assert result["fieldOwnershipTakeover"] == {
+        "policy": "root-seed/identity-access-pg-re8ch-executor-access",
+        "manifestDigest": "sha256:bda0c24c08c00bb7cb3299edeae4df73560c12fd36182c1ff936ce0c04757551",
+    }
+
+
+@pytest.mark.parametrize("drift", ["manifest", "cluster", "argv"])
+def test_legacy_admin_wrapper_preview_rejects_takeover_near_matches(drift):
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append((argv, kwargs))
+        return completed("previewed")
+
+    manifest = yaml.safe_load((ROOT / "operations/releases/platform-root-seed/identity-access-pg-re8ch-executor-access.yaml").read_text())
+    cluster_ref = "re8ch"
+    argv = ["apply", "--server-side", "--dry-run=server", "--field-manager=re8ch-cloud-platform", "-f", "-", "-o", "name"]
+    if drift == "manifest":
+        manifest["rules"][0]["verbs"].append("list")
+    elif drift == "cluster":
+        cluster_ref = "re8ch-atlantic"
+    else:
+        argv[-1] = "json"
+    service = CloudPlatform(Inventory([NODE_FIXTURE]), OperationRunner(run), kubeconfig="x", ssh_config="y", cluster_ref=cluster_ref)
+    result = service.kubectl_exec(argv, stdin=json.dumps(manifest))
+
+    assert "--force-conflicts" not in calls[0][0]
+    assert "fieldOwnershipTakeover" not in result
+
+
 @pytest.mark.parametrize("dry_run", [True, False])
 def test_reviewed_pg_re8ch_role_takeover_is_exact_in_preview_and_apply(dry_run):
     calls = []
@@ -309,6 +353,89 @@ def test_litellm_openoauth_projection_rejects_overrides_and_stale_plan():
     with pytest.raises(OperationError) as exc:
         service.project_litellm_openoauth_credential(reference, apply=True, plan_hash="0" * 64)
     assert exc.value.code == "PLAN_HASH_REQUIRED"
+
+
+@pytest.mark.parametrize("service,namespace,target", [
+    ("harbor", "harbor", "harbor-pg-identity-oauth"),
+    ("grafana", "observability-system", "grafana-pg-identity-oauth"),
+])
+def test_platform_openoauth_projection_has_fixed_service_target(service, namespace, target):
+    client_id = "123e4567-e89b-42d3-a456-426614174000"
+    reference = f"credential://open-oauth/re8ch/{client_id}"
+    source = {"metadata": {"labels": {
+        "credentials.re8ch.com/provider": "open-oauth",
+        "credentials.re8ch.com/tenant": "re8ch",
+        "credentials.re8ch.com/projection": target,
+    }}, "data": {"client-id": "Y2xpZW50", "client-secret": "c2VjcmV0"}}
+
+    def run(argv, **kwargs):
+        if "get" in argv:
+            assert f"oauth-{service}-{client_id}" in argv
+            return completed(json.dumps(source))
+        manifest = json.loads(kwargs["input"])
+        assert manifest["metadata"]["name"] == target
+        assert manifest["metadata"]["namespace"] == namespace
+        assert f"--field-manager=re8ch-release/{service}-openoauth-credential" in argv
+        return completed("applied")
+
+    platform = CloudPlatform(Inventory([NODE_FIXTURE]), OperationRunner(run), kubeconfig="x", ssh_config="y")
+    preview = platform.project_platform_openoauth_credential(reference, service)
+    applied = platform.project_platform_openoauth_credential(reference, service, apply=True, plan_hash=preview["planHash"])
+    assert applied["applied"] is True and "client-secret" not in json.dumps(applied)
+
+
+def test_harbor_openoauth_reconcile_is_fixed_and_verified(monkeypatch):
+    import base64
+    import io
+    import urllib.request
+
+    secrets = {
+        "harbor-core-env": {"HARBOR_ADMIN_PASSWORD": base64.b64encode(b"admin-password").decode()},
+        "harbor-pg-identity-oauth": {
+            "client-id": base64.b64encode(b"client-id").decode(),
+            "client-secret": base64.b64encode(b"client-secret").decode(),
+        },
+    }
+
+    def run(argv, **_kwargs):
+        name = argv[argv.index("secret") + 1]
+        return completed(json.dumps({"data": secrets[name]}))
+
+    requests = []
+
+    class Response(io.BytesIO):
+        status = 200
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            self.close()
+
+    def urlopen(request, timeout):
+        assert timeout == 30
+        requests.append(request)
+        if request.get_method() == "PUT":
+            body = json.loads(request.data)
+            assert body["auth_mode"] == "oidc_auth"
+            assert body["oidc_endpoint"] == "https://db-rw.re8ch.com/auth/v1"
+            assert body["oidc_client_id"] == "client-id"
+            assert body["oidc_client_secret"] == "client-secret"
+            return Response(b"")
+        observed = {key: {"value": value} for key, value in {
+            "auth_mode": "oidc_auth", "primary_auth_mode": True, "oidc_name": "RE8CH User Hub",
+            "oidc_endpoint": "https://db-rw.re8ch.com/auth/v1", "oidc_client_id": "client-id",
+            "oidc_scope": "openid,profile,email,offline_access", "oidc_user_claim": "email",
+            "oidc_verify_cert": True, "oidc_auto_onboard": True,
+        }.items()}
+        return Response(json.dumps(observed).encode())
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    platform = CloudPlatform(Inventory([NODE_FIXTURE]), OperationRunner(run), kubeconfig="x", ssh_config="y")
+    preview = platform.reconcile_harbor_openoauth()
+    assert preview["plan"]["localRecoveryPath"].endswith("/account/sign-in")
+    applied = platform.reconcile_harbor_openoauth(apply=True, plan_hash=preview["planHash"])
+    assert applied["applied"] is True and applied["verified"] is True
+    assert "client-secret" not in json.dumps(applied)
+    assert len(requests) == 2
 
 
 def authentication_git_authority(monkeypatch, commit_sha):
