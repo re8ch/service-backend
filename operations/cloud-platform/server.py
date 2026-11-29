@@ -33,6 +33,9 @@ SCHEMAS: dict[str, dict[str, Any]] = {
     "credentials.stalwart.ensure": {"apply": {"type": "boolean", "default": False}, "planHash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
     "credentials.webmail-session.ensure": {"apply": {"type": "boolean", "default": False}},
     "credentials.litellm-openoauth.project": {"credentialRef": {"type": "string", "pattern": r"^credential://open-oauth/re8ch/[0-9a-f-]{36}$"}, "apply": {"type": "boolean", "default": False}, "planHash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+    "credentials.harbor-openoauth.project": {"credentialRef": {"type": "string", "pattern": r"^credential://open-oauth/re8ch/[0-9a-f-]{36}$"}, "apply": {"type": "boolean", "default": False}, "planHash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+    "credentials.grafana-openoauth.project": {"credentialRef": {"type": "string", "pattern": r"^credential://open-oauth/re8ch/[0-9a-f-]{36}$"}, "apply": {"type": "boolean", "default": False}, "planHash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+    "harbor.openoauth.reconcile": {"apply": {"type": "boolean", "default": False}, "planHash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
     "plugin.capabilities.list": {},
     "plugin.operations.list": {"groupVersion": {"type": "string"}},
     "plugin.operation.read": {"groupVersion": {"type": "string"}, "operationId": {"type": "string"}, "schemaHash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "parameters": {"type": "object"}},
@@ -45,7 +48,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
     "kubectl.exec": {"argv": {"type": "array", "items": {"type": "string"}}, "stdin": {"type": "string"}, "timeout": {"type": "integer", "minimum": 1, "maximum": 3600}},
     "reconcile_control_plane_authentication_config": {"commitSha": {"type": "string", "pattern": "^[0-9a-f]{40}$"}, "apply": {"type": "boolean", "default": False}, "planHash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
     **{f"kube.{resource}": {"namespace": {"type": "string"}, "name": {"type": "string"}, "labels": {"type": "string"}, "fields": {"type": "string"}} for resource in ("nodes", "namespaces", "pods", "deployments", "services", "endpoints", "secrets")},
-    **{f"kube.resource.{verb}": {"resource": {"type": "string"}, "namespace": {"type": "string"}, "name": {"type": "string"}, "manifest": {"type": "object"}, "resourceVersion": {"type": "string"}} for verb in ("get", "list", "watch", "apply", "patch", "delete")},
+    **{f"kube.resource.{verb}": {"resource": {"type": "string"}, "namespace": {"type": "string"}, "name": {"type": "string"}, "manifest": {"type": "object"}, "resourceVersion": {"type": "string"}, **({"dryRun": {"type": "boolean", "default": False}} if verb == "apply" else {})} for verb in ("get", "list", "watch", "apply", "patch", "delete")},
     "kube.events.query": {"namespace": {"type": "string"}, "involvedObject": {"type": "string"}, "reason": {"type": "string"}, "type": {"type": "string"}},
     "kube.events.watch": {"namespace": {"type": "string"}, "involvedObject": {"type": "string"}, "reason": {"type": "string"}, "type": {"type": "string"}},
     "workspace.list": {},
@@ -58,7 +61,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
     "workspace.memory-audit": {},
 }
 
-CLUSTER_TOOLS = {name for name in SCHEMAS if name.startswith("kube.")} | {"kubectl.exec", "nodes.list", "nodes.get", "credentials.litellm-openoauth.project"}
+CLUSTER_TOOLS = {name for name in SCHEMAS if name.startswith("kube.")} | {"kubectl.exec", "nodes.list", "nodes.get", "credentials.litellm-openoauth.project", "credentials.harbor-openoauth.project", "credentials.grafana-openoauth.project", "harbor.openoauth.reconcile"}
 for cluster_tool in CLUSTER_TOOLS:
     SCHEMAS[cluster_tool] = {**SCHEMAS[cluster_tool], "clusterRef": {"type": "string"},
                             "clusterBindingDigest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
@@ -77,7 +80,7 @@ GENERATED_PLUGIN_TOOLS = {
 }
 PRIVILEGED_TOOLS = {*STALWART_ADMIN_BY_NAME, *MIHOMOS_BY_NAME, ANATOMY_DIFF_TOOL["name"], ANATOMY_DIFF_DELETE_TOOL["name"], CILIUM_CIDR_TOOL["name"], CILIUM_CIDR_DELETE_TOOL["name"], *NETWORK_MUTATIONS, "plugin.operation.read", "plugin.operation.http-check", *GENERATED_PLUGIN_TOOLS}
 
-WRITE_TOOLS = {"credentials.stalwart.authority.ensure", "credentials.stalwart.ensure", "credentials.webmail-session.ensure", "credentials.litellm-openoauth.project", "node.ssh.exec", "kubectl.exec", "reconcile_control_plane_authentication_config", "kube.resource.apply", "kube.resource.patch", "kube.resource.delete", "workspace.index", "workspace.sync"}
+WRITE_TOOLS = {"credentials.stalwart.authority.ensure", "credentials.stalwart.ensure", "credentials.webmail-session.ensure", "credentials.litellm-openoauth.project", "credentials.harbor-openoauth.project", "credentials.grafana-openoauth.project", "harbor.openoauth.reconcile", "node.ssh.exec", "kubectl.exec", "reconcile_control_plane_authentication_config", "kube.resource.apply", "kube.resource.patch", "kube.resource.delete", "workspace.index", "workspace.sync"}
 
 
 PRIVILEGED_TOOLS |= {"clusters.list", "clusters.resolve"}
@@ -90,6 +93,8 @@ REQUIRED = {
     "plugin.openapi.get": ["groupVersion"],
     "nodes.get": ["name"], "nodes.reachability": ["name"], "node.ssh.exec": ["name", "argv"], "kubectl.exec": ["argv"], "reconcile_control_plane_authentication_config": ["commitSha"],
     "credentials.litellm-openoauth.project": ["credentialRef"],
+    "credentials.harbor-openoauth.project": ["credentialRef"],
+    "credentials.grafana-openoauth.project": ["credentialRef"],
     **{f"kube.resource.{verb}": ["resource"] for verb in ("get", "list", "watch", "apply", "patch", "delete")},
 }
 
@@ -188,6 +193,17 @@ def dispatch(service: CloudPlatform, name: str, args: dict[str, Any], identity: 
             raise OperationError("INVALID_ARGUMENT", "target overrides are forbidden")
         return service.project_litellm_openoauth_credential(
             args.get("credentialRef", ""), apply=args.get("apply", False), plan_hash=args.get("planHash", ""))
+    if name in {"credentials.harbor-openoauth.project", "credentials.grafana-openoauth.project"}:
+        if set(args) - {"credentialRef", "apply", "planHash"}:
+            raise OperationError("INVALID_ARGUMENT", "target overrides are forbidden")
+        target = name.split(".", 1)[1].split("-", 1)[0]
+        return service.project_platform_openoauth_credential(
+            args.get("credentialRef", ""), target, apply=args.get("apply", False), plan_hash=args.get("planHash", ""))
+    if name == "harbor.openoauth.reconcile":
+        if set(args) - {"apply", "planHash"} or not isinstance(args.get("apply", False), bool):
+            raise OperationError("INVALID_ARGUMENT", "only boolean apply and planHash are accepted")
+        return service.reconcile_harbor_openoauth(
+            apply=args.get("apply", False), plan_hash=args.get("planHash", ""))
     if name == "plugin.operation.http-check":
         from plugin_http_conformance import conformance
         return conformance(service, args.get("groupVersion"), args.get("operationId"), args.get("schemaHash"), args.get("parameters"))
@@ -258,7 +274,7 @@ def dispatch(service: CloudPlatform, name: str, args: dict[str, Any], identity: 
             raise OperationError("WORKSPACE_OPERATION_FAILED", completed.stderr[-2048:])
         return json.loads(completed.stdout)
     if name.startswith("kube.resource."):
-        return service.kube_resource(name.rsplit(".", 1)[1], args["resource"], namespace=args.get("namespace"), name=args.get("name"), manifest=args.get("manifest"), resource_version=args.get("resourceVersion"))
+        return service.kube_resource(name.rsplit(".", 1)[1], args["resource"], namespace=args.get("namespace"), name=args.get("name"), manifest=args.get("manifest"), resource_version=args.get("resourceVersion"), dry_run=args.get("dryRun", False))
     if name.startswith("kube.events."):
         return service.kube_events(namespace=args.get("namespace"), involved_object=args.get("involvedObject"), reason=args.get("reason"), event_type=args.get("type"), watch=name.endswith(".watch"))
     if name.startswith("kube."):

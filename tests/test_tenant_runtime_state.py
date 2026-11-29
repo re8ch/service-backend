@@ -1,6 +1,8 @@
 from pathlib import Path
+import importlib.util
 import shutil
 import subprocess
+import sys
 import tempfile
 
 import pytest
@@ -8,6 +10,15 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "operations/supabase-billing/tenant-runtime-state.sql"
+CONTROL = ROOT / "clusters/re8ch/components/ai-operations/tenant_control_controller.py"
+control_spec = importlib.util.spec_from_file_location("tenant_control_controller", CONTROL)
+control = importlib.util.module_from_spec(control_spec)
+control_spec.loader.exec_module(control)
+sys.modules["tenant_control_controller"] = control
+PROVIDER = ROOT / "platform/apps/postgresql-provider/postgresql_provider.py"
+provider_spec = importlib.util.spec_from_file_location("postgresql_provider_runtime_test", PROVIDER)
+provider = importlib.util.module_from_spec(provider_spec)
+provider_spec.loader.exec_module(provider)
 
 
 @pytest.fixture
@@ -34,11 +45,13 @@ def runtime_database(tmp_path):
           create role re8ch_billing_owner;
           create role re8ch_billing_migrator;
           create role billing_commerce_runtime;
+          create role mcp_catalog_runtime;
           grant re8ch_billing_owner to re8ch_billing_migrator;
           grant billing_commerce_runtime to re8ch_billing_migrator with admin option;
           alter database postgres owner to re8ch_billing_owner;
         """)
         sql(MIGRATION.read_text())
+        sql(provider.CATALOG_RUNTIME_TENANT_AUTHORIZATION_SQL)
         yield sql
     finally:
         subprocess.run(["pg_ctl", "-D", str(data), "-m", "immediate", "-w", "stop"],
@@ -106,6 +119,77 @@ def test_runtime_role_can_persist_opaque_state(runtime_database):
     """)
     assert sql("select tenant from tenant_runtime.credential_redemptions") == "re8ch"
     assert sql("select state from tenant_runtime.instances") == "Ready"
+
+
+def test_catalog_runtime_profile_is_explicit_and_matches_tenant_mcp_state(runtime_database):
+    sql = runtime_database
+    table_grants = {
+        "admin_database_operations": "select,insert,update",
+        "bindings": "select,insert,update",
+        "cluster_connections": "select,update",
+        "cluster_registrations": "select,insert",
+        "collaboration_connections": "select,insert,update,delete",
+        "collaboration_writes": "select,insert,update",
+        "credential_adoptions": "select,update",
+        "credential_redemptions": "select,insert,update",
+        "dynamic_skills": "select,insert,update",
+        "instances": "select,insert,update",
+        "mcp_catalog_heads": "select,insert,update,delete",
+        "mcp_catalog_outbox": "select,insert",
+        "mcp_catalog_revisions": "select,insert",
+        "operations": "select,insert",
+        "received_usage": "select,insert",
+        "tool_registrations": "select,insert",
+        "usage_outbox": "select",
+    }
+    assert sql("select has_schema_privilege('mcp_catalog_runtime','tenant_runtime','usage')") == "t"
+    assert sql("select has_schema_privilege('mcp_catalog_runtime','tenant_runtime','create')") == "f"
+    for table, expected in table_grants.items():
+        for privilege in ("select", "insert", "update", "delete"):
+            actual = sql(
+                f"select has_table_privilege('mcp_catalog_runtime','tenant_runtime.{table}','{privilege}')"
+            )
+            assert actual == ("t" if privilege in expected.split(",") else "f"), (table, privilege)
+    assert sql("""
+      select has_sequence_privilege(
+        'mcp_catalog_runtime','tenant_runtime.mcp_catalog_outbox_sequence_seq','usage,select')
+    """) == "t"
+    assert sql("""
+      select string_agg(r.rolname,',' order by r.rolname)
+      from pg_policy p cross join lateral unnest(p.polroles) role_oid
+      join pg_roles r on r.oid=role_oid
+      where p.polname='tool_registrations_runtime_read'
+    """) == "billing_commerce_runtime,mcp_catalog_runtime"
+    assert sql("""
+      select string_agg(r.rolname,',' order by r.rolname)
+      from pg_policy p cross join lateral unnest(p.polroles) role_oid
+      join pg_roles r on r.oid=role_oid
+      where p.polname='tool_registrations_runtime_insert'
+    """) == "billing_commerce_runtime,mcp_catalog_runtime"
+    assert sql("""
+      set role mcp_catalog_runtime;
+      set search_path=tenant_runtime,public;
+      insert into mcp_catalog_revisions(revision,tenant_ref,service_name,definition_json,state,
+        operation_key,actor,created_at)
+      values('catalog_runtime_revision','re8ch','catalog','{}','active',
+        'catalog-runtime-operation','catalog-runtime','2026-11-29T00:00:00Z');
+      insert into tool_registrations(registration_ref,revision,tenant_ref,service_name,tool_name,
+        input_schema_json,tool_definition_json,schema_sha256,definition_sha256,created_at)
+      values('toolreg_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb','catalog_runtime_revision','re8ch',
+        'catalog','catalog_search','{}','{}',repeat('c',64),repeat('d',64),
+        '2026-11-29T00:00:00Z');
+      select count(*) from tool_registrations where revision='catalog_runtime_revision';
+    """) == "1"
+
+
+def test_catalog_runtime_profile_does_not_use_future_object_wildcard_grants():
+    profile = provider.CATALOG_RUNTIME_TENANT_AUTHORIZATION_SQL.lower()
+    assert "grant select on all tables" not in profile
+    assert "grant insert on all tables" not in profile
+    assert "grant update on all tables" not in profile
+    assert "grant delete on all tables" not in profile
+    assert "grant all" not in profile
+    assert "bypassrls" not in profile
 
 
 def test_migration_is_bounded_and_contains_no_credential_values():

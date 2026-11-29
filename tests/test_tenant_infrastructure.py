@@ -27,6 +27,9 @@ def test_catalog_has_service_specific_consumables():
     assert {"public", "full"} <= set(network["plans"])
     grafana = next(item for item in tenant_infrastructure.catalog() if item["serviceClass"] == "observability.grafana.v1")
     assert grafana["accessUnit"] == "OrganizationFolderDatasourceGrant"
+    assert "identity:oauth-web" in grafana["bindings"]
+    harbor = next(item for item in tenant_infrastructure.catalog() if item["serviceClass"] == "registry.harbor.v1")
+    assert "identity:oauth-web" in harbor["bindings"]
 
 
 def test_create_is_tenant_scoped_idempotent_and_secret_free(tmp_path):

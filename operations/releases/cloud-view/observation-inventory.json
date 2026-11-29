@@ -1340,6 +1340,18 @@
   },
   {
     "domain": "observability-metering",
+    "namespace": "qianwen-ops",
+    "name": "ssa-state-observability-domain-qianwen-ops",
+    "workloads": [
+      {
+        "kind": "Deployment",
+        "namespace": "qianwen-ops",
+        "name": "panel-pg-re8ch-primary-vmagent"
+      }
+    ]
+  },
+  {
+    "domain": "observability-metering",
     "namespace": "supabase-pg-re8ch",
     "name": "ssa-state-observability-domain-supabase-pg-re8ch",
     "workloads": []

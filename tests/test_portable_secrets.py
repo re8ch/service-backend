@@ -2,7 +2,13 @@ from pathlib import Path
 
 import pytest
 
-from operations.security.portable_secrets import ENCRYPTED_REGEX, Rejected, validate_document
+from operations.security.portable_secrets import (
+    ENCRYPTED_REGEX,
+    GENERATED_DOMAIN_HEADER,
+    Rejected,
+    validate_document,
+    validate_path,
+)
 
 
 RECIPIENT = "age1repositoryowned"
@@ -55,3 +61,9 @@ def test_rejects_missing_encrypted_field_boundary():
 def test_rejects_plain_yaml_secret():
     with pytest.raises(Rejected, match="must be a .sops.yaml"):
         validate_document(secret(), RECIPIENT, Path("clusters/re8ch/secrets/example.yaml"))
+
+
+def test_generated_domain_bundle_defers_to_source_secret_validation(tmp_path):
+    bundle = tmp_path / "resources.yaml"
+    bundle.write_text(GENERATED_DOMAIN_HEADER + "apiVersion: v1\nkind: Secret\n")
+    validate_path(bundle, RECIPIENT)

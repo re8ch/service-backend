@@ -19,12 +19,27 @@ import (
 
 const litellmOAuthCallback = "https://litellm.service.re8ch.com/sso/callback"
 
+type platformOAuthApplication struct {
+	Name, Callback, ClientURI, ProjectionTarget string
+}
+
+var platformOAuthApplications = map[string]platformOAuthApplication{
+	"litellm": {"RE8CH LiteLLM", litellmOAuthCallback, "https://litellm.service.re8ch.com", "litellm-gotrue-sso"},
+	"harbor":  {"RE8CH Harbor", "https://registry.re8ch.com/c/oidc/callback", "https://registry.re8ch.com", "harbor-pg-identity-oauth"},
+	"grafana": {"RE8CH Grafana", "https://grafana.service.re8ch.com/grafana/login/generic_oauth", "https://grafana.service.re8ch.com/grafana", "grafana-pg-identity-oauth"},
+}
+
 var oauthApplicationID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 var openOAuthHTTPClient = &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect denied") }}
 var openOAuthCredentialStore = storeOpenOAuthCredential
 var openOAuthCredentialReady = openOAuthCredentialExists
 
 type openOAuthRegisterInput struct {
+	OperationKey string `json:"operationKey" jsonschema:"Unique operation key, 1 to 200 characters; reuse only for an exact replay"`
+}
+
+type platformOAuthRegisterInput struct {
+	Service      string `json:"service" jsonschema:"Fixed platform service: harbor or grafana"`
 	OperationKey string `json:"operationKey" jsonschema:"Unique operation key, 1 to 200 characters; reuse only for an exact replay"`
 }
 
@@ -44,7 +59,7 @@ func openOAuthBase() (string, error) {
 	return base, nil
 }
 
-func callOpenOAuthRegister(ctx context.Context, token, operationKey string) (map[string]any, error) {
+func callPlatformOAuthRegister(ctx context.Context, token, operationKey string, application platformOAuthApplication) (map[string]any, error) {
 	if strings.TrimSpace(operationKey) != operationKey || operationKey == "" || len(operationKey) > 200 {
 		return nil, errors.New("operationKey must contain 1 to 200 trimmed characters")
 	}
@@ -53,10 +68,10 @@ func callOpenOAuthRegister(ctx context.Context, token, operationKey string) (map
 		return nil, err
 	}
 	payload := map[string]any{
-		"p_name":          "RE8CH LiteLLM",
-		"p_redirect_uris": []string{litellmOAuthCallback},
+		"p_name":          application.Name,
+		"p_redirect_uris": []string{application.Callback},
 		"p_operation_key": operationKey,
-		"p_client_uri":    "https://litellm.service.re8ch.com",
+		"p_client_uri":    application.ClientURI,
 		"p_client_type":   "confidential",
 	}
 	raw, _ := json.Marshal(payload)
@@ -82,11 +97,19 @@ func callOpenOAuthRegister(ctx context.Context, token, operationKey string) (map
 	return result, nil
 }
 
-func storeOpenOAuthCredential(ctx context.Context, tenant, clientID, clientSecret string) (string, error) {
+func callOpenOAuthRegister(ctx context.Context, token, operationKey string) (map[string]any, error) {
+	return callPlatformOAuthRegister(ctx, token, operationKey, platformOAuthApplications["litellm"])
+}
+
+func storePlatformOAuthCredential(ctx context.Context, tenant, service, clientID, clientSecret string) (string, error) {
+	application, ok := platformOAuthApplications[service]
 	if tenant != "re8ch" || !oauthApplicationID.MatchString(clientID) || len(clientSecret) < 32 || len(clientSecret) > 256 {
 		return "", errors.New("OpenOAuth credential is invalid")
 	}
-	name := "oauth-litellm-" + clientID
+	if !ok {
+		return "", errors.New("OpenOAuth platform service is invalid")
+	}
+	name := "oauth-" + service + "-" + clientID
 	namespace := os.Getenv("CREDENTIAL_NAMESPACE")
 	if namespace == "" {
 		namespace = "credential-broker"
@@ -98,7 +121,7 @@ func storeOpenOAuthCredential(ctx context.Context, tenant, clientID, clientSecre
 			"labels": map[string]string{
 				"credentials.re8ch.com/provider":   "open-oauth",
 				"credentials.re8ch.com/tenant":     tenant,
-				"credentials.re8ch.com/projection": "litellm-gotrue-sso",
+				"credentials.re8ch.com/projection": application.ProjectionTarget,
 			},
 		},
 		"stringData": map[string]string{"client-id": clientID, "client-secret": clientSecret},
@@ -109,17 +132,62 @@ func storeOpenOAuthCredential(ctx context.Context, tenant, clientID, clientSecre
 	return "credential://open-oauth/" + tenant + "/" + clientID, nil
 }
 
-func openOAuthCredentialExists(ctx context.Context, tenant, clientID string) bool {
+func storeOpenOAuthCredential(ctx context.Context, tenant, clientID, clientSecret string) (string, error) {
+	return storePlatformOAuthCredential(ctx, tenant, "litellm", clientID, clientSecret)
+}
+
+func platformOAuthCredentialExists(ctx context.Context, tenant, service, clientID string) bool {
 	if tenant != "re8ch" || !oauthApplicationID.MatchString(clientID) {
+		return false
+	}
+	if _, ok := platformOAuthApplications[service]; !ok {
 		return false
 	}
 	namespace := os.Getenv("CREDENTIAL_NAMESPACE")
 	if namespace == "" {
 		namespace = "credential-broker"
 	}
-	name := "oauth-litellm-" + clientID
+	name := "oauth-" + service + "-" + clientID
 	_, err := kubeRequest(ctx, http.MethodGet, "/api/v1/namespaces/"+url.PathEscape(namespace)+"/secrets/"+url.PathEscape(name), nil)
 	return err == nil
+}
+
+func openOAuthCredentialExists(ctx context.Context, tenant, clientID string) bool {
+	return platformOAuthCredentialExists(ctx, tenant, "litellm", clientID)
+}
+
+func registerPlatformOAuth(ctx context.Context, id identity, service, operationKey string) (map[string]any, error) {
+	application, ok := platformOAuthApplications[service]
+	if !ok || service == "litellm" {
+		return nil, errors.New("platform OAuth service must be harbor or grafana")
+	}
+	if id.Tenant != "re8ch" || !id.PlatformAdmin || (id.Role != "owner" && id.Role != "admin" && id.Role != "operator") {
+		return nil, errors.New("Re8ch platform administrator membership is required")
+	}
+	result, err := callPlatformOAuthRegister(ctx, id.Token, operationKey, application)
+	if err != nil {
+		return nil, err
+	}
+	clientID, _ := result["clientId"].(string)
+	owner, _ := result["ownerOrgRef"].(string)
+	secret, _ := result["clientSecret"].(string)
+	if owner != id.Tenant || !oauthApplicationID.MatchString(clientID) {
+		return nil, errors.New("OpenOAuth authority returned an invalid owner or client")
+	}
+	reference := "credential://open-oauth/" + id.Tenant + "/" + clientID
+	if secret != "" {
+		reference, err = storePlatformOAuthCredential(ctx, id.Tenant, service, clientID, secret)
+		if err != nil {
+			return nil, err
+		}
+	} else if replay, _ := result["idempotentReplay"].(bool); !replay {
+		return nil, errors.New("OpenOAuth did not issue the expected confidential secret")
+	} else if !platformOAuthCredentialExists(ctx, id.Tenant, service, clientID) {
+		return nil, errors.New("idempotent OpenOAuth replay has no brokered credential; rotate with a new operation key")
+	}
+	return map[string]any{"applicationId": clientID, "clientId": clientID, "ownerOrgRef": owner,
+		"credentialRef": reference, "credentialMaterialReturned": false, "idempotentReplay": result["idempotentReplay"],
+		"projectionTarget": application.ProjectionTarget, "service": service}, nil
 }
 
 func registerLitellmOAuth(ctx context.Context, id identity, operationKey string) (map[string]any, error) {
@@ -156,6 +224,17 @@ func registerLitellmOAuth(ctx context.Context, id identity, operationKey string)
 }
 
 func (s *server) registerOpenOAuthTools(ms *mcp.Server) {
+	mcp.AddTool(ms, &mcp.Tool{Name: "oauth_application_register_platform_service",
+		Description: "Register the fixed Harbor or Grafana callback through pg-identity OpenOAuth and store the confidential secret directly in the approved Credential Broker.",
+		Annotations: toolAnnotations("oauth_application_register_platform_service")},
+		func(ctx context.Context, _ *mcp.CallToolRequest, input platformOAuthRegisterInput) (*mcp.CallToolResult, any, error) {
+			id, err := ownerScopedIdentityFrom(ctx)
+			if err != nil {
+				return nil, nil, err
+			}
+			value, err := registerPlatformOAuth(ctx, id, input.Service, input.OperationKey)
+			return nil, value, err
+		})
 	mcp.AddTool(ms, &mcp.Tool{
 		Name:        "oauth_application_register_litellm",
 		Description: "Register the fixed enterprise LiteLLM callback through pg-identity OpenOAuth. The confidential secret is written directly to the approved Credential Broker and is never returned. Requires Re8ch platform administration.",

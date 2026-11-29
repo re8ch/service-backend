@@ -14,9 +14,9 @@
     },
     {
       "repository": "siren-observer/observability-gitops",
-      "revision": "1a657500027b8b3f3d3f504c62cad489ef2ae32e",
+      "revision": "138a8eeace07ccd305db1c875bab23af8d1661e3",
       "path": "operations/releases/domain-access.yaml",
-      "sha256": "6f7eec7b082596642c231f37f319015dac6ba501b3b4a6358214d6ee31701177"
+      "sha256": "ab740d2ea7fae5f3b92302a1605a972a885677b6efc65f25e5307f43ce1d9915"
     },
     {
       "repository": "siren-observer/observability-gitops",
@@ -44,8 +44,8 @@
     }
   ],
   "scope": "Existing-object adoption; no Secret or RBAC writes or escalation. Bootstrap state metadata must not reset acceptance. Retired roles retain no permissions.",
-  "objects": 242,
-  "states": 80,
+  "objects": 245,
+  "states": 81,
   "platformDiagnosticAccess": [
     {
       "owner": "re8ch/service-backend",

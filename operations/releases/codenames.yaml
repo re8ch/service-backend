@@ -1857,3 +1857,5 @@ modules:
       quarantined: missing-or-invalid-signature
     - codename: viewport-pearl
       digest: sha256:f323659351eb8451fd7f69b58d3f78d20c72ea3a1263a55b7cc75050cd8d8f91
+    - codename: zenith-pearl
+      digest: sha256:d89fcd8edb742cf64e913d86f9e92ace3eea1467d1d5d5ebde2c1d54721fc998

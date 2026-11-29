@@ -22,10 +22,75 @@ LOG = logging.getLogger("postgresql-provider")
 PROVIDER_NAME = "re8ch-postgresql-provider"
 SERVICE_CLASS = "database.postgresql.shared.v1"
 CATALOG_RUNTIME_PROFILE = "mcp-catalog-runtime-v1"
+CATALOG_RUNTIME_ROLE = "mcp_catalog_runtime"
 ADOPTED_RE8CH_AUTHORITY = ("re8ch", "pg-re8ch")
 RE8CH_DATABASE_BINDING = ("re8ch-default", "re8ch-commerce-db-credentials", "re8ch_commerce")
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
 EXTENSIONS = {"citext", "pg_trgm", "pgcrypto", "uuid-ossp", "vector"}
+
+CATALOG_RUNTIME_TENANT_AUTHORIZATION_SQL = """
+REVOKE ALL ON SCHEMA tenant_runtime FROM mcp_catalog_runtime CASCADE;
+REVOKE ALL ON ALL TABLES IN SCHEMA tenant_runtime FROM mcp_catalog_runtime CASCADE;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA tenant_runtime FROM mcp_catalog_runtime CASCADE;
+GRANT USAGE ON SCHEMA tenant_runtime TO mcp_catalog_runtime;
+GRANT SELECT ON TABLE
+  tenant_runtime.admin_database_operations,
+  tenant_runtime.bindings,
+  tenant_runtime.cluster_connections,
+  tenant_runtime.cluster_registrations,
+  tenant_runtime.collaboration_connections,
+  tenant_runtime.collaboration_writes,
+  tenant_runtime.credential_adoptions,
+  tenant_runtime.credential_redemptions,
+  tenant_runtime.dynamic_skills,
+  tenant_runtime.instances,
+  tenant_runtime.mcp_catalog_heads,
+  tenant_runtime.mcp_catalog_outbox,
+  tenant_runtime.mcp_catalog_revisions,
+  tenant_runtime.operations,
+  tenant_runtime.received_usage,
+  tenant_runtime.tool_registrations,
+  tenant_runtime.usage_outbox
+TO mcp_catalog_runtime;
+GRANT INSERT ON TABLE
+  tenant_runtime.admin_database_operations,
+  tenant_runtime.bindings,
+  tenant_runtime.cluster_registrations,
+  tenant_runtime.collaboration_connections,
+  tenant_runtime.collaboration_writes,
+  tenant_runtime.credential_redemptions,
+  tenant_runtime.dynamic_skills,
+  tenant_runtime.instances,
+  tenant_runtime.mcp_catalog_heads,
+  tenant_runtime.mcp_catalog_outbox,
+  tenant_runtime.mcp_catalog_revisions,
+  tenant_runtime.operations,
+  tenant_runtime.received_usage,
+  tenant_runtime.tool_registrations
+TO mcp_catalog_runtime;
+GRANT UPDATE ON TABLE
+  tenant_runtime.admin_database_operations,
+  tenant_runtime.bindings,
+  tenant_runtime.cluster_connections,
+  tenant_runtime.collaboration_connections,
+  tenant_runtime.collaboration_writes,
+  tenant_runtime.credential_adoptions,
+  tenant_runtime.credential_redemptions,
+  tenant_runtime.dynamic_skills,
+  tenant_runtime.instances,
+  tenant_runtime.mcp_catalog_heads
+TO mcp_catalog_runtime;
+GRANT DELETE ON TABLE
+  tenant_runtime.collaboration_connections,
+  tenant_runtime.mcp_catalog_heads
+TO mcp_catalog_runtime;
+GRANT USAGE, SELECT ON SEQUENCE tenant_runtime.mcp_catalog_outbox_sequence_seq
+TO mcp_catalog_runtime;
+ALTER POLICY tool_registrations_runtime_read ON tenant_runtime.tool_registrations
+  TO billing_commerce_runtime, mcp_catalog_runtime;
+ALTER POLICY tool_registrations_runtime_insert ON tenant_runtime.tool_registrations
+  TO billing_commerce_runtime, mcp_catalog_runtime;
+"""
 
 
 def _safe(value: str, limit: int) -> str:
@@ -102,7 +167,9 @@ class Pigsty:
     def ensure_catalog_runtime(self, role: str, password: str) -> None:
         """Create the one bounded login used by the dynamic Catalog projector."""
         from psycopg import sql
-        with self.connect("re8ch_billing") as connection, connection.cursor() as cursor:
+        if role != CATALOG_RUNTIME_ROLE:
+            raise PermissionError("Catalog runtime role is fixed")
+        with self.connect("re8ch_billing") as connection, connection.transaction(), connection.cursor() as cursor:
             cursor.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,))
             if cursor.fetchone() is None:
                 cursor.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
@@ -117,6 +184,7 @@ class Pigsty:
             cursor.execute(sql.SQL("REVOKE ALL ON SCHEMA bifurcate, bifurcate_api FROM {} CASCADE").format(sql.Identifier(role)))
             cursor.execute(sql.SQL("REVOKE ALL ON ALL TABLES IN SCHEMA bifurcate FROM {} CASCADE").format(sql.Identifier(role)))
             cursor.execute(sql.SQL("REVOKE ALL ON ALL FUNCTIONS IN SCHEMA bifurcate_api FROM {} CASCADE").format(sql.Identifier(role)))
+            cursor.execute(CATALOG_RUNTIME_TENANT_AUTHORIZATION_SQL)
             cursor.execute(sql.SQL("GRANT CONNECT ON DATABASE re8ch_billing TO {}").format(sql.Identifier(role)))
             cursor.execute(sql.SQL("GRANT USAGE ON SCHEMA bifurcate, bifurcate_api TO {}").format(sql.Identifier(role)))
             cursor.execute(sql.SQL("GRANT SELECT ON bifurcate.active_mcp_catalog TO {}").format(sql.Identifier(role)))
@@ -262,7 +330,7 @@ def reconcile(kube: control.Kubernetes, instance: dict[str, Any], pigsty_factory
                   "bindingType": "access:broker-reference", "credentialMaterialReturned": False,
                   "privilegeProfile": CATALOG_RUNTIME_PROFILE}
         if lifecycle == "Requested":
-            pigsty.ensure_catalog_runtime("mcp_catalog_runtime", password)
+            pigsty.ensure_catalog_runtime(CATALOG_RUNTIME_ROLE, password)
             project_catalog_runtime_credential(kube, access_ref, password, database_url, rotation)
             status(kube, instance, "Ready", "CatalogRuntimeCredentialReady", access)
         elif lifecycle == "Suspended":
