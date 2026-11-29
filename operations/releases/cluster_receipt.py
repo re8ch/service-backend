@@ -11,6 +11,7 @@ from unified_bundle import canonical, validate_schema
 
 DISCOVERY_LABEL = "delivery.re8ch.com/accepted-state"
 DISCOVERY_VALUE = "true"
+OUTBOX_PREFIX = "receipt-outbox."
 
 
 class ReceiptRejected(ValueError):
@@ -62,6 +63,34 @@ def materialize(configmap: dict[str, Any], cluster_ref: str, binding_digest: str
     receipt = {**body, "receiptId": receipt_id}
     validate_schema(receipt, "cluster-release-receipt.schema.json")
     return receipt
+
+
+def outbox_key(operation_id: str) -> str:
+    """Return the append-only ConfigMap data key owned by the SSA writer."""
+    return f"{OUTBOX_PREFIX}{operation_id}.json"
+
+
+def outbox_entries(configmap: dict[str, Any], cluster_ref: str,
+                   binding_digest: str) -> list[dict[str, Any]]:
+    """Read immutable receipt entries without synthesizing cluster writes."""
+    _validate_source(configmap)
+    receipts = []
+    for key, value in configmap.get("data", {}).items():
+        if not key.startswith(OUTBOX_PREFIX):
+            continue
+        try:
+            receipt = json.loads(value)
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise ReceiptRejected("outbox entry is invalid JSON") from exc
+        validate_schema(receipt, "cluster-release-receipt.schema.json")
+        if (receipt["cluster"]["ref"] != cluster_ref
+                or receipt["cluster"]["bindingDigest"] != binding_digest):
+            raise ReceiptRejected("outbox entry belongs to another authenticated cluster")
+        if key != outbox_key(receipt["release"]["operationId"]):
+            raise ReceiptRejected("outbox key does not match its operation")
+        receipts.append(receipt)
+    return sorted(receipts, key=lambda item: (
+        item["release"]["id"], item["release"]["sequence"], item["receiptId"]))
 
 
 def recover(configmaps: Iterable[dict[str, Any]], cluster_ref: str, binding_digest: str,

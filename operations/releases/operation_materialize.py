@@ -15,6 +15,7 @@ import yaml
 
 from unified_bundle import canonical, digest, validate_schema
 from main_domain_profile import replay_provenance
+from cluster_receipt import materialize as materialize_receipt, outbox_key
 
 
 def state_configmap_name(release_id: str) -> str:
@@ -166,6 +167,26 @@ def state_patch(configmap: Path, state_dir: Path, release_id: str, result_path: 
             raise ValueError("result belongs to another release")
         if result != json.loads(original.get("last-result.json", "{}")):
             changed["last-result.json"] = compact(result)
+    if "accepted-state.json" in changed and "last-result.json" in changed:
+        state = json.loads(changed["accepted-state.json"])
+        result = json.loads(changed["last-result.json"])
+        if state.get("clusterBindingDigest"):
+            receipt_source = {
+                "metadata": {
+                    "namespace": metadata.get("namespace"), "name": metadata.get("name"),
+                    "uid": metadata.get("uid"), "resourceVersion": metadata.get("resourceVersion"),
+                    "labels": {"delivery.re8ch.com/accepted-state": "true"},
+                },
+                "data": {"accepted-state.json": compact(state), "last-result.json": compact(result)},
+            }
+            receipt = materialize_receipt(
+                receipt_source, state["clusterRef"], state["clusterBindingDigest"])
+            key = outbox_key(result["operationId"])
+            existing = original.get(key)
+            encoded = compact(receipt)
+            if existing is not None and existing != encoded:
+                raise ValueError("immutable receipt outbox entry changed")
+            changed[key] = encoded
     if changed:
         output.write_text(compact({"metadata": {"resourceVersion": metadata["resourceVersion"],
                                                 "labels": {"delivery.re8ch.com/accepted-state": "true"}},
