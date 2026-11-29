@@ -58,8 +58,46 @@ def accepted_contract_migration(contract_digest: str, manifest: dict, operation:
     )
 
 
+REJECTION_CATEGORIES = {"forbidden", "conflict", "invalid", "not-found", "timeout", "rejected"}
+
+
+def rejection_category(message: str) -> str:
+    """Map untrusted command diagnostics to one stable, non-sensitive class."""
+    value = message.lower()
+    if "forbidden" in value or "permission denied" in value or "unauthorized" in value:
+        return "forbidden"
+    if "conflict" in value or "object has been modified" in value or "field manager" in value:
+        return "conflict"
+    if "not found" in value or "notfound" in value or "does not exist" in value:
+        return "not-found"
+    if "timed out" in value or "timeout" in value or "deadline exceeded" in value:
+        return "timeout"
+    if "invalid" in value or "validation" in value or "error validating" in value:
+        return "invalid"
+    return "rejected"
+
+
 class Rejected(RuntimeError):
-    pass
+    def __init__(self, message: str = "rejected", *, category: str | None = None,
+                 object_identity: str | None = None):
+        super().__init__(message)
+        selected = category or rejection_category(message)
+        self.category = selected if selected in REJECTION_CATEGORIES else "rejected"
+        self.object_identity = object_identity
+
+    def for_object(self, identity: str) -> "Rejected":
+        return Rejected(str(self), category=self.category, object_identity=identity)
+
+
+def safe_rejection_reason(prefix: str, error: BaseException) -> str:
+    if isinstance(error, subprocess.TimeoutExpired):
+        category, identity = "timeout", None
+    elif isinstance(error, Rejected):
+        category, identity = error.category, error.object_identity
+    else:
+        category, identity = "rejected", None
+    suffix = f"; object={identity}" if identity else ""
+    return f"{prefix} ({category}{suffix})"
 
 
 def utc_now() -> dt.datetime:
@@ -358,10 +396,17 @@ class Executor:
         return annotated
 
     def with_existing_versions(self, objects: list[dict]) -> list[dict]:
-        try:
-            return bind_existing(objects, self.command)
-        except ExistingObjectError as error:
-            raise Rejected(str(error)) from None
+        bound = []
+        for item in objects:
+            identity = object_identity(item)
+            try:
+                bound.extend(bind_existing([item], self.command))
+            except Rejected as error:
+                raise error.for_object(identity) from None
+            except ExistingObjectError as error:
+                raise Rejected(str(error), category="not-found",
+                               object_identity=identity) from None
+        return bound
 
     def apply(self, objects: list[dict], field_manager: str, dry_run: bool,
               force_objects: set[str] | None = None, require_existing: bool = False) -> None:
@@ -379,7 +424,7 @@ class Executor:
                     break
                 except Rejected as error:
                     if not require_existing or attempt == 2 or not resource_version_conflict(str(error)):
-                        raise Rejected(f"{object_identity(item)}: {error}") from error
+                        raise error.for_object(object_identity(item)) from None
 
     @staticmethod
     def pointer(value: object, pointer: str) -> object:
@@ -645,24 +690,26 @@ class Executor:
         if not selected_objects and not finalize:
             raise Rejected("stage selection contains no objects")
         dry_run_available = True
+        dry_run_rejection = None
         try:
             for stage in stages:
                 stage_objects = [by_identity[identity] for identity in stage["inventory"]]
                 self.apply(stage_objects, manager, dry_run=True, force_objects=requested_force,
                            require_existing=contract["spec"]["authorization"].get("requireExisting", False))
-        except (subprocess.TimeoutExpired, Rejected):
+        except (subprocess.TimeoutExpired, Rejected) as error:
             if not observe_only:
                 raise
             dry_run_available = False
+            dry_run_rejection = error
         if observe_only:
             lifecycle = contract["spec"]["lifecycle"]
             if not dry_run_available:
-                healthy, reason = False, "server-side dry-run unavailable; diagnostics withheld"
+                healthy, reason = False, safe_rejection_reason("server-side dry-run rejected", dry_run_rejection)
             else:
                 try:
                     healthy, reason = self.wait_healthy(selected_objects, 0, lifecycle.get("healthChecks"))
-                except (subprocess.TimeoutExpired, Rejected):
-                    healthy, reason = False, "readiness observation unavailable; diagnostics withheld"
+                except (subprocess.TimeoutExpired, Rejected) as error:
+                    healthy, reason = False, safe_rejection_reason("readiness observation rejected", error)
             result = {
                 "apiVersion": "delivery.re8ch.com/release-result/v1alpha1",
                 "operationId": operation["operationId"], "releaseId": operation["releaseId"],
@@ -691,7 +738,7 @@ class Executor:
             command_timed_out = True
             healthy, reason = False, "Kubernetes command timed out; write or health outcome unknown"
         except Rejected as error:
-            healthy, reason = False, f"apply failed: {error}"
+            healthy, reason = False, safe_rejection_reason("apply rejected", error)
         outcome = "healthy"
         rollback_digest = None
         if not healthy:
@@ -778,11 +825,15 @@ class Executor:
         return result
 
 
-def cli_failure_result(operation: dict | None, started: str, error_kind: str) -> dict:
+def cli_failure_result(operation: dict | None, started: str, error: BaseException | str) -> dict:
     """Preserve this failed invocation even if cluster state cannot be written."""
     finished = dt.datetime.now(dt.timezone.utc).isoformat()
-    safe_kind = error_kind if error_kind in {"Rejected", "TimeoutExpired", "FileNotFoundError", "ValueError", "PermissionError"} else "ExecutorError"
-    reason = "executor aborted; application state unknown (" + safe_kind + ")"
+    if isinstance(error, (Rejected, subprocess.TimeoutExpired)):
+        reason = safe_rejection_reason("executor aborted; application state unknown", error)
+    else:
+        error_kind = error if isinstance(error, str) else type(error).__name__
+        safe_kind = error_kind if error_kind in {"FileNotFoundError", "ValueError", "PermissionError"} else "ExecutorError"
+        reason = "executor aborted; application state unknown (" + safe_kind + ")"
     try:
         validate_schema(operation, "release-operation.schema.json")
     except Exception:
@@ -834,7 +885,7 @@ def main() -> int:
                                   rollback_stages=set(args.rollback_stage), observe_only=args.observe_only)
     except Exception as error:
         # Never serialize exception argv, captured streams or rejected input values.
-        result = cli_failure_result(operation, started, type(error).__name__)
+        result = cli_failure_result(operation, started, error)
         print(json.dumps(result, sort_keys=True))
         return 1
     print(json.dumps(result, sort_keys=True))
