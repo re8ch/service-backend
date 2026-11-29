@@ -9,7 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_unified_release_publishes_and_verifies_exact_oci_digest():
     workflow = (ROOT / ".github/workflows/unified-release.yml").read_text()
     assert "workflow_dispatch:" in workflow
-    assert "flux push artifact" in workflow
+    assert "gitops artifact push" in workflow
+    assert "flux push artifact" not in workflow
     assert 'oci_digest="$(jq -r .digest' in workflow
     assert "cosign sign --yes \"$immutable\"" in workflow
     assert "unified-release.yml@refs/heads/main" in workflow

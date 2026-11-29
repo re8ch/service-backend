@@ -27,8 +27,7 @@ jobs:
       with: {persist-credentials: false}
     - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415
       with: {version: v1.33.1}
-    - uses: fluxcd/flux2/action@dede56a8fdcd1e0edca28630a979a51415bb56f8
-      with: {version: '2.9.5'}
+    - uses: ./.github/actions/setup-gitops-cli
     - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62
     - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
       with:
@@ -53,7 +52,7 @@ jobs:
         reference="oci://ghcr.io/re8ch/service-backend-release/$release_id"
         install -d "$RUNNER_TEMP/oci"
         cp "$RUNNER_TEMP/release.bundle" "$RUNNER_TEMP/bundle-metadata.json" "$RUNNER_TEMP/oci/"
-        flux push artifact "$reference:run-${GITHUB_RUN_ID}" --path "$RUNNER_TEMP/oci" --reproducible \
+        gitops artifact push "$reference:run-${GITHUB_RUN_ID}" --path "$RUNNER_TEMP/oci" --reproducible \
           --source "https://github.com/${GITHUB_REPOSITORY}" --revision "main@sha1:${GITHUB_SHA}" \
           --annotations "delivery.re8ch.com/release-id=$release_id" --output json > "$RUNNER_TEMP/oci-result.json"
         digest="$(jq -r .digest "$RUNNER_TEMP/oci-result.json")"

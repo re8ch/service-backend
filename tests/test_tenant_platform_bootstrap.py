@@ -17,7 +17,7 @@ def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
     assert ('options: [seed-access, pg-re8ch-exact-access, pg-re8ch-credential-access, '
             'catalog-runtime-exact-access, tenant-service-api-exact-access]') in text
     assert 'platform-bootstrap-tenant-infrastructure' in text
-    assert 'unified_bundle.py' in text and 'flux push artifact' in text and 'cosign sign' in text
+    assert 'unified_bundle.py' in text and 'gitops artifact push' in text and 'cosign sign' in text
     assert 'operations/releases/ssa_executor.py --observe-only' in text
     assert 'operations/releases/ssa_executor.py --apply-only' in text
     assert 'kubectl apply' not in text and '--force-conflicts' not in text
