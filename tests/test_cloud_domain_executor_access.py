@@ -3,6 +3,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 PATH = ROOT / 'clusters/re8ch/components/ops/github-actions-cloud-domains-executor-rbac.yaml'
+PG_RE8CH_ROOT_SEED = ROOT / 'operations/releases/platform-root-seed/identity-access-pg-re8ch-executor-access.yaml'
 
 
 def test_cloud_domain_adoption_is_named_and_non_destructive():
@@ -127,6 +128,49 @@ def test_open_oauth_release_has_exact_configmap_and_route_access():
         'revision': '35af58117fed3946d9827b8886329a85d8148632',
         'path': 'operations/releases/domain-access.yaml',
         'sha256': 'bdbd236e054b4bbe9af0fb341b84c7a8b4e5d1bdcebe7484d7c451d3d41eb801',
+    }
+
+
+def test_pg_re8ch_root_seed_is_one_exact_existing_role():
+    seed = [item for item in yaml.safe_load_all(PG_RE8CH_ROOT_SEED.read_text()) if item]
+    assert len(seed) == 1
+    role = seed[0]
+    assert (role['apiVersion'], role['kind']) == ('rbac.authorization.k8s.io/v1', 'Role')
+    assert role['metadata'] == {
+        'name': 'identity-access-domain-supabase-pg-re8ch',
+        'namespace': 'supabase-pg-re8ch',
+        'annotations': {
+            'delivery.re8ch.com/source-repository': 're8ch/identity-gitops',
+            'delivery.re8ch.com/source-revision': 'a29e300700660cfcf0de60fc4cec39991664b953',
+            'delivery.re8ch.com/source-path': 'operations/releases/domain-access.yaml',
+            'delivery.re8ch.com/source-sha256': 'e61328bcbdd8dc27ffa3ce5f051ed45683aef93110b335c2c3e74e409ea617b9',
+        },
+    }
+    assert role['rules'] == [
+        {'apiGroups': ['apps'], 'resources': ['deployments'],
+         'resourceNames': ['supabase-kong', 'supabase-rest'],
+         'verbs': ['get', 'patch', 'update']},
+        {'apiGroups': ['batch'], 'resources': ['jobs'],
+         'resourceNames': ['supabase-billing-dynamic-mcp-catalog-v2'],
+         'verbs': ['get', 'patch', 'update']},
+        {'apiGroups': ['cilium.io'], 'resources': ['ciliumnetworkpolicies'],
+         'resourceNames': ['supabase-billing-schema-migrator'],
+         'verbs': ['get', 'patch', 'update']},
+        {'apiGroups': [''], 'resources': ['configmaps'], 'resourceNames': [
+            'ssa-state-identity-access-domain-supabase-pg-re8ch',
+            'supabase-billing-dynamic-mcp-catalog-v2',
+            'supabase-billing-org-cluster-bindings-v1',
+            'supabase-billing-tool-publication-authority-v1',
+            'supabase-kong-config',
+        ], 'verbs': ['get', 'patch', 'update']},
+        {'apiGroups': [''], 'resources': ['serviceaccounts'],
+         'resourceNames': ['supabase-billing-schema-migrator'],
+         'verbs': ['get', 'patch', 'update']},
+    ]
+    assert {verb for rule in role['rules'] for verb in rule['verbs']} == {'get', 'patch', 'update'}
+    assert all(rule['resourceNames'] and '*' not in rule['resourceNames'] for rule in role['rules'])
+    assert not {'secrets', 'roles', 'rolebindings'} & {
+        resource for rule in role['rules'] for resource in rule['resources']
     }
 
 
