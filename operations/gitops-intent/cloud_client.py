@@ -41,7 +41,9 @@ def main() -> int:
     status.add_argument("operation_id")
     rollback = commands.add_parser("rollback")
     rollback.add_argument("operation_id")
-    rollback.add_argument("--to", default="previous-healthy")
+    rollback.add_argument("--receipt", required=True)
+    rollback.add_argument("--approval", required=True)
+    rollback.add_argument("--idempotency-key", required=True)
     args = parser.parse_args()
     try:
         if args.command == "apply":
@@ -52,9 +54,11 @@ def main() -> int:
         elif args.command == "status":
             result = call("GET", "/v1/gitops/operations/" + args.operation_id)
         else:
-            raise ValueError(
-                "rollback is unavailable until the reviewed workflow accepts a history-bound healthy digest"
-            )
+            result = call("POST", "/v1/gitops/rollbacks", {
+                "apiVersion": "delivery.re8ch.com/gitops-rollback-request/v1alpha1",
+                "sourceOperationId": args.operation_id, "receiptId": args.receipt,
+                "approvalRef": args.approval, "idempotencyKey": args.idempotency_key,
+            })
     except ValueError as error:
         print(json.dumps({"error": str(error), "guidance": "Re-plan, verify the target, and inspect operation status."},
                          sort_keys=True), file=sys.stderr)

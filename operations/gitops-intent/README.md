@@ -23,8 +23,10 @@ workflow pinned by that contract on `main`. It never receives kubeconfig and
 does not call Kubernetes. Status remains non-successful until a target-cluster
 receipt is present; a successful GitHub run alone is not runtime health.
 
-The existing `unified-release` workflow does not yet expose safe reuse of a
-previous healthy artifact digest. The coordinator therefore does not simulate
-rollback by rebuilding current `main`. Rollback must fail closed until the
-reviewed workflow accepts a history-bound digest through the same protected
-Cloud SSA execution path.
+Rollback accepts an explicit authenticated receipt, never an arbitrary digest.
+The coordinator requires the candidate to be an earlier healthy and functional
+receipt for the same service, environment, cluster and binding, then signs a
+ten-minute authorization. `unified-release` verifies that authorization against
+the current accepted-state sequence and signed history before pulling the
+immutable artifact. It never rebuilds current `main` as a substitute for the
+requested rollback, and bounded Cloud SSA remains the only cluster writer.
