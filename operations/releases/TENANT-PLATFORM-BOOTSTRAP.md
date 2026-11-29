@@ -30,9 +30,11 @@ The preview and apply use different operation IDs and state directories so an
 observe-only result can never satisfy or suppress the apply operation. The
 workflow never reads a Secret and never uses direct `kubectl apply` or Flux as
 a cluster writer. The Catalog ownership transfer is contract-authorized for
-only `Role/tenant-infrastructure/agent-runtime-exact-catalog-runtime-manager`;
-all other objects and profiles use ordinary reconciliation. Read-back returns
-object names only.
+only `Role/tenant-infrastructure/agent-runtime-exact-catalog-runtime-manager`.
+The seed profile separately authorizes ownership reconciliation only for its
+pre-existing `Role/tenant-infrastructure/github-tenant-platform-bootstrap`;
+its RoleBinding and every other object remain ordinary reconciliation.
+Read-back returns object names only.
 
 ## One-time authority seed
 

@@ -30,6 +30,8 @@ def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
     assert 'materialize_args=(--action force-reconcile --force-object' in text
     assert ('rbac.authorization.k8s.io/Role/tenant-infrastructure/'
             'agent-runtime-exact-catalog-runtime-manager') in text
+    assert ('rbac.authorization.k8s.io/Role/tenant-infrastructure/'
+            'github-tenant-platform-bootstrap') in text
     assert ('seed-access|pg-re8ch-exact-access|pg-re8ch-credential-access|'
             'catalog-runtime-exact-access|tenant-service-api-exact-access|'
             'agent-domain-access') in text
@@ -111,18 +113,25 @@ def test_profiles_compile_against_their_strict_contracts(tmp_path):
             '--rendered',str(rendered_path),'--output',str(tmp_path/f'{name}.bundle')],
             cwd=ROOT,check=True,capture_output=True,text=True)
 
-def test_only_existing_catalog_role_allows_reviewed_ownership_takeover():
+def test_only_reviewed_existing_roles_allow_ownership_takeover():
     contracts = {
         name: yaml.safe_load((ROOT / 'contracts/releases/bootstrap' /
             f'tenant-platform-bootstrap-{name}.yaml').read_text())
         for name in ALL_PROFILES
     }
-    force_object = ('rbac.authorization.k8s.io/Role/tenant-infrastructure/'
-                    'agent-runtime-exact-catalog-runtime-manager')
-    assert contracts['catalog-runtime-exact-access']['spec']['authorization'][
-        'forceConflictObjects'] == [force_object]
+    allowed = {
+        'catalog-runtime-exact-access':
+            'rbac.authorization.k8s.io/Role/tenant-infrastructure/'
+            'agent-runtime-exact-catalog-runtime-manager',
+        'seed-access':
+            'rbac.authorization.k8s.io/Role/tenant-infrastructure/'
+            'github-tenant-platform-bootstrap',
+    }
+    for name, force_object in allowed.items():
+        assert contracts[name]['spec']['authorization'][
+            'forceConflictObjects'] == [force_object]
     for name, contract in contracts.items():
-        if name != 'catalog-runtime-exact-access':
+        if name not in allowed:
             assert 'forceConflictObjects' not in contract['spec']['authorization']
 
 def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
