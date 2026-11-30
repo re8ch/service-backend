@@ -59,7 +59,7 @@ func (s *server) collaborationBrokerResolveHTTP(w http.ResponseWriter, r *http.R
 		return
 	}
 	id := identity{Tenant: claims.ActiveOrgRef, Subject: claims.Subject, OrganizationRef: claims.ActiveOrgRef}
-	access, origin, err := s.resolveCollaborationAccess(r.Context(), id, input.ConnectionRef)
+	access, origin, err := s.resolveDelegatedCollaborationAccess(r.Context(), id, input.ConnectionRef)
 	if err != nil {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "binding_unavailable"})
 		return
@@ -68,15 +68,22 @@ func (s *server) collaborationBrokerResolveHTTP(w http.ResponseWriter, r *http.R
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "scope_not_granted"})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	result := map[string]any{
 		"connectionRef": input.ConnectionRef,
 		"origin":        origin,
-		"bearerToken":   access.Bearer,
 		"accountId":     access.AccountID,
 		"scopes":        access.Scopes,
 		"fileRoots":     access.FileRoots,
 		"expiresAt":     access.ExpiresAt.UTC(),
-	})
+	}
+	if access.Bearer != "" {
+		result["bearerToken"] = access.Bearer
+	} else {
+		result["username"] = access.Username
+		result["password"] = access.Password
+		result["credentialType"] = "stalwart-app-password-v1"
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 var collaborationBrokerWorkloadAuthenticated = verifyCollaborationBrokerWorkload

@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 import importlib.util
 import shutil
@@ -10,6 +11,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "operations/supabase-billing/tenant-runtime-state.sql"
+WORKLOAD_MIGRATION = ROOT / "operations/supabase-billing/tenant-runtime-collaboration-workload-v1.sql"
+WORKLOAD_MIGRATION_SHA256 = ROOT / "operations/supabase-billing/tenant-runtime-collaboration-workload-v1.sha256"
 CONTROL = ROOT / "clusters/re8ch/components/ai-operations/tenant_control_controller.py"
 control_spec = importlib.util.spec_from_file_location("tenant_control_controller", CONTROL)
 control = importlib.util.module_from_spec(control_spec)
@@ -121,6 +124,38 @@ def test_runtime_role_can_persist_opaque_state(runtime_database):
     assert sql("select state from tenant_runtime.instances") == "Ready"
 
 
+def test_collaboration_workload_migration_preserves_records_and_enforces_one_mailbox(runtime_database):
+    sql = runtime_database
+    sql("""
+      insert into tenant_runtime.collaboration_connections(
+        ref,tenant,subject,request_hash,scopes,state,account_id,expires)
+      values('collaboration://0123456789abcdef0123456789abcdef','re8ch','owner',
+        'hash','["mail.read"]','Ready','account',4102444800)
+    """)
+    sql(WORKLOAD_MIGRATION.read_text())
+    assert sql("""
+      select subject || ':' || workload_subject
+      from tenant_runtime.collaboration_connections
+      where ref='collaboration://0123456789abcdef0123456789abcdef'
+    """) == "owner:"
+    sql("""
+      update tenant_runtime.collaboration_connections set workload_subject='workload:aurora'
+      where ref='collaboration://0123456789abcdef0123456789abcdef';
+      insert into tenant_runtime.collaboration_connections(
+        ref,tenant,subject,workload_subject,request_hash,scopes,state)
+      values('collaboration://abcdefabcdefabcdefabcdefabcdefab','other','owner',
+        'workload:aurora','hash','["mail.read"]','Ready')
+    """)
+    assert sql("select count(*) from tenant_runtime.collaboration_connections") == "2"
+    with pytest.raises(AssertionError):
+        sql("""
+          insert into tenant_runtime.collaboration_connections(
+            ref,tenant,subject,workload_subject,request_hash,scopes,state)
+          values('collaboration://11111111111111111111111111111111','re8ch','owner',
+            'workload:aurora','hash','["mail.read"]','Ready')
+        """)
+
+
 def test_catalog_runtime_profile_is_explicit_and_matches_tenant_mcp_state(runtime_database):
     sql = runtime_database
     table_grants = {
@@ -198,3 +233,9 @@ def test_migration_is_bounded_and_contains_no_credential_values():
     assert "set session authorization" not in migration
     assert "password" not in migration
     assert "token text" not in migration
+    workload = WORKLOAD_MIGRATION.read_text().lower()
+    recorded = WORKLOAD_MIGRATION_SHA256.read_text().split()[0]
+    assert hashlib.sha256(WORKLOAD_MIGRATION.read_bytes()).hexdigest() == recorded
+    assert workload.count("set local role re8ch_billing_migrator") == 1
+    assert "password" not in workload
+    assert "token" not in workload

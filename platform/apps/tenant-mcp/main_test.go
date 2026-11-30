@@ -145,3 +145,32 @@ func TestDynamicSkillSchemaUpgradesExistingDatabase(t *testing.T) {
 		t.Fatalf("schema upgrade failed: %v", err)
 	}
 }
+
+func TestCollaborationSchemaUpgradesExistingDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy-collaboration.db")
+	legacy, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = legacy.Exec(`CREATE TABLE collaboration_connections (
+		ref TEXT PRIMARY KEY, tenant TEXT NOT NULL, subject TEXT NOT NULL,
+		request_hash TEXT NOT NULL, scopes TEXT NOT NULL, state TEXT NOT NULL,
+		account_id TEXT NOT NULL DEFAULT '', expires INTEGER NOT NULL DEFAULT 0,
+		verification_uri TEXT NOT NULL DEFAULT '', user_code TEXT NOT NULL DEFAULT '',
+		next_poll INTEGER NOT NULL DEFAULT 0, poll_interval INTEGER NOT NULL DEFAULT 5);
+		INSERT INTO collaboration_connections(ref,tenant,subject,request_hash,scopes,state)
+		VALUES('collaboration://0123456789abcdef0123456789abcdef','re8ch','owner','hash','["mail.read"]','Ready')`)
+	legacy.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.db.Close()
+	var owner, workload string
+	if err = s.db.QueryRow(`SELECT subject,workload_subject FROM collaboration_connections WHERE tenant=?`, "re8ch").Scan(&owner, &workload); err != nil || owner != "owner" || workload != "" {
+		t.Fatalf("collaboration schema migration lost existing ownership: owner=%q workload=%q err=%v", owner, workload, err)
+	}
+}
