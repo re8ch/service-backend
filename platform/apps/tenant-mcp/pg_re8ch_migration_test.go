@@ -39,6 +39,17 @@ func TestTenantRuntimeBootstrapWithoutLedgerIsExact(t *testing.T) {
 	}
 }
 
+func TestPgRe8chMigrationPlanHashesReviewedBytesExactly(t *testing.T) {
+	query := "SELECT 1;\n"
+	plan, _, err := pgRe8chMigrationPlan("reviewed_migration", query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan["sqlSha256"] != "b4e0497804e46e0a0b0b8c31975b062152d551bac49c3c2e80932567b4085dcd" {
+		t.Fatalf("migration plan changed reviewed bytes: %#v", plan)
+	}
+}
+
 func TestPgRe8chMCPRemainsStatelessAcrossReplicas(t *testing.T) {
 	newReplica := func(name string) http.Handler {
 		server := mcp.NewServer(&mcp.Implementation{Name: name, Version: "1"}, nil)
