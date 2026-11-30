@@ -642,6 +642,11 @@ modules:
       quarantined: missing-or-invalid-signature
     - codename: wetland-pearl
       digest: sha256:3fd51d7a9cab864652a055aab4c2462895527433f479579f1810546ad7162020
+    - codename: atoll-silver
+      digest: sha256:4f65898091d80da2fc8a41b4ee81f49b6194e11f49dbeb47ba8fe859bf683d17
+      quarantined: missing-or-invalid-signature
+    - codename: canopy-silver
+      digest: sha256:efab6b643b8bd99f66d9064ef4ee820fbc2ea935c205ae6c78ee224bcd075911
   platform/advanced-fabric:
     releases:
     - codename: bora
