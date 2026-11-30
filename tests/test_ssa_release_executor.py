@@ -187,7 +187,7 @@ class Runner:
             body = self.live or {"metadata": {"generation": 2}, "spec": {"replicas": 1},
                                  "status": {"observedGeneration": 2, "availableReplicas": 1}}
             return subprocess.CompletedProcess(argv, 0, json.dumps(body), "")
-        if argv[:3] == ["flux", "pull", "artifact"] and self.pulled_bundle:
+        if argv[:3] == ["gitops", "artifact", "pull"] and self.pulled_bundle:
             Path(argv[argv.index("--output") + 1], "release.bundle").write_bytes(self.pulled_bundle)
         return subprocess.CompletedProcess(argv, 0, "ok", "")
 
@@ -247,7 +247,32 @@ def test_observe_only_dry_run_conflict_is_degraded_without_sensitive_diagnostics
     result = executor.Executor(runner=runner, now=lambda: NOW).reconcile(
         value, operation, bundle_path, tmp_path / "state", verify_signature=False, observe_only=True)
     assert result["outcome"] == "degraded" and result["health"]["status"] == "degraded"
-    assert result["health"]["reason"] == "server-side dry-run unavailable; diagnostics withheld"
+    assert result["health"]["reason"] == (
+        "server-side dry-run rejected (conflict; object=apps/Deployment/demo/demo)")
+    assert "fixture-secret" not in json.dumps(result)
+
+
+@pytest.mark.parametrize(("message", "category"), [
+    ("Error from server (Forbidden): bearer fixture-secret", "forbidden"),
+    ("field manager conflict contains fixture-secret", "conflict"),
+    ("resource is invalid: fixture-secret", "invalid"),
+    ("Error from server (NotFound): fixture-secret", "not-found"),
+    ("request deadline exceeded fixture-secret", "timeout"),
+    ("unexpected backend failure fixture-secret", "rejected"),
+])
+def test_rejection_categories_are_closed_and_redacted(message, category):
+    error=executor.Rejected(message, object_identity="core/ConfigMap/demo/reviewed")
+    reason=executor.safe_rejection_reason("SSA rejected", error)
+    assert reason == f"SSA rejected ({category}; object=core/ConfigMap/demo/reviewed)"
+    assert "fixture-secret" not in reason
+
+
+def test_cli_failure_reports_only_safe_rejection_category_and_reviewed_identity(tmp_path):
+    _, operation, _ = prepare(tmp_path)
+    error=executor.Rejected("Forbidden token=fixture-secret", object_identity="core/ConfigMap/demo/demo")
+    result=executor.cli_failure_result(operation, NOW.isoformat(), error)
+    assert result["health"]["reason"] == (
+        "executor aborted; application state unknown (forbidden; object=core/ConfigMap/demo/demo)")
     assert "fixture-secret" not in json.dumps(result)
 
 
@@ -423,7 +448,8 @@ def test_durable_state_is_a_server_side_apply_configmap(monkeypatch, tmp_path):
     manifest = json.loads(output.read_text())
     assert manifest["apiVersion"] == "v1"
     assert manifest["kind"] == "ConfigMap"
-    assert manifest["metadata"] == {"name": "ssa-state-demo", "namespace": "rook-ceph"}
+    assert manifest["metadata"] == {"name": "ssa-state-demo", "namespace": "rook-ceph",
+                                    "labels": {"delivery.re8ch.com/accepted-state": "true"}}
     assert json.loads(manifest["data"]["accepted-state.json"]) == state
     assert json.loads(manifest["data"]["last-result.json"]) == result
 
@@ -527,7 +553,7 @@ def test_rollback_pull_keeps_oci_scheme(tmp_path):
     failed_operation["bundle"]["digest"] = "sha256:" + "f" * 64
     observed, _ = instance.rollback(previous, manifest, objects, value, failed_operation, "re8ch-release/demo",
                                     executor.Store(tmp_path / "state", "demo"), "drill")
-    pull = next(call[0] for call in runner.calls if call[0][:3] == ["flux", "pull", "artifact"])
+    pull = next(call[0] for call in runner.calls if call[0][:3] == ["gitops", "artifact", "pull"])
     assert pull[3].startswith("oci://registry.example/releases/demo@sha256:")
     assert observed == operation["bundle"]["digest"]
     applied = [json.loads(call[1]) for call in runner.calls if call[0][:2] == ["kubectl", "apply"]]
@@ -558,7 +584,8 @@ def test_failed_rollback_remains_blocked_on_next_cloud_worker(tmp_path, monkeypa
     patch_path = tmp_path / "patch.json"
     materialize.state_patch(cm_path, state_root, "demo", result_path, patch_path)
     patch = json.loads(patch_path.read_text())
-    assert patch["metadata"] == {"resourceVersion": "71"}
+    assert patch["metadata"] == {"resourceVersion": "71",
+                                 "labels": {"delivery.re8ch.com/accepted-state": "true"}}
     assert set(patch["data"]) == {"accepted-state.json"}
     assert json.loads(patch["data"]["accepted-state.json"])["blocked"] is True
     assert "not ready; rollback failed" in json.loads(patch["data"]["accepted-state.json"])["blockedReason"]
@@ -796,6 +823,24 @@ def test_materialized_replay_keeps_publisher_signature_and_actual_repository(tmp
         materialize.request(contract_path, metadata_path, root, replay['bundle']['reference'], replay['bundle']['digest'], output, action='rollback', replay_only=True)
 
 
+def test_materialized_explicit_rollback_preserves_approval_reference(tmp_path, monkeypatch):
+    import yaml
+    value, replay, _path, root, _runner, _instance = prepared_cloud_replay(tmp_path)
+    contract_path = tmp_path / 'contract.yaml'; contract_path.write_text(yaml.safe_dump(value))
+    metadata_path = tmp_path / 'metadata.json'; metadata_path.write_text(json.dumps({
+        'payloadDigest': replay['bundle']['payloadDigest'], 'inventoryDigest': replay['inventoryDigest']}))
+    for key, value_env in {'GITHUB_REPOSITORY': 're8ch/service-backend', 'GITHUB_REF': 'refs/heads/main',
+                           'GITHUB_SHA': 'a' * 40, 'GITHUB_RUN_ID': '123'}.items():
+        monkeypatch.setenv(key, value_env)
+    output = tmp_path / 'rollback.json'
+    materialize.request(contract_path, metadata_path, root, replay['bundle']['reference'],
+                        replay['bundle']['digest'], output, action='rollback',
+                        approval_ref='issue://3622/approved')
+    operation = json.loads(output.read_text())
+    assert operation['action'] == 'rollback'
+    assert operation['approvalRef'] == 'issue://3622/approved'
+
+
 def test_first_health_timeout_persists_failed_result_without_acceptance(tmp_path,monkeypatch):
     import itertools
     import uuid
@@ -812,7 +857,8 @@ def test_first_health_timeout_persists_failed_result_without_acceptance(tmp_path
     cm=tmp_path/'cm.json';cm.write_text(json.dumps({'metadata':{'name':'ssa-state-demo','namespace':'demo','resourceVersion':'7'},'data':{}}))
     result_path=tmp_path/'result.json';result_path.write_text(json.dumps(result));patch=tmp_path/'patch.json'
     materialize.state_patch(cm,root,'demo',result_path,patch)
-    payload=json.loads(patch.read_text());assert payload['metadata']=={'resourceVersion':'7'}
+    payload=json.loads(patch.read_text());assert payload['metadata']=={
+        'resourceVersion':'7','labels':{'delivery.re8ch.com/accepted-state':'true'}}
     assert set(payload['data'])=={'last-result.json'}
     cm.write_text(json.dumps({'metadata':{'name':'ssa-state-demo','namespace':'demo','resourceVersion':'8'},'data':payload['data']}))
     hydrated=tmp_path/'hydrated';materialize.hydrate(cm,hydrated,'demo')

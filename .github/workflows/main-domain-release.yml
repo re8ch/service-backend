@@ -60,8 +60,7 @@ jobs:
         with: {fetch-depth: 0}
       - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415 # v4
         with: {version: v1.33.1}
-      - uses: fluxcd/flux2/action@dede56a8fdcd1e0edca28630a979a51415bb56f8
-        with: {version: '2.9.5'}
+      - uses: ./.github/actions/setup-gitops-cli
       - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62 # v3.10.0
         with:
           install-dir: ${{ runner.temp }}/cosign-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
@@ -100,7 +99,7 @@ jobs:
             python operations/releases/unified_bundle.py --contract "$CONTRACT" --rendered "$RUNNER_TEMP/rendered.yaml" \
               --output "$RUNNER_TEMP/release.bundle" > "$RUNNER_TEMP/bundle-metadata.json"
             install -d "$RUNNER_TEMP/oci"; cp "$RUNNER_TEMP/release.bundle" "$RUNNER_TEMP/bundle-metadata.json" "$RUNNER_TEMP/oci/"
-            flux push artifact "${reference}:run-${GITHUB_RUN_ID}" --path "$RUNNER_TEMP/oci" --reproducible \
+            gitops artifact push "${reference}:run-${GITHUB_RUN_ID}" --path "$RUNNER_TEMP/oci" --reproducible \
               --source "https://github.com/${GITHUB_REPOSITORY}" --revision "main@sha1:${GITHUB_SHA}" \
               --annotations "delivery.re8ch.com/release-id=${fields[2]}" --output json > "$RUNNER_TEMP/oci-result.json"
             oci_digest="$(jq -r .digest "$RUNNER_TEMP/oci-result.json")"; immutable="${reference#oci://}@${oci_digest}"
@@ -137,8 +136,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415 # v4
         with: {version: v1.33.1}
-      - uses: fluxcd/flux2/action@dede56a8fdcd1e0edca28630a979a51415bb56f8
-        with: {version: '2.9.5'}
+      - uses: ./.github/actions/setup-gitops-cli
       - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62 # v3.10.0
         with:
           install-dir: ${{ runner.temp }}/cosign-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
@@ -204,7 +202,7 @@ jobs:
           immutable="${OCI_REFERENCE#oci://}@${OCI_DIGEST}"
           cosign verify --certificate-identity '${{ needs.validate.outputs.signer }}' \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com "$immutable" >/dev/null
-          flux pull artifact "${OCI_REFERENCE}@${OCI_DIGEST}" --output "$RUNNER_TEMP/pulled"
+          gitops artifact pull "${OCI_REFERENCE}@${OCI_DIGEST}" --output "$RUNNER_TEMP/pulled"
           takeover_args=(--action reconcile)
           if [[ "$RELEASE_MODE" == reset ]]; then takeover_args=(--action reset); fi
           if [[ "$REVIEWED_TAKEOVER" == true ]]; then
@@ -220,6 +218,9 @@ jobs:
             takeover_args=(--action force-reconcile --force-object "$takeover_object")
             if [[ "$RELEASE_ID" == main-operations-ui-headlamp ]]; then
               takeover_args+=(--force-object core/ConfigMap/headlamp/headlamp-public-edge-v033-mb4t89f2c6)
+            fi
+            if [[ "$RELEASE_ID" == main-tenant-runtime-ai-operations ]]; then
+              takeover_args+=(--force-object core/ConfigMap/ai-operations/cloud-cluster-bindings)
             fi
             if [[ "$RELEASE_ID" == main-tenant-runtime-platform-bootstrap-admission ]]; then
               takeover_args+=(--force-object admissionregistration.k8s.io/ValidatingAdmissionPolicyBinding/_/github-tenant-platform-bootstrap)

@@ -62,6 +62,15 @@ func fixtureBackend(endpoint string) platformBackend {
 	b.URL = endpoint
 	return b
 }
+
+func TestDefaultRegistryPublishesAuthenticatedOpsAdminBackend(t *testing.T) {
+	b := platformBackends["ops_admin"]
+	if b.URL != "http://mcp-ops-admin-vmcp-internal.toolhive-system.svc.cluster.local:8088/mcp" ||
+		b.Namespace != "toolhive-system" || b.Secret != "ops-mcp-admin-upstream" ||
+		b.SecretKey != "x-ops-token" || b.Header != "X-Ops-Token" || b.AuthMode != "" {
+		t.Fatalf("unsafe ops admin backend: %#v", b)
+	}
+}
 func TestRegistryAcceptsInternalNoAuthNativeMCP(t *testing.T) {
 	doc, err := decodePlatformRegistry([]byte(`{"version":1,"backends":{"pg_re8ch":{"url":"http://studio.namespace.svc.cluster.local:3000/mcp","authMode":"none"}}}`))
 	if err != nil {

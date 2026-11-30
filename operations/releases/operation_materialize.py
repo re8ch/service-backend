@@ -15,6 +15,7 @@ import yaml
 
 from unified_bundle import canonical, digest, validate_schema
 from main_domain_profile import replay_provenance
+from cluster_receipt import materialize as materialize_receipt, outbox_key
 
 
 def state_configmap_name(release_id: str) -> str:
@@ -90,7 +91,8 @@ def hydrate(configmap: Path, state_dir: Path, release_id: str) -> None:
 
 
 def request(contract_path: Path, metadata_path: Path, state_dir: Path, reference: str,
-            oci_digest: str, output: Path, action: str = "reconcile", force_objects: list[str] | None = None, replay_only: bool = False) -> None:
+            oci_digest: str, output: Path, action: str = "reconcile", force_objects: list[str] | None = None,
+            replay_only: bool = False, approval_ref: str | None = None) -> None:
     contract = yaml.safe_load(contract_path.read_text())
     validate_schema(contract, "release-contract.schema.json")
     metadata = json.loads(metadata_path.read_text())
@@ -125,6 +127,8 @@ def request(contract_path: Path, metadata_path: Path, state_dir: Path, reference
         operation["previousApprovedDigest"] = state["appliedDigest"]
     if force_objects:
         operation["forceConflictObjects"] = sorted(force_objects)
+    if approval_ref:
+        operation["approvalRef"] = approval_ref
     validate_schema(operation, "release-operation.schema.json")
     output.write_text(compact(operation))
 
@@ -137,7 +141,8 @@ def persist(state_dir: Path, release_id: str, result_path: Path, output: Path) -
     output.write_text(compact({
         "apiVersion": "v1",
         "kind": "ConfigMap",
-        "metadata": {"name": state_configmap_name(release_id), "namespace": "rook-ceph"},
+        "metadata": {"name": state_configmap_name(release_id), "namespace": "rook-ceph",
+                     "labels": {"delivery.re8ch.com/accepted-state": "true"}},
         "data": {"accepted-state.json": compact(state), "last-result.json": compact(result)},
     }))
 
@@ -165,8 +170,30 @@ def state_patch(configmap: Path, state_dir: Path, release_id: str, result_path: 
             raise ValueError("result belongs to another release")
         if result != json.loads(original.get("last-result.json", "{}")):
             changed["last-result.json"] = compact(result)
+    if "accepted-state.json" in changed and "last-result.json" in changed:
+        state = json.loads(changed["accepted-state.json"])
+        result = json.loads(changed["last-result.json"])
+        if state.get("clusterBindingDigest"):
+            receipt_source = {
+                "metadata": {
+                    "namespace": metadata.get("namespace"), "name": metadata.get("name"),
+                    "uid": metadata.get("uid"), "resourceVersion": metadata.get("resourceVersion"),
+                    "labels": {"delivery.re8ch.com/accepted-state": "true"},
+                },
+                "data": {"accepted-state.json": compact(state), "last-result.json": compact(result)},
+            }
+            receipt = materialize_receipt(
+                receipt_source, state["clusterRef"], state["clusterBindingDigest"])
+            key = outbox_key(result["operationId"])
+            existing = original.get(key)
+            encoded = compact(receipt)
+            if existing is not None and existing != encoded:
+                raise ValueError("immutable receipt outbox entry changed")
+            changed[key] = encoded
     if changed:
-        output.write_text(compact({"metadata": {"resourceVersion": metadata["resourceVersion"]}, "data": changed}))
+        output.write_text(compact({"metadata": {"resourceVersion": metadata["resourceVersion"],
+                                                "labels": {"delivery.re8ch.com/accepted-state": "true"}},
+                                   "data": changed}))
     else:
         output.unlink(missing_ok=True)
 
@@ -184,6 +211,7 @@ def main() -> int:
     make.add_argument("--action", choices=["reconcile", "force-reconcile", "reset", "suspend", "resume", "rollback"], default="reconcile")
     make.add_argument("--force-object", action="append", default=[])
     make.add_argument("--replay-only", action="store_true")
+    make.add_argument("--approval-ref")
     save = sub.add_parser("persist")
     save.add_argument("--state-dir", type=Path, required=True); save.add_argument("--release-id", required=True)
     save.add_argument("--result", type=Path, required=True); save.add_argument("--output", type=Path, required=True)
@@ -203,7 +231,7 @@ def main() -> int:
     patch.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "hydrate": hydrate(args.configmap, args.state_dir, args.release_id)
-    elif args.command == "request": request(args.contract, args.metadata, args.state_dir, args.reference, args.digest, args.output, args.action, args.force_object, args.replay_only)
+    elif args.command == "request": request(args.contract, args.metadata, args.state_dir, args.reference, args.digest, args.output, args.action, args.force_object, args.replay_only, args.approval_ref)
     elif args.command == "persist": persist(args.state_dir, args.release_id, args.result, args.output)
     elif args.command == "accepted-bundle": print(compact(accepted_bundle(args.configmap, args.contract)))
     elif args.command == "replay-decision": print(replay_decision(args.configmap, args.contract))

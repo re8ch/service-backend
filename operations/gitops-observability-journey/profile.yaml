@@ -1,0 +1,32 @@
+apiVersion: acceptance.re8ch.com/v1alpha1
+kind: GitOpsRuntimeJourneyProfile
+metadata:
+  name: observability-grafana-recovery-sandbox
+spec:
+  service: observability-grafana-recovery
+  environment: sandbox
+  authority:
+    domain: observability-metering
+    repository: siren-observer/observability-gitops
+    ref: refs/heads/main
+    workflow: .github/workflows/static-release.yml
+    protectedEnvironment: release-executor-observability-metering
+    writer: bounded-cloud-ssa
+  target:
+    clusterRef: re8ch
+    namespace: observability-system
+  release:
+    releaseId: observability-metering
+    objectSelector: apps/Deployment/observability-system/re8ch-grafana
+  status:
+    phases: [accepted, applied, healthy]
+    receiptSource: cluster
+  functionalProbe:
+    transport: tenant-mcp
+    tool: service_instance_list
+    serviceClass: observability.grafana.v1
+    phase: Ready
+    selection: exactly-one
+  rollback:
+    target: previous-healthy
+    repeatFunctionalProbe: true

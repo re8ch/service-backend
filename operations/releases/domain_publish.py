@@ -259,12 +259,12 @@ def publish(modules, out, bootstrap=False):
             rendered = yaml.safe_dump_all(bundle_documents(module, bootstrap), sort_keys=False).encode()
             (directory / "resources.yaml").write_bytes(rendered)
             (directory / "kustomization.yaml").write_text("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [resources.yaml]\n")
-            raw = subprocess.check_output(["flux", "push", "artifact", "oci://" + repository + ":" + codename,
+            raw = subprocess.check_output(["gitops", "artifact", "push", "oci://" + repository + ":" + codename,
                 "--path", temporary, "--source", "https://github.com/re8ch/service-backend",
                 "--revision", "main@sha1:" + revision, "--annotations", "delivery.re8ch.com/revision=" + revision,
                 # OSS-backed Harbor commits currently take about six minutes.
-                # Keep the operation bounded, but above Flux CLI's five-minute
-                # default so a successful registry commit is not abandoned.
+                # Keep the operation bounded, but above the ordinary release
+                # timeout so a successful registry commit is not abandoned.
                 "--timeout", "15m", "--reproducible", "--output", "json"], cwd=ROOT)
             digest = json.loads(raw)["digest"]
         descriptor = {"apiVersion": "delivery.re8ch.com/v1alpha1", "kind": "DomainRelease", "module": module,

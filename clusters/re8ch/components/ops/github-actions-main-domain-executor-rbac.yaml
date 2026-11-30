@@ -1631,6 +1631,7 @@ rules:
   resources:
   - namespaces
   resourceNames:
+  - gitops-system
   - kueue-system
   - kyverno
   - scheduler-system

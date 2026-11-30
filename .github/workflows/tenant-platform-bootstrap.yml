@@ -6,7 +6,7 @@ on:
         description: Exact tenant cutover bootstrap profile
         required: true
         type: choice
-        options: [seed-access, pg-re8ch-exact-access, pg-re8ch-credential-access, catalog-runtime-exact-access, tenant-service-api-exact-access]
+        options: [seed-access, pg-re8ch-exact-access, pg-re8ch-credential-access, catalog-runtime-exact-access, tenant-service-api-exact-access, agent-domain-access, toolhive-domain-access]
       execute: {description: Apply after the bounded server-side preview, default: false, type: boolean}
 permissions: {contents: read}
 concurrency:
@@ -27,8 +27,7 @@ jobs:
       with: {persist-credentials: false}
     - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415
       with: {version: v1.33.1}
-    - uses: fluxcd/flux2/action@dede56a8fdcd1e0edca28630a979a51415bb56f8
-      with: {version: '2.9.5'}
+    - uses: ./.github/actions/setup-gitops-cli
     - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62
     - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
       with:
@@ -41,7 +40,7 @@ jobs:
       run: |
         set -euo pipefail
         case '${{ inputs.target }}' in
-          seed-access|pg-re8ch-exact-access|pg-re8ch-credential-access|catalog-runtime-exact-access|tenant-service-api-exact-access) ;;
+          seed-access|pg-re8ch-exact-access|pg-re8ch-credential-access|catalog-runtime-exact-access|tenant-service-api-exact-access|agent-domain-access|toolhive-domain-access) ;;
           *) exit 1;;
         esac
         source_path="operations/releases/tenant-platform-bootstrap/${{ inputs.target }}"
@@ -53,7 +52,7 @@ jobs:
         reference="oci://ghcr.io/re8ch/service-backend-release/$release_id"
         install -d "$RUNNER_TEMP/oci"
         cp "$RUNNER_TEMP/release.bundle" "$RUNNER_TEMP/bundle-metadata.json" "$RUNNER_TEMP/oci/"
-        flux push artifact "$reference:run-${GITHUB_RUN_ID}" --path "$RUNNER_TEMP/oci" --reproducible \
+        gitops artifact push "$reference:run-${GITHUB_RUN_ID}" --path "$RUNNER_TEMP/oci" --reproducible \
           --source "https://github.com/${GITHUB_REPOSITORY}" --revision "main@sha1:${GITHUB_SHA}" \
           --annotations "delivery.re8ch.com/release-id=$release_id" --output json > "$RUNNER_TEMP/oci-result.json"
         digest="$(jq -r .digest "$RUNNER_TEMP/oci-result.json")"
@@ -90,6 +89,13 @@ jobs:
           test "$(kubectl auth can-i escalate role/github-tenant-platform-bootstrap -n "$ns")" = yes
           test "$(kubectl auth can-i bind role/github-tenant-platform-bootstrap -n "$ns")" = yes
           test "$(kubectl auth can-i delete role/github-tenant-platform-bootstrap -n "$ns")" = no
+        elif [[ '${{ inputs.target }}' == toolhive-domain-access ]]; then
+          test "$ns" = toolhive-system
+          role=agent-runtime-domain-toolhive-system
+          test "$(kubectl auth can-i patch "role/$role" -n "$ns")" = yes
+          test "$(kubectl auth can-i escalate "role/$role" -n "$ns")" = yes
+          test "$(kubectl auth can-i create roles -n "$ns")" = no
+          test "$(kubectl auth can-i create rolebindings -n "$ns")" = no
         elif [[ '${{ inputs.target }}' == pg-re8ch-credential-access ]]; then
           test "$(kubectl auth can-i create roles -n "$ns")" = yes
           test "$(kubectl auth can-i create rolebindings -n "$ns")" = yes
@@ -103,6 +109,7 @@ jobs:
             pg-re8ch-exact-access) role=agent-runtime-exact-pg-re8ch-mcp ;;
             catalog-runtime-exact-access) role=agent-runtime-exact-catalog-runtime-manager ;;
             tenant-service-api-exact-access) role=agent-runtime-exact-tenant-service-api-manager ;;
+            agent-domain-access) role=agent-runtime-domain-tenant-infrastructure ;;
             *) exit 1 ;;
           esac
           test "$(kubectl auth can-i create configmaps -n "$ns")" = yes
@@ -122,10 +129,20 @@ jobs:
       run: |
         set -euo pipefail
         materialize_args=()
-        if [[ '${{ inputs.target }}' == catalog-runtime-exact-access ]]; then
-          materialize_args=(--action force-reconcile --force-object \
-            rbac.authorization.k8s.io/Role/tenant-infrastructure/agent-runtime-exact-catalog-runtime-manager)
-        fi
+        case '${{ inputs.target }}' in
+          catalog-runtime-exact-access)
+            materialize_args=(--action force-reconcile --force-object \
+              rbac.authorization.k8s.io/Role/tenant-infrastructure/agent-runtime-exact-catalog-runtime-manager) ;;
+          seed-access)
+            materialize_args=(--action force-reconcile --force-object \
+              rbac.authorization.k8s.io/Role/tenant-infrastructure/github-tenant-platform-bootstrap) ;;
+          agent-domain-access)
+            materialize_args=(--action force-reconcile --force-object \
+              rbac.authorization.k8s.io/Role/tenant-infrastructure/agent-runtime-domain-tenant-infrastructure) ;;
+          toolhive-domain-access)
+            materialize_args=(--action force-reconcile --force-object \
+              rbac.authorization.k8s.io/Role/toolhive-system/agent-runtime-domain-toolhive-system) ;;
+        esac
         preview_root="$RUNNER_TEMP/preview-state"; install -d "$preview_root/state" "$preview_root/results/$RELEASE_ID"
         python operations/releases/operation_materialize.py request --contract "$CONTRACT" \
           --metadata "$RUNNER_TEMP/bundle-metadata.json" --state-dir "$preview_root" \
@@ -163,6 +180,12 @@ jobs:
           tenant-service-api-exact-access)
             state=ssa-state-agent-runtime-exact-tenant-service-api-manager
             role=agent-runtime-exact-tenant-service-api-manager ;;
+          agent-domain-access)
+            kubectl get role/agent-runtime-domain-tenant-infrastructure -n "$ns" -o name
+            exit 0 ;;
+          toolhive-domain-access)
+            kubectl get role/agent-runtime-domain-toolhive-system -n "$ns" -o name
+            exit 0 ;;
           pg-re8ch-credential-access)
             kubectl get role/pg-re8ch-mcp-upstream-credential rolebinding/pg-re8ch-mcp-upstream-credential \
               -n "$ns" -o name

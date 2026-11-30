@@ -26,3 +26,4 @@ resources:
 - identity-data-routes.yaml
 - identity-rest-ro.yaml
 - ledger-service-catalog.yaml
+- agent-town-presence.yaml

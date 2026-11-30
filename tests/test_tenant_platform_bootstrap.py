@@ -2,6 +2,8 @@ import pathlib
 import subprocess
 import yaml
 
+from operations.releases import tenant_platform_bootstrap
+
 ROOT=pathlib.Path(__file__).parents[1]
 def docs(path): return [d for d in yaml.safe_load_all((ROOT/path).read_text()) if d]
 
@@ -11,13 +13,17 @@ EXACT_PROFILES = {
     'tenant-service-api-exact-access': 'agent-runtime-exact-tenant-service-api-manager',
 }
 ALL_PROFILES = ('seed-access', *EXACT_PROFILES, 'pg-re8ch-credential-access')
+DOMAIN_ACCESS_PROFILE = 'agent-domain-access'
+TOOLHIVE_DOMAIN_ACCESS_PROFILE = 'toolhive-domain-access'
+ALL_PROFILES = (*ALL_PROFILES, DOMAIN_ACCESS_PROFILE, TOOLHIVE_DOMAIN_ACCESS_PROFILE)
 
 def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
     text=(ROOT/'.github/workflows/tenant-platform-bootstrap.yml').read_text()
     assert ('options: [seed-access, pg-re8ch-exact-access, pg-re8ch-credential-access, '
-            'catalog-runtime-exact-access, tenant-service-api-exact-access]') in text
+            'catalog-runtime-exact-access, tenant-service-api-exact-access, '
+            'agent-domain-access, toolhive-domain-access]') in text
     assert 'platform-bootstrap-tenant-infrastructure' in text
-    assert 'unified_bundle.py' in text and 'flux push artifact' in text and 'cosign sign' in text
+    assert 'unified_bundle.py' in text and 'gitops artifact push' in text and 'cosign sign' in text
     assert 'operations/releases/ssa_executor.py --observe-only' in text
     assert 'operations/releases/ssa_executor.py --apply-only' in text
     assert 'kubectl apply' not in text and '--force-conflicts' not in text
@@ -25,8 +31,15 @@ def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
     assert 'materialize_args=(--action force-reconcile --force-object' in text
     assert ('rbac.authorization.k8s.io/Role/tenant-infrastructure/'
             'agent-runtime-exact-catalog-runtime-manager') in text
+    assert ('rbac.authorization.k8s.io/Role/tenant-infrastructure/'
+            'github-tenant-platform-bootstrap') in text
+    assert ('rbac.authorization.k8s.io/Role/tenant-infrastructure/'
+            'agent-runtime-domain-tenant-infrastructure') in text
+    assert ('rbac.authorization.k8s.io/Role/toolhive-system/'
+            'agent-runtime-domain-toolhive-system') in text
     assert ('seed-access|pg-re8ch-exact-access|pg-re8ch-credential-access|'
-            'catalog-runtime-exact-access|tenant-service-api-exact-access') in text
+            'catalog-runtime-exact-access|tenant-service-api-exact-access|'
+            'agent-domain-access|toolhive-domain-access') in text
     assert 'preview_root=' in text and 'apply_root=' in text
     assert 'preview-operation.json' in text and 'apply-operation.json' in text
     assert 'escalate role/pg-re8ch-mcp-upstream-credential' in text
@@ -35,6 +48,7 @@ def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
     assert 'list secrets -n supabase-pg-re8ch' in text and 'impersonate users' in text
     for role in EXACT_PROFILES.values():
         assert role in text
+    assert 'role/agent-runtime-domain-tenant-infrastructure' in text
     assert 'agent-runtime-exact-tenant-api-manager' not in text
 
 def test_bootstrap_profiles_are_exact_and_credential_safe():
@@ -54,7 +68,13 @@ def test_bootstrap_profiles_are_exact_and_credential_safe():
             'name':'re8ch:release-executor:agent-runtime'}]
         assert any(rule['verbs']==['create'] for rule in exact[1]['rules'])
         assert all('secrets' not in rule['resources'] for rule in exact[1]['rules'])
-        assert all('delete' not in rule['verbs'] for rule in exact[1]['rules'])
+        delete_rules=[rule for rule in exact[1]['rules'] if 'delete' in rule['verbs']]
+        if name == 'catalog-runtime-exact-access':
+            assert delete_rules == [{
+                'apiGroups':[''], 'resources':['persistentvolumeclaims'],
+                'resourceNames':['re8ch-catalog-runtime-state'], 'verbs':['delete']}]
+        else:
+            assert delete_rules == []
     assert [(d['kind'],d['metadata']['name']) for d in credential] == [
         ('Role','pg-re8ch-mcp-upstream-credential'),
         ('RoleBinding','pg-re8ch-mcp-upstream-credential')]
@@ -69,6 +89,9 @@ def test_bootstrap_profiles_are_exact_and_credential_safe():
     assert {'apiGroups':['networking.k8s.io'], 'resources':['ingresses'],
             'resourceNames':['catalog-runtime-dns-authority'],
             'verbs':['get','patch','update']} in catalog['rules']
+    assert {'apiGroups':[''], 'resources':['persistentvolumeclaims'],
+            'resourceNames':['re8ch-catalog-runtime-state'],
+            'verbs':['delete']} in catalog['rules']
     pg=exact_profiles['pg-re8ch-exact-access'][1]
     assert {'apiGroups':['networking.k8s.io'],
             'resources':['networkpolicies','ingresses'],
@@ -80,6 +103,38 @@ def test_bootstrap_profiles_are_exact_and_credential_safe():
             'resourceNames':['tenant-control-controller','tenant-service-api'],
             'verbs':['get','patch','update']} in tenant_service['rules']
 
+    domain=docs(
+        'operations/releases/tenant-platform-bootstrap/'
+        'agent-domain-access/resources.yaml')
+    assert [(d['kind'],d['metadata']['name']) for d in domain] == [
+        ('Role','agent-runtime-domain-tenant-infrastructure')]
+    assert {'apiGroups':['apps'], 'resources':['deployments'],
+            'resourceNames':['admin-api','postgresql-provider'],
+            'verbs':['get','patch','update']} in domain[0]['rules']
+    assert {'apiGroups':[''], 'resources':['pods','events'],
+            'verbs':['get','list']} in domain[0]['rules']
+    assert all('secrets' not in rule['resources'] for rule in domain[0]['rules'])
+    assert all(not ({'create','delete','bind','escalate','impersonate'} & set(rule['verbs']))
+               for rule in domain[0]['rules'])
+
+    toolhive=docs(
+        'operations/releases/tenant-platform-bootstrap/'
+        'toolhive-domain-access/resources.yaml')
+    assert [(d['kind'],d['metadata']['name']) for d in toolhive] == [
+        ('Role','agent-runtime-domain-toolhive-system')]
+    service_accounts=next(rule for rule in toolhive[0]['rules']
+                          if rule['resources']==['serviceaccounts'])
+    assert 're8ch-catalog-runtime-backend' in service_accounts['resourceNames']
+    expected_verbs = ['get','create','patch','update','delete']
+    assert service_accounts['verbs'] == expected_verbs
+    assert all(rule['verbs'] == expected_verbs for rule in toolhive[0]['rules']
+               if rule.get('resourceNames'))
+    assert all(rule['verbs'] == ['get','list'] for rule in toolhive[0]['rules']
+               if not rule.get('resourceNames'))
+    assert all('secrets' not in rule['resources'] for rule in toolhive[0]['rules'])
+    assert all('*' not in rule['resources'] and '*' not in rule['verbs']
+               for rule in toolhive[0]['rules'])
+
 def test_profiles_compile_against_their_strict_contracts(tmp_path):
     for name in ALL_PROFILES:
         rendered=subprocess.check_output(['kubectl','kustomize',
@@ -90,18 +145,31 @@ def test_profiles_compile_against_their_strict_contracts(tmp_path):
             '--rendered',str(rendered_path),'--output',str(tmp_path/f'{name}.bundle')],
             cwd=ROOT,check=True,capture_output=True,text=True)
 
-def test_only_existing_catalog_role_allows_reviewed_ownership_takeover():
+def test_only_reviewed_existing_roles_allow_ownership_takeover():
     contracts = {
         name: yaml.safe_load((ROOT / 'contracts/releases/bootstrap' /
             f'tenant-platform-bootstrap-{name}.yaml').read_text())
         for name in ALL_PROFILES
     }
-    force_object = ('rbac.authorization.k8s.io/Role/tenant-infrastructure/'
-                    'agent-runtime-exact-catalog-runtime-manager')
-    assert contracts['catalog-runtime-exact-access']['spec']['authorization'][
-        'forceConflictObjects'] == [force_object]
+    allowed = {
+        'catalog-runtime-exact-access':
+            'rbac.authorization.k8s.io/Role/tenant-infrastructure/'
+            'agent-runtime-exact-catalog-runtime-manager',
+        'seed-access':
+            'rbac.authorization.k8s.io/Role/tenant-infrastructure/'
+            'github-tenant-platform-bootstrap',
+        'agent-domain-access':
+            'rbac.authorization.k8s.io/Role/tenant-infrastructure/'
+            'agent-runtime-domain-tenant-infrastructure',
+        'toolhive-domain-access':
+            'rbac.authorization.k8s.io/Role/toolhive-system/'
+            'agent-runtime-domain-toolhive-system',
+    }
+    for name, force_object in allowed.items():
+        assert contracts[name]['spec']['authorization'][
+            'forceConflictObjects'] == [force_object]
     for name, contract in contracts.items():
-        if name != 'catalog-runtime-exact-access':
+        if name not in allowed:
             assert 'forceConflictObjects' not in contract['spec']['authorization']
 
 def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
@@ -115,11 +183,14 @@ def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
     assert "'agent-runtime-exact-catalog-runtime-manager'" in expression
     assert "'ssa-state-agent-runtime-exact-tenant-service-api-manager'" in expression
     assert "'agent-runtime-exact-tenant-service-api-manager'" in expression
+    assert "'agent-runtime-domain-tenant-infrastructure'" in expression
+    assert "'agent-runtime-domain-toolhive-system'" in expression
     assert "'pg-re8ch-mcp-upstream-credential'" in expression
     resources=policies['github-tenant-platform-bootstrap']['spec']['matchConstraints']['resourceRules'][0]['resources']
     assert 'rolebindings' in resources
     validations='\n'.join(item['expression'] for item in
                           policies['github-tenant-platform-bootstrap']['spec']['validations'])
+    assert 'stalwart-agent-tools-shadow-v2' in validations
     assert "object.rules ==" in validations
     assert "object.roleRef ==" in validations and "object.subjects ==" in validations
     assert "object.subjects.size() == 1" in validations
@@ -143,7 +214,8 @@ def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
     assert all('secrets' not in rule['resources'] for rule in all_rules)
     bootstrap=roles['github-tenant-platform-bootstrap']['rules']
     assert next(rule for rule in bootstrap if rule['resources']==['roles'] and
-                rule.get('resourceNames'))['resourceNames'] == list(EXACT_PROFILES.values())
+                rule.get('resourceNames'))['resourceNames'] == [
+                    *EXACT_PROFILES.values(), 'agent-runtime-domain-tenant-infrastructure']
     assert next(rule for rule in bootstrap if rule['resources']==['rolebindings'] and
                 rule.get('resourceNames'))['resourceNames'] == list(EXACT_PROFILES.values())
 
@@ -153,3 +225,12 @@ def test_authentication_configuration_binds_only_exact_workflow():
     assert "claims.workflow_ref == 're8ch/service-backend/.github/workflows/tenant-platform-bootstrap.yml@refs/heads/main'" in text
     assert "claims.environment == 'platform-bootstrap-tenant-infrastructure'" in text
     assert "['re8ch:platform-bootstrap:tenant-infrastructure']" in text
+
+
+def test_legacy_domain_materializer_tracks_current_postgresql_inventory():
+    allowed=tenant_platform_bootstrap.ALLOWED
+    assert ('apps/v1','Deployment','postgresql-provider') in allowed
+    assert ('v1','ServiceAccount','postgresql-provider') in allowed
+    assert ('networking.k8s.io/v1','NetworkPolicy','postgresql-provider') in allowed
+    assert ('tenancy.re8ch.com/v1alpha1','TenantServiceInstance','mcp-catalog-runtime') in allowed
+    assert ('apps/v1','Deployment','tenant-api') not in allowed

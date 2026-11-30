@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://re8ch.com/schemas/gitops-operation.schema.json",
+  "title": "GitOps cloud operation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "operationId", "planId", "releaseId", "target", "requestedDigest", "phase", "github"],
+  "properties": {
+    "apiVersion": {"const": "delivery.re8ch.com/gitops-operation/v1alpha1"},
+    "operationId": {"type": "string", "pattern": "^op_[0-9a-f]{24}$"},
+    "planId": {"type": "string", "pattern": "^pln_[0-9a-f]{24}$"},
+    "releaseId": {"type": "string", "minLength": 1},
+    "target": {
+      "type": "object", "additionalProperties": false, "required": ["clusterRef", "namespace"],
+      "properties": {"clusterRef": {"type": "string", "minLength": 1}, "namespace": {"type": "string", "minLength": 1}}
+    },
+    "requestedDigest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "action": {"enum": ["apply", "rollback"]},
+    "sourceOperationId": {"type": "string", "pattern": "^op_[0-9a-f]{24}$"},
+    "authorizationId": {"type": "string", "pattern": "^rba_[0-9a-f]{24}$"},
+    "executorOperationId": {"type": "string", "format": "uuid"},
+    "phase": {"enum": ["queued", "building", "applying", "accepted", "applied", "healthy", "functional", "degraded", "rejected"]},
+    "github": {
+      "type": "object", "additionalProperties": false, "required": ["repository", "workflow", "ref", "runId"],
+      "properties": {
+        "repository": {"type": "string"}, "workflow": {"type": "string"},
+        "ref": {"const": "main"}, "runId": {"type": ["integer", "string"]}
+      }
+    },
+    "receipt": {"type": "object"},
+    "functional": {"type": "object"},
+    "reason": {"type": "string"},
+    "nextAction": {"type": "string"}
+  }
+}
