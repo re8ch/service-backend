@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"regexp"
 	"sync/atomic"
 	"testing"
 
@@ -22,7 +23,7 @@ func TestAdminDatabaseGovernanceIsOrganizationBoundInventoryFirstAndIdempotent(t
 	upstream := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return admin }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}))
 	defer upstream.Close()
 	path := filepath.Join(t.TempDir(), "modules.json")
-	writeRegistry(t, path, map[string]platformBackend{"tenant_admin": {URL: upstream.URL, AuthMode: "none"}})
+	writeRegistry(t, path, map[string]platformBackend{"ops_admin": {URL: upstream.URL, AuthMode: "none"}})
 	t.Setenv("PLATFORM_MODULE_REGISTRY", path)
 	s := &server{}
 	var err error
@@ -40,6 +41,9 @@ func TestAdminDatabaseGovernanceIsOrganizationBoundInventoryFirstAndIdempotent(t
 	inventory, inventoryHash, err := adminDatabaseInventory()
 	if err != nil || inventory["organizationRef"] != "admin" || inventory["credentialMaterialReturned"] != false {
 		t.Fatalf("unsafe inventory: %#v %v", inventory, err)
+	}
+	if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(inventoryHash) {
+		t.Fatalf("inventory hash does not match the published write contract: %q", inventoryHash)
 	}
 	input := map[string]any{
 		"database": "re8ch_billing", "sql": "select 1", "readOnly": false,

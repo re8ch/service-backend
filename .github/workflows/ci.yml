@@ -238,6 +238,11 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: git submodule update --init catalogs/platform/modules/connectool/source
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version-file: operations/gitops-cli/go.mod
+          cache-dependency-path: operations/gitops-cli/go.sum
+      - run: go test -C operations/gitops-cli ./...
       - uses: ./.github/actions/setup-native-yaml
       - run: python -m pip install 'PyYAML>=6.0.2' 'pytest>=8.3'
       - run: python -m pytest -q tests/test_connectool_delivery.py tests/test_tenant_release_signing.py

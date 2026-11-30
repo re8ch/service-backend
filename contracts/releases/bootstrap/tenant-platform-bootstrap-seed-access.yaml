@@ -23,6 +23,8 @@ spec:
     objectNames: [github-tenant-platform-bootstrap]
     allowClusterScoped: false
     requireExisting: true
+    forceConflictObjects:
+    - rbac.authorization.k8s.io/Role/tenant-infrastructure/github-tenant-platform-bootstrap
   inventory: {digest: sha256:d7c06eff24894972edfec4112f6da38e3ec60c0559a29ec9825ddea5b185c746}
   lifecycle:
     prune: false

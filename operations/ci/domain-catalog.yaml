@@ -91,6 +91,7 @@ domains:
       - operations/developer-context/**
       - operations/github-policy-reviewer/**
       - clusters/re8ch/components/gitops-events/**
+      - clusters/re8ch/components/gitops-receipts/**
       - catalogs/**
       - indexes/**
       - workspace/**
@@ -107,6 +108,7 @@ domains:
     roots:
       - platform/workspace-controller
       - clusters/re8ch/components/gitops-events
+      - clusters/re8ch/components/gitops-receipts
       - platform/git-workspaces
       - clusters/re8ch/components/codex-app-server-console
       - clusters/re8ch/components/ai-operations/sandbox-trials

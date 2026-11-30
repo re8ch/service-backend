@@ -34,6 +34,28 @@ AUTH_RECONCILER_PATH = "clusters/re8ch/components/ops/authentication-config-reco
 COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
 OPEN_OAUTH_REF = re.compile(r"^credential://open-oauth/re8ch/([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$")
 PG_RE8CH_EXECUTOR_ROLE_DIGEST = "bda0c24c08c00bb7cb3299edeae4df73560c12fd36182c1ff936ce0c04757551"
+SUPABASE_IDENTITY_EXECUTOR_ROLE_DIGEST = "f8faf9d2d6bf2e58ad8458d8b2b775f361eda4faa2139da7ba3bcd557b8978f7"
+REVIEWED_ROLE_TAKEOVERS = {
+    PG_RE8CH_EXECUTOR_ROLE_DIGEST: (
+        "supabase-pg-re8ch", "identity-access-domain-supabase-pg-re8ch",
+        "root-seed/identity-access-pg-re8ch-executor-access"),
+    SUPABASE_IDENTITY_EXECUTOR_ROLE_DIGEST: (
+        "supabase-identity", "identity-access-domain-supabase-identity",
+        "root-seed/identity-access-supabase-identity-executor-access"),
+}
+
+
+def reviewed_role_takeover_policy(manifest: dict[str, Any], cluster_ref: str) -> dict[str, str] | None:
+    if cluster_ref != "re8ch":
+        return None
+    digest = hashlib.sha256(json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    reviewed = REVIEWED_ROLE_TAKEOVERS.get(digest)
+    metadata = manifest.get("metadata") or {}
+    if (reviewed is None or manifest.get("apiVersion") != "rbac.authorization.k8s.io/v1" or
+            manifest.get("kind") != "Role" or
+            metadata.get("namespace") != reviewed[0] or metadata.get("name") != reviewed[1]):
+        return None
+    return {"policy": reviewed[2], "manifestDigest": "sha256:" + digest}
 
 
 class OperationError(RuntimeError):
@@ -166,34 +188,23 @@ class CloudPlatform:
         from plugin_http_transport import kubectl_prefix
         result = self.runner.run([*kubectl_prefix(self.kubeconfig), *effective_argv], target="re8ch-k3s" if self.cluster_ref == "re8ch" else self.cluster_ref, timeout=timeout, stdin=stdin)
         if reviewed_takeover:
-            result["fieldOwnershipTakeover"] = {
-                "policy": "root-seed/identity-access-pg-re8ch-executor-access",
-                "manifestDigest": "sha256:" + PG_RE8CH_EXECUTOR_ROLE_DIGEST,
-            }
+            result["fieldOwnershipTakeover"] = reviewed_takeover
         return result
 
-    def _reviewed_legacy_takeover_preview(self, argv: list[str], stdin: str | None) -> bool:
+    def _reviewed_legacy_takeover_preview(self, argv: list[str], stdin: str | None) -> dict[str, str] | None:
         """Bridge the deployed wrapper's exact dry-run to the typed takeover policy."""
         if self.cluster_ref != "re8ch" or argv != [
             "apply", "--server-side", "--dry-run=server",
             "--field-manager=re8ch-cloud-platform", "-f", "-", "-o", "name",
         ] or stdin is None:
-            return False
+            return None
         try:
             manifest = json.loads(stdin)
         except json.JSONDecodeError:
-            return False
+            return None
         if not isinstance(manifest, dict):
-            return False
-        digest = hashlib.sha256(json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        metadata = manifest.get("metadata") or {}
-        return (
-            digest == PG_RE8CH_EXECUTOR_ROLE_DIGEST
-            and manifest.get("apiVersion") == "rbac.authorization.k8s.io/v1"
-            and manifest.get("kind") == "Role"
-            and metadata.get("namespace") == "supabase-pg-re8ch"
-            and metadata.get("name") == "identity-access-domain-supabase-pg-re8ch"
-        )
+            return None
+        return reviewed_role_takeover_policy(manifest, self.cluster_ref)
 
     @staticmethod
     def _github_read(url: str, *, json_body: bool = False, limit: int = 1_048_576) -> Any:
@@ -343,17 +354,9 @@ class CloudPlatform:
                 argv += ["--server-side", "--field-manager=re8ch-cloud-platform", "-f", "-"]
                 if dry_run:
                     argv.append("--dry-run=server")
-                digest = hashlib.sha256(json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-                reviewed_takeover = (
-                    self.cluster_ref == "re8ch"
-                    and resource.lower().rstrip("s") == "role"
-                    and namespace == "supabase-pg-re8ch"
-                    and manifest.get("apiVersion") == "rbac.authorization.k8s.io/v1"
-                    and manifest.get("kind") == "Role"
-                    and (manifest.get("metadata") or {}).get("name") == "identity-access-domain-supabase-pg-re8ch"
-                    and (manifest.get("metadata") or {}).get("namespace") == namespace
-                    and digest == PG_RE8CH_EXECUTOR_ROLE_DIGEST
-                )
+                reviewed_takeover = (reviewed_role_takeover_policy(manifest, self.cluster_ref)
+                                     if resource.lower().rstrip("s") == "role" and
+                                     (manifest.get("metadata") or {}).get("namespace") == namespace else None)
                 if reviewed_takeover:
                     argv.append("--force-conflicts")
             elif verb == "patch":
@@ -370,10 +373,7 @@ class CloudPlatform:
             argv += ["--wait=false"]
         result = self._kubectl(argv, stdin=stdin)
         if verb == "apply" and manifest is not None and reviewed_takeover:
-            result["fieldOwnershipTakeover"] = {
-                "policy": "root-seed/identity-access-pg-re8ch-executor-access",
-                "manifestDigest": "sha256:" + PG_RE8CH_EXECUTOR_ROLE_DIGEST,
-            }
+            result["fieldOwnershipTakeover"] = reviewed_takeover
         if verb == "delete" and result.get("exitCode") == 0:
             result.update(deletionAccepted=True, completionObserved=False)
         return result

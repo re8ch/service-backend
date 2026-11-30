@@ -2,6 +2,14 @@
 apiVersion: v1
 kind: Namespace
 metadata:
+  labels:
+    app.kubernetes.io/part-of: cloud-gitops
+    pod-security.kubernetes.io/enforce: restricted
+  name: gitops-system
+---
+apiVersion: v1
+kind: Namespace
+metadata:
   name: kueue-system
 ---
 apiVersion: v1
@@ -874,6 +882,24 @@ data:
           "peerRef": {"name": "re8ch-atlantic", "uid": "d876a0ff-2001-4348-b9d4-c57a93670ef0"},
           "grantRef": {"name": "re8ch-atlantic-headlamp-admin", "uid": "d9fae24e-cea9-4014-8c93-0837bd8e7e60"},
           "grantScope": {"scope": "Cluster", "rules": [{"apiGroups": ["*"], "resources": ["*"], "verbs": ["*"]}]},
+          "executionBindings": {
+            "networking-native-atlantic-mail-system": {
+              "grantRef": {"name": "re8ch-atlantic-networking-mail-system", "uid": "9f9c6ecb-ce02-4a74-8756-766f89b282f6"},
+              "grantScope": {
+                "scope": "Namespaced",
+                "namespaces": ["mail-system"],
+                "rules": [
+                  {"apiGroups": [""], "resources": ["configmaps"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["ssa-state-agent-runtime-exact-atlantic-stalwart-token-trust", "ssa-state-agent-runtime-stalwart-token-trust-run", "ssa-state-networking-native-atlantic-mail-system", "stalwart-config", "stalwart-idp-config"]},
+                  {"apiGroups": ["batch"], "resources": ["cronjobs"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["stalwart-tls-reloader"]},
+                  {"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["get", "create", "patch", "update", "delete"], "resourceNames": ["stalwart-token-trust-apply-v1"]},
+                  {"apiGroups": [""], "resources": ["services"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["stalwart", "stalwart-direct-mail", "stalwart-headless", "stalwart-idp", "stalwart-webmail"]},
+                  {"apiGroups": ["apps"], "resources": ["deployments"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["stalwart-webmail"]},
+                  {"apiGroups": ["apps"], "resources": ["statefulsets"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["stalwart-flk", "stalwart-idp-flk"]},
+                  {"apiGroups": ["cert-manager.io"], "resources": ["certificates"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["stalwart-mail-re8ch"]}
+                ]
+              }
+            }
+          },
           "brokerURL": "http://among-clusters-credential-broker.credential-broker.svc.cluster.local"
         }
       }
@@ -1689,7 +1715,7 @@ spec:
         - name: SENTRY_ENVIRONMENT
           value: production
         - name: SENTRY_RELEASE
-          value: re8ch-cloud-platform@2139eb4b2d0a1d8beee5f06956c6bc23918915c6
+          value: re8ch-cloud-platform@397dee5dc027e5e333dd9b2a6fb59869cd926d5a
         - name: CONFIG_ROOT
           value: /etc/re8ch-platform
         - name: KUBECONFIG
@@ -1719,7 +1745,7 @@ spec:
             secretKeyRef:
               key: token
               name: cluster-infra-service-auth
-        image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:59614af1a44083771e2fec36451aabfcfe12380ecf32e9f61af7fced66359fc5
+        image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:0c3fe67879eedb5519fa45bc8b677e7e07b2c546bcb6562afd1d26c8928b3924
         livenessProbe:
           httpGet:
             path: /healthz

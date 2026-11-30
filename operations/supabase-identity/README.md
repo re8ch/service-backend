@@ -159,6 +159,26 @@ have been checked. The read-only session cannot issue `LISTEN`; its PostgREST
 notification channel is disabled and schema changes require a deployment
 restart to reload the cache.
 
+### Agent Town presence boundary
+
+`agent-town-presence.yaml` stores durable Agent identities separately from
+ephemeral ARC workers and CubeSandbox sessions. Public clients call
+`/identity/rest/v1/rpc/public_agent_presence` on the read-only hostname. The
+result contains only the published identity, coarse activity category,
+lease-derived state, sandbox liveness and public GitHub evidence links. A
+heartbeat older than 90 seconds is `degraded`; one older than five minutes is
+`offline`. Gist and badges may cache this projection, but are never authority.
+
+Signed-in UserHub clients call `my_agent_runtime_details` on the read-write
+identity REST endpoint. That RPC follows the active AuthUserHub organization
+and never returns another tenant's task, checkpoint, mailbox, tool or sandbox
+references. Agent runtimes write through the service-role-only
+`record_agent_heartbeat` and `upsert_agent_runtime_detail` RPCs. Both accept
+idempotency event IDs, reject stale regression, and never accept credentials in
+the public payload. The private JSON payload rejects secret-, token-, password-,
+credential-, API-key- and private-key-shaped keys; secret material remains in
+the approved secret systems.
+
 Before merging the Realtime manifests, check pgBackRest status, confirm
 `wal_level=logical`, and provision these additional keys in the existing
 `supabase-identity-secrets` using the cluster secret manager:

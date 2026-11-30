@@ -39,6 +39,7 @@ resources:
 - components/ops/authentication-config-reconciler.yaml
 - components/release-compat
 - components/gitops-events
+- components/gitops-receipts
 configMapGenerator:
 - name: re8ch-kube-apiserver-authentication-config
   namespace: kube-system

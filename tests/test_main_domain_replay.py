@@ -136,6 +136,8 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
         expected_objects = ([expected[path.stem]] if path.stem in expected else [])
         if path.stem == 'main-operations-ui-headlamp':
             expected_objects.append('core/ConfigMap/headlamp/headlamp-public-edge-v033-mb4t89f2c6')
+        if path.stem == 'main-tenant-runtime-ai-operations':
+            expected_objects.append('core/ConfigMap/ai-operations/cloud-cluster-bindings')
         if path.stem == 'main-tenant-runtime-platform-bootstrap-admission':
             expected_objects.append(
                 'admissionregistration.k8s.io/ValidatingAdmissionPolicyBinding/_/github-tenant-platform-bootstrap')
@@ -158,6 +160,8 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
             expected_args = ['--action', 'force-reconcile', '--force-object', expected[release]]
             if release == 'main-operations-ui-headlamp':
                 expected_args += ['--force-object', 'core/ConfigMap/headlamp/headlamp-public-edge-v033-mb4t89f2c6']
+            if release == 'main-tenant-runtime-ai-operations':
+                expected_args += ['--force-object', 'core/ConfigMap/ai-operations/cloud-cluster-bindings']
             if release == 'main-tenant-runtime-platform-bootstrap-admission':
                 expected_args += [
                     '--force-object',

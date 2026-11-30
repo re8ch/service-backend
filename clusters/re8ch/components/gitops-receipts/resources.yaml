@@ -1,0 +1,54 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: receipt-agent, namespace: gitops-events}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: cloud-ssa-receipt-reader, namespace: observability-system}
+rules:
+- apiGroups: [""]
+  resources: [configmaps]
+  verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: cloud-ssa-receipt-reader, namespace: observability-system}
+subjects: [{kind: ServiceAccount, name: receipt-agent, namespace: gitops-events}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: cloud-ssa-receipt-reader}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: receipt-agent, namespace: gitops-events}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: receipt-agent}}
+  template:
+    metadata: {labels: {app: receipt-agent}}
+    spec:
+      serviceAccountName: receipt-agent
+      automountServiceAccountToken: false
+      nodeSelector: {scheduling.re8ch.com/service-plane: core}
+      tolerations: [{key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}]
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, seccompProfile: {type: RuntimeDefault}}
+      containers:
+      - name: agent
+        image: python:3.13-alpine@sha256:540c7d91f98ff6880174c40e99067bf5941eb54d818a7a5e094d188b196a934d
+        command: [python, -B, /app/receipt_agent.py]
+        env:
+        - {name: WATCH_NAMESPACE, value: observability-system}
+        - {name: CLUSTER_REF, value: re8ch}
+        - name: CLUSTER_BINDING_DIGEST
+          valueFrom: {configMapKeyRef: {name: receipt-cluster-binding, key: digest}}
+        - {name: RECEIPT_INTAKE_URL, value: "https://receipts.re8ch.com/v1/intake"}
+        resources: {requests: {cpu: 10m, memory: 24Mi}, limits: {cpu: 100m, memory: 64Mi}}
+        securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+        volumeMounts:
+        - {name: app, mountPath: /app, readOnly: true}
+        - {name: receipt-token, mountPath: /var/run/secrets/receipts, readOnly: true}
+      volumes:
+      - {name: app, configMap: {name: gitops-receipt-agent-code}}
+      - name: receipt-token
+        projected:
+          sources:
+          - serviceAccountToken: {path: token, audience: "https://receipts.re8ch.com/v1/intake", expirationSeconds: 600}

@@ -20,6 +20,7 @@ rules:
   - agent-runtime-exact-pg-re8ch-mcp
   - agent-runtime-exact-catalog-runtime-manager
   - agent-runtime-exact-tenant-service-api-manager
+  - agent-runtime-domain-tenant-infrastructure
   verbs: [get, patch, update, escalate, bind]
 - apiGroups: [rbac.authorization.k8s.io]
   resources: [roles]

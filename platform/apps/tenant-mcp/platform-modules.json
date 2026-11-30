@@ -22,6 +22,13 @@
       "header": "Authorization",
       "url": "http://admin-api.tenant-infrastructure.svc.cluster.local/mcp"
     },
+    "ops_admin": {
+      "namespace": "toolhive-system",
+      "secret": "ops-mcp-admin-upstream",
+      "secretKey": "x-ops-token",
+      "header": "X-Ops-Token",
+      "url": "http://mcp-ops-admin-vmcp-internal.toolhive-system.svc.cluster.local:8088/mcp"
+    },
     "pg_re8ch": {
       "authMode": "none",
       "url": "http://supabase-studio.supabase-pg-re8ch.svc.cluster.local:3000/api/mcp"

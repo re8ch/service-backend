@@ -40,6 +40,7 @@ spec:
     - domain-ex
     - egress
     - function-execution
+    - gitops-system
     - gpu-rocm
     - kueue-system
     - kyverno
@@ -75,7 +76,7 @@ spec:
     allowClusterScoped: true
     requireExisting: true
   inventory:
-    digest: sha256:b43e5e160cbd3b4aa7f8922cf89ae6009398379ead08b49984fc19ebd3b3bc8c
+    digest: sha256:a0c769dd6d1af7b70069ca0fa60f95bcaa97bb36507ddf7c1e320b5759108182
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300
