@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   tenant-ci:
-    if: github.event_name != 'workflow_dispatch' || inputs.mode != 'cutover'
+    if: github.event_name != 'workflow_dispatch' || !contains(fromJSON('["cutover","repair-platform-oauth"]'), inputs.mode)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

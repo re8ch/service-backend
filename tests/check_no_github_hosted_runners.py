@@ -100,17 +100,24 @@ def tenant_cutover_gate(path: Path, job_name: str, document: dict, job: dict) ->
     triggers = document.get('on', document.get(True))
     dispatch = triggers.get('workflow_dispatch') if isinstance(triggers, dict) else None
     mode = ((dispatch or {}).get('inputs') or {}).get('mode') if isinstance(dispatch, dict) else None
-    return (
-        path == Path('.github/workflows/tenant-provider-contracts.yml')
-        and job_name == 'cutover'
-        and isinstance(triggers, dict) and set(triggers) == {'schedule', 'workflow_dispatch'}
-        and isinstance(mode, dict) and 'cutover' in (mode.get('options') or [])
-        and document.get('permissions') == {'contents': 'read'}
-        and job.get('permissions', {'contents': 'read'}) == {'contents': 'read'}
-        and job.get('if') == (
+    expected_condition = {
+        'cutover': (
             "github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' "
             "&& inputs.mode == 'cutover'"
-        )
+        ),
+        'repair-platform-oauth': (
+            "github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' "
+            "&& inputs.mode == 'repair-platform-oauth'"
+        ),
+    }
+    return (
+        path == Path('.github/workflows/tenant-provider-contracts.yml')
+        and job_name in expected_condition
+        and isinstance(triggers, dict) and set(triggers) == {'schedule', 'workflow_dispatch'}
+        and isinstance(mode, dict) and job_name in (mode.get('options') or [])
+        and document.get('permissions') == {'contents': 'read'}
+        and job.get('permissions', {'contents': 'read'}) == {'contents': 'read'}
+        and job.get('if') == expected_condition[job_name]
         and job.get('environment') == 'production'
         and job.get('runs-on') == 'ubuntu-24.04'
     )
