@@ -34,7 +34,10 @@ spec:
       operations: [DELETE]
       resources: [staticreleases, releaseoperations]
   validations:
-  - {expression: "false", message: delivery history is append-only; delete through reviewed Git retirement}
+  - expression: >-
+      request.userInfo.username ==
+      'system:serviceaccount:flux-system:release-compat-api-retirement'
+    message: delivery history is append-only; delete through reviewed Git retirement
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
