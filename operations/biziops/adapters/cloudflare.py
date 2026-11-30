@@ -12,12 +12,12 @@ from typing import Any
 
 ENDPOINT = "https://api.cloudflare.com/client/v4/graphql"
 QUERY_NAME = "Re8chZoneHttpRequests"
-QUERY = """query Re8chZoneHttpRequests($zoneTag: string!, $hostname: string!, $since: Date!, $until: Date!) {
+QUERY = """query Re8chZoneHttpRequests($zoneTag: string!, $since: Date!, $until: Date!) {
   viewer {
     zones(filter: {zoneTag: $zoneTag}) {
       httpRequests1dGroups(
         limit: 10000
-        filter: {clientRequestHTTPHost: $hostname, date_geq: $since, date_leq: $until}
+        filter: {date_geq: $since, date_leq: $until}
         orderBy: [date_ASC]
       ) {
         dimensions { date }
@@ -110,7 +110,9 @@ def observe_zone(
     if since is None:
         since, until = _period(today)
 
-    variables = {"zoneTag": zone_tag, "hostname": hostname, "since": since, "until": until}
+    # The zone tag is the GraphQL isolation boundary. Cloudflare's
+    # httpRequests1dGroups filter does not expose clientRequestHTTPHost.
+    variables = {"zoneTag": zone_tag, "since": since, "until": until}
     payload = {
         "operationName": QUERY_NAME,
         "query": QUERY,

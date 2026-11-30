@@ -91,6 +91,8 @@ def test_project_query_failure_is_explicit_unknown_not_zero(monkeypatch):
     project = module.collect("https://eu.posthog.com", "secret", 5)["projects"][0]
     assert project["state"] == "error"
     assert project["error"] == "HTTPError"
+    assert project["httpStatus"] == 403
+    assert project["httpReason"] == "forbidden"
     assert "evidence" not in project
     assert module.collect("https://eu.posthog.com", "secret", 5)["state"] == "error"
 
