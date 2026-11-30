@@ -1,0 +1,293 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: supabase-agent-town-presence-v1
+  namespace: supabase-identity
+data:
+  migration.sql: |
+    begin;
+
+    create table if not exists core.agent_identities (
+      agent_ref text primary key check (agent_ref ~ '^[a-z0-9][a-z0-9-]{2,62}$'),
+      tenant_ref text not null references core.organizations(tenant_ref),
+      display_name text not null check (length(display_name) between 1 and 80),
+      role_title text not null check (length(role_title) between 1 and 80),
+      public_email text check (public_email is null or public_email ~ '^[^[:space:]@]+@[^[:space:]@]+$'),
+      avatar_url text check (avatar_url is null or avatar_url ~ '^https://'),
+      public_enabled boolean not null default true,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(),
+      unique (tenant_ref, agent_ref)
+    );
+
+    create table if not exists core.agent_presence (
+      agent_ref text primary key references core.agent_identities(agent_ref) on delete cascade,
+      reported_state text not null default 'offline'
+        check (reported_state in ('idle', 'working', 'waiting', 'degraded', 'offline')),
+      activity_category text not null default 'none'
+        check (activity_category in ('none', 'coordination', 'research', 'planning', 'implementation',
+          'review', 'testing', 'security', 'release', 'operations', 'reporting', 'waiting_approval')),
+      sandbox_state text not null default 'unknown'
+        check (sandbox_state in ('running', 'paused', 'unavailable', 'unknown')),
+      status_started_at timestamptz not null default now(),
+      heartbeat_at timestamptz,
+      public_status_url text check (public_status_url is null or public_status_url ~ '^https://github.com/'),
+      public_work_url text check (public_work_url is null or public_work_url ~ '^https://github.com/'),
+      updated_at timestamptz not null default now()
+    );
+
+    create table if not exists core.agent_runtime_details (
+      agent_ref text primary key references core.agent_identities(agent_ref) on delete cascade,
+      tenant_ref text not null references core.organizations(tenant_ref),
+      current_task_ref text,
+      checkpoint_ref text,
+      mailbox_refs jsonb not null default '[]'::jsonb check (jsonb_typeof(mailbox_refs) = 'array'),
+      tool_evidence_refs jsonb not null default '[]'::jsonb check (jsonb_typeof(tool_evidence_refs) = 'array'),
+      sandbox_ref text,
+      private_payload jsonb not null default '{}'::jsonb,
+      revision bigint not null default 0 check (revision >= 0),
+      updated_at timestamptz not null default now(),
+      unique (tenant_ref, agent_ref)
+    );
+
+    create table if not exists core.agent_presence_events (
+      agent_ref text not null references core.agent_identities(agent_ref) on delete cascade,
+      event_id text not null check (length(event_id) between 8 and 160),
+      payload jsonb not null,
+      created_at timestamptz not null default now(),
+      primary key (agent_ref, event_id)
+    );
+
+    create table if not exists core.agent_runtime_events (
+      agent_ref text not null references core.agent_identities(agent_ref) on delete cascade,
+      event_id text not null check (length(event_id) between 8 and 160),
+      payload jsonb not null,
+      created_at timestamptz not null default now(),
+      primary key (agent_ref, event_id)
+    );
+
+    create or replace function core.agent_payload_has_secret_key(p_value jsonb)
+    returns boolean language plpgsql immutable set search_path = pg_catalog, pg_temp as $$
+    declare v_key text; v_child jsonb;
+    begin
+      if p_value is null then return false; end if;
+      if jsonb_typeof(p_value) = 'object' then
+        for v_key, v_child in select key, value from jsonb_each(p_value) loop
+          if lower(v_key) in ('secret', 'token', 'password', 'credential', 'api_key', 'apikey', 'private_key') then
+            return true;
+          end if;
+          if core.agent_payload_has_secret_key(v_child) then return true; end if;
+        end loop;
+      elsif jsonb_typeof(p_value) = 'array' then
+        for v_child in select value from jsonb_array_elements(p_value) loop
+          if core.agent_payload_has_secret_key(v_child) then return true; end if;
+        end loop;
+      end if;
+      return false;
+    end $$;
+
+    alter table core.agent_runtime_details drop constraint if exists agent_runtime_details_no_secret_keys;
+    alter table core.agent_runtime_details add constraint agent_runtime_details_no_secret_keys
+      check (not core.agent_payload_has_secret_key(private_payload));
+
+    alter table core.agent_identities owner to supabase_admin;
+    alter table core.agent_presence owner to supabase_admin;
+    alter table core.agent_runtime_details owner to supabase_admin;
+    alter table core.agent_presence_events owner to supabase_admin;
+    alter table core.agent_runtime_events owner to supabase_admin;
+    alter function core.agent_payload_has_secret_key(jsonb) owner to supabase_admin;
+
+    alter table core.agent_identities enable row level security;
+    alter table core.agent_presence enable row level security;
+    alter table core.agent_runtime_details enable row level security;
+    alter table core.agent_presence_events enable row level security;
+    alter table core.agent_runtime_events enable row level security;
+
+    revoke all on core.agent_identities, core.agent_presence, core.agent_runtime_details,
+      core.agent_presence_events, core.agent_runtime_events from public, anon, authenticated, service_role;
+    revoke all on function core.agent_payload_has_secret_key(jsonb) from public, anon, authenticated, service_role;
+
+    drop policy if exists agent_runtime_details_member_read on core.agent_runtime_details;
+    create policy agent_runtime_details_member_read on core.agent_runtime_details for select to authenticated
+      using (core.can_access_tenant_resources(api.current_user_id(), tenant_ref));
+    grant select on core.agent_runtime_details to authenticated;
+
+    create or replace function api.public_agent_presence()
+    returns table(
+      agent_ref text, display_name text, role_title text, public_email text, avatar_url text,
+      state text, activity_category text, sandbox_state text, status_started_at timestamptz,
+      heartbeat_at timestamptz, public_status_url text, public_work_url text)
+    language sql stable security definer set search_path = pg_catalog, pg_temp as $$
+      select i.agent_ref, i.display_name, i.role_title, i.public_email, i.avatar_url,
+        case
+          when p.heartbeat_at is null or p.heartbeat_at < now() - interval '5 minutes' then 'offline'
+          when p.heartbeat_at < now() - interval '90 seconds' then 'degraded'
+          else p.reported_state
+        end,
+        case when p.heartbeat_at is null or p.heartbeat_at < now() - interval '5 minutes'
+          then 'none' else p.activity_category end,
+        p.sandbox_state, p.status_started_at, p.heartbeat_at, p.public_status_url, p.public_work_url
+      from core.agent_identities i
+      join core.agent_presence p using (agent_ref)
+      where i.public_enabled
+      order by i.agent_ref
+    $$;
+    alter function api.public_agent_presence() owner to supabase_admin;
+    revoke all on function api.public_agent_presence() from public, service_role;
+    grant usage on schema api to anon, authenticated, service_role;
+    grant execute on function api.public_agent_presence() to anon, authenticated;
+
+    create or replace function api.my_agent_runtime_details()
+    returns table(
+      agent_ref text, tenant_ref text, current_task_ref text, checkpoint_ref text,
+      mailbox_refs jsonb, tool_evidence_refs jsonb, sandbox_ref text,
+      private_payload jsonb, revision bigint, updated_at timestamptz)
+    language sql stable security definer set search_path = pg_catalog, pg_temp as $$
+      select d.agent_ref, d.tenant_ref, d.current_task_ref, d.checkpoint_ref,
+        d.mailbox_refs, d.tool_evidence_refs, d.sandbox_ref,
+        d.private_payload, d.revision, d.updated_at
+      from core.agent_runtime_details d
+      where core.can_access_tenant_resources(api.current_user_id(), d.tenant_ref)
+      order by d.agent_ref
+    $$;
+    alter function api.my_agent_runtime_details() owner to supabase_admin;
+    revoke all on function api.my_agent_runtime_details() from public, anon, service_role;
+    grant execute on function api.my_agent_runtime_details() to authenticated;
+
+    create or replace function api.record_agent_heartbeat(
+      p_agent_ref text, p_event_id text, p_reported_state text, p_activity_category text,
+      p_sandbox_state text, p_observed_at timestamptz default now(),
+      p_public_status_url text default null, p_public_work_url text default null)
+    returns jsonb language plpgsql volatile security definer set search_path = pg_catalog, pg_temp as $$
+    declare v_payload jsonb; v_existing jsonb; v_old_state text;
+    begin
+      if p_observed_at > now() + interval '2 minutes' then
+        raise exception 'heartbeat timestamp is in the future' using errcode = '22023';
+      end if;
+      v_payload := jsonb_build_object('reportedState', p_reported_state,
+        'activityCategory', p_activity_category, 'sandboxState', p_sandbox_state,
+        'observedAt', p_observed_at, 'publicStatusUrl', p_public_status_url,
+        'publicWorkUrl', p_public_work_url);
+      select payload into v_existing from core.agent_presence_events
+        where agent_ref = p_agent_ref and event_id = p_event_id;
+      if found then
+        if v_existing <> v_payload then
+          raise exception 'heartbeat event is already bound to different content' using errcode = '23505';
+        end if;
+      else
+        insert into core.agent_presence_events(agent_ref, event_id, payload)
+          values (p_agent_ref, p_event_id, v_payload);
+      end if;
+      select reported_state into v_old_state from core.agent_presence where agent_ref = p_agent_ref for update;
+      if not found then raise exception 'agent identity is not registered' using errcode = '23503'; end if;
+      update core.agent_presence set
+        reported_state = p_reported_state,
+        activity_category = p_activity_category,
+        sandbox_state = p_sandbox_state,
+        status_started_at = case when reported_state = p_reported_state then status_started_at else p_observed_at end,
+        heartbeat_at = p_observed_at,
+        public_status_url = p_public_status_url,
+        public_work_url = p_public_work_url,
+        updated_at = now()
+      where agent_ref = p_agent_ref and (heartbeat_at is null or heartbeat_at <= p_observed_at);
+      return (select to_jsonb(x) from api.public_agent_presence() x where x.agent_ref = p_agent_ref);
+    end $$;
+    alter function api.record_agent_heartbeat(text,text,text,text,text,timestamptz,text,text) owner to supabase_admin;
+    revoke all on function api.record_agent_heartbeat(text,text,text,text,text,timestamptz,text,text)
+      from public, anon, authenticated;
+    grant execute on function api.record_agent_heartbeat(text,text,text,text,text,timestamptz,text,text) to service_role;
+
+    create or replace function api.upsert_agent_runtime_detail(
+      p_agent_ref text, p_event_id text, p_current_task_ref text, p_checkpoint_ref text,
+      p_mailbox_refs jsonb, p_tool_evidence_refs jsonb, p_sandbox_ref text,
+      p_private_payload jsonb, p_revision bigint)
+    returns jsonb language plpgsql volatile security definer set search_path = pg_catalog, pg_temp as $$
+    declare v_tenant text; v_payload jsonb; v_existing jsonb;
+    begin
+      if core.agent_payload_has_secret_key(coalesce(p_private_payload, '{}'::jsonb)) then
+        raise exception 'private payload contains forbidden secret-shaped keys' using errcode = '22023';
+      end if;
+      select tenant_ref into v_tenant from core.agent_identities where agent_ref = p_agent_ref;
+      if not found then raise exception 'agent identity is not registered' using errcode = '23503'; end if;
+      v_payload := jsonb_build_object('currentTaskRef', p_current_task_ref,
+        'checkpointRef', p_checkpoint_ref, 'mailboxRefs', coalesce(p_mailbox_refs, '[]'::jsonb),
+        'toolEvidenceRefs', coalesce(p_tool_evidence_refs, '[]'::jsonb),
+        'sandboxRef', p_sandbox_ref, 'privatePayload', coalesce(p_private_payload, '{}'::jsonb),
+        'revision', p_revision);
+      select payload into v_existing from core.agent_runtime_events
+        where agent_ref = p_agent_ref and event_id = p_event_id;
+      if found and v_existing <> v_payload then
+        raise exception 'runtime event is already bound to different content' using errcode = '23505';
+      elsif not found then
+        insert into core.agent_runtime_events(agent_ref, event_id, payload)
+          values (p_agent_ref, p_event_id, v_payload);
+      end if;
+      insert into core.agent_runtime_details(agent_ref, tenant_ref, current_task_ref, checkpoint_ref,
+        mailbox_refs, tool_evidence_refs, sandbox_ref, private_payload, revision, updated_at)
+      values (p_agent_ref, v_tenant, p_current_task_ref, p_checkpoint_ref,
+        coalesce(p_mailbox_refs, '[]'::jsonb), coalesce(p_tool_evidence_refs, '[]'::jsonb),
+        p_sandbox_ref, coalesce(p_private_payload, '{}'::jsonb), p_revision, now())
+      on conflict (agent_ref) do update set
+        current_task_ref = excluded.current_task_ref, checkpoint_ref = excluded.checkpoint_ref,
+        mailbox_refs = excluded.mailbox_refs, tool_evidence_refs = excluded.tool_evidence_refs,
+        sandbox_ref = excluded.sandbox_ref, private_payload = excluded.private_payload,
+        revision = excluded.revision, updated_at = now()
+      where core.agent_runtime_details.revision <= excluded.revision;
+      return jsonb_build_object('agentRef', p_agent_ref, 'revision',
+        (select revision from core.agent_runtime_details where agent_ref = p_agent_ref));
+    end $$;
+    alter function api.upsert_agent_runtime_detail(text,text,text,text,jsonb,jsonb,text,jsonb,bigint) owner to supabase_admin;
+    revoke all on function api.upsert_agent_runtime_detail(text,text,text,text,jsonb,jsonb,text,jsonb,bigint)
+      from public, anon, authenticated;
+    grant execute on function api.upsert_agent_runtime_detail(text,text,text,text,jsonb,jsonb,text,jsonb,bigint)
+      to service_role;
+
+    insert into core.agent_identities(agent_ref, tenant_ref, display_name, role_title)
+    values
+      ('centurion-aurora', 're8ch', 'Aurora', 'Coordinator'),
+      ('centurion-pulsar', 're8ch', 'Pulsar', 'Research'),
+      ('centurion-quasar', 're8ch', 'Quasar', 'Planning'),
+      ('centurion-nebula', 're8ch', 'Nebula', 'Implementation'),
+      ('centurion-magnetar', 're8ch', 'Magnetar', 'Review'),
+      ('centurion-supernova', 're8ch', 'Supernova', 'Testing'),
+      ('centurion-eclipse', 're8ch', 'Eclipse', 'Security'),
+      ('centurion-redshift', 're8ch', 'Redshift', 'Release'),
+      ('centurion-solaris', 're8ch', 'Solaris', 'Operations'),
+      ('centurion-zenith', 're8ch', 'Zenith', 'Reporting')
+    on conflict (agent_ref) do update set display_name = excluded.display_name,
+      role_title = excluded.role_title, updated_at = now();
+    insert into core.agent_presence(agent_ref)
+      select agent_ref from core.agent_identities where tenant_ref = 're8ch' and agent_ref like 'centurion-%'
+      on conflict (agent_ref) do nothing;
+
+    notify pgrst, 'reload schema';
+    commit;
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: supabase-agent-town-presence-v1
+  namespace: supabase-identity
+spec:
+  backoffLimit: 4
+  ttlSecondsAfterFinished: 604800
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      containers:
+        - name: migrate
+          image: docker.io/library/postgres@sha256:7c688148e5e156d0e86df7ba8ae5a05a2386aaec1e2ad8e6d11bdf10504b1fb7
+          command: [/bin/sh, -ceu]
+          args: ["psql -X -v ON_ERROR_STOP=1 -f /sql/migration.sql"]
+          env:
+            - {name: PGHOST, value: pg-re8ch-primary.pigsty-external.svc.cluster.local}
+            - {name: PGDATABASE, value: re8ch_identity}
+            - {name: PGUSER, valueFrom: {secretKeyRef: {name: supabase-identity-secrets, key: POSTGRES_USER_READ_WRITE}}}
+            - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: supabase-identity-secrets, key: POSTGRES_PASSWORD}}}
+          volumeMounts: [{name: sql, mountPath: /sql, readOnly: true}]
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+      volumes:
+        - {name: sql, configMap: {name: supabase-agent-town-presence-v1}}

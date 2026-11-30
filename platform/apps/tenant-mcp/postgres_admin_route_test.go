@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -12,8 +14,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func TestPostgresSQLUsesAdminModuleAndRetainsCallerAndDatabaseGuards(t *testing.T) {
-	var calls, nativeRequests atomic.Int32
+func TestPostgresSQLUsesOpsAdminModuleAndRetainsCallerAndDatabaseGuards(t *testing.T) {
+	var calls, tenantAdminRequests, nativeRequests atomic.Int32
 	admin := mcp.NewServer(&mcp.Implementation{Name: "admin-profile", Version: "1"}, nil)
 	mcp.AddTool(admin, &mcp.Tool{Name: "postgres_admin_sql"},
 		func(_ context.Context, _ *mcp.CallToolRequest, input map[string]any) (*mcp.CallToolResult, any, error) {
@@ -27,10 +29,16 @@ func TestPostgresSQLUsesAdminModuleAndRetainsCallerAndDatabaseGuards(t *testing.
 		http.Error(w, "wrong tool catalog", http.StatusBadRequest)
 	}))
 	defer native.Close()
+	tenantAdmin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		tenantAdminRequests.Add(1)
+		http.Error(w, "wrong tenant admin profile", http.StatusForbidden)
+	}))
+	defer tenantAdmin.Close()
 	path := filepath.Join(t.TempDir(), "modules.json")
 	writeRegistry(t, path, map[string]platformBackend{
-		"admin":  {URL: upstream.URL, AuthMode: "none"},
-		"native": {URL: native.URL, AuthMode: "none"},
+		"ops_admin":    {URL: upstream.URL, AuthMode: "none"},
+		"tenant_admin": {URL: tenantAdmin.URL, AuthMode: "none"},
+		"native":       {URL: native.URL, AuthMode: "none"},
 	})
 	t.Setenv("PLATFORM_MODULE_REGISTRY", path)
 	for _, tc := range []struct {
@@ -66,6 +74,28 @@ func TestPostgresSQLUsesAdminModuleAndRetainsCallerAndDatabaseGuards(t *testing.
 				t.Fatal(err)
 			}
 			defer session.Close()
+			listed, err := session.ListTools(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var schema []byte
+			for _, tool := range listed.Tools {
+				if tool.Name == "platform_postgres_admin_sql" {
+					schema, err = json.Marshal(tool.InputSchema)
+					if err != nil {
+						t.Fatal(err)
+					}
+					break
+				}
+			}
+			if len(schema) == 0 || !json.Valid(schema) {
+				t.Fatal("platform_postgres_admin_sql schema is not published")
+			}
+			for _, field := range []string{`"inventoryHash"`, `"idempotencyKey"`} {
+				if !bytes.Contains(schema, []byte(field)) {
+					t.Fatalf("platform_postgres_admin_sql schema omits write guard %s: %s", field, schema)
+				}
+			}
 			result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "platform_postgres_admin_sql", Arguments: map[string]any{
 				"database": tc.database, "sql": "SELECT 1", "readOnly": true, "maxRows": 1,
 			}})
@@ -91,7 +121,8 @@ func TestPostgresSQLUsesAdminModuleAndRetainsCallerAndDatabaseGuards(t *testing.
 			}
 		})
 	}
-	if calls.Load() != 1 || nativeRequests.Load() != 0 {
-		t.Fatalf("wrong SQL route: admin=%d native requests=%d", calls.Load(), nativeRequests.Load())
+	if calls.Load() != 1 || tenantAdminRequests.Load() != 0 || nativeRequests.Load() != 0 {
+		t.Fatalf("wrong SQL route: ops-admin=%d tenant-admin=%d native=%d",
+			calls.Load(), tenantAdminRequests.Load(), nativeRequests.Load())
 	}
 }

@@ -81,7 +81,8 @@ def graph() -> dict[str, Any]:
             "kind": "gitops-repository",
             "domain": domain,
             "repository": spec["repository"],
-            "controllerNamespace": spec["controllerNamespace"],
+            "workflow": spec["workflow"],
+            "environment": spec["environment"],
             "declaration": declaration["spec"]["sources"]["gitops"],
         })
         edges.append({"from": node_id, "to": "service-backend-context", "type": "governed-by"})
@@ -147,7 +148,14 @@ def wiki_pages() -> dict[str, str]:
         "",
         "- [Repository context](Repository-Context)",
         "- [GitOps context](GitOps-Context)",
+        "- [Architecture history](Architecture-History-Index)",
         "- Source: `workspace/developer-context.yaml`",
+        "",
+        "## Operations records",
+        "",
+        "- Routine reconciles are recorded in monthly `GitOps-Reconcile-Journal-YYYY-MM` pages.",
+        "- Failures are tracked as Issues and surfaced in the operations Project.",
+        "- Git and Kubernetes remain the desired-state and runtime authorities.",
         "",
     ]
     repository_page = ["# Repository context", ""]
@@ -162,20 +170,48 @@ def wiki_pages() -> dict[str, str]:
             repository_page.append(f"| `{item['id']}` | `{item['projectType']}` | {item['repository']} | {deps} |")
         repository_page.append("")
     gitops_page = [
-        "# GitOps context",
+        "# Delivery context",
         "",
-        "> Generated view. Runtime authority still requires Flux status and runtime read-back.",
-        "",
-        "| Domain | Repository | Controller namespace |",
+        "| Domain | Desired-state repository | Current writer |",
         "| --- | --- | --- |",
     ]
     for item in sorted(gitops, key=lambda value: value["domain"]):
-        gitops_page.append(f"| `{item['domain']}` | {item['repository']} | `{item['controllerNamespace']}` |")
-    gitops_page.append("")
+        gitops_page.append(
+            f"| `{item['domain']}` | {item['repository']} | bounded Cloud SSA executor |"
+        )
+    gitops_page.extend([
+        "",
+        "Completion requires the accepted artifact, cluster-specific SSA receipt,",
+        "read-back evidence and independent runtime health.",
+        "",
+    ])
+    history_page = [
+        "# Architecture history index",
+        "",
+        "> Navigation only. Git `main` defines current contracts; Git history retains removed text.",
+        "",
+        "| Period | Domain | Public narrative | Work ledger | Source revisions | Visibility |",
+        "| --- | --- | --- | --- | --- | --- |",
+        "| 2026-08 | Source provenance | [Migration record](https://github.com/re8ch/service-backend/discussions/3465) | [Cleanup ledger](https://github.com/re8ch/service-backend/issues/3461) | [`5c39879b4`](https://github.com/re8ch/service-backend/commit/5c39879b4), [`da0403fc2`](https://github.com/re8ch/service-backend/commit/da0403fc2) | Public metadata |",
+        "| 2026-09 | GitHub-first governance | [Migration record](https://github.com/re8ch/service-backend/discussions/3465) | [Cleanup ledger](https://github.com/re8ch/service-backend/issues/3461) | [`6345963fe`](https://github.com/re8ch/service-backend/commit/6345963fe), [`f796186a2`](https://github.com/re8ch/service-backend/commit/f796186a2), [`d6e554f79`](https://github.com/re8ch/service-backend/commit/d6e554f79) | Public metadata |",
+        "| 2026-10 | Cloud SSA migration | [Migration record](https://github.com/re8ch/service-backend/discussions/3465) | [Cleanup ledger](https://github.com/re8ch/service-backend/issues/3461) | [#2420](https://github.com/re8ch/service-backend/pull/2420), [#2428](https://github.com/re8ch/service-backend/pull/2428), [#2464](https://github.com/re8ch/service-backend/pull/2464) | Public metadata |",
+        "| 2026-11 | Product retirement and delivery hardening | [Migration record](https://github.com/re8ch/service-backend/discussions/3465) | [Cleanup ledger](https://github.com/re8ch/service-backend/issues/3461) | [#2700](https://github.com/re8ch/service-backend/pull/2700), [#2708](https://github.com/re8ch/service-backend/pull/2708), [#2791](https://github.com/re8ch/service-backend/pull/2791), [#2797](https://github.com/re8ch/service-backend/pull/2797) | Public metadata |",
+        "",
+        "## Current contracts",
+        "",
+        "- [Cloud SSA delivery](https://github.com/re8ch/service-backend/blob/main/operations/releases/CLOUD-SSA-DELIVERY.md)",
+        "- [Multi-cluster federation](https://github.com/re8ch/service-backend/blob/main/operations/network/docs/multicluster-federation-contract.md)",
+        "- [Worktree policy](https://github.com/re8ch/service-backend/blob/main/operations/workspace-controller/GITOPS-WORKTREE-POLICY.md)",
+        "",
+        "Restricted operational history remains in [Service Backend Internal Operations](https://github.com/orgs/re8ch/projects/2).",
+        "Do not copy its bodies into this public index.",
+        "",
+    ]
     return {
         "Home.md": "\n".join(home),
         "Repository-Context.md": "\n".join(repository_page),
         "GitOps-Context.md": "\n".join(gitops_page),
+        "Architecture-History-Index.md": "\n".join(history_page),
     }
 
 

@@ -37,6 +37,7 @@ spec:
     allowClusterScoped: false
     forceConflictObjects:
     - apps/Deployment/ai-operations/re8ch-cloud-platform
+    - core/ConfigMap/ai-operations/cloud-cluster-bindings
   inventory:
     digest: sha256:63c03e9a5d56f8841033f6dcc6a5155404106ff2ac9226984f01eb4371ccf7b4
   lifecycle:

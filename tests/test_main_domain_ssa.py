@@ -35,7 +35,7 @@ def test_generated_partition_is_current_complete_and_excludes_autonomous_domains
     cohort = yaml.load((ROOT / "operations/releases/main-domain-ssa/cohort.yaml").read_text(), Loader=YAML_SAFE_LOADER)
     assert set(cohort["sourceDomains"]) == DOMAINS
     assert set(cohort["autonomousDomainsExcluded"]) == AUTONOMOUS
-    assert cohort["releaseCount"] == 21
+    assert cohort["releaseCount"] == 22
     source = {compiler.identity(item) for domain in DOMAINS
               for item in documents(ROOT / f"clusters/re8ch/domains/{domain}/resources.yaml")}
     ssa = {compiler.identity(item) for path in (ROOT / "operations/releases/main-domain-ssa").glob("main-*/resources.yaml")
@@ -217,7 +217,39 @@ def test_cluster_bootstrap_has_no_rbac_mutation_or_deletion_authority():
         assert not contract['spec']['lifecycle']['deletionAllowlist']
         assert set(contract['spec']['lifecycle']['protectedKinds']) >= compiler.CLUSTER_EXECUTABLE
         assert contract['spec']['authorization']['allowClusterScoped'] is True
-        assert contract['spec']['authorization']['requireExisting'] is True
+        expected_existing = contract['metadata']['name'] != 'main-tenant-runtime-cluster-bootstrap'
+        assert contract['spec']['authorization']['requireExisting'] is expected_existing
+
+
+def test_gitops_system_create_is_bounded_by_exact_root_seed():
+    seed = documents(ROOT / 'operations/releases/platform-root-seed/tenant-runtime-gitops-system-namespace-access.yaml')
+    assert {(item['kind'], item['metadata']['name']) for item in seed} == {
+        ('ValidatingAdmissionPolicy', 'tenant-runtime-gitops-system-namespace-create'),
+        ('ValidatingAdmissionPolicyBinding', 'tenant-runtime-gitops-system-namespace-create'),
+        ('ClusterRole', 'tenant-runtime-gitops-system-namespace-create'),
+        ('ClusterRoleBinding', 'tenant-runtime-gitops-system-namespace-create'),
+    }
+    policy = next(item for item in seed if item['kind'] == 'ValidatingAdmissionPolicy')
+    assert policy['spec']['failurePolicy'] == 'Fail'
+    assert policy['spec']['matchConditions'] == [{
+        'name': 'tenant-runtime-release-executor',
+        'expression': "'re8ch:release-executor:tenant-runtime' in request.userInfo.groups",
+    }]
+    assert policy['spec']['validations'] == [{
+        'expression': "object.metadata.name == 'gitops-system'",
+        'message': 'tenant-runtime cluster bootstrap may create only Namespace/gitops-system',
+    }]
+    role = next(item for item in seed if item['kind'] == 'ClusterRole')
+    assert role['rules'] == [{'apiGroups': [''], 'resources': ['namespaces'], 'verbs': ['create']}]
+    binding = next(item for item in seed if item['kind'] == 'ClusterRoleBinding')
+    assert binding['roleRef']['name'] == role['metadata']['name']
+    assert binding['subjects'] == [{
+        'apiGroup': 'rbac.authorization.k8s.io', 'kind': 'Group',
+        'name': 're8ch:release-executor:tenant-runtime',
+    }]
+    serialized = (ROOT / 'operations/releases/platform-root-seed/tenant-runtime-gitops-system-namespace-access.yaml').read_text()
+    for forbidden in ('secrets', 'deployments', 'delete', 'update', 'patch', 'impersonate', "resources: ['*']"):
+        assert forbidden not in serialized.lower()
 
 
 def test_headlamp_rbac_stays_platform_owned_and_cannot_be_pruned_on_handoff():

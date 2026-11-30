@@ -158,6 +158,23 @@ var platformResourceName = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,252}$`)
 var platformPostgresDatabases = map[string]struct{}{
 	"re8ch_identity": {},
 	"re8ch_billing":  {},
+	"re8ch_commerce": {},
+}
+
+const platformPGRe8chExecutorRoleDigest = "sha256:bda0c24c08c00bb7cb3299edeae4df73560c12fd36182c1ff936ce0c04757551"
+
+func platformFieldOwnershipTakeover(manifest, binding map[string]any) (map[string]any, bool) {
+	metadata := object(manifest["metadata"])
+	digest, err := canonicalHash(manifest)
+	if err != nil || digest != platformPGRe8chExecutorRoleDigest || asString(binding, "clusterRef") != "re8ch" ||
+		asString(manifest, "apiVersion") != "rbac.authorization.k8s.io/v1" || asString(manifest, "kind") != "Role" ||
+		asString(metadata, "namespace") != "supabase-pg-re8ch" || asString(metadata, "name") != "identity-access-domain-supabase-pg-re8ch" {
+		return nil, false
+	}
+	return map[string]any{
+		"policy":         "root-seed/identity-access-pg-re8ch-executor-access",
+		"manifestDigest": platformPGRe8chExecutorRoleDigest,
+	}, true
 }
 
 func validatePlatformPostgresInput(input map[string]any) error {
@@ -278,12 +295,14 @@ type controlPlaneAuthenticationInput struct {
 }
 
 type platformBackend struct {
-	URL       string `json:"url"`
-	AuthMode  string `json:"authMode,omitempty"`
-	Namespace string `json:"namespace"`
-	Secret    string `json:"secret"`
-	SecretKey string `json:"secretKey"`
-	Header    string `json:"header"`
+	URL               string `json:"url"`
+	AuthMode          string `json:"authMode,omitempty"`
+	Namespace         string `json:"namespace"`
+	Secret            string `json:"secret"`
+	SecretKey         string `json:"secretKey"`
+	UsernameSecretKey string `json:"usernameSecretKey,omitempty"`
+	PasswordSecretKey string `json:"passwordSecretKey,omitempty"`
+	Header            string `json:"header"`
 }
 
 // Defaults are also published as the GitOps module registry. Runtime configuration
@@ -330,6 +349,44 @@ func platformCredential(ctx context.Context, backend platformBackend) (string, e
 		return "", errors.New("invalid platform credential")
 	}
 	return string(value), nil
+}
+
+func platformBasicCredentials(ctx context.Context, backend platformBackend) (string, string, error) {
+	return platformBasicCredentialsWith(ctx, backend, kubeRequest)
+}
+
+func platformBasicCredentialsWith(ctx context.Context, backend platformBackend, request func(context.Context, string, string, any) (map[string]any, error)) (string, string, error) {
+	secret, err := platformCredentialSecret(ctx, "/api/v1/namespaces/"+backend.Namespace+"/secrets/"+backend.Secret, request)
+	if err != nil {
+		return "", "", err
+	}
+	data, ok := secret["data"].(map[string]any)
+	if !ok {
+		return "", "", errors.New("invalid platform Basic credential")
+	}
+	decode := func(key string) (string, error) {
+		encoded, ok := data[key].(string)
+		if !ok {
+			return "", errors.New("missing platform Basic credential")
+		}
+		value, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil || len(value) == 0 {
+			return "", errors.New("invalid platform Basic credential")
+		}
+		return string(value), nil
+	}
+	username, err := decode(backend.UsernameSecretKey)
+	if err != nil {
+		return "", "", err
+	}
+	if strings.Contains(username, ":") {
+		return "", "", errors.New("invalid platform Basic username")
+	}
+	password, err := decode(backend.PasswordSecretKey)
+	if err != nil {
+		return "", "", err
+	}
+	return username, password, nil
 }
 
 // Retry only this idempotent credential GET, never an MCP tool invocation.
@@ -385,6 +442,18 @@ type platformAuthTransport struct {
 	connectDeadline time.Time
 }
 
+type platformBasicAuthTransport struct {
+	base     http.RoundTripper
+	username string
+	password string
+}
+
+func (t platformBasicAuthTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	copy := req.Clone(req.Context())
+	copy.SetBasicAuth(t.username, t.password)
+	return t.base.RoundTrip(copy)
+}
+
 func (t platformAuthTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	ctx := req.Context()
 	cancel := func() {}
@@ -432,6 +501,18 @@ func platformIdentity(ctx context.Context) (identity, error) {
 
 func (s *server) registerPlatformTools(ms *mcp.Server) {
 	s.registerPlatformClusterTools(ms)
+	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("platform_database_governance_inventory"), Name: "platform_database_governance_inventory", Description: "Return the fixed Admin-protected database governance inventory, allowed databases, operations, write guards, and opaque credential reference. The active organization must be admin; no secret material is returned."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+			if _, err := adminDatabaseIdentity(ctx); err != nil {
+				return nil, nil, err
+			}
+			inventory, hash, err := adminDatabaseInventory()
+			if err != nil {
+				return nil, nil, err
+			}
+			inventory["inventoryHash"] = hash
+			return nil, inventory, nil
+		})
 	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("platform_litellm_openoauth_credential_project"), Name: "platform_litellm_openoauth_credential_project", Description: "Preview or project one brokered pg-identity OpenOAuth credential to the exact llm-gateway/litellm-gotrue-sso Secret through the bounded cloud SSA executor. Secret material is never returned. Re8ch Admin membership and the exact preview planHash are required.", InputSchema: json.RawMessage(`{"type":"object","properties":{"credentialRef":{"type":"string","pattern":"^credential://open-oauth/re8ch/[0-9a-f-]{36}$"},"apply":{"type":"boolean","default":false},"planHash":{"type":"string","pattern":"^[0-9a-f]{64}$"}},"required":["credentialRef"],"additionalProperties":false}`)},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input map[string]any) (*mcp.CallToolResult, any, error) {
 			if _, err := platformIdentity(ctx); err != nil {
@@ -440,21 +521,36 @@ func (s *server) registerPlatformTools(ms *mcp.Server) {
 			result, err := callNativePlatformTool(ctx, s, "credentials.litellm-openoauth.project", input)
 			return result, nil, err
 		})
-	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("platform_postgres_admin_sql"), Name: "platform_postgres_admin_sql", Description: "Run bounded SQL against the adopted pg-re8ch PostgreSQL authority. Re8ch Admin membership is required. Reads execute directly; writes require approvalId, preview, and the exact planHash. Credential material is never returned.", InputSchema: json.RawMessage(`{"type":"object","properties":{"database":{"type":"string"},"sql":{"type":"string"},"readOnly":{"type":"boolean","default":true},"transactional":{"type":"boolean","default":true},"approvalId":{"type":"string"},"apply":{"type":"boolean","default":false},"planHash":{"type":"string"},"maxRows":{"type":"integer","minimum":1,"maximum":1000,"default":100},"timeoutSeconds":{"type":"integer","minimum":1,"maximum":120,"default":30}},"required":["database","sql"],"additionalProperties":false}`)},
+	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("platform_service_openoauth_credential_project"), Name: "platform_service_openoauth_credential_project", Description: "Preview or project one brokered pg-identity OpenOAuth credential to the fixed Harbor or Grafana Secret through the bounded cloud SSA executor. Secret material is never returned.", InputSchema: json.RawMessage(`{"type":"object","properties":{"service":{"type":"string","enum":["harbor","grafana"]},"credentialRef":{"type":"string","pattern":"^credential://open-oauth/re8ch/[0-9a-f-]{36}$"},"apply":{"type":"boolean","default":false},"planHash":{"type":"string","pattern":"^[0-9a-f]{64}$"}},"required":["service","credentialRef"],"additionalProperties":false}`)},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input map[string]any) (*mcp.CallToolResult, any, error) {
 			if _, err := platformIdentity(ctx); err != nil {
 				return nil, nil, err
 			}
-			if err := validatePlatformPostgresInput(input); err != nil {
+			service, _ := input["service"].(string)
+			if service != "harbor" && service != "grafana" {
+				return nil, nil, errors.New("service must be harbor or grafana")
+			}
+			arguments := make(map[string]any, len(input)-1)
+			for key, value := range input {
+				if key != "service" {
+					arguments[key] = value
+				}
+			}
+			result, err := callNativePlatformTool(ctx, s, "credentials."+service+"-openoauth.project", arguments)
+			return result, nil, err
+		})
+	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("platform_harbor_openoauth_reconcile"), Name: "platform_harbor_openoauth_reconcile", Description: "Preview or switch Harbor web authentication to the fixed pg-identity OIDC client, then read back the effective native configuration. The local administrator recovery URL remains available.", InputSchema: json.RawMessage(`{"type":"object","properties":{"apply":{"type":"boolean","default":false},"planHash":{"type":"string","pattern":"^[0-9a-f]{64}$"}},"additionalProperties":false}`)},
+		func(ctx context.Context, _ *mcp.CallToolRequest, input map[string]any) (*mcp.CallToolResult, any, error) {
+			if _, err := platformIdentity(ctx); err != nil {
 				return nil, nil, err
 			}
-			value, err := s.moduleRegistry().call(ctx, "admin", func(session *mcp.ClientSession) (any, error) {
-				return session.CallTool(ctx, &mcp.CallToolParams{Name: "postgres_admin_sql", Arguments: input})
-			})
-			if err != nil {
-				return nil, nil, err
-			}
-			return value.(*mcp.CallToolResult), nil, nil
+			result, err := callNativePlatformTool(ctx, s, "harbor.openoauth.reconcile", input)
+			return result, nil, err
+		})
+	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("platform_postgres_admin_sql"), Name: "platform_postgres_admin_sql", Description: "Run bounded SQL against the adopted pg-re8ch PostgreSQL authority. The active organization must be admin. Read the governance inventory first; writes require its exact inventoryHash, approvalId, preview planHash, and idempotencyKey. Credential material is never returned.", InputSchema: json.RawMessage(`{"type":"object","properties":{"database":{"type":"string"},"sql":{"type":"string"},"readOnly":{"type":"boolean","default":true},"transactional":{"type":"boolean","default":true},"approvalId":{"type":"string"},"inventoryHash":{"type":"string","pattern":"^[0-9a-f]{64}$"},"idempotencyKey":{"type":"string","minLength":8,"maxLength":128},"apply":{"type":"boolean","default":false},"planHash":{"type":"string"},"maxRows":{"type":"integer","minimum":1,"maximum":1000,"default":100},"timeoutSeconds":{"type":"integer","minimum":1,"maximum":120,"default":30}},"required":["database","sql"],"additionalProperties":false}`)},
+		func(ctx context.Context, _ *mcp.CallToolRequest, input map[string]any) (*mcp.CallToolResult, any, error) {
+			result, err := s.callAdminDatabaseSQL(ctx, input)
+			return result, nil, err
 		})
 	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("platform_observability_status"), Name: "platform_observability_status", Description: "Return fixed system Grafana, metrics, logs, traces, alerts and cost health for Re8CH Admin without arbitrary queries, tenant data, or credentials."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
@@ -519,6 +615,10 @@ func (s *server) registerPlatformTools(ms *mcp.Server) {
 				return nil, nil, err
 			}
 			planInput := map[string]any{"manifest": input.Manifest, "cluster": binding}
+			takeover, reviewedTakeover := platformFieldOwnershipTakeover(input.Manifest, binding)
+			if reviewedTakeover {
+				planInput["fieldOwnershipTakeover"] = takeover
+			}
 			planHash, err := platformMutationPlan("apply", planInput)
 			if err != nil {
 				return nil, nil, err
@@ -536,7 +636,7 @@ func (s *server) registerPlatformTools(ms *mcp.Server) {
 				}
 				arguments["namespace"] = namespace
 			}
-			if !input.Apply {
+			if !input.Apply && !reviewedTakeover {
 				manifest, _ := json.Marshal(input.Manifest)
 				preview := map[string]any{"argv": []string{"apply", "--server-side", "--dry-run=server", "--field-manager=" + nativeKubernetesApplyFieldManager, "-f", "-", "-o", "name"}, "stdin": string(manifest), "timeout": 120}
 				for key, value := range binding {
@@ -545,8 +645,11 @@ func (s *server) registerPlatformTools(ms *mcp.Server) {
 				result, callErr := callNativePlatformTool(ctx, s, "kubectl.exec", preview)
 				return result, map[string]any{"planHash": planHash, "applied": false}, callErr
 			}
+			if reviewedTakeover {
+				arguments["dryRun"] = !input.Apply
+			}
 			result, callErr := callNativePlatformTool(ctx, s, "kube.resource.apply", arguments)
-			return result, map[string]any{"planHash": planHash, "applied": callErr == nil}, callErr
+			return result, map[string]any{"planHash": planHash, "applied": input.Apply && callErr == nil, "fieldOwnershipTakeover": takeover}, callErr
 		})
 	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("platform_kubernetes_resource_delete"), Name: "platform_kubernetes_resource_delete", Description: "Preview or delete one Kubernetes object in any namespace or at cluster scope through a reviewed clusterRef (default self/re8ch). Re8ch Admin membership and the exact preview planHash are required for deletion.", InputSchema: json.RawMessage(`{"type":"object","properties":{"resource":{"type":"string"},"name":{"type":"string"},"namespace":{"type":"string"},"apply":{"type":"boolean"},"planHash":{"type":"string","pattern":"^[0-9a-f]{64}$"},"clusterRef":{"type":"string","description":"Reviewed callable clusterRef from platform_cluster_bindings_list; omission preserves the existing self cluster."}},"required":["resource","name"],"additionalProperties":false}`)},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input platformResourceDeleteInput) (*mcp.CallToolResult, any, error) {

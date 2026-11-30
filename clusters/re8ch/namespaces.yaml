@@ -21,6 +21,14 @@ metadata:
 apiVersion: v1
 kind: Namespace
 metadata:
+  name: gitops-system
+  labels:
+    app.kubernetes.io/part-of: cloud-gitops
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
   name: mail-system
   labels: {pod-security.kubernetes.io/enforce: restricted}
 ---

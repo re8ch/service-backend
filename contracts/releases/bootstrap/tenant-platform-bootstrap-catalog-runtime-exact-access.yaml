@@ -1,0 +1,25 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata: {name: tenant-platform-bootstrap-catalog-runtime-exact-access}
+spec:
+  authorityDomain: platform-bootstrap
+  target: {cluster: re8ch, namespace: tenant-infrastructure}
+  source: {renderer: kustomize, revision: github-main-reviewed, repository: re8ch/service-backend, path: operations/releases/tenant-platform-bootstrap/catalog-runtime-exact-access}
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/tenant-platform-bootstrap.yml
+    ref: refs/heads/main
+    environment: platform-bootstrap-tenant-infrastructure
+    audience: https://kube-api.re8ch.com/release-executor-tenant-runtime
+    signer: https://github.com/re8ch/service-backend/.github/workflows/tenant-platform-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/catalog-runtime-exact-bootstrap
+    resources: [core/ConfigMap, rbac.authorization.k8s.io/Role, rbac.authorization.k8s.io/RoleBinding]
+    objectNames: [ssa-state-agent-runtime-exact-catalog-runtime-manager, agent-runtime-exact-catalog-runtime-manager]
+    forceConflictObjects:
+    - rbac.authorization.k8s.io/Role/tenant-infrastructure/agent-runtime-exact-catalog-runtime-manager
+    allowClusterScoped: false
+    requireExisting: false
+  inventory: {digest: sha256:fab30349c0f94c9a5e117da66ff5d2174b0d18dc0e04ce8370c48743006a85ed}
+  lifecycle: {prune: false, healthTimeoutSeconds: 120, protectedKinds: [Namespace, CustomResourceDefinition, PersistentVolume, PersistentVolumeClaim, StorageClass], deletionAllowlist: []}

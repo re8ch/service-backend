@@ -226,6 +226,39 @@ func TestCollaborationConnectionOwnerAndRevocation(t *testing.T) {
 	}
 }
 
+func TestCollaborationDelegationIsExplicitUniqueAndRevocable(t *testing.T) {
+	s := testServer(t)
+	ctx := context.Background()
+	owner := identity{Tenant: "re8ch", Subject: "mailbox-owner"}
+	ref := "collaboration://0123456789abcdef0123456789abcdef"
+	otherRef := "collaboration://abcdefabcdefabcdefabcdefabcdefab"
+	expires := time.Now().Add(5 * time.Minute).Unix()
+	for _, connectionRef := range []string{ref, otherRef} {
+		if _, err := s.db.Exec(`INSERT INTO collaboration_connections(ref,tenant,subject,request_hash,scopes,state,account_id,expires) VALUES(?,?,?,?,?,'Ready','account',?)`, connectionRef, owner.Tenant, owner.Subject, "hash", `["mail.read","mail.send"]`, expires); err != nil {
+			t.Fatal(err)
+		}
+	}
+	value, err := s.delegateCollaboration(ctx, owner, ref, "workload:aurora")
+	if err != nil || value["agentIdentityRef"] != "workload:aurora" || value["providerAccountId"] != "account" || value["credentialMaterialReturned"] != false {
+		t.Fatalf("delegation readback mismatch: %v %v", value, err)
+	}
+	if _, err = s.delegateCollaboration(ctx, owner, otherRef, "workload:aurora"); err == nil {
+		t.Fatal("one workload gained two mailbox bindings")
+	}
+	if _, err = s.delegateCollaboration(ctx, identity{Tenant: "re8ch", Subject: "other"}, ref, "workload:eclipse"); err == nil {
+		t.Fatal("non-owner changed workload delegation")
+	}
+	if _, err = s.revokeCollaboration(ctx, owner, ref); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = s.resolveDelegatedCollaborationAccess(ctx, identity{Tenant: "re8ch", Subject: "workload:aurora"}, ref); err == nil {
+		t.Fatal("revoked delegated binding resolved")
+	}
+	if _, err = s.delegateCollaboration(ctx, owner, otherRef, "workload:aurora"); err != nil {
+		t.Fatalf("revoked workload identity could not be rebound: %v", err)
+	}
+}
+
 func TestCollaborationDeviceAuthorizationAndIdempotency(t *testing.T) {
 	s := testServer(t)
 	ctx := context.Background()
@@ -400,6 +433,75 @@ func TestCollaborationRepeatRevocationAfterCredentialRemoval(t *testing.T) {
 		if err != nil || value["credentialCleanup"] != "removed" || value["state"] != "Revoked" {
 			t.Fatalf("repeat revoke %v %v", value, err)
 		}
+	}
+}
+
+func TestReadyCollaborationPublicStateSurvivesAccessTokenExpiry(t *testing.T) {
+	c := collaborationConnection{Ref: "collaboration://0123456789abcdef0123456789abcdef", Scopes: `["mail.read"]`, State: "Ready", Expires: time.Now().Unix() - 1}
+	public := c.public()
+	if public["state"] != "Ready" || public["refreshRequired"] != true || public["expiresAt"] != c.Expires {
+		t.Fatalf("refreshable binding was misreported: %#v", public)
+	}
+}
+
+func TestCollaborationStartReusesCompatibleOwnerBinding(t *testing.T) {
+	s := testServer(t)
+	ctx := context.Background()
+	id := identity{Tenant: "re8ch", Subject: "owner"}
+	t.Setenv("COLLABORATION_ENABLED", "true")
+	t.Setenv("STALWART_URL", "https://mail.re8ch.com")
+	plan, err := collaborationPlan(id, []string{"mail.read"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := "collaboration://0123456789abcdef0123456789abcdef"
+	_, err = s.db.Exec(`INSERT INTO collaboration_connections(ref,tenant,subject,request_hash,scopes,state,account_id,expires) VALUES(?,?,?,?,?,'Ready','account',?)`, ref, id.Tenant, id.Subject, plan["planHash"], `["mail.read"]`, time.Now().Unix()+300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.startCollaboration(ctx, id, []string{"mail.read"}, plan["planHash"].(string), "different-key")
+	if err != nil || result["connectionRef"] != ref {
+		t.Fatalf("compatible binding was not reused: %#v %v", result, err)
+	}
+	var count int
+	if err = s.db.QueryRow(`SELECT COUNT(*) FROM collaboration_connections WHERE tenant=? AND subject=?`, id.Tenant, id.Subject).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("duplicate binding created: %d %v", count, err)
+	}
+}
+
+func TestCollaborationCleanupIsOwnerBoundAndPreservesReady(t *testing.T) {
+	s := testServer(t)
+	ctx := context.Background()
+	id := identity{Tenant: "re8ch", Subject: "owner"}
+	keep := "collaboration://0123456789abcdef0123456789abcdef"
+	stale := "collaboration://abcdefabcdefabcdefabcdefabcdefab"
+	foreign := "collaboration://11111111111111111111111111111111"
+	for _, row := range []struct{ ref, tenant, subject, state string }{
+		{keep, id.Tenant, id.Subject, "Ready"},
+		{stale, id.Tenant, id.Subject, "ReauthorizationRequired"},
+		{foreign, id.Tenant, "other", "ReauthorizationRequired"},
+	} {
+		if _, err := s.db.Exec(`INSERT INTO collaboration_connections(ref,tenant,subject,request_hash,scopes,state,expires) VALUES(?,?,?,?,?,?,?)`, row.ref, row.tenant, row.subject, "hash", `["mail.read"]`, row.state, time.Now().Unix()+300); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := collaborationBrokerRequest
+	collaborationBrokerRequest = func(context.Context, string, string, any) (map[string]any, error) {
+		return nil, kubeResponseError{Status: 404}
+	}
+	t.Cleanup(func() { collaborationBrokerRequest = old })
+	result, err := s.cleanupCollaborationConnections(ctx, id, keep)
+	if err != nil || result["removed"] != 1 || result["keptConnectionRef"] != keep {
+		t.Fatalf("unexpected cleanup: %#v %v", result, err)
+	}
+	for _, ref := range []string{keep, foreign} {
+		var count int
+		if err = s.db.QueryRow(`SELECT COUNT(*) FROM collaboration_connections WHERE ref=?`, ref).Scan(&count); err != nil || count != 1 {
+			t.Fatalf("preserved binding %s was removed: %d %v", ref, count, err)
+		}
+	}
+	if _, err = s.collaborationConnection(ctx, id, stale); err == nil {
+		t.Fatal("stale owner binding survived cleanup")
 	}
 }
 

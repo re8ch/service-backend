@@ -45,7 +45,7 @@ spec:
         - name: SENTRY_ENVIRONMENT
           value: production
         - name: SENTRY_RELEASE
-          value: re8ch-cloud-platform@c472221acf8b2a132807832df680a23a3ec94224
+          value: re8ch-cloud-platform@397dee5dc027e5e333dd9b2a6fb59869cd926d5a
         - name: CONFIG_ROOT
           value: /etc/re8ch-platform
         - name: KUBECONFIG
@@ -75,7 +75,7 @@ spec:
             secretKeyRef:
               key: token
               name: cluster-infra-service-auth
-        image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:38bfe7e694cdd38e5c9b5c0a2da28ae35fd5eb1ac00638e56cb7d483c07aa138
+        image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:0c3fe67879eedb5519fa45bc8b677e7e07b2c546bcb6562afd1d26c8928b3924
         livenessProbe:
           httpGet:
             path: /healthz
@@ -349,8 +349,33 @@ data:
     , \"uid\": \"d876a0ff-2001-4348-b9d4-c57a93670ef0\"},\n      \"grantRef\": {\"\
     name\": \"re8ch-atlantic-headlamp-admin\", \"uid\": \"d9fae24e-cea9-4014-8c93-0837bd8e7e60\"\
     },\n      \"grantScope\": {\"scope\": \"Cluster\", \"rules\": [{\"apiGroups\"\
-    : [\"*\"], \"resources\": [\"*\"], \"verbs\": [\"*\"]}]},\n      \"brokerURL\"\
-    : \"http://among-clusters-credential-broker.credential-broker.svc.cluster.local\"\
+    : [\"*\"], \"resources\": [\"*\"], \"verbs\": [\"*\"]}]},\n      \"executionBindings\"\
+    : {\n        \"networking-native-atlantic-mail-system\": {\n          \"grantRef\"\
+    : {\"name\": \"re8ch-atlantic-networking-mail-system\", \"uid\": \"9f9c6ecb-ce02-4a74-8756-766f89b282f6\"\
+    },\n          \"grantScope\": {\n            \"scope\": \"Namespaced\",\n    \
+    \        \"namespaces\": [\"mail-system\"],\n            \"rules\": [\n      \
+    \        {\"apiGroups\": [\"\"], \"resources\": [\"configmaps\"], \"verbs\": [\"\
+    get\", \"patch\", \"update\", \"delete\"], \"resourceNames\": [\"ssa-state-agent-runtime-exact-atlantic-stalwart-token-trust\"\
+    , \"ssa-state-agent-runtime-stalwart-token-trust-run\", \"ssa-state-networking-native-atlantic-mail-system\"\
+    , \"stalwart-config\", \"stalwart-idp-config\"]},\n              {\"apiGroups\"\
+    : [\"\"], \"resources\": [\"pods\"], \"verbs\": [\"get\", \"patch\", \"update\"\
+    , \"delete\"], \"resourceNames\": [\"stalwart-flk-1\"]},\n              {\"apiGroups\"\
+    : [\"batch\"], \"resources\": [\"cronjobs\"], \"verbs\": [\"get\", \"patch\",\
+    \ \"update\", \"delete\"], \"resourceNames\": [\"stalwart-tls-reloader\"]},\n\
+    \              {\"apiGroups\": [\"batch\"], \"resources\": [\"jobs\"], \"verbs\"\
+    : [\"get\", \"create\", \"patch\", \"update\", \"delete\"], \"resourceNames\"\
+    : [\"stalwart-token-trust-apply-v1\"]},\n              {\"apiGroups\": [\"\"],\
+    \ \"resources\": [\"services\"], \"verbs\": [\"get\", \"patch\", \"update\", \"\
+    delete\"], \"resourceNames\": [\"stalwart\", \"stalwart-direct-mail\", \"stalwart-headless\"\
+    , \"stalwart-idp\", \"stalwart-webmail\"]},\n              {\"apiGroups\": [\"\
+    apps\"], \"resources\": [\"deployments\"], \"verbs\": [\"get\", \"patch\", \"\
+    update\", \"delete\"], \"resourceNames\": [\"stalwart-webmail\"]},\n         \
+    \     {\"apiGroups\": [\"apps\"], \"resources\": [\"statefulsets\"], \"verbs\"\
+    : [\"get\", \"patch\", \"update\", \"delete\"], \"resourceNames\": [\"stalwart-flk\"\
+    , \"stalwart-idp-flk\"]},\n              {\"apiGroups\": [\"cert-manager.io\"\
+    ], \"resources\": [\"certificates\"], \"verbs\": [\"get\", \"patch\", \"update\"\
+    , \"delete\"], \"resourceNames\": [\"stalwart-mail-re8ch\"]}\n            ]\n\
+    \          }\n        }\n      },\n      \"brokerURL\": \"http://among-clusters-credential-broker.credential-broker.svc.cluster.local\"\
     \n    }\n  }\n}\n"
 kind: ConfigMap
 metadata:

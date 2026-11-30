@@ -14,28 +14,29 @@ spec:
     - id: cloudflare
       method: graphql-api
       authority: Cloudflare Analytics
-      scope: provider-matched-sites
-      credentialEnvironment: [CLOUDFLARE_API_TOKEN]
-      facts: [requests, visits, pageviews, threats, crawlers]
-      enabled: false
-      note: Enable after the scoped read token is stored as a GitHub Actions secret.
+      scope: re8ch.com
+      credentialEnvironment: [CLOUDFLARE_API_TOKEN, CLOUDFLARE_ZONE_ID]
+      facts: [requests, pageviews, uniques, cache, bytes, threats]
+      enabled: true
+      note: The edge request record remains independent from browser analytics.
     - id: google-analytics
       method: data-api
       authority: Google Analytics 4
-      scope: explicitly-mapped-sites
-      credentialEnvironment: [GOOGLE_ANALYTICS_CREDENTIALS]
-      facts: [users, sessions, acquisition, conversions]
-      enabled: false
-      note: Keep property mappings out of website code and add them here during onboarding.
+      scope: re8ch.com
+      credentialEnvironment: [GOOGLE_ANALYTICS_ACCESS_TOKEN, GOOGLE_ANALYTICS_PROPERTY_ID]
+      facts: [users, sessions, acquisition, content, devices, events, key-events]
+      enabled: true
+      note: GA4 retains its own session, acquisition and conversion definitions.
     - id: posthog
       method: query-api
       authority: PostHog
       scope: all-projects-accessible-to-re8ch-biziops-observer
-      credentialEnvironment: [POSTHOG_PERSONAL_API_KEY]
+      projectId: 347656
+      credentialEnvironment: [POSTHOG_PERSONAL_API_KEY, POSTHOG_PROJECT_ID]
       host: https://eu.posthog.com
       facts: [sessions, visitors, pageviews, events, latest-event]
       enabled: true
-      note: Projects are discovered from the organization-scoped read-only API key.
+      note: Projects are discovered from the organization-scoped read-only API key; PostHog facts are not substituted for GA4 facts.
 
   # Video platforms. Each source lists the governed `accounts` it observes.
   # A source with no accounts, or whose credential is missing at run time,

@@ -50,7 +50,6 @@ def test_cloud_reconcilers_use_public_edge_https_port():
         ROOT / '.github/workflows/main-domain-reconcile.yml',
         ROOT / '.github/workflows/main-domain-release.yml',
         ROOT / '.github/workflows/node-contract-observer.yml',
-        ROOT / '.github/workflows/release-compat-controller.yml',
         ROOT / '.github/workflows/unified-release.yml',
         ROOT / 'operations/releases/cloud-view/collect.py',
         ROOT / 'operations/releases/refresh_kubeconfig.py',
@@ -118,7 +117,7 @@ def test_refresh_uses_existing_oidc_guards_and_atomic_private_kubeconfig(tmp_pat
     assert path.read_bytes() == before
 
 
-def test_reviewed_takeover_is_publish_only_with_exact_deployments_and_plugin_configmap(tmp_path):
+def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
     import os
     import subprocess
     workflow = yaml.safe_load((ROOT / '.github/workflows/main-domain-release.yml').read_text())
@@ -127,19 +126,28 @@ def test_reviewed_takeover_is_publish_only_with_exact_deployments_and_plugin_con
     expected = {'main-data-storage-ops': 'apps/Deployment/ops/cloudbeaver',
                 'main-operations-ui-headlamp': 'apps/Deployment/headlamp/headlamp',
                 'main-tenant-runtime-ai-operations': 'apps/Deployment/ai-operations/re8ch-cloud-platform',
-                'main-tenant-runtime-scheduling-system': 'apps/Deployment/scheduling-system/penrose-controller'}
+                'main-tenant-runtime-scheduling-system': 'apps/Deployment/scheduling-system/penrose-controller',
+                'main-tenant-runtime-platform-bootstrap-admission':
+                    'admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/github-tenant-platform-bootstrap'}
     for path in (ROOT / 'contracts/releases/main-domain').glob('*.yaml'):
         contract = yaml.safe_load(path.read_text())
         allowed = contract['spec']['authorization'].get('forceConflictObjects', [])
         expected_objects = ([expected[path.stem]] if path.stem in expected else [])
         if path.stem == 'main-operations-ui-headlamp':
             expected_objects.append('core/ConfigMap/headlamp/headlamp-public-edge-v033-mb4t89f2c6')
+        if path.stem == 'main-tenant-runtime-ai-operations':
+            expected_objects.append('core/ConfigMap/ai-operations/cloud-cluster-bindings')
+        if path.stem == 'main-tenant-runtime-platform-bootstrap-admission':
+            expected_objects.append(
+                'admissionregistration.k8s.io/ValidatingAdmissionPolicyBinding/_/github-tenant-platform-bootstrap')
         assert allowed == expected_objects
     for release, mode, enabled, success in [
         ('main-data-storage-ops', 'publish', 'true', True),
         ('main-operations-ui-headlamp', 'publish', 'true', True),
         ('main-tenant-runtime-ai-operations', 'publish', 'true', True),
         ('main-tenant-runtime-scheduling-system', 'publish', 'true', True),
+        ('main-tenant-runtime-platform-bootstrap-admission', 'publish', 'true', True),
+        ('main-tenant-runtime-platform-bootstrap-admission', 'reconcile', 'true', False),
         ('main-data-storage-ops', 'reconcile', 'true', False),
         ('main-data-storage-cluster-bootstrap', 'publish', 'true', False),
         ('main-data-storage-ops', 'publish', 'false', True),
@@ -151,6 +159,13 @@ def test_reviewed_takeover_is_publish_only_with_exact_deployments_and_plugin_con
             expected_args = ['--action', 'force-reconcile', '--force-object', expected[release]]
             if release == 'main-operations-ui-headlamp':
                 expected_args += ['--force-object', 'core/ConfigMap/headlamp/headlamp-public-edge-v033-mb4t89f2c6']
+            if release == 'main-tenant-runtime-ai-operations':
+                expected_args += ['--force-object', 'core/ConfigMap/ai-operations/cloud-cluster-bindings']
+            if release == 'main-tenant-runtime-platform-bootstrap-admission':
+                expected_args += [
+                    '--force-object',
+                    'admissionregistration.k8s.io/ValidatingAdmissionPolicyBinding/_/github-tenant-platform-bootstrap',
+                ]
             assert result.stdout.splitlines() == expected_args
         if success and enabled == 'false':
             assert result.stdout.splitlines() == ['--action', 'reconcile']

@@ -68,7 +68,7 @@ def activation_files(directory):
                 "--certificate-oidc-issuer", publisher.ISSUER, reference], env=env, check=True, stdout=subprocess.DEVNULL)
             extracted = Path(temporary) / module.replace("/", "-")
             extracted.mkdir()
-            subprocess.run(["flux", "pull", "artifact", "oci://" + reference, "--output", str(extracted)], env=env,
+            subprocess.run(["gitops", "artifact", "pull", "oci://" + reference, "--output", str(extracted)], env=env,
                            check=True, stdout=subprocess.DEVNULL)
             actual = {publisher.identity(doc): doc for doc in yaml.safe_load_all((extracted / "resources.yaml").read_text())}
             expected = {publisher.identity(doc): doc for doc in publisher.bundle_documents(module, bootstrap=True)}

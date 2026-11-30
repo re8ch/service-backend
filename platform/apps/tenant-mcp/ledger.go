@@ -16,7 +16,7 @@ import (
 
 var usageID = regexp.MustCompile(`^ue_[a-f0-9]{32}$`)
 
-func openLedger(path string) (*sql.DB, error) {
+func openLedger(path string) (*runtimeDB, error) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		return nil, err
@@ -36,15 +36,41 @@ func openLedger(path string) (*sql.DB, error) {
 		db.Close()
 		return nil, err
 	}
+	if _, err = db.Exec(`CREATE TABLE IF NOT EXISTS admin_database_operations (
+		organization_ref TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL,
+		state TEXT NOT NULL CHECK(state IN ('pending','completed')), result_json TEXT,
+		created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+		PRIMARY KEY(organization_ref,idempotency_key));`); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if _, err = db.Exec(`CREATE TABLE IF NOT EXISTS mcp_catalog_revisions (
 		revision TEXT PRIMARY KEY, tenant_ref TEXT NOT NULL, service_name TEXT NOT NULL,
 		definition_json TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('active','paused')),
 		previous_revision TEXT, operation_key TEXT NOT NULL, actor TEXT NOT NULL, created_at TEXT NOT NULL,
 		UNIQUE(tenant_ref, operation_key));
 		CREATE INDEX IF NOT EXISTS mcp_catalog_current ON mcp_catalog_revisions(tenant_ref,service_name,created_at);
+		CREATE UNIQUE INDEX IF NOT EXISTS mcp_catalog_revision_owner
+			ON mcp_catalog_revisions(revision,tenant_ref,service_name);
+		CREATE TABLE IF NOT EXISTS tool_registrations (
+			registration_ref TEXT PRIMARY KEY, revision TEXT NOT NULL, tenant_ref TEXT NOT NULL,
+			service_name TEXT NOT NULL, tool_name TEXT NOT NULL, input_schema_json TEXT NOT NULL,
+			tool_definition_json TEXT NOT NULL, schema_sha256 TEXT NOT NULL,
+			definition_sha256 TEXT NOT NULL, created_at TEXT NOT NULL,
+			FOREIGN KEY(revision,tenant_ref,service_name)
+				REFERENCES mcp_catalog_revisions(revision,tenant_ref,service_name),
+			UNIQUE(revision,tool_name));
+		CREATE INDEX IF NOT EXISTS tool_registrations_catalog_lookup
+			ON tool_registrations(tenant_ref,service_name,tool_name,revision);
 		CREATE TABLE IF NOT EXISTS mcp_catalog_heads (
 			tenant_ref TEXT NOT NULL, service_name TEXT NOT NULL, revision TEXT NOT NULL,
-			PRIMARY KEY(tenant_ref,service_name), FOREIGN KEY(revision) REFERENCES mcp_catalog_revisions(revision));`); err != nil {
+			PRIMARY KEY(tenant_ref,service_name), FOREIGN KEY(revision) REFERENCES mcp_catalog_revisions(revision));
+		CREATE TABLE IF NOT EXISTS mcp_catalog_outbox (
+			sequence INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE,
+			tenant_ref TEXT NOT NULL, service_name TEXT NOT NULL, revision TEXT NOT NULL,
+			event_json TEXT NOT NULL, created_at TEXT NOT NULL);
+		CREATE INDEX IF NOT EXISTS mcp_catalog_outbox_tenant_sequence
+			ON mcp_catalog_outbox(tenant_ref,sequence);`); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -55,7 +81,7 @@ func openLedger(path string) (*sql.DB, error) {
 		db.Close()
 		return nil, err
 	}
-	return db, nil
+	return &runtimeDB{db: db, dialect: "sqlite", owner: true}, nil
 }
 
 func parseTime(s string) (time.Time, error) {
@@ -153,12 +179,21 @@ func (s *server) billingUsage(tenant string, start, end time.Time) (map[string]a
 		return nil, errors.New("billing window must be between 0 and 31 days")
 	}
 	lower, upper := start.UTC().Format("2006-01-02T15:04:05.000000Z"), end.UTC().Format("2006-01-02T15:04:05.000000Z")
-	rows, err := s.ledger.Query(`SELECT json_extract(event_json, '$.serviceClass'), resource_ref,
+	query := `SELECT json_extract(event_json, '$.serviceClass'), resource_ref,
 		json_extract(event_json, '$.meter'), json_extract(event_json, '$.unit'),
 		SUM(CAST(json_extract(event_json, '$.quantity') AS REAL)),
 		MIN(json_extract(event_json, '$.periodStart')), MAX(json_extract(event_json, '$.periodEnd')), COUNT(*)
 		FROM received_usage WHERE tenant_ref=? AND received_at>=? AND received_at<?
-		GROUP BY 1,2,3,4 ORDER BY 1,2,3,4`, tenant, lower, upper)
+		GROUP BY 1,2,3,4 ORDER BY 1,2,3,4`
+	if s.ledger.postgres() {
+		query = `SELECT event_json::jsonb->>'serviceClass', resource_ref,
+			event_json::jsonb->>'meter', event_json::jsonb->>'unit',
+			SUM((event_json::jsonb->>'quantity')::double precision),
+			MIN(event_json::jsonb->>'periodStart'), MAX(event_json::jsonb->>'periodEnd'), COUNT(*)
+			FROM received_usage WHERE tenant_ref=? AND received_at>=? AND received_at<?
+			GROUP BY 1,2,3,4 ORDER BY 1,2,3,4`
+	}
+	rows, err := s.ledger.Query(query, tenant, lower, upper)
 	if err != nil {
 		return nil, err
 	}

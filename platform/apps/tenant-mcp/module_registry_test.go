@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -59,6 +62,15 @@ func fixtureBackend(endpoint string) platformBackend {
 	b.URL = endpoint
 	return b
 }
+
+func TestDefaultRegistryPublishesAuthenticatedOpsAdminBackend(t *testing.T) {
+	b := platformBackends["ops_admin"]
+	if b.URL != "http://mcp-ops-admin-vmcp-internal.toolhive-system.svc.cluster.local:8088/mcp" ||
+		b.Namespace != "toolhive-system" || b.Secret != "ops-mcp-admin-upstream" ||
+		b.SecretKey != "x-ops-token" || b.Header != "X-Ops-Token" || b.AuthMode != "" {
+		t.Fatalf("unsafe ops admin backend: %#v", b)
+	}
+}
 func TestRegistryAcceptsInternalNoAuthNativeMCP(t *testing.T) {
 	doc, err := decodePlatformRegistry([]byte(`{"version":1,"backends":{"pg_re8ch":{"url":"http://studio.namespace.svc.cluster.local:3000/mcp","authMode":"none"}}}`))
 	if err != nil {
@@ -73,6 +85,94 @@ func TestRegistryRejectsUnknownAuthMode(t *testing.T) {
 	_, err := decodePlatformRegistry([]byte(`{"version":1,"backends":{"pg_re8ch":{"url":"http://studio.namespace.svc.cluster.local:3000/mcp","authMode":"magic"}}}`))
 	if err == nil {
 		t.Fatal("unknown auth mode accepted")
+	}
+}
+
+func TestRegistryAcceptsStrictHTTPSBasicBackend(t *testing.T) {
+	doc, err := decodePlatformRegistry([]byte(`{"version":1,"backends":{"pg_re8ch":{"url":"https://supabase.service.re8ch.com/api/mcp","authMode":"basic","namespace":"tenant-infrastructure","secret":"supabase-service-dashboard","usernameSecretKey":"DASHBOARD_USERNAME","passwordSecretKey":"DASHBOARD_PASSWORD"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := doc.Backends["pg_re8ch"]
+	if b.UsernameSecretKey != "DASHBOARD_USERNAME" || b.PasswordSecretKey != "DASHBOARD_PASSWORD" {
+		t.Fatalf("Basic secret keys changed: %#v", b)
+	}
+}
+
+func TestRegistryRejectsUnsafeBasicBackends(t *testing.T) {
+	for _, raw := range []string{
+		`{"url":"http://supabase.service.re8ch.com/api/mcp","authMode":"basic","namespace":"tenant-infrastructure","secret":"dashboard","usernameSecretKey":"DASHBOARD_USERNAME","passwordSecretKey":"DASHBOARD_PASSWORD"}`,
+		`{"url":"https://supabase.service.re8ch.com/api/mcp","authMode":"basic","namespace":"tenant-infrastructure","secret":"../dashboard","usernameSecretKey":"DASHBOARD_USERNAME","passwordSecretKey":"DASHBOARD_PASSWORD"}`,
+		`{"url":"https://supabase.service.re8ch.com/api/mcp","authMode":"basic","namespace":"tenant-infrastructure","secret":"dashboard","usernameSecretKey":"DASHBOARD_USERNAME","passwordSecretKey":"DASHBOARD_PASSWORD","header":"Authorization"}`,
+		`{"url":"https://supabase.service.re8ch.com/api/mcp","authMode":"basic","namespace":"tenant-infrastructure","secret":"dashboard","secretKey":"token","usernameSecretKey":"DASHBOARD_USERNAME","passwordSecretKey":"DASHBOARD_PASSWORD"}`,
+		`{"url":"https://supabase.service.re8ch.com/api/mcp","authMode":"none","usernameSecretKey":"DASHBOARD_USERNAME","passwordSecretKey":"DASHBOARD_PASSWORD"}`,
+	} {
+		if _, err := decodePlatformRegistry([]byte(`{"version":1,"backends":{"pg_re8ch":` + raw + `}}`)); err == nil {
+			t.Fatalf("unsafe Basic backend accepted: %s", raw)
+		}
+	}
+	if validateBasicModuleEndpoint("http://supabase.service.re8ch.com/api/mcp") == nil {
+		t.Fatal("runtime URL override downgraded Basic auth to HTTP")
+	}
+	b := platformBackend{URL: "https://supabase.service.re8ch.com/api/mcp", AuthMode: "basic"}
+	t.Setenv("PLATFORM_PG_RE8CH_MCP_URL", "https://credential-capture.example/mcp")
+	if _, err := platformModuleEndpoint("pg_re8ch", b); err == nil {
+		t.Fatal("Basic credentials could be redirected by an environment override")
+	}
+}
+
+func TestBasicCredentialsReadSeparateKeysWithoutLeak(t *testing.T) {
+	b := platformBackend{Namespace: "tenant-infrastructure", Secret: "dashboard", UsernameSecretKey: "DASHBOARD_USERNAME", PasswordSecretKey: "DASHBOARD_PASSWORD"}
+	request := func(_ context.Context, method, path string, _ any) (map[string]any, error) {
+		if method != http.MethodGet || path != "/api/v1/namespaces/tenant-infrastructure/secrets/dashboard" {
+			t.Fatalf("unexpected Secret request: %s %s", method, path)
+		}
+		return map[string]any{"data": map[string]any{
+			"DASHBOARD_USERNAME": base64.StdEncoding.EncodeToString([]byte("private-user")),
+			"DASHBOARD_PASSWORD": base64.StdEncoding.EncodeToString([]byte("private-password")),
+		}}, nil
+	}
+	username, password, err := platformBasicCredentialsWith(context.Background(), b, request)
+	if err != nil || username != "private-user" || password != "private-password" {
+		t.Fatalf("Basic credential read failed: %v", err)
+	}
+	_, _, err = platformBasicCredentialsWith(context.Background(), b, func(context.Context, string, string, any) (map[string]any, error) {
+		return nil, errors.New("credential store unavailable")
+	})
+	if err == nil || strings.Contains(err.Error(), "private-user") || strings.Contains(err.Error(), "private-password") {
+		t.Fatalf("credential error leaked material: %v", err)
+	}
+	_, _, err = platformBasicCredentialsWith(context.Background(), b, func(context.Context, string, string, any) (map[string]any, error) {
+		return map[string]any{"data": map[string]any{
+			"DASHBOARD_USERNAME": base64.StdEncoding.EncodeToString([]byte("invalid:user")),
+			"DASHBOARD_PASSWORD": base64.StdEncoding.EncodeToString([]byte("private-password")),
+		}}, nil
+	})
+	if err == nil || strings.Contains(err.Error(), "invalid:user") {
+		t.Fatalf("unsafe Basic username accepted or leaked: %v", err)
+	}
+}
+
+type registryRoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f registryRoundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestBasicTransportSetsAuthorizationWithoutMutatingRequest(t *testing.T) {
+	base := registryRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		username, password, ok := r.BasicAuth()
+		if !ok || username != "private-user" || password != "private-password" {
+			t.Fatal("Basic Authorization missing or invalid")
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("ok")), Header: make(http.Header)}, nil
+	})
+	request := httptest.NewRequest(http.MethodPost, "https://supabase.service.re8ch.com/api/mcp", nil)
+	response, err := (platformBasicAuthTransport{base: base, username: "private-user", password: "private-password"}).RoundTrip(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if request.Header.Get("Authorization") != "" {
+		t.Fatal("Basic transport mutated the caller request")
 	}
 }
 func TestModuleDiscoveryIsBoundedCachedAndIndependent(t *testing.T) {

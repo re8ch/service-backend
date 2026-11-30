@@ -2,6 +2,14 @@
 apiVersion: v1
 kind: Namespace
 metadata:
+  labels:
+    app.kubernetes.io/part-of: cloud-gitops
+    pod-security.kubernetes.io/enforce: restricted
+  name: gitops-system
+---
+apiVersion: v1
+kind: Namespace
+metadata:
   name: kueue-system
 ---
 apiVersion: v1
@@ -634,6 +642,29 @@ metadata:
   name: penrose-controller
   namespace: scheduling-system
 ---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: release-stale-catalog-pods
+  namespace: tenant-infrastructure
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: release-stale-catalog-pods
+  namespace: tenant-infrastructure
+rules:
+- apiGroups:
+  - ""
+  resourceNames:
+  - re8ch-catalog-runtime-6555c5fffb-8gtlc
+  - re8ch-catalog-runtime-7885c67bf5-s7dlt
+  resources:
+  - pods
+  verbs:
+  - get
+  - delete
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -815,6 +846,20 @@ rules:
   - watch
 ---
 apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: release-stale-catalog-pods
+  namespace: tenant-infrastructure
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: release-stale-catalog-pods
+subjects:
+- kind: ServiceAccount
+  name: release-stale-catalog-pods
+  namespace: tenant-infrastructure
+---
+apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
   name: penrose-controller
@@ -874,6 +919,25 @@ data:
           "peerRef": {"name": "re8ch-atlantic", "uid": "d876a0ff-2001-4348-b9d4-c57a93670ef0"},
           "grantRef": {"name": "re8ch-atlantic-headlamp-admin", "uid": "d9fae24e-cea9-4014-8c93-0837bd8e7e60"},
           "grantScope": {"scope": "Cluster", "rules": [{"apiGroups": ["*"], "resources": ["*"], "verbs": ["*"]}]},
+          "executionBindings": {
+            "networking-native-atlantic-mail-system": {
+              "grantRef": {"name": "re8ch-atlantic-networking-mail-system", "uid": "9f9c6ecb-ce02-4a74-8756-766f89b282f6"},
+              "grantScope": {
+                "scope": "Namespaced",
+                "namespaces": ["mail-system"],
+                "rules": [
+                  {"apiGroups": [""], "resources": ["configmaps"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["ssa-state-agent-runtime-exact-atlantic-stalwart-token-trust", "ssa-state-agent-runtime-stalwart-token-trust-run", "ssa-state-networking-native-atlantic-mail-system", "stalwart-config", "stalwart-idp-config"]},
+                  {"apiGroups": [""], "resources": ["pods"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["stalwart-flk-1"]},
+                  {"apiGroups": ["batch"], "resources": ["cronjobs"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["stalwart-tls-reloader"]},
+                  {"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["get", "create", "patch", "update", "delete"], "resourceNames": ["stalwart-token-trust-apply-v1"]},
+                  {"apiGroups": [""], "resources": ["services"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["stalwart", "stalwart-direct-mail", "stalwart-headless", "stalwart-idp", "stalwart-webmail"]},
+                  {"apiGroups": ["apps"], "resources": ["deployments"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["stalwart-webmail"]},
+                  {"apiGroups": ["apps"], "resources": ["statefulsets"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["stalwart-flk", "stalwart-idp-flk"]},
+                  {"apiGroups": ["cert-manager.io"], "resources": ["certificates"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["stalwart-mail-re8ch"]}
+                ]
+              }
+            }
+          },
           "brokerURL": "http://among-clusters-credential-broker.credential-broker.svc.cluster.local"
         }
       }
@@ -1689,7 +1753,7 @@ spec:
         - name: SENTRY_ENVIRONMENT
           value: production
         - name: SENTRY_RELEASE
-          value: re8ch-cloud-platform@c472221acf8b2a132807832df680a23a3ec94224
+          value: re8ch-cloud-platform@397dee5dc027e5e333dd9b2a6fb59869cd926d5a
         - name: CONFIG_ROOT
           value: /etc/re8ch-platform
         - name: KUBECONFIG
@@ -1719,7 +1783,7 @@ spec:
             secretKeyRef:
               key: token
               name: cluster-infra-service-auth
-        image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:38bfe7e694cdd38e5c9b5c0a2da28ae35fd5eb1ac00638e56cb7d483c07aa138
+        image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:0c3fe67879eedb5519fa45bc8b677e7e07b2c546bcb6562afd1d26c8928b3924
         livenessProbe:
           httpGet:
             path: /healthz
@@ -2157,6 +2221,59 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/name: penrose-controller
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    governance.re8ch.com/change: issue-3674-release-stale-catalog-pods
+  name: release-stale-catalog-pods-v1
+  namespace: tenant-infrastructure
+spec:
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: release-stale-catalog-pods
+    spec:
+      containers:
+      - args:
+        - --namespace
+        - tenant-infrastructure
+        - delete
+        - pod
+        - re8ch-catalog-runtime-6555c5fffb-8gtlc
+        - re8ch-catalog-runtime-7885c67bf5-s7dlt
+        - --ignore-not-found=true
+        - --wait=true
+        - --force
+        - --grace-period=0
+        command:
+        - kubectl
+        image: registry.k8s.io/kubectl:v1.34.1@sha256:59bafa07ff3a6d4b417e7633ddb9d79a9606ca98bf64bac080b3e65748669250
+        name: kubectl
+        resources:
+          limits:
+            cpu: 100m
+            memory: 64Mi
+          requests:
+            cpu: 10m
+            memory: 32Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          runAsGroup: 65532
+          runAsNonRoot: true
+          runAsUser: 65532
+          seccompProfile:
+            type: RuntimeDefault
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      restartPolicy: OnFailure
+      serviceAccountName: release-stale-catalog-pods
+  ttlSecondsAfterFinished: 604800
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute

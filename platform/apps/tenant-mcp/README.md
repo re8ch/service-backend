@@ -132,8 +132,14 @@ authorization using `auth.uid()`. Results are Credits units, not currency or
 unpriced usage totals.
 
 The Re8ch plugin's public `/tenant-native/mcp` route maps to `/plugin/mcp`.
-Platform operations are published as explicit tools with reviewable input
-schemas; the tenant MCP does not publish a generic catalog-and-dispatch bridge.
+Platform-administration operations are published as explicit tools with
+reviewable input schemas. Tenant-owned service instances additionally expose
+the stable `service_instance_capabilities` and `service_instance_invoke`
+contract: capabilities are discovered live from the provider selected by the
+instance's service class, while invocation is bound server-side to the exact
+tenant, subject, instance, Ready binding and granted scopes. This is a bounded
+ServiceInstance dispatch path, not a platform-wide backend catalog, and it
+never returns provider credentials or permits caller-selected origins.
 Calls require a verified user with a current
 `owner` or `admin` membership in the hidden `admin` organization. Listing an
 entry point does not grant access to any backend tool.
@@ -185,11 +191,34 @@ platform-admin membership is still subject to the current plugin tool list
 and backend permissions. Empty tenant consumables or service classes do not
 restrict this administrator authority. The internal `admin` backend publishes
 `postgres_admin_sql` for reviewed Pigsty SQL:
-read-only queries execute through the fixed Supabase database identity; writes
-require an approval ID, first return a plan hash, and execute only with
-`apply=true` and that hash.
+read-only queries execute through the fixed Supabase database identity. The
+gateway publishes this adapter as the protected `admin.database-governance.v1`
+module only while the active organization is `admin`; membership in `re8ch`
+does not cross that organization boundary. Call
+`platform_database_governance_inventory` first. Writes bind that exact
+inventory hash, a reviewed approval ID and an idempotency key into the preview
+plan, and execute only with `apply=true` and that exact plan hash. Completed
+identical retries replay the stored result; an interrupted pending operation
+fails closed for audit inspection instead of executing again.
 Neither callers nor tool results receive the database password. This path
 avoids requiring a fresh Supabase Studio login for every migration.
+It does not replace GitOps: deterministic cluster resources, database workload
+configuration and other static control-plane changes continue through reviewed
+Git and the bounded Cloud SSA executor.
+
+The standalone pg-re8ch publication is a separate resource server at
+`https://pg-re8ch-mcp.service.re8ch.com/mcp`. It reuses the same verified
+PG Identity bearer and requires active `admin` organization platform-admin
+membership. It never publishes the internal Supabase Studio address or its
+credentials. `pg_re8ch_migration_preview` binds the fixed `pg-re8ch` project,
+migration name and SQL SHA-256 into a plan hash. Only
+`pg_re8ch_migration_apply` accepts that exact plan together with a reviewed
+approval ID and idempotency key; raw `apply_migration` is not published.
+`pg_re8ch_list_migrations`, `pg_re8ch_list_tables`, and
+`pg_re8ch_execute_sql` provide post-apply readback using the upstream schemas,
+through the fixed project backend and reject mutating or multi-statement SQL. SQL and
+credentials remain request/runtime data and never become Catalog or GitOps
+records.
 
 ### Re8ch Admin GitHub Enterprise governance service
 
@@ -223,9 +252,8 @@ contract:
 ```
 
 Execution is cloud-to-cloud from the provider to the allowlisted GitHub REST
-endpoint. Flux, GitRepository artifacts, local checkouts, SSH proxies, and
-Kubernetes write operations are outside this operation contract and must not
-be used as fallback transports.
+endpoint. Local checkouts, SSH proxies and Kubernetes writes are outside this
+operation contract.
 
 The caller must be an `admin` member in the hidden `admin` organization, the
 `integration.github.enterprise-governance.v1` grant must be Active, and the
@@ -288,7 +316,7 @@ The `tenant-go-release` GitHub workflow validates PRs. On `main`, a GitHub-hoste
 runner publishes one amd64 GHCR image with provenance and SBOM, then attests its
 immutable digest. Its scoped promotion PR updates
 `clusters/re8ch/tenant-mcp-image/image.yaml`; the active observability
-HelmRelease reads that ConfigMap through a required `valuesFrom` reference.
+bundle reads that ConfigMap as a required input.
 Verify the image digest, deployment readiness, tenant ToolHive canary, billing,
 and credential redemption through the runtime before calling the release
 complete. Rollback is a signed PR restoring the previous image digest.
@@ -309,6 +337,15 @@ Only GitOps administrators may change module URLs and credential references.
 The currently registered tools from each backend are discovered at runtime;
 the gateway does not maintain a second per-tool allowlist. Credentials never
 appear in the registry.
+
+An HTTPS backend behind an existing Basic boundary uses `authMode: "basic"`
+with `namespace`, `secret`, `usernameSecretKey`, and `passwordSecretKey`.
+Both values are read independently from that Kubernetes Secret and applied with
+HTTP Basic authentication. Basic modules reject HTTP URLs, URL credentials,
+custom headers, and bearer `secretKey` fields. A Basic endpoint is fixed by the
+registry, so an environment URL override cannot redirect its credentials or
+downgrade the connection to plaintext. The username, password, and
+Authorization header are never logged or returned.
 
 Discovery runs concurrently with a five-second total budget per module,
 including initialization, and caches successful or failed discovery for 30

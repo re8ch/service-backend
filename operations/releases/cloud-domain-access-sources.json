@@ -2,9 +2,9 @@
   "sources": [
     {
       "repository": "8iops/agent-gitops",
-      "revision": "a9c33ee1f732a7aff115799aa28e9271a26149c7",
+      "revision": "06e45fa61eb423c175dea23fa00114087d7a4adc",
       "path": "operations/releases/domain-access.yaml",
-      "sha256": "4fb4f9f179b0a2dbaefd6214817838ad30f1d457911dc5b888dc9bf7b29a4901"
+      "sha256": "0886aefd8b2a13926526a41fb068c9450a5d021647953265c48e8856cc5a796e"
     },
     {
       "repository": "re8ch/identity-gitops",
@@ -14,9 +14,9 @@
     },
     {
       "repository": "siren-observer/observability-gitops",
-      "revision": "1a657500027b8b3f3d3f504c62cad489ef2ae32e",
+      "revision": "138a8eeace07ccd305db1c875bab23af8d1661e3",
       "path": "operations/releases/domain-access.yaml",
-      "sha256": "6f7eec7b082596642c231f37f319015dac6ba501b3b4a6358214d6ee31701177"
+      "sha256": "ab740d2ea7fae5f3b92302a1605a972a885677b6efc65f25e5307f43ce1d9915"
     },
     {
       "repository": "siren-observer/observability-gitops",
@@ -44,8 +44,8 @@
     }
   ],
   "scope": "Existing-object adoption; no Secret or RBAC writes or escalation. Bootstrap state metadata must not reset acceptance. Retired roles retain no permissions.",
-  "objects": 242,
-  "states": 80,
+  "objects": 245,
+  "states": 81,
   "platformDiagnosticAccess": [
     {
       "owner": "re8ch/service-backend",

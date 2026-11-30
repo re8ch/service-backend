@@ -12,16 +12,85 @@ import secrets
 import threading
 import time
 import urllib.error
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 import tenant_control_controller as control
 
 LOG = logging.getLogger("postgresql-provider")
+PROVIDER_NAME = "re8ch-postgresql-provider"
 SERVICE_CLASS = "database.postgresql.shared.v1"
-PROTECTED_AUTHORITIES = ("pg-identity", "pg-billing", "pg-re8ch")
+CATALOG_RUNTIME_PROFILE = "mcp-catalog-runtime-v1"
+CATALOG_RUNTIME_ROLE = "mcp_catalog_runtime"
+ADOPTED_RE8CH_AUTHORITY = ("re8ch", "pg-re8ch")
+RE8CH_DATABASE_BINDING = ("re8ch-default", "re8ch-commerce-db-credentials", "re8ch_commerce")
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
 EXTENSIONS = {"citext", "pg_trgm", "pgcrypto", "uuid-ossp", "vector"}
+
+CATALOG_RUNTIME_TENANT_AUTHORIZATION_SQL = """
+REVOKE ALL ON SCHEMA tenant_runtime FROM mcp_catalog_runtime CASCADE;
+REVOKE ALL ON ALL TABLES IN SCHEMA tenant_runtime FROM mcp_catalog_runtime CASCADE;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA tenant_runtime FROM mcp_catalog_runtime CASCADE;
+GRANT USAGE ON SCHEMA tenant_runtime TO mcp_catalog_runtime;
+GRANT SELECT ON TABLE
+  tenant_runtime.admin_database_operations,
+  tenant_runtime.bindings,
+  tenant_runtime.cluster_connections,
+  tenant_runtime.cluster_registrations,
+  tenant_runtime.collaboration_connections,
+  tenant_runtime.collaboration_writes,
+  tenant_runtime.credential_adoptions,
+  tenant_runtime.credential_redemptions,
+  tenant_runtime.dynamic_skills,
+  tenant_runtime.instances,
+  tenant_runtime.mcp_catalog_heads,
+  tenant_runtime.mcp_catalog_outbox,
+  tenant_runtime.mcp_catalog_revisions,
+  tenant_runtime.operations,
+  tenant_runtime.received_usage,
+  tenant_runtime.tool_registrations,
+  tenant_runtime.usage_outbox
+TO mcp_catalog_runtime;
+GRANT INSERT ON TABLE
+  tenant_runtime.admin_database_operations,
+  tenant_runtime.bindings,
+  tenant_runtime.cluster_registrations,
+  tenant_runtime.collaboration_connections,
+  tenant_runtime.collaboration_writes,
+  tenant_runtime.credential_redemptions,
+  tenant_runtime.dynamic_skills,
+  tenant_runtime.instances,
+  tenant_runtime.mcp_catalog_heads,
+  tenant_runtime.mcp_catalog_outbox,
+  tenant_runtime.mcp_catalog_revisions,
+  tenant_runtime.operations,
+  tenant_runtime.received_usage,
+  tenant_runtime.tool_registrations
+TO mcp_catalog_runtime;
+GRANT UPDATE ON TABLE
+  tenant_runtime.admin_database_operations,
+  tenant_runtime.bindings,
+  tenant_runtime.cluster_connections,
+  tenant_runtime.collaboration_connections,
+  tenant_runtime.collaboration_writes,
+  tenant_runtime.credential_adoptions,
+  tenant_runtime.credential_redemptions,
+  tenant_runtime.dynamic_skills,
+  tenant_runtime.instances,
+  tenant_runtime.mcp_catalog_heads
+TO mcp_catalog_runtime;
+GRANT DELETE ON TABLE
+  tenant_runtime.collaboration_connections,
+  tenant_runtime.mcp_catalog_heads
+TO mcp_catalog_runtime;
+GRANT USAGE, SELECT ON SEQUENCE tenant_runtime.mcp_catalog_outbox_sequence_seq
+TO mcp_catalog_runtime;
+ALTER POLICY tool_registrations_runtime_read ON tenant_runtime.tool_registrations
+  TO billing_commerce_runtime, mcp_catalog_runtime;
+ALTER POLICY tool_registrations_runtime_insert ON tenant_runtime.tool_registrations
+  TO billing_commerce_runtime, mcp_catalog_runtime;
+"""
 
 
 def _safe(value: str, limit: int) -> str:
@@ -83,9 +152,10 @@ class Pigsty:
         with self.connect("postgres") as connection, connection.cursor() as cursor:
             cursor.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,))
             if cursor.fetchone() is None:
-                cursor.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD %s").format(sql.Identifier(role)), (password,))
-            cursor.execute(sql.SQL("ALTER ROLE {} LOGIN PASSWORD %s NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION")
-                           .format(sql.Identifier(role)), (password,))
+                cursor.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
+                    sql.Identifier(role), sql.Literal(password)))
+            cursor.execute(sql.SQL("ALTER ROLE {} LOGIN PASSWORD {} NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION")
+                           .format(sql.Identifier(role), sql.Literal(password)))
             cursor.execute("SELECT 1 FROM pg_database WHERE datname = %s", (database,))
             if cursor.fetchone() is None:
                 cursor.execute(sql.SQL("CREATE DATABASE {} OWNER {}").format(sql.Identifier(database), sql.Identifier(role)))
@@ -93,6 +163,42 @@ class Pigsty:
         for extension in extensions:
             with self.connect(database) as connection, connection.cursor() as cursor:
                 cursor.execute(sql.SQL("CREATE EXTENSION IF NOT EXISTS {}").format(sql.Identifier(extension)))
+
+    def ensure_catalog_runtime(self, role: str, password: str) -> None:
+        """Create the one bounded login used by the dynamic Catalog projector."""
+        from psycopg import sql
+        if role != CATALOG_RUNTIME_ROLE:
+            raise PermissionError("Catalog runtime role is fixed")
+        with self.connect("re8ch_billing") as connection, connection.transaction(), connection.cursor() as cursor:
+            cursor.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,))
+            if cursor.fetchone() is None:
+                cursor.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
+                    sql.Identifier(role), sql.Literal(password)))
+            # CREATEROLE identities cannot change SUPERUSER attributes, even to
+            # their safe false value. New roles already default to all four
+            # non-privileged settings; reconcile only attributes this bounded
+            # provider owns without requiring a superuser credential.
+            cursor.execute(sql.SQL("ALTER ROLE {} LOGIN PASSWORD {} NOINHERIT CONNECTION LIMIT 20")
+                           .format(sql.Identifier(role), sql.Literal(password)))
+            cursor.execute(sql.SQL("REVOKE ALL ON DATABASE re8ch_billing FROM {} CASCADE").format(sql.Identifier(role)))
+            cursor.execute(sql.SQL("REVOKE ALL ON SCHEMA bifurcate, bifurcate_api FROM {} CASCADE").format(sql.Identifier(role)))
+            cursor.execute(sql.SQL("REVOKE ALL ON ALL TABLES IN SCHEMA bifurcate FROM {} CASCADE").format(sql.Identifier(role)))
+            cursor.execute(sql.SQL("REVOKE ALL ON ALL FUNCTIONS IN SCHEMA bifurcate_api FROM {} CASCADE").format(sql.Identifier(role)))
+            cursor.execute(CATALOG_RUNTIME_TENANT_AUTHORIZATION_SQL)
+            cursor.execute(sql.SQL("GRANT CONNECT ON DATABASE re8ch_billing TO {}").format(sql.Identifier(role)))
+            cursor.execute(sql.SQL("GRANT USAGE ON SCHEMA bifurcate, bifurcate_api TO {}").format(sql.Identifier(role)))
+            cursor.execute(sql.SQL("GRANT SELECT ON bifurcate.active_mcp_catalog TO {}").format(sql.Identifier(role)))
+            cursor.execute(sql.SQL("GRANT EXECUTE ON FUNCTION bifurcate_api.claim_mcp_catalog_projection_events(integer) TO {}")
+                           .format(sql.Identifier(role)))
+            cursor.execute(sql.SQL("GRANT EXECUTE ON FUNCTION bifurcate_api.ack_mcp_catalog_projection_event(bigint) TO {}")
+                           .format(sql.Identifier(role)))
+
+    def verify_database(self, database: str) -> None:
+        with self.connect(database) as connection, connection.cursor() as cursor:
+            cursor.execute("SELECT current_database()")
+            row = cursor.fetchone()
+            if row != (database,):
+                raise RuntimeError("PostgreSQL authority returned a different database identity")
 
     def login(self, role: str, enabled: bool) -> None:
         from psycopg import sql
@@ -136,12 +242,72 @@ def credential(kube: control.Kubernetes, tenant: str, uid: str, database: str, r
     return reference, password
 
 
+def catalog_runtime_credential(kube: control.Kubernetes, uid: str, rotation: str) -> tuple[str, str, str]:
+    """Prepare Catalog material without publishing it before the database accepts it."""
+    name = "postgresql-mcp-catalog-runtime"
+    reference = "credential://postgresql/platform/mcp-catalog-runtime"
+    try:
+        current = kube.get("secrets", name, "credential-broker", "api/v1")
+        labels = current.get("metadata", {}).get("labels", {})
+        if labels.get("credentials.re8ch.com/tenant") != "platform" or labels.get("credentials.re8ch.com/type") != "catalog-runtime":
+            raise PermissionError("Catalog runtime credential ownership does not match")
+        password = base64.b64decode(current["data"]["password"]).decode()
+    except urllib.error.HTTPError as exc:
+        if exc.code != 404:
+            raise
+        password = secrets.token_urlsafe(36)
+        value = {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": name, "namespace": "credential-broker",
+                 "labels": {"credentials.re8ch.com/provider": "postgresql", "credentials.re8ch.com/tenant": "platform",
+                            "credentials.re8ch.com/database": "re8ch_billing", "credentials.re8ch.com/type": "catalog-runtime"}},
+                 "type": "Opaque", "stringData": {"username": "mcp_catalog_runtime", "password": password,
+                 "database": "re8ch_billing", "host": "pg-re8ch-primary.pigsty-external.svc.cluster.local", "port": "5432"}}
+        try:
+            current = kube.create("secrets", value, "credential-broker", "api/v1")
+        except urllib.error.HTTPError as create_exc:
+            if create_exc.code != 409:
+                raise
+            return catalog_runtime_credential(kube, uid, rotation)
+    labels = current.get("metadata", {}).get("labels", {})
+    if labels.get("credentials.re8ch.com/rotation") != rotation:
+        password = secrets.token_urlsafe(36)
+    # Consumers assemble or project this broker-held URL server-side; it is never returned by MCP/status.
+    database_url = (
+        "postgresql://mcp_catalog_runtime:" + urllib.parse.quote(password, safe="") +
+        "@pg-re8ch-primary.pigsty-external.svc.cluster.local:5432/re8ch_billing"
+    )
+    return reference, password, database_url
+
+
+def project_catalog_runtime_credential(kube: control.Kubernetes, reference: str, password: str,
+                                       database_url: str, rotation: str) -> None:
+    """Publish the broker credential and its one-key runtime projection after DB commit."""
+    name = "postgresql-mcp-catalog-runtime"
+    kube.patch("secrets", name, {"metadata": {"labels": {"credentials.re8ch.com/type": "catalog-runtime",
+                                                            "credentials.re8ch.com/rotation": rotation}},
+                                 "stringData": {"password": password,
+                                                "MCP_CATALOG_DATABASE_URL": database_url}},
+               "credential-broker", "api/v1")
+    kube.patch("secrets", "mcp-catalog-database",
+               {"metadata": {"labels": {"credentials.re8ch.com/provider": "postgresql",
+                                          "credentials.re8ch.com/type": "catalog-runtime-projection",
+                                          "credentials.re8ch.com/rotation": rotation}},
+                "stringData": {"MCP_CATALOG_DATABASE_URL": database_url}},
+               "tenant-infrastructure", "api/v1")
+
+
 def status(kube: control.Kubernetes, instance: dict[str, Any], phase: str, reason: str, access: dict[str, Any] | None) -> None:
     meta = instance["metadata"]
     kube.patch_status("tenantserviceinstances", meta["name"], {
         "observedGeneration": meta.get("generation", 1), "phase": phase, "reason": None, "access": access,
         "humanCredentialRef": None, "conditions": [control.condition("Ready", phase == "Ready", reason)],
     }, meta["namespace"])
+
+
+def project_database_state(kube: control.Kubernetes, namespace: str, name: str, state: str) -> None:
+    if state not in {"Ready", "Unavailable"}:
+        raise ValueError("invalid database binding state")
+    kube.patch("secrets", name, {"metadata": {"annotations": {"re8ch.com/database-state": state}}},
+               namespace, "api/v1")
 
 
 def reconcile(kube: control.Kubernetes, instance: dict[str, Any], pigsty_factory=Pigsty) -> None:
@@ -152,17 +318,48 @@ def reconcile(kube: control.Kubernetes, instance: dict[str, Any], pigsty_factory
     if meta.get("labels", {}).get("tenancy.re8ch.com/tenant") != tenant:
         raise PermissionError("service instance tenant label does not match")
     lifecycle = spec.get("lifecycle")
-    if tenant == "admin" and name == "postgresql-shared":
+    if tenant == "platform" and name == "mcp-catalog-runtime":
+        if spec.get("parameters") != {"profile": CATALOG_RUNTIME_PROFILE}:
+            raise PermissionError("Catalog runtime profile is fixed and accepts no privilege input")
+        rotation = meta.get("annotations", {}).get("credentials.re8ch.com/rotation")
+        if not rotation or len(rotation) > 64:
+            raise PermissionError("Catalog runtime requires a bounded reviewed rotation identifier")
+        access_ref, password, database_url = catalog_runtime_credential(kube, meta["uid"], rotation)
+        pigsty = pigsty_factory(kube)
+        access = {"accessRef": access_ref, "databaseRef": "pigsty://pg-re8ch/re8ch_billing",
+                  "bindingType": "access:broker-reference", "credentialMaterialReturned": False,
+                  "privilegeProfile": CATALOG_RUNTIME_PROFILE}
+        if lifecycle == "Requested":
+            pigsty.ensure_catalog_runtime(CATALOG_RUNTIME_ROLE, password)
+            project_catalog_runtime_credential(kube, access_ref, password, database_url, rotation)
+            status(kube, instance, "Ready", "CatalogRuntimeCredentialReady", access)
+        elif lifecycle == "Suspended":
+            pigsty.login("mcp_catalog_runtime", False)
+            status(kube, instance, "Suspended", "CatalogRuntimeLoginRevoked", access)
+        else:
+            raise PermissionError("Catalog runtime credential may be requested or suspended, not deleted")
+        return
+    if (tenant, name) == ADOPTED_RE8CH_AUTHORITY:
         if spec.get("parameters"):
-            raise PermissionError("Admin PostgreSQL authority adoption is parameterless")
-        service = kube.get("services", "pg-re8ch-primary", "pigsty-external", "api/v1")
-        if not (service.get("spec") or {}).get("clusterIP"):
-            raise RuntimeError("PostgreSQL primary service authority is not ready")
-        phase = "Ready" if lifecycle == "Requested" else ("Suspended" if lifecycle == "Suspended" else "Deleted")
-        status(kube, instance, phase, "ExistingPostgreSQLAuthorityReady", {
-            "accessRef": "capability://postgresql-admin/admin/pg-re8ch", "authorityRefs": list(PROTECTED_AUTHORITIES),
-            "credentialMaterialReturned": False,
-        })
+            raise PermissionError("PostgreSQL authority adoption is parameterless")
+        if lifecycle != "Requested":
+            raise PermissionError("adopted PostgreSQL authorities cannot be suspended or deleted")
+        namespace, secret_name, database = RE8CH_DATABASE_BINDING
+        try:
+            service = kube.get("services", "pg-re8ch-primary", "pigsty-external", "api/v1")
+            if not (service.get("spec") or {}).get("clusterIP"):
+                raise RuntimeError("PostgreSQL primary service authority is not ready")
+            pigsty = pigsty_factory(kube)
+            pigsty.verify_database(database)
+        except Exception:
+            project_database_state(kube, namespace, secret_name, "Unavailable")
+            raise
+        project_database_state(kube, namespace, secret_name, "Ready")
+        # The generic provider reconciler owns the ServiceInstance status and
+        # publishes the official Supabase MCP reference. This provider owns
+        # only Pigsty/database readiness and never competes for that status.
+        return
+    if (tenant, name) in {("admin", "pg-identity"), ("admin", "pg-billing")}:
         return
     parameters = validate_parameters(spec.get("parameters") or {})
     database, role = database_identity(tenant, name, meta.get("uid"))
@@ -194,6 +391,10 @@ def run_once(kube: control.Kubernetes) -> None:
         except Exception as exc:
             LOG.exception("PostgreSQL reconcile failed for %s", item.get("metadata", {}).get("name"))
             meta = item["metadata"]
+            if (item.get("spec", {}).get("tenantRef"), meta.get("name")) == ADOPTED_RE8CH_AUTHORITY:
+                # The Supabase adapter owns adopted-instance status. Database
+                # readiness is already projected on the exact tenant binding.
+                continue
             kube.patch_status("tenantserviceinstances", meta["name"], {
                 "observedGeneration": meta.get("generation", 1), "phase": "Failed", "reason": str(exc)[:256],
                 "conditions": [control.condition("Ready", False, "ProviderReconcileFailed")],

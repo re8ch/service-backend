@@ -28,6 +28,9 @@ var mutatingSQL = regexp.MustCompile(`(?is)\b(insert|update|delete|merge|alter|d
 
 func nativeServiceToolAllowed(backend, name string) bool {
 	lower := strings.ToLower(name)
+	if lower == "list_migrations" {
+		return true
+	}
 	for _, marker := range []string{"create", "delete", "update", "apply", "deploy", "migration", "reset", "write", "secret", "token", "service_role"} {
 		if strings.Contains(lower, marker) {
 			return false

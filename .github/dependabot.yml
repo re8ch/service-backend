@@ -111,7 +111,7 @@ updates:
         update-types: ["minor", "patch"]
 
   - package-ecosystem: gomod
-    directory: /operations/releases/release-compat-controller
+    directory: /operations/gitops-cli
     schedule: {interval: weekly, day: monday, time: "03:00", timezone: Asia/Shanghai}
     open-pull-requests-limit: 5
     labels: ["dependencies", "automation/dependabot"]

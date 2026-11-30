@@ -4,11 +4,12 @@ This directory defines a complete Supabase runtime dedicated to the existing
 `re8ch_billing` database. It never targets `re8ch_identity` and does not reuse
 Identity JWT, database, Storage, Realtime, dashboard, or service-role secrets.
 
-The Identity Flux domain owns this runtime's lifecycle because Billing is
-currently administered with User Hub organizations and identity policy. This
-is controller ownership only: Billing keeps its separate database, schema,
-service accounts, JWT signer, Secrets, and public contracts. Agent Flux owns
-Catalog/Bifurcate and must not reconcile Billing objects.
+The Identity delivery domain owns this runtime's platform lifecycle because
+Billing is administered with User Hub organizations and identity policy. GitHub
+Actions and the bounded cloud SSA executor apply that domain's reviewed bundle.
+Billing keeps its separate database, schema, service accounts, JWT signer,
+Secrets and public contracts. The Agent domain owns Catalog/Bifurcate and must
+not include Billing objects.
 
 The manifests are declared in the Identity domain, but rollout remains gated
 on the database and Secret preflight below. Missing preflight material is a
@@ -114,6 +115,31 @@ NOLOGIN role `re8ch_billing_migrator`. No second password, copied Secret, or
 hand-built database URI is introduced. Rotation remains owned by the existing
 Supabase credential workflow.
 
+`tenant-runtime-state.sql` is deliberately not wired to a Kubernetes Job or
+ConfigMap. Its adjacent SHA-256 file is the reviewed schema artifact record;
+plan, apply, and readback run through the administrator-only Supabase MCP/pg-meta
+path authorized by pg-identity and OpenOAuth. Follow-on schema changes are
+separate immutable artifacts. Apply
+`tenant-runtime-collaboration-workload-v1.sql` with migration name
+`tenant_runtime_collaboration_workload_v1_74e9db6c` before publishing a tenant-mcp
+revision that reads `workload_subject`; then read back the column and unique
+partial index without selecting connection rows.
+Pigsty remains responsible for database cluster topology, not
+application-schema execution. Git records the SQL, digest, and audit reference
+but is not the SQL execution control plane.
+
+The initial migration is named
+`tenant_runtime_state_v1_2b93741b`. Because it creates the
+`tenant_runtime.admin_database_operations` ledger used by later migrations,
+tenant-mcp permits exactly this name and the adjacent recorded SHA-256 to reach
+the upstream idempotent `apply_migration` operation when PostgreSQL reports
+that the ledger relation does not exist. No other migration, hash, permission
+error or database failure receives this bootstrap treatment. After applying
+it, reconcile the fixed `mcp-catalog-runtime-v1` provider profile, read back
+the exact schema and role privileges through the Admin SQL interface, and only
+then retry tenant service operations. The bootstrap never enables SQLite and
+never performs SQL locally.
+
 PostgREST continues to expose only `payment_api,commerce_api`. Org Cluster
 Binding is available through its three `commerce_api` RPCs. The raw
 `bifurcate` schema is intentionally not exposed: Catalog/Bifurcate services use
@@ -128,8 +154,9 @@ the narrowly granted `billing_commerce_runtime` projection and
 ## Activation and rollout
 
 After preflight, verify R640 allocatable resources and current requests, then
-allow Identity Flux to roll out the already-declared Billing resources. Flux
-must apply the signed autonomous Identity repository revision.
+submit the already-declared Billing resources through the protected Identity
+Cloud SSA path. Acceptance must bind the signed repository revision, immutable
+bundle, SSA receipt and runtime health from the same cluster.
 
 Run internal component health and auth federation first. Then expose the two
 DNS names and run REST RW/RO denial tests, cross-user Storage denial, private

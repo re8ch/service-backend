@@ -14,7 +14,7 @@ TARGETS = (
     "operations/releases/compile_main_domain_ssa.py",
     "operations/releases/unified_bundle.py",
     "operations/workspace-controller/workspace.py",
-    "operations/flux-federation/validate.py",
+    "operations/delivery/validate.py",
     "tests/test_domain_reconcilers.py",
     "tests/test_main_domain_ssa.py",
     "tests/test_flux_controller_ha.py",

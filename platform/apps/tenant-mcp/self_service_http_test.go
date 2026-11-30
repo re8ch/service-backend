@@ -36,6 +36,12 @@ func TestPlatformAdminCapabilitiesUseDirectClusterConnection(t *testing.T) {
 				t.Fatalf("unsafe system capability: %#v", capability)
 			}
 			tools := capability["tools"].([]string)
+			if capability["id"] == "system-postgresql" {
+				module := capability["protectedModule"].(map[string]any)
+				if module["organizationRef"] != "admin" || module["inventoryFirst"] != true || !slices.Contains(tools, "platform_database_governance_inventory") {
+					t.Fatalf("database governance was not Admin protected and inventory-first: %#v", capability)
+				}
+			}
 			if capability["id"] == "system-mail" && !slices.Contains(tools, "platform_stalwart_admin") {
 				t.Fatalf("Stalwart admin adapter was not published: %#v", capability)
 			}
@@ -182,7 +188,7 @@ func TestSelfServiceCapabilitiesAreBoundToSelectedOrganization(t *testing.T) {
 		if capability["id"] == "exposure" && (capability["canWrite"] != true || capability["requiredConsumable"] != "network.tenant.v1") {
 			t.Fatalf("exposure discovery does not match active network grant: %v", capability)
 		}
-		if capability["id"] == "database-credential" && (capability["canRead"] != false || capability["databaseState"] != "unverified") {
+		if capability["id"] == "database-credential" && (capability["canRead"] != false || capability["databaseState"] != "per-binding") {
 			t.Fatalf("database credential discovery overstates ungranted availability: %v", capability)
 		}
 	}

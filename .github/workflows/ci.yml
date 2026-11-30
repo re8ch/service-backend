@@ -190,9 +190,9 @@ jobs:
       - name: Verify compiled domain bundles
         if: fromJSON(needs.impact.outputs.checks).domain_bundles
         run: python operations/releases/compile_domain_bundles.py --check
-      - name: Verify federation ownership
-        if: fromJSON(needs.impact.outputs.checks).federation
-        run: python operations/flux-federation/validate.py
+      - name: Verify delivery authority
+        if: fromJSON(needs.impact.outputs.checks).delivery
+        run: python operations/delivery/validate.py
       - name: Render only affected deployable roots
         env: {ROOTS: "${{ needs.impact.outputs.roots }}"}
         run: |
@@ -205,6 +205,13 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {fetch-depth: 0}
+      - uses: ./.github/actions/setup-native-yaml
+      - run: python -m pip install 'PyYAML>=6.0.2' 'pytest>=8.3'
+      - run: python -m pytest -q tests/test_portable_secrets.py
+      - name: Reject changed portable plaintext and foreign-recipient Secrets
+        env: {BASE: "${{ github.event.pull_request.base.sha || format('origin/{0}', github.event.repository.default_branch) }}"}
+        run: python operations/security/portable_secrets.py --base "$BASE"
       - run: python tests/check_no_plaintext_secrets.py
 
   dependency-review:
@@ -229,6 +236,11 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: git submodule update --init catalogs/platform/modules/connectool/source
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version-file: operations/gitops-cli/go.mod
+          cache-dependency-path: operations/gitops-cli/go.sum
+      - run: go test -C operations/gitops-cli ./...
       - uses: ./.github/actions/setup-native-yaml
       - run: python -m pip install 'PyYAML>=6.0.2' 'pytest>=8.3'
       - run: python -m pytest -q tests/test_connectool_delivery.py tests/test_tenant_release_signing.py

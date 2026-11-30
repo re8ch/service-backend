@@ -24,6 +24,7 @@ var mcpToolTelemetry = newToolTelemetry()
 
 type publicSelfServiceKey struct{}
 type pluginPublicationKey struct{}
+type pgRe8chPublicationKey struct{}
 
 func publicSelfService(ctx context.Context) bool {
 	value, _ := ctx.Value(publicSelfServiceKey{}).(bool)
@@ -32,6 +33,11 @@ func publicSelfService(ctx context.Context) bool {
 
 func pluginPublication(ctx context.Context) bool {
 	value, _ := ctx.Value(pluginPublicationKey{}).(bool)
+	return value
+}
+
+func pgRe8chPublication(ctx context.Context) bool {
+	value, _ := ctx.Value(pgRe8chPublicationKey{}).(bool)
 	return value
 }
 
@@ -110,6 +116,7 @@ func (s *server) skillMCP(id identity) *mcp.Server {
 	s.registerNamespaceTools(ms)
 	s.registerBYOCTools(ms)
 	s.registerServiceTools(ms)
+	s.registerServiceInstanceInvocationTools(ms)
 	s.registerModelGatewayTools(ms)
 	s.registerOpenOAuthTools(ms)
 	s.registerHarborTools(ms, false)
@@ -127,6 +134,7 @@ func (s *server) skillMCP(id identity) *mcp.Server {
 	// authenticated platform administrator and the backend's own authorization.
 	s.registerPlatformTools(ms)
 	s.registerNativeServiceInstanceTools(ms)
+	_, _ = s.registerCatalogProjection(ms, id)
 	if id.PlatformAdmin && id.Tenant == "admin" && !id.Service {
 		s.registerOrganizationTools(ms)
 		s.registerUserTools(ms)
@@ -168,6 +176,7 @@ func (s *server) publicSelfServiceMCP(id identity) *mcp.Server {
 	s.registerHarborTools(ms, true)
 	s.registerGrafanaTools(ms)
 	s.registerCollaborationTools(ms)
+	s.registerServiceInstanceInvocationTools(ms)
 	s.registerStalwartRelayTools(ms)
 	s.registerModelGatewayTools(ms)
 	return ms
@@ -217,6 +226,20 @@ type mcpInitializeKey struct{}
 func mcpInitialize(ctx context.Context) bool {
 	initialize, _ := ctx.Value(mcpInitializeKey{}).(bool)
 	return initialize
+}
+
+func mcpRequestHandler(r *http.Request, stateless, modern, stateful http.Handler) http.Handler {
+	if pgRe8chPublication(r.Context()) {
+		return stateless
+	}
+	handler := stateless
+	if r.Method == http.MethodPost && r.Header.Get("Mcp-Session-Id") == "" && r.Header.Get("Mcp-Protocol-Version") >= "2026-07-28" {
+		handler = modern
+	}
+	if mcpInitialize(r.Context()) || r.Header.Get("Mcp-Session-Id") != "" || r.Method == http.MethodGet || r.Method == http.MethodDelete {
+		handler = stateful
+	}
+	return handler
 }
 
 func rewriteReviewDemoToolCall(r *http.Request) error {
@@ -344,6 +367,9 @@ func (s *server) handler() http.Handler {
 		if publicSelfService(req.Context()) {
 			return s.publicSelfServiceMCP(id)
 		}
+		if pgRe8chPublication(req.Context()) {
+			return s.pgRe8chAdminMCP()
+		}
 		if pluginPublication(req.Context()) {
 			return s.skillMCP(id)
 		}
@@ -351,7 +377,9 @@ func (s *server) handler() http.Handler {
 	}
 	mcpHandler := mcp.NewStreamableHTTPHandler(serverFor,
 		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 1 << 20})
-	activeServers := &activeMCPServers{}
+	s.catalogServersOnce.Do(func() { s.catalogServers = &activeMCPServers{} })
+	activeServers := s.catalogServers
+	activeServers.names = s.catalogProjectionNames
 	modernHandler := activeServers.handler(mcpHandler, serverFor)
 	// Initialized clients retain a server session and a standalone SSE or
 	// subscriptions/listen stream. That is the channel used for true dynamic
@@ -390,6 +418,12 @@ func (s *server) handler() http.Handler {
 		}
 		if strings.HasSuffix(r.URL.Path, "/tenant-self-service/mcp") {
 			origin = "https://tools.service.re8ch.com/tenant-self-service/mcp"
+		}
+		if strings.HasSuffix(r.URL.Path, "/pg-re8ch/mcp") {
+			origin = os.Getenv("PG_RE8CH_PUBLIC_MCP_URL")
+			if origin == "" {
+				origin = "https://pg-re8ch-mcp.service.re8ch.com/mcp"
+			}
 		}
 		writeJSON(w, 200, map[string]any{"resource": origin, "authorization_servers": []string{supabaseIssuer}, "bearer_methods_supported": []string{"header"}, "scopes_supported": []string{"openid", "profile", "email", "offline_access"}})
 	}
@@ -438,6 +472,9 @@ func (s *server) handler() http.Handler {
 		if r.URL.Path == "/plugin/mcp" {
 			r = r.WithContext(context.WithValue(r.Context(), pluginPublicationKey{}, true))
 		}
+		if r.URL.Path == "/pg-re8ch/mcp" {
+			r = r.WithContext(context.WithValue(r.Context(), pgRe8chPublicationKey{}, true))
+		}
 		header := r.Header.Get("Authorization")
 		challenge := func() {
 			metadata := os.Getenv("PUBLIC_RESOURCE_METADATA_URL")
@@ -446,6 +483,12 @@ func (s *server) handler() http.Handler {
 			}
 			if isPublic {
 				metadata = "https://tools.service.re8ch.com/.well-known/oauth-protected-resource/tenant-self-service/mcp"
+			}
+			if pgRe8chPublication(r.Context()) {
+				metadata = os.Getenv("PG_RE8CH_RESOURCE_METADATA_URL")
+				if metadata == "" {
+					metadata = "https://pg-re8ch-mcp.service.re8ch.com/.well-known/oauth-protected-resource/mcp"
+				}
 			}
 			w.Header().Set("WWW-Authenticate", `Bearer realm="`+supabaseIssuer+`", resource_metadata="`+metadata+`"`)
 		}
@@ -482,18 +525,13 @@ func (s *server) handler() http.Handler {
 			return
 		}
 		recordToolAliasUses(r.Context())
-		handler := http.Handler(mcpHandler)
-		if r.Method == http.MethodPost && r.Header.Get("Mcp-Session-Id") == "" && r.Header.Get("Mcp-Protocol-Version") >= "2026-07-28" {
-			handler = modernHandler
-		}
-		if mcpInitialize(r.Context()) || r.Header.Get("Mcp-Session-Id") != "" || r.Method == http.MethodGet || r.Method == http.MethodDelete {
-			handler = statefulMCPHandler
-		}
+		handler := mcpRequestHandler(r, mcpHandler, modernHandler, statefulMCPHandler)
 		withVerifiedMCPSession(handler).ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)))
 	}
 	mux.Handle("/mcp", s.diagnostics().http(http.HandlerFunc(mcpEndpoint)))
 	mux.Handle("/plugin/mcp", s.diagnostics().http(http.HandlerFunc(mcpEndpoint)))
 	mux.Handle("/self-service/mcp", s.diagnostics().http(http.HandlerFunc(mcpEndpoint)))
+	mux.Handle("/pg-re8ch/mcp", s.diagnostics().http(http.HandlerFunc(mcpEndpoint)))
 	return mux
 }
 
@@ -692,11 +730,33 @@ func (s *server) skillAdminHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func main() {
-	path := os.Getenv("DYNAMIC_SKILL_DB")
-	if path == "" {
-		path = "/var/lib/tenant-platform/dynamic-skills.db"
+	var s *server
+	var err error
+	catalogDSN := os.Getenv("MCP_CATALOG_DATABASE_URL")
+	if strings.TrimSpace(catalogDSN) == "" {
+		if os.Getenv("TENANT_MCP_HERMETIC_SQLITE") != "1" {
+			log.Fatal("MCP_CATALOG_DATABASE_URL is required; PostgreSQL is the runtime state authority")
+		}
+		s, err = open(os.Getenv("DYNAMIC_SKILL_DB"))
+		if err == nil {
+			s.ledger, err = openLedger(os.Getenv("TENANT_SERVICE_DB"))
+		}
+		if err == nil {
+			s.redemptions, err = openRedemptions(os.Getenv("DEVICE_REGISTRY_PATH"))
+		}
+	} else {
+		catalogContext, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		catalogDB, openErr := openCatalogPostgreSQL(catalogContext, catalogDSN)
+		cancel()
+		err = openErr
+		if err == nil {
+			s = &server{
+				db: runtimePostgres(catalogDB), ledger: runtimePostgres(catalogDB),
+				redemptions: runtimePostgres(catalogDB), catalogAuthority: catalogDB,
+				results: map[string]resultRecord{},
+			}
+		}
 	}
-	s, err := open(path)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -710,22 +770,9 @@ func main() {
 		defer s.toolDiagnostics.client.Flush(5 * time.Second)
 	}
 	log.Printf("tool diagnostics Sentry enabled=%t", s.toolDiagnostics.client != nil)
-	ledgerPath := os.Getenv("TENANT_SERVICE_DB")
-	if ledgerPath == "" {
-		ledgerPath = "/var/lib/tenant-platform/tenant-services.db"
-	}
-	s.ledger, err = openLedger(ledgerPath)
-	if err != nil {
-		log.Fatal(err)
-	}
 	defer s.ledger.Close()
-	redemptionPath := os.Getenv("DEVICE_REGISTRY_PATH")
-	if redemptionPath == "" {
-		redemptionPath = "/var/lib/tenant-platform/tenant-devices.db"
-	}
-	s.redemptions, err = openRedemptions(redemptionPath)
-	if err != nil {
-		log.Fatal(err)
+	if s.catalogAuthority != nil {
+		defer s.catalogAuthority.Close()
 	}
 	defer s.redemptions.Close()
 	host := os.Getenv("LISTEN_HOST")
@@ -746,6 +793,7 @@ func main() {
 	defer s.modules.close()
 	shutdown, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
+	go s.watchCatalog(shutdown)
 	failures := make(chan error, 2)
 	go func() { failures <- adminServer.ListenAndServe() }()
 	go func() { failures <- httpServer.ListenAndServe() }()

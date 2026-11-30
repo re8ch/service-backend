@@ -89,7 +89,7 @@ func TestPlatformResourceArgvIsBoundedAndSecretSafe(t *testing.T) {
 }
 
 func TestPlatformPostgresSystemAllowlist(t *testing.T) {
-	for _, database := range []string{"re8ch_identity", "re8ch_billing"} {
+	for _, database := range []string{"re8ch_identity", "re8ch_billing", "re8ch_commerce"} {
 		if err := validatePlatformPostgresInput(map[string]any{"database": database, "sql": "select 1"}); err != nil {
 			t.Fatalf("allowed system database %s rejected: %v", database, err)
 		}
@@ -99,6 +99,32 @@ func TestPlatformPostgresSystemAllowlist(t *testing.T) {
 	}
 	if err := validatePlatformPostgresInput(map[string]any{"database": "re8ch_identity", "sql": "select 1", "password": "no"}); err == nil {
 		t.Fatal("credential input accepted")
+	}
+}
+
+func reviewedPGRe8chRoleManifest(t *testing.T) map[string]any {
+	t.Helper()
+	var manifest map[string]any
+	err := json.Unmarshal([]byte(`{"apiVersion":"rbac.authorization.k8s.io/v1","kind":"Role","metadata":{"annotations":{"delivery.re8ch.com/source-path":"operations/releases/domain-access.yaml","delivery.re8ch.com/source-repository":"re8ch/identity-gitops","delivery.re8ch.com/source-revision":"a29e300700660cfcf0de60fc4cec39991664b953","delivery.re8ch.com/source-sha256":"e61328bcbdd8dc27ffa3ce5f051ed45683aef93110b335c2c3e74e409ea617b9"},"name":"identity-access-domain-supabase-pg-re8ch","namespace":"supabase-pg-re8ch"},"rules":[{"apiGroups":["apps"],"resourceNames":["supabase-kong","supabase-rest"],"resources":["deployments"],"verbs":["get","patch","update"]},{"apiGroups":["batch"],"resourceNames":["supabase-billing-dynamic-mcp-catalog-v2"],"resources":["jobs"],"verbs":["get","patch","update"]},{"apiGroups":["cilium.io"],"resourceNames":["supabase-billing-schema-migrator"],"resources":["ciliumnetworkpolicies"],"verbs":["get","patch","update"]},{"apiGroups":[""],"resourceNames":["ssa-state-identity-access-domain-supabase-pg-re8ch","supabase-billing-dynamic-mcp-catalog-v2","supabase-billing-org-cluster-bindings-v1","supabase-billing-tool-publication-authority-v1","supabase-kong-config"],"resources":["configmaps"],"verbs":["get","patch","update"]},{"apiGroups":[""],"resourceNames":["supabase-billing-schema-migrator"],"resources":["serviceaccounts"],"verbs":["get","patch","update"]}]}`), &manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return manifest
+}
+
+func TestPlatformFieldOwnershipTakeoverIsPinnedToReviewedRole(t *testing.T) {
+	manifest := reviewedPGRe8chRoleManifest(t)
+	binding := map[string]any{"clusterRef": "re8ch", "clusterBindingDigest": strings.Repeat("a", 64)}
+	policy, allowed := platformFieldOwnershipTakeover(manifest, binding)
+	if !allowed || policy["manifestDigest"] != platformPGRe8chExecutorRoleDigest {
+		t.Fatalf("reviewed takeover was not recognized: allowed=%v policy=%#v", allowed, policy)
+	}
+	manifest["rules"].([]any)[0].(map[string]any)["verbs"] = []any{"get", "patch", "update", "list"}
+	if _, allowed := platformFieldOwnershipTakeover(manifest, binding); allowed {
+		t.Fatal("manifest drift retained force-conflict eligibility")
+	}
+	if _, allowed := platformFieldOwnershipTakeover(reviewedPGRe8chRoleManifest(t), map[string]any{"clusterRef": "re8ch-atlantic", "clusterBindingDigest": strings.Repeat("a", 64)}); allowed {
+		t.Fatal("cross-cluster target retained force-conflict eligibility")
 	}
 }
 
@@ -173,6 +199,8 @@ func TestExplicitPlatformToolsAreIdentityScoped(t *testing.T) {
 	var kubectlTimeout int
 	var kubectlCalls int
 	var nativeOperation string
+	var nativeApplyArguments map[string]any
+	var nativeApplyCalls int
 	var nativeApplyHasOwnedFields bool
 	var kubectlCluster, kubectlBinding string
 	currentBinding := strings.Repeat("a", 64)
@@ -212,6 +240,8 @@ func TestExplicitPlatformToolsAreIdentityScoped(t *testing.T) {
 		mcp.AddTool(backend, &mcp.Tool{Name: name}, func(_ context.Context, _ *mcp.CallToolRequest, input map[string]any) (*mcp.CallToolResult, any, error) {
 			nativeOperation = name
 			if name == "kube.resource.apply" {
+				nativeApplyCalls++
+				nativeApplyArguments = input
 				nativeApplyHasOwnedFields = true
 			}
 			return nil, map[string]any{"operation": name, "arguments": input, "auditRef": "audit://kube/test"}, nil
@@ -366,6 +396,28 @@ func TestExplicitPlatformToolsAreIdentityScoped(t *testing.T) {
 	preview := callPath("/plugin/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_apply", "arguments": map[string]any{"manifest": manifest}})
 	if preview["error"] != nil || preview["result"].(map[string]any)["isError"] == true || !strings.Contains(strings.Join(kubectlArgv, " "), "--dry-run=server") {
 		t.Fatalf("platform resource apply preview was not server validated: %#v; argv=%v", preview, kubectlArgv)
+	}
+	reviewedRole := reviewedPGRe8chRoleManifest(t)
+	reviewedPreview := callPath("/plugin/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_apply", "arguments": map[string]any{"manifest": reviewedRole}})
+	if reviewedPreview["error"] != nil || reviewedPreview["result"].(map[string]any)["isError"] == true || nativeOperation != "kube.resource.apply" || nativeApplyArguments["dryRun"] != true {
+		t.Fatalf("reviewed takeover preview did not use native dry-run apply: reply=%#v operation=%s arguments=%#v", reviewedPreview, nativeOperation, nativeApplyArguments)
+	}
+	callsBeforeUnboundPlan := nativeApplyCalls
+	argumentsBeforeUnboundPlan, _ := json.Marshal(nativeApplyArguments)
+	unboundPlan, _ := platformMutationPlan("apply", map[string]any{"manifest": reviewedRole, "cluster": map[string]any{"clusterRef": "re8ch", "clusterBindingDigest": currentBinding}})
+	unboundApply := callPath("/plugin/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_apply", "arguments": map[string]any{"manifest": reviewedRole, "apply": true, "planHash": unboundPlan}})
+	argumentsAfterUnboundPlan, _ := json.Marshal(nativeApplyArguments)
+	if unboundApply["error"] == nil && unboundApply["result"].(map[string]any)["isError"] != true || nativeApplyCalls != callsBeforeUnboundPlan || string(argumentsAfterUnboundPlan) != string(argumentsBeforeUnboundPlan) {
+		t.Fatalf("plan without takeover policy reached native writer: reply=%#v calls=%d before=%d arguments=%#v", unboundApply, nativeApplyCalls, callsBeforeUnboundPlan, nativeApplyArguments)
+	}
+	takeover, allowed := platformFieldOwnershipTakeover(reviewedRole, map[string]any{"clusterRef": "re8ch", "clusterBindingDigest": currentBinding})
+	if !allowed {
+		t.Fatal("reviewed takeover policy unexpectedly unavailable")
+	}
+	reviewedPlan, _ := platformMutationPlan("apply", map[string]any{"manifest": reviewedRole, "cluster": map[string]any{"clusterRef": "re8ch", "clusterBindingDigest": currentBinding}, "fieldOwnershipTakeover": takeover})
+	reviewedApply := callPath("/plugin/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_apply", "arguments": map[string]any{"manifest": reviewedRole, "apply": true, "planHash": reviewedPlan}})
+	if reviewedApply["error"] != nil || reviewedApply["result"].(map[string]any)["isError"] == true || nativeApplyArguments["dryRun"] != false {
+		t.Fatalf("reviewed takeover apply did not consume its exact native plan: reply=%#v arguments=%#v", reviewedApply, nativeApplyArguments)
 	}
 	legacyRead := callPath("/plugin/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "tenant_kubernetes_get", "arguments": map[string]any{"kind": "gateways.gateway.networking.k8s.io"}})
 	if legacyRead["error"] != nil || legacyRead["result"].(map[string]any)["isError"] == true || strings.Join(kubectlArgv, " ") != "get gateways.gateway.networking.k8s.io --all-namespaces --show-managed-fields=false -o json" {

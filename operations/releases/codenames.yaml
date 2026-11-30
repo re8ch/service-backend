@@ -631,6 +631,17 @@ modules:
       digest: sha256:fff8628130bef7eb8cfede83ad26350bec80c719c69e4bd2271314c7930851b4
     - codename: delta-pearl
       digest: sha256:dd5e0afce6c2e06817a42eac5b1dd024c6aa2e37e053d032655c5b7011b479f4
+    - codename: grove-pearl
+      digest: sha256:1ac403a655c4ee95367eb284f2090db8c59aff795bb7afee3f6831193854c6a3
+      quarantined: missing-or-invalid-signature
+    - codename: reef-pearl
+      digest: sha256:4c8bea63d541ae54228b0eeff1fc563cde7570958b8e0269db8db039d0da382d
+      quarantined: missing-or-invalid-signature
+    - codename: tundra-pearl
+      digest: sha256:8c7e5bf25311ebee16ea8d5c52f0ef94fe659837a361825e48fc56dbcc51601a
+      quarantined: missing-or-invalid-signature
+    - codename: wetland-pearl
+      digest: sha256:3fd51d7a9cab864652a055aab4c2462895527433f479579f1810546ad7162020
   platform/advanced-fabric:
     releases:
     - codename: bora
@@ -838,6 +849,20 @@ modules:
       digest: sha256:6d45e994f71dac644481088cdd01698277cdf3c5c67db23e135c407a3370bfef
     - codename: flare-silver
       digest: sha256:d6447c0af07ac9fab73d0dc9517b999a9c9ce3ffbb059ae53d6d8efa8d430812
+    - codename: lantern-silver
+      digest: sha256:a48c0d392e593f425921c673fc12e03cf69ad4e7b60d043da4eb09f4facf4052
+      quarantined: missing-or-invalid-signature
+    - codename: lighthouse-silver
+      digest: sha256:36f38dc18d637932c813b245eba5cf87ad40e53732bdc3ccd70815f38e677122
+      quarantined: missing-or-invalid-signature
+    - codename: signal-silver
+      digest: sha256:d8cbca466b9e40c6328492c850873c5f97deb31d085df9c64033b18125b152c2
+      quarantined: missing-or-invalid-signature
+    - codename: starfire-silver
+      digest: sha256:34cf01300518f503030be22189fc6fcb237326ab2aefdaa9fb8b1e8cb4c1da6e
+      quarantined: missing-or-invalid-signature
+    - codename: torch-silver
+      digest: sha256:4d6154bb94a09e7cb9f66c736b07a2aca46f482af6718407cc38cf1578a5d8fc
   platform/apps/access-subscription:
     releases:
     - codename: aegis
@@ -1843,3 +1868,5 @@ modules:
       quarantined: missing-or-invalid-signature
     - codename: viewport-pearl
       digest: sha256:f323659351eb8451fd7f69b58d3f78d20c72ea3a1263a55b7cc75050cd8d8f91
+    - codename: zenith-pearl
+      digest: sha256:d89fcd8edb742cf64e913d86f9e92ace3eea1467d1d5d5ebde2c1d54721fc998

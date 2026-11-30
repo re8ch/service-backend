@@ -2357,31 +2357,37 @@ spec:
         - name: GF_AUTH_GENERIC_OAUTH_ENABLED
           value: "true"
         - name: GF_AUTH_GENERIC_OAUTH_NAME
-          value: RE8CH Dex
+          value: RE8CH User Hub
         - name: GF_AUTH_GENERIC_OAUTH_CLIENT_ID
-          value: re8ch-grafana
+          valueFrom:
+            secretKeyRef:
+              key: client-id
+              name: grafana-pg-identity-oauth
+        - name: GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              key: client-secret
+              name: grafana-pg-identity-oauth
         - name: GF_AUTH_GENERIC_OAUTH_USE_PKCE
           value: "true"
         - name: GF_AUTH_GENERIC_OAUTH_SCOPES
-          value: openid profile email groups
+          value: openid profile email offline_access
         - name: GF_AUTH_GENERIC_OAUTH_AUTH_URL
-          value: https://dex.service.re8ch.com/auth
+          value: https://db-rw.re8ch.com/auth/v1/oauth/authorize
         - name: GF_AUTH_GENERIC_OAUTH_TOKEN_URL
-          value: https://dex.service.re8ch.com/token
+          value: https://db-rw.re8ch.com/auth/v1/oauth/token
         - name: GF_AUTH_GENERIC_OAUTH_API_URL
-          value: https://dex.service.re8ch.com/userinfo
+          value: https://db-rw.re8ch.com/auth/v1/oauth/userinfo
         - name: GF_AUTH_GENERIC_OAUTH_ALLOW_SIGN_UP
           value: "true"
-        - name: GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH
-          value: contains(groups[*], 're8ch:k8s-admins') && 'Admin' || 'Viewer'
-        - name: GF_AUTH_GENERIC_OAUTH_ORG_ATTRIBUTE_PATH
-          value: contains(groups[*], 're8ch:k8s-admins') && 'RE8CH Platform' || contains(groups[*],
-            're8ch:qwen-operators') && 'Qianwen' || contains(groups[*], 're8ch:ledger-operators')
-            && 'Ledger' || contains(groups[*], 're8ch:anycam-operators') && 'Anycam'
-            || contains(groups[*], 're8ch:bench-operators') && 'Bench' || contains(groups[*],
-            're8ch:cardcat-operators') && 'Cardcat' || 'NoAccess'
-        - name: GF_AUTH_GENERIC_OAUTH_ORG_MAPPING
-          value: RE8CH Platform:1:Admin,Qianwen:Qianwen:Viewer,Ledger:Ledger:Viewer,Anycam:Anycam:Viewer,Bench:Bench:Viewer,Cardcat:Cardcat:Viewer
+        - name: GF_AUTH_GENERIC_OAUTH_EMAIL_ATTRIBUTE_PATH
+          value: email
+        - name: GF_AUTH_GENERIC_OAUTH_LOGIN_ATTRIBUTE_PATH
+          value: email
+        - name: GF_AUTH_GENERIC_OAUTH_SKIP_ORG_ROLE_SYNC
+          value: "true"
+        - name: GF_AUTH_OAUTH_ALLOW_INSECURE_EMAIL_LOOKUP
+          value: "true"
         - name: GF_RENDERING_SERVER_URL
           value: http://re8ch-grafana-renderer.observability-system.svc.cluster.local:8081/render
         - name: GF_RENDERING_CALLBACK_URL
@@ -3563,14 +3569,14 @@ spec:
     - availabilityQuery: max(kube_service_info{namespace="pigsty-external",service="pg-re8ch-primary"})
       dependencyRefs: []
       purpose: shared-postgresql
-      resourceRef: service://admin/pg-re8ch
+      resourceRef: service://re8ch/pg-re8ch
       resourceType: database-authority
       serviceClass: database.postgresql.shared.v1
       sourceRef: service-backend
-      tenantRef: admin
+      tenantRef: re8ch
     - availabilityQuery: max(kube_service_info{namespace="pigsty-external",service="pg-re8ch-primary"})
       dependencyRefs:
-      - service://admin/pg-re8ch
+      - service://re8ch/pg-re8ch
       purpose: identity-database
       resourceRef: service://admin/pg-identity
       resourceType: logical-database
@@ -3579,7 +3585,7 @@ spec:
       tenantRef: admin
     - availabilityQuery: max(kube_service_info{namespace="pigsty-external",service="pg-re8ch-primary"})
       dependencyRefs:
-      - service://admin/pg-re8ch
+      - service://re8ch/pg-re8ch
       purpose: billing-database
       resourceRef: service://admin/pg-billing
       resourceType: logical-database
@@ -3644,12 +3650,16 @@ spec:
       enabled: false
     tenantPlatform:
       enabled: true
-      image: registry.re8ch.com/image/re8ch-ai-operations@sha256:efc3344c17f82b49c6d5c65376e51c02160acd9ea6aeac2b02c7c22d208b3fcd
+      image: registry.re8ch.com/image/re8ch-ai-operations@sha256:93fb60757de8f79ed503c46751d7a1074ec5688853b1c787e3cb1682265d6248
       invocationCredentials:
         enabled: true
       placement:
         nodeNames:
         - r640
+      postgresqlProvider:
+        enabled: true
+        image: registry.re8ch.com/image/re8ch-postgresql-provider@sha256:740dc318d8df8347ad73dffe198f4a33d26806132fed967b019f19b9e7171ab8
+        primaryHost: pg-re8ch-primary.pigsty-external.svc.cluster.local
       provider:
         databaseBindings:
         - database: anysite
@@ -3665,7 +3675,7 @@ spec:
         enabled: true
         githubEnterpriseGovernance:
           enabled: true
-        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:efc3344c17f82b49c6d5c65376e51c02160acd9ea6aeac2b02c7c22d208b3fcd
+        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:93fb60757de8f79ed503c46751d7a1074ec5688853b1c787e3cb1682265d6248
       state:
         size: 1Gi
         storageClassName: rbd-r640

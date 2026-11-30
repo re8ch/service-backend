@@ -1,27 +1,6 @@
 {
   "version": 1,
   "backends": {
-    "cloud": {
-      "namespace": "toolhive-system",
-      "secret": "ops-mcp-observe-upstream",
-      "secretKey": "x-ops-token",
-      "header": "X-Ops-Token",
-      "url": "http://mcp-ops-observe-vmcp-internal.toolhive-system.svc.cluster.local:8088/mcp"
-    },
-    "infra": {
-      "namespace": "toolhive-system",
-      "secret": "ops-mcp-admin-upstream",
-      "secretKey": "x-ops-token",
-      "header": "X-Ops-Token",
-      "url": "http://mcp-ops-operate-vmcp-internal.toolhive-system.svc.cluster.local:8088/mcp"
-    },
-    "admin": {
-      "namespace": "toolhive-system",
-      "secret": "ops-mcp-admin-upstream",
-      "secretKey": "x-ops-token",
-      "header": "X-Ops-Token",
-      "url": "http://mcp-ops-admin-vmcp-internal.toolhive-system.svc.cluster.local:8088/mcp"
-    },
     "native": {
       "namespace": "ai-operations",
       "secret": "cluster-infra-service-auth",
@@ -42,6 +21,13 @@
       "secretKey": "token",
       "header": "Authorization",
       "url": "http://admin-api.tenant-infrastructure.svc.cluster.local/mcp"
+    },
+    "ops_admin": {
+      "namespace": "toolhive-system",
+      "secret": "ops-mcp-admin-upstream",
+      "secretKey": "x-ops-token",
+      "header": "X-Ops-Token",
+      "url": "http://mcp-ops-admin-vmcp-internal.toolhive-system.svc.cluster.local:8088/mcp"
     },
     "pg_re8ch": {
       "authMode": "none",

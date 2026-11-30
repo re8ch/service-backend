@@ -1,0 +1,16 @@
+name: Setup native GitOps CLI
+description: Build the repository-owned GitOps artifact client
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+      with:
+        go-version-file: operations/gitops-cli/go.mod
+        cache-dependency-path: operations/gitops-cli/go.sum
+    - shell: bash
+      run: |
+        set -euo pipefail
+        destination="$RUNNER_TEMP/re8ch-gitops-cli"
+        install -d "$destination"
+        go build -C operations/gitops-cli -trimpath -o "$destination/gitops" .
+        echo "$destination" >> "$GITHUB_PATH"

@@ -785,6 +785,12 @@
     ]
   },
   {
+    "domain": "main",
+    "namespace": "tenant-infrastructure",
+    "name": "ssa-state-main-tenant-runtime-tenant-infrastructure",
+    "workloads": []
+  },
+  {
     "domain": "networking",
     "namespace": "advfab-system",
     "name": "ssa-state-networking-native-advfab-system",
@@ -1335,6 +1341,18 @@
         "kind": "Deployment",
         "namespace": "opentelemetry-operator",
         "name": "otel-operator-opentelemetry-operator"
+      }
+    ]
+  },
+  {
+    "domain": "observability-metering",
+    "namespace": "qianwen-ops",
+    "name": "ssa-state-observability-domain-qianwen-ops",
+    "workloads": [
+      {
+        "kind": "Deployment",
+        "namespace": "qianwen-ops",
+        "name": "panel-pg-re8ch-primary-vmagent"
       }
     ]
   },

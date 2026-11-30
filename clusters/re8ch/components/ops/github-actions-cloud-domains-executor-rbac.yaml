@@ -112,6 +112,56 @@ subjects:
 apiVersion: v1
 kind: ConfigMap
 metadata:
+  name: ssa-state-observability-domain-qianwen-ops
+  namespace: qianwen-ops
+  labels:
+    delivery.re8ch.com/state: accepted
+    delivery.re8ch.com/authority-domain: observability-metering
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: observability-domain-qianwen-ops
+  namespace: qianwen-ops
+rules:
+- apiGroups: [apps]
+  resources: [deployments]
+  resourceNames: [panel-pg-re8ch-primary-vmagent]
+  verbs: [get, patch, update]
+- apiGroups: [""]
+  resources: [configmaps]
+  resourceNames:
+  - panel-pg-re8ch-primary-vmagent-config
+  - ssa-state-observability-domain-qianwen-ops
+  verbs: [get, patch, update]
+- apiGroups: [""]
+  resources: [endpoints]
+  resourceNames: [pigsty-pg-re8ch-exporters]
+  verbs: [get, patch, update]
+- apiGroups: [""]
+  resources: [services]
+  resourceNames: [pigsty-pg-re8ch-exporters]
+  verbs: [get, patch, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: observability-domain-qianwen-ops
+  namespace: qianwen-ops
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: observability-domain-qianwen-ops
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:observability-metering
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
   name: ssa-state-agent-runtime-domain-api-conformance-system
   namespace: api-conformance-system
   labels:
@@ -980,21 +1030,26 @@ rules:
   - toolhive-cloud-ui
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - ''
   resources:
   - configmaps
   resourceNames:
   - ops-mcp-server-code
+  - re8ch-approved-tool-catalog
   - re8ch-plugin-definitions
   - re8ch-plugin-operation-catalog
   - ssa-state-agent-runtime-domain-toolhive-system
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - ''
   resources:
@@ -1006,11 +1061,15 @@ rules:
   - plugin-mihomos-cluster
   - plugin-public-edge
   - plugin-rook-ceph
+  - re8ch-catalog-runtime-backend
   - re8ch-plugin-runtime
+  - stalwart-agent-tools
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - ''
   resources:
@@ -1020,8 +1079,10 @@ rules:
   - toolhive-cloud-ui
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - gateway.networking.k8s.io
   resources:
@@ -1029,11 +1090,14 @@ rules:
   resourceNames:
   - admin-tools-public
   - connectool-cloud-mcp
+  - tenant-mcp
   - toolhive-cloud-ui
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - networking.k8s.io
   resources:
@@ -1045,19 +1109,25 @@ rules:
   - tools-re8ch-com
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - networking.k8s.io
   resources:
   - networkpolicies
   resourceNames:
   - re8ch-plugin-runtime
+  - stalwart-agent-tools-shadow
+  - stalwart-agent-tools-shadow-v2
   - vmcp-internal-backends
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - policy
   resources:
@@ -1067,8 +1137,10 @@ rules:
   - toolhive-operator
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - toolhive.stacklok.dev
   resources:
@@ -1078,20 +1150,52 @@ rules:
   - vmcp-observe-backend-auth
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - toolhive.stacklok.dev
   resources:
   - mcpgroups
   resourceNames:
+  - collaboration-user-shadow
   - platform-admin-public
   - platform-operate-public
   - platform-tools-public
+  - tenant-public
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
+- apiGroups:
+  - toolhive.stacklok.dev
+  resources:
+  - mcpoidcconfigs
+  resourceNames:
+  - re8ch-native-issuer
+  verbs:
+  - get
+  - create
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - toolhive.stacklok.dev
+  resources:
+  - mcpservers
+  resourceNames:
+  - re8ch-catalog-runtime-backend
+  - stalwart-agent-tools-shadow
+  - stalwart-agent-tools-shadow-v2
+  verbs:
+  - get
+  - create
+  - patch
+  - update
+  - delete
 - apiGroups:
   - toolhive.stacklok.dev
   resources:
@@ -1100,8 +1204,10 @@ rules:
   - platform-tools-telemetry
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - toolhive.stacklok.dev
   resources:
@@ -1112,8 +1218,112 @@ rules:
   - ops-public-read-tools
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
+- apiGroups:
+  - toolhive.stacklok.dev
+  resources:
+  - virtualmcpservers
+  resourceNames:
+  - re8ch-native
+  verbs:
+  - get
+  - create
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - toolhive.stacklok.dev
+  resources:
+  - mcpexternalauthconfigs
+  resourceNames:
+  - admin-vmcp-backend-auth
+  - vmcp-internal-backend
+  verbs:
+  - get
+  - create
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - toolhive.stacklok.dev
+  resources:
+  - mcpgroups
+  resourceNames:
+  - platform-admin
+  - platform-observe
+  - platform-operate
+  verbs:
+  - get
+  - create
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - toolhive.stacklok.dev
+  resources:
+  - mcpoidcconfigs
+  resourceNames:
+  - admin-workload-identity
+  - external-admin-oidc
+  - external-observe-oidc
+  - external-operate-oidc
+  - observe-workload-identity
+  - operate-workload-identity
+  - re8ch-admin-vmcp-issuer
+  - re8ch-operate-vmcp-issuer
+  - re8ch-tools-vmcp-issuer
+  - tenant-vmcp-issuer
+  verbs:
+  - get
+  - create
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - toolhive.stacklok.dev
+  resources:
+  - mcpserverentries
+  resourceNames:
+  - admin-api-backend
+  - ops-admin-vmcp-backend
+  - ops-observe-vmcp-backend
+  - ops-operate-vmcp-backend
+  verbs:
+  - get
+  - create
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - toolhive.stacklok.dev
+  resources:
+  - mcptoolconfigs
+  resourceNames:
+  - ops-observe-tools
+  verbs:
+  - get
+  - create
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - toolhive.stacklok.dev
+  resources:
+  - virtualmcpservers
+  resourceNames:
+  - re8ch-admin-vmcp
+  - re8ch-operate-vmcp
+  - re8ch-tools-vmcp
+  - tenant-vmcp
+  verbs:
+  - get
+  - create
+  - patch
+  - update
+  - delete
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

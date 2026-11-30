@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 import shutil
 import subprocess
@@ -63,8 +64,19 @@ def test_authority_sql_is_packaged_as_versioned_migrations_not_registration_gito
     assert generators["supabase-billing-org-cluster-bindings-v1"]["files"] == [
         "migration.sql=org-cluster-bindings.sql"
     ]
+    assert generators["supabase-billing-dynamic-mcp-catalog-v2"]["files"] == [
+        "migration.sql=dynamic-mcp-catalog-authority.sql"
+    ]
+    runtime_sql = (BASE / "tenant-runtime-state.sql").read_bytes()
+    recorded = (BASE / "tenant-runtime-state.sha256").read_text().split()[0]
+    assert hashlib.sha256(runtime_sql).hexdigest() == recorded
+    assert "tenant-runtime-state" not in str(kustomization)
     readme = (BASE / "README.md").read_text()
     assert "never create a per-registration GitOps object" in readme
+    assert "tenant_runtime_state_v1_2b93741b" in readme
+    migration_source = (ROOT / "platform/apps/tenant-mcp/pg_re8ch_migration.go").read_text()
+    assert recorded in migration_source
+    assert 'postgresError.Code == "42P01"' in migration_source
 
 
 def test_migration_jobs_reuse_managed_supabase_admin_credential_without_copying_it():
@@ -73,6 +85,7 @@ def test_migration_jobs_reuse_managed_supabase_admin_credential_without_copying_
     assert {job["metadata"]["name"] for job in jobs} == {
         "supabase-billing-tool-publication-authority-v1",
         "supabase-billing-org-cluster-bindings-v1",
+        "supabase-billing-dynamic-mcp-catalog-v2",
     }
     for job in jobs:
         pod = job["spec"]["template"]["spec"]
@@ -129,8 +142,11 @@ def test_tool_authority_migration_grants_only_runtime_projection(publication_dat
 
 
 def test_migrations_switch_only_to_bounded_migrator_role():
-    for name in ("tool-publication-authority.sql", "org-cluster-bindings.sql"):
+    for name in ("tool-publication-authority.sql", "org-cluster-bindings.sql",
+                 "dynamic-mcp-catalog-authority.sql"):
         migration = (BASE / name).read_text().lower()
         assert migration.count("set local role re8ch_billing_migrator") == 1
         assert "set session authorization" not in migration
         assert "reset role" not in migration
+    runtime_migration = (BASE / "tenant-runtime-state.sql").read_text().lower()
+    assert runtime_migration.count("set local role re8ch_billing_migrator") == 1

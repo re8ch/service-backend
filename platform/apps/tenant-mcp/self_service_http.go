@@ -100,7 +100,7 @@ func selfServiceCapabilitiesFromState(id identity, namespaces map[string]any, gr
 			{"id": "workload-policy", "kinds": []string{"HorizontalPodAutoscaler", "PodDisruptionBudget"}, "tools": kubernetesTools, "canWrite": namespacedWrite},
 			{"id": "runtime-observation", "kinds": []string{"Pod", "Event", "Endpoints", "ReplicaSet"}, "tools": observationTools, "canWrite": false},
 			{"id": "secret", "kinds": []string{"Secret"}, "writeOnly": true, "tools": []string{"tenant_secret_upsert", "tenant_secret_metadata_list", "tenant_secret_delete"}, "canWrite": canWrite && len(ready) > 0},
-			{"id": "database-credential", "kinds": []string{"databasecredential"}, "tools": []string{"tenant_kubernetes_get"}, "queryKind": "databasecredential", "metadataOnly": true, "databaseState": "unverified", "requiredConsumable": "database.postgresql.shared.v1", "canRead": canReadDatabaseBindings, "canWrite": false},
+			{"id": "database-credential", "kinds": []string{"databasecredential"}, "tools": []string{"tenant_kubernetes_get"}, "queryKind": "databasecredential", "metadataOnly": true, "databaseState": "per-binding", "requiredConsumable": "database.postgresql.shared.v1", "canRead": canReadDatabaseBindings, "canWrite": false},
 			{"id": "exposure", "kinds": []string{"Managed HTTPRoute"}, "gatewayOwnership": "platform", "hostnameSuffix": ".apps.re8ch.com", "maxPublicEndpoints": maxTenantPublicEndpoints, "requiredConsumable": "network.tenant.v1", "tools": []string{"tenant_exposure_create", "tenant_exposure_list", "tenant_exposure_get", "tenant_exposure_delete"}, "canWrite": canExpose},
 		},
 	}
@@ -151,7 +151,7 @@ func tenantSystemAccess(ctx context.Context, tenant string) ([]map[string]any, e
 
 func appendAdminSystemCapabilities(result map[string]any, access []map[string]any) {
 	tools := map[string][]string{
-		"system-postgresql":    {"platform_postgres_admin_sql"},
+		"system-postgresql":    {"platform_database_governance_inventory", "platform_postgres_admin_sql"},
 		"system-observability": {"platform_observability_status"},
 		"system-mail":          {"platform_stalwart_status", "platform_stalwart_admin"},
 	}
@@ -165,6 +165,8 @@ func appendAdminSystemCapabilities(result map[string]any, access []map[string]an
 			"id": id, "ownership": "platform", "scope": "system", "grantIndependent": true, "role": "admin",
 			"resources": entry["resourceRefs"], "operations": entry["operations"], "tools": published,
 			"canRead": true, "canWrite": true, "secretValuesReadable": false,
+			"protectedModule": map[string]any{"organizationRef": "admin", "inventoryFirst": true,
+				"writeGuards": []string{"approvalId", "inventoryHash", "planHash", "idempotencyKey"}},
 		})
 	}
 }

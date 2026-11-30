@@ -67,6 +67,21 @@ def test_identity_store_resolves_membership_and_records_only_opaque_config():
     assert all(header == "Bearer service-key" for _, _, header in requests)
 
 
+def test_oauth_web_identity_is_an_opaque_pg_identity_reference():
+    value = provider.oauth_web_identity(IDENTITY_USER, "admin@acme.example")
+    assert value == {
+        "authentication": "oauth",
+        "issuer": "https://db-rw.re8ch.com/auth/v1",
+        "subjectRef": f"identity://pg-identity/{IDENTITY_USER}",
+        "email": "admin@acme.example",
+        "state": "Declared",
+        "runtimeVerified": False,
+    }
+    assert "token" not in json.dumps(value).lower()
+    with pytest.raises(PermissionError, match="reference is invalid"):
+        provider.oauth_web_identity("not-a-uuid", "admin@acme.example")
+
+
 def test_github_governance_reconcile_publishes_only_opaque_admin_binding():
     class AdminKube(FakeKube):
         def patch_status(self, plural, name, status, namespace):
@@ -116,7 +131,7 @@ def test_ssh_broker_reconcile_publishes_only_opaque_admin_binding():
     assert "privatekey" not in serialized and "token" not in serialized and "secret" not in serialized
 
 
-def test_admin_postgresql_instance_adopts_native_supabase_mcp():
+def test_exact_postgresql_owner_adopts_official_supabase_mcp():
     class AdminKube(FakeKube):
         def get(self, plural, name, namespace=None, api=None):
             if plural == "services":
@@ -141,9 +156,51 @@ def test_admin_postgresql_instance_adopts_native_supabase_mcp():
     assert kube.status["phase"] == "Ready"
     assert kube.status["access"] == {
         "accessRef": "capability://supabase-mcp/admin/pg-identity",
-        "mcpRef": "http://supabase-identity-studio.supabase-identity.svc.cluster.local:3000/mcp",
+        "mcpRef": "http://supabase-identity-studio.supabase-identity.svc.cluster.local:3000/api/mcp",
         "credentialMaterialReturned": False,
     }
+
+
+def test_re8ch_pg_authority_adopts_official_supabase_mcp():
+    class Re8chKube(FakeKube):
+        def get(self, plural, name, namespace=None, api=None):
+            if plural == "services":
+                assert (name, namespace) == ("supabase-studio", "supabase-pg-re8ch")
+                return {"spec": {"clusterIP": "10.43.0.11"}}
+            return super().get(plural, name, namespace, api)
+
+        def patch_status(self, plural, name, status, namespace):
+            assert plural == "tenantserviceinstances" and namespace == "re8ch-default"
+            self.status = status
+
+    kube = Re8chKube("database.postgresql.shared.v1")
+    value = {
+        "metadata": {"name": "pg-re8ch", "namespace": "re8ch-default", "uid": "pg-re8ch-uid",
+                     "generation": 1, "labels": {"tenancy.re8ch.com/tenant": "re8ch"}},
+        "spec": {"tenantRef": "re8ch", "serviceClass": "database.postgresql.shared.v1",
+                 "plan": "standard", "lifecycle": "Requested", "parameters": {}},
+        "status": {},
+    }
+    provider.reconcile_instance(kube, value)
+    assert kube.status["access"] == {
+        "accessRef": "capability://supabase-mcp/re8ch/pg-re8ch",
+        "mcpRef": "http://supabase-studio.supabase-pg-re8ch.svc.cluster.local:3000/api/mcp",
+        "credentialMaterialReturned": False,
+    }
+
+
+def test_postgresql_adoption_rejects_cross_organization_authority_names():
+    for tenant, name in (("admin", "pg-re8ch"), ("re8ch", "pg-identity"), ("re8ch", "pg-billing")):
+        kube = FakeKube("database.postgresql.shared.v1")
+        value = {
+            "metadata": {"name": name, "namespace": "tenant-infrastructure", "uid": "uid", "generation": 1,
+                         "labels": {"tenancy.re8ch.com/tenant": tenant}},
+            "spec": {"tenantRef": tenant, "serviceClass": "database.postgresql.shared.v1",
+                     "plan": "standard", "lifecycle": "Requested", "parameters": {}},
+            "status": {},
+        }
+        provider.reconcile_instance(kube, value)
+        assert kube.status is None
 
 
 def test_litellm_reconcile_stores_key_and_publishes_only_opaque_reference(monkeypatch):
@@ -236,36 +293,63 @@ def test_stalwart_cli_uses_memory_backed_state_on_read_only_root(monkeypatch):
     assert captured["XDG_CACHE_HOME"] == "/dev/shm"
 
 
-def test_stalwart_account_upsert_uses_native_disk_quota_path(monkeypatch):
+def test_stalwart_cli_failure_exposes_only_sanitized_provider_reason(monkeypatch):
+    class Result:
+        returncode = 7
+        stdout = ('{"status":"error","error":{"type":"invalidPatch",'
+                  '"description":"bad account for admin@acme.example"}}\n')
+        stderr = "authorization: Bearer provider-token password=provider-password recovery-user"
+
+    monkeypatch.setattr(provider.subprocess, "run", lambda *_args, **_kwargs: Result())
+    client = provider.StalwartAdmin("recovery-user", "provider-password", cli="stalwart-cli")
+
+    with pytest.raises(RuntimeError) as exc:
+        client.run("apply", "--stdin", "--json", stdin="{}\n")
+
+    message = str(exc.value)
+    assert message.startswith("Stalwart CLI apply failed (exit 7):")
+    assert "invalidPatch" in message
+    assert "<redacted-email>" in message
+    assert "provider-token" not in message
+    assert "provider-password" not in message
+    assert "recovery-user" not in message
+
+
+@pytest.mark.parametrize("account_exists", [False, True], ids=["create", "rerun"])
+def test_stalwart_account_upsert_then_updates_native_disk_quota(monkeypatch, account_exists):
     client = provider.StalwartAdmin("recovery", "password", cli="stalwart-cli")
+    account = {"id": "account-1", "name": "admin", "domainId": "domain-1", "roles": {"@type": "User"}}
     queries = iter([
         [{"id": "domain-1", "name": "acme.example"}],
-        [],
-        [{"id": "account-1", "name": "admin", "domainId": "domain-1", "roles": {"@type": "User"}}],
+        [account] if account_exists else [],
+        [account],
     ])
     plans = []
     monkeypatch.setattr(client, "rows", lambda *_args: next(queries))
 
     def run(*args, stdin=None):
         if args[0] == "apply":
-            plans.append(json.loads(stdin))
+            plans.extend(json.loads(line) for line in stdin.splitlines())
         return ""
 
     monkeypatch.setattr(client, "run", run)
     assert client.ensure_oidc_user("admin@acme.example", "member", 5 * 1024 ** 3) == "account-1"
     value = plans[0]["value"]["tenant-user"]
-    assert value["quotas/maxDiskQuota"] == 5 * 1024 ** 3
+    assert "quotas/maxDiskQuota" not in value
     assert "quotas" not in value
+    assert plans[1] == {
+        "@type": "update",
+        "object": "Account",
+        "id": "#tenant-user",
+        "value": {"quotas/maxDiskQuota": 5 * 1024 ** 3},
+    }
 
 
-def test_cubesandbox_reconcile_requires_live_endpoints_and_returns_capability(monkeypatch):
+def test_cubesandbox_reconcile_creates_and_reads_back_real_provider_session(monkeypatch):
     class CubeKube(FakeKube):
         def get(self, plural, name, namespace=None, api=None):
-            if plural == "services":
-                assert namespace == "cube-trial" and name in {"cube-trial-api", "cube-trial-ops", "cube-trial-proxy"}
-                return {"spec": {"clusterIP": "10.43.0.10"}}
-            if plural == "endpoints":
-                return {"subsets": [{"addresses": [{"ip": "10.42.0.10"}]}]}
+            if plural in {"services", "endpoints"}:
+                raise AssertionError("per-instance reconciliation must not discover Kubernetes endpoints")
             return super().get(plural, name, namespace, api)
 
     parameters = {"imageDigest": "ghcr.io/re8ch/codex@sha256:" + "a" * 64,
@@ -273,13 +357,45 @@ def test_cubesandbox_reconcile_requires_live_endpoints_and_returns_capability(mo
                   "networkClass": "restricted", "retentionClass": "checkpoint"}
     value = instance("sandbox.runtime.v1", parameters, "artifact-retained")
     kube = CubeKube("sandbox.runtime.v1")
+    class Cube:
+        def ensure(self, actual):
+            assert actual is value
+            return {"sandboxID": "sb-real-123", "state": "running"}
+
     monkeypatch.setattr(provider.control, "provider_service_spec", lambda *_args: parameters)
-    provider.reconcile_instance(kube, value)
+    provider.reconcile_instance(kube, value, cubesandbox_factory=lambda _kube: Cube())
     assert kube.status["phase"] == "Ready"
     assert kube.status["access"]["accessRef"].startswith("capability://cubesandbox/acme/")
     assert kube.status["access"]["runtimeRef"] == "runtime://cubesandbox/cube-trial/v0.6.0"
+    assert kube.status["access"]["providerSandboxId"] == "sb-real-123"
+    assert kube.status["access"]["providerState"] == "running"
+    assert "placement" not in kube.status["access"]
     assert kube.status["access"]["publicIngress"] is False
     assert kube.status["access"]["credentialMaterialReturned"] is False
+    assert kube.status["conditions"][0]["reason"] == "CubeSandboxSessionReady"
+
+
+def test_cubesandbox_admin_adopts_by_instance_uid_without_duplicate_create():
+    calls = []
+    class Response:
+        def __init__(self, value): self.value = value
+        def __enter__(self): return self
+        def __exit__(self, *_args): return None
+        def read(self): return json.dumps(self.value).encode()
+
+    def open_request(request, timeout):
+        calls.append((request.method, request.full_url, request.data))
+        if request.full_url.endswith("/v2/sandboxes"):
+            return Response({"sandboxes": [{"sandboxID": "sb-existing", "metadata": {"re8ch.instance_uid": "uid-1"}}]})
+        if request.full_url.endswith("/sandboxes/sb-existing"):
+            return Response({"sandboxID": "sb-existing", "state": "running"})
+        raise AssertionError(request.full_url)
+
+    client = provider.CubeSandboxAdmin("http://cube-api:3000", "secret", opener=open_request)
+    value = instance("sandbox.runtime.v1", {"ttlSeconds": 3600, "networkClass": "restricted", "retentionClass": "checkpoint"}, "artifact-retained")
+    value["metadata"]["uid"] = "uid-1"
+    assert client.ensure(value)["sandboxID"] == "sb-existing"
+    assert [method for method, _url, _data in calls] == ["GET", "GET"]
 
 
 class FakeKube:
@@ -393,7 +509,8 @@ class FakeHarbor:
 
     def create_robot(self, project, name, permission, duration_days, description=None):
         assert project == "acme" and permission in {"pull", "build-push"}
-        access = [{"resource": "repository", "action": "pull"}]
+        access = [{"resource": "repository", "action": "list"},
+                  {"resource": "repository", "action": "pull"}]
         if permission == "build-push":
             access += [{"resource": "repository", "action": "push"},
                        {"resource": "artifact", "action": "read"},
@@ -422,6 +539,8 @@ def test_harbor_reconcile_creates_private_project_quota_and_human_account():
     assert kube.status["reason"] is None
     assert kube.status["access"]["quotaGiB"] == 10
     assert kube.status["access"]["humanCredentialRef"].startswith("credential://harbor/acme/")
+    assert kube.status["access"]["webIdentity"]["subjectRef"] == f"identity://pg-identity/{IDENTITY_USER}"
+    assert kube.status["access"]["webIdentity"]["issuer"] == "https://db-rw.re8ch.com/auth/v1"
     assert "password" not in json.dumps(kube.status)
     assert harbor.quota == (7, 10)
     assert harbor.created_users == 1
@@ -451,6 +570,20 @@ def test_tenant_build_robot_needs_no_human_membership_and_is_reused():
     assert kube.status["access"]["robotCredentialRef"] == ref
     assert kube.status["access"]["credentialVerified"] is True
     assert len(harbor.robot_items) == 1
+
+
+def test_harbor_client_reads_the_native_admin_secret(monkeypatch):
+    reads = []
+
+    def secret_value(_kube, namespace, name, key):
+        reads.append((namespace, name, key))
+        return "opaque-password"
+
+    monkeypatch.setattr(provider, "secret_value", secret_value)
+    client = provider.harbor_client(object())
+    assert reads == [("harbor", "harbor-core-env", "HARBOR_ADMIN_PASSWORD")]
+    assert client.username == "admin"
+    assert client.password == "opaque-password"
 
 
 def test_tenant_build_robot_probe_failure_does_not_publish_or_replace_credential():
@@ -674,6 +807,8 @@ def test_grafana_reconcile_uses_tenant_org_and_managed_human_account(monkeypatch
     assert kube.status["phase"] == "Ready"
     assert kube.status["access"]["organizationId"] == 4
     assert kube.status["access"]["humanCredentialRef"].startswith("credential://grafana/acme/")
+    assert kube.status["access"]["webIdentity"]["subjectRef"] == f"identity://pg-identity/{IDENTITY_USER}"
+    assert kube.status["access"]["webIdentity"]["issuer"] == "https://db-rw.re8ch.com/auth/v1"
     assert "password" not in json.dumps(kube.status)
 
 

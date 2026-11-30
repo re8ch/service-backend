@@ -67,7 +67,7 @@ focused_suites:
     - operations/releases/compile_main_domain_ssa.py
     - operations/releases/unified_bundle.py
     - operations/workspace-controller/workspace.py
-    - operations/flux-federation/validate.py
+    - operations/delivery/validate.py
     - tests/test_domain_reconcilers.py
     - tests/test_main_domain_ssa.py
     - tests/test_flux_controller_ha.py
@@ -91,6 +91,7 @@ domains:
       - operations/developer-context/**
       - operations/github-policy-reviewer/**
       - clusters/re8ch/components/gitops-events/**
+      - clusters/re8ch/components/gitops-receipts/**
       - catalogs/**
       - indexes/**
       - workspace/**
@@ -103,10 +104,11 @@ domains:
       - clusters/re8ch/domains/agent-runtime/**
       - operations/agent-runtime/**
       - clusters/re8ch/flux-federation/**
-      - operations/flux-federation/**
+      - operations/delivery/**
     roots:
       - platform/workspace-controller
       - clusters/re8ch/components/gitops-events
+      - clusters/re8ch/components/gitops-receipts
       - platform/git-workspaces
       - clusters/re8ch/components/codex-app-server-console
       - clusters/re8ch/components/ai-operations/sandbox-trials
@@ -224,7 +226,6 @@ domains:
       - platform/scheduling-fabric/**
       - clusters/re8ch/components/plugin-runtime/**
       - clusters/re8ch/components/cloud-disk/**
-      - clusters/re8ch/components/release-compat/**
       - operations/cloud-disk/**
       - clusters/re8ch/domains/data-storage/**
       - clusters/re8ch/domains/tenant-runtime/**
@@ -239,7 +240,6 @@ domains:
       - platform/scheduling-fabric/governance/policies
       - clusters/re8ch/components/plugin-runtime
       - clusters/re8ch/components/cloud-disk
-      - clusters/re8ch/components/release-compat
       - clusters/re8ch/domains/data-storage
       - clusters/re8ch/domains/tenant-runtime
       - clusters/re8ch/domains/main-legacy/data-storage
@@ -311,6 +311,7 @@ domains:
       - tests/test_headlamp_birfucate_browser.py
       - tests/test_headlamp_plugin_catalog.py
       - tests/test_incidentrelay_gitops.py
+      - tests/test_stalwart_public_mail.py
 
   metering:
     theme: currents
@@ -350,7 +351,7 @@ check_paths:
   encrypted: [contracts/infrastructure/**, operations/infrastructure-contract/**, clusters/re8ch/secrets/**]
   public_authority: [operations/network/**, platform/advanced-fabric/**, platform/among-clusters/**, operations/scripts/validate-r640-public-authority.py]
   domain_bundles: [clusters/re8ch/domains/**, operations/releases/compile_domain_bundles.py]
-  federation: [operations/flux-federation/**, clusters/re8ch/flux-federation/**]
+  delivery: [operations/delivery/**]
 
 # Input declarations select tests and fingerprint reviewed main-baseline candidates.
 # Directory patterns include new and removed members, not just existing files.
@@ -489,17 +490,15 @@ validation_units:
     data:
     - clusters/re8ch/**
     - operations/releases/runtime-authority.yaml
-    - operations/flux-federation/**
+    - operations/delivery/**
     - platform/**
     helpers: []
     tools: []
     reuse: candidate
   tests/test_flux_retirement.py:
-    sources:
-    - operations/releases/promote_release_compat.py
+    sources: []
     data:
     - operations/releases/flux-retirement-inventory.json
-    - .github/workflows/release-compat-controller.yml
     helpers:
     - tests/kustomize_render.py
     - operations/ci/render_evidence.py
@@ -510,7 +509,6 @@ validation_units:
     roots:
     - clusters/re8ch
     - clusters/re8ch/flux-federation
-    - clusters/re8ch/components/release-compat
   tests/test_flux_controller_ha.py:
     sources: []
     data: []

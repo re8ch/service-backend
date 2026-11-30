@@ -97,7 +97,7 @@ Deployment：`ai-operations/re8ch-cloud-platform`，2/2 Ready，`maxSurge=1,maxU
 2. native 可用时查看 Deployment、带 label 的 Pod、对应 Pod events、Service/EndpointSlice；只查所需字段，不 dump Secret、环境或 kubeconfig。
 3. 区分 identity 503、catalog 模块发现失败、Service connection refused、Pod 拉取／调度／启动失败。观察超时不等于后台操作失败。
 4. 若平台诊断路径失效，用户已授权使用 A/B/Mubao 控制面 SSH 排障。先从当前 inventory/SSH 配置确认目标和控制面健康；不猜别名、不导出凭据、不绕过授权去借用其他用户连接。
-5. 配置修复走专用工作树、签名提交、绿色 CI、PR 和 Flux；不因已获 SSH 授权而绕过 GitOps。仅修复有证据支持的故障，不重启整个控制面。
+5. 配置修复走专用工作树、签名提交、绿色 CI、PR 和 bounded Cloud SSA；不因已获 SSH 授权而绕过 GitHub desired state。仅修复有证据支持的故障，不重启整个控制面。
 
 ## 5. 同事如何实现 683 条缺口
 
@@ -173,6 +173,6 @@ Python 依赖包括 PyYAML、jsonschema、pytest、Schemathesis 4.29.1；本机�
 5. **清理与工作树**：临时 RuntimeDiff 已确认删除；本次 GET 无新增资源。#1367/#1372 任务工作树已归档并删除。旧 #1369/#1371 工作树可能仍在 `/Volumes/A1/worktrees/cloud-platform-rollout-availability`、`plugin-api-acceptance-cases`，必须检查 dirty 状态、归档后再移除，不能盲删。
 
 管理面目录：
-https://tools.re8ch.com/catalog/com.re8ch/cluster-plugin-operations/0.1.0?registryName=approved
+https://tools.re8ch.com/catalog/com.re8ch/re8ch/1.0.0?registryName=approved
 
 每批交付必须分别给出注册、部署可用、HTTP 合约、业务语义、UI 语义、清理状态。所需项全部通过且无残留才算该批完成。鉴权错误、无样本、缺配置、控制器不支持都应显式记录，不允许用空测试、CLI 成功或目录存在替代验收。

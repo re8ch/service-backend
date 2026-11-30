@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DOMAINS = ROOT / "clusters/re8ch/domains"
 RECONCILERS = ROOT / "clusters/re8ch/flux-system/domain-reconcilers.yaml"
 AUTHORITY = ROOT / "operations/releases/runtime-authority.yaml"
-FEDERATION_AUTHORITY = ROOT / "operations/flux-federation/authority.yaml"
+DELIVERY_AUTHORITY = ROOT / "operations/delivery/authority.yaml"
 FEDERATION_REGISTRATIONS = ROOT / "clusters/re8ch/flux-federation/registrations.yaml"
 FEDERATION_CONTROLLERS = ROOT / "clusters/re8ch/flux-federation/controllers.yaml"
 MAIN_DOMAINS = {"data-storage", "commerce-billing", "delivery-products", "operations-ui", "tenant-runtime"}
@@ -27,19 +27,13 @@ def test_every_domain_has_one_desired_state_reconciler():
                   for item in reconcilers if item["metadata"]["name"].startswith("reconcile-main-legacy-")}
     legacy = {item["metadata"]["name"].removeprefix("reconcile-"): item for item in reconcilers
               if not item["metadata"]["name"].startswith("reconcile-main-legacy")}
-    federation_authority = yaml.load(FEDERATION_AUTHORITY.read_text(), Loader=YAML_SAFE_LOADER)["spec"]
-    federation = federation_authority["domains"]
-    registrations = {
-        item["metadata"]["namespace"]: item
-        for item in load_all(FEDERATION_REGISTRATIONS)
-        if item.get("kind") == "Kustomization"
-    }
+    delivery = yaml.load(DELIVERY_AUTHORITY.read_text(), Loader=YAML_SAFE_LOADER)["spec"]
 
     transitioned = {
         domain for domain, item in transition.items()
         if item["spec"]["suspend"] is False
     }
-    assert set(legacy) | transitioned | set(federation) == set(domain_names)
+    assert set(legacy) | transitioned | set(delivery["domains"]) == set(domain_names)
     assert MAIN_DOMAINS <= transitioned
     assert MAIN_DOMAINS.isdisjoint(legacy)
     for domain, item in legacy.items():
@@ -52,26 +46,10 @@ def test_every_domain_has_one_desired_state_reconciler():
             assert spec.get("suspend", False) is False and spec["prune"] is True
         assert spec["wait"] is False
         assert "dependsOn" not in spec
-    for domain, authority in federation.items():
-        state = authority["state"]
-        autonomous = registrations[authority["controllerNamespace"]]["spec"]
-        if state == "github-actions-ssa":
-            assert federation_authority["deliveryMode"] == "github-actions-ssa"
-            assert domain not in legacy
-            root = yaml.load(
-                (ROOT / "clusters/re8ch/kustomization.yaml").read_text(), Loader=YAML_SAFE_LOADER
-            )
-            assert "flux-federation" not in root["resources"]
-        elif state == "staged":
-            assert domain in legacy and legacy[domain]["spec"].get("suspend", False) is False
-            assert autonomous["suspend"] is True and autonomous["prune"] is False
-        elif state == "cutover-verification":
-            assert legacy[domain]["spec"]["suspend"] is True
-            assert autonomous["suspend"] is False and autonomous["prune"] is False
-        else:
-            assert state == "autonomous"
-            assert domain not in legacy
-            assert autonomous["suspend"] is False and autonomous["prune"] is True
+    assert delivery["writer"] == "bounded-cloud-ssa"
+    assert delivery["objectOwnership"] == "single-active-writer"
+    for domain in delivery["domains"]:
+        assert domain not in legacy
 
 
 def test_domain_bundles_are_local_and_secrets_have_one_owner():
@@ -243,7 +221,7 @@ def test_flux_keeps_platform_edges_for_detached_products():
             ("gateway.networking.k8s.io/v1", "HTTPRoute", "auth", "re8ch-user-center"),
         },
         "agent-runtime": {
-            ("gateway.networking.k8s.io/v1", "HTTPRoute", "toolhive-system", "connectool-cloud-mcp"),
+            ("v1", "ConfigMap", "toolhive-system", "re8ch-approved-tool-catalog"),
         },
     }
     for domain, expected in required.items():

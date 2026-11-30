@@ -264,8 +264,19 @@ def compile_outputs() -> dict[Path, str]:
             if name == "main-operations-ui-headlamp":
                 contract["spec"]["authorization"]["forceConflictObjects"].append(
                     "core/ConfigMap/headlamp/headlamp-public-edge-v033-mb4t89f2c6")
+            if name == "main-tenant-runtime-ai-operations":
+                contract["spec"]["authorization"]["forceConflictObjects"].append(
+                    "core/ConfigMap/ai-operations/cloud-cluster-bindings")
         if cluster:
-            contract["spec"]["authorization"]["requireExisting"] = True
+            # Cluster bootstrap remains update-only by default. The sole creation
+            # exception is Namespace/gitops-system: Kubernetes cannot constrain a
+            # create request with RBAC resourceNames, so a separately seeded,
+            # failure-closed admission policy provides the exact-name boundary.
+            contract["spec"]["authorization"]["requireExisting"] = not (
+                domain == "tenant-runtime"
+                and any(item["kind"] == "Namespace" and item["metadata"]["name"] == "gitops-system"
+                        for item in items)
+            )
         files[CONTRACTS / f"{name}.yaml"] = yaml.safe_dump(contract, sort_keys=False)
         state_name = state_configmap_name(name)
         namespaced_rules = role_rules([] if cluster else items, state_name, allow_delete=prune)

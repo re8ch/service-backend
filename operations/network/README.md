@@ -30,8 +30,14 @@ restate or weaken that contract in a component runbook.
 Network runtime desired state is reviewed in `pillars-infra/network-gitops` and
 applied by its bounded Cloud SSA executor. This repository retains the public
 authority inventory, controller lifecycle, bounded cluster RBAC, and
-cross-domain policy boundary. Retained Flux objects are migration inputs, not
-authorization to restore a local writer or create a second Cilium owner.
+cross-domain policy boundary.
+
+Files under `operations/network/manifests/cilium` are retained bootstrap and
+migration material, not current Gateway runtime authority. Do not diagnose
+listener presence from those files. Repository validation of the imported
+networking source uses
+`clusters/re8ch/components/cilium/gateway-api-canary.yaml`; effective runtime
+state must still be read from the explicitly selected target cluster.
 
 R640 retains native XDP and uses eBPF masquerading on `eno2np1`. Its node
 configuration must explicitly clear the chart-wide legacy
