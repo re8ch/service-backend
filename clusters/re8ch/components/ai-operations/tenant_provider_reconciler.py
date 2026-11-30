@@ -262,11 +262,54 @@ class StalwartAdmin:
                     # transient config and cache in the pod's memory-backed /dev/shm.
                     "HOME": "/dev/shm", "XDG_CONFIG_HOME": "/dev/shm", "XDG_CACHE_HOME": "/dev/shm"}
 
+    def failure_detail(self, stdout: str, stderr: str) -> str:
+        parts = []
+
+        def collect(value: Any) -> None:
+            if isinstance(value, dict):
+                for key in ("type", "code", "status", "error", "message", "description", "details"):
+                    item = value.get(key)
+                    if isinstance(item, (str, int)):
+                        parts.append(f"{key}={item}")
+                    elif isinstance(item, (dict, list)):
+                        collect(item)
+            elif isinstance(value, list):
+                for item in value:
+                    collect(item)
+
+        for line in (stdout + "\n" + stderr).splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                value = json.loads(line)
+            except json.JSONDecodeError:
+                parts.append(line)
+                continue
+            if isinstance(value, (dict, list)):
+                collect(value)
+            elif isinstance(value, str):
+                parts.append(value)
+        detail = " | ".join(parts)
+        for secret in (self.env["STALWART_USER"], self.env["STALWART_PASSWORD"]):
+            if secret:
+                detail = detail.replace(secret, "<redacted>")
+        detail = re.sub(r"(?i)\b(basic|bearer)\s+[A-Za-z0-9._~+/=-]+", r"\1 <redacted>", detail)
+        detail = re.sub(r"(?i)\b(password|passwd|secret|token|authorization)\s*[:=]\s*[^\s|,;]+",
+                        r"\1=<redacted>", detail)
+        detail = re.sub(r"\b[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\b", "<redacted-email>", detail)
+        detail = re.sub(r"(?i)(https?://)[^/@\s]+:[^/@\s]+@", r"\1<redacted>@", detail)
+        detail = re.sub(r"\s+", " ", detail).strip()
+        return detail[:512]
+
     def run(self, *args: str, stdin: str | None = None) -> str:
         result = subprocess.run([self.cli, *args], input=stdin, text=True, capture_output=True,
                                 env=self.env, timeout=90, check=False)
         if result.returncode:
-            raise RuntimeError("Stalwart account operation failed")
+            operation = args[0] if args else "operation"
+            detail = self.failure_detail(result.stdout, result.stderr)
+            suffix = f": {detail}" if detail else ""
+            raise RuntimeError(f"Stalwart CLI {operation} failed (exit {result.returncode}){suffix}")
         return result.stdout
 
     def rows(self, object_type: str, fields: str) -> list[dict[str, Any]]:

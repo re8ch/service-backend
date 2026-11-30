@@ -293,6 +293,28 @@ def test_stalwart_cli_uses_memory_backed_state_on_read_only_root(monkeypatch):
     assert captured["XDG_CACHE_HOME"] == "/dev/shm"
 
 
+def test_stalwart_cli_failure_exposes_only_sanitized_provider_reason(monkeypatch):
+    class Result:
+        returncode = 7
+        stdout = ('{"status":"error","error":{"type":"invalidPatch",'
+                  '"description":"bad account for admin@acme.example"}}\n')
+        stderr = "authorization: Bearer provider-token password=provider-password recovery-user"
+
+    monkeypatch.setattr(provider.subprocess, "run", lambda *_args, **_kwargs: Result())
+    client = provider.StalwartAdmin("recovery-user", "provider-password", cli="stalwart-cli")
+
+    with pytest.raises(RuntimeError) as exc:
+        client.run("apply", "--stdin", "--json", stdin="{}\n")
+
+    message = str(exc.value)
+    assert message.startswith("Stalwart CLI apply failed (exit 7):")
+    assert "invalidPatch" in message
+    assert "<redacted-email>" in message
+    assert "provider-token" not in message
+    assert "provider-password" not in message
+    assert "recovery-user" not in message
+
+
 def test_stalwart_account_upsert_uses_native_disk_quota_path(monkeypatch):
     client = provider.StalwartAdmin("recovery", "password", cli="stalwart-cli")
     queries = iter([
