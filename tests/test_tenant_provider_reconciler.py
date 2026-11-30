@@ -420,6 +420,7 @@ def test_stalwart_app_password_rejects_broker_ownership_drift():
 def test_stalwart_jmap_app_password_contract_and_secret_redaction(monkeypatch):
     requests = []
     responses = [
+        {"apiUrl": "https://id.re8ch.com/jmap/"},
         {"methodResponses": [["x:AppPassword/set", {"created": {"workload": {"id": "native-id", "secret": "app_once"}}}, "re8ch"]]},
         {"methodResponses": [["x:AppPassword/get", {"list": [{"id": "native-id"}]}, "re8ch"]]},
         {"methodResponses": [["x:AppPassword/query", {"ids": ["native-id"], "total": 1}, "re8ch"]]},
@@ -434,7 +435,7 @@ def test_stalwart_jmap_app_password_contract_and_secret_redaction(monkeypatch):
         def read(self): return json.dumps(self.value).encode()
 
     def opener(request, timeout):
-        requests.append((request, json.loads(request.data)))
+        requests.append((request, json.loads(request.data) if request.data else None))
         return Response(responses.pop(0))
 
     client = provider.StalwartAdmin("recovery-user", "recovery-password", opener=opener)
@@ -443,12 +444,17 @@ def test_stalwart_jmap_app_password_contract_and_secret_redaction(monkeypatch):
     assert client.app_password("account-1", credential_id) == {"id": "native-id"}
     assert client.app_passwords("account-1") == [{"id": "native-id", "description": "workload"}]
     client.destroy_app_password("account-1", credential_id)
-    create = requests[0][1]["methodCalls"][0]
+    assert requests[0][0].method == "GET"
+    assert requests[0][0].full_url == "https://id.re8ch.com/.well-known/jmap"
+    assert requests[1][0].method == "POST"
+    assert requests[1][0].full_url == "https://id.re8ch.com/jmap/"
+    create = requests[1][1]["methodCalls"][0]
     assert create[0] == "x:AppPassword/set" and create[1]["accountId"] == "account-1"
     credential = create[1]["create"]["workload"]
     assert credential["permissions"] == {"@type": "Replace", "permissions": provider.STALWART_APP_PASSWORD_PERMISSIONS}
     assert requests[0][0].get_header("Authorization").startswith("Basic ")
-    assert "app_once" not in json.dumps(requests[0][1])
+    assert requests[1][0].get_header("Authorization").startswith("Basic ")
+    assert "app_once" not in json.dumps(requests[1][1])
 
     class Failure:
         def __call__(self, *_args, **_kwargs):
@@ -458,6 +464,127 @@ def test_stalwart_jmap_app_password_contract_and_secret_redaction(monkeypatch):
     with pytest.raises(RuntimeError) as exc:
         client.app_password("account-1", credential_id)
     assert "app_once" not in str(exc.value)
+
+
+def test_stalwart_jmap_rejects_foreign_discovered_api_before_post():
+    requests = []
+
+    class Response:
+        def __enter__(self): return self
+        def __exit__(self, *_args): return False
+        def read(self): return json.dumps({"apiUrl": "https://attacker.invalid/jmap/"}).encode()
+
+    def opener(request, timeout):
+        requests.append(request)
+        return Response()
+
+    client = provider.StalwartAdmin("recovery-user", "recovery-password", opener=opener)
+    with pytest.raises(RuntimeError, match="foreign API origin"):
+        client.app_passwords("target-account")
+    assert len(requests) == 1 and requests[0].method == "GET"
+
+
+def test_stalwart_jmap_not_created_is_sanitized_and_targets_account():
+    requests = []
+    responses = [
+        {"apiUrl": "https://id.re8ch.com/jmap/"},
+        {"methodResponses": [["x:AppPassword/set", {"notCreated": {"workload": {
+            "type": "forbidden", "description": "app_leaked-secret",
+        }}}, "re8ch"]]},
+    ]
+
+    class Response:
+        def __init__(self, value): self.value = value
+        def __enter__(self): return self
+        def __exit__(self, *_args): return False
+        def read(self): return json.dumps(self.value).encode()
+
+    def opener(request, timeout):
+        requests.append((request, json.loads(request.data) if request.data else None))
+        return Response(responses.pop(0))
+
+    client = provider.StalwartAdmin("recovery-user", "recovery-password", opener=opener)
+    with pytest.raises(RuntimeError) as exc:
+        client.create_app_password("target-account", "workload", "2099-01-01T00:00:00Z")
+    assert "forbidden" in str(exc.value)
+    assert "app_leaked-secret" not in str(exc.value)
+    arguments = requests[1][1]["methodCalls"][0][1]
+    assert arguments["accountId"] == "target-account"
+
+
+def test_stalwart_jmap_malformed_created_secret_is_compensated():
+    requests = []
+    responses = [
+        {"apiUrl": "https://id.re8ch.com/jmap/"},
+        {"methodResponses": [["x:AppPassword/set", {"created": {"workload": {
+            "id": "native-id", "secret": "malformed",
+        }}}, "re8ch"]]},
+        {"methodResponses": [["x:AppPassword/set", {"destroyed": ["native-id"]}, "re8ch"]]},
+    ]
+
+    class Response:
+        def __init__(self, value): self.value = value
+        def __enter__(self): return self
+        def __exit__(self, *_args): return False
+        def read(self): return json.dumps(self.value).encode()
+
+    def opener(request, timeout):
+        requests.append((request, json.loads(request.data) if request.data else None))
+        return Response(responses.pop(0))
+
+    client = provider.StalwartAdmin("recovery-user", "recovery-password", opener=opener)
+    with pytest.raises(RuntimeError, match="did not return"):
+        client.create_app_password("target-account", "workload", "2099-01-01T00:00:00Z")
+    revoke = requests[2][1]["methodCalls"][0]
+    assert revoke[1] == {"accountId": "target-account", "destroy": ["native-id"]}
+
+
+def test_stalwart_revoke_recovers_native_credential_when_broker_secret_is_missing():
+    value = instance("collaboration.stalwart.v1", {
+        "identityUserRef": IDENTITY_USER, "storageGiB": 5, "retentionClass": "standard",
+    }, "member")
+    value["status"] = {"access": {"providerAccountRef": "stalwart-account://native-account-42"}}
+
+    class FakeStalwart:
+        def __init__(self): self.destroyed = []
+        def app_passwords(self, account_id):
+            assert account_id == "native-account-42"
+            return [
+                {"id": "owned", "description": provider.stalwart_credential_description(value)},
+                {"id": "unrelated", "description": "other workload"},
+            ]
+        def destroy_app_password(self, account_id, credential_id):
+            self.destroyed.append((account_id, credential_id))
+
+    client = FakeStalwart()
+    provider.revoke_stalwart_credential(FakeKube("collaboration.stalwart.v1"), value, client)
+    assert client.destroyed == [("native-account-42", "owned")]
+
+
+def test_stalwart_revoke_rejects_status_account_binding_drift():
+    value = instance("collaboration.stalwart.v1", {
+        "identityUserRef": IDENTITY_USER, "storageGiB": 5, "retentionClass": "standard",
+    }, "member")
+    value["status"] = {"access": {"providerAccountRef": "stalwart-account://other-account"}}
+    kube = FakeKube("collaboration.stalwart.v1")
+    name, _ = provider.stalwart_credential_name(value)
+    labels = provider.stalwart_credential_labels(value)
+    material = {
+        "tenant": "acme", "subject": IDENTITY_USER, "origin": provider.STALWART_PUBLIC_URL,
+        "accountID": "native-account-42", "username": "admin@acme.example",
+        "password": "app_secret", "credentialType": "stalwart-app-password-v1",
+        "providerCredentialID": "native-id", "predecessorCredentialID": "", "expiresAt": "2099-01-01T00:00:00Z",
+    }
+    kube.secrets[("credential-broker", name)] = {
+        "metadata": {"labels": labels},
+        "data": {key: base64.b64encode(value.encode()).decode() for key, value in material.items()},
+    }
+
+    class UnexpectedProviderCall:
+        def destroy_app_password(self, *_args): raise AssertionError("binding drift reached provider")
+
+    with pytest.raises(PermissionError, match="binding does not match"):
+        provider.revoke_stalwart_credential(kube, value, UnexpectedProviderCall())
 
 
 def test_stalwart_cli_uses_memory_backed_state_on_read_only_root(monkeypatch):

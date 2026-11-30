@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import json
 import logging
@@ -268,7 +269,8 @@ class StalwartAdmin:
             raise RuntimeError("Stalwart recovery credential is unavailable")
         self.cli = cli
         self.opener = opener
-        self.base_url = os.getenv("STALWART_URL", "https://stalwart-admin.service.re8ch.com").rstrip("/")
+        self.base_url = STALWART_PUBLIC_URL.rstrip("/")
+        self.api_url = ""
         self.authorization = "Basic " + base64.b64encode(f"{username}:{password}".encode()).decode()
         self.env = {**os.environ, "STALWART_USER": username, "STALWART_PASSWORD": password,
                     "STALWART_URL": os.getenv("STALWART_URL", "https://stalwart-admin.service.re8ch.com"),
@@ -326,11 +328,41 @@ class StalwartAdmin:
             raise RuntimeError(f"Stalwart CLI {operation} failed (exit {result.returncode}){suffix}")
         return result.stdout
 
+    @staticmethod
+    def _provider_error(result: dict[str, Any]) -> str:
+        error_type = str(result.get("type") or "provider-error")
+        return error_type if re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", error_type) else "provider-error"
+
+    def discover_jmap_api(self) -> str:
+        if self.api_url:
+            return self.api_url
+        request = urllib.request.Request(
+            self.base_url + "/.well-known/jmap", method="GET",
+            headers={"Authorization": self.authorization, "Accept": "application/json"},
+        )
+        try:
+            with self.opener(request, timeout=30) as response:
+                session = json.loads(response.read())
+        except urllib.error.HTTPError as exc:
+            raise RuntimeError(f"Stalwart JMAP session returned HTTP {exc.code}") from None
+        except (urllib.error.URLError, ValueError, json.JSONDecodeError) as exc:
+            raise RuntimeError("Stalwart JMAP session discovery failed") from exc
+        api_url = str(session.get("apiUrl") or "") if isinstance(session, dict) else ""
+        api = urllib.parse.urlparse(api_url)
+        origin = urllib.parse.urlparse(self.base_url)
+        if (api.scheme, api.hostname, api.port) != (origin.scheme, origin.hostname, origin.port):
+            raise RuntimeError("Stalwart JMAP session returned a foreign API origin")
+        if (api.scheme != "https" or api.username or api.password or api.path != "/jmap/"
+                or api.params or api.query or api.fragment):
+            raise RuntimeError("Stalwart JMAP session returned an invalid API URL")
+        self.api_url = api_url
+        return api_url
+
     def jmap(self, method: str, arguments: dict[str, Any]) -> dict[str, Any]:
         payload = {"using": ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"],
                    "methodCalls": [[method, arguments, "re8ch"]]}
         request = urllib.request.Request(
-            self.base_url + "/jmap/", data=json.dumps(payload, separators=(",", ":")).encode(), method="POST",
+            self.discover_jmap_api(), data=json.dumps(payload, separators=(",", ":")).encode(), method="POST",
             headers={"Authorization": self.authorization, "Content-Type": "application/json", "Accept": "application/json"},
         )
         try:
@@ -346,7 +378,11 @@ class StalwartAdmin:
             returned_method, result, call_id = responses[0]
         except (KeyError, IndexError, TypeError, ValueError, json.JSONDecodeError):
             raise RuntimeError("Stalwart JMAP returned an invalid response") from None
-        if len(responses) != 1 or call_id != "re8ch" or returned_method != method or not isinstance(result, dict):
+        if len(responses) != 1 or call_id != "re8ch" or not isinstance(result, dict):
+            raise RuntimeError("Stalwart JMAP returned an unexpected response")
+        if returned_method == "error":
+            raise RuntimeError(f"Stalwart JMAP {method} failed ({self._provider_error(result)})")
+        if returned_method != method:
             raise RuntimeError("Stalwart JMAP returned an unexpected response")
         return result
 
@@ -355,9 +391,17 @@ class StalwartAdmin:
             "description": description, "expiresAt": expires_at, "allowedIps": {},
             "permissions": {"@type": "Replace", "permissions": STALWART_APP_PASSWORD_PERMISSIONS},
         }}})
+        not_created = (result.get("notCreated") or {}).get("workload")
+        if isinstance(not_created, dict):
+            raise RuntimeError(f"Stalwart application password creation failed ({self._provider_error(not_created)})")
         created = (result.get("created") or {}).get("workload") or {}
         credential_id, secret = str(created.get("id") or ""), str(created.get("secret") or "")
         if not credential_id or not secret.startswith("app_"):
+            if credential_id:
+                try:
+                    self.destroy_app_password(account_id, credential_id)
+                except RuntimeError:
+                    raise RuntimeError("Stalwart application password creation could not be safely compensated") from None
             raise RuntimeError("Stalwart did not return a native application password")
         return credential_id, secret
 
@@ -390,7 +434,8 @@ class StalwartAdmin:
             not_destroyed = result.get("notDestroyed") or {}
             if not_destroyed.get(credential_id, {}).get("type") == "notFound":
                 return
-            raise RuntimeError("Stalwart application password revocation was not confirmed")
+            error = not_destroyed.get(credential_id) if isinstance(not_destroyed.get(credential_id), dict) else {}
+            raise RuntimeError(f"Stalwart application password revocation failed ({self._provider_error(error)})")
 
     def rows(self, object_type: str, fields: str) -> list[dict[str, Any]]:
         return [json.loads(line) for line in self.run("query", object_type, "--fields", fields, "--json").splitlines() if line.strip()]
@@ -434,15 +479,49 @@ def stalwart_credential_name(instance: dict[str, Any]) -> tuple[str, str]:
     return "stalwart-app-" + credential_id, credential_id
 
 
+def stalwart_credential_description(instance: dict[str, Any]) -> str:
+    return "RE8CH workload " + hashlib.sha256(instance["metadata"]["uid"].encode()).hexdigest()[:16]
+
+
+def stalwart_credential_labels(instance: dict[str, Any]) -> dict[str, str]:
+    tenant = instance["spec"]["tenantRef"]
+    subject = instance["spec"]["parameters"]["identityUserRef"]
+    return {"credentials.re8ch.com/provider": "stalwart", "credentials.re8ch.com/tenant": tenant,
+            "credentials.re8ch.com/subject": hashlib.sha256(subject.encode()).hexdigest()[:32],
+            "credentials.re8ch.com/type": "app-password-source"}
+
+
+def stalwart_credential_data(secret: dict[str, Any], instance: dict[str, Any],
+                             account_id: str = "", email: str = "") -> dict[str, str]:
+    labels = secret.get("metadata", {}).get("labels") or {}
+    expected_labels = stalwart_credential_labels(instance)
+    if any(labels.get(key) != value for key, value in expected_labels.items()):
+        raise PermissionError("managed Stalwart credential ownership does not match")
+    try:
+        data = {key: base64.b64decode(value, validate=True).decode()
+                for key, value in (secret.get("data") or {}).items()}
+    except (binascii.Error, ValueError, UnicodeError) as exc:
+        raise PermissionError("managed Stalwart credential data is invalid") from exc
+    tenant = instance["spec"]["tenantRef"]
+    subject = instance["spec"]["parameters"]["identityUserRef"]
+    if (data.get("tenant") != tenant or data.get("subject") != subject
+            or data.get("origin") != STALWART_PUBLIC_URL
+            or data.get("credentialType") != "stalwart-app-password-v1"
+            or not data.get("accountID") or not data.get("providerCredentialID")
+            or not data.get("password", "").startswith("app_")
+            or account_id and data.get("accountID") != account_id
+            or email and data.get("username") != email):
+        raise PermissionError("managed Stalwart credential binding does not match")
+    return data
+
+
 def reconcile_stalwart_credential(kube, instance: dict[str, Any], client: StalwartAdmin,
                                   email: str, account_id: str) -> str:
     tenant = instance["spec"]["tenantRef"]
     subject = instance["spec"]["parameters"]["identityUserRef"]
     name, credential_ref = stalwart_credential_name(instance)
-    description = "RE8CH workload " + hashlib.sha256(instance["metadata"]["uid"].encode()).hexdigest()[:16]
-    labels = {"credentials.re8ch.com/provider": "stalwart", "credentials.re8ch.com/tenant": tenant,
-              "credentials.re8ch.com/subject": hashlib.sha256(subject.encode()).hexdigest()[:32],
-              "credentials.re8ch.com/type": "app-password-source"}
+    description = stalwart_credential_description(instance)
+    labels = stalwart_credential_labels(instance)
     existing = None
     try:
         existing = kube.get("secrets", name, "credential-broker", "api/v1")
@@ -458,14 +537,7 @@ def reconcile_stalwart_credential(kube, instance: dict[str, Any], client: Stalwa
             if native.get("description") == description:
                 client.destroy_app_password(account_id, str(native.get("id") or ""))
     if existing is not None:
-        if (existing.get("metadata", {}).get("labels") or {}) != labels:
-            raise PermissionError("managed Stalwart credential ownership does not match")
-        data = {key: base64.b64decode(value).decode() for key, value in (existing.get("data") or {}).items()}
-        if (data.get("tenant") != tenant or data.get("subject") != subject or data.get("accountID") != account_id
-                or data.get("username") != email or data.get("origin") != STALWART_PUBLIC_URL
-                or data.get("credentialType") != "stalwart-app-password-v1"
-                or not data.get("password", "").startswith("app_")):
-            raise PermissionError("managed Stalwart credential binding does not match")
+        data = stalwart_credential_data(existing, instance, account_id, email)
         predecessor_id = data.get("predecessorCredentialID", "")
         if predecessor_id:
             client.destroy_app_password(account_id, predecessor_id)
@@ -513,12 +585,21 @@ def revoke_stalwart_credential(kube, instance: dict[str, Any], client: StalwartA
         secret = kube.get("secrets", name, "credential-broker", "api/v1")
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
+            provider_ref = ((instance.get("status") or {}).get("access") or {}).get("providerAccountRef", "")
+            prefix = "stalwart-account://"
+            if not provider_ref.startswith(prefix) or len(provider_ref) == len(prefix):
+                return
+            account_id = provider_ref[len(prefix):]
+            description = stalwart_credential_description(instance)
+            for native in client.app_passwords(account_id):
+                if native.get("description") == description and native.get("id"):
+                    client.destroy_app_password(account_id, str(native["id"]))
             return
         raise
-    labels = secret.get("metadata", {}).get("labels") or {}
-    if labels.get("credentials.re8ch.com/provider") != "stalwart" or labels.get("credentials.re8ch.com/tenant") != instance["spec"]["tenantRef"]:
-        raise PermissionError("managed Stalwart credential ownership does not match")
-    data = {key: base64.b64decode(value).decode() for key, value in (secret.get("data") or {}).items()}
+    data = stalwart_credential_data(secret, instance)
+    provider_ref = ((instance.get("status") or {}).get("access") or {}).get("providerAccountRef", "")
+    if provider_ref and provider_ref != "stalwart-account://" + data["accountID"]:
+        raise PermissionError("managed Stalwart credential binding does not match")
     client.destroy_app_password(data["accountID"], data["providerCredentialID"])
     if data.get("predecessorCredentialID"):
         client.destroy_app_password(data["accountID"], data["predecessorCredentialID"])
