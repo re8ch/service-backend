@@ -37,8 +37,7 @@ func pgRe8chMigrationPlan(name, query string) (map[string]any, string, error) {
 	if !pgRe8chMigrationName.MatchString(name) {
 		return nil, "", errors.New("migration name must be 3 to 64 lowercase letters, digits, or underscores")
 	}
-	query = strings.TrimSpace(query)
-	if query == "" || len(query) > 1<<20 {
+	if strings.TrimSpace(query) == "" || len(query) > 1<<20 {
 		return nil, "", errors.New("migration query must contain 1 to 1048576 bytes")
 	}
 	digest := sha256.Sum256([]byte(query))
