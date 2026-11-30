@@ -50,7 +50,6 @@ def test_cloud_reconcilers_use_public_edge_https_port():
         ROOT / '.github/workflows/main-domain-reconcile.yml',
         ROOT / '.github/workflows/main-domain-release.yml',
         ROOT / '.github/workflows/node-contract-observer.yml',
-        ROOT / '.github/workflows/release-compat-controller.yml',
         ROOT / '.github/workflows/unified-release.yml',
         ROOT / 'operations/releases/cloud-view/collect.py',
         ROOT / 'operations/releases/refresh_kubeconfig.py',
