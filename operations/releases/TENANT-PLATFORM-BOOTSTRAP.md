@@ -60,6 +60,17 @@ has reconciled and read back that artifact through bounded Cloud SSA,
 `main-domain-release.yml` fails closed at its state and authorization preflight.
 Local `kubectl`, Flux and direct platform apply are not substitutes.
 
+The separate root seed
+`platform-root-seed/tenant-runtime-gitops-system-namespace-access.yaml` is the
+only Namespace-create exception. Kubernetes does not evaluate RBAC
+`resourceNames` for collection create requests, so the seed combines a
+create-only `namespaces` ClusterRole with a failure-closed admission policy
+that admits only `Namespace/gitops-system` from the tenant-runtime executor
+group. It grants no update, delete, Secret, workload, impersonation or RBAC
+mutation authority. Reconcile and read back all four seed objects through the
+platform-root bounded Cloud SSA path before replaying the cluster-bootstrap
+digest.
+
 After the root prerequisite is verified, dispatch the admission contract via
 `main-domain-release.yml`, then dispatch the `seed-access` target via
 `tenant-platform-bootstrap.yml`, once each with `execute=true`. Each signed

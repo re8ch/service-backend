@@ -37,7 +37,6 @@ resources:
 - ../../operations/toolhive-catalog
 - components/ops/retire-unused-observable-ontology.yaml
 - components/ops/authentication-config-reconciler.yaml
-- components/release-compat
 - components/gitops-events
 - components/gitops-receipts
 configMapGenerator:
@@ -371,7 +370,7 @@ patches:
     group: apps
     version: v1
     kind: Deployment
-    name: (source-controller|kustomize-controller|helm-controller|notification-controller|image-reflector-controller|image-automation-controller|release-compat-controller|re8ch-release-dispatcher)
+    name: (source-controller|kustomize-controller|helm-controller|notification-controller|image-reflector-controller|image-automation-controller|re8ch-release-dispatcher)
     namespace: (flux-system|flux-agent-system|flux-identity-system|flux-observability-system|flux-network-system)
   patch: |-
     $patch: delete

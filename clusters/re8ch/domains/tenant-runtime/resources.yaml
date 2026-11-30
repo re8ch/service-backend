@@ -642,6 +642,29 @@ metadata:
   name: penrose-controller
   namespace: scheduling-system
 ---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: release-stale-catalog-pods
+  namespace: tenant-infrastructure
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: release-stale-catalog-pods
+  namespace: tenant-infrastructure
+rules:
+- apiGroups:
+  - ""
+  resourceNames:
+  - re8ch-catalog-runtime-6555c5fffb-8gtlc
+  - re8ch-catalog-runtime-7885c67bf5-s7dlt
+  resources:
+  - pods
+  verbs:
+  - get
+  - delete
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -823,6 +846,20 @@ rules:
   - watch
 ---
 apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: release-stale-catalog-pods
+  namespace: tenant-infrastructure
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: release-stale-catalog-pods
+subjects:
+- kind: ServiceAccount
+  name: release-stale-catalog-pods
+  namespace: tenant-infrastructure
+---
+apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
   name: penrose-controller
@@ -890,6 +927,7 @@ data:
                 "namespaces": ["mail-system"],
                 "rules": [
                   {"apiGroups": [""], "resources": ["configmaps"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["ssa-state-agent-runtime-exact-atlantic-stalwart-token-trust", "ssa-state-agent-runtime-stalwart-token-trust-run", "ssa-state-networking-native-atlantic-mail-system", "stalwart-config", "stalwart-idp-config"]},
+                  {"apiGroups": [""], "resources": ["pods"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["stalwart-flk-1"]},
                   {"apiGroups": ["batch"], "resources": ["cronjobs"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["stalwart-tls-reloader"]},
                   {"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["get", "create", "patch", "update", "delete"], "resourceNames": ["stalwart-token-trust-apply-v1"]},
                   {"apiGroups": [""], "resources": ["services"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["stalwart", "stalwart-direct-mail", "stalwart-headless", "stalwart-idp", "stalwart-webmail"]},
@@ -2183,6 +2221,59 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/name: penrose-controller
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    governance.re8ch.com/change: issue-3674-release-stale-catalog-pods
+  name: release-stale-catalog-pods-v1
+  namespace: tenant-infrastructure
+spec:
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: release-stale-catalog-pods
+    spec:
+      containers:
+      - args:
+        - --namespace
+        - tenant-infrastructure
+        - delete
+        - pod
+        - re8ch-catalog-runtime-6555c5fffb-8gtlc
+        - re8ch-catalog-runtime-7885c67bf5-s7dlt
+        - --ignore-not-found=true
+        - --wait=true
+        - --force
+        - --grace-period=0
+        command:
+        - kubectl
+        image: registry.k8s.io/kubectl:v1.34.1@sha256:59bafa07ff3a6d4b417e7633ddb9d79a9606ca98bf64bac080b3e65748669250
+        name: kubectl
+        resources:
+          limits:
+            cpu: 100m
+            memory: 64Mi
+          requests:
+            cpu: 10m
+            memory: 32Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          runAsGroup: 65532
+          runAsNonRoot: true
+          runAsUser: 65532
+          seccompProfile:
+            type: RuntimeDefault
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      restartPolicy: OnFailure
+      serviceAccountName: release-stale-catalog-pods
+  ttlSecondsAfterFinished: 604800
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
