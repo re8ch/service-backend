@@ -6,4 +6,4 @@ metadata:
   labels:
     reconcile.fluxcd.io/watch: Enabled
 data:
-  image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:4acbb67683a06dc175ab7f25f57888f3ae3bb9994b66efe3f22df7fbbf2a5150
+  image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:c6561789002d2241289952e4904795f7c9959629807b96ae2c7dc9272557c1b1
