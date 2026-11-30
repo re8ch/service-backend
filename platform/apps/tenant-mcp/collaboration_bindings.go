@@ -23,6 +23,7 @@ import (
 // existing Kubernetes Credential Broker, never in MCP input/output or logs.
 const collaborationDDL = `CREATE TABLE IF NOT EXISTS collaboration_connections (
  ref TEXT PRIMARY KEY, tenant TEXT NOT NULL, subject TEXT NOT NULL,
+ workload_subject TEXT NOT NULL DEFAULT '',
  request_hash TEXT NOT NULL, scopes TEXT NOT NULL, state TEXT NOT NULL,
  account_id TEXT NOT NULL DEFAULT '', expires INTEGER NOT NULL DEFAULT 0,
  verification_uri TEXT NOT NULL DEFAULT '', user_code TEXT NOT NULL DEFAULT '',
@@ -168,17 +169,17 @@ func collaborationPlanMode(id identity, scopes []string, requestedMode string) (
 }
 
 type collaborationConnection struct {
-	Ref, Tenant, Subject, RequestHash, Scopes, State, AccountID string
-	Expires                                                     int64
-	VerificationURI, UserCode                                   string
-	NextPoll, PollInterval                                      int64
+	Ref, Tenant, Subject, WorkloadSubject, RequestHash, Scopes, State, AccountID string
+	Expires                                                                      int64
+	VerificationURI, UserCode                                                    string
+	NextPoll, PollInterval                                                       int64
 }
 
-const collaborationColumns = `ref,tenant,subject,request_hash,scopes,state,account_id,expires,verification_uri,user_code,next_poll,poll_interval`
+const collaborationColumns = `ref,tenant,subject,workload_subject,request_hash,scopes,state,account_id,expires,verification_uri,user_code,next_poll,poll_interval`
 
 func scanCollaboration(row rowScanner) (collaborationConnection, error) {
 	var c collaborationConnection
-	err := row.Scan(&c.Ref, &c.Tenant, &c.Subject, &c.RequestHash, &c.Scopes, &c.State, &c.AccountID, &c.Expires, &c.VerificationURI, &c.UserCode, &c.NextPoll, &c.PollInterval)
+	err := row.Scan(&c.Ref, &c.Tenant, &c.Subject, &c.WorkloadSubject, &c.RequestHash, &c.Scopes, &c.State, &c.AccountID, &c.Expires, &c.VerificationURI, &c.UserCode, &c.NextPoll, &c.PollInterval)
 	return c, err
 }
 func (s *server) collaborationConnection(ctx context.Context, id identity, ref string) (collaborationConnection, error) {
@@ -203,6 +204,11 @@ func (c collaborationConnection) public() map[string]any {
 	var scopes []string
 	_ = json.Unmarshal([]byte(c.Scopes), &scopes)
 	out := map[string]any{"connectionRef": c.Ref, "bindingRef": c.Ref, "state": state, "scopes": scopes, "expiresAt": c.Expires, "credentialMaterialReturned": false}
+	if c.WorkloadSubject != "" {
+		out["agentIdentityRef"] = c.WorkloadSubject
+		out["providerAccountId"] = c.AccountID
+		out["bindingOwner"] = "current_authenticated_subject"
+	}
 	if state == "Ready" && c.Expires <= time.Now().Unix()+60 {
 		out["refreshRequired"] = true
 	}
@@ -216,6 +222,44 @@ func (c collaborationConnection) public() map[string]any {
 		out["pollAfterSeconds"] = c.PollInterval
 	}
 	return out
+}
+
+func validCollaborationWorkloadSubject(subject string) bool {
+	if subject == "" || len(subject) > 512 || strings.TrimSpace(subject) != subject {
+		return false
+	}
+	for _, r := range subject {
+		if r <= 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *server) delegateCollaboration(ctx context.Context, id identity, ref, workloadSubject string) (map[string]any, error) {
+	if !validCollaborationWorkloadSubject(workloadSubject) {
+		return nil, errors.New("a valid workload subject is required")
+	}
+	c, err := s.collaborationConnection(ctx, id, ref)
+	if err != nil {
+		return nil, err
+	}
+	if c.State != "Ready" || c.Expires <= time.Now().Unix() {
+		return nil, errors.New("only a Ready collaboration binding can be delegated")
+	}
+	result, err := s.db.ExecContext(ctx, `UPDATE collaboration_connections SET workload_subject=? WHERE ref=? AND tenant=? AND subject=? AND state='Ready'`, workloadSubject, ref, id.Tenant, id.Subject)
+	if err != nil {
+		return nil, errors.New("workload subject already has an active collaboration binding")
+	}
+	changed, _ := result.RowsAffected()
+	if changed != 1 {
+		return nil, errors.New("collaboration binding is no longer Ready")
+	}
+	c, err = s.collaborationConnection(ctx, id, ref)
+	if err != nil {
+		return nil, err
+	}
+	return c.public(), nil
 }
 
 func (s *server) reusableCollaborationConnection(ctx context.Context, id identity, requestHash string) (collaborationConnection, error) {
@@ -875,6 +919,23 @@ func (s *server) resolveCollaborationAccess(ctx context.Context, id identity, re
 	// Numeric JMAP account ids are not assumed to be DAV path ids. The adapter
 	// discovers/validates provider paths and enforces native sharing permissions.
 	return collaborationDataAccess{Tenant: id.Tenant, Subject: id.Subject, AccountID: c.AccountID, CredentialRef: c.Ref, Bearer: data["accessToken"], Scopes: scopes, ExpiresAt: time.Unix(c.Expires, 0)}, origin, nil
+}
+
+func (s *server) resolveDelegatedCollaborationAccess(ctx context.Context, workload identity, ref string) (collaborationDataAccess, string, error) {
+	if workload.Tenant == "" || !validCollaborationWorkloadSubject(workload.Subject) {
+		return collaborationDataAccess{}, "", errors.New("verified workload subject required")
+	}
+	c, err := scanCollaboration(s.db.QueryRowContext(ctx, `SELECT `+collaborationColumns+` FROM collaboration_connections WHERE ref=? AND tenant=? AND workload_subject=?`, ref, workload.Tenant, workload.Subject))
+	if err != nil {
+		return collaborationDataAccess{}, "", errors.New("delegated collaboration binding not found")
+	}
+	owner := identity{Tenant: c.Tenant, OrganizationRef: c.Tenant, Subject: c.Subject}
+	access, origin, err := s.resolveCollaborationAccess(ctx, owner, ref)
+	if err != nil {
+		return collaborationDataAccess{}, "", err
+	}
+	access.Subject = workload.Subject
+	return access, origin, nil
 }
 func (s *server) resolveCollaboration(ctx context.Context, id identity, ref string) (*collaborationDataClient, error) {
 	access, origin, err := s.resolveCollaborationAccess(ctx, id, ref)
