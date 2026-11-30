@@ -10,8 +10,9 @@ import (
 )
 
 type collaborationConnectionInput struct {
-	Action            string   `json:"action" jsonschema:"plan, start, complete, status, list, cleanup, or revoke"`
+	Action            string   `json:"action" jsonschema:"plan, start, complete, status, list, delegate, cleanup, or revoke"`
 	ConnectionRef     string   `json:"connectionRef,omitempty" jsonschema:"Opaque connection reference returned by this tool"`
+	WorkloadSubject   string   `json:"workloadSubject,omitempty" jsonschema:"Exact verified workload identity subject to authorize for this binding"`
 	Scopes            []string `json:"scopes,omitempty" jsonschema:"Explicit mail.read, mail.send, calendar.read, calendar.respond, contacts.read, files.read permissions"`
 	AuthorizationMode string   `json:"authorizationMode,omitempty" jsonschema:"userhub (default when published) or device"`
 	PlanHash          string   `json:"planHash,omitempty" jsonschema:"Exact current plan hash for start"`
@@ -75,6 +76,8 @@ func (s *server) callCollaborationConnection(ctx context.Context, id identity, i
 		return c.public(), nil
 	case "revoke":
 		return s.revokeCollaboration(ctx, id, in.ConnectionRef)
+	case "delegate":
+		return s.delegateCollaboration(ctx, id, in.ConnectionRef, in.WorkloadSubject)
 	case "cleanup":
 		return s.cleanupCollaborationConnections(ctx, id, in.ConnectionRef)
 	case "list":
