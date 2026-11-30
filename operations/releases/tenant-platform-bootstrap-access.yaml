@@ -93,6 +93,7 @@ spec:
       {'apiGroups':['networking.k8s.io'],'resources':['networkpolicies'],'verbs':['create']},
       {'apiGroups':['policy'],'resources':['poddisruptionbudgets'],'verbs':['create']},
       {'apiGroups':[''],'resources':['persistentvolumeclaims','services','serviceaccounts'],'resourceNames':['re8ch-catalog-runtime','re8ch-catalog-runtime-state','re8ch-catalog-runtime-state-rbd'],'verbs':['get','patch','update']},
+      {'apiGroups':[''],'resources':['persistentvolumeclaims'],'resourceNames':['re8ch-catalog-runtime-state'],'verbs':['delete']},
       {'apiGroups':['apps'],'resources':['deployments'],'resourceNames':['re8ch-catalog-runtime'],'verbs':['get','patch','update']},
       {'apiGroups':['gateway.networking.k8s.io'],'resources':['httproutes'],'resourceNames':['catalog-runtime-mcp'],'verbs':['get','patch','update']},
       {'apiGroups':['networking.k8s.io'],'resources':['ingresses'],'resourceNames':['catalog-runtime-dns-authority'],'verbs':['get','patch','update']},

@@ -68,7 +68,13 @@ def test_bootstrap_profiles_are_exact_and_credential_safe():
             'name':'re8ch:release-executor:agent-runtime'}]
         assert any(rule['verbs']==['create'] for rule in exact[1]['rules'])
         assert all('secrets' not in rule['resources'] for rule in exact[1]['rules'])
-        assert all('delete' not in rule['verbs'] for rule in exact[1]['rules'])
+        delete_rules=[rule for rule in exact[1]['rules'] if 'delete' in rule['verbs']]
+        if name == 'catalog-runtime-exact-access':
+            assert delete_rules == [{
+                'apiGroups':[''], 'resources':['persistentvolumeclaims'],
+                'resourceNames':['re8ch-catalog-runtime-state'], 'verbs':['delete']}]
+        else:
+            assert delete_rules == []
     assert [(d['kind'],d['metadata']['name']) for d in credential] == [
         ('Role','pg-re8ch-mcp-upstream-credential'),
         ('RoleBinding','pg-re8ch-mcp-upstream-credential')]
@@ -83,6 +89,9 @@ def test_bootstrap_profiles_are_exact_and_credential_safe():
     assert {'apiGroups':['networking.k8s.io'], 'resources':['ingresses'],
             'resourceNames':['catalog-runtime-dns-authority'],
             'verbs':['get','patch','update']} in catalog['rules']
+    assert {'apiGroups':[''], 'resources':['persistentvolumeclaims'],
+            'resourceNames':['re8ch-catalog-runtime-state'],
+            'verbs':['delete']} in catalog['rules']
     pg=exact_profiles['pg-re8ch-exact-access'][1]
     assert {'apiGroups':['networking.k8s.io'],
             'resources':['networkpolicies','ingresses'],
