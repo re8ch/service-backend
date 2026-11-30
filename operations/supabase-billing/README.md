@@ -118,9 +118,15 @@ Supabase credential workflow.
 `tenant-runtime-state.sql` is deliberately not wired to a Kubernetes Job or
 ConfigMap. Its adjacent SHA-256 file is the reviewed schema artifact record;
 plan, apply, and readback run through the administrator-only Supabase MCP/pg-meta
-path authorized by pg-identity and OpenOAuth. Pigsty remains responsible for
-database cluster topology, not application-schema execution. Git records the
-SQL, digest, and audit reference but is not the SQL execution control plane.
+path authorized by pg-identity and OpenOAuth. Follow-on schema changes are
+separate immutable artifacts. Apply
+`tenant-runtime-collaboration-workload-v1.sql` with migration name
+`tenant_runtime_collaboration_workload_v1_74e9db6c` before publishing a tenant-mcp
+revision that reads `workload_subject`; then read back the column and unique
+partial index without selecting connection rows.
+Pigsty remains responsible for database cluster topology, not
+application-schema execution. Git records the SQL, digest, and audit reference
+but is not the SQL execution control plane.
 
 The initial migration is named
 `tenant_runtime_state_v1_2b93741b`. Because it creates the

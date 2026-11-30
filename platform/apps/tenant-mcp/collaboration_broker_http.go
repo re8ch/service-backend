@@ -59,7 +59,7 @@ func (s *server) collaborationBrokerResolveHTTP(w http.ResponseWriter, r *http.R
 		return
 	}
 	id := identity{Tenant: claims.ActiveOrgRef, Subject: claims.Subject, OrganizationRef: claims.ActiveOrgRef}
-	access, origin, err := s.resolveCollaborationAccess(r.Context(), id, input.ConnectionRef)
+	access, origin, err := s.resolveDelegatedCollaborationAccess(r.Context(), id, input.ConnectionRef)
 	if err != nil {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "binding_unavailable"})
 		return

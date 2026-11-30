@@ -111,6 +111,37 @@ func open(path string) (*server, error) {
 		db.Close()
 		return nil, err
 	}
+	columns, err = db.Query(`PRAGMA table_info(collaboration_connections)`)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	hasWorkloadSubject := false
+	for columns.Next() {
+		var cid, notNull, primary int
+		var name, dataType string
+		var defaultValue sql.NullString
+		if err = columns.Scan(&cid, &name, &dataType, &notNull, &defaultValue, &primary); err != nil {
+			break
+		}
+		if name == "workload_subject" {
+			hasWorkloadSubject = true
+		}
+	}
+	if err == nil {
+		err = columns.Err()
+	}
+	columns.Close()
+	if err == nil && !hasWorkloadSubject {
+		_, err = db.Exec(`ALTER TABLE collaboration_connections ADD COLUMN workload_subject TEXT NOT NULL DEFAULT ''`)
+	}
+	if err == nil {
+		_, err = db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS collaboration_workload_owner ON collaboration_connections(tenant,workload_subject) WHERE workload_subject <> '' AND state <> 'Revoked'`)
+	}
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
 	return &server{db: &runtimeDB{db: db, dialect: "sqlite", owner: true}, results: map[string]resultRecord{}}, nil
 }
 

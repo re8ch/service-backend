@@ -15,7 +15,7 @@ func TestCollaborationBrokerBindsInvocationOwnerScopesAndConnection(t *testing.T
 	s := testServer(t)
 	ref := "collaboration://0123456789abcdef0123456789abcdef"
 	expires := time.Now().Add(10 * time.Minute).Unix()
-	if _, err := s.db.Exec(`INSERT INTO collaboration_connections(ref,tenant,subject,request_hash,scopes,state,account_id,expires) VALUES(?,?,?,?,?,'Ready','account-1',?)`, ref, "re8ch", "owner", "hash", `["mail.read","mail.send","files.read"]`, expires); err != nil {
+	if _, err := s.db.Exec(`INSERT INTO collaboration_connections(ref,tenant,subject,workload_subject,request_hash,scopes,state,account_id,expires) VALUES(?,?,?,?,?,?,'Ready','account-1',?)`, ref, "re8ch", "owner", "workload:aurora", "hash", `["mail.read","mail.send","files.read"]`, expires); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("COLLABORATION_ENABLED", "true")
@@ -58,18 +58,18 @@ func TestCollaborationBrokerBindsInvocationOwnerScopesAndConnection(t *testing.T
 		return response
 	}
 	body := `{"connectionRef":"` + ref + `","requiredScopes":["mail.send"]}`
-	response := call(issue("owner", ref, []string{"mail.send"}), body)
+	response := call(issue("workload:aurora", ref, []string{"mail.send"}), body)
 	if response.Code != http.StatusOK {
-		t.Fatalf("owner resolution failed: %d %s", response.Code, response.Body.String())
+		t.Fatalf("delegated workload resolution failed: %d %s", response.Code, response.Body.String())
 	}
 	var resolved map[string]any
 	if json.Unmarshal(response.Body.Bytes(), &resolved) != nil || resolved["accountId"] != "account-1" || resolved["bearerToken"] != "provider-token" {
 		t.Fatalf("invalid broker result: %s", response.Body.String())
 	}
 	for name, token := range map[string]string{
-		"wrong owner":   issue("other", ref, []string{"mail.send"}),
-		"wrong binding": issue("owner", "collaboration://ffffffffffffffffffffffffffffffff", []string{"mail.send"}),
-		"wrong scope":   issue("owner", ref, []string{"mail.read"}),
+		"wrong workload": issue("workload:eclipse", ref, []string{"mail.send"}),
+		"wrong binding":  issue("workload:aurora", "collaboration://ffffffffffffffffffffffffffffffff", []string{"mail.send"}),
+		"wrong scope":    issue("workload:aurora", ref, []string{"mail.read"}),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := call(token, body); got.Code != http.StatusForbidden {

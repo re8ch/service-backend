@@ -226,6 +226,39 @@ func TestCollaborationConnectionOwnerAndRevocation(t *testing.T) {
 	}
 }
 
+func TestCollaborationDelegationIsExplicitUniqueAndRevocable(t *testing.T) {
+	s := testServer(t)
+	ctx := context.Background()
+	owner := identity{Tenant: "re8ch", Subject: "mailbox-owner"}
+	ref := "collaboration://0123456789abcdef0123456789abcdef"
+	otherRef := "collaboration://abcdefabcdefabcdefabcdefabcdefab"
+	expires := time.Now().Add(5 * time.Minute).Unix()
+	for _, connectionRef := range []string{ref, otherRef} {
+		if _, err := s.db.Exec(`INSERT INTO collaboration_connections(ref,tenant,subject,request_hash,scopes,state,account_id,expires) VALUES(?,?,?,?,?,'Ready','account',?)`, connectionRef, owner.Tenant, owner.Subject, "hash", `["mail.read","mail.send"]`, expires); err != nil {
+			t.Fatal(err)
+		}
+	}
+	value, err := s.delegateCollaboration(ctx, owner, ref, "workload:aurora")
+	if err != nil || value["agentIdentityRef"] != "workload:aurora" || value["providerAccountId"] != "account" || value["credentialMaterialReturned"] != false {
+		t.Fatalf("delegation readback mismatch: %v %v", value, err)
+	}
+	if _, err = s.delegateCollaboration(ctx, owner, otherRef, "workload:aurora"); err == nil {
+		t.Fatal("one workload gained two mailbox bindings")
+	}
+	if _, err = s.delegateCollaboration(ctx, identity{Tenant: "re8ch", Subject: "other"}, ref, "workload:eclipse"); err == nil {
+		t.Fatal("non-owner changed workload delegation")
+	}
+	if _, err = s.revokeCollaboration(ctx, owner, ref); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = s.resolveDelegatedCollaborationAccess(ctx, identity{Tenant: "re8ch", Subject: "workload:aurora"}, ref); err == nil {
+		t.Fatal("revoked delegated binding resolved")
+	}
+	if _, err = s.delegateCollaboration(ctx, owner, otherRef, "workload:aurora"); err != nil {
+		t.Fatalf("revoked workload identity could not be rebound: %v", err)
+	}
+}
+
 func TestCollaborationDeviceAuthorizationAndIdempotency(t *testing.T) {
 	s := testServer(t)
 	ctx := context.Background()
