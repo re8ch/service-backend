@@ -247,12 +247,33 @@ def test_litellm_reconcile_stores_key_and_publishes_only_opaque_reference(monkey
     assert kube.status["phase"] == "Ready"
 
 
-def test_stalwart_reconcile_creates_oidc_account_then_requires_user_authorization(monkeypatch):
+def test_stalwart_reconcile_custodies_rotates_and_revokes_native_app_password(monkeypatch):
     class FakeStalwart:
-        def __init__(self): self.calls = []
+        def __init__(self):
+            self.calls, self.created, self.destroyed = [], [], []
+            self.native = {}
         def ensure_oidc_user(self, email, description, quota_bytes):
             self.calls.append((email, description, quota_bytes))
             return "native-account-42"
+        def create_app_password(self, account_id, description, expires_at):
+            credential_id = f"app-id-{len(self.created) + 1}"
+            password = f"app_secret_{len(self.created) + 1}"
+            self.created.append((account_id, description, expires_at, credential_id))
+            self.native[credential_id] = {
+                "id": credential_id, "description": description, "expiresAt": expires_at,
+                "permissions": {"@type": "Replace", "permissions": provider.STALWART_APP_PASSWORD_PERMISSIONS},
+            }
+            return credential_id, password
+        def app_password(self, account_id, credential_id):
+            assert account_id == "native-account-42"
+            return self.native.get(credential_id)
+        def app_passwords(self, account_id):
+            assert account_id == "native-account-42"
+            return list(self.native.values())
+        def destroy_app_password(self, account_id, credential_id):
+            assert account_id == "native-account-42"
+            self.destroyed.append(credential_id)
+            self.native.pop(credential_id, None)
 
     value = instance("collaboration.stalwart.v1", {
         "identityUserRef": IDENTITY_USER, "storageGiB": 5, "retentionClass": "standard",
@@ -265,10 +286,178 @@ def test_stalwart_reconcile_creates_oidc_account_then_requires_user_authorizatio
                                 stalwart_factory=lambda _kube: client)
     assert kube.status["phase"] == "AuthorizationRequired"
     assert kube.status["access"]["accessRef"].startswith("account://stalwart/acme/")
-    assert kube.status["access"]["authorizationState"] == "Required"
+    assert kube.status["access"]["authorizationState"] == "WorkloadBindingRequired"
+    assert kube.status["access"]["providerCredentialRef"].startswith("credential://stalwart/acme/")
     assert kube.status["access"]["credentialMaterialReturned"] is False
     assert client.calls == [("admin@acme.example", "RE8CH acme organization member", 5 * 1024 ** 3)]
+    assert len(client.created) == 1
+    secret = next(secret for (namespace, _), secret in kube.secrets.items() if namespace == "credential-broker")
+    material = {key: base64.b64decode(item).decode() for key, item in secret["data"].items()}
+    assert material["password"] == "app_secret_1"
+    assert material["credentialType"] == "stalwart-app-password-v1"
+    assert material["subject"] == IDENTITY_USER
+    assert material["accountID"] == "native-account-42"
+    assert "app_secret_1" not in json.dumps(kube.status)
     assert local_identity.records[0][1] == "AuthorizationRequired"
+
+    value["status"] = kube.status
+    provider.reconcile_instance(kube, value, identity_factory=lambda: local_identity,
+                                stalwart_factory=lambda _kube: client)
+    assert len(client.created) == 1
+    assert client.destroyed == []
+
+    secret["data"]["expiresAt"] = base64.b64encode(b"2020-01-01T00:00:00Z").decode()
+    provider.reconcile_instance(kube, value, identity_factory=lambda: local_identity,
+                                stalwart_factory=lambda _kube: client)
+    assert len(client.created) == 2
+    assert client.destroyed == ["app-id-1"]
+    assert base64.b64decode(secret["data"]["password"]).decode() == "app_secret_2"
+
+    client.native.clear()
+    provider.reconcile_instance(kube, value, identity_factory=lambda: local_identity,
+                                stalwart_factory=lambda _kube: client)
+    assert len(client.created) == 3
+    assert client.destroyed == ["app-id-1", "app-id-2"]
+    assert base64.b64decode(secret["data"]["password"]).decode() == "app_secret_3"
+
+    value["status"] = kube.status
+    value["spec"]["lifecycle"] = "Suspended"
+    provider.reconcile_instance(kube, value, identity_factory=lambda: local_identity,
+                                stalwart_factory=lambda _kube: client)
+    assert client.destroyed == ["app-id-1", "app-id-2", "app-id-3"]
+    assert kube.status["phase"] == "Suspended"
+    assert not kube.secrets
+
+
+def test_stalwart_app_password_persistence_failure_revokes_untracked_native_credential(monkeypatch):
+    class RejectingKube(FakeKube):
+        def create(self, plural, value, namespace=None, api=None):
+            raise urllib.error.HTTPError("https://kubernetes.invalid", 500, "failed", {}, None)
+
+    class FakeStalwart:
+        def __init__(self): self.destroyed = []
+        def ensure_oidc_user(self, *_args): return "native-account-42"
+        def create_app_password(self, *_args): return "native-app-id", "app_secret"
+        def app_passwords(self, *_args): return []
+        def destroy_app_password(self, account_id, credential_id):
+            self.destroyed.append((account_id, credential_id))
+
+    value = instance("collaboration.stalwart.v1", {
+        "identityUserRef": IDENTITY_USER, "storageGiB": 5, "retentionClass": "standard",
+    }, "member")
+    kube, client = RejectingKube("collaboration.stalwart.v1"), FakeStalwart()
+    monkeypatch.setattr(provider.control, "provider_service_spec", lambda *_args: value["spec"]["parameters"])
+    with pytest.raises(urllib.error.HTTPError):
+        provider.reconcile_instance(kube, value, identity_factory=lambda: FakeIdentity(),
+                                    stalwart_factory=lambda _kube: client)
+    assert client.destroyed == [("native-account-42", "native-app-id")]
+    assert kube.status is None
+
+
+def test_stalwart_app_password_rotation_recovers_after_predecessor_revoke_failure():
+    class FakeStalwart:
+        def __init__(self):
+            self.created = 0
+            self.fail_revoke = True
+            self.native = {}
+        def create_app_password(self, _account_id, description, expires_at):
+            self.created += 1
+            credential_id = f"native-{self.created}"
+            self.native[credential_id] = {
+                "id": credential_id, "description": description, "expiresAt": expires_at,
+                "permissions": {"@type": "Replace", "permissions": provider.STALWART_APP_PASSWORD_PERMISSIONS},
+            }
+            return credential_id, f"app_secret_{self.created}"
+        def app_password(self, _account_id, credential_id): return self.native.get(credential_id)
+        def app_passwords(self, _account_id): return list(self.native.values())
+        def destroy_app_password(self, _account_id, credential_id):
+            if credential_id == "native-1" and self.fail_revoke:
+                self.fail_revoke = False
+                raise RuntimeError("bounded provider revoke failed")
+            self.native.pop(credential_id, None)
+
+    value = instance("collaboration.stalwart.v1", {
+        "identityUserRef": IDENTITY_USER, "storageGiB": 5, "retentionClass": "standard",
+    }, "member")
+    kube, client = FakeKube("collaboration.stalwart.v1"), FakeStalwart()
+    provider.reconcile_stalwart_credential(kube, value, client, "admin@acme.example", "native-account-42")
+    secret = next(iter(kube.secrets.values()))
+    secret["data"]["expiresAt"] = base64.b64encode(b"2020-01-01T00:00:00Z").decode()
+    with pytest.raises(RuntimeError, match="bounded provider revoke failed"):
+        provider.reconcile_stalwart_credential(kube, value, client, "admin@acme.example", "native-account-42")
+    material = {key: base64.b64decode(item).decode() for key, item in secret["data"].items()}
+    assert material["providerCredentialID"] == "native-2"
+    assert material["predecessorCredentialID"] == "native-1"
+
+    provider.reconcile_stalwart_credential(kube, value, client, "admin@acme.example", "native-account-42")
+    material = {key: base64.b64decode(item).decode() for key, item in secret["data"].items()}
+    assert material["predecessorCredentialID"] == ""
+    assert client.created == 2
+    assert "native-1" not in client.native
+
+
+def test_stalwart_app_password_rejects_broker_ownership_drift():
+    value = instance("collaboration.stalwart.v1", {
+        "identityUserRef": IDENTITY_USER, "storageGiB": 5, "retentionClass": "standard",
+    }, "member")
+    kube = FakeKube("collaboration.stalwart.v1")
+    name, _ = provider.stalwart_credential_name(value)
+    kube.secrets[("credential-broker", name)] = {"metadata": {"labels": {
+        "credentials.re8ch.com/provider": "stalwart",
+        "credentials.re8ch.com/tenant": "other",
+        "credentials.re8ch.com/subject": hashlib.sha256(IDENTITY_USER.encode()).hexdigest()[:32],
+        "credentials.re8ch.com/type": "app-password-source",
+    }}, "data": {}}
+
+    class UnexpectedProviderCall:
+        def app_password(self, *_args): raise AssertionError("ownership drift reached provider")
+
+    with pytest.raises(PermissionError, match="ownership does not match"):
+        provider.reconcile_stalwart_credential(kube, value, UnexpectedProviderCall(),
+                                               "admin@acme.example", "native-account-42")
+
+
+def test_stalwart_jmap_app_password_contract_and_secret_redaction(monkeypatch):
+    requests = []
+    responses = [
+        {"methodResponses": [["x:AppPassword/set", {"created": {"workload": {"id": "native-id", "secret": "app_once"}}}, "re8ch"]]},
+        {"methodResponses": [["x:AppPassword/get", {"list": [{"id": "native-id"}]}, "re8ch"]]},
+        {"methodResponses": [["x:AppPassword/query", {"ids": ["native-id"], "total": 1}, "re8ch"]]},
+        {"methodResponses": [["x:AppPassword/get", {"list": [{"id": "native-id", "description": "workload"}]}, "re8ch"]]},
+        {"methodResponses": [["x:AppPassword/set", {"destroyed": ["native-id"]}, "re8ch"]]},
+    ]
+
+    class Response:
+        def __init__(self, value): self.value = value
+        def __enter__(self): return self
+        def __exit__(self, *_args): return False
+        def read(self): return json.dumps(self.value).encode()
+
+    def opener(request, timeout):
+        requests.append((request, json.loads(request.data)))
+        return Response(responses.pop(0))
+
+    client = provider.StalwartAdmin("recovery-user", "recovery-password", opener=opener)
+    credential_id, password = client.create_app_password("account-1", "workload", "2099-01-01T00:00:00Z")
+    assert (credential_id, password) == ("native-id", "app_once")
+    assert client.app_password("account-1", credential_id) == {"id": "native-id"}
+    assert client.app_passwords("account-1") == [{"id": "native-id", "description": "workload"}]
+    client.destroy_app_password("account-1", credential_id)
+    create = requests[0][1]["methodCalls"][0]
+    assert create[0] == "x:AppPassword/set" and create[1]["accountId"] == "account-1"
+    credential = create[1]["create"]["workload"]
+    assert credential["permissions"] == {"@type": "Replace", "permissions": provider.STALWART_APP_PASSWORD_PERMISSIONS}
+    assert requests[0][0].get_header("Authorization").startswith("Basic ")
+    assert "app_once" not in json.dumps(requests[0][1])
+
+    class Failure:
+        def __call__(self, *_args, **_kwargs):
+            raise urllib.error.HTTPError("https://mail.invalid", 403, "app_once", {}, None)
+
+    client.opener = Failure()
+    with pytest.raises(RuntimeError) as exc:
+        client.app_password("account-1", credential_id)
+    assert "app_once" not in str(exc.value)
 
 
 def test_stalwart_cli_uses_memory_backed_state_on_read_only_root(monkeypatch):
