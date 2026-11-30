@@ -28,6 +28,7 @@ def test_all_control_planes_share_supabase_authentication():
         'https://kube-api.re8ch.com/observer',
         'https://kube-api.re8ch.com/release-executor-api-conformance',
         'https://kube-api.re8ch.com/release-executor-agent-runtime',
+        'https://kube-api.re8ch.com/release-executor-auth-gateway',
         'https://kube-api.re8ch.com/release-executor-identity-access',
         'https://kube-api.re8ch.com/release-executor-observability-metering',
         'https://kube-api.re8ch.com/release-executor-networking',
