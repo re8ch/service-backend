@@ -151,6 +151,22 @@ def test_atlantic_mail_execution_binding_is_in_the_main_domain_projection():
     assert "networking-native-atlantic-mail-system" in bindings["clusters"]["re8ch-atlantic"]["executionBindings"]
 
 
+def test_atlantic_mail_executor_can_only_mutate_the_stale_incident_pod():
+    root = Path(__file__).parents[1]
+    bindings = json.loads((root / "platform/cloud-platform/cluster-bindings.json").read_text())
+    rules = bindings["clusters"]["re8ch-atlantic"]["executionBindings"][
+        "networking-native-atlantic-mail-system"
+    ]["grantScope"]["rules"]
+    pod_rules = [rule for rule in rules if rule["apiGroups"] == [""] and rule["resources"] == ["pods"]]
+
+    assert pod_rules == [{
+        "apiGroups": [""],
+        "resources": ["pods"],
+        "verbs": ["get", "patch", "update", "delete"],
+        "resourceNames": ["stalwart-flk-1"],
+    }]
+
+
 def test_release_cannot_inherit_admin_grant_or_wildcard_scope(authority):
     resolver, _ = authority
     source = resolver.bindings["re8ch-atlantic"]

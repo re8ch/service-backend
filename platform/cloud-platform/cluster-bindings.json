@@ -24,6 +24,7 @@
             "namespaces": ["mail-system"],
             "rules": [
               {"apiGroups": [""], "resources": ["configmaps"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["ssa-state-agent-runtime-exact-atlantic-stalwart-token-trust", "ssa-state-agent-runtime-stalwart-token-trust-run", "ssa-state-networking-native-atlantic-mail-system", "stalwart-config", "stalwart-idp-config"]},
+              {"apiGroups": [""], "resources": ["pods"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["stalwart-flk-1"]},
               {"apiGroups": ["batch"], "resources": ["cronjobs"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["stalwart-tls-reloader"]},
               {"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["get", "create", "patch", "update", "delete"], "resourceNames": ["stalwart-token-trust-apply-v1"]},
               {"apiGroups": [""], "resources": ["services"], "verbs": ["get", "patch", "update", "delete"], "resourceNames": ["stalwart", "stalwart-direct-mail", "stalwart-headless", "stalwart-idp", "stalwart-webmail"]},
