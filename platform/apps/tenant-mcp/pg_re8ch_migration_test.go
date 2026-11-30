@@ -4,16 +4,40 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+func TestTenantRuntimeBootstrapWithoutLedgerIsExact(t *testing.T) {
+	missing := &pgconn.PgError{Code: "42P01", Message: `relation "admin_database_operations" does not exist`}
+	if !tenantRuntimeBootstrapWithoutLedger(tenantRuntimeBootstrapName, tenantRuntimeBootstrapSHA256, missing) {
+		t.Fatal("reviewed tenant runtime bootstrap did not accept its missing ledger")
+	}
+	for _, test := range []struct {
+		name   string
+		digest any
+		err    error
+	}{
+		{"other_migration", tenantRuntimeBootstrapSHA256, missing},
+		{tenantRuntimeBootstrapName, "different", missing},
+		{tenantRuntimeBootstrapName, tenantRuntimeBootstrapSHA256, &pgconn.PgError{Code: "42501"}},
+		{tenantRuntimeBootstrapName, tenantRuntimeBootstrapSHA256, errors.New("missing")},
+	} {
+		if tenantRuntimeBootstrapWithoutLedger(test.name, test.digest, test.err) {
+			t.Fatalf("unreviewed bootstrap was accepted: %#v", test)
+		}
+	}
+}
 
 func TestPgRe8chMCPRemainsStatelessAcrossReplicas(t *testing.T) {
 	newReplica := func(name string) http.Handler {

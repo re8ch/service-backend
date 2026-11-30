@@ -1030,8 +1030,10 @@ rules:
   - toolhive-cloud-ui
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - ''
   resources:
@@ -1044,8 +1046,10 @@ rules:
   - ssa-state-agent-runtime-domain-toolhive-system
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - ''
   resources:
@@ -1057,12 +1061,15 @@ rules:
   - plugin-mihomos-cluster
   - plugin-public-edge
   - plugin-rook-ceph
+  - re8ch-catalog-runtime-backend
   - re8ch-plugin-runtime
   - stalwart-agent-tools
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - ''
   resources:
@@ -1072,8 +1079,10 @@ rules:
   - toolhive-cloud-ui
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - gateway.networking.k8s.io
   resources:
@@ -1085,8 +1094,10 @@ rules:
   - toolhive-cloud-ui
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - networking.k8s.io
   resources:
@@ -1098,8 +1109,10 @@ rules:
   - tools-re8ch-com
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - networking.k8s.io
   resources:
@@ -1107,11 +1120,14 @@ rules:
   resourceNames:
   - re8ch-plugin-runtime
   - stalwart-agent-tools-shadow
+  - stalwart-agent-tools-shadow-v2
   - vmcp-internal-backends
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - policy
   resources:
@@ -1121,8 +1137,10 @@ rules:
   - toolhive-operator
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - toolhive.stacklok.dev
   resources:
@@ -1132,8 +1150,10 @@ rules:
   - vmcp-observe-backend-auth
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - toolhive.stacklok.dev
   resources:
@@ -1143,20 +1163,39 @@ rules:
   - platform-admin-public
   - platform-operate-public
   - platform-tools-public
+  - tenant-public
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
+- apiGroups:
+  - toolhive.stacklok.dev
+  resources:
+  - mcpoidcconfigs
+  resourceNames:
+  - re8ch-native-issuer
+  verbs:
+  - get
+  - create
+  - patch
+  - update
+  - delete
 - apiGroups:
   - toolhive.stacklok.dev
   resources:
   - mcpservers
   resourceNames:
+  - re8ch-catalog-runtime-backend
   - stalwart-agent-tools-shadow
+  - stalwart-agent-tools-shadow-v2
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - toolhive.stacklok.dev
   resources:
@@ -1165,8 +1204,10 @@ rules:
   - platform-tools-telemetry
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
 - apiGroups:
   - toolhive.stacklok.dev
   resources:
@@ -1177,8 +1218,112 @@ rules:
   - ops-public-read-tools
   verbs:
   - get
+  - create
   - patch
   - update
+  - delete
+- apiGroups:
+  - toolhive.stacklok.dev
+  resources:
+  - virtualmcpservers
+  resourceNames:
+  - re8ch-native
+  verbs:
+  - get
+  - create
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - toolhive.stacklok.dev
+  resources:
+  - mcpexternalauthconfigs
+  resourceNames:
+  - admin-vmcp-backend-auth
+  - vmcp-internal-backend
+  verbs:
+  - get
+  - create
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - toolhive.stacklok.dev
+  resources:
+  - mcpgroups
+  resourceNames:
+  - platform-admin
+  - platform-observe
+  - platform-operate
+  verbs:
+  - get
+  - create
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - toolhive.stacklok.dev
+  resources:
+  - mcpoidcconfigs
+  resourceNames:
+  - admin-workload-identity
+  - external-admin-oidc
+  - external-observe-oidc
+  - external-operate-oidc
+  - observe-workload-identity
+  - operate-workload-identity
+  - re8ch-admin-vmcp-issuer
+  - re8ch-operate-vmcp-issuer
+  - re8ch-tools-vmcp-issuer
+  - tenant-vmcp-issuer
+  verbs:
+  - get
+  - create
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - toolhive.stacklok.dev
+  resources:
+  - mcpserverentries
+  resourceNames:
+  - admin-api-backend
+  - ops-admin-vmcp-backend
+  - ops-observe-vmcp-backend
+  - ops-operate-vmcp-backend
+  verbs:
+  - get
+  - create
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - toolhive.stacklok.dev
+  resources:
+  - mcptoolconfigs
+  resourceNames:
+  - ops-observe-tools
+  verbs:
+  - get
+  - create
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - toolhive.stacklok.dev
+  resources:
+  - virtualmcpservers
+  resourceNames:
+  - re8ch-admin-vmcp
+  - re8ch-operate-vmcp
+  - re8ch-tools-vmcp
+  - tenant-vmcp
+  verbs:
+  - get
+  - create
+  - patch
+  - update
+  - delete
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

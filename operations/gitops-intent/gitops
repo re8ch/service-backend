@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+
+command=${1:-}
+case "$command" in
+  plan)
+    shift
+    exec python3 "$(dirname "$0")/plan.py" "$@"
+    ;;
+  apply|status|rollback)
+    exec python3 "$(dirname "$0")/cloud_client.py" "$@"
+    ;;
+  *)
+    echo "usage: gitops plan|apply|status|rollback ..." >&2
+    exit 2
+    ;;
+esac

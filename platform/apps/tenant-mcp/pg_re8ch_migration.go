@@ -10,10 +10,13 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const pgRe8chProjectID = "pg-re8ch"
+const tenantRuntimeBootstrapName = "tenant_runtime_state_v1_2b93741b"
+const tenantRuntimeBootstrapSHA256 = "2b93741b640404a7d5ac2016e33237272d463862de4ac8100b443a88861ffb9e"
 
 var pgRe8chMigrationName = regexp.MustCompile(`^[a-z][a-z0-9_]{2,63}$`)
 
@@ -47,6 +50,16 @@ func pgRe8chMigrationPlan(name, query string) (map[string]any, string, error) {
 	}
 	planHash, err := canonicalHash(plan)
 	return plan, planHash, err
+}
+
+// The first tenant-runtime migration creates the operation ledger used by
+// later migrations. Permit only that repository-reviewed migration to reach
+// the upstream idempotent apply_migration operation when the ledger relation
+// does not exist yet. Every other database error remains fail-closed.
+func tenantRuntimeBootstrapWithoutLedger(name string, sqlSHA256 any, err error) bool {
+	var postgresError *pgconn.PgError
+	return name == tenantRuntimeBootstrapName && sqlSHA256 == tenantRuntimeBootstrapSHA256 &&
+		errors.As(err, &postgresError) && postgresError.Code == "42P01"
 }
 
 func (s *server) pgRe8chAdminMCP() *mcp.Server {
@@ -127,12 +140,15 @@ func (s *server) pgRe8chAdminMCP() *mcp.Server {
 			replay.Meta["re8ch.com/idempotent-replay"] = true
 			return &replay, nil, nil
 		}
-		if !errors.Is(err, sql.ErrNoRows) {
+		bootstrapWithoutLedger := tenantRuntimeBootstrapWithoutLedger(input.Name, plan["sqlSha256"], err)
+		if !errors.Is(err, sql.ErrNoRows) && !bootstrapWithoutLedger {
 			return nil, nil, err
 		}
-		if _, err = s.ledger.Exec(`INSERT INTO admin_database_operations VALUES(?,?,?,?,?,?,?)`,
-			adminDatabaseOrganization, ledgerKey, requestHash, "pending", nil, stamp(), stamp()); err != nil {
-			return nil, nil, err
+		if !bootstrapWithoutLedger {
+			if _, err = s.ledger.Exec(`INSERT INTO admin_database_operations VALUES(?,?,?,?,?,?,?)`,
+				adminDatabaseOrganization, ledgerKey, requestHash, "pending", nil, stamp(), stamp()); err != nil {
+				return nil, nil, err
+			}
 		}
 		value, err := s.moduleRegistry().call(ctx, "pg_re8ch", func(session *mcp.ClientSession) (any, error) {
 			return session.CallTool(ctx, &mcp.CallToolParams{Name: "apply_migration", Arguments: map[string]any{
@@ -146,6 +162,15 @@ func (s *server) pgRe8chAdminMCP() *mcp.Server {
 		result, ok := value.(*mcp.CallToolResult)
 		if !ok {
 			return nil, nil, errors.New("Supabase migration backend returned an invalid result")
+		}
+		if bootstrapWithoutLedger {
+			if result.Meta == nil {
+				result.Meta = mcp.Meta{}
+			}
+			result.Meta["re8ch.com/plan-hash"] = expected
+			result.Meta["re8ch.com/sql-sha256"] = plan["sqlSha256"]
+			result.Meta["re8ch.com/bootstrap-ledger"] = "created-by-migration"
+			return result, nil, nil
 		}
 		encoded, err := json.Marshal(result)
 		if err != nil {

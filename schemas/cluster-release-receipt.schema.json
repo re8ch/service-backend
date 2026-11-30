@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://re8ch.com/schemas/cluster-release-receipt.schema.json",
+  "title": "Cluster release receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "receiptId", "cluster", "release", "result", "artifact", "source", "observedAt"],
+  "properties": {
+    "apiVersion": {"const": "delivery.re8ch.com/cluster-receipt/v1alpha1"},
+    "receiptId": {"$ref": "#/$defs/digest"},
+    "cluster": {
+      "type": "object", "additionalProperties": false,
+      "required": ["ref", "bindingDigest"],
+      "properties": {
+        "ref": {"type": "string", "minLength": 1, "maxLength": 253},
+        "bindingDigest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "release": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "sequence", "operationId"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 63},
+        "sequence": {"type": "integer", "minimum": 1},
+        "operationId": {"type": "string", "format": "uuid"}
+      }
+    },
+    "result": {
+      "type": "object", "additionalProperties": false,
+      "required": ["outcome", "health", "startedAt", "finishedAt"],
+      "properties": {
+        "outcome": {"enum": ["applied", "healthy", "degraded", "rejected", "rolled-back", "rollback-failed", "failed"]},
+        "health": {
+          "type": "object", "additionalProperties": false, "required": ["status"],
+          "properties": {
+            "status": {"enum": ["healthy", "degraded", "unhealthy", "unknown"]},
+            "reason": {"type": "string", "maxLength": 512}
+          }
+        },
+        "startedAt": {"type": "string", "format": "date-time"},
+        "finishedAt": {"type": "string", "format": "date-time"}
+      }
+    },
+    "artifact": {
+      "type": "object", "additionalProperties": false,
+      "required": ["bundleReference", "requestDigest", "payloadDigest", "appliedDigest", "observedDigest", "inventoryDigest"],
+      "properties": {
+        "bundleReference": {"type": "string", "pattern": "^oci://"},
+        "requestDigest": {"$ref": "#/$defs/digest"},
+        "payloadDigest": {"$ref": "#/$defs/digest"},
+        "appliedDigest": {"$ref": "#/$defs/digest"},
+        "observedDigest": {"anyOf": [{"$ref": "#/$defs/digest"}, {"type": "null"}]},
+        "inventoryDigest": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "source": {
+      "type": "object", "additionalProperties": false,
+      "required": ["namespace", "name", "uid", "resourceVersion"],
+      "properties": {
+        "namespace": {"type": "string", "minLength": 1},
+        "name": {"type": "string", "minLength": 1},
+        "uid": {"type": "string", "format": "uuid"},
+        "resourceVersion": {"type": "string", "pattern": "^[1-9][0-9]*$"}
+      }
+    },
+    "observedAt": {"type": "string", "format": "date-time"}
+  },
+  "$defs": {"digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}}
+}

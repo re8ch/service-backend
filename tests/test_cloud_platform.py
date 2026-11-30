@@ -189,6 +189,33 @@ def test_reviewed_pg_re8ch_role_takeover_rejects_near_matches(drift):
     assert "fieldOwnershipTakeover" not in result
 
 
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_reviewed_supabase_identity_role_takeover_is_exact(dry_run):
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append((argv, kwargs))
+        return completed("role.rbac.authorization.k8s.io/identity-access-domain-supabase-identity")
+
+    manifest = yaml.safe_load((ROOT / "operations/releases/platform-root-seed/identity-access-supabase-identity-executor-access.yaml").read_text())
+    service = CloudPlatform(Inventory([NODE_FIXTURE]), OperationRunner(run), kubeconfig="x", ssh_config="y")
+    result = service.kube_resource("apply", "role", namespace="supabase-identity", manifest=manifest, dry_run=dry_run)
+
+    argv = calls[0][0]
+    assert ("--dry-run=server" in argv) is dry_run
+    assert "--force-conflicts" in argv
+    assert result["fieldOwnershipTakeover"] == {
+        "policy": "root-seed/identity-access-supabase-identity-executor-access",
+        "manifestDigest": "sha256:f8faf9d2d6bf2e58ad8458d8b2b775f361eda4faa2139da7ba3bcd557b8978f7",
+    }
+
+    manifest["rules"][0]["verbs"].append("list")
+    calls.clear()
+    result = service.kube_resource("apply", "role", namespace="supabase-identity", manifest=manifest, dry_run=True)
+    assert "--force-conflicts" not in calls[0][0]
+    assert "fieldOwnershipTakeover" not in result
+
+
 def test_patch_preserves_version_precondition_without_invalid_cli_flag():
     calls = []
     service = CloudPlatform(Inventory([NODE_FIXTURE]),

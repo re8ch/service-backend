@@ -4,6 +4,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 PATH = ROOT / 'clusters/re8ch/components/ops/github-actions-cloud-domains-executor-rbac.yaml'
 PG_RE8CH_ROOT_SEED = ROOT / 'operations/releases/platform-root-seed/identity-access-pg-re8ch-executor-access.yaml'
+IDENTITY_ROOT_SEED = ROOT / 'operations/releases/platform-root-seed/identity-access-supabase-identity-executor-access.yaml'
 
 
 def test_cloud_domain_adoption_is_named_and_non_destructive():
@@ -17,7 +18,11 @@ def test_cloud_domain_adoption_is_named_and_non_destructive():
         if d['kind'] in {'Role', 'ClusterRole'}:
             for rule in d['rules']:
                 assert rule['resourceNames'] and '*' not in rule['resourceNames']
-                assert set(rule['verbs']) <= {'get', 'patch', 'update'}
+                if (d['metadata'].get('namespace'), d['metadata']['name']) == (
+                        'toolhive-system', 'agent-runtime-domain-toolhive-system'):
+                    assert set(rule['verbs']) <= {'get', 'patch', 'update', 'create', 'delete'}
+                else:
+                    assert set(rule['verbs']) <= {'get', 'patch', 'update'}
                 restricted = set(rule['resources']) & {'secrets', 'roles', 'rolebindings', 'clusterroles', 'clusterrolebindings', 'jobs'}
                 if restricted:
                     assert d['metadata']['name'] == 'observability-domain-tenant-infrastructure'
@@ -199,6 +204,33 @@ def test_pg_re8ch_root_seed_is_one_exact_existing_role():
     }
 
 
+def test_supabase_identity_root_seed_is_exact_and_source_locked():
+    seed = [item for item in yaml.safe_load_all(IDENTITY_ROOT_SEED.read_text()) if item]
+    assert len(seed) == 1
+    role = seed[0]
+    assert (role['kind'], role['metadata']['namespace'], role['metadata']['name']) == (
+        'Role', 'supabase-identity', 'identity-access-domain-supabase-identity')
+    assert role['metadata']['annotations'] == {
+        'delivery.re8ch.com/source-repository': 're8ch/identity-gitops',
+        'delivery.re8ch.com/source-revision': '01822264aeeab308539d36a60532ed095fce21ed',
+        'delivery.re8ch.com/source-path': 'operations/releases/domain-access.yaml',
+        'delivery.re8ch.com/source-sha256': '04ede28589e13792d23bd27306ff827be17c51a8e8dc199d517ec041550f2632',
+    }
+    grants = {(group, resource, name, tuple(rule['verbs']))
+              for rule in role['rules'] if rule.get('resourceNames')
+              for group in rule['apiGroups'] for resource in rule['resources']
+              for name in rule['resourceNames']}
+    assert ('batch', 'jobs', 'supabase-agent-town-presence-v1',
+            ('get', 'patch', 'update')) in grants
+    assert ('', 'configmaps', 'supabase-agent-town-presence-v1',
+            ('get', 'patch', 'update')) in grants
+    assert {resource for rule in role['rules'] for resource in rule['resources']} <= {
+        'deployments', 'jobs', 'configmaps', 'resourcequotas', 'services',
+        'httproutes', 'referencegrants', 'ingresses',
+    }
+    assert all(rule['verbs'] == ['create'] for rule in role['rules'] if not rule.get('resourceNames'))
+
+
 def test_networking_executor_scopes_kube_api_to_its_own_release():
     docs = list(yaml.safe_load_all(PATH.read_text()))
     role = next(d for d in docs if d['kind'] == 'Role' and d['metadata']['name'] == 'networking-native-kube-api')
@@ -250,6 +282,20 @@ def test_toolhive_executor_matches_locked_collaboration_inventory():
         ('', 'serviceaccounts', 'stalwart-agent-tools'),
         ('gateway.networking.k8s.io', 'httproutes', 'tenant-mcp'),
         ('networking.k8s.io', 'networkpolicies', 'stalwart-agent-tools-shadow'),
+        ('networking.k8s.io', 'networkpolicies', 'stalwart-agent-tools-shadow-v2'),
         ('toolhive.stacklok.dev', 'mcpgroups', 'collaboration-user-shadow'),
         ('toolhive.stacklok.dev', 'mcpservers', 'stalwart-agent-tools-shadow'),
+        ('toolhive.stacklok.dev', 'mcpservers', 'stalwart-agent-tools-shadow-v2'),
     } <= names
+    network_policy_rule = next(rule for rule in role['rules']
+                               if rule['apiGroups'] == ['networking.k8s.io']
+                               and rule['resources'] == ['networkpolicies']
+                               and 'stalwart-agent-tools-shadow-v2' in rule['resourceNames'])
+    expected_verbs = ['get', 'create', 'patch', 'update', 'delete']
+    assert network_policy_rule['verbs'] == expected_verbs
+    assert all(rule['verbs'] == expected_verbs for rule in role['rules']
+               if rule.get('resourceNames'))
+    assert all(rule['verbs'] == ['get', 'list'] for rule in role['rules']
+               if not rule.get('resourceNames'))
+    assert all('*' not in rule['resources'] and '*' not in rule['verbs']
+               and 'secrets' not in rule['resources'] for rule in role['rules'])

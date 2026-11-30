@@ -1,0 +1,165 @@
+"""Exercise the public/private Agent Town status boundary in isolated PostgreSQL."""
+
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+import pytest
+import yaml
+
+
+ROOT = Path(__file__).resolve().parents[1]
+MANIFEST = ROOT / "operations/supabase-identity/agent-town-presence.yaml"
+ALICE = "11111111-1111-4111-8111-111111111111"
+BOB = "22222222-2222-4222-8222-222222222222"
+
+
+@pytest.fixture
+def postgres(tmp_path):
+    if not all(shutil.which(name) for name in ("initdb", "pg_ctl", "psql")):
+        pytest.skip("local PostgreSQL binaries unavailable")
+    data = tmp_path / "data"
+    socket = Path(tempfile.mkdtemp(prefix="agent-presence-pg-", dir="/tmp"))
+    subprocess.run(
+        ["initdb", "-D", str(data), "-A", "trust", "--no-instructions"],
+        check=True, capture_output=True, text=True,
+    )
+    subprocess.run(
+        ["pg_ctl", "-D", str(data), "-l", str(tmp_path / "postgres.log"),
+         "-o", f"-k {socket} -c listen_addresses=''", "-w", "start"],
+        check=True, capture_output=True, text=True,
+    )
+
+    def sql(statement, *, expect_failure=False):
+        result = subprocess.run(
+            ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-h", str(socket),
+             "-d", "postgres", "-Atqc", statement],
+            capture_output=True, text=True,
+        )
+        if expect_failure:
+            assert result.returncode != 0, result.stdout
+            return result.stderr
+        assert result.returncode == 0, result.stderr
+        return result.stdout.strip()
+
+    try:
+        yield sql
+    finally:
+        subprocess.run(
+            ["pg_ctl", "-D", str(data), "-m", "immediate", "-w", "stop"],
+            check=True, capture_output=True, text=True,
+        )
+        socket.rmdir()
+
+
+@pytest.fixture
+def presence_db(postgres):
+    postgres(f"""
+      create role supabase_admin superuser;
+      create role service_role; create role authenticated; create role anon;
+      create schema auth; create schema core; create schema api;
+      create table auth.users (id uuid primary key, deleted_at timestamptz);
+      create table core.organizations (tenant_ref text primary key, status text);
+      create table core.organization_members (
+        tenant_ref text, user_id uuid, status text, role text,
+        primary key (tenant_ref, user_id));
+      create table core.user_active_organizations (user_id uuid primary key, tenant_ref text);
+      create function api.current_user_id() returns uuid language sql stable as
+        $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+      create function core.can_access_tenant_resources(p_user_id uuid, p_tenant_ref text)
+      returns boolean language sql stable security definer as $$
+        select p_user_id = api.current_user_id() and exists (
+          select 1 from core.organization_members m
+          join core.organizations o using (tenant_ref)
+          join core.user_active_organizations a on a.user_id=m.user_id and a.tenant_ref=m.tenant_ref
+          where m.user_id=p_user_id and m.tenant_ref=p_tenant_ref
+            and m.status='active' and o.status='active')
+      $$;
+      insert into auth.users values ('{ALICE}',null),('{BOB}',null);
+      insert into core.organizations values
+        ('re8ch','active'),('acme','active'),('other','active');
+      insert into core.organization_members values
+        ('acme','{ALICE}','active','member'),('other','{BOB}','active','member');
+      insert into core.user_active_organizations values ('{ALICE}','acme'),('{BOB}','other');
+    """)
+    config_map, job = list(yaml.safe_load_all(MANIFEST.read_text()))
+    postgres(config_map["data"]["migration.sql"])
+    return postgres, config_map, job
+
+
+def heartbeat(sql, agent, event, state="working", activity="implementation", observed="now()"):
+    return sql(f"""
+      set role service_role;
+      select api.record_agent_heartbeat('{agent}','{event}','{state}','{activity}',
+        'running',{observed},'https://github.com/re8ch/service-backend/issues/3612',
+        'https://github.com/re8ch/service-backend/pull/1');
+    """)
+
+
+def test_public_projection_derives_lease_state_and_exposes_no_private_fields(presence_db):
+    sql, _, _ = presence_db
+    heartbeat(sql, "centurion-aurora", "heartbeat-0001")
+    public = sql("set role anon; select state||':'||activity_category from api.public_agent_presence() where agent_ref='centurion-aurora'")
+    assert public == "working:implementation"
+    sql("update core.agent_presence set heartbeat_at=now()-interval '2 minutes' where agent_ref='centurion-aurora'")
+    assert sql("set role anon; select state from api.public_agent_presence() where agent_ref='centurion-aurora'") == "degraded"
+    sql("update core.agent_presence set heartbeat_at=now()-interval '6 minutes' where agent_ref='centurion-aurora'")
+    assert sql("set role anon; select state||':'||activity_category from api.public_agent_presence() where agent_ref='centurion-aurora'") == "offline:none"
+    columns = sql("select string_agg(column_name,',' order by column_name) from information_schema.columns where table_schema='api' and table_name='public_agent_presence'")
+    assert "private_payload" not in columns and "mailbox_refs" not in columns
+
+
+def test_private_details_follow_active_authuserhub_organization(presence_db):
+    sql, _, _ = presence_db
+    sql("insert into core.agent_identities(agent_ref,tenant_ref,display_name,role_title) values ('acme-agent','acme','Acme','Worker'),('other-agent','other','Other','Worker')")
+    for agent, event, task in (("acme-agent", "runtime-acme-1", "issue://acme/1"), ("other-agent", "runtime-other-1", "issue://other/1")):
+        sql(f"""set role service_role; select api.upsert_agent_runtime_detail(
+          '{agent}','{event}','{task}','checkpoint://{agent}/1','["mail://bounded/1"]',
+          '["check://bounded/1"]','sandbox://{agent}','{{"currentAction":"review"}}',1)""")
+    alice = sql(f"set role authenticated; set request.jwt.claim.sub='{ALICE}'; select agent_ref from api.my_agent_runtime_details()")
+    bob = sql(f"set role authenticated; set request.jwt.claim.sub='{BOB}'; select agent_ref from api.my_agent_runtime_details()")
+    assert alice == "acme-agent"
+    assert bob == "other-agent"
+    assert "permission denied" in sql("set role anon; select * from api.my_agent_runtime_details()", expect_failure=True)
+
+
+def test_events_are_idempotent_and_stale_heartbeat_cannot_regress(presence_db):
+    sql, _, _ = presence_db
+    observed = sql("select now()")
+    heartbeat(sql, "centurion-pulsar", "heartbeat-0002", observed=f"'{observed}'::timestamptz")
+    heartbeat(sql, "centurion-pulsar", "heartbeat-0002", observed=f"'{observed}'::timestamptz")
+    assert sql("select count(*) from core.agent_presence_events where agent_ref='centurion-pulsar'") == "1"
+    error = sql("""
+      set role service_role; select api.record_agent_heartbeat('centurion-pulsar','heartbeat-0002',
+        'idle','none','running',now(),null,null)
+    """, expect_failure=True)
+    assert "already bound to different content" in error
+    heartbeat(sql, "centurion-pulsar", "heartbeat-stale-0003", state="idle", activity="none", observed="now()-interval '1 hour'")
+    assert sql("select reported_state from core.agent_presence where agent_ref='centurion-pulsar'") == "working"
+
+
+def test_private_payload_rejects_secret_keys_and_revision_regression(presence_db):
+    sql, _, _ = presence_db
+    rejected = sql("""
+      set role service_role; select api.upsert_agent_runtime_detail(
+        'centurion-quasar','runtime-secret-1','issue://1','checkpoint://1','[]','[]',
+        'sandbox://1','{"token":"must-not-persist"}',1)
+    """, expect_failure=True)
+    assert "forbidden secret-shaped keys" in rejected
+    sql("""set role service_role; select api.upsert_agent_runtime_detail(
+      'centurion-quasar','runtime-revision-2','issue://2','checkpoint://2','[]','[]',
+      'sandbox://2','{"currentAction":"planning"}',2)""")
+    sql("""set role service_role; select api.upsert_agent_runtime_detail(
+      'centurion-quasar','runtime-revision-1','issue://old','checkpoint://old','[]','[]',
+      'sandbox://old','{"currentAction":"old"}',1)""")
+    assert sql("select revision||':'||current_task_ref from core.agent_runtime_details where agent_ref='centurion-quasar'") == "2:issue://2"
+
+
+def test_manifest_is_wired_without_host_pinning():
+    config_map, job = list(yaml.safe_load_all(MANIFEST.read_text()))
+    assert config_map["metadata"]["name"] == job["metadata"]["name"]
+    pod = job["spec"]["template"]["spec"]
+    assert "nodeSelector" not in pod and "affinity" not in pod
+    kustomization = yaml.safe_load((ROOT / "operations/supabase-identity/kustomization.yaml").read_text())
+    assert "agent-town-presence.yaml" in kustomization["resources"]

@@ -2,9 +2,9 @@
   "sources": [
     {
       "repository": "8iops/agent-gitops",
-      "revision": "76414900f16c09fec1a21da3eca7d88f3be4e34f",
+      "revision": "06e45fa61eb423c175dea23fa00114087d7a4adc",
       "path": "operations/releases/domain-access.yaml",
-      "sha256": "e148d3c199f1eae5c51888190646a557dd639815b634460aa592f75fecba25ec"
+      "sha256": "0886aefd8b2a13926526a41fb068c9450a5d021647953265c48e8856cc5a796e"
     },
     {
       "repository": "re8ch/identity-gitops",
