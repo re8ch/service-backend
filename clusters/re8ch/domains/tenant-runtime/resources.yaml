@@ -2,6 +2,14 @@
 apiVersion: v1
 kind: Namespace
 metadata:
+  labels:
+    app.kubernetes.io/part-of: cloud-gitops
+    pod-security.kubernetes.io/enforce: restricted
+  name: gitops-system
+---
+apiVersion: v1
+kind: Namespace
+metadata:
   name: kueue-system
 ---
 apiVersion: v1
