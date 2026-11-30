@@ -785,6 +785,12 @@
     ]
   },
   {
+    "domain": "main",
+    "namespace": "tenant-infrastructure",
+    "name": "ssa-state-main-tenant-runtime-tenant-infrastructure",
+    "workloads": []
+  },
+  {
     "domain": "networking",
     "namespace": "advfab-system",
     "name": "ssa-state-networking-native-advfab-system",

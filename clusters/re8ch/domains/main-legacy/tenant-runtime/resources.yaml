@@ -334,6 +334,37 @@ subjects:
   name: scheduler-plugins
   namespace: scheduler-system
 ---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: release-stale-catalog-pods
+  namespace: tenant-infrastructure
+rules:
+- apiGroups:
+  - ''
+  resourceNames:
+  - re8ch-catalog-runtime-6555c5fffb-8gtlc
+  - re8ch-catalog-runtime-7885c67bf5-s7dlt
+  resources:
+  - pods
+  verbs:
+  - get
+  - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: release-stale-catalog-pods
+  namespace: tenant-infrastructure
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: release-stale-catalog-pods
+subjects:
+- kind: ServiceAccount
+  name: release-stale-catalog-pods
+  namespace: tenant-infrastructure
+---
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: GitRepository
 metadata:
