@@ -8258,7 +8258,7 @@ spec:
               key: FOSSBILLING_API_KEY
               name: re8ch-auth-gateway-secrets
               optional: true
-        image: ghcr.io/re8ch/service-backend-auth-gateway@sha256:0fdfe848486e1d64865c5db988eb91443feb8fb35416160c588182f10717d736
+        image: ghcr.io/re8ch/service-backend-auth-gateway@sha256:7adc515ac442fab3e3257aec10c56e7749bf5d126a2306d735988a9e061990ed
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3
