@@ -19,19 +19,84 @@ from typing import Any
 
 import yaml
 
+try:
+    from operations.biziops.adapters import cloudflare, ga4, posthog
+    from operations.biziops import report as federated_report
+except ModuleNotFoundError:  # Direct execution from operations/biziops.
+    from adapters import cloudflare, ga4, posthog
+    import report as federated_report
+
 
 ROOT = Path(__file__).resolve().parents[2]
 SITE_CATALOG = ROOT / "inventory/public-sites.yaml"
 SOURCE_CATALOG = ROOT / "operations/biziops/sources.yaml"
 USER_AGENT = "RE8CH-BiziOps-Observer/0.1 (+https://github.com/re8ch/service-backend)"
-POSTHOG_QUERY = """SELECT
-    uniqExactIf($session_id, timestamp >= now() - interval 30 day) AS sessions_30d,
-    uniqExactIf(person_id, timestamp >= now() - interval 30 day) AS visitors_30d,
-    countIf(event = '$pageview' AND timestamp >= now() - interval 30 day) AS pageviews_30d,
-    countIf(timestamp >= now() - interval 30 day) AS events_30d,
-    count() AS events_all_time,
-    max(timestamp) AS latest_event_at
-FROM events"""
+
+GA4_REPORTS = [
+    {
+        "name": "acquisition",
+        "query": {
+            "dateRanges": [{"startDate": "30daysAgo", "endDate": "yesterday"}],
+            "dimensions": [
+                {"name": "date"},
+                {"name": "sessionDefaultChannelGroup"},
+                {"name": "sessionSourceMedium"},
+            ],
+            "metrics": [
+                {"name": "sessions"},
+                {"name": "engagedSessions"},
+                {"name": "activeUsers"},
+                {"name": "newUsers"},
+                {"name": "keyEvents"},
+            ],
+            "limit": "10000",
+        },
+    },
+    {
+        "name": "content",
+        "query": {
+            "dateRanges": [{"startDate": "30daysAgo", "endDate": "yesterday"}],
+            "dimensions": [{"name": "pagePath"}, {"name": "pageTitle"}],
+            "metrics": [
+                {"name": "screenPageViews"},
+                {"name": "activeUsers"},
+                {"name": "userEngagementDuration"},
+                {"name": "eventCount"},
+            ],
+            "limit": "10000",
+        },
+    },
+    {
+        "name": "geography-and-device",
+        "query": {
+            "dateRanges": [{"startDate": "30daysAgo", "endDate": "yesterday"}],
+            "dimensions": [
+                {"name": "country"},
+                {"name": "deviceCategory"},
+                {"name": "browser"},
+            ],
+            "metrics": [
+                {"name": "activeUsers"},
+                {"name": "sessions"},
+                {"name": "engagementRate"},
+            ],
+            "limit": "10000",
+        },
+    },
+    {
+        "name": "events",
+        "query": {
+            "dateRanges": [{"startDate": "30daysAgo", "endDate": "yesterday"}],
+            "dimensions": [{"name": "eventName"}],
+            "metrics": [
+                {"name": "eventCount"},
+                {"name": "totalUsers"},
+                {"name": "keyEvents"},
+            ],
+            "limit": "10000",
+        },
+    },
+]
 
 
 def utc_now() -> dt.datetime:
@@ -85,73 +150,6 @@ def fetch(url: str, timeout: float) -> dict[str, Any]:
         }
 
 
-def posthog_request(
-    host: str,
-    token: str,
-    path: str,
-    timeout: float,
-    payload: dict[str, Any] | None = None,
-) -> Any:
-    body = None if payload is None else json.dumps(payload).encode("utf-8")
-    request = urllib.request.Request(
-        f"{host.rstrip('/')}{path}",
-        data=body,
-        method="POST" if body is not None else "GET",
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-            "User-Agent": USER_AGENT,
-        },
-    )
-    for attempt in range(3):
-        try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
-                return json.load(response)
-        except (urllib.error.URLError, TimeoutError):
-            if attempt == 2:
-                raise
-            time.sleep(attempt + 1)
-    raise RuntimeError("unreachable")
-
-
-def posthog_projects(host: str, token: str, timeout: float) -> list[dict[str, Any]]:
-    response = posthog_request(host, token, "/api/projects/?limit=100", timeout)
-    projects = response.get("results", response) if isinstance(response, dict) else response
-    return [
-        {"id": item["id"], "name": item["name"]}
-        for item in projects
-        if isinstance(item, dict) and item.get("id") and item.get("name")
-    ]
-
-
-def posthog_observations(host: str, token: str, timeout: float) -> dict[str, Any]:
-    observations: list[dict[str, Any]] = []
-    for project in posthog_projects(host, token, timeout):
-        try:
-            response = posthog_request(
-                host,
-                token,
-                f"/api/projects/{project['id']}/query/",
-                timeout,
-                {"query": {"kind": "HogQLQuery", "query": POSTHOG_QUERY}},
-            )
-            row = (response.get("results") or [[None] * 6])[0]
-            latest_event = None if row[4] == 0 else row[5]
-            observations.append({
-                **project,
-                "state": "observed",
-                "sessions30d": row[0],
-                "visitors30d": row[1],
-                "pageviews30d": row[2],
-                "events30d": row[3],
-                "eventsAllTime": row[4],
-                "latestEventAt": latest_event,
-            })
-        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
-            observations.append({**project, "state": "error", "error": type(error).__name__})
-    return {"state": "active", "host": host, "projects": observations}
-
-
 def tls_fact(hostname: str, timeout: float) -> dict[str, Any]:
     context = ssl.create_default_context()
     try:
@@ -182,17 +180,20 @@ def observe(deployment: dict[str, str], timeout: float) -> dict[str, Any]:
 
 
 def source_readiness(catalog: dict[str, Any]) -> list[dict[str, Any]]:
-    return [
-        {
+    readiness = []
+    for source in catalog["spec"]["sources"]:
+        missing = [name for name in source.get("credentialEnvironment", []) if not os.environ.get(name)]
+        state = "disabled" if not source["enabled"] else "unconfigured" if missing else "active"
+        readiness.append({
             "id": source["id"],
             "method": source["method"],
             "enabled": source["enabled"],
-            "state": "active" if source["enabled"] else "declared-unconfigured",
+            "state": state,
+            "missing": missing,
             "facts": source["facts"],
             "note": source.get("note"),
-        }
-        for source in catalog["spec"]["sources"]
-    ]
+        })
+    return readiness
 
 
 def render_summary(payload: dict[str, Any]) -> str:
@@ -225,31 +226,67 @@ def render_summary(payload: dict[str, Any]) -> str:
     lines.extend(["", "## Analysis source readiness", ""])
     for source in payload["sources"]:
         lines.append(f"- `{source['id']}`: **{source['state']}** via `{source['method']}`")
-    posthog = payload.get("providerObservations", {}).get("posthog")
-    if posthog:
-        lines.extend([
-            "",
-            "## PostHog organization projects",
-            "",
-            "| Project | ID | Sessions 30d | Visitors 30d | Pageviews 30d | Events 30d | All-time events | Latest event |",
-            "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
-        ])
-        for project in posthog.get("projects", []):
-            if project["state"] == "observed":
-                lines.append(
-                    "| {name} | {id} | {sessions30d} | {visitors30d} | {pageviews30d} | "
-                    "{events30d} | {eventsAllTime} | {latestEventAt} |".format(**project)
-                )
-            else:
-                lines.append(
-                    f"| {project['name']} | {project['id']} | error | error | error | error | error | {project['error']} |"
-                )
     lines.extend([
         "",
         "This report records observed facts. It does not interpret missing provider data as zero.",
         "",
     ])
+    lines.extend(["", federated_report.render(payload)])
     return "\n".join(lines)
+
+
+def provider_observations() -> dict[str, Any]:
+    observations: dict[str, Any] = {}
+
+    observations["cloudflare"] = cloudflare.observe_zone(
+        os.environ.get("CLOUDFLARE_API_TOKEN"),
+        os.environ.get("CLOUDFLARE_ZONE_ID"),
+        timeout=float(os.environ.get("CLOUDFLARE_TIMEOUT", "30")),
+    )
+
+    ga4_property = os.environ.get("GOOGLE_ANALYTICS_PROPERTY_ID")
+    ga4_token = os.environ.get("GOOGLE_ANALYTICS_ACCESS_TOKEN")
+    observations["google-analytics-4"] = (
+        ga4.observe_reports(
+            ga4_property,
+            ga4_token,
+            GA4_REPORTS,
+            float(os.environ.get("GOOGLE_ANALYTICS_TIMEOUT", "30")),
+        )
+        if ga4_property and ga4_token
+        else ga4.unconfigured(ga4_property)
+    )
+
+    posthog_token = os.environ.get("POSTHOG_PERSONAL_API_KEY")
+    posthog_project = os.environ.get("POSTHOG_PROJECT_ID")
+    if not posthog_token or not posthog_project:
+        observations["posthog"] = {
+            "provider": "posthog",
+            "state": "unconfigured",
+            "missing": [
+                name for name, value in (
+                    ("POSTHOG_PERSONAL_API_KEY", posthog_token),
+                    ("POSTHOG_PROJECT_ID", posthog_project),
+                ) if not value
+            ],
+        }
+    else:
+        host = os.environ.get("POSTHOG_HOST", "https://eu.posthog.com")
+        try:
+            observations["posthog"] = posthog.collect(
+                host,
+                posthog_token,
+                float(os.environ.get("POSTHOG_TIMEOUT", "90")),
+                int(posthog_project),
+            )
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
+            observations["posthog"] = {
+                "provider": "posthog",
+                "authority": host,
+                "state": "error",
+                "error": type(error).__name__,
+            }
+    return observations
 
 
 def main() -> None:
@@ -261,20 +298,13 @@ def main() -> None:
 
     sites = read_yaml(SITE_CATALOG)
     sources = read_yaml(SOURCE_CATALOG)
-    provider_observations: dict[str, Any] = {}
-    posthog_token = os.environ.get("POSTHOG_PERSONAL_API_KEY")
-    if posthog_token:
-        provider_observations["posthog"] = posthog_observations(
-            os.environ.get("POSTHOG_HOST", "https://eu.posthog.com"),
-            posthog_token,
-            float(os.environ.get("POSTHOG_TIMEOUT", "90")),
-        )
     payload = {
         "schemaVersion": "biziops.re8ch.com/observation-v1alpha1",
         "observedAt": utc_now().isoformat(),
         "catalogRevision": hashlib.sha256(SITE_CATALOG.read_bytes()).hexdigest(),
         "sources": source_readiness(sources),
-        "providerObservations": provider_observations,
+        "providerObservations": provider_observations(),
+        "correlations": [],
         "observations": [observe(item, args.timeout) for item in governed_deployments(sites)],
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
