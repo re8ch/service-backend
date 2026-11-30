@@ -884,6 +884,17 @@ func (s *server) refreshCollaboration(ctx context.Context, id identity, c collab
 	return s.collaborationConnection(ctx, id, c.Ref)
 }
 
+func collaborationAuthentication(data map[string]string) (bearer, username, password string, err error) {
+	bearer, username, password = data["accessToken"], data["username"], data["password"]
+	if bearer != "" && username == "" && password == "" && data["credentialType"] == "" {
+		return bearer, "", "", nil
+	}
+	if bearer == "" && data["credentialType"] == "stalwart-app-password-v1" && username != "" && strings.HasPrefix(password, "app_") {
+		return "", username, password, nil
+	}
+	return "", "", "", errors.New("collaboration credential authentication mismatch")
+}
+
 func (s *server) resolveCollaborationAccess(ctx context.Context, id identity, ref string) (collaborationDataAccess, string, error) {
 	if !collaborationEnabled() {
 		return collaborationDataAccess{}, "", errors.New("collaboration is not published")
@@ -892,18 +903,30 @@ func (s *server) resolveCollaborationAccess(ctx context.Context, id identity, re
 	if err != nil {
 		return collaborationDataAccess{}, "", err
 	}
-	if c.State == "Ready" && c.Expires <= time.Now().Unix()+60 {
-		c, err = s.refreshCollaboration(ctx, id, c)
-		if err != nil {
-			return collaborationDataAccess{}, "", err
-		}
-	}
 	if c.State != "Ready" || c.Expires <= time.Now().Unix() {
 		return collaborationDataAccess{}, "", errors.New("collaboration binding is revoked, expired or not ready")
 	}
 	_, data, err := collaborationSecret(ctx, id, c)
 	if err != nil {
 		return collaborationDataAccess{}, "", err
+	}
+	bearer, username, password, err := collaborationAuthentication(data)
+	if err != nil {
+		return collaborationDataAccess{}, "", err
+	}
+	if bearer != "" && c.Expires <= time.Now().Unix()+60 {
+		c, err = s.refreshCollaboration(ctx, id, c)
+		if err != nil {
+			return collaborationDataAccess{}, "", err
+		}
+		_, data, err = collaborationSecret(ctx, id, c)
+		if err != nil {
+			return collaborationDataAccess{}, "", err
+		}
+		bearer, username, password, err = collaborationAuthentication(data)
+		if err != nil || bearer == "" {
+			return collaborationDataAccess{}, "", errors.New("refreshed collaboration credential authentication mismatch")
+		}
 	}
 	origin, err := collaborationOrigin()
 	if err != nil {
@@ -918,7 +941,7 @@ func (s *server) resolveCollaborationAccess(ctx context.Context, id identity, re
 	}
 	// Numeric JMAP account ids are not assumed to be DAV path ids. The adapter
 	// discovers/validates provider paths and enforces native sharing permissions.
-	return collaborationDataAccess{Tenant: id.Tenant, Subject: id.Subject, AccountID: c.AccountID, CredentialRef: c.Ref, Bearer: data["accessToken"], Scopes: scopes, ExpiresAt: time.Unix(c.Expires, 0)}, origin, nil
+	return collaborationDataAccess{Tenant: id.Tenant, Subject: id.Subject, AccountID: c.AccountID, CredentialRef: c.Ref, Bearer: bearer, Username: username, Password: password, Scopes: scopes, ExpiresAt: time.Unix(c.Expires, 0)}, origin, nil
 }
 
 func (s *server) resolveDelegatedCollaborationAccess(ctx context.Context, workload identity, ref string) (collaborationDataAccess, string, error) {
