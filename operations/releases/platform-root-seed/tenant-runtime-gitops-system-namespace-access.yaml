@@ -1,0 +1,53 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: tenant-runtime-gitops-system-namespace-create
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: [v1]
+      operations: [CREATE]
+      resources: [namespaces]
+      scope: Cluster
+  matchConditions:
+  - name: tenant-runtime-release-executor
+    expression: "'re8ch:release-executor:tenant-runtime' in request.userInfo.groups"
+  validations:
+  - expression: object.metadata.name == 'gitops-system'
+    message: tenant-runtime cluster bootstrap may create only Namespace/gitops-system
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: tenant-runtime-gitops-system-namespace-create
+spec:
+  policyName: tenant-runtime-gitops-system-namespace-create
+  validationActions: [Deny]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tenant-runtime-gitops-system-namespace-create
+  labels:
+    delivery.re8ch.com/rbac-profile: tenant-runtime
+rules:
+- apiGroups: [""]
+  resources: [namespaces]
+  verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: tenant-runtime-gitops-system-namespace-create
+  labels:
+    delivery.re8ch.com/rbac-profile: tenant-runtime
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: tenant-runtime-gitops-system-namespace-create
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:tenant-runtime
