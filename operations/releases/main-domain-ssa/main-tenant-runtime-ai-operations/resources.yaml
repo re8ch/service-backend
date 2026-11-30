@@ -358,6 +358,8 @@ data:
     get\", \"patch\", \"update\", \"delete\"], \"resourceNames\": [\"ssa-state-agent-runtime-exact-atlantic-stalwart-token-trust\"\
     , \"ssa-state-agent-runtime-stalwart-token-trust-run\", \"ssa-state-networking-native-atlantic-mail-system\"\
     , \"stalwart-config\", \"stalwart-idp-config\"]},\n              {\"apiGroups\"\
+    : [\"\"], \"resources\": [\"pods\"], \"verbs\": [\"get\", \"patch\", \"update\"\
+    , \"delete\"], \"resourceNames\": [\"stalwart-flk-1\"]},\n              {\"apiGroups\"\
     : [\"batch\"], \"resources\": [\"cronjobs\"], \"verbs\": [\"get\", \"patch\",\
     \ \"update\", \"delete\"], \"resourceNames\": [\"stalwart-tls-reloader\"]},\n\
     \              {\"apiGroups\": [\"batch\"], \"resources\": [\"jobs\"], \"verbs\"\
