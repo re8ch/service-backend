@@ -315,26 +315,34 @@ def test_stalwart_cli_failure_exposes_only_sanitized_provider_reason(monkeypatch
     assert "recovery-user" not in message
 
 
-def test_stalwart_account_upsert_uses_native_disk_quota_path(monkeypatch):
+@pytest.mark.parametrize("account_exists", [False, True], ids=["create", "rerun"])
+def test_stalwart_account_upsert_then_updates_native_disk_quota(monkeypatch, account_exists):
     client = provider.StalwartAdmin("recovery", "password", cli="stalwart-cli")
+    account = {"id": "account-1", "name": "admin", "domainId": "domain-1", "roles": {"@type": "User"}}
     queries = iter([
         [{"id": "domain-1", "name": "acme.example"}],
-        [],
-        [{"id": "account-1", "name": "admin", "domainId": "domain-1", "roles": {"@type": "User"}}],
+        [account] if account_exists else [],
+        [account],
     ])
     plans = []
     monkeypatch.setattr(client, "rows", lambda *_args: next(queries))
 
     def run(*args, stdin=None):
         if args[0] == "apply":
-            plans.append(json.loads(stdin))
+            plans.extend(json.loads(line) for line in stdin.splitlines())
         return ""
 
     monkeypatch.setattr(client, "run", run)
     assert client.ensure_oidc_user("admin@acme.example", "member", 5 * 1024 ** 3) == "account-1"
     value = plans[0]["value"]["tenant-user"]
-    assert value["quotas/maxDiskQuota"] == 5 * 1024 ** 3
+    assert "quotas/maxDiskQuota" not in value
     assert "quotas" not in value
+    assert plans[1] == {
+        "@type": "update",
+        "object": "Account",
+        "id": "#tenant-user",
+        "value": {"quotas/maxDiskQuota": 5 * 1024 ** 3},
+    }
 
 
 def test_cubesandbox_reconcile_creates_and_reads_back_real_provider_session(monkeypatch):
