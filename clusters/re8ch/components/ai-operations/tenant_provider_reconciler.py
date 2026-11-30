@@ -325,11 +325,14 @@ class StalwartAdmin:
                    if item.get("name") == local and item.get("domainId") == domain["id"]]
         if len(matches) > 1:
             raise PermissionError("Stalwart account identity is ambiguous")
-        plan = {"@type": "upsert", "object": "Account", "matchOn": ["name", "domainId"],
-                "value": {"tenant-user": {"@type": "User", "name": local, "domainId": domain["id"],
-                "description": description, "roles": {"@type": "User"}, "permissions": {"@type": "Inherit"},
-                "quotas/maxDiskQuota": quota_bytes, "aliases": {}, "encryptionAtRest": {"@type": "Disabled"}}}}
-        self.run("apply", "--stdin", "--json", stdin=json.dumps(plan) + "\n")
+        account = {"@type": "upsert", "object": "Account", "matchOn": ["name", "domainId"],
+                   "value": {"tenant-user": {"@type": "User", "name": local, "domainId": domain["id"],
+                   "description": description, "roles": {"@type": "User"}, "permissions": {"@type": "Inherit"},
+                   "aliases": {}, "encryptionAtRest": {"@type": "Disabled"}}}}
+        quota = {"@type": "update", "object": "Account", "id": "#tenant-user",
+                 "value": {"quotas/maxDiskQuota": quota_bytes}}
+        plan = "\n".join(json.dumps(operation) for operation in (account, quota)) + "\n"
+        self.run("apply", "--stdin", "--json", stdin=plan)
         matches = [item for item in self.rows("Account", "id,name,domainId,roles")
                    if item.get("name") == local and item.get("domainId") == domain["id"]]
         if len(matches) != 1 or matches[0].get("roles") != {"@type": "User"}:
