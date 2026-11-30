@@ -18,12 +18,13 @@ import (
 )
 
 type userInput struct {
-	Action      string `json:"action" jsonschema:"list, get, create, update, delete"`
-	UserID      string `json:"userId,omitempty" jsonschema:"Identity UUID for get, update and delete"`
-	Email       string `json:"email,omitempty" jsonschema:"Email for create; verification is required before login"`
-	DisplayName string `json:"displayName,omitempty"`
-	Page        int    `json:"page,omitempty"`
-	PerPage     int    `json:"perPage,omitempty"`
+	Action        string `json:"action" jsonschema:"list, get, create, update, confirm, delete"`
+	UserID        string `json:"userId,omitempty" jsonschema:"Identity UUID for get, update, confirm and delete"`
+	Email         string `json:"email,omitempty" jsonschema:"Email for create; verification is required before login"`
+	ExpectedEmail string `json:"expectedEmail,omitempty" jsonschema:"Exact current email required for confirm"`
+	DisplayName   string `json:"displayName,omitempty"`
+	Page          int    `json:"page,omitempty"`
+	PerPage       int    `json:"perPage,omitempty"`
 }
 
 func userRequest(input userInput) (string, string, map[string]any, error) {
@@ -67,6 +68,14 @@ func userRequest(input userInput) (string, string, map[string]any, error) {
 		}
 		method = http.MethodPatch
 		body = map[string]any{"displayName": input.DisplayName}
+	case "confirm":
+		addr, err := mail.ParseAddress(input.ExpectedEmail)
+		if err != nil || addr.Address != input.ExpectedEmail || len(input.ExpectedEmail) > 254 {
+			return "", "", nil, invalid
+		}
+		method = http.MethodPost
+		path += "/confirm-email"
+		body = map[string]any{"expectedEmail": input.ExpectedEmail}
 	case "delete":
 		method = http.MethodDelete
 	default:
@@ -122,7 +131,7 @@ func (s *server) registerUserTools(ms *mcp.Server) {
 	if os.Getenv("PLATFORM_USERS_URL") == "" {
 		return
 	}
-	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("platform_user"), Name: "platform_user", Description: "Platform admin identity user CRUD. Actions: list (page/perPage), get (userId), create (email, optional displayName), update (userId, displayName), delete (userId). Create produces an unverified passwordless account; mailbox verification through normal sign-in is required. Delete soft-deletes through GoTrue after organization/resource dependency checks, revoking login; this is not personal-data erasure. Uses the caller's admin login session."}, func(ctx context.Context, _ *mcp.CallToolRequest, input userInput) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("platform_user"), Name: "platform_user", Description: "Platform admin identity user lifecycle. Actions: list (page/perPage), get (userId), create (email, optional displayName), update (userId, displayName), confirm (userId, expectedEmail), delete (userId). Confirm is single-user and exact-email bounded. Password initialization is intentionally unavailable through MCP. Delete soft-deletes through GoTrue after dependency checks. Uses the caller's admin login session."}, func(ctx context.Context, _ *mcp.CallToolRequest, input userInput) (*mcp.CallToolResult, any, error) {
 		value, err := userCall(ctx, input)
 		return nil, value, err
 	})
