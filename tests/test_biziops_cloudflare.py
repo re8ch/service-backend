@@ -62,11 +62,11 @@ def test_observation_preserves_native_graphql_data_and_query(monkeypatch):
     assert result["data"] == native_data
     assert result["query"]["variables"] == {
         "zoneTag": "zone-id",
-        "hostname": "re8ch.com",
         "since": "2026-11-02",
         "until": "2026-12-01",
     }
     assert result["query"]["operationName"] == "Re8chZoneHttpRequests"
+    assert "clientRequestHTTPHost" not in result["query"]["document"]
     assert "httpRequests1dGroups" in result["query"]["document"]
     assert captured["timeout"] == 7
     assert captured["request"].headers["Authorization"] == "Bearer read-token"
