@@ -74,7 +74,7 @@ spec:
     - vm-20-12-ubuntu
     - zan
     allowClusterScoped: true
-    requireExisting: true
+    requireExisting: false
   inventory:
     digest: sha256:a0c769dd6d1af7b70069ca0fa60f95bcaa97bb36507ddf7c1e320b5759108182
   lifecycle:
