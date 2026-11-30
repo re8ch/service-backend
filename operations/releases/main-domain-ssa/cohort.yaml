@@ -12,8 +12,8 @@ sourceDomains:
 - operations-ui
 - tenant-runtime
 releaseCount: 21
-objectCount: 172
-legacyObjectCount: 54
+objectCount: 173
+legacyObjectCount: 53
 deferredSSAObjects: []
 remainingCapabilities:
   approved-secret-injection-required: 20
@@ -21,7 +21,7 @@ remainingCapabilities:
   cloud-helm-rendering-required: 2
   external-authority-cluster-bootstrap-required: 2
   platform-owned-rbac-bootstrap: 13
-  replace-flux-lifecycle-reference: 8
+  replace-flux-lifecycle-reference: 7
   retained-data-no-automatic-mutation: 7
 remainingObjects:
 - domain: commerce-billing
@@ -183,9 +183,6 @@ remainingObjects:
 - domain: tenant-runtime
   identity: source.toolkit.fluxcd.io/HelmRepository/flux-system/descheduler-official
   reason: replace-flux-lifecycle-reference
-- domain: tenant-runtime
-  identity: source.toolkit.fluxcd.io/HelmRepository/flux-system/kyverno-official
-  reason: replace-flux-lifecycle-reference
 omissions: []
 executionProfiles:
 - domain: data-storage
@@ -228,7 +225,7 @@ legacyShards:
 - domain: operations-ui
   objects: 13
 - domain: tenant-runtime
-  objects: 14
+  objects: 13
 releases:
 - name: main-commerce-billing-cluster-bootstrap
   domain: commerce-billing
@@ -324,7 +321,7 @@ releases:
   domain: tenant-runtime
   namespace: ops
   scope: cluster-bootstrap
-  objects: 42
+  objects: 43
 - name: main-tenant-runtime-scheduler-system
   domain: tenant-runtime
   namespace: scheduler-system

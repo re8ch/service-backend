@@ -357,14 +357,3 @@ metadata:
 spec:
   interval: 144m
   url: https://kubernetes-sigs.github.io/descheduler/
----
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: HelmRepository
-metadata:
-  annotations:
-    supply-chain.re8ch.com/chart-index-sha256: 7b7fe31ed204b16d52d52744e9a23442eeb1fa70a5b87e8a7a1ef49a57833f10
-  name: kyverno-official
-  namespace: flux-system
-spec:
-  interval: 144m
-  url: https://kyverno.github.io/kyverno/

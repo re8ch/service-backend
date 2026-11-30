@@ -3345,3 +3345,11 @@ metadata:
 spec:
   interval: 144m
   url: https://kyverno.github.io/kyverno/
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gitops-system
+  labels:
+    app.kubernetes.io/part-of: cloud-gitops
+    pod-security.kubernetes.io/enforce: restricted
+---
