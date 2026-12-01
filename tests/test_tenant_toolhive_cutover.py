@@ -47,16 +47,30 @@ def test_protected_resource_binds_exact_rfc9728_metadata_and_auth_server():
 
 def test_database_readback_requires_exact_safe_facade_and_schema():
     migration = "tenant_runtime_state_v1_2b93741b"
+    table_names = sorted(cutover.COMPATIBILITY_TABLES)
     results = {
         "pg_re8ch_list_migrations": {"migrations": [{"name": migration}]},
-        "pg_re8ch_list_tables": {"tables": ["tenant_runtime.tool_registrations", "tenant_runtime.mcp_catalog_heads"]},
-        "pg_re8ch_execute_sql": {"rows": [{"tool_registrations": "tenant_runtime.tool_registrations",
-                                                   "mcp_catalog_heads": "tenant_runtime.mcp_catalog_heads"}]},
+        "pg_re8ch_list_tables": {"tables": [f"tenant_runtime.{name}" for name in table_names]},
+        "pg_re8ch_execute_sql": {"rows": [{name: f"tenant_runtime.{name}"
+                                                   for name in table_names}]},
     }
     evidence = cutover.database_readback(FakeMCP(cutover.DATABASE_TOOLS, results), migration)
     assert evidence["schemaReadback"] is True
+    assert evidence["compatibilityTableCount"] == len(table_names)
     with pytest.raises(cutover.AcceptanceError, match="tool set changed"):
         cutover.database_readback(FakeMCP(cutover.DATABASE_TOOLS | {"apply_migration"}, results), migration)
+
+
+def test_database_readback_rejects_partial_runtime_schema():
+    migration = "tenant_runtime_state_v1_2b93741b"
+    tables = sorted(cutover.COMPATIBILITY_TABLES - {"dynamic_skills"})
+    results = {
+        "pg_re8ch_list_migrations": {"migrations": [{"name": migration}]},
+        "pg_re8ch_list_tables": {"tables": [f"tenant_runtime.{name}" for name in tables]},
+        "pg_re8ch_execute_sql": {"rows": [{name: f"tenant_runtime.{name}" for name in tables}]},
+    }
+    with pytest.raises(cutover.AcceptanceError, match="dynamic_skills"):
+        cutover.database_readback(FakeMCP(cutover.DATABASE_TOOLS, results), migration)
 
 
 def test_hot_reload_requires_absent_then_new_catalog_tool():
