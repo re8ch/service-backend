@@ -2270,6 +2270,60 @@ data:
     {
       "sites": [
         {
+          "id": "aesthete",
+          "displayName": "Aesthete",
+          "owner": "aesthete-robotics/aesthete",
+          "repository": {
+            "url": "https://github.com/aesthete-robotics/aesthete.git",
+            "defaultBranch": "main"
+          },
+          "qualityProfile": "page-speed-standard",
+          "healthProfile": "public-static-geo",
+          "agentDiscovery": {
+            "geo": "active",
+            "a2a": "planned"
+          },
+          "deployments": [
+            {
+              "id": "global",
+              "region": "global",
+              "primaryUrl": "https://aesthete.re8ch.com",
+              "hostnames": [
+                "aesthete.re8ch.com"
+              ],
+              "origin": {
+                "provider": "cloudflare-pages",
+                "resource": "aesthete"
+              },
+              "delivery": {
+                "provider": "cloudflare-pages",
+                "resource": "aesthete"
+              },
+              "status": "declared-but-missing",
+              "observed": []
+            },
+            {
+              "id": "china",
+              "region": "china",
+              "primaryUrl": "https://cn.aesthete.re8ch.com",
+              "hostnames": [
+                "cn.aesthete.re8ch.com"
+              ],
+              "origin": {
+                "provider": "tencent-cos",
+                "resource": "aesthetewebsite-1301339749",
+                "region": "ap-guangzhou"
+              },
+              "delivery": {
+                "provider": "tencent-edgeone",
+                "resource": "re8ch.com"
+              },
+              "status": "declared-but-missing",
+              "observed": []
+            }
+          ]
+        },
+        {
           "id": "compocv",
           "displayName": "CompoCV",
           "owner": "compocv/compocv",
