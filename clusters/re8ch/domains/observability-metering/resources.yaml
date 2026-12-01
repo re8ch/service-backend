@@ -2368,6 +2368,8 @@ spec:
             secretKeyRef:
               key: client-secret
               name: grafana-pg-identity-oauth
+        - name: GF_AUTH_GENERIC_OAUTH_AUTH_STYLE
+          value: InHeader
         - name: GF_AUTH_GENERIC_OAUTH_USE_PKCE
           value: "true"
         - name: GF_AUTH_GENERIC_OAUTH_SCOPES
