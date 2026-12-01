@@ -198,6 +198,16 @@ func TestProviderBindingsOnlyExposeCurrentOwnedOpaqueAccess(t *testing.T) {
 	}
 }
 
+func TestNormalizedServiceSpecAcceptsCatalogPlanName(t *testing.T) {
+	spec, err := normalizedServiceSpec(map[string]any{"serviceClass": "registry.harbor.v1", "plan": "build-push"})
+	if err != nil || spec["planRef"] != "build-push" || spec["plan"] != nil {
+		t.Fatalf("catalog plan was not normalized: spec=%v err=%v", spec, err)
+	}
+	if _, err = normalizedServiceSpec(map[string]any{"plan": "pull", "planRef": "build-push"}); err == nil {
+		t.Fatal("conflicting plan fields were accepted")
+	}
+}
+
 func TestProviderBindingsProjectOAuthWebIdentityBesideBrokerCredential(t *testing.T) {
 	item := map[string]any{
 		"metadata": map[string]any{"name": "registry", "uid": "uid-oauth", "generation": float64(1)},

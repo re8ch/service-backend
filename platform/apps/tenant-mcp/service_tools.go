@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/url"
@@ -224,6 +225,84 @@ func requireOperator(id identity) error {
 	return nil
 }
 
+func normalizedServiceSpec(value map[string]any) (map[string]any, error) {
+	spec := make(map[string]any, len(value)+1)
+	for key, item := range value {
+		spec[key] = item
+	}
+	plan := asString(spec, "plan")
+	if plan == "" {
+		return spec, nil
+	}
+	if planRef := asString(spec, "planRef"); planRef != "" && planRef != plan {
+		return nil, errors.New("plan and planRef must match")
+	}
+	delete(spec, "plan")
+	spec["planRef"] = plan
+	return spec, nil
+}
+
+func projectHarborPullSecret(ctx context.Context, id identity, resourceRef string, instance, parameters map[string]any) (map[string]any, error) {
+	if err := requireOperator(id); err != nil {
+		return nil, err
+	}
+	if len(parameters) != 2 {
+		return nil, errors.New("Harbor pull-secret binding requires namespace and secretName")
+	}
+	namespace, secretName := asString(parameters, "namespace"), asString(parameters, "secretName")
+	if !validKubernetesName(namespace) || !validKubernetesName(secretName) {
+		return nil, errors.New("Harbor pull-secret binding target is invalid")
+	}
+	if err := readyNamespace(ctx, id.Tenant, namespace); err != nil {
+		return nil, err
+	}
+	meta, spec, status := object(instance["metadata"]), object(instance["spec"]), object(instance["status"])
+	credentialRef := asString(object(status["access"]), "robotCredentialRef")
+	if asString(spec, "tenantRef") != id.Tenant || asString(spec, "serviceClass") != "registry.harbor.v1" ||
+		asString(status, "phase") != "Ready" || !strings.HasPrefix(credentialRef, "credential://harbor/"+id.Tenant+"/") {
+		return nil, errors.New("Ready tenant Harbor robot credential is required")
+	}
+	provider, material, err := credentialMaterial(ctx, id.Tenant, credentialRef)
+	if err != nil || provider != "harbor" || material["username"] == "" || material["password"] == "" {
+		return nil, errors.New("Harbor robot credential is unavailable")
+	}
+	auth := base64.StdEncoding.EncodeToString([]byte(material["username"] + ":" + material["password"]))
+	dockerconfig, err := json.Marshal(map[string]any{"auths": map[string]any{"registry.re8ch.com": map[string]any{
+		"username": material["username"], "password": material["password"], "auth": auth,
+	}}})
+	if err != nil {
+		return nil, err
+	}
+	manifest := map[string]any{"apiVersion": "v1", "kind": "Secret", "type": "kubernetes.io/dockerconfigjson",
+		"metadata": map[string]any{"name": secretName, "namespace": namespace, "labels": map[string]any{
+			"credentials.re8ch.com/provider": "harbor", "credentials.re8ch.com/tenant": id.Tenant,
+			"credentials.re8ch.com/managed-by": "credential-broker",
+		}}, "stringData": map[string]any{".dockerconfigjson": string(dockerconfig)}}
+	exists := commandResult(ctx, []string{"kubectl", "--namespace", namespace, "get", "secret", secretName, "-o", "name"}, nil, 30)
+	if exists["exit_code"] == 0 {
+		cleaned := commandResult(ctx, []string{"kubectl", "--namespace", namespace, "annotate", "secret", secretName,
+			"kubectl.kubernetes.io/last-applied-configuration-", "--overwrite"}, nil, 30)
+		if cleaned["exit_code"] != 0 {
+			return nil, errors.New("legacy docker credential annotation removal failed")
+		}
+	} else if !strings.Contains(asString(exists, "stderr"), "NotFound") {
+		return nil, errors.New("docker credential target lookup failed")
+	}
+	serialized, _ := json.Marshal(manifest)
+	applied := commandResult(ctx, []string{"kubectl", "--namespace", namespace, "apply", "--server-side",
+		"--field-manager=credential-broker", "-f", "-", "-o", "name"}, ptr(string(serialized)), 120)
+	if applied["exit_code"] != 0 {
+		return nil, errors.New("docker credential injection failed")
+	}
+	uid := asString(meta, "uid")
+	if uid == "" {
+		uid = asString(meta, "name")
+	}
+	return map[string]any{"bindingRef": "binding://" + id.Tenant + "/provider/" + tokenDigest(uid + "/" + namespace + "/" + secretName)[:32],
+		"resourceRef": resourceRef, "bindingType": "kubernetes:image-pull-secret", "namespace": namespace,
+		"secretName": secretName, "state": "Ready", "source": "credential-broker", "credentialMaterialReturned": false}, nil
+}
+
 // Stalwart's default member workflow provisions the mailbox for the verified
 // caller. Keep the subject server-owned so self-service clients do not need to
 // discover, copy, or guess an identity UUID. Organization operators may still
@@ -323,7 +402,10 @@ func (s *server) callService(ctx context.Context, id identity, name string, args
 		}
 		return map[string]any{"tenantRef": tenant, "services": services, "pricingIncluded": false}, nil
 	case "service_instance_plan", "service_instance_create":
-		spec := object(args["spec"])
+		spec, err := normalizedServiceSpec(object(args["spec"]))
+		if err != nil {
+			return nil, err
+		}
 		serviceClass := asString(spec, "serviceClass")
 		if err := requireGrantedConsumable(ctx, id, serviceClass); err != nil {
 			return nil, err
@@ -423,6 +505,18 @@ func (s *server) callService(ctx context.Context, id identity, name string, args
 		}
 		return nil, noLiveServiceProvisioner(asString(current, "service_class"))
 	case "service_binding_create":
+		if candidate, parseErr := resourceName(tenant, ref); parseErr == nil {
+			current, controlErr := controlRequest(ctx, tenant, "/v1/services/"+url.PathEscape(candidate))
+			if controlErr == nil && asString(object(current["spec"]), "serviceClass") == "registry.harbor.v1" {
+				if asString(args, "binding_type") != "kubernetes:image-pull-secret" {
+					return nil, errors.New("Harbor provider supports only the published Kubernetes pull-secret binding")
+				}
+				return projectHarborPullSecret(ctx, id, ref, current, object(args["parameters"]))
+			}
+			if controlErr != nil && !fallbackControl(controlErr) {
+				return nil, controlErr
+			}
+		}
 		current, err := s.instanceGet(tenant, ref)
 		if err != nil {
 			return nil, err
