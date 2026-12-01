@@ -4,6 +4,7 @@ resources:
 - ../../../components/gitops-receipts
 - ../../../components/ops/paralus-helmrelease-retirement.yaml
 - ../../../components/studio-toolkit/runtime.yaml
+- ../../../components/agent-rendering/runtime.yaml
 - ../../../secrets/studio-config.sops.yaml
 - ../../../secrets/studio-db-bootstrap.sops.yaml
 - ../../../secrets/studio-registry-reader-studio-toolkit.sops.yaml

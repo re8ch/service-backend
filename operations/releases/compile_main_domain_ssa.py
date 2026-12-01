@@ -272,6 +272,7 @@ def compile_outputs() -> dict[Path, str]:
             "main-operations-ui-headlamp": "apps/Deployment/headlamp/headlamp",
             "main-tenant-runtime-ai-operations": "apps/Deployment/ai-operations/re8ch-cloud-platform",
             "main-tenant-runtime-scheduling-system": "apps/Deployment/scheduling-system/penrose-controller",
+            "main-operations-ui-comfy-agent": "apps/Deployment/comfy-agent/comfyui-amd",
         }
         if name in reviewed_takeovers:
             contract["spec"]["authorization"]["forceConflictObjects"] = [reviewed_takeovers[name]]
@@ -281,6 +282,13 @@ def compile_outputs() -> dict[Path, str]:
             if name == "main-tenant-runtime-ai-operations":
                 contract["spec"]["authorization"]["forceConflictObjects"].append(
                     "core/ConfigMap/ai-operations/cloud-cluster-bindings")
+            if name == "main-operations-ui-comfy-agent":
+                contract["spec"]["authorization"]["forceConflictObjects"].extend([
+                    "apps/Deployment/comfy-agent/comfyui-agent-r640",
+                    "core/ConfigMap/comfy-agent/comfyui-agent",
+                    "core/Service/comfy-agent/comfyui-agent",
+                    "core/Service/comfy-agent/comfyui-amd",
+                ])
         if cluster:
             # Cluster bootstrap remains update-only by default. The sole creation
             # exception is Namespace/gitops-system: Kubernetes cannot constrain a
