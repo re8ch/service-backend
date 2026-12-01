@@ -3552,6 +3552,18 @@ spec:
     remediation:
       retries: 3
   interval: 1m
+  postRenderers:
+  - kustomize:
+      patches:
+      - patch: |-
+          - op: replace
+            path: /spec/remoteUrl
+            value: https://catalog-runtime.service.re8ch.com/plugin/mcp
+        target:
+          group: toolhive.stacklok.dev
+          kind: MCPServerEntry
+          name: re8ch-catalog-runtime-backend
+          version: v1beta1
   releaseName: birfucate-metering
   rollback:
     cleanupOnFail: true
