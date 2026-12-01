@@ -287,14 +287,26 @@ class KubernetesCredentialStore:
     def inject_dockerconfig(self, reference: str, tenant: str, namespace: str, name: str,
                             registry: str) -> dict[str, str]:
         self.parse_reference(reference)
-        if namespace != tenant or not NAME_RE.fullmatch(name):
-            raise PermissionError("credential injection is limited to the tenant namespace")
+        if not NAME_RE.fullmatch(namespace) or not NAME_RE.fullmatch(name):
+            raise PermissionError("credential injection target is invalid")
         material = self.get(reference, tenant)
         username, password = material.get("username", ""), material.get("password", "")
         auth = base64.b64encode(f"{username}:{password}".encode()).decode()
         dockerconfig = json.dumps({"auths": {registry: {"username": username, "password": password, "auth": auth}}}, separators=(",", ":"))
-        manifest = {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": name, "namespace": namespace, "labels": {"credentials.re8ch.com/provider": "harbor", "credentials.re8ch.com/tenant": tenant}}, "type": "kubernetes.io/dockerconfigjson", "stringData": {".dockerconfigjson": dockerconfig}}
-        proc = subprocess.run(self.prefix + ["apply", "-f", "-"], input=json.dumps(manifest).encode(), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=30)
+        manifest = {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": name, "namespace": namespace, "labels": {"credentials.re8ch.com/provider": "harbor", "credentials.re8ch.com/tenant": tenant, "credentials.re8ch.com/managed-by": "credential-broker"}}, "type": "kubernetes.io/dockerconfigjson", "stringData": {".dockerconfigjson": dockerconfig}}
+        # Client-side kubectl apply serializes the full Secret into this annotation.
+        # Remove any legacy copy before rotating, then use SSA so it is never recreated.
+        exists = subprocess.run(self.prefix + ["--namespace", namespace, "get", "secret", name, "-o", "name"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=30)
+        if exists.returncode == 0:
+            cleaned = subprocess.run(self.prefix + ["--namespace", namespace, "annotate", "secret", name,
+                                                   "kubectl.kubernetes.io/last-applied-configuration-", "--overwrite"],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=30)
+            if cleaned.returncode:
+                raise RuntimeError("legacy docker credential annotation removal failed")
+        elif b"NotFound" not in exists.stderr:
+            raise RuntimeError("docker credential target lookup failed")
+        proc = subprocess.run(self.prefix + ["apply", "--server-side", "--field-manager=credential-broker", "-f", "-"], input=json.dumps(manifest).encode(), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=30)
         if proc.returncode:
             raise RuntimeError("docker credential injection failed")
         return {"namespace": namespace, "secret": name, "credential_material_returned": False}

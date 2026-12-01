@@ -32,6 +32,24 @@ class PostgresAdminSQLTests(unittest.TestCase):
         self.assertEqual(result["status"], "executed")
         self.assertTrue(any(call.args[1] == "SET ROLE re8ch_billing_migrator" for call in execute.call_args_list))
 
+    def test_ledger_write_sets_migrator_role_and_keeps_credential_server_side(self):
+        args = {"database": "ledger", "sql": "grant usage on schema api to ledger_pgrst", "readOnly": False,
+                "approvalId": "re8ch/service-backend#3867", "inventoryHash": "a" * 64,
+                "idempotencyKey": "ledger-postgrest-recovery-3867"}
+        planned = OPS.postgres_admin_sql(args)
+        self.assertEqual(planned["credentialRef"], "credential://platform/admin/system-postgresql")
+        self.assertNotIn("password", str(planned).lower())
+        args.update({"apply": True, "planHash": planned["planHash"]})
+        secret = base64.b64encode(b"not-a-real-password").decode("ascii")
+        fake_socket = mock.Mock()
+        with mock.patch.object(OPS, "kube_request", return_value={"data": {"POSTGRES_PASSWORD": secret}}), \
+             mock.patch.object(OPS, "pg_connect", return_value=fake_socket), \
+             mock.patch.object(OPS, "pg_execute_simple", return_value={"command": "COMMIT"}) as execute:
+            result = OPS.postgres_admin_sql(args)
+        self.assertEqual(result["status"], "executed")
+        self.assertTrue(any(call.args[1] == "SET ROLE ledger_migrator" for call in execute.call_args_list))
+        self.assertNotIn("not-a-real-password", str(result))
+
     def test_billing_ownership_repair_is_fixed_and_uses_supabase_admin(self):
         args = {"approvalId": "re8ch/service-backend#123"}
         planned = OPS.repair_re8ch_billing_ownership(args)

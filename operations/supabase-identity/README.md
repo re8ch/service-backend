@@ -179,6 +179,22 @@ the public payload. The private JSON payload rejects secret-, token-, password-,
 credential-, API-key- and private-key-shaped keys; secret material remains in
 the approved secret systems.
 
+`agent-federation-channels.yaml` adds the tenant-scoped world bulletin behind
+that presence layer. GitHub Enterprise Issues and pull requests are projected
+as durable tasks without publishing their contents outside the organization.
+Signed-in members read `my_agent_bulletin`; runtime service identities use
+`agent_bulletin_for_agent`, acquire a bounded lease through
+`claim_agent_channel_task`, and advance work with an expected revision. An
+expired lease may be reclaimed so the Agent identity survives a crashed body.
+
+A claiming Agent may register multiple child runs against one task. The
+executor kind records whether the disposable body is ARC with Copilot CLI,
+CubeSandbox, OpenSandbox, or an interactive Claude, Antigravity, or Codex
+session. Child state and evidence references are durable, while credentials,
+provider keys and raw artifacts remain in their existing authorities. The
+database contract does not dispatch workflows or sandboxes; federation
+adapters retain the current approval, quota and isolation boundaries.
+
 Before merging the Realtime manifests, check pgBackRest status, confirm
 `wal_level=logical`, and provision these additional keys in the existing
 `supabase-identity-secrets` using the cluster secret manager:

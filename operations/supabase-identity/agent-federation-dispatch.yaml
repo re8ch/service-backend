@@ -1,0 +1,130 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: supabase-agent-federation-dispatch-v1
+  namespace: supabase-identity
+data:
+  migration.sql: |
+    begin;
+
+    alter table core.agent_child_runs
+      add column if not exists dispatch_owner text,
+      add column if not exists dispatch_token text,
+      add column if not exists dispatch_expires_at timestamptz,
+      add column if not exists dispatch_attempt bigint not null default 0;
+    create index if not exists agent_child_runs_dispatch_idx
+      on core.agent_child_runs(state, dispatch_expires_at, created_at)
+      where state in ('queued', 'running');
+
+    create or replace function api.claim_agent_child_dispatch(
+      p_dispatcher_ref text, p_limit integer default 4, p_lease_seconds integer default 120)
+    returns setof jsonb language plpgsql volatile security definer
+      set search_path = pg_catalog, pg_temp as $$
+    declare v_run record; v_token text;
+    begin
+      if p_dispatcher_ref !~ '^[a-z0-9][a-z0-9._:-]{2,127}$'
+        or p_limit not between 1 and 16 or p_lease_seconds not between 30 and 600 then
+        raise exception 'invalid dispatcher claim' using errcode = '22023';
+      end if;
+      for v_run in
+        select r.run_ref
+        from core.agent_child_runs r
+        where r.state in ('queued', 'running')
+          and (r.dispatch_expires_at is null or r.dispatch_expires_at <= now())
+        order by r.created_at
+        for update skip locked limit p_limit
+      loop
+        v_token := md5(random()::text || clock_timestamp()::text || v_run.run_ref);
+        update core.agent_child_runs r set
+          dispatch_owner = p_dispatcher_ref, dispatch_token = v_token,
+          dispatch_expires_at = now() + make_interval(secs => p_lease_seconds),
+          dispatch_attempt = dispatch_attempt + 1, updated_at = now()
+        where r.run_ref = v_run.run_ref;
+        return query
+          select jsonb_build_object(
+            'runRef', r.run_ref, 'taskRef', r.task_ref,
+            'parentAgentRef', r.parent_agent_ref, 'childAgentRef', r.child_agent_ref,
+            'executorKind', r.executor_kind, 'state', r.state,
+            'externalRef', r.external_ref, 'revision', r.revision,
+            'dispatchToken', r.dispatch_token, 'dispatchAttempt', r.dispatch_attempt,
+            'sourceRepo', t.source_repo, 'sourceNumber', t.source_number,
+            'sourceUrl', t.source_url, 'title', t.title, 'summary', t.summary,
+            'labels', t.labels, 'priority', t.priority)
+          from core.agent_child_runs r
+          join core.agent_channel_tasks t on t.task_ref = r.task_ref
+          where r.run_ref = v_run.run_ref;
+      end loop;
+    end $$;
+    alter function api.claim_agent_child_dispatch(text,integer,integer) owner to supabase_admin;
+    revoke all on function api.claim_agent_child_dispatch(text,integer,integer) from public, anon, authenticated;
+    grant execute on function api.claim_agent_child_dispatch(text,integer,integer) to service_role;
+
+    create or replace function api.update_agent_child_dispatch(
+      p_dispatcher_ref text, p_run_ref text, p_dispatch_token text,
+      p_state text, p_external_ref text default null,
+      p_evidence_refs jsonb default '[]'::jsonb)
+    returns jsonb language plpgsql volatile security definer
+      set search_path = pg_catalog, pg_temp as $$
+    declare v_run core.agent_child_runs%rowtype;
+    begin
+      if p_state not in ('queued', 'running', 'succeeded', 'failed', 'cancelled', 'expired')
+        or jsonb_typeof(coalesce(p_evidence_refs, '[]'::jsonb)) <> 'array'
+        or (p_external_ref is not null and length(p_external_ref) not between 1 and 512) then
+        raise exception 'invalid dispatch update' using errcode = '22023';
+      end if;
+      select * into v_run from core.agent_child_runs where run_ref = p_run_ref for update;
+      if not found or v_run.dispatch_owner is distinct from p_dispatcher_ref
+        or v_run.dispatch_token is distinct from p_dispatch_token
+        or v_run.dispatch_expires_at <= now() then
+        raise exception 'dispatcher does not hold this run' using errcode = '42501';
+      end if;
+      update core.agent_child_runs set
+        state = p_state, external_ref = coalesce(p_external_ref, external_ref),
+        evidence_refs = coalesce(p_evidence_refs, '[]'::jsonb),
+        revision = revision + 1, updated_at = now(),
+        finished_at = case when p_state in ('succeeded','failed','cancelled','expired') then now() else null end,
+        dispatch_owner = null, dispatch_token = null, dispatch_expires_at = null
+      where run_ref = p_run_ref returning * into v_run;
+      insert into core.agent_child_run_events(run_ref, event_id, payload)
+      values (p_run_ref, 'dispatch-' || v_run.revision::text || '-' || left(p_dispatch_token, 12),
+        jsonb_build_object('state', p_state, 'externalRef', p_external_ref,
+          'dispatcherRef', p_dispatcher_ref, 'evidenceRefs', coalesce(p_evidence_refs, '[]'::jsonb)))
+      on conflict (run_ref, event_id) do nothing;
+      return jsonb_build_object('runRef', v_run.run_ref, 'state', v_run.state,
+        'revision', v_run.revision, 'externalRef', v_run.external_ref);
+    end $$;
+    alter function api.update_agent_child_dispatch(text,text,text,text,text,jsonb) owner to supabase_admin;
+    revoke all on function api.update_agent_child_dispatch(text,text,text,text,text,jsonb) from public, anon, authenticated;
+    grant execute on function api.update_agent_child_dispatch(text,text,text,text,text,jsonb) to service_role;
+
+    notify pgrst, 'reload schema';
+    commit;
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: supabase-agent-federation-dispatch-v1
+  namespace: supabase-identity
+spec:
+  backoffLimit: 4
+  ttlSecondsAfterFinished: 604800
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      containers:
+        - name: migrate
+          image: docker.io/library/postgres@sha256:7c688148e5e156d0e86df7ba8ae5a05a2386aaec1e2ad8e6d11bdf10504b1fb7
+          command: [/bin/sh, -ceu]
+          args: ["psql -X -v ON_ERROR_STOP=1 -f /sql/migration.sql"]
+          env:
+            - {name: PGHOST, value: pg-re8ch-primary.pigsty-external.svc.cluster.local}
+            - {name: PGDATABASE, value: re8ch_identity}
+            - {name: PGUSER, valueFrom: {secretKeyRef: {name: supabase-identity-secrets, key: POSTGRES_USER_READ_WRITE}}}
+            - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: supabase-identity-secrets, key: POSTGRES_PASSWORD}}}
+          volumeMounts: [{name: sql, mountPath: /sql, readOnly: true}]
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+      volumes:
+        - {name: sql, configMap: {name: supabase-agent-federation-dispatch-v1}}

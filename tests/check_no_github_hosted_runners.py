@@ -145,11 +145,17 @@ def arc_scale_set_smoke(path: Path, job_name: str, document: dict, job: dict) ->
         return (job.get('runs-on') == {'group': 'RE8CH Self-Hosted',
                                        'labels': 're8ch-self-hosted-ephemeral'}
                 and document.get('permissions') == {'contents': 'read'})
+    federation_task = (
+        path == Path('.github/workflows/agent-federation-task.yml')
+        and job_name == 'analyze'
+        and isinstance(triggers, dict) and set(triggers) == {'workflow_dispatch'}
+        and job.get('environment') == 'copilot-byok'
+    )
     return (
         (path == Path('.github/workflows/arc-agent-runtime-smoke.yml')
          and job_name == 'ephemeral-boundary'
          and isinstance(triggers, dict) and set(triggers) == {'workflow_dispatch'})
-        or byok_smoke
+        or byok_smoke or federation_task
     ) and (
         job.get('runs-on') == {
             'group': 'RE8CH Self-Hosted',

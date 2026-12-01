@@ -33,6 +33,14 @@ spec:
       strategy: rollback
   rollback:
     cleanupOnFail: true
+  postRenderers:
+    - kustomize:
+        patches:
+          - target: {group: toolhive.stacklok.dev, version: v1beta1, kind: MCPServerEntry, name: re8ch-catalog-runtime-backend}
+            patch: |-
+              - op: replace
+                path: /spec/remoteUrl
+                value: https://catalog-runtime.service.re8ch.com/plugin/mcp
   values:
     image:
       repository: python
