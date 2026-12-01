@@ -15,23 +15,18 @@ from urllib.parse import quote, urlencode
 MONTHLY_SOFT_LIMIT = 300 * 1024**3
 AUTH_MAX_STALE_SECONDS = 24 * 60 * 60
 PROFILE_TITLE = "access re8ch com"
-SHADOWROCKET_PROFILE_REVISION = "20261115-kl-loudi-relay-1"
+SHADOWROCKET_PROFILE_REVISION = "20261201-locked-publication-1"
 
-# Emergency publication gate: overseas-edge-50 is retired and overseas-kl is
-# still recovering. Keep the two independently reachable LA listeners and the
-# verified R640 AnyTLS listener published. The R640 listener terminates the
-# mainland connection locally and exits directly through the Loudi ISP path;
-# it must never delegate international destinations to the Global fabric.
-# Re-enable other candidates only
-# after their host and protocol pass qualification.
-ACTIVE_PUBLICATION_IDS = frozenset({
+# Client subscriptions are reviewed desired state, not a projection of either
+# Kubernetes cluster. Runtime observations may block a release, but must never
+# add or remove endpoints from an already reviewed publication revision.
+LOCKED_PUBLICATION_IDS = frozenset({
     "direct-la-anytls",
     "direct-la-hysteria2",
     "direct-la2-anytls",
     "direct-de-anytls",
     "direct-kl-anytls",
     "direct-cn-anytls",
-    "relay-kl-cn-anytls",
 })
 
 # Keep critical mainland cloud consoles deterministic even when an upstream
@@ -129,7 +124,7 @@ SERVICE_RULESETS = (
 
 
 def publication_enabled(node: Node) -> bool:
-    return node.node_id in ACTIVE_PUBLICATION_IDS or node.node_id.startswith("edge-access-")
+    return node.node_id in LOCKED_PUBLICATION_IDS
 
 
 def published_nodes(nodes: tuple[Node, ...] = DEFAULT_NODES) -> tuple[Node, ...]:

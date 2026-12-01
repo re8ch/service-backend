@@ -25,7 +25,7 @@ class SubscriptionTests(unittest.TestCase):
 
     def test_subscription_uses_publication_not_runtime_target(self):
         raw = base64.b64decode(subscription_body("credential")).decode()
-        self.assertEqual(len(raw.strip().splitlines()), 7)
+        self.assertEqual(len(raw.strip().splitlines()), 6)
         self.assertNotIn("anytls://credential@us-ca.access.re8ch.com:443", raw)
         self.assertIn("anytls://credential@direct-la.access.re8ch.com:24443", raw)
         self.assertNotIn("personal-access-us-ca", raw)
@@ -33,7 +33,7 @@ class SubscriptionTests(unittest.TestCase):
         self.assertIn("direct-la.access.re8ch.com:24443", raw)
         self.assertIn("anytls://credential@direct-cn.access.re8ch.com:24443", raw)
         self.assertIn("anytls://credential@direct-kl.access.re8ch.com:24443", raw)
-        self.assertIn("anytls://credential@direct-kl.access.re8ch.com:25443", raw)
+        self.assertNotIn("direct-kl.access.re8ch.com:25443", raw)
         self.assertIn("anytls://credential@179.253.231.159:24443", raw)
         self.assertIn("anytls://credential@2.28.106.230:24443", raw)
         self.assertNotIn("direct-cn.access.re8ch.com:24444", raw)
@@ -87,7 +87,7 @@ class SubscriptionTests(unittest.TestCase):
         self.assertIn("  - name: AUTO\n    type: fallback", config)
         self.assertIn('      - LA-PREFERRED\n      - "🇩🇪 Edge Direct · 德国 Falkenstein · AnyTLS"\n      - DIRECT', config)
 
-    def test_preferred_la_hosts_fail_over_to_germany_then_direct(self):
+    def test_unreviewed_runtime_nodes_cannot_change_locked_groups(self):
         dynamic = (
             Node("edge-access-overseas-la", "LA 1", Publication("anytls", "179.255.126.104", 24443, "access.re8ch.com"), RuntimeTarget("edge-access-anytls", "edge-access-anytls", "us-ca", 1000)),
             Node("edge-access-overseas-la-2", "LA 2", Publication("anytls", "179.253.231.159", 24443, "access.re8ch.com"), RuntimeTarget("edge-access-anytls", "edge-access-anytls", "us-ca", 1000)),
@@ -95,10 +95,12 @@ class SubscriptionTests(unittest.TestCase):
         )
         mihomo = mihomo_config("credential", "token", "https://sub.access.re8ch.com", DEFAULT_NODES + dynamic).decode()
         self.assertIn('  - name: AUTO\n    type: fallback\n    url: https://www.gstatic.com/generate_204\n    interval: 600\n    proxies:\n      - LA-PREFERRED\n      - "🇩🇪 Edge Direct · 德国 Falkenstein · AnyTLS"\n      - DIRECT', mihomo)
-        self.assertIn('  - name: LA-PREFERRED\n    type: url-test\n    url: https://www.gstatic.com/generate_204\n    interval: 600\n    tolerance: 80\n    proxies:\n      - "LA 1"\n      - "🇺🇸 Edge Direct · 洛杉矶 2 · AnyTLS"', mihomo)
+        self.assertNotIn('name: "LA 1"', mihomo)
+        self.assertIn('  - name: LA-PREFERRED\n    type: url-test\n    url: https://www.gstatic.com/generate_204\n    interval: 600\n    tolerance: 80\n    proxies:\n      - "🇺🇸 Edge Direct · 洛杉矶 1 · AnyTLS"\n      - "🇺🇸 Edge Direct · 洛杉矶 2 · AnyTLS"', mihomo)
         shadowrocket = shadowrocket_config("credential", "token", "https://sub.access.re8ch.com", DEFAULT_NODES + dynamic).decode()
         self.assertIn("AUTO = fallback, LA-PREFERRED, 🇩🇪 Edge Direct · 德国 Falkenstein · AnyTLS, DIRECT", shadowrocket)
-        self.assertIn("LA-PREFERRED = url-test, LA 1, 🇺🇸 Edge Direct · 洛杉矶 2 · AnyTLS", shadowrocket)
+        self.assertNotIn("LA 1 = anytls", shadowrocket)
+        self.assertIn("LA-PREFERRED = url-test, 🇺🇸 Edge Direct · 洛杉矶 1 · AnyTLS, 🇺🇸 Edge Direct · 洛杉矶 2 · AnyTLS", shadowrocket)
 
     def test_second_la_discovery_keeps_first_la_publication_preferred(self):
         dynamic = (
@@ -128,7 +130,7 @@ class SubscriptionTests(unittest.TestCase):
         self.assertNotIn("♻️ RouteOS · Auto 决策 · AnyTLS", config)
         self.assertNotIn("🇺🇸 RouteOS · 洛杉矶 · Hysteria2", config)
         self.assertIn("🇲🇾 Edge Direct · 吉隆坡 · AnyTLS = anytls, direct-kl.access.re8ch.com, 24443", config)
-        self.assertIn("🇲🇾→🇨🇳 吉隆坡中转 · 娄底出口 · AnyTLS = anytls, direct-kl.access.re8ch.com, 25443", config)
+        self.assertNotIn("direct-kl.access.re8ch.com, 25443", config)
         self.assertIn("🇺🇸 Edge Direct · 洛杉矶 1 · AnyTLS = anytls, direct-la.access.re8ch.com, 24443", config)
         self.assertIn("🇺🇸 Edge Direct · 洛杉矶 1 · Hysteria2 = hysteria2, direct-la.access.re8ch.com, 24444", config)
         self.assertIn("🇨🇳 Edge Direct · 娄底 · AnyTLS = anytls, direct-cn.access.re8ch.com, 24443", config)
@@ -140,7 +142,7 @@ class SubscriptionTests(unittest.TestCase):
         self.assertIn("🇩🇪 Edge Direct · 德国 Falkenstein · AnyTLS = anytls, 2.28.106.230, 24443", config)
         self.assertIn("🇨🇳 Edge Direct · 娄底 · AnyTLS = anytls, direct-cn.access.re8ch.com, 24443", config)
         self.assertIn("🤖 AI = select, CODEX-STABLE, PROXY, AUTO, DIRECT", config)
-        self.assertIn("update-url = https://sub.access.re8ch.com/s/token/shadowrocket.conf?v=20261115-kl-loudi-relay-1", config)
+        self.assertIn("update-url = https://sub.access.re8ch.com/s/token/shadowrocket.conf?v=20261201-locked-publication-1", config)
         self.assertIn("skip-proxy = 192.168.0.0/16", config)
         self.assertIn("dns-server = https://1.1.1.1/dns-query, https://dns.google/dns-query", config)
         self.assertIn("fallback-dns-server = https://dns.alidns.com/dns-query, https://doh.pub/dns-query", config)
