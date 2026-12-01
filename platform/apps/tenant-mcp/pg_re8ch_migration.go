@@ -53,6 +53,31 @@ func pgRe8chMigrationPlan(name, query string) (map[string]any, string, error) {
 	return plan, planHash, err
 }
 
+func migrationBackendResult(result *mcp.CallToolResult) (map[string]any, error) {
+	if result == nil || result.IsError {
+		return nil, errors.New("Admin database backend returned an unsuccessful result")
+	}
+	if result.StructuredContent != nil {
+		if value, ok := result.StructuredContent.(map[string]any); ok && value != nil {
+			return value, nil
+		}
+		return nil, errors.New("Admin database backend returned an invalid structured result")
+	}
+	// Native Python MCP backends serialize tool objects as one JSON text block.
+	if len(result.Content) != 1 {
+		return nil, errors.New("Admin database backend returned an invalid result envelope")
+	}
+	text, ok := result.Content[0].(*mcp.TextContent)
+	if !ok {
+		return nil, errors.New("Admin database backend returned a non-text result")
+	}
+	var value map[string]any
+	if err := json.Unmarshal([]byte(text.Text), &value); err != nil || value == nil {
+		return nil, errors.New("Admin database backend returned an invalid JSON object")
+	}
+	return value, nil
+}
+
 func (s *server) applyPgRe8chMigration(ctx context.Context, input pgRe8chMigrationApplyInput) (*mcp.CallToolResult, error) {
 	_, inventoryHash, err := adminDatabaseInventory()
 	if err != nil {
@@ -86,12 +111,12 @@ func (s *server) applyPgRe8chMigration(ctx context.Context, input pgRe8chMigrati
 	if err != nil {
 		return nil, err
 	}
-	content, ok := preview.StructuredContent.(map[string]any)
-	if !ok {
+	content, err := migrationBackendResult(preview)
+	if err != nil {
 		return nil, errors.New("Admin database backend returned an invalid migration preview")
 	}
 	backendPlanHash, _ := content["planHash"].(string)
-	if content["status"] != "planned" || backendPlanHash == "" {
+	if content["status"] != "planned" || content["database"] != pgRe8chRuntimeDatabase || backendPlanHash == "" {
 		return nil, errors.New("Admin database backend did not return a migration plan")
 	}
 	arguments["apply"] = true
@@ -100,8 +125,8 @@ func (s *server) applyPgRe8chMigration(ctx context.Context, input pgRe8chMigrati
 	if err != nil {
 		return nil, err
 	}
-	applied, ok := result.StructuredContent.(map[string]any)
-	if !ok || applied["status"] != "executed" || applied["database"] != pgRe8chRuntimeDatabase {
+	applied, err := migrationBackendResult(result)
+	if err != nil || applied["status"] != "executed" || applied["database"] != pgRe8chRuntimeDatabase {
 		return nil, errors.New("Admin database backend did not confirm the migration apply")
 	}
 	return result, nil

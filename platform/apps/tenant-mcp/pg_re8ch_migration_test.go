@@ -189,13 +189,13 @@ func TestPgRe8chMigrationFacadeBindsPlanAdminAndIdempotency(t *testing.T) {
 			}
 			if input["apply"] != true {
 				previewCalls.Add(1)
-				return nil, map[string]any{"status": "planned", "database": pgRe8chRuntimeDatabase, "planHash": "backend-plan"}, nil
+				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: `{"status":"planned","database":"re8ch_billing","planHash":"backend-plan"}`}}}, nil, nil
 			}
 			if input["planHash"] != "backend-plan" {
 				t.Fatalf("apply did not bind the backend preview: %#v", input)
 			}
 			applyCalls.Add(1)
-			return nil, map[string]any{"status": "executed", "database": pgRe8chRuntimeDatabase}, nil
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: `{"status":"executed","database":"re8ch_billing"}`}}}, nil, nil
 		})
 	adminUpstream := httptest.NewServer(mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return adminServer },
@@ -354,5 +354,30 @@ func TestPgRe8chPublicResourceMetadataAndAnonymousDenial(t *testing.T) {
 	handler.ServeHTTP(denied, httptest.NewRequest(http.MethodPost, "/pg-re8ch/mcp", nil))
 	if denied.Code != http.StatusUnauthorized || denied.Header().Get("WWW-Authenticate") != `Bearer realm="https://db-rw.re8ch.com/auth/v1", resource_metadata="https://pg-re8ch-mcp.service.re8ch.com/.well-known/oauth-protected-resource/mcp"` {
 		t.Fatalf("anonymous MCP denial lost metadata: status=%d header=%q", denied.Code, denied.Header().Get("WWW-Authenticate"))
+	}
+}
+
+func TestMigrationBackendResultEnvelopes(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		result *mcp.CallToolResult
+		valid  bool
+	}{
+		{"structured", &mcp.CallToolResult{StructuredContent: map[string]any{"status": "planned"}}, true},
+		{"native JSON", &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: `{"status":"planned"}`}}}, true},
+		{"nil", nil, false},
+		{"backend error", &mcp.CallToolResult{IsError: true, StructuredContent: map[string]any{"status": "planned"}}, false},
+		{"array", &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: `[]`}}}, false},
+		{"null", &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: `null`}}}, false},
+		{"trailing data", &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: `{} {}`}}}, false},
+		{"conflicting shape", &mcp.CallToolResult{StructuredContent: []any{}, Content: []mcp.Content{&mcp.TextContent{Text: `{}`}}}, false},
+		{"multiple blocks", &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: `{}`}, &mcp.TextContent{Text: `{}`}}}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := migrationBackendResult(tt.result)
+			if (err == nil) != tt.valid {
+				t.Fatalf("valid=%v err=%v", tt.valid, err)
+			}
+		})
 	}
 }
