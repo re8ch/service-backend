@@ -57,6 +57,7 @@ type agentCustodyBoundary struct {
 
 var agentCustodyKube = kubeRequest
 var agentCustodySink = cubeAgentCustodySink
+var agentCustodyLogoutIssued = cubeCustodyLogout
 var agentCustodyAuthenticate = func(ctx context.Context, s *server, token string) (identity, error) {
 	return s.authenticate(ctx, token, "admin")
 }
@@ -201,9 +202,6 @@ func (s *server) agentSessionCustody(ctx context.Context, actor identity, in age
 		if getErr != nil || record.Actor != actor.Subject || record.Target.Key != in.Target.Key || record.Receipt.PlanHash != receipt.PlanHash || !record.Receipt.Expires.Equal(receipt.Expires) || record.Receipt.Ref != receipt.Ref {
 			return agentCustodyReceipt{}, bad
 		}
-		if in.Action == "revoke" && record.Receipt.State == "revoked" {
-			return record.Receipt, nil
-		}
 		if in.Action == "seal" {
 			if record.Receipt.State == "sealed" {
 				return record.Receipt, nil
@@ -237,6 +235,9 @@ func (s *server) agentSessionCustody(ctx context.Context, actor identity, in age
 			return agentCustodyReceipt{}, err
 		}
 		if err := agentCustodySink(ctx, in.Action, in.Target, record.Receipt, in.Session); err != nil {
+			if in.Action == "seal" {
+				agentCustodyCompensate(ctx, in.Target, record.Receipt, in.Session)
+			}
 			record.Receipt.State = "recovery_required"
 			_ = update()
 			return agentCustodyReceipt{}, errors.New("custody recovery required")
@@ -247,10 +248,27 @@ func (s *server) agentSessionCustody(ctx context.Context, actor identity, in age
 			record.Receipt.State = "revoked"
 		}
 		if err := update(); err != nil {
-			return agentCustodyReceipt{}, err
+			if in.Action == "seal" {
+				// The expiry worker may have won the metadata CAS before a
+				// buffered sink write completed. Compensate here, independently
+				// of the gateway request, then let expiry recheck residuals.
+				agentCustodyCompensate(ctx, in.Target, record.Receipt, in.Session)
+			}
+			return agentCustodyReceipt{}, errors.New("custody finalization requires recovery")
 		}
 		return record.Receipt, nil
 	default:
 		return agentCustodyReceipt{}, bad
 	}
+}
+
+func agentCustodyCompensate(ctx context.Context, target agentCustodyTarget, receipt agentCustodyReceipt, session *agentCustodySession) {
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
+	defer cancel()
+	// The original verified session remains in owner memory even if a partial
+	// upload cannot be decoded. Revoke it before attempting private-file cleanup.
+	if session != nil {
+		_ = agentCustodyLogoutIssued(cleanup, target, *session)
+	}
+	_ = agentCustodySink(cleanup, "revoke", target, receipt, nil)
 }

@@ -52,7 +52,7 @@ func (s *server) expireAgentCustody(ctx context.Context, uid string, now time.Ti
 		return errors.New("expiry metadata unavailable")
 	}
 	var record agentCustodyRecord
-	if json.Unmarshal([]byte(asString(object(value["data"]), "record")), &record) != nil || record.Target.UID != uid || record.Actor == "" || record.Receipt.State == "revoked" || record.Receipt.Expires.After(now) {
+	if json.Unmarshal([]byte(asString(object(value["data"]), "record")), &record) != nil || record.Target.UID != uid || record.Actor == "" || record.Receipt.Expires.After(now) {
 		return nil
 	}
 	// Subject binds the existing approval only. Service=true distinguishes the
