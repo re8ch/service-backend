@@ -11,6 +11,7 @@ Validate and reconcile it with the read-only EdgeOne/ESA/Cloudflare snapshot:
 python operations/public-sites/validate.py
 python operations/public-sites/reconcile.py
 python operations/public-sites/shared_cdn.py --output shared-cdn-evidence.json
+python operations/public-sites/runtime.py plan
 ```
 
 Project the reviewed catalog into a provider-free payload for the corporate
@@ -72,6 +73,24 @@ CORS, CSP/response headers, custom domains, cache rules, redirects, rewrites,
 or EdgeOne/ESA/Cloudflare routing only when the site requires them, through the
 provider's reviewed configuration path. A content-only release must not rewrite
 those controls.
+
+## Runtime verification layers
+
+Runtime evidence is deliberately split instead of treating a successful build
+as proof that users can reach a site:
+
+- Origin verification is a provider readback receipt bound to the catalog
+  origin, the full source revision, immutable artifact digest, and the SHA-256
+  of the uploaded `index.html`. Validate it with `runtime.py verify-origin`.
+- Edge verification resolves the public hostname, validates the TLS chain and
+  remaining lifetime, then checks every path in the catalog health profile.
+  The scheduled `public-site-runtime-verify` workflow retains the JSON evidence.
+- Browser verification is a separate gate because hydration, viewport,
+  reduced-motion and WebGL failures cannot be inferred from HTTP success.
+
+An origin receipt is evidence only after the publishing repository reads the
+object back from the declared provider. A locally built file or an edge response
+must never be relabeled as origin evidence.
 
 If a frontend requires a server process, SSR, private credentials, queues,
 database access, or a coupled backend, it is not a static-site release. Deploy
