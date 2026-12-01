@@ -1,0 +1,77 @@
+name: Reusable static site promotion selection
+
+on:
+  workflow_call:
+    inputs:
+      source_run_id:
+        required: true
+        type: number
+      artifact_name:
+        required: true
+        type: string
+      expected_sha256:
+        required: true
+        type: string
+      target_environment:
+        required: true
+        type: string
+    outputs:
+      artifact_sha256:
+        value: ${{ jobs.select.outputs.artifact_sha256 }}
+      source_sha:
+        value: ${{ jobs.select.outputs.source_sha }}
+      brand_catalog_sha:
+        value: ${{ jobs.select.outputs.brand_catalog_sha }}
+      site_id:
+        value: ${{ jobs.select.outputs.site_id }}
+      deployment_id:
+        value: ${{ jobs.select.outputs.deployment_id }}
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  select:
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.target_environment }}
+    outputs:
+      artifact_sha256: ${{ steps.verify.outputs.artifact_sha256 }}
+      source_sha: ${{ steps.verify.outputs.source_sha }}
+      brand_catalog_sha: ${{ steps.verify.outputs.brand_catalog_sha }}
+      site_id: ${{ steps.verify.outputs.site_id }}
+      deployment_id: ${{ steps.verify.outputs.deployment_id }}
+    steps:
+      - name: Check out the pinned release contract
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .re8ch-release-contract
+      - name: Download the accepted build without rebuilding
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ inputs.artifact_name }}
+          path: ${{ runner.temp }}/static-site-release
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
+      - id: verify
+        uses: ./.re8ch-release-contract/.github/actions/static-site-release
+        with:
+          operation: verify
+          release-directory: ${{ runner.temp }}/static-site-release
+          expected-sha256: ${{ inputs.expected_sha256 }}
+      - name: Publish selected release identity
+        env:
+          ARTIFACT_SHA256: ${{ steps.verify.outputs.artifact_sha256 }}
+          SOURCE_SHA: ${{ steps.verify.outputs.source_sha }}
+          BRAND_CATALOG_SHA: ${{ steps.verify.outputs.brand_catalog_sha }}
+        run: |
+          {
+            echo "### Verified static-site promotion input"
+            echo "- Bundle SHA-256: \`$ARTIFACT_SHA256\`"
+            echo "- Source SHA: \`$SOURCE_SHA\`"
+            echo "- Brand catalog SHA: \`$BRAND_CATALOG_SHA\`"
+            echo "The provider deployment job must download this same run, artifact and digest."
+          } >> "$GITHUB_STEP_SUMMARY"
