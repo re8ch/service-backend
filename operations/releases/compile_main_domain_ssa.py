@@ -32,6 +32,7 @@ CONTRACTS = ROOT / "contracts/releases/main-domain"
 LEGACY = ROOT / "clusters/re8ch/domains/main-legacy"
 RBAC = ROOT / "clusters/re8ch/components/ops/github-actions-main-domain-executor-rbac.yaml"
 AUTHORITY = ROOT / "operations/releases/static-domain-authority.yaml"
+RETIREMENTS = ROOT / "operations/releases/existing-object-retirements.yaml"
 CLUSTER_KINDS = {
     "APIService", "ClusterRole", "ClusterRoleBinding", "CustomResourceDefinition", "Namespace",
     "Node", "PersistentVolume", "StorageClass", "ValidatingWebhookConfiguration", "MutatingWebhookConfiguration",
@@ -178,6 +179,7 @@ def canonical_admission_defaults(item: dict) -> None:
 def compile_outputs() -> dict[Path, str]:
     profiles = execution_profiles()
     retired = yaml.load(AUTHORITY.read_text(), Loader=YAML_SAFE_LOADER)["spec"].get("retiredReleases", {})
+    retirements = yaml.load(RETIREMENTS.read_text(), Loader=YAML_SAFE_LOADER).get("releases", {})
     releases: dict[tuple[str, str], list[dict]] = defaultdict(list)
     legacy: dict[str, list[dict]] = defaultdict(list)
     seen: dict[str, str] = {}
@@ -224,6 +226,14 @@ def compile_outputs() -> dict[Path, str]:
         prune = not cluster and (domain, namespace) not in retained_rbac_namespaces
         items.sort(key=identity)
         name = release_name(domain, partition)
+        retirement_refs = retirements.get(name, [])
+        for ref in retirement_refs:
+            if ref["namespace"] != namespace:
+                raise ValueError(f"retirement namespace differs from release target: {identity({'apiVersion': ref['apiVersion'], 'kind': ref['kind'], 'metadata': ref})}")
+            if ref["kind"] not in {"Deployment", "Service"}:
+                raise ValueError(f"unsupported existing-object retirement kind: {ref['kind']}")
+            if ref["kind"] in {"PersistentVolumeClaim", "PersistentVolume"}:
+                raise ValueError("storage objects cannot be retired by the existing-object primitive")
         package = OUTPUT / name
         files[package / "resources.yaml"] = dump_all(items)
         files[package / "kustomization.yaml"] = yaml.safe_dump({
@@ -243,8 +253,10 @@ def compile_outputs() -> dict[Path, str]:
                                "signer": f'https://github.com/{profile["repository"]}/{profile["workflow"]}@refs/heads/main',
                                "issuer": "https://token.actions.githubusercontent.com"},
                 "authorization": {"fieldManager": f"re8ch-release/{name}",
-                                  "resources": sorted({f'{group(x["apiVersion"])}/{x["kind"]}' for x in items}),
-                                  "objectNames": sorted({x["metadata"]["name"] for x in items}),
+                                  "resources": sorted({f'{group(x["apiVersion"])}/{x["kind"]}' for x in items} |
+                                                      {f'{group(x["apiVersion"])}/{x["kind"]}' for x in retirement_refs}),
+                                  "objectNames": sorted({x["metadata"]["name"] for x in items} |
+                                                        {x["name"] for x in retirement_refs}),
                                   "allowClusterScoped": cluster},
                 "inventory": {"digest": digest(inventory)},
                 "lifecycle": {"prune": prune, "healthTimeoutSeconds": 300,
@@ -253,6 +265,8 @@ def compile_outputs() -> dict[Path, str]:
                               "deletionAllowlist": [] if not prune else [x for x in inventory if "/PersistentVolumeClaim/" not in x]},
             },
         }
+        if retirement_refs:
+            contract["spec"]["lifecycle"]["existingObjectRetirements"] = retirement_refs
         reviewed_takeovers = {
             "main-data-storage-ops": "apps/Deployment/ops/cloudbeaver",
             "main-operations-ui-headlamp": "apps/Deployment/headlamp/headlamp",
@@ -279,7 +293,10 @@ def compile_outputs() -> dict[Path, str]:
             )
         files[CONTRACTS / f"{name}.yaml"] = yaml.safe_dump(contract, sort_keys=False)
         state_name = state_configmap_name(name)
-        namespaced_rules = role_rules([] if cluster else items, state_name, allow_delete=prune)
+        retirement_items = [{"apiVersion": ref["apiVersion"], "kind": ref["kind"],
+                             "metadata": {"name": ref["name"], "namespace": ref["namespace"]}}
+                            for ref in retirement_refs]
+        namespaced_rules = role_rules([] if cluster else items + retirement_items, state_name, allow_delete=prune)
         if name in retired:
             for rule in namespaced_rules:
                 rule["verbs"] = ["get"]

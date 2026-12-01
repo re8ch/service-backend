@@ -786,6 +786,7 @@ rules:
   resourceNames:
   - anycam-model-downloader
   - anycam-model-registry
+  - anycam-r640-minio
   verbs:
   - get
   - patch
@@ -831,6 +832,7 @@ rules:
   - services
   resourceNames:
   - anycam-model-registry
+  - anycam-r640-minio
   verbs:
   - get
   - patch
