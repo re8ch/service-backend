@@ -124,6 +124,8 @@ separate immutable artifacts. Apply
 `tenant_runtime_collaboration_workload_v1_74e9db6c` before publishing a tenant-mcp
 revision that reads `workload_subject`; then read back the column and unique
 partial index without selecting connection rows.
+Apply `tenant-runtime-collaboration-provider-credential-v1.sql` before publishing a runtime that reads `provider_credential_ref`. This additive column stores only the provider broker reference; credentials remain broker-owned.
+
 Pigsty remains responsible for database cluster topology, not
 application-schema execution. Git records the SQL, digest, and audit reference
 but is not the SQL execution control plane.
