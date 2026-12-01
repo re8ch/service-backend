@@ -491,9 +491,9 @@ spec:
             resource: re8ch.com
     - id: re8ch
       displayName: RE8CH
-      owner: re8ch/re8ch
+      owner: biziops/re8ch-corporate-site
       repository:
-        url: https://github.com/re8ch/re8ch.git
+        url: https://github.com/biziops/re8ch-corporate-site.git
         defaultBranch: main
       qualityProfile: page-speed-standard
       healthProfile: public-static-geo
