@@ -211,6 +211,23 @@ def test_dispatcher_atomically_claims_and_binds_external_execution(federation_db
     """)
     assert '"state": "running"' in updated
     assert sql("select dispatch_owner is null from core.agent_child_runs where run_ref='arc:run:3860:dispatch'") == "t"
+
+
+def test_parent_agent_can_resume_from_child_run_projection(federation_db):
+    sql, _, _ = federation_db
+    publish(sql)
+    sql(f"set role service_role; select api.claim_agent_channel_task('centurion-aurora','{TASK}','claim-projection-0001',900)")
+    sql(f"""set role service_role; select api.register_agent_child_run(
+      'centurion-aurora','{TASK}','arc:run:3860:projection','child-projection-0001',
+      'arc-copilot',null,null)""")
+    projected = sql(f"set role service_role; select * from api.agent_child_runs_for_agent('centurion-aurora','{TASK}')")
+    assert '\"runRef\": \"arc:run:3860:projection\"' in projected
+    assert "limit 100" in DISPATCH.read_text().lower()
+    assert "permission denied" in sql(
+        f"set role authenticated; select * from api.agent_child_runs_for_agent('centurion-aurora','{TASK}')",
+        expect_failure=True)
+
+
 def test_manifest_and_delivery_permissions_are_wired():
     config_map, job = list(yaml.safe_load_all(FEDERATION.read_text()))
     assert config_map["metadata"]["name"] == job["metadata"]["name"]
