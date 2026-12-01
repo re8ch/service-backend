@@ -253,6 +253,7 @@ func bindStalwartSelfIdentity(id identity, spec map[string]any) (map[string]any,
 }
 
 func (s *server) registerServiceTools(ms *mcp.Server) {
+	s.registerToolPublication(ms)
 	definitions, err := legacyDefinitions()
 	if err != nil {
 		panic(err)
