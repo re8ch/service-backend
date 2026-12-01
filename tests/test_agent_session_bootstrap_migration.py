@@ -2,24 +2,29 @@ import hashlib
 from pathlib import Path
 
 import yaml
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-PATH = ROOT / 'operations/supabase-identity/agent-session-bootstrap.yaml'
 
 
-def test_bootstrap_migration_preserves_reviewed_owner_sql_and_fixed_identity_target():
-    cm, job = list(yaml.safe_load_all(PATH.read_text()))
+
+@pytest.mark.parametrize('manifest,source,fingerprints', [
+    ('agent-session-bootstrap.yaml', '2d3275a892b4c413aa16f3941e556e2687b7e5da', {
+        'auth-owner.sql': '994017cee78e514f27e2c76123acfa4142195953',
+        'identity-owner.sql': '3ac709be913e1525e2e1cbde03773b810fab8149'}),
+    ('agent-one-time-session.yaml', 'c0e35d1227da357a10377a06499bf2cd0094a621', {
+        'auth-owner.sql': '540f07c5953ceac1529c023d305540d2f14a2930',
+        'identity-owner.sql': '005384c3ac0cb4194a21f29c4449a382d00bbcae'}),
+])
+def test_bootstrap_migration_preserves_reviewed_owner_sql_and_fixed_identity_target(manifest, source, fingerprints):
+    cm, job = list(yaml.safe_load_all((ROOT / 'operations/supabase-identity' / manifest).read_text()))
     assert [cm['kind'], job['kind']] == ['ConfigMap', 'Job']
     assert cm['immutable'] is True
     for item in (cm, job):
         assert item['metadata']['namespace'] == 'supabase-identity'
         assert item['metadata']['annotations']['delivery.re8ch.com/source-ref'].endswith(
-            '/2d3275a892b4c413aa16f3941e556e2687b7e5da')
+            '/' + source)
     assert cm['metadata']['name'] == job['metadata']['name']
-    fingerprints = {
-        'auth-owner.sql': '994017cee78e514f27e2c76123acfa4142195953',
-        'identity-owner.sql': '3ac709be913e1525e2e1cbde03773b810fab8149',
-    }
     for name, expected in fingerprints.items():
         content = cm['data'][name].encode()
         assert hashlib.sha1(f'blob {len(content)}\0'.encode() + content).hexdigest() == expected
