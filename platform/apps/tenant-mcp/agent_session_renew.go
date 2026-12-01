@@ -146,7 +146,9 @@ func (s *server) agentSessionRenewCustody(ctx context.Context, actor identity, i
 		}
 		if agentCustodySink(ctx, "reseal", in.Target, rec.Receipt, in.Session) != nil {
 			// Keep old native session and file; revoke only the new session.
-			if agentCustodySink(ctx, "renew-rollback", in.Target, rec.Receipt, nil) == nil {
+			rollbackErr := agentCustodySink(ctx, "renew-rollback", in.Target, rec.Receipt, nil)
+			var restored agentRenewalRestoredError
+			if rollbackErr == nil || errors.As(rollbackErr, &restored) {
 				_ = agentCustodyLogoutIssued(ctx, in.Target, *in.Session)
 			}
 			rec.Receipt.State = "recovery_required"
@@ -167,7 +169,9 @@ func (s *server) agentSessionRenewCustody(ctx context.Context, actor identity, i
 				if observed.Receipt.State == "sealing" && nextRV == rv {
 					current = fresh
 					rec = observed
-					if agentCustodySink(ctx, "renew-rollback", in.Target, rec.Receipt, nil) == nil {
+					rollbackErr := agentCustodySink(ctx, "renew-rollback", in.Target, rec.Receipt, nil)
+					var restored agentRenewalRestoredError
+					if rollbackErr == nil || errors.As(rollbackErr, &restored) {
 						_ = agentCustodyLogoutIssued(ctx, in.Target, *in.Session)
 					}
 					rec.Receipt.State = "recovery_required"

@@ -10,6 +10,12 @@ import (
 	"time"
 )
 
+type agentRenewalRestoredError struct{}
+
+func (agentRenewalRestoredError) Error() string {
+	return "prior custody restored; private cleanup requires recovery"
+}
+
 const agentCustodyBackupPath = "/root/.re8ch/session.previous"
 
 type agentCustodyFile struct {
@@ -126,6 +132,11 @@ func cubeRenewSink(ctx context.Context, action string, t agentCustodyTarget, r a
 					return e
 				}
 				restore = false
+				if backup != nil {
+					if e = cubeRenewRemove(ctx, base, agentCustodyBackupPath); e != nil {
+						return agentRenewalRestoredError{}
+					}
+				}
 			}
 		}
 		if restore {
@@ -135,18 +146,21 @@ func cubeRenewSink(ctx context.Context, action string, t agentCustodyTarget, r a
 		}
 		if revokeNew != nil {
 			if e = cubeCustodyLogout(ctx, t, revokeNew.Session); e != nil {
-				return e
+				return agentRenewalRestoredError{}
 			}
 		}
 		pending, e := cubeRenewRead(ctx, base, "/root/.re8ch/session.pending", t, r, false)
 		if e != nil {
-			return e
+			return agentRenewalRestoredError{}
 		}
 		if pending != nil {
 			if e = cubeCustodyLogout(ctx, t, pending.Session); e != nil {
-				return e
+				return agentRenewalRestoredError{}
 			}
-			return cubeRenewRemove(ctx, base, "/root/.re8ch/session.pending")
+			if e = cubeRenewRemove(ctx, base, "/root/.re8ch/session.pending"); e != nil {
+				return agentRenewalRestoredError{}
+			}
+			return nil
 		}
 		return nil
 	}

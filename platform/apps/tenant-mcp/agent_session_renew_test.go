@@ -236,3 +236,33 @@ func renewalStoredState(v any) string {
 	_ = json.Unmarshal([]byte(v.(map[string]any)["data"].(map[string]string)["record"]), &r)
 	return r.Receipt.State
 }
+func TestRenewalRestoredOldSessionStillRevokesNewWhenPendingCleanupFails(t *testing.T) {
+	s, id, in, _, events := renewalFixture(t)
+	ctx := context.Background()
+	p, _ := s.agentSessionCustody(ctx, id, in)
+	in.Action = "renew-reserve"
+	in.Receipt = p
+	r, e := s.agentSessionCustody(ctx, id, in)
+	if e != nil {
+		t.Fatal(e)
+	}
+	agentCustodySink = func(_ context.Context, a string, _ agentCustodyTarget, _ agentCustodyReceipt, _ *agentCustodySession) error {
+		*events = append(*events, a)
+		if a == "reseal" {
+			return errors.New("partial upload")
+		}
+		if a == "renew-rollback" {
+			return agentRenewalRestoredError{}
+		}
+		return nil
+	}
+	in.Action = "reseal"
+	in.Receipt = r
+	in.Session = &agentCustodySession{Access: "new-private", Refresh: "new-refresh", ExpiresIn: 3600}
+	if _, e = s.agentSessionCustody(ctx, id, in); e == nil {
+		t.Fatal("cleanup failure hidden")
+	}
+	if strings.Join(*events, ",") != "reseal,renew-rollback,logout-new" {
+		t.Fatal(*events)
+	}
+}
