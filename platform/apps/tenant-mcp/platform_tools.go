@@ -552,6 +552,14 @@ func (s *server) registerPlatformTools(ms *mcp.Server) {
 			result, err := callNativePlatformTool(ctx, s, "harbor.openoauth.reconcile", input)
 			return result, nil, err
 		})
+	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("platform_harbor_openoauth_identity_migrate"), Name: "platform_harbor_openoauth_identity_migrate", Description: "Preview or apply the fixed membership-preserving Harbor local-user to pg-identity migration before the OIDC cutover. Four one-to-one verified bindings, the exact planHash, and Re8ch Admin membership are required; project_member rows are never changed.", InputSchema: json.RawMessage(`{"type":"object","properties":{"bindings":{"type":"array","minItems":4,"maxItems":4,"items":{"type":"object","properties":{"userId":{"type":"integer","minimum":2},"subject":{"type":"string","pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"},"credentialRef":{"type":"string","pattern":"^credential://harbor/[a-z0-9](?:[-a-z0-9]*[a-z0-9])?/[0-9a-f]{32}$"}},"required":["userId","subject"],"additionalProperties":false}},"apply":{"type":"boolean","default":false},"planHash":{"type":"string","pattern":"^[0-9a-f]{64}$"}},"required":["bindings"],"additionalProperties":false}`)},
+		func(ctx context.Context, _ *mcp.CallToolRequest, input map[string]any) (*mcp.CallToolResult, any, error) {
+			if _, err := platformIdentity(ctx); err != nil {
+				return nil, nil, err
+			}
+			result, err := callNativePlatformTool(ctx, s, "harbor.openoauth.identity-migrate", input)
+			return result, nil, err
+		})
 	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("platform_postgres_admin_sql"), Name: "platform_postgres_admin_sql", Description: "Run bounded SQL against the adopted pg-re8ch PostgreSQL authority. The active organization must be admin. Read the governance inventory first; writes require its exact inventoryHash, approvalId, preview planHash, and idempotencyKey. Credential material is never returned.", InputSchema: json.RawMessage(`{"type":"object","properties":{"database":{"type":"string"},"sql":{"type":"string"},"readOnly":{"type":"boolean","default":true},"transactional":{"type":"boolean","default":true},"approvalId":{"type":"string"},"inventoryHash":{"type":"string","pattern":"^[0-9a-f]{64}$"},"idempotencyKey":{"type":"string","minLength":8,"maxLength":128},"apply":{"type":"boolean","default":false},"planHash":{"type":"string"},"maxRows":{"type":"integer","minimum":1,"maximum":1000,"default":100},"timeoutSeconds":{"type":"integer","minimum":1,"maximum":120,"default":30}},"required":["database","sql"],"additionalProperties":false}`)},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input map[string]any) (*mcp.CallToolResult, any, error) {
 			result, err := s.callAdminDatabaseSQL(ctx, input)
