@@ -38,14 +38,19 @@ def test_primary_hostname_must_be_declared():
 
 def test_origins_are_isolated_by_deployment():
     changed = copy.deepcopy(catalog())
-    global_origin = changed["spec"]["sites"][0]["deployments"][0]["origin"]
-    changed["spec"]["sites"][0]["deployments"][1]["origin"] = global_origin
+    re8ch = next(site for site in changed["spec"]["sites"] if site["id"] == "re8ch")
+    global_origin = re8ch["deployments"][0]["origin"]
+    re8ch["deployments"][1]["origin"] = global_origin
     with pytest.raises(AssertionError, match="isolated origin reused"):
         validator.validate(changed)
 
 
 def test_static_delivery_uses_direct_or_compiled_artifacts_and_native_publishers():
-    deployments = catalog()["spec"]["sites"][0]["deployments"]
+    deployments = [
+        deployment
+        for site in catalog()["spec"]["sites"]
+        for deployment in site["deployments"]
+    ]
     assert {item["build"]["mode"] for item in deployments} <= {"direct", "compiled"}
     assert {item["publish"]["tool"] for item in deployments} == {
         "cloudflare-wrangler", "tencent-cos-api",
@@ -55,7 +60,8 @@ def test_static_delivery_uses_direct_or_compiled_artifacts_and_native_publishers
 
 def test_publisher_must_match_the_origin_provider():
     changed = copy.deepcopy(catalog())
-    changed["spec"]["sites"][0]["deployments"][1]["publish"]["tool"] = "cloudflare-wrangler"
+    re8ch = next(site for site in changed["spec"]["sites"] if site["id"] == "re8ch")
+    re8ch["deployments"][1]["publish"]["tool"] = "cloudflare-wrangler"
     with pytest.raises(AssertionError, match="does not match origin"):
         validator.validate(changed)
 
@@ -68,11 +74,16 @@ def test_headlamp_snapshot_is_current():
         "global": "healthy",
         "china": "healthy",
     }
+    compocv = next(site for site in payload["sites"] if site["id"] == "compocv")
+    assert {item["id"]: item["status"] for item in compocv["deployments"]} == {
+        "china": "healthy",
+    }
 
 
-def test_quality_matrix_contains_both_re8ch_deployments():
+def test_quality_matrix_contains_all_catalog_deployments():
     rows = quality.matrix(catalog()["spec"])
     assert {(row["site"], row["deployment"]) for row in rows} == {
+        ("compocv", "china"),
         ("re8ch", "global"),
         ("re8ch", "china"),
     }

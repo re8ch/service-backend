@@ -9,8 +9,11 @@ operations or GitHub. The cloud intake cannot return Kubernetes commands.
 ## Protocol boundary
 
 The authenticated identity is a projected, short-lived ServiceAccount token
-with a receipt-specific audience. The cloud binds its subject, ServiceAccount
-UID, cluster reference and cluster-binding digest to one registered cluster.
+with the receipt-specific audience
+`https://receipts.tools.re8ch.com/v1/intake`. The cloud binds its subject,
+ServiceAccount UID, cluster reference and cluster-binding digest to one
+registered cluster. The first verified UID is persisted with the intake ledger;
+a later same-name ServiceAccount replacement is rejected.
 The body must contain the same cluster reference and binding digest. A mismatch
 is rejected before a receipt is recorded. No GitHub App private key or other
 long-lived cloud credential belongs in the cluster.
@@ -57,16 +60,16 @@ remain GitHub workflow evidence and cannot be attributed as a cluster receipt.
 
 The checked-in deployment initially watches only `observability-system`. Its
 ServiceAccount has namespaced read-only ConfigMap access and a ten-minute token
-projected specifically for `https://receipts.re8ch.com/v1/intake`. Deployment
+projected specifically for `https://receipts.tools.re8ch.com/v1/intake`. Deployment
 requires two reviewed external inputs:
 
 - `gitops-events/receipt-cluster-binding` ConfigMap key `digest`, equal to the
   active registered binding digest for cluster `re8ch`;
-- a cloud ingress at the configured URL that verifies the projected token
-  issuer, audience, subject and ServiceAccount UID before invoking the bounded
-  intake.
+- the `receipts.tools.re8ch.com/v1/intake` PublicEdge verifies the projected
+  token through Kubernetes TokenReview before invoking the bounded intake.
 
-The reference intake persists receipts and a monotonic projection in SQLite,
+The intake persists receipts, the pinned ServiceAccount UID, and a monotonic
+projection in an RWO SQLite ledger,
 rejects target/binding mismatches and body collisions, and returns only the
 narrow acknowledgement schema. The reverse proxy/OIDC verifier is deliberately
 outside the Python handler; unverified request headers are not an identity.

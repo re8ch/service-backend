@@ -132,7 +132,7 @@ class CloudIntake:
         validate_schema(receipt, "cluster-release-receipt.schema.json")
         cluster = receipt["cluster"]
         registered = self.bindings.get(identity.get("subject", ""))
-        if not registered or identity.get("audience") != "https://receipts.re8ch.com/v1/intake":
+        if not registered or identity.get("audience") != "https://receipts.tools.re8ch.com/v1/intake":
             raise IntakeRejected("unregistered receipt identity")
         if (registered.get("clusterRef") != cluster["ref"]
                 or registered.get("bindingDigest") != cluster["bindingDigest"]):
