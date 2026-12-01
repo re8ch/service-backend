@@ -61,7 +61,7 @@ CATALOG: dict[str, dict[str, Any]] = {
         "plans": ["pull", "build-push", "project-admin"], "regions": ["global", "loudi"],
         "parameters": {"project", "quotaGiB", "robotDurationDays", "identityUserRef"},
         "meters": {"artifact_storage": "GiB-hour", "pull_bytes": "byte", "push_bytes": "byte", "scans": "scan"},
-        "adapter": "harbor-project-rbac", "accessUnit": "ProjectMembershipRobot", "bindings": ["identity:oauth-web", "project:membership", "access:broker-reference"],
+        "adapter": "harbor-project-rbac", "accessUnit": "ProjectMembershipRobot", "bindings": ["identity:oauth-web", "project:membership", "access:broker-reference", "kubernetes:image-pull-secret"],
     },
     "observability.grafana.v1": {
         "plans": ["viewer", "editor"], "regions": ["global", "loudi"],

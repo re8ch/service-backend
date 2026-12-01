@@ -211,8 +211,6 @@ def test_dispatcher_atomically_claims_and_binds_external_execution(federation_db
     """)
     assert '"state": "running"' in updated
     assert sql("select dispatch_owner is null from core.agent_child_runs where run_ref='arc:run:3860:dispatch'") == "t"
-
-
 def test_manifest_and_delivery_permissions_are_wired():
     config_map, job = list(yaml.safe_load_all(FEDERATION.read_text()))
     assert config_map["metadata"]["name"] == job["metadata"]["name"]

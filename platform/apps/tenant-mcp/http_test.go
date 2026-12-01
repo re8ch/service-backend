@@ -541,7 +541,7 @@ func TestSkillAdminEndpointRequiresSeparateCredential(t *testing.T) {
 func TestPublishedToolCatalogParity(t *testing.T) {
 	s := testServer(t)
 	t.Setenv("SERVICE_API_TOKEN", "backend-secret")
-	request := httptest.NewRequest("POST", "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`))
+	request := httptest.NewRequest("POST", "/plugin/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`))
 	request.Header.Set("Authorization", "Bearer backend-secret")
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json, text/event-stream")
@@ -560,10 +560,6 @@ func TestPublishedToolCatalogParity(t *testing.T) {
 		} `json:"result"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
-	legacy, err := legacyDefinitions()
-	if err != nil {
 		t.Fatal(err)
 	}
 	names := map[string]bool{}
@@ -586,42 +582,66 @@ func TestPublishedToolCatalogParity(t *testing.T) {
 			}
 		}
 	}
-	hiddenAliases := 0
-	for name := range legacy {
-		if strings.HasPrefix(name, "artc_") {
-			if names[name] {
-				t.Errorf("tenant-specific tool %s leaked into generic catalog", name)
-			}
-			continue
-		}
-		if alias, ok := toolAliases[name]; ok {
-			hiddenAliases++
-			if names[name] {
-				t.Errorf("compatibility alias %s leaked into generic catalog", name)
-			}
-			if !names[alias.Canonical] {
-				t.Errorf("compatibility alias %s has unpublished canonical tool %s", name, alias.Canonical)
-			}
-			continue
-		}
+	for _, name := range []string{
+		"tenant_access_status", "tenant_organization_context_list", "tenant_organization_context_select",
+		"tenant_self_service_capabilities", "agent_directory_list",
+		"dynamic_skill_search", "dynamic_skill_load", "dynamic_skill_submit",
+		"service_catalog_list", "service_instance_plan", "service_instance_create",
+		"service_instance_list", "service_instance_get", "service_instance_update",
+		"service_instance_suspend", "service_instance_resume", "service_instance_delete",
+		"byoc_cluster_register", "byoc_registration_list", "byoc_connection_list", "byoc_connection_revoke",
+		"monitoring_catalog", "monitoring_query", "monitoring_analyze", "monitoring_dashboard",
+		"runtime_image_catalog", "runtime_image_manage", "runtime_image_build",
+	} {
 		if !names[name] {
-			t.Errorf("missing tenant tool %s", name)
+			t.Errorf("missing V3 public entrypoint %s", name)
 		}
 	}
-	for _, name := range []string{"tenant_access_status", "tenant_credits_wallets_list", "tenant_organization_context_list", "tenant_organization_context_select", "tenant_self_service_capabilities", "agent_directory_list", "service_instance_capabilities", "service_instance_invoke", "dynamic_skill_search", "dynamic_skill_load", "dynamic_skill_submit", "oauth_application_register_litellm", "oauth_application_register_platform_service", "oauth_application_lifecycle_set", "platform_litellm_openoauth_credential_project", "platform_service_openoauth_credential_project", "platform_harbor_openoauth_reconcile", "platform_harbor_openoauth_identity_migrate", "platform_database_governance_inventory", "platform_postgres_admin_sql", "platform_observability_status", "platform_stalwart_status", "platform_stalwart_admin", "platform_collaboration_adopt", "platform_agent_session_bootstrap", "platform_kubernetes_resource_read", "platform_kubernetes_resource_apply", "platform_kubernetes_resource_delete", "platform_nodes_list", "platform_nodes_get", "platform_nodes_reachability", "platform_node_ssh_exec", "ssh_broker_targets_list", "platform_kubectl_exec", "reconcile_control_plane_authentication_config"} {
-
-		if !names[name] {
-			t.Errorf("missing dynamic skill tool %s", name)
+	for name := range names {
+		if isLegacyPublicProviderTool(name) {
+			t.Errorf("legacy provider operation %s leaked into the V3 catalog", name)
 		}
 	}
 	if strings.Contains(response.Body.String(), `"name":"github_governance"`) {
 		t.Fatal("GitHub governance leaked as a separately registered MCP tool")
 	}
-	if !names["platform_cluster_bindings_list"] {
-		t.Fatal("missing callable cluster binding directory")
-	}
-	if len(names) != len(legacy)-hiddenAliases+33 {
-		t.Fatalf("published %d tools, expected %d", len(names), len(legacy)-hiddenAliases+33)
+}
+
+func isLegacyPublicProviderTool(name string) bool {
+	return strings.HasPrefix(name, "platform_") ||
+		strings.HasPrefix(name, "grafana_") ||
+		strings.HasPrefix(name, "harbor_") ||
+		strings.HasPrefix(name, "tenant_kubernetes_")
+}
+
+func TestHiddenProviderOperationsRemainCallableForCompatibility(t *testing.T) {
+	s := testServer(t)
+	t.Setenv("SERVICE_API_TOKEN", "backend-secret")
+	for _, name := range []string{
+		"tenant_kubernetes_get",
+		"platform_kubectl_exec",
+		"grafana_query",
+		"harbor_project_get",
+	} {
+		body, err := json.Marshal(map[string]any{
+			"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+			"params": map[string]any{"name": name, "arguments": map[string]any{}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := httptest.NewRequest("POST", "/mcp", strings.NewReader(string(body)))
+		request.Header.Set("Authorization", "Bearer backend-secret")
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Accept", "application/json, text/event-stream")
+		response := httptest.NewRecorder()
+		s.handler().ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("compatibility call %s returned status %d: %s", name, response.Code, response.Body.String())
+		}
+		if strings.Contains(response.Body.String(), "unknown tool") {
+			t.Errorf("hidden provider operation %s is no longer callable", name)
+		}
 	}
 }
 

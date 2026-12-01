@@ -2,7 +2,7 @@ import base64
 import unittest
 from datetime import datetime, timezone
 
-from core import (DEFAULT_NODES, MONTHLY_SOFT_LIMIT, Node, Publication, RuntimeTarget, authorization, canonical_subject, clash_meta_import_url, issue_token, mihomo_config,
+from core import (DEFAULT_NODES, MONTHLY_SOFT_LIMIT, TRANSPORT_QUALIFIED_PUBLICATION_IDS, Node, Publication, RuntimeTarget, authorization, canonical_subject, clash_meta_import_url, issue_token, mihomo_config,
                   node_uri, proxy_password, public_node, shadowrocket_config, shadowrocket_import_url,
                   subscription_body, subscription_headers, v2box_config_import_url,
                   v2box_subscription_body, v2box_subscription_import_url, verify_token)
@@ -44,7 +44,7 @@ class SubscriptionTests(unittest.TestCase):
 
     def test_subscription_uses_publication_not_runtime_target(self):
         raw = base64.b64decode(subscription_body("credential")).decode()
-        self.assertEqual(len(raw.strip().splitlines()), 6)
+        self.assertEqual(len(raw.strip().splitlines()), 4)
         self.assertNotIn("anytls://credential@us-ca.access.re8ch.com:443", raw)
         self.assertIn("anytls://credential@direct-la.access.re8ch.com:24443", raw)
         self.assertNotIn("personal-access-us-ca", raw)
@@ -53,8 +53,8 @@ class SubscriptionTests(unittest.TestCase):
         self.assertIn("anytls://credential@direct-cn.access.re8ch.com:24443", raw)
         self.assertIn("anytls://credential@direct-kl.access.re8ch.com:24443", raw)
         self.assertNotIn("direct-kl.access.re8ch.com:25443", raw)
-        self.assertIn("anytls://credential@179.253.231.159:24443", raw)
-        self.assertIn("anytls://credential@2.28.106.230:24443", raw)
+        self.assertNotIn("anytls://credential@179.253.231.159:24443", raw)
+        self.assertNotIn("anytls://credential@2.28.106.230:24443", raw)
         self.assertNotIn("direct-cn.access.re8ch.com:24444", raw)
         status = public_node(DEFAULT_NODES[1])
         self.assertEqual(status["server"], "us-ca.access.re8ch.com")
@@ -104,7 +104,8 @@ class SubscriptionTests(unittest.TestCase):
         self.assertLess(config.index("DOMAIN-SUFFIX,cloud.tencent.com,DIRECT"), config.index("MATCH,PROXY"))
         self.assertIn("name: CODEX-STABLE", config)
         self.assertIn("  - name: AUTO\n    type: fallback", config)
-        self.assertIn('      - LA-PREFERRED\n      - "🇩🇪 Edge Direct · 德国 Falkenstein · AnyTLS"\n      - DIRECT', config)
+        self.assertIn('      - LA-PREFERRED\n      - DIRECT', config)
+        self.assertNotIn("德国 Falkenstein", config)
 
     def test_unreviewed_runtime_nodes_cannot_change_locked_groups(self):
         dynamic = (
@@ -113,24 +114,35 @@ class SubscriptionTests(unittest.TestCase):
             Node("edge-access-overseas-flk", "DE", Publication("anytls", "2.28.106.230", 24443, "access.re8ch.com"), RuntimeTarget("edge-access-anytls", "edge-access-anytls", "de-fsn", 400)),
         )
         mihomo = mihomo_config("credential", "token", "https://sub.access.re8ch.com", DEFAULT_NODES + dynamic).decode()
-        self.assertIn('  - name: AUTO\n    type: fallback\n    url: https://www.gstatic.com/generate_204\n    interval: 600\n    proxies:\n      - LA-PREFERRED\n      - "🇩🇪 Edge Direct · 德国 Falkenstein · AnyTLS"\n      - DIRECT', mihomo)
+        self.assertIn('  - name: AUTO\n    type: fallback\n    url: https://www.gstatic.com/generate_204\n    interval: 600\n    proxies:\n      - LA-PREFERRED\n      - DIRECT', mihomo)
         self.assertNotIn('name: "LA 1"', mihomo)
-        self.assertIn('  - name: LA-PREFERRED\n    type: url-test\n    url: https://www.gstatic.com/generate_204\n    interval: 600\n    tolerance: 80\n    proxies:\n      - "🇺🇸 Edge Direct · 洛杉矶 1 · AnyTLS"\n      - "🇺🇸 Edge Direct · 洛杉矶 2 · AnyTLS"', mihomo)
+        self.assertIn('  - name: LA-PREFERRED\n    type: url-test\n    url: https://www.gstatic.com/generate_204\n    interval: 600\n    tolerance: 80\n    proxies:\n      - "🇺🇸 Edge Direct · 洛杉矶 1 · AnyTLS"\n      - "🇺🇸 Edge Direct · 洛杉矶 1 · Hysteria2"', mihomo)
+        self.assertNotIn("179.253.231.159", mihomo)
+        self.assertNotIn("2.28.106.230", mihomo)
         shadowrocket = shadowrocket_config("credential", "token", "https://sub.access.re8ch.com", DEFAULT_NODES + dynamic).decode()
-        self.assertIn("AUTO = fallback, LA-PREFERRED, 🇩🇪 Edge Direct · 德国 Falkenstein · AnyTLS, DIRECT", shadowrocket)
+        self.assertIn("AUTO = fallback, LA-PREFERRED, DIRECT", shadowrocket)
         self.assertNotIn("LA 1 = anytls", shadowrocket)
-        self.assertIn("LA-PREFERRED = url-test, 🇺🇸 Edge Direct · 洛杉矶 1 · AnyTLS, 🇺🇸 Edge Direct · 洛杉矶 2 · AnyTLS", shadowrocket)
+        self.assertIn("LA-PREFERRED = url-test, 🇺🇸 Edge Direct · 洛杉矶 1 · AnyTLS, 🇺🇸 Edge Direct · 洛杉矶 1 · Hysteria2", shadowrocket)
+        self.assertNotIn("179.253.231.159", shadowrocket)
+        self.assertNotIn("2.28.106.230", shadowrocket)
 
-    def test_second_la_discovery_keeps_first_la_publication_preferred(self):
+    def test_unqualified_discovery_cannot_republish_withdrawn_endpoints(self):
         dynamic = (
             Node("edge-access-overseas-la-2", "LA 2", Publication("anytls", "179.253.231.159", 24443, "access.re8ch.com"), RuntimeTarget("edge-access-anytls", "edge-access-anytls", "us-ca", 1000)),
             Node("edge-access-overseas-flk", "DE", Publication("anytls", "2.28.106.230", 24443, "access.re8ch.com"), RuntimeTarget("edge-access-anytls", "edge-access-anytls", "de-fsn", 400)),
         )
         shadowrocket = shadowrocket_config("credential", "token", "https://sub.access.re8ch.com", DEFAULT_NODES + dynamic).decode()
-        self.assertIn("LA-PREFERRED = url-test, 🇺🇸 Edge Direct · 洛杉矶 1 · AnyTLS, 🇺🇸 Edge Direct · 洛杉矶 2 · AnyTLS, 🇺🇸 Edge Direct · 洛杉矶 1 · Hysteria2", shadowrocket)
-        self.assertIn("AUTO = fallback, LA-PREFERRED, 🇩🇪 Edge Direct · 德国 Falkenstein · AnyTLS, DIRECT", shadowrocket)
+        self.assertIn("LA-PREFERRED = url-test, 🇺🇸 Edge Direct · 洛杉矶 1 · AnyTLS, 🇺🇸 Edge Direct · 洛杉矶 1 · Hysteria2", shadowrocket)
+        self.assertIn("AUTO = fallback, LA-PREFERRED, DIRECT", shadowrocket)
+        self.assertNotIn("179.253.231.159", shadowrocket)
+        self.assertNotIn("2.28.106.230", shadowrocket)
         mihomo = mihomo_config("credential", "token", "https://sub.access.re8ch.com", DEFAULT_NODES + dynamic).decode()
-        self.assertIn('      - "🇺🇸 Edge Direct · 洛杉矶 1 · AnyTLS"\n      - "🇺🇸 Edge Direct · 洛杉矶 2 · AnyTLS"\n      - "🇺🇸 Edge Direct · 洛杉矶 1 · Hysteria2"', mihomo)
+        self.assertIn('      - "🇺🇸 Edge Direct · 洛杉矶 1 · AnyTLS"\n      - "🇺🇸 Edge Direct · 洛杉矶 1 · Hysteria2"', mihomo)
+
+    def test_transport_qualification_is_separate_from_locked_intent(self):
+        self.assertEqual(TRANSPORT_QUALIFIED_PUBLICATION_IDS, {
+            "direct-la-anytls", "direct-la-hysteria2", "direct-kl-anytls", "direct-cn-anytls",
+        })
 
     def test_mihomo_forces_todesk_process_and_domains_direct(self):
         config = mihomo_config("credential", "token", "https://sub.access.re8ch.com").decode()
@@ -156,12 +168,13 @@ class SubscriptionTests(unittest.TestCase):
         self.assertIn("[Proxy Group]", config)
         self.assertIn("PROXY = select, AUTO, CODEX-STABLE", config)
         self.assertIn("CODEX-STABLE = select, AUTO", config)
-        self.assertIn("AUTO = fallback, LA-PREFERRED, 🇩🇪 Edge Direct · 德国 Falkenstein · AnyTLS, DIRECT", config)
-        self.assertIn("LA-PREFERRED = url-test, 🇺🇸 Edge Direct · 洛杉矶 1 · AnyTLS, 🇺🇸 Edge Direct · 洛杉矶 2 · AnyTLS, 🇺🇸 Edge Direct · 洛杉矶 1 · Hysteria2", config)
-        self.assertIn("🇩🇪 Edge Direct · 德国 Falkenstein · AnyTLS = anytls, 2.28.106.230, 24443", config)
+        self.assertIn("AUTO = fallback, LA-PREFERRED, DIRECT", config)
+        self.assertIn("LA-PREFERRED = url-test, 🇺🇸 Edge Direct · 洛杉矶 1 · AnyTLS, 🇺🇸 Edge Direct · 洛杉矶 1 · Hysteria2", config)
+        self.assertNotIn("179.253.231.159", config)
+        self.assertNotIn("2.28.106.230", config)
         self.assertIn("🇨🇳 Edge Direct · 娄底 · AnyTLS = anytls, direct-cn.access.re8ch.com, 24443", config)
         self.assertIn("🤖 AI = select, CODEX-STABLE, PROXY, AUTO, DIRECT", config)
-        self.assertIn("update-url = https://sub.access.re8ch.com/s/token/shadowrocket.conf?v=20261202-subscription-renewal-3", config)
+        self.assertIn("update-url = https://sub.access.re8ch.com/s/token/shadowrocket.conf?v=20261202-transport-qualified-4", config)
         self.assertIn("skip-proxy = 192.168.0.0/16", config)
         self.assertIn("dns-server = https://1.1.1.1/dns-query, https://dns.google/dns-query", config)
         self.assertIn("fallback-dns-server = https://dns.alidns.com/dns-query, https://doh.pub/dns-query", config)

@@ -15,7 +15,7 @@ from urllib.parse import quote, urlencode
 MONTHLY_SOFT_LIMIT = 300 * 1024**3
 AUTH_MAX_STALE_SECONDS = 24 * 60 * 60
 PROFILE_TITLE = "access re8ch com"
-SHADOWROCKET_PROFILE_REVISION = "20261202-subscription-renewal-3"
+SHADOWROCKET_PROFILE_REVISION = "20261202-transport-qualified-4"
 SUBSCRIPTION_RENEWAL_GRACE_SECONDS = 30 * 86400
 
 # Client subscriptions are reviewed desired state, not a projection of either
@@ -26,6 +26,17 @@ LOCKED_PUBLICATION_IDS = frozenset({
     "direct-la-hysteria2",
     "direct-la2-anytls",
     "direct-de-anytls",
+    "direct-kl-anytls",
+    "direct-cn-anytls",
+})
+
+# Publication intent and transport qualification are separate contracts.  The
+# locked set is stable across cluster discovery, while this set is advanced
+# only after an independent probe reaches the declared public listener.  A
+# declared EndpointSlice or Ready control-plane object is not qualification.
+TRANSPORT_QUALIFIED_PUBLICATION_IDS = frozenset({
+    "direct-la-anytls",
+    "direct-la-hysteria2",
     "direct-kl-anytls",
     "direct-cn-anytls",
 })
@@ -128,10 +139,19 @@ def publication_enabled(node: Node) -> bool:
     return node.node_id in LOCKED_PUBLICATION_IDS
 
 
+def publication_qualified(node: Node) -> bool:
+    return (
+        publication_enabled(node)
+        and node.node_id in TRANSPORT_QUALIFIED_PUBLICATION_IDS
+        and node.runtime.healthy
+        and node.runtime.qualified_mbps >= 100
+    )
+
+
 def published_nodes(nodes: tuple[Node, ...] = DEFAULT_NODES) -> tuple[Node, ...]:
     published, endpoints = [], set()
     for node in nodes:
-        if not (publication_enabled(node) and node.runtime.healthy and node.runtime.qualified_mbps >= 100):
+        if not publication_qualified(node):
             continue
         endpoint = (node.protocol, node.server, node.port)
         if endpoint in endpoints:
@@ -158,14 +178,15 @@ def public_node(node: Node) -> dict:
     # Runtime Service/listener names are control-plane details.  Status clients
     # receive only publication data plus non-sensitive qualification signals.
     enabled = publication_enabled(node)
+    qualified = publication_qualified(node)
     return {
         "id": node.node_id,
         "name": node.name,
         **asdict(node.publication),
         "region": node.runtime.region,
-        "healthy": enabled and node.runtime.healthy,
+        "healthy": qualified,
         "qualifiedMbps": node.runtime.qualified_mbps,
-        "qualified": enabled and node.runtime.healthy and node.runtime.qualified_mbps >= 100,
+        "qualified": qualified,
     }
 
 

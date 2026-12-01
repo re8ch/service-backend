@@ -73,6 +73,31 @@ def test_credential_reference_rejects_cross_tenant():
         store.get("credential://grafana/qwen/" + "a" * 32, "ledger")
 
 
+def test_dockerconfig_projection_removes_legacy_annotation_and_uses_ssa(monkeypatch):
+    store = harbor.KubernetesCredentialStore("credential-broker")
+    reference = "credential://harbor/ledger/" + "a" * 32
+    monkeypatch.setattr(store, "get", lambda *_args: {"username": "robot", "password": "write-only"})
+    calls = []
+
+    class Result:
+        def __init__(self, returncode=0, stderr=b""):
+            self.returncode = returncode
+            self.stderr = stderr
+
+    def run(argv, **kwargs):
+        calls.append((argv, kwargs.get("input")))
+        return Result()
+
+    monkeypatch.setattr(harbor.subprocess, "run", run)
+    result = store.inject_dockerconfig(reference, "ledger", "re8ch-ledger", "harbor-ledger-pull", "registry.re8ch.com")
+    assert calls[0][0][-5:] == ["get", "secret", "harbor-ledger-pull", "-o", "name"]
+    assert calls[1][0][-4:] == ["secret", "harbor-ledger-pull", "kubectl.kubernetes.io/last-applied-configuration-", "--overwrite"]
+    assert "--server-side" in calls[2][0]
+    manifest = json.loads(calls[2][1])
+    assert "annotations" not in manifest["metadata"]
+    assert result == {"namespace": "re8ch-ledger", "secret": "harbor-ledger-pull", "credential_material_returned": False}
+
+
 def test_harbor_project_quota_uses_native_quota_api():
     calls = []
     def opener(request, timeout):
