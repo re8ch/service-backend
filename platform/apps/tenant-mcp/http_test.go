@@ -555,6 +555,7 @@ func TestPublishedToolCatalogParity(t *testing.T) {
 			Tools []struct {
 				Name        string         `json:"name"`
 				Annotations map[string]any `json:"annotations"`
+				InputSchema map[string]any `json:"inputSchema"`
 			} `json:"tools"`
 		} `json:"result"`
 	}
@@ -568,6 +569,17 @@ func TestPublishedToolCatalogParity(t *testing.T) {
 	names := map[string]bool{}
 	for _, item := range result.Result.Tools {
 		names[item.Name] = true
+		if item.Name == "oauth_application_lifecycle_set" {
+			properties, ok := item.InputSchema["properties"].(map[string]any)
+			if !ok || len(properties) != 5 {
+				t.Fatalf("unexpected OAuth lifecycle input schema: %#v", item.InputSchema)
+			}
+			for _, field := range []string{"applicationId", "lifecycle", "apply", "planHash", "idempotencyKey"} {
+				if _, ok := properties[field]; !ok {
+					t.Errorf("OAuth lifecycle schema is missing %s", field)
+				}
+			}
+		}
 		for _, key := range []string{"readOnlyHint", "destructiveHint", "openWorldHint"} {
 			if _, ok := item.Annotations[key].(bool); !ok {
 				t.Errorf("published tool %s is missing explicit boolean %s", item.Name, key)
