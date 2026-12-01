@@ -7,6 +7,7 @@ import {
   DEFAULT_BUDGETS,
   SCENARIOS,
   evaluateResult,
+  isPrivateRequestUrl,
   shouldIgnoreConsoleError,
   summary,
   validateTarget,
@@ -72,6 +73,20 @@ test("intentional analytics blocks do not hide unrelated console errors", () => 
   assert.equal(shouldIgnoreConsoleError("net::ERR_BLOCKED_BY_CLIENT", { blockAnalytics: true }), true);
   assert.equal(shouldIgnoreConsoleError("ReferenceError: missing", { blockAnalytics: true }), false);
   assert.equal(shouldIgnoreConsoleError("net::ERR_BLOCKED_BY_CLIENT", { blockAnalytics: false }), false);
+});
+
+test("browser requests cannot reach loopback, link-local or private networks", () => {
+  for (const url of [
+    "http://127.0.0.1/",
+    "http://10.0.0.2/",
+    "http://100.64.0.1/",
+    "http://169.254.169.254/",
+    "http://172.31.0.1/",
+    "http://192.168.1.1/",
+    "http://[::1]/",
+    "http://[fd00::1]/",
+  ]) assert.equal(isPrivateRequestUrl(url), true, url);
+  assert.equal(isPrivateRequestUrl("https://re8ch.com/"), false);
 });
 
 test("reusable workflow pins browser image, actions and its own source revision", async () => {

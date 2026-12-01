@@ -48,6 +48,25 @@ export function validateTarget(rawUrl) {
   return target;
 }
 
+export function isPrivateRequestUrl(rawUrl) {
+  const host = new URL(rawUrl).hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (host === "localhost" || host.endsWith(".localhost")) return true;
+  if (host.includes(":")) {
+    return host === "::" || host === "::1" || host.startsWith("fc") || host.startsWith("fd")
+      || /^fe[89ab]/.test(host) || host.startsWith("::ffff:127.") || host.startsWith("::ffff:10.")
+      || host.startsWith("::ffff:192.168.");
+  }
+  const octets = host.split(".").map(Number);
+  if (octets.length !== 4 || octets.some((item) => !Number.isInteger(item) || item < 0 || item > 255)) return false;
+  const [a, b] = octets;
+  return a === 0 || a === 10 || a === 127 || a >= 224
+    || (a === 100 && b >= 64 && b <= 127)
+    || (a === 169 && b === 254)
+    || (a === 172 && b >= 16 && b <= 31)
+    || (a === 192 && b === 168)
+    || (a === 198 && (b === 18 || b === 19));
+}
+
 export function evaluateResult(result, enforceBudgets = false, budgets = DEFAULT_BUDGETS) {
   const failures = [];
   if (result.status < 200 || result.status >= 400) failures.push(`document returned HTTP ${result.status}`);
@@ -118,17 +137,19 @@ async function runScenario(browser, targetUrl, outputDirectory, scenario, enforc
     }
   });
   page.on("pageerror", (error) => pageErrors.push(error.message));
-  if (scenario.blockAnalytics) {
-    await page.route("**/*", async (route) => {
-      const host = new URL(route.request().url()).hostname;
-      if (ANALYTICS_HOSTS.some((item) => host === item || host.endsWith(`.${item}`))) {
-        blockedRequests.push(route.request().url());
-        await route.abort("blockedbyclient");
-      } else {
-        await route.continue();
-      }
-    });
-  }
+  await page.route("**/*", async (route) => {
+    const requestUrl = route.request().url();
+    const host = new URL(requestUrl).hostname;
+    if (isPrivateRequestUrl(requestUrl)) {
+      blockedRequests.push({ url: requestUrl, reason: "private-network" });
+      await route.abort("blockedbyclient");
+    } else if (scenario.blockAnalytics && ANALYTICS_HOSTS.some((item) => host === item || host.endsWith(`.${item}`))) {
+      blockedRequests.push({ url: requestUrl, reason: "analytics" });
+      await route.abort("blockedbyclient");
+    } else {
+      await route.continue();
+    }
+  });
   await installObservers(page, scenario.noWebgl === true);
   let response;
   try {

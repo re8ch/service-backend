@@ -38,6 +38,8 @@ jobs:
           mkdir -p "$work"
           cp -R .re8ch-browser-gate/operations/public-sites/browser-gate/. "$work/"
           docker run --rm --init --ipc=host --cap-drop=ALL --security-opt=no-new-privileges \
+            --user "$(id -u):$(id -g)" --env HOME=/tmp \
+            --tmpfs /tmp:rw,nosuid,nodev,exec,size=1g \
             --mount "type=bind,source=$work,target=/work" \
             --env TARGET_URL --env ENFORCE_BUDGETS \
             "$BROWSER_IMAGE" \
