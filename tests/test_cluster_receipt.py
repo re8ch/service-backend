@@ -138,7 +138,7 @@ def test_cloud_intake_is_idempotent_identity_bound_and_monotonic(tmp_path):
         "system:serviceaccount:gitops-events:receipt-agent": {
             "clusterRef": "re8ch-atlantic", "bindingDigest": BINDING}})
     identity = {"subject": "system:serviceaccount:gitops-events:receipt-agent",
-                "audience": "https://receipts.re8ch.com/v1/intake"}
+                "audience": "https://receipts.tools.re8ch.com/v1/intake"}
     assert intake.accept(receipt, identity)["disposition"] == "accepted"
     assert intake.accept(receipt, identity)["disposition"] == "duplicate"
     with pytest.raises(IntakeRejected, match="unregistered"):
@@ -198,8 +198,10 @@ def test_state_patch_appends_outbox_entry_and_refuses_rewrite(tmp_path):
 
 
 def test_receipt_agent_manifest_is_outbound_read_only_and_short_lived():
-    documents = [item for item in yaml.safe_load_all(
-        (ROOT / "clusters/re8ch/components/gitops-receipts/resources.yaml").read_text()) if item]
+    documents = []
+    for relative in ("operations/releases/platform-root-seed/cluster-receipt-access.yaml",
+                     "clusters/re8ch/components/gitops-receipts/resources.yaml"):
+        documents.extend(item for item in yaml.safe_load_all((ROOT / relative).read_text()) if item)
     by_identity = {(item["kind"], item["metadata"]["namespace"], item["metadata"]["name"]): item
                    for item in documents if item["metadata"].get("namespace")}
     role = by_identity[("Role", "observability-system", "cloud-ssa-receipt-reader")]
@@ -208,8 +210,23 @@ def test_receipt_agent_manifest_is_outbound_read_only_and_short_lived():
     deployment = by_identity[("Deployment", "gitops-events", "receipt-agent")]
     pod = deployment["spec"]["template"]["spec"]
     assert pod["automountServiceAccountToken"] is False
-    token = pod["volumes"][1]["projected"]["sources"][0]["serviceAccountToken"]
-    assert token == {"path": "token", "audience": "https://receipts.re8ch.com/v1/intake",
+    token = pod["volumes"][2]["projected"]["sources"][0]["serviceAccountToken"]
+    assert token == {"path": "receipts/token", "audience": "https://receipts.tools.re8ch.com/v1/intake",
                      "expirationSeconds": 600}
     source = (ROOT / "clusters/re8ch/components/gitops-receipts/receipt_agent.py").read_text()
     assert "kubectl" not in source and "PATCH" not in source and "DELETE" not in source
+    assert not any(env["name"].startswith("GITHUB") for env in
+                   deployment["spec"]["template"]["spec"]["containers"][0]["env"])
+
+
+def test_receipt_intake_has_only_tokenreview_authority_and_persistent_cas():
+    documents = [item for item in yaml.safe_load_all(
+        (ROOT / "operations/releases/platform-root-seed/cluster-receipt-access.yaml").read_text()) if item]
+    cluster_role = next(item for item in documents
+                        if item["kind"] == "ClusterRole" and item["metadata"]["name"] == "cloud-receipt-token-reviewer")
+    assert cluster_role["rules"] == [{"apiGroups": ["authentication.k8s.io"],
+                                       "resources": ["tokenreviews"], "verbs": ["create"]}]
+    intake = (ROOT / "clusters/re8ch/components/gitops-receipts/receipt_intake.py").read_text()
+    assert "INSERT OR IGNORE INTO identity" in intake
+    assert "isolation_level=\"IMMEDIATE\"" in intake
+    assert "PATCH" not in intake and "DELETE" not in intake

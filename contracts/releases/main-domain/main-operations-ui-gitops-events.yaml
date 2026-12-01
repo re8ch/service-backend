@@ -1,0 +1,52 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: main-operations-ui-gitops-events
+spec:
+  authorityDomain: operations-ui
+  target:
+    cluster: re8ch
+    namespace: gitops-events
+  source:
+    renderer: kustomize
+    revision: github-main-reviewed
+    repository: re8ch/service-backend
+    path: operations/releases/main-domain-ssa/main-operations-ui-gitops-events
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/main-domain-release.yml
+    ref: refs/heads/main
+    environment: release-executor-operations-ui
+    audience: https://kube-api.re8ch.com/release-executor-operations-ui
+    signer: https://github.com/re8ch/service-backend/.github/workflows/main-domain-release.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/main-operations-ui-gitops-events
+    resources:
+    - apps/Deployment
+    - cilium.io/CiliumNetworkPolicy
+    - core/ConfigMap
+    - core/ServiceAccount
+    objectNames:
+    - gitops-receipt-agent-code-6g6998cmbb
+    - receipt-agent
+    - receipt-agent-outbound-only
+    - receipt-cluster-binding
+    allowClusterScoped: false
+  inventory:
+    digest: sha256:b4f0cc610311c1223de80e2afddee5514bef7bd8737a8820010a03dd5da82cbc
+  lifecycle:
+    prune: true
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - CustomResourceDefinition
+    - PersistentVolume
+    - PersistentVolumeClaim
+    - StorageClass
+    deletionAllowlist:
+    - apps/Deployment/gitops-events/receipt-agent
+    - cilium.io/CiliumNetworkPolicy/gitops-events/receipt-agent-outbound-only
+    - core/ConfigMap/gitops-events/gitops-receipt-agent-code-6g6998cmbb
+    - core/ConfigMap/gitops-events/receipt-cluster-binding
+    - core/ServiceAccount/gitops-events/receipt-agent

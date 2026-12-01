@@ -3,19 +3,12 @@ kind: ServiceAccount
 metadata: {name: receipt-agent, namespace: gitops-events}
 automountServiceAccountToken: false
 ---
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata: {name: cloud-ssa-receipt-reader, namespace: observability-system}
-rules:
-- apiGroups: [""]
-  resources: [configmaps]
-  verbs: [get, list, watch]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata: {name: cloud-ssa-receipt-reader, namespace: observability-system}
-subjects: [{kind: ServiceAccount, name: receipt-agent, namespace: gitops-events}]
-roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: cloud-ssa-receipt-reader}
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: receipt-cluster-binding, namespace: gitops-events}
+data:
+  clusterRef: re8ch
+  digest: 4a449b6518ca60bbdbc751ee5dee75063f28b1d4b8ddaa757670738b1a3a50e3
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -30,25 +23,157 @@ spec:
       automountServiceAccountToken: false
       nodeSelector: {scheduling.re8ch.com/service-plane: core}
       tolerations: [{key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}]
-      securityContext: {runAsNonRoot: true, runAsUser: 65532, seccompProfile: {type: RuntimeDefault}}
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, fsGroup: 65532, seccompProfile: {type: RuntimeDefault}}
       containers:
       - name: agent
         image: python:3.13-alpine@sha256:540c7d91f98ff6880174c40e99067bf5941eb54d818a7a5e094d188b196a934d
         command: [python, -B, /app/receipt_agent.py]
+        ports: [{name: health, containerPort: 8080}]
         env:
         - {name: WATCH_NAMESPACE, value: observability-system}
-        - {name: CLUSTER_REF, value: re8ch}
-        - name: CLUSTER_BINDING_DIGEST
-          valueFrom: {configMapKeyRef: {name: receipt-cluster-binding, key: digest}}
-        - {name: RECEIPT_INTAKE_URL, value: "https://receipts.re8ch.com/v1/intake"}
+        - {name: CLUSTER_REF, valueFrom: {configMapKeyRef: {name: receipt-cluster-binding, key: clusterRef}}}
+        - {name: CLUSTER_BINDING_DIGEST, valueFrom: {configMapKeyRef: {name: receipt-cluster-binding, key: digest}}}
+        - {name: RECEIPT_INTAKE_URL, value: "https://receipts.tools.re8ch.com/v1/intake"}
+        readinessProbe: {httpGet: {path: /readyz, port: health}, initialDelaySeconds: 2, periodSeconds: 5}
+        livenessProbe: {httpGet: {path: /healthz, port: health}, initialDelaySeconds: 5, periodSeconds: 10}
         resources: {requests: {cpu: 10m, memory: 24Mi}, limits: {cpu: 100m, memory: 64Mi}}
         securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
         volumeMounts:
         - {name: app, mountPath: /app, readOnly: true}
-        - {name: receipt-token, mountPath: /var/run/secrets/receipts, readOnly: true}
+        - {name: queue, mountPath: /var/lib/receipt-agent}
+        - {name: receipt-identity, mountPath: /var/run/secrets, readOnly: true}
       volumes:
       - {name: app, configMap: {name: gitops-receipt-agent-code}}
-      - name: receipt-token
+      - {name: queue, emptyDir: {sizeLimit: 64Mi}}
+      - name: receipt-identity
         projected:
+          defaultMode: 288
           sources:
-          - serviceAccountToken: {path: token, audience: "https://receipts.re8ch.com/v1/intake", expirationSeconds: 600}
+          - serviceAccountToken: {path: receipts/token, audience: "https://receipts.tools.re8ch.com/v1/intake", expirationSeconds: 600}
+          - configMap:
+              name: kube-root-ca.crt
+              items: [{key: ca.crt, path: kubernetes.io/serviceaccount/ca.crt}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: receipt-agent-outbound-only, namespace: gitops-events}
+spec:
+  endpointSelector: {matchLabels: {app: receipt-agent}}
+  ingress:
+  - fromEntities: [host]
+    toPorts: [{ports: [{port: "8080", protocol: TCP}]}]
+  egress:
+  - toEntities: [kube-apiserver]
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:k8s-app: kube-dns
+    toPorts:
+    - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+  - toFQDNs: [{matchName: receipts.tools.re8ch.com}]
+    toPorts: [{ports: [{port: "443", protocol: TCP}]}]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: cloud-receipt-intake, namespace: ai-operations}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: receipt-cluster-binding, namespace: ai-operations}
+data:
+  clusterRef: re8ch
+  digest: 4a449b6518ca60bbdbc751ee5dee75063f28b1d4b8ddaa757670738b1a3a50e3
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: cloud-receipt-intake, namespace: ai-operations}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: rbd-r640
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: cloud-receipt-intake, namespace: ai-operations}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: cloud-receipt-intake}}
+  template:
+    metadata: {labels: {app: cloud-receipt-intake}}
+    spec:
+      serviceAccountName: cloud-receipt-intake
+      automountServiceAccountToken: false
+      nodeSelector: {scheduling.re8ch.com/service-plane: core}
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, fsGroup: 65532, seccompProfile: {type: RuntimeDefault}}
+      containers:
+      - name: intake
+        image: python:3.13-alpine@sha256:540c7d91f98ff6880174c40e99067bf5941eb54d818a7a5e094d188b196a934d
+        command: [python, -B, /app/receipt_intake.py]
+        ports: [{name: http, containerPort: 19445}]
+        env:
+        - {name: CLUSTER_REF, valueFrom: {configMapKeyRef: {name: receipt-cluster-binding, key: clusterRef}}}
+        - {name: CLUSTER_BINDING_DIGEST, valueFrom: {configMapKeyRef: {name: receipt-cluster-binding, key: digest}}}
+        readinessProbe: {httpGet: {path: /readyz, port: http}, initialDelaySeconds: 2, periodSeconds: 5}
+        livenessProbe: {httpGet: {path: /healthz, port: http}, initialDelaySeconds: 5, periodSeconds: 10}
+        resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {cpu: 100m, memory: 96Mi}}
+        securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+        volumeMounts:
+        - {name: app, mountPath: /app, readOnly: true}
+        - {name: data, mountPath: /var/lib/receipt-intake}
+        - {name: token-reviewer, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
+      volumes:
+      - {name: app, configMap: {name: cloud-receipt-intake-code}}
+      - {name: data, persistentVolumeClaim: {claimName: cloud-receipt-intake}}
+      - name: token-reviewer
+        projected:
+          defaultMode: 288
+          sources:
+          - serviceAccountToken: {path: token, expirationSeconds: 3600}
+          - configMap:
+              name: kube-root-ca.crt
+              items: [{key: ca.crt, path: ca.crt}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: cloud-receipt-intake, namespace: ai-operations}
+spec:
+  selector: {app: cloud-receipt-intake}
+  ports: [{name: http, port: 19445, targetPort: http}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: cloud-receipt-intake, namespace: ai-operations}
+spec:
+  parentRefs: [{name: re8ch-gateway-canary, namespace: kube-system, sectionName: tools-wildcard-https}]
+  hostnames: [receipts.tools.re8ch.com]
+  rules:
+  - matches: [{path: {type: Exact, value: /v1/intake}}]
+    backendRefs: [{name: cloud-receipt-intake, port: 19445}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: cloud-receipt-intake, namespace: ai-operations}
+spec:
+  podSelector: {matchLabels: {app: cloud-receipt-intake}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+  - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
+    ports: [{port: 19445, protocol: TCP}]
+  egress:
+  - to:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+      podSelector: {matchLabels: {k8s-app: kube-dns}}
+    ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: cloud-receipt-intake-kube-api, namespace: ai-operations}
+spec:
+  endpointSelector: {matchLabels: {app: cloud-receipt-intake}}
+  ingress:
+  - fromEntities: [host]
+    toPorts: [{ports: [{port: "19445", protocol: TCP}]}]
+  egress:
+  - toEntities: [kube-apiserver]
