@@ -28,10 +28,14 @@ type agentCustodyTarget struct {
 	LoginMethod string `json:"loginMethod,omitempty"`
 }
 type agentCustodyReceipt struct {
-	State    string    `json:"state"`
-	PlanHash string    `json:"planHash"`
-	Ref      string    `json:"custodyRef"`
-	Expires  time.Time `json:"expiresAt"`
+	State             string    `json:"state"`
+	PlanHash          string    `json:"planHash"`
+	Ref               string    `json:"custodyRef"`
+	Expires           time.Time `json:"expiresAt"`
+	Revision          string    `json:"revision,omitempty"`
+	PreviousRevision  string    `json:"previousRevision,omitempty"`
+	PreviousPlanHash  string    `json:"previousPlanHash,omitempty"`
+	PreviousExpiresAt time.Time `json:"previousExpiresAt,omitempty"`
 }
 type agentCustodySession struct {
 	Access    string `json:"access_token"`
@@ -45,9 +49,11 @@ type agentCustodyInput struct {
 	Session *agentCustodySession `json:"session,omitempty"`
 }
 type agentCustodyRecord struct {
-	Target  agentCustodyTarget  `json:"target"`
-	Actor   string              `json:"actor"`
-	Receipt agentCustodyReceipt `json:"receipt"`
+	Target    agentCustodyTarget   `json:"target"`
+	Actor     string               `json:"actor"`
+	Receipt   agentCustodyReceipt  `json:"receipt"`
+	Previous  *agentCustodyRecord  `json:"previous,omitempty"`
+	Cancelled *agentCustodyReceipt `json:"cancelled,omitempty"`
 }
 type agentCustodyBoundary struct {
 	Name    string             `json:"instance"`
@@ -157,6 +163,9 @@ func (s *server) agentSessionCustody(ctx context.Context, actor identity, in age
 	}
 	expectedRef := "credential://agent-session/" + in.Target.UID
 	now := time.Now().UTC()
+	if strings.HasPrefix(in.Action, "renew-") || in.Action == "reseal" {
+		return s.agentSessionRenewCustody(ctx, actor, in)
+	}
 	if in.Target.Key == "" || len(in.Target.Key) > 128 || len(in.Receipt.PlanHash) != 64 || in.Receipt.Ref != expectedRef || (in.Action != "revoke" && !in.Receipt.Expires.After(now)) || in.Receipt.Expires.After(now.Add(time.Hour)) {
 		return agentCustodyReceipt{}, bad
 	}
@@ -194,7 +203,7 @@ func (s *server) agentSessionCustody(ctx context.Context, actor identity, in age
 			return agentCustodyReceipt{}, bad
 		}
 		receipt.State = "reserved"
-		record = agentCustodyRecord{in.Target, actor.Subject, receipt}
+		record = agentCustodyRecord{Target: in.Target, Actor: actor.Subject, Receipt: receipt}
 		data, _ := json.Marshal(record)
 		_, err := agentCustodyKube(ctx, http.MethodPost, "/api/v1/namespaces/re8ch-default/configmaps", map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": name, "namespace": "re8ch-default", "labels": map[string]string{"app.kubernetes.io/managed-by": "agent-session-custody"}}, "data": map[string]string{"record": string(data)}})
 		return receipt, err
