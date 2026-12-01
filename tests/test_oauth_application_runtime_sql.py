@@ -1,5 +1,6 @@
 """Exercise org-owned OAuth application registration in isolated PostgreSQL."""
 
+import json
 import shutil
 import subprocess
 import tempfile
@@ -105,7 +106,7 @@ def test_confidential_secret_is_hashed_and_returned_only_once(oauth_db):
     sql, _, _ = oauth_db
     secret = call(sql, ALICE, "api.create_oauth_application('Server','[\"https://server.example/cb\"]','req-secret',null,'confidential')->>'clientSecret'")
     assert secret and len(secret) >= 40
-    assert sql(f"select client_secret_hash <> '{secret}' and public.crypt('{secret}',client_secret_hash)=client_secret_hash from auth.oauth_clients") == "t"
+    assert sql(f"select client_secret_hash = rtrim(translate(encode(public.digest(convert_to('{secret}','UTF8'),'sha256'),'base64'),'+/','-_'),'=') from auth.oauth_clients") == "t"
     replay = call(sql, ALICE, "api.create_oauth_application('Server','[\"https://server.example/cb\"]','req-secret',null,'confidential')")
     assert '"idempotentReplay": true' in replay
     assert "clientSecret\"" not in replay
@@ -115,7 +116,9 @@ def test_confidential_secret_is_hashed_and_returned_only_once(oauth_db):
     app_id = sql("select id from core.oauth_applications")
     rotated = call(sql, ALICE, f"api.rotate_oauth_application_secret('{app_id}','rotate-1')")
     assert '"clientSecretIssued": true' in rotated
+    rotated_secret = json.loads(rotated)["clientSecret"]
     rotated_hash = sql(f"select client_secret_hash from auth.oauth_clients where id='{app_id}'")
+    assert rotated_hash == sql(f"select rtrim(translate(encode(public.digest(convert_to('{rotated_secret}','UTF8'),'sha256'),'base64'),'+/','-_'),'=')")
     replay_rotation = call(sql, ALICE, f"api.rotate_oauth_application_secret('{app_id}','rotate-1')")
     assert '"idempotentReplay": true' in replay_rotation and '"clientSecretIssued": false' in replay_rotation
     assert "clientSecret\"" not in replay_rotation
