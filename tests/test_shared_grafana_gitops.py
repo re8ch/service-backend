@@ -31,6 +31,7 @@ class SharedGrafanaGitOpsTests(unittest.TestCase):
         self.assertIn("name: GF_AUTH_GENERIC_OAUTH_NAME, value: RE8CH User Hub", manifest)
         self.assertIn("name: grafana-pg-identity-oauth, key: client-id", manifest)
         self.assertIn("name: grafana-pg-identity-oauth, key: client-secret", manifest)
+        self.assertIn("GF_AUTH_GENERIC_OAUTH_AUTH_STYLE, value: InHeader", manifest)
         self.assertIn("https://db-rw.re8ch.com/auth/v1/oauth/authorize", manifest)
         self.assertIn("https://db-rw.re8ch.com/auth/v1/oauth/token", manifest)
         self.assertIn("https://db-rw.re8ch.com/auth/v1/oauth/userinfo", manifest)

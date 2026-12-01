@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -44,6 +45,16 @@ func TestAdminDatabaseGovernanceIsOrganizationBoundInventoryFirstAndIdempotent(t
 	}
 	if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(inventoryHash) {
 		t.Fatalf("inventory hash does not match the published write contract: %q", inventoryHash)
+	}
+	databases, ok := inventory["databases"].([]string)
+	if !ok || !slices.Contains(databases, "ledger") {
+		t.Fatalf("Ledger is not governed by the Admin database inventory: %#v", inventory)
+	}
+	if err = validateAdminDatabaseInput(map[string]any{"database": "ledger", "readOnly": true}); err != nil {
+		t.Fatalf("Ledger read-only diagnostics should be allowed: %v", err)
+	}
+	if err = validateAdminDatabaseInput(map[string]any{"database": "postgres", "readOnly": true}); err == nil {
+		t.Fatal("ungoverned postgres database should remain denied")
 	}
 	input := map[string]any{
 		"database": "re8ch_billing", "sql": "select 1", "readOnly": false,

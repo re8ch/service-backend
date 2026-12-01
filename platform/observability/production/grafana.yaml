@@ -121,6 +121,7 @@ spec:
             - {name: GF_AUTH_GENERIC_OAUTH_NAME, value: RE8CH User Hub}
             - {name: GF_AUTH_GENERIC_OAUTH_CLIENT_ID, valueFrom: {secretKeyRef: {name: grafana-pg-identity-oauth, key: client-id}}}
             - {name: GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET, valueFrom: {secretKeyRef: {name: grafana-pg-identity-oauth, key: client-secret}}}
+            - {name: GF_AUTH_GENERIC_OAUTH_AUTH_STYLE, value: InHeader}
             - {name: GF_AUTH_GENERIC_OAUTH_USE_PKCE, value: "true"}
             - {name: GF_AUTH_GENERIC_OAUTH_SCOPES, value: "openid profile email offline_access"}
             - {name: GF_AUTH_GENERIC_OAUTH_AUTH_URL, value: https://db-rw.re8ch.com/auth/v1/oauth/authorize}
