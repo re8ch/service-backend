@@ -5,3 +5,6 @@ configMapGenerator:
 - name: gitops-receipt-agent-code
   namespace: gitops-events
   files: [receipt_agent.py]
+- name: cloud-receipt-intake-code
+  namespace: ai-operations
+  files: [receipt_intake.py]

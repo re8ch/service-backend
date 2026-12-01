@@ -631,6 +631,18 @@
   {
     "domain": "main",
     "namespace": "ai-operations",
+    "name": "ssa-state-main-operations-ui-ai-operations",
+    "workloads": [
+      {
+        "kind": "Deployment",
+        "namespace": "ai-operations",
+        "name": "cloud-receipt-intake"
+      }
+    ]
+  },
+  {
+    "domain": "main",
+    "namespace": "ai-operations",
     "name": "ssa-state-main-tenant-runtime-ai-operations",
     "workloads": [
       {
@@ -660,6 +672,18 @@
         "kind": "Deployment",
         "namespace": "cloud-disk",
         "name": "cloud-disk"
+      }
+    ]
+  },
+  {
+    "domain": "main",
+    "namespace": "gitops-events",
+    "name": "ssa-state-main-operations-ui-gitops-events",
+    "workloads": [
+      {
+        "kind": "Deployment",
+        "namespace": "gitops-events",
+        "name": "receipt-agent"
       }
     ]
   },

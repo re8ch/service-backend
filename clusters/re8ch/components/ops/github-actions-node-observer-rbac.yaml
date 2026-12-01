@@ -116,6 +116,7 @@ rules:
   resourceNames:
   - ssa-state-agent-runtime-domain-ai-operations
   - ssa-state-identity-access-domain-ai-operations
+  - ssa-state-main-operations-ui-ai-operations
   - ssa-state-main-tenant-runtime-ai-operations
   - ssa-state-networking-native-ai-operations
   verbs:
@@ -125,6 +126,7 @@ rules:
   resources:
   - deployments
   resourceNames:
+  - cloud-receipt-intake
   - re8ch-cloud-platform
   - re8ch-ssh-broker
   - stagehand-service
@@ -865,6 +867,43 @@ kind: RoleBinding
 metadata:
   name: github-actions-release-observer
   namespace: git-workspaces
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: github-actions-release-observer
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:credential-contract:node-observer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: github-actions-release-observer
+  namespace: gitops-events
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-main-operations-ui-gitops-events
+  verbs:
+  - get
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - receipt-agent
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: github-actions-release-observer
+  namespace: gitops-events
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
