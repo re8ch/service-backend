@@ -4,6 +4,9 @@
 bundle, then delegates both preview and execution to `ssa_executor.py`. Its
 exact profiles include:
 
+- `mailbox-adoption-read`: only `get` on the two existing Aurora/Eclipse mailbox
+  TenantServiceInstances in `re8ch-default`, for the `tenant-api` ServiceAccount;
+
 - `pg-re8ch-exact-access`: the exact release state ConfigMap and the exact
   agent-runtime Role/RoleBinding in `tenant-infrastructure`;
 - `pg-re8ch-credential-access`: the Role/RoleBinding in `supabase-pg-re8ch`

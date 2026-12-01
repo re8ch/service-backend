@@ -27,3 +27,5 @@ resources:
 - identity-rest-ro.yaml
 - ledger-service-catalog.yaml
 - agent-town-presence.yaml
+- agent-session-bootstrap.yaml
+- agent-one-time-session.yaml
