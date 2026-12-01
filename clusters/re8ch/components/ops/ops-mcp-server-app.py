@@ -806,8 +806,12 @@ def postgres_admin_sql(args=None):
             return {"status": "executed", "database": database, "readOnly": True,
                     "planHash": plan_hash, "columns": result["columns"], "rows": result["rows"],
                     "rowCount": result["rowCount"], "truncated": result["truncated"]}
-        if database == "re8ch_billing":
-            pg_execute_simple(sock, "SET ROLE re8ch_billing_migrator", max_rows=1)
+        write_role = {
+            "ledger": "ledger_migrator",
+            "re8ch_billing": "re8ch_billing_migrator",
+        }.get(database)
+        if write_role:
+            pg_execute_simple(sock, "SET ROLE %s" % write_role, max_rows=1)
         script = "BEGIN;\n%s\nCOMMIT;" % sql if transactional else sql
         result = pg_execute_simple(sock, script, max_rows=0)
         return {"status": "executed", "database": database, "readOnly": False,
