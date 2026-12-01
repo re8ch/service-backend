@@ -15,7 +15,7 @@ from urllib.parse import quote, urlencode
 MONTHLY_SOFT_LIMIT = 300 * 1024**3
 AUTH_MAX_STALE_SECONDS = 24 * 60 * 60
 PROFILE_TITLE = "access re8ch com"
-SHADOWROCKET_PROFILE_REVISION = "20261202-subscription-renewal-1"
+SHADOWROCKET_PROFILE_REVISION = "20261202-subscription-renewal-2"
 SUBSCRIPTION_RENEWAL_GRACE_SECONDS = 30 * 86400
 
 # Client subscriptions are reviewed desired state, not a projection of either

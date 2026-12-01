@@ -947,22 +947,33 @@ data:
         payload = verify_token(HMAC_SECRET, token, now=now,
                                expiry_grace_seconds=SUBSCRIPTION_RENEWAL_GRACE_SECONDS)
         record = devices_state().get(payload["jti"])
-        if not record or not record.get("enabled") or record.get("tokenHash") != hashlib.sha256(token.encode()).hexdigest():
+        token_hash = hashlib.sha256(token.encode()).hexdigest()
+        current_token = record and record.get("tokenHash") == token_hash
+        predecessor_token = (record and record.get("previousTokenHash") == token_hash
+                             and int(record.get("previousTokenExpiresAt", 0)) > now)
+        if not record or not record.get("enabled") or not (current_token or predecessor_token):
             raise PermissionError("subscription revoked")
         member_for(canonical_subject(record.get("subject"), None, IDENTITY_ALIASES))
         if int(payload["exp"]) <= now:
-            renewed = issue_token(HMAC_SECRET, payload["sub"], payload["device"], now=now,
+            renewed = issue_token(HMAC_SECRET, payload["sub"], payload["device"], now=int(payload["exp"]),
                                   token_id=payload["jti"])
             renewed_payload = verify_token(HMAC_SECRET, renewed, now=now)
-            old_hash = hashlib.sha256(token.encode()).hexdigest()
             new_hash = hashlib.sha256(renewed.encode()).hexdigest()
+            predecessor_expires_at = int(payload["exp"]) + SUBSCRIPTION_RENEWAL_GRACE_SECONDS
 
             def renew(devices):
                 current = devices.get(payload["jti"])
-                if not current or not current.get("enabled") or current.get("tokenHash") != old_hash:
+                if not current or not current.get("enabled"):
                     raise PermissionError("subscription revoked")
-                current.update({"expiresAt": renewed_payload["exp"], "tokenHash": new_hash,
-                                "lastSubscriptionAt": now})
+                if current.get("tokenHash") == token_hash:
+                    current.update({"expiresAt": renewed_payload["exp"], "tokenHash": new_hash,
+                                    "previousTokenHash": token_hash,
+                                    "previousTokenExpiresAt": predecessor_expires_at,
+                                    "lastSubscriptionAt": now})
+                elif not (current.get("tokenHash") == new_hash
+                          and current.get("previousTokenHash") == token_hash
+                          and int(current.get("previousTokenExpiresAt", 0)) > now):
+                    raise PermissionError("subscription revoked")
                 return dict(current)
 
             record = update_devices(renew)
@@ -1417,7 +1428,7 @@ data:
     json\nimport secrets\nimport time\nfrom dataclasses import asdict, dataclass\nfrom
     datetime import datetime, timezone\nfrom urllib.parse import quote, urlencode\n\nMONTHLY_SOFT_LIMIT
     = 300 * 1024**3\nAUTH_MAX_STALE_SECONDS = 24 * 60 * 60\nPROFILE_TITLE = \"access
-    re8ch com\"\nSHADOWROCKET_PROFILE_REVISION = \"20261202-subscription-renewal-1\"\nSUBSCRIPTION_RENEWAL_GRACE_SECONDS
+    re8ch com\"\nSHADOWROCKET_PROFILE_REVISION = \"20261202-subscription-renewal-2\"\nSUBSCRIPTION_RENEWAL_GRACE_SECONDS
     = 30 * 86400\n\n# Client subscriptions are reviewed desired state, not a projection
     of either\n# Kubernetes cluster. Runtime observations may block a release, but
     must never\n# add or remove endpoints from an already reviewed publication revision.\nLOCKED_PUBLICATION_IDS
@@ -2034,7 +2045,7 @@ data:
             time.sleep(5)
 kind: ConfigMap
 metadata:
-  name: access-subscription-code-k26256gd26
+  name: access-subscription-code-95ht22kfc8
   namespace: egress-fabric
 ---
 apiVersion: v1
@@ -8906,7 +8917,7 @@ spec:
       serviceAccountName: access-controller
       volumes:
       - configMap:
-          name: access-subscription-code-k26256gd26
+          name: access-subscription-code-95ht22kfc8
         name: code
       - name: hmac
         secret:
@@ -8973,7 +8984,7 @@ spec:
           type: RuntimeDefault
       volumes:
       - configMap:
-          name: access-subscription-code-k26256gd26
+          name: access-subscription-code-95ht22kfc8
         name: code
       - name: rules
         persistentVolumeClaim:
@@ -9071,7 +9082,7 @@ spec:
       serviceAccountName: access-subscription
       volumes:
       - configMap:
-          name: access-subscription-code-k26256gd26
+          name: access-subscription-code-95ht22kfc8
         name: code
       - name: hmac
         secret:
@@ -9645,7 +9656,7 @@ spec:
       - emptyDir: {}
         name: work
       - configMap:
-          name: access-subscription-code-k26256gd26
+          name: access-subscription-code-95ht22kfc8
         name: app-code
       - name: controller
         secret:
@@ -9818,7 +9829,7 @@ spec:
       - emptyDir: {}
         name: work
       - configMap:
-          name: access-subscription-code-k26256gd26
+          name: access-subscription-code-95ht22kfc8
         name: app-code
       - name: controller
         secret:
