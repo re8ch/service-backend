@@ -12,8 +12,14 @@ import (
 
 func custodyFixture(t *testing.T) (*server, identity, agentCustodyInput, *map[string]any, *int) {
 	t.Helper()
-	oldK, oldSink, oldVerify := agentCustodyKube, agentCustodySink, agentCustodyVerifySession
-	t.Cleanup(func() { agentCustodyKube = oldK; agentCustodySink = oldSink; agentCustodyVerifySession = oldVerify })
+	oldK, oldSink, oldVerify, oldLogout := agentCustodyKube, agentCustodySink, agentCustodyVerifySession, agentCustodyLogoutIssued
+	t.Cleanup(func() {
+		agentCustodyKube = oldK
+		agentCustodySink = oldSink
+		agentCustodyVerifySession = oldVerify
+		agentCustodyLogoutIssued = oldLogout
+	})
+	agentCustodyLogoutIssued = func(context.Context, agentCustodyTarget, agentCustodySession) error { return nil }
 	target := agentCustodyTarget{UserID: "a5881e3d-c8ca-4662-9d0f-bd41b3e79dcd", UID: "43aafdd3-a1aa-4e90-9f65-9b0ae08eb436", Tenant: "re8ch", Email: "aurora@re8ch.com", SandboxID: "1ec5b2aff241444abfa0540eff315be1", Managed: true, Key: "custody-test"}
 	boundary := agentCustodyBoundary{Name: "centurion-aurora", Mailbox: "centurion-aurora-mail", Target: target}
 	raw, _ := json.Marshal([]agentCustodyBoundary{boundary})
@@ -126,5 +132,62 @@ func TestAgentCustodyWrongSessionAndFailureRequireRecovery(t *testing.T) {
 	}
 	if _, err := s.agentSessionCustody(ctx, id, in); err == nil {
 		t.Fatal("retry resealed failed reservation")
+	}
+}
+
+func TestCustodySealingExpiryInterleaveCompensatesAndRechecksLateWrites(t *testing.T) {
+	s, id, in, stored, _ := custodyFixture(t)
+	ctx := context.Background()
+	if _, err := s.agentSessionCustody(ctx, id, in); err != nil {
+		t.Fatal(err)
+	}
+	native := agentCustodyKube
+	agentCustodyKube = func(ctx context.Context, method, path string, payload any) (map[string]any, error) {
+		if method == http.MethodPut {
+			candidate := payload.(map[string]any)["data"].(map[string]string)["record"]
+			present := (*stored)["data"].(map[string]string)["record"]
+			if strings.Contains(candidate, `"state":"sealed"`) && strings.Contains(present, `"state":"revoked"`) {
+				return nil, kubeResponseError{Status: 409}
+			}
+		}
+		return native(ctx, method, path, payload)
+	}
+	started, release := make(chan struct{}), make(chan struct{})
+	filePresent, refreshActive := false, false
+	revokeCalls := 0
+	agentCustodySink = func(_ context.Context, action string, _ agentCustodyTarget, _ agentCustodyReceipt, _ *agentCustodySession) error {
+		if action == "seal" {
+			close(started)
+			<-release
+			filePresent, refreshActive = true, true
+			return nil
+		}
+		revokeCalls++
+		filePresent, refreshActive = false, false
+		return nil
+	}
+	in.Action = "seal"
+	in.Session = &agentCustodySession{Access: "test-private-access", Refresh: "test-private-refresh", ExpiresIn: 3600}
+	result := make(chan error, 1)
+	go func() { _, err := s.agentSessionCustody(ctx, id, in); result <- err }()
+	<-started
+	// Expiry sees no file yet, records revoked, then the old sink write finishes.
+	if err := s.expireAgentCustody(ctx, in.Target.UID, in.Receipt.Expires.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if err := <-result; err == nil {
+		t.Fatal("stale sealing CAS unexpectedly succeeded")
+	}
+	if filePresent || refreshActive || revokeCalls != 2 {
+		t.Fatal("sink-local CAS compensation missing", revokeCalls)
+	}
+	// Even a later buffered write must not hide behind the revoked state.
+	filePresent, refreshActive = true, true
+	if err := s.expireAgentCustody(ctx, in.Target.UID, in.Receipt.Expires.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if filePresent || refreshActive || revokeCalls != 3 {
+		t.Fatal("revoked receipt skipped residual cleanup", revokeCalls)
 	}
 }
