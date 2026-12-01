@@ -323,6 +323,11 @@
         "kind": "Deployment",
         "namespace": "anycam",
         "name": "anycam-model-registry"
+      },
+      {
+        "kind": "Deployment",
+        "namespace": "anycam",
+        "name": "anycam-r640-minio"
       }
     ]
   },

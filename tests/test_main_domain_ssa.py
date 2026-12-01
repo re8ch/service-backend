@@ -94,6 +94,29 @@ def test_main_domain_rbac_is_exact_name_update_only_with_bounded_rbac_takeover()
     assert {role["metadata"]["labels"]["delivery.re8ch.com/rbac-profile"] for role in roles} == DOMAINS
 
 
+def test_anycam_orphan_minio_retirement_is_exact_and_preserves_model_store():
+    contract = yaml.load((ROOT / "contracts/releases/main-domain/main-delivery-products-anycam.yaml").read_text(),
+                         Loader=YAML_SAFE_LOADER)
+    retirements = contract["spec"]["lifecycle"]["existingObjectRetirements"]
+    assert {(item["apiVersion"], item["kind"], item["namespace"], item["name"]) for item in retirements} == {
+        ("apps/v1", "Deployment", "anycam", "anycam-r640-minio"),
+        ("v1", "Service", "anycam", "anycam-r640-minio"),
+    }
+    assert all(item["uid"] and item["resourceVersion"].isdigit() for item in retirements)
+    assert all(item["kind"] != "PersistentVolumeClaim" for item in retirements)
+    assert "PersistentVolumeClaim" in contract["spec"]["lifecycle"]["protectedKinds"]
+    package = documents(ROOT / "operations/releases/main-domain-ssa/main-delivery-products-anycam/resources.yaml")
+    identities = {compiler.identity(item) for item in package}
+    assert "core/PersistentVolumeClaim/anycam/anycam-r640-model-store" in identities
+    assert not any(identity.endswith("/anycam-r640-minio") for identity in identities)
+    roles = documents(ROOT / "clusters/re8ch/components/ops/github-actions-main-domain-executor-rbac.yaml")
+    role = next(item for item in roles if item["kind"] == "Role" and item["metadata"]["name"] == contract["metadata"]["name"])
+    assert any("deployments" in rule["resources"] and "anycam-r640-minio" in rule["resourceNames"]
+               and "delete" in rule["verbs"] for rule in role["rules"])
+    assert any("services" in rule["resources"] and "anycam-r640-minio" in rule["resourceNames"]
+               and "delete" in rule["verbs"] for rule in role["rules"])
+
+
 def test_temporary_legacy_domain_is_safe_by_default_and_workflow_is_bound():
     reconcilers = documents(ROOT / "clusters/re8ch/flux-system/domain-reconcilers.yaml")
     names = {item["metadata"]["name"] for item in reconcilers}

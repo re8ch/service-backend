@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import ipaddress
 import json
 import mimetypes
 import os
@@ -18,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode, urlparse
 
-from core import (DEFAULT_NODES, Node, Publication, RuntimeTarget, authorization, canonical_subject, clash_meta_import_url, issue_token, mihomo_config, proxy_password,
+from core import (DEFAULT_NODES, Node, authorization, canonical_subject, clash_meta_import_url, issue_token, mihomo_config, proxy_password,
                   public_node, shadowrocket_config, shadowrocket_import_url, SHADOWROCKET_PROFILE_REVISION, subscription_body,
                   subscription_headers, v2box_subscription_body, v2box_subscription_import_url, verify_token)
 
@@ -72,61 +71,8 @@ def kube_request(method: str, path: str, body: dict | None = None, content_type:
         return json.load(response) if response.length != 0 else {}
 
 
-def edge_access_nodes(nodes: list[dict], pods: list[dict]) -> tuple[Node, ...]:
-    ready_pods = {
-        pod.get("spec", {}).get("nodeName")
-        for pod in pods
-        if pod.get("metadata", {}).get("labels", {}).get("app.kubernetes.io/name") == "edge-access-anytls"
-        and any(item.get("type") == "Ready" and item.get("status") == "True"
-                for item in pod.get("status", {}).get("conditions", []))
-    }
-    discovered = []
-    for node in nodes:
-        metadata = node.get("metadata", {})
-        name = metadata.get("name", "")
-        if name not in ready_pods or metadata.get("labels", {}).get("networking.re8ch.com/edge-access-anytls") != "enabled":
-            continue
-        if not any(item.get("type") == "Ready" and item.get("status") == "True"
-                   for item in node.get("status", {}).get("conditions", [])):
-            continue
-        addresses = [item.get("address", "") for item in node.get("status", {}).get("addresses", [])
-                     if item.get("type") == "ExternalIP"]
-        public_ip = next((ip for ip in addresses if _global_ipv4(ip)), "")
-        if not public_ip:
-            continue
-        capacity = int(metadata.get("annotations", {}).get("networking.re8ch.com/capacity-mbps", "0"))
-        if capacity < 100:
-            continue
-        region = metadata.get("labels", {}).get("topology.kubernetes.io/region", "global")
-        labels = {("overseas-la-2", "us-ca"): "🇺🇸 洛杉矶 2 · EdgeAccess",
-                  ("overseas-flk", "de-fsn"): "🇩🇪 德国 Falkenstein · EdgeAccess"}
-        discovered.append(Node(f"edge-access-{name}", labels.get((name, region), f"🌐 EdgeAccess · {name}"),
-                               Publication("anytls", public_ip, 24443, "access.re8ch.com"),
-                               RuntimeTarget("edge-access-anytls", "edge-access-anytls", region, capacity)))
-    return tuple(sorted(discovered, key=lambda node: node.node_id))
-
-
-def _global_ipv4(value: str) -> bool:
-    try:
-        address = ipaddress.ip_address(value)
-        return address.version == 4 and address.is_global
-    except ValueError:
-        return False
-
-
 def subscription_nodes() -> tuple[Node, ...]:
-    try:
-        nodes = kube_request("GET", "/api/v1/nodes").get("items", [])
-        pods = kube_request("GET", f"/api/v1/namespaces/{NAMESPACE}/pods?labelSelector=app.kubernetes.io%2Fname%3Dedge-access-anytls").get("items", [])
-        # The EdgeAccess Pod readiness probe and the reviewed node capacity are
-        # the in-cluster publication gates. Do not probe the node's public IP
-        # from R640 here: RouterOS does not provide that cross-edge hairpin, so
-        # a healthy public listener would be incorrectly removed from every
-        # generated subscription.
-        return DEFAULT_NODES + edge_access_nodes(nodes, pods)
-    except (OSError, ValueError, KeyError) as exc:
-        print(json.dumps({"level": "warning", "event": "edge-access-discovery-failed", "error": type(exc).__name__}), flush=True)
-        return DEFAULT_NODES
+    return DEFAULT_NODES
 
 
 def configmap(name: str) -> tuple[dict, dict]:

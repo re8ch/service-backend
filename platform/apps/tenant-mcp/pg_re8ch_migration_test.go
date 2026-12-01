@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,28 +13,26 @@ import (
 
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func TestTenantRuntimeBootstrapWithoutLedgerIsExact(t *testing.T) {
-	missing := &pgconn.PgError{Code: "42P01", Message: `relation "admin_database_operations" does not exist`}
-	if !tenantRuntimeBootstrapWithoutLedger(tenantRuntimeBootstrapName, tenantRuntimeBootstrapSHA256, missing) {
-		t.Fatal("reviewed tenant runtime bootstrap did not accept its missing ledger")
+func TestTenantRuntimeBootstrapIsExact(t *testing.T) {
+	if !isTenantRuntimeBootstrap(tenantRuntimeBootstrapName, tenantRuntimeBootstrapSHA256) {
+		t.Fatal("reviewed bootstrap rejected")
 	}
-	for _, test := range []struct {
-		name   string
-		digest any
-		err    error
-	}{
-		{"other_migration", tenantRuntimeBootstrapSHA256, missing},
-		{tenantRuntimeBootstrapName, "different", missing},
-		{tenantRuntimeBootstrapName, tenantRuntimeBootstrapSHA256, &pgconn.PgError{Code: "42501"}},
-		{tenantRuntimeBootstrapName, tenantRuntimeBootstrapSHA256, errors.New("missing")},
-	} {
-		if tenantRuntimeBootstrapWithoutLedger(test.name, test.digest, test.err) {
-			t.Fatalf("unreviewed bootstrap was accepted: %#v", test)
-		}
+	if isTenantRuntimeBootstrap("other", tenantRuntimeBootstrapSHA256) || isTenantRuntimeBootstrap(tenantRuntimeBootstrapName, "other") {
+		t.Fatal("unreviewed bootstrap accepted")
+	}
+}
+
+func TestPgRe8chMigrationPlanHashesReviewedBytesExactly(t *testing.T) {
+	query := "SELECT 1;\n"
+	plan, _, err := pgRe8chMigrationPlan("reviewed_migration", query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan["sqlSha256"] != "b4e0497804e46e0a0b0b8c31975b062152d551bac49c3c2e80932567b4085dcd" {
+		t.Fatalf("migration plan changed reviewed bytes: %#v", plan)
 	}
 }
 
@@ -105,7 +102,8 @@ func TestMCPRequestHandlerPreservesStatefulTenantSessions(t *testing.T) {
 }
 
 func TestPgRe8chMigrationFacadeBindsPlanAdminAndIdempotency(t *testing.T) {
-	var calls atomic.Int32
+	var previewCalls atomic.Int32
+	var applyCalls atomic.Int32
 	upstreamServer := mcp.NewServer(&mcp.Implementation{Name: "supabase-studio", Version: "1"}, nil)
 	mcp.AddTool(upstreamServer, &mcp.Tool{Name: "apply_migration", InputSchema: map[string]any{
 		"type": "object", "additionalProperties": false,
@@ -116,11 +114,8 @@ func TestPgRe8chMigrationFacadeBindsPlanAdminAndIdempotency(t *testing.T) {
 		"required": []any{"name", "query"},
 	}},
 		func(_ context.Context, _ *mcp.CallToolRequest, input map[string]any) (*mcp.CallToolResult, any, error) {
-			calls.Add(1)
-			if _, ok := input["project_id"]; ok || input["name"] != "tenant_runtime_state_v1" || input["query"] != "CREATE TABLE tenant_runtime.test(id bigint);" {
-				t.Fatalf("migration arguments changed: %#v", input)
-			}
-			return nil, map[string]any{"success": true}, nil
+			t.Fatalf("migration escaped the bounded re8ch_billing writer: %#v", input)
+			return nil, nil, nil
 		})
 	mcp.AddTool(upstreamServer, &mcp.Tool{Name: "execute_sql", InputSchema: map[string]any{
 		"type": "object", "additionalProperties": false,
@@ -167,17 +162,44 @@ func TestPgRe8chMigrationFacadeBindsPlanAdminAndIdempotency(t *testing.T) {
 		upstreamHandler.ServeHTTP(w, r)
 	}))
 	defer upstream.Close()
+	targetDB := migrationFixtureDB(t)
+	adminServer := mcp.NewServer(&mcp.Implementation{Name: "ops-admin", Version: "1"}, nil)
+	mcp.AddTool(adminServer, &mcp.Tool{Name: "postgres_admin_sql"},
+		func(_ context.Context, _ *mcp.CallToolRequest, input map[string]any) (*mcp.CallToolResult, any, error) {
+			if result, handled := migrationAuditFixture(t, targetDB, input, "verified"); handled {
+				return result, nil, nil
+			}
+			if input["database"] != pgRe8chRuntimeDatabase || input["readOnly"] != false ||
+				input["transactional"] != false || input["sql"] != "CREATE TABLE tenant_runtime.test(id bigint);" ||
+				input["approvalId"] != "re8ch/service-backend#3469" || input["idempotencyKey"] != "issue-3469-tenant-runtime-v1" {
+				t.Fatalf("unsafe Admin SQL arguments: %#v", input)
+			}
+			if input["inventoryHash"] == "" {
+				t.Fatal("migration did not bind the current database governance inventory")
+			}
+			if input["apply"] != true {
+				previewCalls.Add(1)
+				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: `{"status":"planned","database":"re8ch_billing","planHash":"backend-plan"}`}}}, nil, nil
+			}
+			if input["planHash"] != "backend-plan" {
+				t.Fatalf("apply did not bind the backend preview: %#v", input)
+			}
+			applyCalls.Add(1)
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: `{"status":"executed","database":"re8ch_billing"}`}}}, nil, nil
+		})
+	adminUpstream := httptest.NewServer(mcp.NewStreamableHTTPHandler(
+		func(*http.Request) *mcp.Server { return adminServer },
+		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true},
+	))
+	defer adminUpstream.Close()
 
 	registry := filepath.Join(t.TempDir(), "modules.json")
-	writeRegistry(t, registry, map[string]platformBackend{"pg_re8ch": {URL: upstream.URL, AuthMode: "none"}})
+	writeRegistry(t, registry, map[string]platformBackend{
+		"pg_re8ch":  {URL: upstream.URL, AuthMode: "none"},
+		"ops_admin": {URL: adminUpstream.URL, AuthMode: "none"},
+	})
 	t.Setenv("PLATFORM_MODULE_REGISTRY", registry)
 	s := &server{}
-	var err error
-	s.ledger, err = openLedger(filepath.Join(t.TempDir(), "ledger.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.ledger.Close()
 	defer func() {
 		if s.modules != nil {
 			s.modules.close()
@@ -246,7 +268,8 @@ func TestPgRe8chMigrationFacadeBindsPlanAdminAndIdempotency(t *testing.T) {
 		t.Fatalf("preview failed: %#v %v", preview, err)
 	}
 	plan := preview.StructuredContent.(map[string]any)
-	if plan["projectId"] != pgRe8chProjectID || plan["decision"] != "preview" || plan["sqlSha256"] == "" || plan["planHash"] == "" {
+	if plan["projectId"] != pgRe8chProjectID || plan["database"] != pgRe8chRuntimeDatabase ||
+		plan["tool"] != "postgres_admin_sql" || plan["decision"] != "preview" || plan["sqlSha256"] == "" || plan["planHash"] == "" {
 		t.Fatalf("unsafe preview: %#v", plan)
 	}
 	apply := map[string]any{
@@ -260,8 +283,8 @@ func TestPgRe8chMigrationFacadeBindsPlanAdminAndIdempotency(t *testing.T) {
 			t.Fatalf("apply/replay failed: %#v %v", result, callErr)
 		}
 	}
-	if calls.Load() != 1 {
-		t.Fatalf("migration was not idempotent: calls=%d", calls.Load())
+	if previewCalls.Load() != 1 || applyCalls.Load() != 1 {
+		t.Fatalf("migration was not idempotent: previews=%d applies=%d", previewCalls.Load(), applyCalls.Load())
 	}
 
 	changedPlan, _, err := pgRe8chMigrationPlan("tenant_runtime_state_v1", query+" SELECT 1;")
@@ -282,7 +305,7 @@ func TestPgRe8chMigrationFacadeBindsPlanAdminAndIdempotency(t *testing.T) {
 	if err == nil && !conflict.IsError {
 		t.Fatal("idempotencyKey reuse with changed SQL was accepted")
 	}
-	if calls.Load() != 1 {
+	if applyCalls.Load() != 1 {
 		t.Fatal("rejected idempotency conflict reached Supabase")
 	}
 }
@@ -315,5 +338,30 @@ func TestPgRe8chPublicResourceMetadataAndAnonymousDenial(t *testing.T) {
 	handler.ServeHTTP(denied, httptest.NewRequest(http.MethodPost, "/pg-re8ch/mcp", nil))
 	if denied.Code != http.StatusUnauthorized || denied.Header().Get("WWW-Authenticate") != `Bearer realm="https://db-rw.re8ch.com/auth/v1", resource_metadata="https://pg-re8ch-mcp.service.re8ch.com/.well-known/oauth-protected-resource/mcp"` {
 		t.Fatalf("anonymous MCP denial lost metadata: status=%d header=%q", denied.Code, denied.Header().Get("WWW-Authenticate"))
+	}
+}
+
+func TestMigrationBackendResultEnvelopes(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		result *mcp.CallToolResult
+		valid  bool
+	}{
+		{"structured", &mcp.CallToolResult{StructuredContent: map[string]any{"status": "planned"}}, true},
+		{"native JSON", &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: `{"status":"planned"}`}}}, true},
+		{"nil", nil, false},
+		{"backend error", &mcp.CallToolResult{IsError: true, StructuredContent: map[string]any{"status": "planned"}}, false},
+		{"array", &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: `[]`}}}, false},
+		{"null", &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: `null`}}}, false},
+		{"trailing data", &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: `{} {}`}}}, false},
+		{"conflicting shape", &mcp.CallToolResult{StructuredContent: []any{}, Content: []mcp.Content{&mcp.TextContent{Text: `{}`}}}, false},
+		{"multiple blocks", &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: `{}`}, &mcp.TextContent{Text: `{}`}}}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := migrationBackendResult(tt.result)
+			if (err == nil) != tt.valid {
+				t.Fatalf("valid=%v err=%v", tt.valid, err)
+			}
+		})
 	}
 }

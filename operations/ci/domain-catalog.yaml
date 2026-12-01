@@ -175,6 +175,7 @@ domains:
       - clusters/re8ch/components/netbird-access/**
       - clusters/re8ch/components/personal-access/**
       - clusters/re8ch/components/re8ch-business-namespaces/**
+      - clusters/re8ch/components/auth/deployments/**
       - clusters/re8ch/domains/identity-access/**
     roots:
       - platform/agent-onboarding-runtime
@@ -184,6 +185,7 @@ domains:
       - clusters/re8ch/components/netbird-access
       - clusters/re8ch/components/personal-access
       - clusters/re8ch/components/re8ch-business-namespaces
+      - clusters/re8ch/components/auth/deployments
       - clusters/re8ch/domains/identity-access
     tests:
       - tests/test_dex_egress.py

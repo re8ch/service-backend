@@ -117,6 +117,7 @@ func open(path string) (*server, error) {
 		return nil, err
 	}
 	hasWorkloadSubject := false
+	hasProviderCredentialRef := false
 	for columns.Next() {
 		var cid, notNull, primary int
 		var name, dataType string
@@ -127,6 +128,9 @@ func open(path string) (*server, error) {
 		if name == "workload_subject" {
 			hasWorkloadSubject = true
 		}
+		if name == "provider_credential_ref" {
+			hasProviderCredentialRef = true
+		}
 	}
 	if err == nil {
 		err = columns.Err()
@@ -134,6 +138,9 @@ func open(path string) (*server, error) {
 	columns.Close()
 	if err == nil && !hasWorkloadSubject {
 		_, err = db.Exec(`ALTER TABLE collaboration_connections ADD COLUMN workload_subject TEXT NOT NULL DEFAULT ''`)
+	}
+	if err == nil && !hasProviderCredentialRef {
+		_, err = db.Exec(`ALTER TABLE collaboration_connections ADD COLUMN provider_credential_ref TEXT NOT NULL DEFAULT ''`)
 	}
 	if err == nil {
 		_, err = db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS collaboration_workload_owner ON collaboration_connections(tenant,workload_subject) WHERE workload_subject <> '' AND state <> 'Revoked'`)
