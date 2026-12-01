@@ -161,7 +161,7 @@ class SubscriptionTests(unittest.TestCase):
         self.assertIn("🇩🇪 Edge Direct · 德国 Falkenstein · AnyTLS = anytls, 2.28.106.230, 24443", config)
         self.assertIn("🇨🇳 Edge Direct · 娄底 · AnyTLS = anytls, direct-cn.access.re8ch.com, 24443", config)
         self.assertIn("🤖 AI = select, CODEX-STABLE, PROXY, AUTO, DIRECT", config)
-        self.assertIn("update-url = https://sub.access.re8ch.com/s/token/shadowrocket.conf?v=20261202-subscription-renewal-2", config)
+        self.assertIn("update-url = https://sub.access.re8ch.com/s/token/shadowrocket.conf?v=20261202-subscription-renewal-3", config)
         self.assertIn("skip-proxy = 192.168.0.0/16", config)
         self.assertIn("dns-server = https://1.1.1.1/dns-query, https://dns.google/dns-query", config)
         self.assertIn("fallback-dns-server = https://dns.alidns.com/dns-query, https://doh.pub/dns-query", config)
