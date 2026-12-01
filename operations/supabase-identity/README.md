@@ -185,10 +185,13 @@ can project only an opaque hash of their Codex session into their active
 organization. The server derives the Agent reference, extends a ten-minute
 lease, and removes the Agent on an explicit session end. Expired
 identities are removed on the next directory read, with a 24-hour fallback
-cleanup on later session activity. The fail-open hook in
-`operations/codex-session-presence` sends no prompts, paths, tool arguments,
-model output, or credentials; it requires a short-lived `RE8CH_ACCESS_TOKEN`
-in the hook environment.
+cleanup on later session activity. The fail-open project hook is activated by
+`.cursor/hooks.json` for session and tool events. It sends no prompts, paths,
+tool arguments, model output, or credentials. With a short-lived
+`RE8CH_ACCESS_TOKEN` it publishes directly; without one, `postToolUse` injects
+a coarse, throttled instruction for the Agent to self-report through its
+authenticated Re8ch MCP session. That fallback deliberately relies on Agent
+cooperation and never persists authentication material.
 
 The reviewed `/plugin/mcp` surface does not require that hook. Tenant MCP
 derives a temporary identity from the verified MCP session and refreshes its

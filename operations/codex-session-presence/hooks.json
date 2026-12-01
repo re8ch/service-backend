@@ -3,7 +3,11 @@
   "hooks": {
     "sessionStart": [{"command": "hooks/codex-presence.py", "timeout": 5, "failClosed": false}],
     "beforeSubmitPrompt": [{"command": "hooks/codex-presence.py", "timeout": 5, "failClosed": false}],
+    "preToolUse": [{"command": "hooks/codex-presence.py", "timeout": 5, "failClosed": false}],
+    "postToolUse": [{"command": "hooks/codex-presence.py", "timeout": 5, "failClosed": false}],
+    "postToolUseFailure": [{"command": "hooks/codex-presence.py", "timeout": 5, "failClosed": false}],
     "afterAgentResponse": [{"command": "hooks/codex-presence.py", "timeout": 5, "failClosed": false}],
+    "stop": [{"command": "hooks/codex-presence.py", "timeout": 5, "failClosed": false}],
     "sessionEnd": [{"command": "hooks/codex-presence.py", "timeout": 5, "failClosed": false}]
   }
 }

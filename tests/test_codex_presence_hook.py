@@ -40,3 +40,47 @@ def test_hook_fails_open_without_stable_session_id(monkeypatch, capsys):
     assert hook.main() == 0
     assert calls == []
     assert capsys.readouterr().out.strip() == "{}"
+
+
+def test_tool_use_publishes_inferred_coarse_activity(monkeypatch, capsys):
+    hook = load_hook()
+    calls = []
+    monkeypatch.setattr(hook, "post", lambda rpc, payload: calls.append((rpc, payload)) or True)
+    monkeypatch.setattr(hook.sys, "stdin", io.StringIO(json.dumps({
+        "hook_event_name": "preToolUse", "session_id": "session-12345678",
+        "tool_name": "Shell",
+        "tool_input": {"command": "must never leave this process"},
+    })))
+    assert hook.main() == 0
+    assert calls[0][1]["p_reported_state"] == "working"
+    assert calls[0][1]["p_activity_category"] == "implementation"
+    assert "must never leave" not in json.dumps(calls)
+    assert capsys.readouterr().out.strip() == "{}"
+
+
+def test_post_tool_use_requests_authenticated_self_report_without_token(monkeypatch, capsys):
+    hook = load_hook()
+    monkeypatch.setattr(hook, "post", lambda rpc, payload: False)
+    monkeypatch.setattr(hook, "self_report_due", lambda ref: True)
+    monkeypatch.setattr(hook.sys, "stdin", io.StringIO(json.dumps({
+        "hook_event_name": "postToolUse", "session_id": "session-12345678",
+        "tool_name": "Read", "tool_input": {"path": "/private/path"},
+    })))
+    assert hook.main() == 0
+    output = json.loads(capsys.readouterr().out)
+    assert "agent_session_describe" in output["additional_context"]
+    assert "research" in output["additional_context"]
+    assert "/private/path" not in output["additional_context"]
+
+
+def test_presence_tool_marks_self_report_and_does_not_recurse(monkeypatch, capsys):
+    hook = load_hook()
+    marked = []
+    monkeypatch.setattr(hook, "mark_self_reported", lambda ref: marked.append(ref))
+    monkeypatch.setattr(hook.sys, "stdin", io.StringIO(json.dumps({
+        "hook_event_name": "postToolUse", "session_id": "session-12345678",
+        "tool_name": "MCP: Re8ch agent_session_describe",
+    })))
+    assert hook.main() == 0
+    assert marked == ["session-12345678"]
+    assert capsys.readouterr().out.strip() == "{}"
