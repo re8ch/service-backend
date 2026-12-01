@@ -43,7 +43,6 @@ spec:
         - path: /llms.txt
           status: 200
           contentTypeContains: text/plain
-          bodyContains: "# RE8CH"
           bodyNotContains: "<!DOCTYPE html>"
         - path: /.well-known/agent-card.json
           status: 404

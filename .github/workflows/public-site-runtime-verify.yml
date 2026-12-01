@@ -1,0 +1,57 @@
+name: public-site-runtime-verify
+
+on:
+  workflow_dispatch:
+    inputs:
+      site_id:
+        description: Optional catalog site id
+        required: false
+        type: string
+      deployment_id:
+        description: Optional deployment id, used with site_id
+        required: false
+        type: string
+  schedule:
+    - cron: "17 */6 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        env:
+          SITE_ID: ${{ inputs.site_id }}
+          DEPLOYMENT_ID: ${{ inputs.deployment_id }}
+        run: |
+          args=()
+          if [[ -n "$SITE_ID" ]]; then args+=(--site "$SITE_ID"); fi
+          if [[ -n "$DEPLOYMENT_ID" ]]; then args+=(--deployment "$DEPLOYMENT_ID"); fi
+          python operations/public-sites/runtime.py plan "${args[@]}"
+
+  edge:
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify DNS, TLS and public edge paths
+        run: >-
+          python operations/public-sites/runtime.py verify-edge
+          --site '${{ matrix.site }}'
+          --deployment '${{ matrix.deployment }}'
+          --output 'edge-${{ matrix.site }}-${{ matrix.deployment }}.json'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edge-${{ matrix.site }}-${{ matrix.deployment }}
+          path: edge-${{ matrix.site }}-${{ matrix.deployment }}.json
+          if-no-files-found: ignore
+          retention-days: 30

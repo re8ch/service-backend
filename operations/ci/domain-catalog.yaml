@@ -274,7 +274,9 @@ domains:
       - inventory/public-sites.yaml
       - schemas/public-site-catalog.schema.json
       - operations/public-sites/**
+      - .github/workflows/public-site-runtime-verify.yml
       - tests/test_public_sites.py
+      - tests/test_public_site_runtime.py
       - platform/adapter/**
       - platform/connectool/**
       - platform/external-projects/**
