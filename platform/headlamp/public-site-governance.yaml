@@ -91,6 +91,24 @@ data:
           },
           "deployments": [
             {
+              "id": "global",
+              "region": "global",
+              "primaryUrl": "https://compocv.re8ch.com",
+              "hostnames": [
+                "compocv.re8ch.com"
+              ],
+              "origin": {
+                "provider": "cloudflare-pages",
+                "resource": "compocv"
+              },
+              "delivery": {
+                "provider": "cloudflare-pages",
+                "resource": "compocv"
+              },
+              "status": "declared-but-missing",
+              "observed": []
+            },
+            {
               "id": "china",
               "region": "china",
               "primaryUrl": "https://cn.compocv.re8ch.com",
@@ -116,6 +134,468 @@ data:
                   "provider": "Tencent EdgeOne",
                   "delivery": "online",
                   "origin": "compocv-1301339749.cos-website.ap-guangzhou.myqcloud.com",
+                  "dnsMode": "EdgeOne acceleration domain",
+                  "sourceOfTruth": "tccli teo/re8ch.com"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "anycam",
+          "displayName": "Anycam",
+          "owner": "anycam-app/anycam-website",
+          "repository": {
+            "url": "https://github.com/anycam-app/anycam-website.git",
+            "defaultBranch": "main"
+          },
+          "qualityProfile": "page-speed-standard",
+          "healthProfile": "public-static-geo",
+          "agentDiscovery": {
+            "geo": "active",
+            "a2a": "planned"
+          },
+          "deployments": [
+            {
+              "id": "global",
+              "region": "global",
+              "primaryUrl": "https://anycam.re8ch.com",
+              "hostnames": [
+                "anycam.re8ch.com"
+              ],
+              "origin": {
+                "provider": "cloudflare-pages",
+                "resource": "anycam-website"
+              },
+              "delivery": {
+                "provider": "cloudflare-pages",
+                "resource": "anycam-website"
+              },
+              "status": "declared-but-missing",
+              "observed": []
+            },
+            {
+              "id": "china",
+              "region": "china",
+              "primaryUrl": "https://cn.anycam.re8ch.com",
+              "hostnames": [
+                "cn.anycam.re8ch.com"
+              ],
+              "origin": {
+                "provider": "tencent-cos",
+                "resource": "anycamwebsite-1301339749",
+                "region": "ap-shanghai"
+              },
+              "delivery": {
+                "provider": "tencent-edgeone",
+                "resource": "re8ch.com"
+              },
+              "status": "healthy",
+              "observed": [
+                {
+                  "name": "cn.anycam.re8ch.com",
+                  "hostnames": [
+                    "cn.anycam.re8ch.com"
+                  ],
+                  "provider": "Tencent EdgeOne",
+                  "delivery": "online",
+                  "origin": "anycamwebsite-1301339749.cos-website.ap-shanghai.myqcloud.com",
+                  "dnsMode": "EdgeOne acceleration domain",
+                  "sourceOfTruth": "tccli teo/re8ch.com"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "anysiteonearth",
+          "displayName": "Any Site on Earth",
+          "owner": "anysiteonearth/anysiteonearth-website",
+          "repository": {
+            "url": "https://github.com/anysiteonearth/anysiteonearth-website.git",
+            "defaultBranch": "main"
+          },
+          "qualityProfile": "page-speed-standard",
+          "healthProfile": "public-static-geo",
+          "agentDiscovery": {
+            "geo": "active",
+            "a2a": "planned"
+          },
+          "deployments": [
+            {
+              "id": "global",
+              "region": "global",
+              "primaryUrl": "https://anysiteonearth.re8ch.com",
+              "hostnames": [
+                "anysiteonearth.re8ch.com"
+              ],
+              "origin": {
+                "provider": "cloudflare-pages",
+                "resource": "anysiteonearth"
+              },
+              "delivery": {
+                "provider": "cloudflare-pages",
+                "resource": "anysiteonearth"
+              },
+              "status": "declared-but-missing",
+              "observed": []
+            },
+            {
+              "id": "china",
+              "region": "china",
+              "primaryUrl": "https://cn.anysiteonearth.re8ch.com",
+              "hostnames": [
+                "cn.anysiteonearth.re8ch.com"
+              ],
+              "origin": {
+                "provider": "tencent-cos",
+                "resource": "anysiteonearth-1301339749",
+                "region": "ap-chongqing"
+              },
+              "delivery": {
+                "provider": "tencent-edgeone",
+                "resource": "re8ch.com"
+              },
+              "status": "healthy",
+              "observed": [
+                {
+                  "name": "cn.anysiteonearth.re8ch.com",
+                  "hostnames": [
+                    "cn.anysiteonearth.re8ch.com"
+                  ],
+                  "provider": "Tencent EdgeOne",
+                  "delivery": "online",
+                  "origin": "anysiteonearth-1301339749.cos-website.ap-chongqing.myqcloud.com",
+                  "dnsMode": "EdgeOne acceleration domain",
+                  "sourceOfTruth": "tccli teo/re8ch.com"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "ledger",
+          "displayName": "Ledger",
+          "owner": "lizhang-ledger/ledger-website",
+          "repository": {
+            "url": "https://github.com/lizhang-ledger/ledger-website.git",
+            "defaultBranch": "main"
+          },
+          "qualityProfile": "page-speed-standard",
+          "healthProfile": "public-static-geo",
+          "agentDiscovery": {
+            "geo": "active",
+            "a2a": "planned"
+          },
+          "deployments": [
+            {
+              "id": "global",
+              "region": "global",
+              "primaryUrl": "https://ledger.re8ch.com",
+              "hostnames": [
+                "ledger.re8ch.com"
+              ],
+              "origin": {
+                "provider": "cloudflare-pages",
+                "resource": "ledger"
+              },
+              "delivery": {
+                "provider": "cloudflare-pages",
+                "resource": "ledger"
+              },
+              "status": "declared-but-missing",
+              "observed": []
+            },
+            {
+              "id": "china",
+              "region": "china",
+              "primaryUrl": "https://cn.ledger.re8ch.com",
+              "hostnames": [
+                "cn.ledger.re8ch.com"
+              ],
+              "origin": {
+                "provider": "tencent-cos",
+                "resource": "ledgerofficial-1301339749",
+                "region": "ap-chengdu"
+              },
+              "delivery": {
+                "provider": "tencent-edgeone",
+                "resource": "re8ch.com"
+              },
+              "status": "healthy",
+              "observed": [
+                {
+                  "name": "cn.ledger.re8ch.com",
+                  "hostnames": [
+                    "cn.ledger.re8ch.com"
+                  ],
+                  "provider": "Tencent EdgeOne",
+                  "delivery": "online",
+                  "origin": "ledgerofficial-1301339749.cos-website.ap-chengdu.myqcloud.com",
+                  "dnsMode": "EdgeOne acceleration domain",
+                  "sourceOfTruth": "tccli teo/re8ch.com"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "phonaid",
+          "displayName": "Phonaid",
+          "owner": "phonaid/phonaid-website",
+          "repository": {
+            "url": "https://github.com/phonaid/phonaid-website.git",
+            "defaultBranch": "main"
+          },
+          "qualityProfile": "page-speed-standard",
+          "healthProfile": "public-static-geo",
+          "agentDiscovery": {
+            "geo": "active",
+            "a2a": "planned"
+          },
+          "deployments": [
+            {
+              "id": "global",
+              "region": "global",
+              "primaryUrl": "https://phonaid.com",
+              "hostnames": [
+                "phonaid.com"
+              ],
+              "origin": {
+                "provider": "cloudflare-pages",
+                "resource": "phonaid-website"
+              },
+              "delivery": {
+                "provider": "cloudflare-pages",
+                "resource": "phonaid-website"
+              },
+              "status": "declared-but-missing",
+              "observed": []
+            },
+            {
+              "id": "china",
+              "region": "china",
+              "primaryUrl": "https://cn.phonaid.re8ch.com",
+              "hostnames": [
+                "cn.phonaid.re8ch.com"
+              ],
+              "origin": {
+                "provider": "tencent-cos",
+                "resource": "phonaid-1301339749",
+                "region": "ap-guangzhou"
+              },
+              "delivery": {
+                "provider": "tencent-edgeone",
+                "resource": "re8ch.com"
+              },
+              "status": "healthy",
+              "observed": [
+                {
+                  "name": "cn.phonaid.re8ch.com",
+                  "hostnames": [
+                    "cn.phonaid.re8ch.com"
+                  ],
+                  "provider": "Tencent EdgeOne",
+                  "delivery": "online",
+                  "origin": "phonaid-1301339749.cos-website.ap-guangzhou.myqcloud.com",
+                  "dnsMode": "EdgeOne acceleration domain",
+                  "sourceOfTruth": "tccli teo/re8ch.com"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "pillars-cloud",
+          "displayName": "Pillars Cloud",
+          "owner": "pillars-infra/cluster-website",
+          "repository": {
+            "url": "https://github.com/pillars-infra/cluster-website.git",
+            "defaultBranch": "main"
+          },
+          "qualityProfile": "page-speed-standard",
+          "healthProfile": "public-static-geo",
+          "agentDiscovery": {
+            "geo": "active",
+            "a2a": "planned"
+          },
+          "deployments": [
+            {
+              "id": "global",
+              "region": "global",
+              "primaryUrl": "https://cluster.re8ch.com",
+              "hostnames": [
+                "cluster.re8ch.com"
+              ],
+              "origin": {
+                "provider": "cloudflare-pages",
+                "resource": "cluster-website"
+              },
+              "delivery": {
+                "provider": "cloudflare-pages",
+                "resource": "cluster-website"
+              },
+              "status": "declared-but-missing",
+              "observed": []
+            },
+            {
+              "id": "china",
+              "region": "china",
+              "primaryUrl": "https://cn.cluster.re8ch.com",
+              "hostnames": [
+                "cn.cluster.re8ch.com"
+              ],
+              "origin": {
+                "provider": "tencent-cos",
+                "resource": "clusterwebsite-1301339749",
+                "region": "ap-chengdu"
+              },
+              "delivery": {
+                "provider": "tencent-edgeone",
+                "resource": "re8ch.com"
+              },
+              "status": "healthy",
+              "observed": [
+                {
+                  "name": "cn.cluster.re8ch.com",
+                  "hostnames": [
+                    "cn.cluster.re8ch.com"
+                  ],
+                  "provider": "Tencent EdgeOne",
+                  "delivery": "online",
+                  "origin": "clusterwebsite-1301339749.cos-website.ap-chengdu.myqcloud.com",
+                  "dnsMode": "EdgeOne acceleration domain",
+                  "sourceOfTruth": "tccli teo/re8ch.com"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "siren",
+          "displayName": "Siren",
+          "owner": "siren-observer/observable-website",
+          "repository": {
+            "url": "https://github.com/siren-observer/observable-website.git",
+            "defaultBranch": "main"
+          },
+          "qualityProfile": "page-speed-standard",
+          "healthProfile": "public-static-geo",
+          "agentDiscovery": {
+            "geo": "active",
+            "a2a": "planned"
+          },
+          "deployments": [
+            {
+              "id": "global",
+              "region": "global",
+              "primaryUrl": "https://observable.re8ch.com",
+              "hostnames": [
+                "observable.re8ch.com"
+              ],
+              "origin": {
+                "provider": "cloudflare-pages",
+                "resource": "observable-website"
+              },
+              "delivery": {
+                "provider": "cloudflare-pages",
+                "resource": "observable-website"
+              },
+              "status": "declared-but-missing",
+              "observed": []
+            },
+            {
+              "id": "china",
+              "region": "china",
+              "primaryUrl": "https://cn.observable.re8ch.com",
+              "hostnames": [
+                "cn.observable.re8ch.com"
+              ],
+              "origin": {
+                "provider": "tencent-cos",
+                "resource": "observablewebsite-1301339749",
+                "region": "ap-guangzhou"
+              },
+              "delivery": {
+                "provider": "tencent-edgeone",
+                "resource": "re8ch.com"
+              },
+              "status": "healthy",
+              "observed": [
+                {
+                  "name": "cn.observable.re8ch.com",
+                  "hostnames": [
+                    "cn.observable.re8ch.com"
+                  ],
+                  "provider": "Tencent EdgeOne",
+                  "delivery": "online",
+                  "origin": "observablewebsite-1301339749.cos-website.ap-guangzhou.myqcloud.com",
+                  "dnsMode": "EdgeOne acceleration domain",
+                  "sourceOfTruth": "tccli teo/re8ch.com"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "strata-silica",
+          "displayName": "Strata Silica",
+          "owner": "strata-silica/image-website",
+          "repository": {
+            "url": "https://github.com/strata-silica/image-website.git",
+            "defaultBranch": "main"
+          },
+          "qualityProfile": "page-speed-standard",
+          "healthProfile": "public-static-geo",
+          "agentDiscovery": {
+            "geo": "active",
+            "a2a": "planned"
+          },
+          "deployments": [
+            {
+              "id": "global",
+              "region": "global",
+              "primaryUrl": "https://image.re8ch.com",
+              "hostnames": [
+                "image.re8ch.com"
+              ],
+              "origin": {
+                "provider": "cloudflare-pages",
+                "resource": "image-website"
+              },
+              "delivery": {
+                "provider": "cloudflare-pages",
+                "resource": "image-website"
+              },
+              "status": "declared-but-missing",
+              "observed": []
+            },
+            {
+              "id": "china",
+              "region": "china",
+              "primaryUrl": "https://cn.image.re8ch.com",
+              "hostnames": [
+                "cn.image.re8ch.com"
+              ],
+              "origin": {
+                "provider": "tencent-cos",
+                "resource": "registryimage-1301339749",
+                "region": "ap-shanghai"
+              },
+              "delivery": {
+                "provider": "tencent-edgeone",
+                "resource": "re8ch.com"
+              },
+              "status": "healthy",
+              "observed": [
+                {
+                  "name": "cn.image.re8ch.com",
+                  "hostnames": [
+                    "cn.image.re8ch.com"
+                  ],
+                  "provider": "Tencent EdgeOne",
+                  "delivery": "online",
+                  "origin": "registryimage-1301339749.cos-website.ap-shanghai.myqcloud.com",
                   "dnsMode": "EdgeOne acceleration domain",
                   "sourceOfTruth": "tccli teo/re8ch.com"
                 }
@@ -708,83 +1188,6 @@ data:
           "provider": "Tencent EdgeOne",
           "delivery": "online",
           "origin": "re8ch-catalog-1301339749.cos-website.ap-guangzhou.myqcloud.com",
-          "dnsMode": "EdgeOne acceleration domain",
-          "sourceOfTruth": "tccli teo/re8ch.com"
-        },
-        {
-          "name": "cn.anycam.re8ch.com",
-          "hostnames": [
-            "cn.anycam.re8ch.com"
-          ],
-          "provider": "Tencent EdgeOne",
-          "delivery": "online",
-          "origin": "anycamwebsite-1301339749.cos-website.ap-shanghai.myqcloud.com",
-          "dnsMode": "EdgeOne acceleration domain",
-          "sourceOfTruth": "tccli teo/re8ch.com"
-        },
-        {
-          "name": "cn.anysiteonearth.re8ch.com",
-          "hostnames": [
-            "cn.anysiteonearth.re8ch.com"
-          ],
-          "provider": "Tencent EdgeOne",
-          "delivery": "online",
-          "origin": "anysiteonearth-1301339749.cos-website.ap-chongqing.myqcloud.com",
-          "dnsMode": "EdgeOne acceleration domain",
-          "sourceOfTruth": "tccli teo/re8ch.com"
-        },
-        {
-          "name": "cn.cluster.re8ch.com",
-          "hostnames": [
-            "cn.cluster.re8ch.com"
-          ],
-          "provider": "Tencent EdgeOne",
-          "delivery": "online",
-          "origin": "clusterwebsite-1301339749.cos-website.ap-chengdu.myqcloud.com",
-          "dnsMode": "EdgeOne acceleration domain",
-          "sourceOfTruth": "tccli teo/re8ch.com"
-        },
-        {
-          "name": "cn.image.re8ch.com",
-          "hostnames": [
-            "cn.image.re8ch.com"
-          ],
-          "provider": "Tencent EdgeOne",
-          "delivery": "online",
-          "origin": "registryimage-1301339749.cos-website.ap-shanghai.myqcloud.com",
-          "dnsMode": "EdgeOne acceleration domain",
-          "sourceOfTruth": "tccli teo/re8ch.com"
-        },
-        {
-          "name": "cn.ledger.re8ch.com",
-          "hostnames": [
-            "cn.ledger.re8ch.com"
-          ],
-          "provider": "Tencent EdgeOne",
-          "delivery": "online",
-          "origin": "ledgerofficial-1301339749.cos-website.ap-chengdu.myqcloud.com",
-          "dnsMode": "EdgeOne acceleration domain",
-          "sourceOfTruth": "tccli teo/re8ch.com"
-        },
-        {
-          "name": "cn.observable.re8ch.com",
-          "hostnames": [
-            "cn.observable.re8ch.com"
-          ],
-          "provider": "Tencent EdgeOne",
-          "delivery": "online",
-          "origin": "observablewebsite-1301339749.cos-website.ap-guangzhou.myqcloud.com",
-          "dnsMode": "EdgeOne acceleration domain",
-          "sourceOfTruth": "tccli teo/re8ch.com"
-        },
-        {
-          "name": "cn.phonaid.re8ch.com",
-          "hostnames": [
-            "cn.phonaid.re8ch.com"
-          ],
-          "provider": "Tencent EdgeOne",
-          "delivery": "online",
-          "origin": "phonaid-1301339749.cos-website.ap-guangzhou.myqcloud.com",
           "dnsMode": "EdgeOne acceleration domain",
           "sourceOfTruth": "tccli teo/re8ch.com"
         },

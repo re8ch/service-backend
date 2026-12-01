@@ -109,6 +109,24 @@ spec:
         geo: active
         a2a: planned
       deployments:
+        - id: global
+          region: global
+          primaryUrl: https://compocv.re8ch.com
+          hostnames:
+            - compocv.re8ch.com
+          build:
+            mode: compiled
+            command: npm run build:pages
+            outputDirectory: dist
+          publish:
+            tool: cloudflare-wrangler
+            replace: true
+          origin:
+            provider: cloudflare-pages
+            resource: compocv
+          delivery:
+            provider: cloudflare-pages
+            resource: compocv
         - id: china
           region: china
           primaryUrl: https://cn.compocv.re8ch.com
@@ -125,6 +143,349 @@ spec:
             provider: tencent-cos
             resource: compocv-1301339749
             region: ap-guangzhou
+          delivery:
+            provider: tencent-edgeone
+            resource: re8ch.com
+    - id: anycam
+      displayName: Anycam
+      owner: anycam-app/anycam-website
+      repository:
+        url: https://github.com/anycam-app/anycam-website.git
+        defaultBranch: main
+      qualityProfile: page-speed-standard
+      healthProfile: public-static-geo
+      agentDiscovery:
+        geo: active
+        a2a: planned
+      deployments:
+        - id: global
+          region: global
+          primaryUrl: https://anycam.re8ch.com
+          hostnames:
+            - anycam.re8ch.com
+          build:
+            mode: compiled
+            command: npm run build
+            outputDirectory: dist
+          publish:
+            tool: cloudflare-wrangler
+            replace: true
+          origin:
+            provider: cloudflare-pages
+            resource: anycam-website
+          delivery:
+            provider: cloudflare-pages
+            resource: anycam-website
+        - id: china
+          region: china
+          primaryUrl: https://cn.anycam.re8ch.com
+          hostnames:
+            - cn.anycam.re8ch.com
+          build:
+            mode: compiled
+            command: npm run build:china
+            outputDirectory: dist-cn
+          publish:
+            tool: tencent-cos-api
+            replace: true
+          origin:
+            provider: tencent-cos
+            resource: anycamwebsite-1301339749
+            region: ap-shanghai
+          delivery:
+            provider: tencent-edgeone
+            resource: re8ch.com
+    - id: anysiteonearth
+      displayName: Any Site on Earth
+      owner: anysiteonearth/anysiteonearth-website
+      repository:
+        url: https://github.com/anysiteonearth/anysiteonearth-website.git
+        defaultBranch: main
+      qualityProfile: page-speed-standard
+      healthProfile: public-static-geo
+      agentDiscovery:
+        geo: active
+        a2a: planned
+      deployments:
+        - id: global
+          region: global
+          primaryUrl: https://anysiteonearth.re8ch.com
+          hostnames:
+            - anysiteonearth.re8ch.com
+          build:
+            mode: compiled
+            command: npm run build
+            outputDirectory: dist
+          publish:
+            tool: cloudflare-wrangler
+            replace: true
+          origin:
+            provider: cloudflare-pages
+            resource: anysiteonearth
+          delivery:
+            provider: cloudflare-pages
+            resource: anysiteonearth
+        - id: china
+          region: china
+          primaryUrl: https://cn.anysiteonearth.re8ch.com
+          hostnames:
+            - cn.anysiteonearth.re8ch.com
+          build:
+            mode: compiled
+            command: npm run build:china
+            outputDirectory: dist-cn
+          publish:
+            tool: tencent-cos-api
+            replace: true
+          origin:
+            provider: tencent-cos
+            resource: anysiteonearth-1301339749
+            region: ap-chongqing
+          delivery:
+            provider: tencent-edgeone
+            resource: re8ch.com
+    - id: ledger
+      displayName: Ledger
+      owner: lizhang-ledger/ledger-website
+      repository:
+        url: https://github.com/lizhang-ledger/ledger-website.git
+        defaultBranch: main
+      qualityProfile: page-speed-standard
+      healthProfile: public-static-geo
+      agentDiscovery:
+        geo: active
+        a2a: planned
+      deployments:
+        - id: global
+          region: global
+          primaryUrl: https://ledger.re8ch.com
+          hostnames:
+            - ledger.re8ch.com
+          build:
+            mode: compiled
+            command: npm run build
+            outputDirectory: dist
+          publish:
+            tool: cloudflare-wrangler
+            replace: true
+          origin:
+            provider: cloudflare-pages
+            resource: ledger
+          delivery:
+            provider: cloudflare-pages
+            resource: ledger
+        - id: china
+          region: china
+          primaryUrl: https://cn.ledger.re8ch.com
+          hostnames:
+            - cn.ledger.re8ch.com
+          build:
+            mode: compiled
+            command: npm run build:china
+            outputDirectory: dist-cn
+          publish:
+            tool: tencent-cos-api
+            replace: true
+          origin:
+            provider: tencent-cos
+            resource: ledgerofficial-1301339749
+            region: ap-chengdu
+          delivery:
+            provider: tencent-edgeone
+            resource: re8ch.com
+    - id: phonaid
+      displayName: Phonaid
+      owner: phonaid/phonaid-website
+      repository:
+        url: https://github.com/phonaid/phonaid-website.git
+        defaultBranch: main
+      qualityProfile: page-speed-standard
+      healthProfile: public-static-geo
+      agentDiscovery:
+        geo: active
+        a2a: planned
+      deployments:
+        - id: global
+          region: global
+          primaryUrl: https://phonaid.com
+          hostnames:
+            - phonaid.com
+          build:
+            mode: compiled
+            command: npm run build
+            outputDirectory: dist
+          publish:
+            tool: cloudflare-wrangler
+            replace: true
+          origin:
+            provider: cloudflare-pages
+            resource: phonaid-website
+          delivery:
+            provider: cloudflare-pages
+            resource: phonaid-website
+        - id: china
+          region: china
+          primaryUrl: https://cn.phonaid.re8ch.com
+          hostnames:
+            - cn.phonaid.re8ch.com
+          build:
+            mode: compiled
+            command: npm run build:china
+            outputDirectory: dist-cn
+          publish:
+            tool: tencent-cos-api
+            replace: true
+          origin:
+            provider: tencent-cos
+            resource: phonaid-1301339749
+            region: ap-guangzhou
+          delivery:
+            provider: tencent-edgeone
+            resource: re8ch.com
+    - id: pillars-cloud
+      displayName: Pillars Cloud
+      owner: pillars-infra/cluster-website
+      repository:
+        url: https://github.com/pillars-infra/cluster-website.git
+        defaultBranch: main
+      qualityProfile: page-speed-standard
+      healthProfile: public-static-geo
+      agentDiscovery:
+        geo: active
+        a2a: planned
+      deployments:
+        - id: global
+          region: global
+          primaryUrl: https://cluster.re8ch.com
+          hostnames:
+            - cluster.re8ch.com
+          build:
+            mode: compiled
+            command: npm run build
+            outputDirectory: dist
+          publish:
+            tool: cloudflare-wrangler
+            replace: true
+          origin:
+            provider: cloudflare-pages
+            resource: cluster-website
+          delivery:
+            provider: cloudflare-pages
+            resource: cluster-website
+        - id: china
+          region: china
+          primaryUrl: https://cn.cluster.re8ch.com
+          hostnames:
+            - cn.cluster.re8ch.com
+          build:
+            mode: compiled
+            command: npm run build:china
+            outputDirectory: dist-cn
+          publish:
+            tool: tencent-cos-api
+            replace: true
+          origin:
+            provider: tencent-cos
+            resource: clusterwebsite-1301339749
+            region: ap-chengdu
+          delivery:
+            provider: tencent-edgeone
+            resource: re8ch.com
+    - id: siren
+      displayName: Siren
+      owner: siren-observer/observable-website
+      repository:
+        url: https://github.com/siren-observer/observable-website.git
+        defaultBranch: main
+      qualityProfile: page-speed-standard
+      healthProfile: public-static-geo
+      agentDiscovery:
+        geo: active
+        a2a: planned
+      deployments:
+        - id: global
+          region: global
+          primaryUrl: https://observable.re8ch.com
+          hostnames:
+            - observable.re8ch.com
+          build:
+            mode: compiled
+            command: npm run build
+            outputDirectory: dist
+          publish:
+            tool: cloudflare-wrangler
+            replace: true
+          origin:
+            provider: cloudflare-pages
+            resource: observable-website
+          delivery:
+            provider: cloudflare-pages
+            resource: observable-website
+        - id: china
+          region: china
+          primaryUrl: https://cn.observable.re8ch.com
+          hostnames:
+            - cn.observable.re8ch.com
+          build:
+            mode: compiled
+            command: npm run build:china
+            outputDirectory: dist-cn
+          publish:
+            tool: tencent-cos-api
+            replace: true
+          origin:
+            provider: tencent-cos
+            resource: observablewebsite-1301339749
+            region: ap-guangzhou
+          delivery:
+            provider: tencent-edgeone
+            resource: re8ch.com
+    - id: strata-silica
+      displayName: Strata Silica
+      owner: strata-silica/image-website
+      repository:
+        url: https://github.com/strata-silica/image-website.git
+        defaultBranch: main
+      qualityProfile: page-speed-standard
+      healthProfile: public-static-geo
+      agentDiscovery:
+        geo: active
+        a2a: planned
+      deployments:
+        - id: global
+          region: global
+          primaryUrl: https://image.re8ch.com
+          hostnames:
+            - image.re8ch.com
+          build:
+            mode: compiled
+            command: npm run build
+            outputDirectory: dist
+          publish:
+            tool: cloudflare-wrangler
+            replace: true
+          origin:
+            provider: cloudflare-pages
+            resource: image-website
+          delivery:
+            provider: cloudflare-pages
+            resource: image-website
+        - id: china
+          region: china
+          primaryUrl: https://cn.image.re8ch.com
+          hostnames:
+            - cn.image.re8ch.com
+          build:
+            mode: compiled
+            command: npm run build:china
+            outputDirectory: dist-cn
+          publish:
+            tool: tencent-cos-api
+            replace: true
+          origin:
+            provider: tencent-cos
+            resource: registryimage-1301339749
+            region: ap-shanghai
           delivery:
             provider: tencent-edgeone
             resource: re8ch.com
