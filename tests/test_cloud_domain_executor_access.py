@@ -212,9 +212,9 @@ def test_supabase_identity_root_seed_is_exact_and_source_locked():
         'Role', 'supabase-identity', 'identity-access-domain-supabase-identity')
     assert role['metadata']['annotations'] == {
         'delivery.re8ch.com/source-repository': 're8ch/identity-gitops',
-        'delivery.re8ch.com/source-revision': '01822264aeeab308539d36a60532ed095fce21ed',
+        'delivery.re8ch.com/source-revision': 'b3e0ad8d0b7b7c975225d8caf186ebd4424f5811',
         'delivery.re8ch.com/source-path': 'operations/releases/domain-access.yaml',
-        'delivery.re8ch.com/source-sha256': '04ede28589e13792d23bd27306ff827be17c51a8e8dc199d517ec041550f2632',
+        'delivery.re8ch.com/source-sha256': 'b0a1e7fa20e212c438c36438e0146ebc4653ba59d1b5903f19462a1cda7dc1af',
     }
     grants = {(group, resource, name, tuple(rule['verbs']))
               for rule in role['rules'] if rule.get('resourceNames')
@@ -222,7 +222,11 @@ def test_supabase_identity_root_seed_is_exact_and_source_locked():
               for name in rule['resourceNames']}
     assert ('batch', 'jobs', 'supabase-agent-town-presence-v1',
             ('get', 'patch', 'update')) in grants
+    assert ('batch', 'jobs', 'supabase-agent-directory-v2',
+            ('get', 'patch', 'update')) in grants
     assert ('', 'configmaps', 'supabase-agent-town-presence-v1',
+            ('get', 'patch', 'update')) in grants
+    assert ('', 'configmaps', 'supabase-agent-directory-v2',
             ('get', 'patch', 'update')) in grants
     assert {resource for rule in role['rules'] for resource in rule['resources']} <= {
         'deployments', 'jobs', 'configmaps', 'resourcequotas', 'services',
