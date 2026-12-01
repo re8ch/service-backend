@@ -15,13 +15,13 @@ EXACT_PROFILES = {
 ALL_PROFILES = ('seed-access', *EXACT_PROFILES, 'pg-re8ch-credential-access', 'pg-re8ch-admin-credential-access')
 DOMAIN_ACCESS_PROFILE = 'agent-domain-access'
 TOOLHIVE_DOMAIN_ACCESS_PROFILE = 'toolhive-domain-access'
-ALL_PROFILES = (*ALL_PROFILES, DOMAIN_ACCESS_PROFILE, TOOLHIVE_DOMAIN_ACCESS_PROFILE)
+ALL_PROFILES = (*ALL_PROFILES, DOMAIN_ACCESS_PROFILE, TOOLHIVE_DOMAIN_ACCESS_PROFILE, 'mailbox-adoption-read')
 
 def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
     text=(ROOT/'.github/workflows/tenant-platform-bootstrap.yml').read_text()
     assert ('options: [seed-access, pg-re8ch-exact-access, pg-re8ch-credential-access, pg-re8ch-admin-credential-access, '
             'catalog-runtime-exact-access, tenant-service-api-exact-access, '
-            'agent-domain-access, toolhive-domain-access]') in text
+            'agent-domain-access, toolhive-domain-access, mailbox-adoption-read]') in text
     assert 'platform-bootstrap-tenant-infrastructure' in text
     assert 'unified_bundle.py' in text and 'gitops artifact push' in text and 'cosign sign' in text
     assert 'operations/releases/ssa_executor.py --observe-only' in text
@@ -39,7 +39,7 @@ def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
             'agent-runtime-domain-toolhive-system') in text
     assert ('seed-access|pg-re8ch-exact-access|pg-re8ch-credential-access|pg-re8ch-admin-credential-access|'
             'catalog-runtime-exact-access|tenant-service-api-exact-access|'
-            'agent-domain-access|toolhive-domain-access') in text
+            'agent-domain-access|toolhive-domain-access|mailbox-adoption-read') in text
     assert 'preview_root=' in text and 'apply_root=' in text
     assert 'preview-operation.json' in text and 'apply-operation.json' in text
     assert 'escalate role/pg-re8ch-mcp-upstream-credential' in text
@@ -244,3 +244,16 @@ def test_pg_migration_admin_credential_grant_is_exact():
     assert role['rules'] == [{'apiGroups':[''], 'resources':['secrets'], 'resourceNames':['ops-mcp-admin-upstream'], 'verbs':['get']}]
     assert binding['roleRef']['name'] == role['metadata']['name']
     assert binding['subjects'] == [{'apiGroup':'', 'kind':'ServiceAccount', 'name':'pg-re8ch-mcp', 'namespace':'tenant-infrastructure'}]
+
+
+def test_mailbox_adoption_grant_is_exact_and_read_only():
+    items = docs('operations/releases/tenant-platform-bootstrap/mailbox-adoption-read/resources.yaml')
+    role, binding = items
+    assert [x['kind'] for x in items] == ['Role', 'RoleBinding']
+    assert all(x['metadata']['namespace'] == 're8ch-default' for x in items)
+    assert role['rules'] == [{'apiGroups': ['tenancy.re8ch.com'],
+        'resources': ['tenantserviceinstances'],
+        'resourceNames': ['centurion-aurora-mail', 'centurion-eclipse-mail'], 'verbs': ['get']}]
+    assert binding['roleRef']['name'] == role['metadata']['name']
+    assert binding['subjects'] == [{'apiGroup': '', 'kind': 'ServiceAccount',
+        'name': 'tenant-api', 'namespace': 'tenant-infrastructure'}]

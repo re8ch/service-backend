@@ -6,7 +6,7 @@ on:
         description: Exact tenant cutover bootstrap profile
         required: true
         type: choice
-        options: [seed-access, pg-re8ch-exact-access, pg-re8ch-credential-access, pg-re8ch-admin-credential-access, catalog-runtime-exact-access, tenant-service-api-exact-access, agent-domain-access, toolhive-domain-access]
+        options: [seed-access, pg-re8ch-exact-access, pg-re8ch-credential-access, pg-re8ch-admin-credential-access, catalog-runtime-exact-access, tenant-service-api-exact-access, agent-domain-access, toolhive-domain-access, mailbox-adoption-read]
       execute: {description: Apply after the bounded server-side preview, default: false, type: boolean}
 permissions: {contents: read}
 concurrency:
@@ -40,7 +40,7 @@ jobs:
       run: |
         set -euo pipefail
         case '${{ inputs.target }}' in
-          seed-access|pg-re8ch-exact-access|pg-re8ch-credential-access|pg-re8ch-admin-credential-access|catalog-runtime-exact-access|tenant-service-api-exact-access|agent-domain-access|toolhive-domain-access) ;;
+          seed-access|pg-re8ch-exact-access|pg-re8ch-credential-access|pg-re8ch-admin-credential-access|catalog-runtime-exact-access|tenant-service-api-exact-access|agent-domain-access|toolhive-domain-access|mailbox-adoption-read) ;;
           *) exit 1;;
         esac
         source_path="operations/releases/tenant-platform-bootstrap/${{ inputs.target }}"
@@ -89,6 +89,13 @@ jobs:
           test "$(kubectl auth can-i escalate role/github-tenant-platform-bootstrap -n "$ns")" = yes
           test "$(kubectl auth can-i bind role/github-tenant-platform-bootstrap -n "$ns")" = yes
           test "$(kubectl auth can-i delete role/github-tenant-platform-bootstrap -n "$ns")" = no
+        elif [[ '${{ inputs.target }}' == mailbox-adoption-read ]]; then
+          test "$ns" = re8ch-default
+          role=tenant-api-mailbox-adoption-read
+          test "$(kubectl auth can-i create roles -n "$ns")" = yes
+          test "$(kubectl auth can-i create rolebindings -n "$ns")" = yes
+          test "$(kubectl auth can-i escalate "role/$role" -n "$ns")" = yes
+          test "$(kubectl auth can-i bind "role/$role" -n "$ns")" = yes
         elif [[ '${{ inputs.target }}' == toolhive-domain-access ]]; then
           test "$ns" = toolhive-system
           role=agent-runtime-domain-toolhive-system
@@ -185,6 +192,10 @@ jobs:
             exit 0 ;;
           toolhive-domain-access)
             kubectl get role/agent-runtime-domain-toolhive-system -n "$ns" -o name
+            exit 0 ;;
+          mailbox-adoption-read)
+            kubectl get role/tenant-api-mailbox-adoption-read rolebinding/tenant-api-mailbox-adoption-read \
+              -n "$ns" -o name
             exit 0 ;;
           pg-re8ch-credential-access|pg-re8ch-admin-credential-access)
             kubectl get role/pg-re8ch-mcp-upstream-credential rolebinding/pg-re8ch-mcp-upstream-credential \
