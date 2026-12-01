@@ -7946,6 +7946,13 @@ spec:
     spec:
       containers:
       - env:
+        - name: AGENT_SESSION_CUSTODY_URL
+          value: https://tools.service.re8ch.com/internal/agent-session-custody
+        - name: AGENT_SESSION_CUSTODY_SERVICE_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: token
+              name: agent-session-custody-client
         - name: PLATFORM_ORG_DEPENDENCIES_URL
           value: http://tenant-control-controller.tenant-infrastructure.svc/v1/organization-dependencies
         - name: PORT
@@ -8329,7 +8336,7 @@ spec:
               key: FOSSBILLING_API_KEY
               name: re8ch-auth-gateway-secrets
               optional: true
-        image: ghcr.io/re8ch/service-backend-auth-gateway@sha256:7adc515ac442fab3e3257aec10c56e7749bf5d126a2306d735988a9e061990ed
+        image: ghcr.io/re8ch/service-backend-auth-gateway@sha256:c4b9de531def406436da13b22ba44ca74b69023668320490ffaeb1cf23218747
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3

@@ -43,7 +43,7 @@ func toolAnnotations(name string) *mcp.ToolAnnotations {
 	case "tenant_claim_create", "service_instance_create":
 		// Workloads/builds may fetch tenant-selected images or source repositories.
 		openWorld = true
-	case "platform_stalwart_admin", "platform_collaboration_adopt":
+	case "platform_stalwart_admin", "platform_collaboration_adopt", "platform_agent_session_bootstrap":
 		// The tool includes an apply action, but the provider target and patch surface are closed.
 		destructive = true
 	case "tenant_claim_update", "service_instance_update", "tenant_kubernetes_apply", "artc_kubernetes_apply", "artc_kubernetes_admin", "platform_kubernetes_resource_apply", "platform_postgres_admin_sql", "platform_kubectl_exec", "platform_node_ssh_exec", "harbor_build_start", "runtime_image_build", "github_governance":
