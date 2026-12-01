@@ -54,8 +54,15 @@ def task_score(agent: dict[str, Any], task: dict[str, Any]) -> tuple[int,str]:
     priority={"urgent":8,"high":5,"normal":2,"low":0}.get(str(task.get("priority")),0)
     return explicit+sum(term in haystack for term in agent["terms"])*4+priority,str(task.get("taskRef") or "")
 
+def is_claimable(task: dict[str, Any]) -> bool:
+    if task.get("state")=="open": return True
+    expires=task.get("claimExpiresAt")
+    if not expires: return False
+    try: return datetime.fromisoformat(str(expires))<=datetime.now(UTC)
+    except ValueError: return False
+
 def choose_task(agent: dict[str, Any], bulletin: list[dict[str, Any]]) -> dict[str, Any]|None:
-    available=[task for task in bulletin if task.get("state")=="open"]
+    available=[task for task in bulletin if is_claimable(task)]
     return max(available,key=lambda task:task_score(agent,task)) if available else None
 
 def choose_executor(agent: dict[str, Any], task: dict[str, Any]) -> str:
@@ -109,7 +116,7 @@ def run_cycle() -> None:
     for agent in AGENTS:
         if agent["ref"] in assigned: continue
         for task in bulletins[agent["ref"]]:
-            if task.get("state")=="open" and task["taskRef"] not in reserved:
+            if is_claimable(task) and task["taskRef"] not in reserved:
                 candidates.append((task_score(agent,task),agent,task))
     candidates.sort(key=lambda value:(-value[0][0],value[1]["ref"],value[0][1]))
     for _,agent,task in candidates:
