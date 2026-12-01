@@ -34,7 +34,7 @@ AUTH_RECONCILER_PATH = "clusters/re8ch/components/ops/authentication-config-reco
 COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
 OPEN_OAUTH_REF = re.compile(r"^credential://open-oauth/re8ch/([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$")
 PG_RE8CH_EXECUTOR_ROLE_DIGEST = "bda0c24c08c00bb7cb3299edeae4df73560c12fd36182c1ff936ce0c04757551"
-SUPABASE_IDENTITY_EXECUTOR_ROLE_DIGEST = "f8faf9d2d6bf2e58ad8458d8b2b775f361eda4faa2139da7ba3bcd557b8978f7"
+SUPABASE_IDENTITY_EXECUTOR_ROLE_DIGEST = "939f5a31e441870925faf46ee78ef37c08510d769c778a7dc50f40ea3ce89aca"
 REVIEWED_ROLE_TAKEOVERS = {
     PG_RE8CH_EXECUTOR_ROLE_DIGEST: (
         "supabase-pg-re8ch", "identity-access-domain-supabase-pg-re8ch",
