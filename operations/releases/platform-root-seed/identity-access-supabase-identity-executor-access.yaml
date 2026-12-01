@@ -35,6 +35,7 @@ rules:
   - jobs
   resourceNames:
   - supabase-agent-directory-v2
+  - supabase-agent-federation-dispatch-v1
   - supabase-agent-federation-channels-v1
   - supabase-agent-town-presence-v1
   verbs:
@@ -54,6 +55,7 @@ rules:
   resourceNames:
   - ssa-state-identity-access-domain-supabase-identity
   - supabase-agent-directory-v2
+  - supabase-agent-federation-dispatch-v1
   - supabase-agent-federation-channels-v1
   - supabase-agent-town-presence-v1
   - supabase-identity-broker-groups-v2

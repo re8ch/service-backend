@@ -1,0 +1,371 @@
+#!/usr/bin/env python3
+"""GitHub bulletin intake and bounded ARC/Cube/OpenSandbox dispatch controller."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import logging
+import os
+import re
+import ssl
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+LOG = logging.getLogger("agent-federation-controller")
+IDENTITY_REST_URL = os.getenv("IDENTITY_REST_URL", "http://supabase-identity-rest.supabase-identity.svc:3000").rstrip("/")
+SERVICE_KEY = os.getenv("IDENTITY_SERVICE_KEY", "")
+CHANNEL_REF = os.getenv("AGENT_FEDERATION_CHANNEL_REF", "re8ch-github-enterprise")
+DISPATCHER_REF = os.getenv("AGENT_FEDERATION_DISPATCHER_REF", "re8ch-federation-dispatcher")
+REPOSITORIES = tuple(filter(None, os.getenv("AGENT_FEDERATION_REPOSITORIES", "re8ch/service-backend").split(",")))
+INTAKE_LABEL = os.getenv("AGENT_FEDERATION_INTAKE_LABEL", "agent-town")
+POLL_SECONDS = max(30, int(os.getenv("AGENT_FEDERATION_POLL_SECONDS", "60")))
+WEBHOOK_SECRET = os.getenv("GITHUB_FEDERATION_WEBHOOK_SECRET", "")
+ARC_WORKFLOW = os.getenv("AGENT_FEDERATION_ARC_WORKFLOW", "agent-federation-task.yml")
+ARC_REF = os.getenv("AGENT_FEDERATION_ARC_REF", "main")
+GITHUB_API = "https://api.github.com"
+_token_cache: dict[tuple[str, str], tuple[str, float]] = {}
+
+
+def b64url(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def _tlv(data: bytes, offset: int = 0):
+    tag, length, used = data[offset], data[offset + 1], 2
+    if length & 0x80:
+        count = length & 0x7F
+        length = int.from_bytes(data[offset + 2:offset + 2 + count], "big")
+        used += count
+    start = offset + used
+    return tag, data[start:start + length], start + length
+
+
+def _children(sequence: bytes):
+    result, offset = [], 0
+    while offset < len(sequence):
+        tag, value, offset = _tlv(sequence, offset)
+        result.append((tag, value))
+    return result
+
+
+def rsa_private_numbers(pem: bytes):
+    body = b"".join(line.strip() for line in pem.splitlines() if not line.startswith(b"---"))
+    tag, sequence, _ = _tlv(base64.b64decode(body))
+    if tag != 0x30:
+        raise ValueError("invalid RSA key")
+    items = _children(sequence)
+    if len(items) >= 3 and items[1][0] == 0x30 and items[2][0] == 0x04:
+        tag, sequence, _ = _tlv(items[2][1])
+        items = _children(sequence)
+    return int.from_bytes(items[1][1], "big"), int.from_bytes(items[3][1], "big")
+
+
+def app_jwt(app_id: str, private_key: str) -> str:
+    if not app_id.isdecimal() or "BEGIN" not in private_key:
+        raise RuntimeError("GitHub App is not configured")
+    issued = int(time.time())
+    header = b64url(b'{"alg":"RS256","typ":"JWT"}')
+    payload = b64url(json.dumps({"iat": issued - 30, "exp": issued + 540, "iss": app_id}, separators=(",", ":")).encode())
+    signing = f"{header}.{payload}".encode()
+    digest = bytes.fromhex("3031300d060960864801650304020105000420") + hashlib.sha256(signing).digest()
+    modulus, private_exponent = rsa_private_numbers(private_key.encode())
+    size = (modulus.bit_length() + 7) // 8
+    encoded = b"\x00\x01" + b"\xff" * (size - len(digest) - 3) + b"\x00" + digest
+    signature = pow(int.from_bytes(encoded, "big"), private_exponent, modulus).to_bytes(size, "big")
+    return f"{header}.{payload}.{b64url(signature)}"
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        raise RuntimeError("GitHub redirects are forbidden")
+
+
+def github_json(path: str, token: str, method: str = "GET", body: dict[str, Any] | None = None) -> Any:
+    if not path.startswith("/"):
+        raise ValueError("GitHub API path must be absolute")
+    raw = None if body is None else json.dumps(body, separators=(",", ":")).encode()
+    request = urllib.request.Request(GITHUB_API + path, data=raw, method=method, headers={
+        "Accept": "application/vnd.github+json", "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json", "User-Agent": "re8ch-agent-federation",
+        "X-GitHub-Api-Version": "2022-11-28",
+    })
+    with urllib.request.build_opener(NoRedirect()).open(request, timeout=20) as response:
+        data = response.read()
+    return json.loads(data) if data else {}
+
+
+def installation_token(repository: str, purpose: str) -> str:
+    if repository not in REPOSITORIES:
+        raise PermissionError("repository is not allowlisted")
+    key = (repository, purpose)
+    cached = _token_cache.get(key)
+    if cached and cached[1] > time.time() + 120:
+        return cached[0]
+    prefix = "GITHUB_COLLABORATION" if purpose == "intake" else "GITHUB_DELIVERY"
+    app_id, private_key = os.getenv(prefix + "_APP_ID", ""), os.getenv(prefix + "_PRIVATE_KEY", "")
+    jwt = app_jwt(app_id, private_key)
+    installation = github_json(f"/repos/{repository}/installation", jwt)
+    if str(installation.get("app_id")) != app_id:
+        raise RuntimeError("GitHub installation App mismatch")
+    permissions = {"metadata": "read", "issues": "read", "pull_requests": "read"}
+    if purpose == "delivery":
+        permissions = {"metadata": "read", "actions": "write", "contents": "read"}
+    result = github_json(f"/app/installations/{installation['id']}/access_tokens", jwt, "POST", {
+        "repositories": [repository.split("/", 1)[1]], "permissions": permissions,
+    })
+    expires = datetime.fromisoformat(result["expires_at"].replace("Z", "+00:00")).timestamp()
+    _token_cache[key] = (result["token"], expires)
+    return result["token"]
+
+
+def rpc(name: str, payload: dict[str, Any]) -> Any:
+    if not SERVICE_KEY:
+        raise RuntimeError("identity service credential is unavailable")
+    request = urllib.request.Request(f"{IDENTITY_REST_URL}/rpc/{name}",
+        data=json.dumps(payload, separators=(",", ":")).encode(), method="POST",
+        headers={"Authorization": f"Bearer {SERVICE_KEY}", "Content-Type": "application/json", "Accept": "application/json"})
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=20) as response:
+            raw = response.read()
+    except urllib.error.HTTPError as exc:
+        LOG.error("identity RPC %s returned HTTP %s", name, exc.code)
+        raise
+    return json.loads(raw) if raw else None
+
+
+def kube_request(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+    host, port = os.environ["KUBERNETES_SERVICE_HOST"], os.environ["KUBERNETES_SERVICE_PORT_HTTPS"]
+    token = Path("/var/run/secrets/kubernetes.io/serviceaccount/token").read_text().strip()
+    request = urllib.request.Request(f"https://{host}:{port}{path}", method=method,
+        data=None if body is None else json.dumps(body, separators=(",", ":")).encode(),
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+    context = ssl.create_default_context(cafile="/var/run/secrets/kubernetes.io/serviceaccount/ca.crt")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context))
+    with opener.open(request, timeout=20) as response:
+        raw = response.read()
+    return json.loads(raw) if raw else {}
+
+
+def task_ref(repository: str, number: int) -> str:
+    return f"github:{repository}:{number}"
+
+
+def publish_issue(repository: str, issue: dict[str, Any], event_id: str) -> None:
+    labels = [str(item.get("name", "")) for item in issue.get("labels", []) if item.get("name")]
+    if INTAKE_LABEL not in labels or issue.get("state") != "open":
+        return
+    number = int(issue["number"])
+    priority = "urgent" if "priority:urgent" in labels else "high" if "priority:high" in labels else "normal"
+    rpc("publish_agent_channel_task", {
+        "p_channel_ref": CHANNEL_REF, "p_event_id": event_id[:160],
+        "p_task_ref": task_ref(repository, number), "p_source_kind": "github-enterprise",
+        "p_source_repo": repository, "p_source_number": number, "p_source_url": issue["html_url"],
+        "p_title": str(issue["title"])[:240], "p_summary": str(issue.get("body") or "")[:4000],
+        "p_priority": priority, "p_labels": labels,
+        "p_source_updated_at": issue["updated_at"],
+    })
+
+
+def poll_repository(repository: str) -> None:
+    token = installation_token(repository, "intake")
+    query = urllib.parse.urlencode({"state": "open", "labels": INTAKE_LABEL, "sort": "updated", "direction": "desc", "per_page": "100"})
+    for issue in github_json(f"/repos/{repository}/issues?{query}", token):
+        publish_issue(repository, issue, f"poll-{repository}-{issue['number']}-{issue['updated_at']}")
+
+
+def safe_name(run_ref: str) -> str:
+    return "agent-" + hashlib.sha256(run_ref.encode()).hexdigest()[:20]
+
+
+def dispatch_arc(item: dict[str, Any]) -> str:
+    repository = str(item["sourceRepo"])
+    token = installation_token(repository, "delivery")
+    github_json(f"/repos/{repository}/actions/workflows/{ARC_WORKFLOW}/dispatches", token, "POST", {
+        "ref": ARC_REF, "inputs": {
+            "run_ref": item["runRef"], "task_ref": item["taskRef"],
+            "agent_ref": item["parentAgentRef"], "source_url": item.get("sourceUrl") or "",
+            "task_title": str(item.get("title") or "")[:200],
+        },
+    })
+    return f"github-actions://{repository}/workflow/{ARC_WORKFLOW}/dispatch/{urllib.parse.quote(item['runRef'], safe='')}"
+
+
+def dispatch_cube(item: dict[str, Any]) -> str:
+    name = safe_name(item["runRef"])
+    body = {"apiVersion": "mitos.run/v1", "kind": "Sandbox",
+        "metadata": {"name": name, "namespace": "mitos-trial", "labels": {
+            "agent.re8ch.com/dispatcher": DISPATCHER_REF, "agent.re8ch.com/run-hash": name.removeprefix("agent-")}},
+        "spec": {"source": {"poolRef": {"name": "terminal-trial"}}, "lifetime": {"ttl": "2h"}}}
+    try:
+        kube_request("POST", "/apis/mitos.run/v1/namespaces/mitos-trial/sandboxes", body)
+    except urllib.error.HTTPError as exc:
+        if exc.code != 409:
+            raise
+    return f"kubernetes://mitos-trial/sandboxes/{name}"
+
+
+def dispatch_opensandbox(item: dict[str, Any]) -> str:
+    name = safe_name(item["runRef"])
+    body = {"apiVersion": "sandbox.opensandbox.io/v1alpha1", "kind": "BatchSandbox",
+        "metadata": {"name": name, "namespace": "opensandbox-system", "labels": {
+            "agent.re8ch.com/dispatcher": DISPATCHER_REF, "agent.re8ch.com/run-hash": name.removeprefix("agent-")}},
+        "spec": {"replicas": 1,
+          "expireTime": (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat().replace("+00:00", "Z"),
+          "template": {"spec": {"restartPolicy": "Never",
+            "containers": [{"name": "main", "image": "node:22-bookworm-slim@sha256:d20a7b8b4184bf74fe77499b5460a3d69e582bc733d50287e40c3fe791764851",
+                "command": ["/bin/sh", "-ceu", "printf '%s\\n' \"$TASK_ENVELOPE\"; sleep 7200"],
+                "env": [{"name": "TASK_ENVELOPE", "value": json.dumps({
+                    "runRef": item["runRef"], "taskRef": item["taskRef"], "sourceUrl": item.get("sourceUrl")}, separators=(",", ":"))}],
+                "resources": {"requests": {"cpu": "100m", "memory": "128Mi"}, "limits": {"cpu": "1", "memory": "1Gi"}},
+                "securityContext": {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}}}]}}}}
+    try:
+        kube_request("POST", "/apis/sandbox.opensandbox.io/v1alpha1/namespaces/opensandbox-system/batchsandboxes", body)
+    except urllib.error.HTTPError as exc:
+        if exc.code != 409:
+            raise
+    return f"kubernetes://opensandbox-system/batchsandboxes/{name}"
+
+
+DISPATCHERS = {"arc-copilot": dispatch_arc, "cube-sandbox": dispatch_cube, "open-sandbox": dispatch_opensandbox}
+
+
+def observe_arc(item: dict[str, Any]) -> tuple[str, str, list[str]]:
+    repository = str(item["sourceRepo"])
+    token = installation_token(repository, "delivery")
+    runs = github_json(f"/repos/{repository}/actions/runs?event=workflow_dispatch&per_page=50", token).get("workflow_runs", [])
+    title = "Agent Federation " + str(item["runRef"])
+    run = next((value for value in runs if value.get("display_title") == title), None)
+    if run is None:
+        return "running", str(item["externalRef"]), [str(item["externalRef"])]
+    external = f"github-actions://{repository}/run/{run['id']}"
+    evidence = [str(run.get("html_url") or external)]
+    if run.get("status") != "completed":
+        return "running", external, evidence
+    return ("succeeded" if run.get("conclusion") == "success" else "failed"), external, evidence
+
+
+def observe_kubernetes(item: dict[str, Any]) -> tuple[str, str, list[str]]:
+    external = str(item["externalRef"])
+    match = re.fullmatch(r"kubernetes://([^/]+)/([^/]+)/([^/]+)", external)
+    if not match:
+        return "failed", external, ["invalid-kubernetes-external-ref"]
+    namespace, plural, name = match.groups()
+    if plural == "sandboxes":
+        path = f"/apis/mitos.run/v1/namespaces/{namespace}/sandboxes/{name}"
+    elif plural == "batchsandboxes":
+        path = f"/apis/sandbox.opensandbox.io/v1alpha1/namespaces/{namespace}/batchsandboxes/{name}"
+    else:
+        return "failed", external, ["unsupported-kubernetes-resource"]
+    try:
+        resource = kube_request("GET", path)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return "expired", external, [external]
+        raise
+    status = resource.get("status") or {}
+    phase = str(status.get("phase") or status.get("state") or "running").lower()
+    if phase in {"failed", "error"}:
+        return "failed", external, [external]
+    if phase in {"succeeded", "completed"}:
+        return "succeeded", external, [external]
+    return "running", external, [external]
+
+
+OBSERVERS = {"arc-copilot": observe_arc, "cube-sandbox": observe_kubernetes, "open-sandbox": observe_kubernetes}
+
+
+def dispatch_pending() -> None:
+    items = rpc("claim_agent_child_dispatch", {"p_dispatcher_ref": DISPATCHER_REF, "p_limit": 8, "p_lease_seconds": 180}) or []
+    for item in items:
+        token = item["dispatchToken"]
+        try:
+            if item["state"] == "running":
+                observer = OBSERVERS.get(item["executorKind"])
+                if observer is None:
+                    raise RuntimeError("unsupported elastic observer")
+                state, external_ref, evidence = observer(item)
+            else:
+                handler = DISPATCHERS.get(item["executorKind"])
+                if handler is None:
+                    raise RuntimeError("unsupported elastic executor")
+                external_ref = handler(item)
+                state, evidence = "running", [external_ref]
+            rpc("update_agent_child_dispatch", {"p_dispatcher_ref": DISPATCHER_REF,
+                "p_run_ref": item["runRef"], "p_dispatch_token": token,
+                "p_state": state, "p_external_ref": external_ref,
+                "p_evidence_refs": evidence})
+            LOG.info("reconciled %s through %s to %s", item["runRef"], item["executorKind"], state)
+        except Exception:
+            LOG.exception("dispatch failed for %s", item.get("runRef"))
+            try:
+                rpc("update_agent_child_dispatch", {"p_dispatcher_ref": DISPATCHER_REF,
+                    "p_run_ref": item["runRef"], "p_dispatch_token": token,
+                    "p_state": item["state"], "p_external_ref": item.get("externalRef"),
+                    "p_evidence_refs": [item["externalRef"]] if item.get("externalRef") else []})
+            except Exception:
+                LOG.exception("could not release dispatch lease for %s", item.get("runRef"))
+
+
+class WebhookHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/healthz":
+            self.send_response(200); self.end_headers(); self.wfile.write(b"ok\n")
+        else:
+            self.send_error(404)
+
+    def do_POST(self):
+        if self.path != "/hooks/github" or not WEBHOOK_SECRET:
+            self.send_error(503 if not WEBHOOK_SECRET else 404); return
+        length = min(int(self.headers.get("Content-Length", "0")), 1024 * 1024)
+        raw = self.rfile.read(length)
+        expected = "sha256=" + hmac.new(WEBHOOK_SECRET.encode(), raw, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(expected, self.headers.get("X-Hub-Signature-256", "")):
+            self.send_error(401); return
+        event = self.headers.get("X-GitHub-Event", "")
+        delivery = self.headers.get("X-GitHub-Delivery", "")
+        payload = json.loads(raw)
+        repository = str((payload.get("repository") or {}).get("full_name") or "")
+        issue = payload.get("issue") or payload.get("pull_request")
+        if event in {"issues", "pull_request"} and repository in REPOSITORIES and isinstance(issue, dict):
+            publish_issue(repository, issue, "webhook-" + delivery)
+        self.send_response(202); self.end_headers()
+
+    def log_message(self, fmt, *args):
+        LOG.info("webhook " + fmt, *args)
+
+
+def controller_loop() -> None:
+    while True:
+        started = time.monotonic()
+        for repository in REPOSITORIES:
+            try:
+                poll_repository(repository)
+            except Exception:
+                LOG.exception("GitHub intake polling failed for %s", repository)
+        try:
+            dispatch_pending()
+        except Exception:
+            LOG.exception("dispatch reconciliation failed")
+        time.sleep(max(1, POLL_SECONDS - (time.monotonic() - started)))
+
+
+def main() -> None:
+    logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(message)s")
+    threading.Thread(target=controller_loop, daemon=True).start()
+    server = ThreadingHTTPServer(("0.0.0.0", int(os.getenv("PORT", "8080"))), WebhookHandler)
+    LOG.info("agent federation controller ready for %s", ",".join(REPOSITORIES))
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
