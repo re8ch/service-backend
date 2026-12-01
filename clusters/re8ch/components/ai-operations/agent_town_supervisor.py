@@ -61,6 +61,13 @@ def is_claimable(task: dict[str, Any]) -> bool:
     try: return datetime.fromisoformat(str(expires))<=datetime.now(UTC)
     except ValueError: return False
 
+def has_active_lease(agent_ref: str, task: dict[str, Any]) -> bool:
+    if task.get("claimedBy")!=agent_ref or task.get("state") not in ("claimed","in_progress"): return False
+    expires=task.get("claimExpiresAt")
+    if not expires: return False
+    try: return datetime.fromisoformat(str(expires))>datetime.now(UTC)
+    except ValueError: return False
+
 def choose_task(agent: dict[str, Any], bulletin: list[dict[str, Any]]) -> dict[str, Any]|None:
     available=[task for task in bulletin if is_claimable(task)]
     return max(available,key=lambda task:task_score(agent,task)) if available else None
@@ -102,7 +109,7 @@ def run_cycle() -> None:
         except Exception:
             LOG.exception("bulletin read failed for %s",agent["ref"]); bulletin=[]
         bulletins[agent["ref"]]=bulletin
-        mine=[task for task in bulletin if task.get("claimedBy")==agent["ref"] and task.get("state") in ("claimed","in_progress")]
+        mine=[task for task in bulletin if has_active_lease(agent["ref"],task)]
         if mine: owned[agent["ref"]]=mine[0]
     for agent in AGENTS:
         current=owned.get(agent["ref"])

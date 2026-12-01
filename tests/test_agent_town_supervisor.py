@@ -62,3 +62,29 @@ def test_terminal_child_completes_parent_with_evidence(monkeypatch):
     finish = next(payload for name, payload in calls if name == "transition_agent_channel_task")
     assert finish["p_action"] == "complete" and finish["p_expected_revision"] == 4
     assert finish["p_evidence_refs"] == ["https://example.test/evidence"]
+
+
+def test_expired_owned_task_is_reclaimed_instead_of_renewed(monkeypatch):
+    calls = []
+    expired = task(state="in_progress", claimedBy="centurion-aurora", claimRevision=2,
+                   claimExpiresAt=(datetime.now(UTC)-timedelta(seconds=1)).isoformat())
+
+    def fake_rpc(name, payload):
+        calls.append((name, payload))
+        if name == "agent_bulletin_for_agent":
+            return [expired.copy()] if payload["p_agent_ref"] == "centurion-aurora" else []
+        if name == "claim_agent_channel_task":
+            return {"state": "claimed", "claimedBy": payload["p_agent_ref"], "claimRevision": 3,
+                    "claimExpiresAt": (datetime.now(UTC)+timedelta(minutes=15)).isoformat()}
+        if name == "agent_child_runs_for_agent":
+            return []
+        if name == "transition_agent_channel_task":
+            return {"state": "in_progress", "claimRevision": 4}
+        return {}
+
+    monkeypatch.setattr(supervisor, "rpc", fake_rpc)
+    monkeypatch.setattr(supervisor, "MAX_ACTIVE", 1)
+    supervisor.run_cycle()
+    assert any(name == "claim_agent_channel_task" for name, _ in calls)
+    actions = [payload["p_action"] for name, payload in calls if name == "transition_agent_channel_task"]
+    assert actions == ["start"]
