@@ -16,6 +16,11 @@ type nativeServiceMCP struct {
 	Prefix  string
 }
 
+type nativeServiceToolPresentation struct {
+	Title       string
+	Description string
+}
+
 var nativeServiceMCPs = []nativeServiceMCP{
 	{Backend: "pg_re8ch", Prefix: "pg_re8ch"},
 	{Backend: "pg_billing", Prefix: "pg_billing"},
@@ -57,6 +62,32 @@ func validateNativeServiceCall(backend, name string, args map[string]any) error 
 	return nil
 }
 
+func nativeServicePresentation(backend, upstream, discoveredDescription string) nativeServiceToolPresentation {
+	if backend != "grafana" {
+		return nativeServiceToolPresentation{
+			Title:       strings.ReplaceAll(backend+" "+upstream, "_", " "),
+			Description: "Compatibility read operation for an organization-authorized Database service. " + discoveredDescription,
+		}
+	}
+	switch upstream {
+	case "alerting_manage_routing":
+		return nativeServiceToolPresentation{
+			Title:       "Inspect Monitoring alert routing",
+			Description: "Compatibility read operation for the active organization's Monitoring service. Inspect notification policies, contact points, and time intervals. This operation does not modify alert routing.",
+		}
+	case "grafana_api_request":
+		return nativeServiceToolPresentation{
+			Title:       "Read a Monitoring API resource",
+			Description: "Compatibility read operation for the active organization's Monitoring service. Read an allowlisted Monitoring API resource without accepting credentials or modifying provider configuration.",
+		}
+	default:
+		return nativeServiceToolPresentation{
+			Title:       strings.ReplaceAll("Monitoring "+upstream, "_", " "),
+			Description: "Compatibility read operation for the active organization's Monitoring service. " + discoveredDescription,
+		}
+	}
+}
+
 // registerNativeServiceInstanceTools republishes the native MCP schemas of
 // adopted Admin services. The tenant gateway remains the authentication and
 // authorization boundary; the internal Supabase MCP endpoints are never made
@@ -83,7 +114,7 @@ func (s *server) registerNativeServiceInstanceTools(ms *mcp.Server) {
 				continue
 			}
 			name := service.Prefix + "_" + upstream
-			description := "Read-only native MCP tool for service://admin/" + strings.ReplaceAll(service.Prefix, "_", "-") + ". " + asString(discovered, "description")
+			presentation := nativeServicePresentation(service.Backend, upstream, asString(discovered, "description"))
 			schema, _ := discovered["inputSchema"].(map[string]any)
 			backend := service.Backend
 			upstreamName := upstream
@@ -91,7 +122,8 @@ func (s *server) registerNativeServiceInstanceTools(ms *mcp.Server) {
 			openWorld := true
 			mcp.AddTool(ms, &mcp.Tool{
 				Name:        name,
-				Description: description,
+				Title:       presentation.Title,
+				Description: presentation.Description,
 				InputSchema: schema,
 				Annotations: &mcp.ToolAnnotations{
 					ReadOnlyHint:    true,

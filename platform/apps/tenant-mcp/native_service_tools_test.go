@@ -58,11 +58,33 @@ func TestSupabaseExecuteSQLRejectsWritesAndMultipleStatements(t *testing.T) {
 	}
 }
 
-func TestNativeServiceDescriptionsNameAdminServiceInstances(t *testing.T) {
+func TestNativeServiceBackendsRetainInternalCompatibilityRefs(t *testing.T) {
 	for _, service := range nativeServiceMCPs {
 		ref := "service://admin/" + strings.ReplaceAll(service.Prefix, "_", "-")
 		if !strings.HasPrefix(ref, "service://admin/") {
 			t.Fatalf("invalid service reference %q", ref)
+		}
+	}
+}
+
+func TestLegacyGrafanaToolsUseMonitoringCompatibilityMetadata(t *testing.T) {
+	tests := []struct {
+		name  string
+		title string
+	}{
+		{name: "alerting_manage_routing", title: "Inspect Monitoring alert routing"},
+		{name: "grafana_api_request", title: "Read a Monitoring API resource"},
+	}
+	for _, test := range tests {
+		presentation := nativeServicePresentation("grafana", test.name, "provider description")
+		if presentation.Title != test.title {
+			t.Fatalf("%s title = %q, want %q", test.name, presentation.Title, test.title)
+		}
+		if !strings.Contains(presentation.Description, "Compatibility read operation") || !strings.Contains(presentation.Description, "Monitoring service") {
+			t.Fatalf("%s description does not explain the compatibility boundary: %q", test.name, presentation.Description)
+		}
+		if strings.Contains(presentation.Description, "service://admin") {
+			t.Fatalf("%s description exposes an internal administrator service reference", test.name)
 		}
 	}
 }

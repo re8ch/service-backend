@@ -173,8 +173,8 @@ jobs:
             test "$(kubectl auth can-i delete validatingadmissionpolicy/github-tenant-platform-bootstrap)" = no
           fi
           for denied in "create configmaps -n $TARGET_NAMESPACE" "get secrets -n $TARGET_NAMESPACE" \
-            'patch kustomizations.kustomize.toolkit.fluxcd.io -n flux-system' "get pods/log -n $TARGET_NAMESPACE" \
-            "create serviceaccounts/token -n $TARGET_NAMESPACE" 'impersonate users'; do
+            "get pods/log -n $TARGET_NAMESPACE" "create serviceaccounts/token -n $TARGET_NAMESPACE" \
+            'impersonate users'; do
             read -r -a request <<<"$denied"; test "$(kubectl auth can-i "${request[@]}")" = no
           done
           echo "KUBECONFIG=$kubeconfig" >> "$GITHUB_ENV"

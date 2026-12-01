@@ -5,13 +5,13 @@ metadata:
   namespace: flux-system
   annotations:
     delivery.re8ch.com/module: clusters/re8ch/components/personal-access
-    delivery.re8ch.com/codename: aegis-copper
+    delivery.re8ch.com/codename: citadel-copper
     delivery.re8ch.com/attestation: github-native
 spec:
   interval: 1m
   url: oci://registry.re8ch.com/gitops-controlplane/clusters-re8ch-components-personal-access
   ref:
-    digest: sha256:28c90f54c1c2f4ca6c43d9a11205902d4b4d56f059cadf958ba12d25338025bb
+    digest: sha256:c41202251afe7039d168743bcd3a5d6779a749108db26ba25b3413972b65c772
   secretRef:
     name: gitops-oci-reader
 ---
@@ -22,7 +22,7 @@ metadata:
   namespace: flux-system
   annotations:
     delivery.re8ch.com/module: clusters/re8ch/components/personal-access
-    delivery.re8ch.com/codename: aegis-copper
+    delivery.re8ch.com/codename: citadel-copper
 spec:
   interval: 1m
   retryInterval: 1m

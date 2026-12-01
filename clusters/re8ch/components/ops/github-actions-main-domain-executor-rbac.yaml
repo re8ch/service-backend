@@ -1033,6 +1033,133 @@ subjects:
 apiVersion: v1
 kind: ConfigMap
 metadata:
+  name: ssa-state-main-operations-ui-ai-operations
+  namespace: ai-operations
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: Merge
+  labels:
+    delivery.re8ch.com/state: accepted
+    delivery.re8ch.com/cohort: main-domain
+    delivery.re8ch.com/authority-domain: operations-ui
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: main-operations-ui-ai-operations
+  namespace: ai-operations
+  labels:
+    delivery.re8ch.com/rbac-profile: operations-ui
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - cloud-receipt-intake
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - cilium.io
+  resources:
+  - ciliumnetworkpolicies
+  resourceNames:
+  - cloud-receipt-intake-kube-api
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - cloud-receipt-intake-code-59gkh788k2
+  - receipt-cluster-binding
+  - ssa-state-main-operations-ui-ai-operations
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - persistentvolumeclaims
+  resourceNames:
+  - cloud-receipt-intake
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - serviceaccounts
+  resourceNames:
+  - cloud-receipt-intake
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - services
+  resourceNames:
+  - cloud-receipt-intake
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - httproutes
+  resourceNames:
+  - cloud-receipt-intake
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - networkpolicies
+  resourceNames:
+  - cloud-receipt-intake
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: main-operations-ui-ai-operations
+  namespace: ai-operations
+  labels:
+    delivery.re8ch.com/rbac-profile: operations-ui
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: main-operations-ui-ai-operations
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:operations-ui
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
   name: ssa-state-main-operations-ui-cluster-bootstrap
   namespace: ops
   annotations:
@@ -1105,6 +1232,89 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
   name: main-operations-ui-cluster-bootstrap
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:operations-ui
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-state-main-operations-ui-gitops-events
+  namespace: gitops-events
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: Merge
+  labels:
+    delivery.re8ch.com/state: accepted
+    delivery.re8ch.com/cohort: main-domain
+    delivery.re8ch.com/authority-domain: operations-ui
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: main-operations-ui-gitops-events
+  namespace: gitops-events
+  labels:
+    delivery.re8ch.com/rbac-profile: operations-ui
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - receipt-agent
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - cilium.io
+  resources:
+  - ciliumnetworkpolicies
+  resourceNames:
+  - receipt-agent-outbound-only
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - gitops-receipt-agent-code-6g6998cmbb
+  - receipt-cluster-binding
+  - ssa-state-main-operations-ui-gitops-events
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - serviceaccounts
+  resourceNames:
+  - receipt-agent
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: main-operations-ui-gitops-events
+  namespace: gitops-events
+  labels:
+    delivery.re8ch.com/rbac-profile: operations-ui
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: main-operations-ui-gitops-events
 subjects:
 - apiGroup: rbac.authorization.k8s.io
   kind: Group

@@ -8,64 +8,70 @@ CHART_DIGEST = "sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef465
 AGENT_CHART_DIGEST = "sha256:e546d8e9056a85b813488524282727a6135a0cc544f39d2dc5a8afe23bb042a3"
 
 
-def test_gitops_consumes_signed_oci_release_by_digest():
-    objects = list(yaml.safe_load_all((ROOT / "platform/among-clusters/release.yaml").read_text()))
-    source = next(item for item in objects if item["kind"] == "OCIRepository")
-    release = next(item for item in objects if item["kind"] == "HelmRelease")
-    assert source["spec"]["url"] == "oci://ghcr.io/re8ch/charts/among-clusters-hub"
-    assert source["spec"]["ref"]["digest"] == CHART_DIGEST
-    assert release["spec"]["values"]["image"] == {
-        "repository": "ghcr.io/re8ch/among-clusters",
-        "digest": IMAGE_DIGEST,
+def _native_objects():
+    return [
+        item
+        for item in yaml.safe_load_all(
+            (ROOT / "platform/among-clusters/native-release.yaml").read_text()
+        )
+        if item
+    ]
+
+
+def _object(objects, kind, name):
+    return next(
+        item
+        for item in objects
+        if item["kind"] == kind and item["metadata"]["name"] == name
+    )
+
+
+def test_cloud_ssa_consumes_digest_locked_native_release():
+    objects = _native_objects()
+    assert not (ROOT / "platform/among-clusters/release.yaml").exists()
+    assert all("toolkit.fluxcd.io" not in item["apiVersion"] for item in objects)
+
+    deployments = {
+        name: _object(objects, "Deployment", name)
+        for name in (
+            "among-clusters-hub",
+            "among-clusters-agent",
+            "among-clusters-gateway",
+            "among-clusters-credential-broker",
+        )
     }
-    assert release["spec"]["values"]["managedAccess"]["enabled"] is True
-    assert release["spec"]["values"]["migration"]["replaceCollaborationCRDs"] is False
-    assert release["spec"]["values"]["replicaCount"] == 1
-    assert release["spec"]["values"]["nodeSelector"] == {
-        "kubernetes.io/os": "linux",
-        "scheduling.re8ch.com/service-plane": "core",
-    }
-    assert release["spec"]["values"]["onboarding"] == {
-        "enabled": True,
-        "publicEndpoint": "https://among-clusters.service.re8ch.com",
-        "tenant": "byoc-pilot",
-        "providerSPIFFEID": "spiffe://re8ch.internal/cluster/re8ch",
-        "providerBundleDigest": "sha256:1c033ad2260b1064dd46705361dce35d1c47e8332864a88d239a90b5ffa557e8",
-        "providerBundleSecret": "among-clusters-agent-identity",
-        "providerQUICEndpoint": "quic://223.159.210.222:8443",
-        "imageDigest": "sha256:3a6b90956f55914d595a9e24d8382b1697a8ef0ad51a65e60b77faa76ed7b692",
-        "chartVersion": "0.3.25",
-    }
-    agent_source = next(item for item in objects if item["kind"] == "OCIRepository" and item["metadata"]["name"] == "among-clusters-agent")
-    assert agent_source["spec"]["ref"]["digest"] == AGENT_CHART_DIGEST
-    agent_release = next(item for item in objects if item.get("kind") == "HelmRelease" and item["metadata"]["name"] == "among-clusters-agent")
-    assert agent_release["spec"]["values"]["hubEndpoint"] == "https://among-clusters.service.re8ch.com"
-    assert agent_release["spec"]["values"]["hostAliases"] == [{
-        "ip": "10.43.158.127",
-        "hostnames": ["among-clusters.re8ch.com"],
+    for deployment in deployments.values():
+        image = deployment["spec"]["template"]["spec"]["containers"][0]["image"]
+        assert image == f"ghcr.io/re8ch/among-clusters@{IMAGE_DIGEST}"
+
+    hub_source = (
+        "oci://ghcr.io/re8ch/charts/among-clusters-hub@" + CHART_DIGEST
+    )
+    agent_source = (
+        "oci://ghcr.io/re8ch/charts/among-clusters-agent@" + AGENT_CHART_DIGEST
+    )
+    assert deployments["among-clusters-hub"]["metadata"]["annotations"][
+        "delivery.re8ch.com/rendered-from"
+    ] == hub_source
+    assert deployments["among-clusters-agent"]["metadata"]["annotations"][
+        "delivery.re8ch.com/rendered-from"
+    ] == agent_source
+
+    gateway_spec = deployments["among-clusters-gateway"]["spec"]["template"]["spec"]
+    assert gateway_spec["nodeSelector"] == {"kubernetes.io/hostname": "r640"}
+    assert gateway_spec["tolerations"] == [{
+        "key": "node-role.kubernetes.io/control-plane",
+        "operator": "Equal",
+        "value": "true",
+        "effect": "NoSchedule",
     }]
-    assert agent_release["spec"]["values"]["ciliumPolicy"] == {"enabled": False}
-    assert agent_release["spec"]["values"]["nodeSelector"] == {
-        "kubernetes.io/os": "linux",
-        "scheduling.re8ch.com/service-plane": "core",
-    }
-    assert agent_release["spec"]["values"]["gateway"]["nodeSelector"] == {"kubernetes.io/hostname": "r640"}
-    gateway_patch = agent_release["spec"]["postRenderers"][0]["kustomize"]["patches"][0]
-    assert gateway_patch["target"]["name"] == "among-clusters-gateway"
-    assert "node-role.kubernetes.io/control-plane" in gateway_patch["patch"]
-    agent_policy_patch = agent_release["spec"]["postRenderers"][0]["kustomize"]["patches"][1]
-    assert agent_policy_patch["target"] == {
-        "group": "networking.k8s.io",
-        "version": "v1",
-        "kind": "NetworkPolicy",
-        "name": "among-clusters-agent",
-    }
-    assert "/spec/egress" in agent_policy_patch["patch"]
-    assert "value: [Ingress]" in agent_policy_patch["patch"]
+    agent_policy = _object(objects, "NetworkPolicy", "among-clusters-agent")
+    assert agent_policy["spec"]["policyTypes"] == ["Ingress"]
+    assert "egress" not in agent_policy["spec"]
 
 
 def test_gitops_keeps_human_relay_separate_from_service_health():
-    release = (ROOT / "platform/among-clusters/release.yaml").read_text()
+    release = (ROOT / "platform/among-clusters/native-release.yaml").read_text()
     assert IMAGE_DIGEST in release
     assert CHART_DIGEST in release
     assert "controlled-cluster-relay" not in release
@@ -75,12 +81,15 @@ def test_gitops_keeps_human_relay_separate_from_service_health():
     assert not (ROOT / "platform/headlamp/among-clusters-catalog.yaml").exists()
 
 
-def test_major_service_upgrade_waits_without_rollback():
-    objects = list(yaml.safe_load_all((ROOT / "platform/among-clusters/release.yaml").read_text()))
-    for release in (item for item in objects if item["kind"] == "HelmRelease"):
-        assert release["spec"]["upgrade"]["timeout"] == "15m"
-        assert release["spec"]["upgrade"]["remediation"] == {"retries": 0, "remediateLastFailure": False}
-        assert "rollback" not in release["spec"]
+def test_native_release_has_no_hidden_helm_lifecycle():
+    objects = _native_objects()
+    assert not any(item["kind"] in {"HelmRelease", "OCIRepository"} for item in objects)
+    assert all(
+        item["metadata"].get("annotations", {}).get(
+            "delivery.re8ch.com/rendered-chart-version"
+        ) == "0.3.25"
+        for item in objects
+    )
 
 
 def test_legacy_contracts_are_retained_for_review_but_not_reapplied():
@@ -124,6 +133,46 @@ def test_byoc_pilot_enables_generation_bound_managed_access_grants():
         assert grant["spec"]["advertisementRef"] == f"{cluster}-default-kubernetes"
         assert grant["spec"]["scope"] == "Cluster"
         assert grant["spec"]["approved"] is True
+
+
+def test_cloud_platform_reads_only_the_reviewed_atlantic_authority_objects():
+    objects = list(yaml.safe_load_all((ROOT / "platform/among-clusters/byoc-pilot.yaml").read_text()))
+    role = next(item for item in objects if item["kind"] == "Role")
+    binding = next(item for item in objects if item["kind"] == "RoleBinding")
+
+    assert role["metadata"] == {
+        "name": "re8ch-cloud-platform-atlantic-broker",
+        "namespace": "byoc-pilot",
+        "annotations": {
+            "peering.re8ch.com/reviewed-grant-uid": "38dfc3fb-3792-4dae-87e9-6be9bad42f2c",
+        },
+        "labels": {
+            "app.kubernetes.io/part-of": "among-clusters",
+            "delivery.re8ch.com/authority": "github-cloud-ssa",
+        },
+    }
+    assert role["rules"] == [
+        {"apiGroups": ["peering.re8ch.com"], "resources": ["managedaccessgrants"],
+         "resourceNames": ["re8ch-atlantic-cloud-admin"], "verbs": ["get", "use"]},
+        {"apiGroups": ["peering.re8ch.com"], "resources": ["serviceadvertisements"],
+         "resourceNames": ["re8ch-atlantic-default-kubernetes"], "verbs": ["get"]},
+        {"apiGroups": ["peering.re8ch.com"], "resources": ["importedservices"],
+         "resourceNames": ["re8ch-atlantic-default-kubernetes-re8ch-atlantic"], "verbs": ["get"]},
+        {"apiGroups": ["peering.re8ch.com"], "resources": ["peers"],
+         "resourceNames": ["re8ch-atlantic"], "verbs": ["get"]},
+        {"apiGroups": ["peering.re8ch.com"], "resources": ["clusteridentities"],
+         "resourceNames": ["re8ch"], "verbs": ["get"]},
+    ]
+    assert binding["roleRef"] == {
+        "apiGroup": "rbac.authorization.k8s.io",
+        "kind": "Role",
+        "name": "re8ch-cloud-platform-atlantic-broker",
+    }
+    assert binding["subjects"] == [{
+        "kind": "ServiceAccount",
+        "name": "re8ch-cloud-platform",
+        "namespace": "ai-operations",
+    }]
 
 
 def test_byoc_pilot_is_provider_star_and_exports_mihomos_explicitly():

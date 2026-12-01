@@ -8,7 +8,7 @@ import "github.com/modelcontextprotocol/go-sdk/mcp"
 func toolAnnotations(name string) *mcp.ToolAnnotations {
 	readOnly, destructive, openWorld := false, false, false
 	switch name {
-	case "mail_query", "mail_read", "calendar_query", "contacts_query", "files_list", "files_read", "stalwart_capabilities", "stalwart_mail_query", "stalwart_mail_read", "stalwart_calendar_query", "stalwart_contacts_query", "stalwart_files_list", "stalwart_files_read", "tenant_access_status", "tenant_credits_wallets_list", "tenant_organization_context_list", "tenant_self_service_capabilities", "tenant_capabilities_list", "tenant_claim_plan", "tenant_claim_get", "tenant_claim_list", "tenant_usage_summary_get",
+	case "mail_query", "mail_read", "calendar_query", "contacts_query", "files_list", "files_read", "stalwart_capabilities", "stalwart_mail_query", "stalwart_mail_read", "stalwart_calendar_query", "stalwart_contacts_query", "stalwart_files_list", "stalwart_files_read", "tenant_access_status", "tenant_credits_wallets_list", "tenant_organization_context_list", "tenant_self_service_capabilities", "agent_directory_list", "tenant_capabilities_list", "tenant_claim_plan", "tenant_claim_get", "tenant_claim_list", "tenant_usage_summary_get",
 		"tenant_namespace_list", "byoc_registration_list", "byoc_connection_list",
 		"service_catalog_list", "service_instance_plan", "service_instance_get", "service_instance_list", "service_binding_list",
 		"service_instance_capabilities",
@@ -54,8 +54,8 @@ func toolAnnotations(name string) *mcp.ToolAnnotations {
 	case "reconcile_control_plane_authentication_config":
 		// Replaces two fixed control-plane resources from a verified Git revision.
 		destructive = true
-	case "platform_litellm_openoauth_credential_project", "platform_service_openoauth_credential_project", "platform_harbor_openoauth_reconcile":
-		// Replaces only the fixed LiteLLM Secret from an approved broker reference.
+	case "platform_litellm_openoauth_credential_project", "platform_service_openoauth_credential_project", "platform_harbor_openoauth_reconcile", "platform_harbor_openoauth_identity_migrate":
+		// Replaces only fixed platform credentials or authentication state from reviewed inputs.
 		destructive = true
 	case "pg_re8ch_migration_apply":
 		// Applies reviewed SQL to one fixed Supabase project through an exact preview.
