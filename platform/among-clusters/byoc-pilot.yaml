@@ -124,3 +124,21 @@ spec:
     - {apiGroups: ["*"], resources: ["*"], verbs: ["*"]}
   approved: true
   revoked: false
+---
+apiVersion: peering.re8ch.com/v1alpha1
+kind: ManagedAccessGrant
+metadata:
+  name: re8ch-atlantic-cloud-admin
+  namespace: byoc-pilot
+  labels:
+    app.kubernetes.io/part-of: among-clusters
+    delivery.re8ch.com/authority: github-cloud-ssa
+spec:
+  peerRef: re8ch-atlantic
+  advertisementRef: re8ch-atlantic-default-kubernetes
+  expiresAt: "2027-12-02T23:59:59Z"
+  scope: Cluster
+  rules:
+    - {apiGroups: ["*"], resources: ["*"], verbs: ["*"]}
+  approved: true
+  revoked: false
