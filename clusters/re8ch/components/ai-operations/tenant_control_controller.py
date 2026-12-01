@@ -1437,6 +1437,17 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/v1/resolve-supabase":
                 self.send_json(200, resolve_supabase_membership(body.get("accessToken"), body.get("tenantRef")))
                 return
+            if path == "/v1/tools/publications":
+                try:
+                    from tool_publication import plan_apply
+                    self.send_json(200, plan_apply(invocation_issuer(), body))
+                except PermissionError:
+                    self.send_json(403, {"error": "publication_not_authorized"})
+                except ValueError:
+                    self.send_json(400, {"error": "invalid_publication_request"})
+                except Exception:
+                    self.send_json(503, {"error": "publication_authority_unavailable"})
+                return
             if path == "/v1/invocation-tokens":
                 try:
                     issued = invocation_issuer().issue(body)
