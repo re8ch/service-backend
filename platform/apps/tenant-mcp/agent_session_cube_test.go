@@ -115,8 +115,8 @@ func TestCustodyDeadlineExecutesDurableRevocation(t *testing.T) {
 	if !strings.Contains((*stored)["data"].(map[string]string)["record"], "revoked") {
 		t.Fatal("expiry was metadata-only")
 	}
-	if err := s.expireAgentCustody(context.Background(), in.Target.UID, in.Receipt.Expires.Add(time.Second)); err != nil || *calls != 1 {
-		t.Fatal("revoked expiry replay touched sink")
+	if err := s.expireAgentCustody(context.Background(), in.Target.UID, in.Receipt.Expires.Add(time.Second)); err != nil || *calls != 2 {
+		t.Fatal("revoked expiry replay did not recheck residuals")
 	}
 }
 func TestCustodyLoginMethodsStayMetadataOnly(t *testing.T) {
