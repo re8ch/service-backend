@@ -156,6 +156,7 @@ type platformNodeExecInput struct {
 var platformResourceName = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,252}$`)
 
 var platformPostgresDatabases = map[string]struct{}{
+	"ledger":         {},
 	"re8ch_identity": {},
 	"re8ch_billing":  {},
 	"re8ch_commerce": {},
