@@ -555,6 +555,7 @@ func TestPublishedToolCatalogParity(t *testing.T) {
 			Tools []struct {
 				Name        string         `json:"name"`
 				Annotations map[string]any `json:"annotations"`
+				InputSchema map[string]any `json:"inputSchema"`
 			} `json:"tools"`
 		} `json:"result"`
 	}
@@ -568,6 +569,17 @@ func TestPublishedToolCatalogParity(t *testing.T) {
 	names := map[string]bool{}
 	for _, item := range result.Result.Tools {
 		names[item.Name] = true
+		if item.Name == "oauth_application_lifecycle_set" {
+			properties, ok := item.InputSchema["properties"].(map[string]any)
+			if !ok || len(properties) != 5 {
+				t.Fatalf("unexpected OAuth lifecycle input schema: %#v", item.InputSchema)
+			}
+			for _, field := range []string{"applicationId", "lifecycle", "apply", "planHash", "idempotencyKey"} {
+				if _, ok := properties[field]; !ok {
+					t.Errorf("OAuth lifecycle schema is missing %s", field)
+				}
+			}
+		}
 		for _, key := range []string{"readOnlyHint", "destructiveHint", "openWorldHint"} {
 			if _, ok := item.Annotations[key].(bool); !ok {
 				t.Errorf("published tool %s is missing explicit boolean %s", item.Name, key)
@@ -596,7 +608,8 @@ func TestPublishedToolCatalogParity(t *testing.T) {
 			t.Errorf("missing tenant tool %s", name)
 		}
 	}
-	for _, name := range []string{"tenant_access_status", "tenant_credits_wallets_list", "tenant_organization_context_list", "tenant_organization_context_select", "tenant_self_service_capabilities", "service_instance_capabilities", "service_instance_invoke", "dynamic_skill_search", "dynamic_skill_load", "dynamic_skill_submit", "oauth_application_register_litellm", "oauth_application_register_platform_service", "platform_litellm_openoauth_credential_project", "platform_service_openoauth_credential_project", "platform_harbor_openoauth_reconcile", "platform_database_governance_inventory", "platform_postgres_admin_sql", "platform_observability_status", "platform_stalwart_status", "platform_stalwart_admin", "platform_collaboration_adopt", "platform_agent_session_bootstrap", "platform_kubernetes_resource_read", "platform_kubernetes_resource_apply", "platform_kubernetes_resource_delete", "platform_nodes_list", "platform_nodes_get", "platform_nodes_reachability", "platform_node_ssh_exec", "ssh_broker_targets_list", "platform_kubectl_exec", "reconcile_control_plane_authentication_config"} {
+	for _, name := range []string{"tenant_access_status", "tenant_credits_wallets_list", "tenant_organization_context_list", "tenant_organization_context_select", "tenant_self_service_capabilities", "service_instance_capabilities", "service_instance_invoke", "dynamic_skill_search", "dynamic_skill_load", "dynamic_skill_submit", "oauth_application_register_litellm", "oauth_application_register_platform_service", "oauth_application_lifecycle_set", "platform_litellm_openoauth_credential_project", "platform_service_openoauth_credential_project", "platform_harbor_openoauth_reconcile", "platform_database_governance_inventory", "platform_postgres_admin_sql", "platform_observability_status", "platform_stalwart_status", "platform_stalwart_admin", "platform_collaboration_adopt", "platform_agent_session_bootstrap", "platform_kubernetes_resource_read", "platform_kubernetes_resource_apply", "platform_kubernetes_resource_delete", "platform_nodes_list", "platform_nodes_get", "platform_nodes_reachability", "platform_node_ssh_exec", "ssh_broker_targets_list", "platform_kubectl_exec", "reconcile_control_plane_authentication_config"} {
+
 		if !names[name] {
 			t.Errorf("missing dynamic skill tool %s", name)
 		}
@@ -607,8 +620,8 @@ func TestPublishedToolCatalogParity(t *testing.T) {
 	if !names["platform_cluster_bindings_list"] {
 		t.Fatal("missing callable cluster binding directory")
 	}
-	if len(names) != len(legacy)-hiddenAliases+30 {
-		t.Fatalf("published %d tools, expected %d", len(names), len(legacy)-hiddenAliases+30)
+	if len(names) != len(legacy)-hiddenAliases+31 {
+		t.Fatalf("published %d tools, expected %d", len(names), len(legacy)-hiddenAliases+31)
 	}
 }
 

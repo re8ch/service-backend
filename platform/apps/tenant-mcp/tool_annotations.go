@@ -28,6 +28,8 @@ func toolAnnotations(name string) *mcp.ToolAnnotations {
 		// Additive operations against the configured tenant platform.
 	case "collaboration_connection", "calendar_respond", "stalwart_mail_send", "stalwart_calendar_respond", "service_instance_invoke":
 		destructive, openWorld = true, true
+	case "oauth_application_lifecycle_set":
+		destructive = true
 	case "tenant_secret_upsert":
 		// Replaces existing write-only Secret data and cannot restore prior values.
 		destructive = true

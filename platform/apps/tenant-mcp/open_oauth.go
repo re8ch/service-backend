@@ -224,6 +224,7 @@ func registerLitellmOAuth(ctx context.Context, id identity, operationKey string)
 }
 
 func (s *server) registerOpenOAuthTools(ms *mcp.Server) {
+	registerOAuthLifecycleTool(ms)
 	mcp.AddTool(ms, &mcp.Tool{Name: "oauth_application_register_platform_service",
 		Description: "Register the fixed Harbor or Grafana callback through pg-identity OpenOAuth and store the confidential secret directly in the approved Credential Broker.",
 		Annotations: toolAnnotations("oauth_application_register_platform_service")},
