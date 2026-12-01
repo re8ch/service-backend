@@ -5,13 +5,13 @@ metadata:
   namespace: flux-system
   annotations:
     delivery.re8ch.com/module: platform/apps/access-subscription
-    delivery.re8ch.com/codename: ward-copper
+    delivery.re8ch.com/codename: watchtower-copper
     delivery.re8ch.com/attestation: github-native
 spec:
   interval: 1m
   url: oci://registry.re8ch.com/gitops-controlplane/platform-apps-access-subscription
   ref:
-    digest: sha256:e7f6eafd9c711599bab04a2cd1d9c4d05b86dc851870d18dde3bacf9f32fb3a1
+    digest: sha256:22345ae8bdbc7f701724d76146dc1dbc90b616a4dd5e27d21b57a0ed8aa82c92
   secretRef:
     name: gitops-oci-reader
 ---
@@ -22,7 +22,7 @@ metadata:
   namespace: flux-system
   annotations:
     delivery.re8ch.com/module: platform/apps/access-subscription
-    delivery.re8ch.com/codename: ward-copper
+    delivery.re8ch.com/codename: watchtower-copper
 spec:
   interval: 1m
   retryInterval: 1m
