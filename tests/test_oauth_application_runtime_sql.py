@@ -126,6 +126,14 @@ def test_confidential_secret_is_hashed_and_returned_only_once(oauth_db):
     assert sql(f"select count(*) from core.oauth_application_secret_rotations where application_id='{app_id}'") == "1"
 
 
+def test_confidential_registration_accepts_only_reviewed_auth_methods(oauth_db):
+    sql, _, _ = oauth_db
+    call(sql, ALICE, "api.create_oauth_application('Harbor','[\"https://registry.example/cb\"]','harbor',null,'confidential','client_secret_post')")
+    assert sql("select token_endpoint_auth_method from auth.oauth_clients") == "client_secret_post"
+    denied = call(sql, ALICE, "api.create_oauth_application('Bad','[\"https://bad.example/cb\"]','bad',null,'confidential','none')", expect_failure=True)
+    assert "authentication method is incompatible" in denied
+
+
 def test_active_org_personal_org_and_management_boundaries(oauth_db):
     sql, _, _ = oauth_db
     app_id = call(sql, ALICE, "api.create_oauth_application('Shared','[\"https://shared.example/cb\"]','shared')->>'applicationId'")
@@ -146,9 +154,9 @@ def test_manifest_mount_and_privilege_contract(oauth_db):
     sql, config_map, job = oauth_db
     assert job["spec"]["template"]["spec"]["volumes"][0]["configMap"]["name"] == config_map["metadata"]["name"]
     assert sql("select relrowsecurity from pg_class where oid='core.oauth_applications'::regclass") == "t"
-    assert sql("select has_function_privilege('authenticated','api.create_oauth_application(text,jsonb,text,text,text)','execute')") == "t"
-    assert sql("select has_function_privilege('anon','api.create_oauth_application(text,jsonb,text,text,text)','execute')") == "f"
+    assert sql("select has_function_privilege('authenticated','api.create_oauth_application(text,jsonb,text,text,text,text)','execute')") == "t"
+    assert sql("select has_function_privilege('anon','api.create_oauth_application(text,jsonb,text,text,text,text)','execute')") == "f"
     assert sql("select pg_get_userbyid(relowner) from pg_class where oid='core.oauth_applications'::regclass") == "supabase_auth_admin"
-    assert sql("select pg_get_userbyid(proowner) from pg_proc where oid='api.create_oauth_application(text,jsonb,text,text,text)'::regprocedure") == "supabase_auth_admin"
+    assert sql("select pg_get_userbyid(proowner) from pg_proc where oid='api.create_oauth_application(text,jsonb,text,text,text,text)'::regprocedure") == "supabase_auth_admin"
     assert sql("select pg_get_userbyid(proowner) from pg_proc where oid='core.active_oauth_org(uuid)'::regprocedure") == "supabase_admin"
     assert sql("select has_function_privilege('supabase_auth_admin','core.active_oauth_org(uuid)','execute')") == "t"
