@@ -434,6 +434,8 @@ modules:
       quarantined: missing-or-invalid-signature
     - codename: tramontane-amber
       digest: sha256:79905ebfc766242c985dcde7bd25d194b5b33efd1d3b37e7a9701406a0600924
+    - codename: zephyr-amber
+      digest: sha256:beb938625b8ee73fa74b9665e29fbfbc4e576344effb69e55caa81f633267c3d
   platform/scheduling-fabric:
     releases:
     - codename: atoll
