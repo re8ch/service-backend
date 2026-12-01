@@ -4463,6 +4463,26 @@ rules:
   - get
   - patch
 - apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - rolebindings
+  resourceNames:
+  - re8ch-cloud-platform-atlantic-broker
+  verbs:
+  - get
+  - patch
+  - bind
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - roles
+  resourceNames:
+  - re8ch-cloud-platform-atlantic-broker
+  verbs:
+  - get
+  - patch
+  - escalate
+- apiGroups:
   - ''
   resources:
   - configmaps
