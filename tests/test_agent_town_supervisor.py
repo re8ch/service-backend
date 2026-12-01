@@ -1,5 +1,6 @@
 """Bounded scheduling tests for the persistent Agent Town supervisor."""
 import importlib.util
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,6 +25,8 @@ def test_role_selection_and_executor_overrides_are_deterministic():
     assert supervisor.choose_executor(nebula, task(labels=["executor:cube"])) == "cube-sandbox"
     pulsar = next(agent for agent in supervisor.AGENTS if agent["ref"] == "centurion-pulsar")
     assert supervisor.choose_executor(pulsar, task()) == "open-sandbox"
+    expired = task(state="in_progress", claimExpiresAt=(datetime.now(UTC)-timedelta(seconds=1)).isoformat())
+    assert supervisor.is_claimable(expired)
 
 
 def test_claim_start_and_child_registration_use_revision_cas(monkeypatch):
