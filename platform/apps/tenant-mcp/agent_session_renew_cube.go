@@ -16,6 +16,8 @@ func (agentRenewalRestoredError) Error() string {
 	return "prior custody restored; private cleanup requires recovery"
 }
 
+const agentRenewPrivateGuard = "set -eu; test ! -L /root/.re8ch; install -d -m 700 /root/.re8ch; for f in session.json session.pending session.previous; do test ! -L /root/.re8ch/$f; if test -e /root/.re8ch/$f; then test $(stat -c %u /root/.re8ch/$f) = 0; if test \"$f\" = session.pending; then chmod 600 /root/.re8ch/$f; fi; test $(stat -c %a /root/.re8ch/$f) = 600; fi; done"
+
 const agentCustodyBackupPath = "/root/.re8ch/session.previous"
 
 type agentCustodyFile struct {
@@ -56,7 +58,7 @@ func cubeRenewRemove(ctx context.Context, base, path string) error {
 }
 func cubeRenewSink(ctx context.Context, action string, t agentCustodyTarget, r agentCustodyReceipt, session *agentCustodySession) error {
 	base := "/sandbox/" + url.PathEscape(t.SandboxID) + "/49983"
-	if err := cubeCustodyCommand(ctx, base, "set -eu; test ! -L /root/.re8ch; install -d -m 700 /root/.re8ch; for f in session.json session.pending session.previous; do test ! -L /root/.re8ch/$f; if test -e /root/.re8ch/$f; then test $(stat -c %a /root/.re8ch/$f) = 600; test $(stat -c %u /root/.re8ch/$f) = 0; fi; done"); err != nil {
+	if err := cubeCustodyCommand(ctx, base, agentRenewPrivateGuard); err != nil {
 		return err
 	}
 	switch action {

@@ -34,7 +34,14 @@ func renewalFixture(t *testing.T) (*server, identity, agentCustodyInput, *map[st
 			n++
 			object(candidate["metadata"])["resourceVersion"] = strconv.Itoa(n)
 		}
-		return native(ctx, m, p, v)
+		out, err := native(ctx, m, p, v)
+		if err != nil {
+			return out, err
+		}
+		raw, _ := json.Marshal(out)
+		var copy map[string]any
+		_ = json.Unmarshal(raw, &copy)
+		return copy, nil
 	}
 	events := []string{}
 	agentCustodySink = func(_ context.Context, a string, _ agentCustodyTarget, _ agentCustodyReceipt, _ *agentCustodySession) error {
@@ -309,5 +316,72 @@ func TestRenewalStatusRetriesOldBackupLogoutWithoutNewLogin(t *testing.T) {
 	_ = json.Unmarshal([]byte((*stored)["data"].(map[string]string)["record"]), &final)
 	if final.Previous != nil || strings.Count(strings.Join(*events, ","), "reseal") != 1 {
 		t.Fatal("cleanup replay rewrote new session", *events)
+	}
+}
+func TestRenewalCompensationSurvivesDisconnectedCaller(t *testing.T) {
+	for _, phase := range []string{"sink", "proven-final-cas"} {
+		t.Run(phase, func(t *testing.T) {
+			s, id, in, _, events := renewalFixture(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			p, _ := s.agentSessionCustody(ctx, id, in)
+			in.Action = "renew-reserve"
+			in.Receipt = p
+			r, e := s.agentSessionCustody(ctx, id, in)
+			if e != nil {
+				t.Fatal(e)
+			}
+			native := agentCustodyKube
+			failed := false
+			agentCustodyKube = func(c context.Context, m, path string, v any) (map[string]any, error) {
+				if phase == "proven-final-cas" && m == http.MethodPut && renewalStoredState(v) == "sealed" && !failed {
+					failed = true
+					return nil, errors.New("CAS failed before write")
+				}
+				out, e := native(c, m, path, v)
+				if phase == "proven-final-cas" && failed && m == http.MethodGet {
+					cancel()
+				}
+				if c.Err() != nil && m == http.MethodPut {
+					t.Error("recovery metadata reused cancelled context")
+				}
+				return out, e
+			}
+			var cleanupContext context.Context
+			agentCustodySink = func(c context.Context, a string, _ agentCustodyTarget, _ agentCustodyReceipt, _ *agentCustodySession) error {
+				*events = append(*events, a)
+				if a == "reseal" && phase == "sink" {
+					cancel()
+					return context.Canceled
+				}
+				if a == "renew-rollback" {
+					if c.Err() != nil {
+						t.Error("rollback context cancelled")
+					}
+					deadline, ok := c.Deadline()
+					if !ok || time.Until(deadline) > 60*time.Second {
+						t.Error("unbounded cleanup")
+					}
+					cleanupContext = c
+				}
+				return nil
+			}
+			agentCustodyLogoutIssued = func(c context.Context, _ agentCustodyTarget, _ agentCustodySession) error {
+				if c.Err() != nil || c != cleanupContext {
+					t.Error("logout did not share live bounded cleanup")
+				}
+				*events = append(*events, "logout-new")
+				return nil
+			}
+			in.Action = "reseal"
+			in.Receipt = r
+			in.Session = &agentCustodySession{Access: "new-private", Refresh: "new-refresh", ExpiresIn: 3600}
+			if _, e = s.agentSessionCustody(ctx, id, in); e == nil {
+				t.Fatal("expected recovery")
+			}
+			if strings.Join(*events, ",") != "reseal,renew-rollback,logout-new" {
+				t.Fatal(*events)
+			}
+		})
 	}
 }

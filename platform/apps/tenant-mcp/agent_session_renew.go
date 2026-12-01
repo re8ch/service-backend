@@ -67,6 +67,21 @@ func (s *server) agentSessionRenewCustody(ctx context.Context, actor identity, i
 		}
 		return e
 	}
+
+	compensate := func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
+		defer cancel()
+		rollbackErr := agentCustodySink(cleanup, "renew-rollback", in.Target, rec.Receipt, nil)
+		var restored agentRenewalRestoredError
+		if (rollbackErr == nil || errors.As(rollbackErr, &restored)) && in.Session != nil {
+			_ = agentCustodyLogoutIssued(cleanup, in.Target, *in.Session)
+		}
+		rec.Receipt.State = "recovery_required"
+		requestCtx := ctx
+		ctx = cleanup
+		_ = update()
+		ctx = requestCtx
+	}
 	if in.Action == "renew-status" {
 		if in.Session != nil {
 			return agentCustodyReceipt{}, bad
@@ -150,13 +165,7 @@ func (s *server) agentSessionRenewCustody(ctx context.Context, actor identity, i
 		}
 		if agentCustodySink(ctx, "reseal", in.Target, rec.Receipt, in.Session) != nil {
 			// Keep old native session and file; revoke only the new session.
-			rollbackErr := agentCustodySink(ctx, "renew-rollback", in.Target, rec.Receipt, nil)
-			var restored agentRenewalRestoredError
-			if rollbackErr == nil || errors.As(rollbackErr, &restored) {
-				_ = agentCustodyLogoutIssued(ctx, in.Target, *in.Session)
-			}
-			rec.Receipt.State = "recovery_required"
-			_ = update()
+			compensate()
 			return agentCustodyReceipt{}, errors.New("renewal recovery required")
 		}
 		rec.Receipt.State = "sealed"
@@ -173,13 +182,7 @@ func (s *server) agentSessionRenewCustody(ctx context.Context, actor identity, i
 				if observed.Receipt.State == "sealing" && nextRV == rv {
 					current = fresh
 					rec = observed
-					rollbackErr := agentCustodySink(ctx, "renew-rollback", in.Target, rec.Receipt, nil)
-					var restored agentRenewalRestoredError
-					if rollbackErr == nil || errors.As(rollbackErr, &restored) {
-						_ = agentCustodyLogoutIssued(ctx, in.Target, *in.Session)
-					}
-					rec.Receipt.State = "recovery_required"
-					_ = update()
+					compensate()
 				}
 				return agentCustodyReceipt{}, errors.New("renewal finalization requires recovery")
 			}
@@ -197,6 +200,9 @@ func (s *server) agentSessionRenewCustody(ctx context.Context, actor identity, i
 		if in.Session != nil || (rec.Receipt.State != "reserved" && rec.Receipt.State != "recovery_required") {
 			return agentCustodyReceipt{}, bad
 		}
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
+		defer cancel()
+		ctx = cleanup
 		if agentCustodySink(ctx, "renew-rollback", in.Target, rec.Receipt, nil) != nil {
 			return agentCustodyReceipt{}, bad
 		}
