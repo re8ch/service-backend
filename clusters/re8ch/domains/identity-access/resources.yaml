@@ -10721,9 +10721,9 @@ spec:
         - name: LEDGER_PUBLIC_BASE_URL
           value: https://api.re8ch.com/ledger
         - name: LEDGER_WECHAT_AUTH_URL
-          value: http://ledger-wechat-auth-local.ledger.svc.cluster.local:8080
+          value: http://ledger-wechat-auth-local.re8ch-ledger.svc.cluster.local:8080
         - name: LEDGER_REPORT_RUNNER_URL
-          value: http://ledger-gnucash-report-runner-local.ledger.svc.cluster.local:8080
+          value: http://ledger-gnucash-report-runner-local.re8ch-ledger.svc.cluster.local:8080
         image: registry.re8ch.com/ledger/processor-ledger-api-gateway:public-edge-20260608195533
         imagePullPolicy: IfNotPresent
         livenessProbe:
