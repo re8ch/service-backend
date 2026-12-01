@@ -413,6 +413,14 @@ modules:
       digest: sha256:41d8eb71e242f5c8f58aed30188eda94f868a83de7cb153283f4511554d7ad9e
     - codename: lantern-bronze
       digest: sha256:23a5eb1e493febefa4f2e425298cea93f002f74589a56b43574907302aaf473c
+    - codename: lighthouse-bronze
+      digest: sha256:132c4dc9e686108e06403d448d6e89b411480ff2489421efa7735e3fcb852740
+      quarantined: missing-or-invalid-signature
+    - codename: signal-bronze
+      digest: sha256:624b39f14a0758c1fae4f3de3b3646d1fd26fcf31a4095449d74235c415a6430
+      quarantined: missing-or-invalid-signature
+    - codename: starfire-bronze
+      digest: sha256:89a570901be17a90d1a4193cc86647b501445144d030efbac5b55de3b9f39d90
   platform/among-clusters:
     releases:
     - codename: bora

@@ -5,14 +5,14 @@ metadata:
   namespace: flux-system
   annotations:
     delivery.re8ch.com/module: platform/headlamp
-    delivery.re8ch.com/codename: lantern-bronze
+    delivery.re8ch.com/codename: starfire-bronze
     delivery.re8ch.com/source-mode: git-fallback
     delivery.re8ch.com/attestation: github-native
 spec:
   interval: 1m
   url: oci://registry.re8ch.com/gitops-controlplane/platform-headlamp
   ref:
-    digest: sha256:23a5eb1e493febefa4f2e425298cea93f002f74589a56b43574907302aaf473c
+    digest: sha256:89a570901be17a90d1a4193cc86647b501445144d030efbac5b55de3b9f39d90
   secretRef:
     name: gitops-oci-reader
 ---
@@ -23,7 +23,7 @@ metadata:
   namespace: flux-system
   annotations:
     delivery.re8ch.com/module: platform/headlamp
-    delivery.re8ch.com/codename: lantern-bronze
+    delivery.re8ch.com/codename: starfire-bronze
     delivery.re8ch.com/source-mode: git-fallback
 spec:
   interval: 1m
