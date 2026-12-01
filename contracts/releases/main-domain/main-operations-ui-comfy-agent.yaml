@@ -1,0 +1,56 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: main-operations-ui-comfy-agent
+spec:
+  authorityDomain: operations-ui
+  target:
+    cluster: re8ch
+    namespace: comfy-agent
+  source:
+    renderer: kustomize
+    revision: github-main-reviewed
+    repository: re8ch/service-backend
+    path: operations/releases/main-domain-ssa/main-operations-ui-comfy-agent
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/main-domain-release.yml
+    ref: refs/heads/main
+    environment: release-executor-operations-ui
+    audience: https://kube-api.re8ch.com/release-executor-operations-ui
+    signer: https://github.com/re8ch/service-backend/.github/workflows/main-domain-release.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/main-operations-ui-comfy-agent
+    resources:
+    - apps/Deployment
+    - core/ConfigMap
+    - core/Service
+    objectNames:
+    - comfyui-agent
+    - comfyui-agent-r640
+    - comfyui-amd
+    allowClusterScoped: false
+    forceConflictObjects:
+    - apps/Deployment/comfy-agent/comfyui-amd
+    - apps/Deployment/comfy-agent/comfyui-agent-r640
+    - core/ConfigMap/comfy-agent/comfyui-agent
+    - core/Service/comfy-agent/comfyui-agent
+    - core/Service/comfy-agent/comfyui-amd
+  inventory:
+    digest: sha256:fa062b64e3a84053dccef20e077057123f84399e08e470664eb8c4482b3d49d4
+  lifecycle:
+    prune: true
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - CustomResourceDefinition
+    - PersistentVolume
+    - PersistentVolumeClaim
+    - StorageClass
+    deletionAllowlist:
+    - apps/Deployment/comfy-agent/comfyui-agent-r640
+    - apps/Deployment/comfy-agent/comfyui-amd
+    - core/ConfigMap/comfy-agent/comfyui-agent
+    - core/Service/comfy-agent/comfyui-agent
+    - core/Service/comfy-agent/comfyui-amd

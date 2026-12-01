@@ -1135,6 +1135,30 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: github-actions-release-observer
+  namespace: comfy-agent
+rules:
+- apiGroups:
+  - ""
+  resourceNames:
+  - ssa-state-main-operations-ui-comfy-agent
+  resources:
+  - configmaps
+  verbs:
+  - get
+- apiGroups:
+  - apps
+  resourceNames:
+  - comfyui-agent-r640
+  - comfyui-amd
+  resources:
+  - deployments
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: github-actions-release-observer
   namespace: cosyvoice
 rules:
 - apiGroups:
@@ -2799,6 +2823,20 @@ kind: RoleBinding
 metadata:
   name: github-actions-release-observer
   namespace: codex-platform
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: github-actions-release-observer
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:credential-contract:node-observer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: github-actions-release-observer
+  namespace: comfy-agent
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
