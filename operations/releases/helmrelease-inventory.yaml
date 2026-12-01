@@ -4,7 +4,7 @@ source: git
 scanRoots:
 - clusters/re8ch
 - platform
-releaseCount: 19
+releaseCount: 17
 classificationComplete: true
 missingClassifications: []
 staleClassifications: []
@@ -160,7 +160,7 @@ releases:
   declarationSha256: sha256:3ecc0f0eb2c99c0b1dd853864d4b7fa4dc5da8f7150e3568220cde061848eb0c
   occurrences:
   - file: clusters/re8ch/domains/networking/resources.yaml
-    document: 279
+    document: 311
   - file: platform/advanced-fabric/release.yaml
     document: 2
   classification:
@@ -169,98 +169,6 @@ releases:
     rollbackOwner: network platform owner via helm-controller
     evidence: Networking authority uses chart CRD replacement, Helm tests, secret
       values and post-rendering; it is excluded from early canaries.
-- id: helmrelease:flux-system:among-clusters-agent
-  apiVersion: helm.toolkit.fluxcd.io/v2
-  namespace: flux-system
-  name: among-clusters-agent
-  releaseName: among-clusters-agent
-  targetNamespace: among-clusters
-  storageNamespace: among-clusters
-  suspended: false
-  chart:
-    mode: chartRef
-    kind: OCIRepository
-    name: among-clusters-agent
-    namespace: null
-  values:
-    inlinePresent: true
-    inlineSha256: sha256:a6992b3b4e4fb396949557a4946fdd8ba313a00def34680948d10e7c3c8e0a0d
-    references: []
-  lifecycle:
-    install:
-      crds: null
-      remediation:
-        retries: 0
-    upgrade:
-      crds: null
-      cleanupOnFail: false
-      remediation:
-        remediateLastFailure: false
-        retries: 0
-    rollback: {}
-    testsEnabled: false
-    postRenderers: true
-    dependsOn: []
-  maxHistory: null
-  serviceAccountName: null
-  declarationSha256: sha256:cd50d7da52cbc0b32745914fba8b58371c8bec455cf89e8387b71687f68eb836
-  occurrences:
-  - file: clusters/re8ch/domains/networking/resources.yaml
-    document: 280
-  - file: platform/among-clusters/release.yaml
-    document: 4
-  classification:
-    id: helmrelease:flux-system:among-clusters-agent
-    disposition: retain-helm-lifecycle
-    rollbackOwner: cluster federation owner via helm-controller
-    evidence: Cluster connectivity and tenant-bound enrollment use release-specific
-      post-rendering and require a dedicated restore drill.
-- id: helmrelease:flux-system:among-clusters-hub
-  apiVersion: helm.toolkit.fluxcd.io/v2
-  namespace: flux-system
-  name: among-clusters-hub
-  releaseName: among-clusters-hub
-  targetNamespace: among-clusters
-  storageNamespace: among-clusters
-  suspended: false
-  chart:
-    mode: chartRef
-    kind: OCIRepository
-    name: among-clusters-hub
-    namespace: null
-  values:
-    inlinePresent: true
-    inlineSha256: sha256:5867328fd3f47fad19564e337d0b69331b4dfb4abc104c92503fe5e4b9e06fbe
-    references: []
-  lifecycle:
-    install:
-      crds: CreateReplace
-      remediation:
-        retries: 0
-    upgrade:
-      crds: CreateReplace
-      cleanupOnFail: false
-      remediation:
-        remediateLastFailure: false
-        retries: 0
-    rollback: {}
-    testsEnabled: false
-    postRenderers: false
-    dependsOn: []
-  maxHistory: null
-  serviceAccountName: null
-  declarationSha256: sha256:71f225350564631f2dbd918f69347e04b3e87561e465fb4e3fb53910cbcb8468
-  occurrences:
-  - file: clusters/re8ch/domains/networking/resources.yaml
-    document: 281
-  - file: platform/among-clusters/release.yaml
-    document: 2
-  classification:
-    id: helmrelease:flux-system:among-clusters-hub
-    disposition: retain-helm-lifecycle
-    rollbackOwner: cluster federation owner via helm-controller
-    evidence: The hub manages federation CRDs and identity-bearing enrollment state;
-      equivalent ordered SSA lifecycle is not proven.
 - id: helmrelease:flux-system:birfucate-metering
   apiVersion: helm.toolkit.fluxcd.io/v2
   namespace: flux-system
@@ -682,7 +590,7 @@ releases:
   declarationSha256: sha256:2ea96f216b4bd081e14469dce17e8bb2499d67aa4329f0e5833192e0fe1b57f7
   occurrences:
   - file: clusters/re8ch/domains/networking/resources.yaml
-    document: 282
+    document: 312
   - file: platform/public-edge-manager/release.yaml
     document: 2
   classification:
