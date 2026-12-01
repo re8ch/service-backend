@@ -5,11 +5,25 @@ metadata:
   name: studio-toolkit
 ---
 apiVersion: v1
+automountServiceAccountToken: false
+kind: ServiceAccount
+metadata:
+  name: cloud-receipt-intake
+  namespace: ai-operations
+---
+apiVersion: v1
 automountServiceAccountToken: true
 kind: ServiceAccount
 metadata:
   name: paralus-helmrelease-retirement
   namespace: flux-system
+---
+apiVersion: v1
+automountServiceAccountToken: false
+kind: ServiceAccount
+metadata:
+  name: receipt-agent
+  namespace: gitops-events
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -105,6 +119,355 @@ subjects:
 - apiGroup: rbac.authorization.k8s.io
   kind: User
   name: oidc:harry@re8ch.com
+---
+apiVersion: v1
+data:
+  receipt_intake.py: |
+    #!/usr/bin/env python3
+    """OIDC TokenReview boundary and persistent idempotent receipt intake."""
+    import datetime as dt
+    import hashlib
+    import http.server
+    import json
+    import os
+    import re
+    import sqlite3
+    import ssl
+    import urllib.error
+    import urllib.request
+    import uuid
+    from pathlib import Path
+
+    AUDIENCE = "https://receipts.tools.re8ch.com/v1/intake"
+    API = "https://kubernetes.default.svc"
+    CA = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+    TOKEN = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+    DATABASE = "/var/lib/receipt-intake/receipts.sqlite"
+    SUBJECT = "system:serviceaccount:gitops-events:receipt-agent"
+    MAX_BODY = 64 * 1024
+
+    def canonical(value):
+        return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+
+    def exact(value, keys):
+        if not isinstance(value, dict) or set(value) != set(keys):
+            raise ValueError("invalid receipt object shape")
+
+    def timestamp(value):
+        if not isinstance(value, str):
+            raise ValueError("invalid timestamp")
+        dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+    def validate(receipt):
+        exact(receipt, {"apiVersion", "receiptId", "cluster", "release", "result", "artifact", "source", "observedAt"})
+        if receipt["apiVersion"] != "delivery.re8ch.com/cluster-receipt/v1alpha1":
+            raise ValueError("invalid receipt apiVersion")
+        digest = re.compile(r"^sha256:[0-9a-f]{64}$").fullmatch
+        exact(receipt["cluster"], {"ref", "bindingDigest"})
+        if (not isinstance(receipt["cluster"]["ref"], str) or not receipt["cluster"]["ref"]
+                or not re.fullmatch(r"[0-9a-f]{64}", receipt["cluster"]["bindingDigest"])):
+            raise ValueError("invalid cluster binding")
+        exact(receipt["release"], {"id", "sequence", "operationId"})
+        release = receipt["release"]
+        if (not re.fullmatch(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?", release["id"])
+                or len(release["id"]) > 63 or type(release["sequence"]) is not int
+                or release["sequence"] < 1):
+            raise ValueError("invalid release")
+        uuid.UUID(release["operationId"])
+        exact(receipt["result"], {"outcome", "health", "startedAt", "finishedAt"})
+        result = receipt["result"]
+        if result["outcome"] not in {"applied", "healthy", "degraded", "rejected", "rolled-back", "rollback-failed", "failed"}:
+            raise ValueError("invalid outcome")
+        if set(result["health"]) not in ({"status"}, {"status", "reason"}) or result["health"]["status"] not in {"healthy", "degraded", "unhealthy", "unknown"}:
+            raise ValueError("invalid health")
+        if "reason" in result["health"] and (not isinstance(result["health"]["reason"], str) or len(result["health"]["reason"]) > 512):
+            raise ValueError("invalid health reason")
+        timestamp(result["startedAt"])
+        timestamp(result["finishedAt"])
+        exact(receipt["artifact"], {"bundleReference", "requestDigest", "payloadDigest", "appliedDigest", "observedDigest", "inventoryDigest"})
+        artifact = receipt["artifact"]
+        if not isinstance(artifact["bundleReference"], str) or not artifact["bundleReference"].startswith("oci://"):
+            raise ValueError("invalid artifact")
+        for key in ("requestDigest", "payloadDigest", "appliedDigest", "inventoryDigest"):
+            if not isinstance(artifact[key], str) or not digest(artifact[key]):
+                raise ValueError("invalid artifact digest")
+        if artifact["observedDigest"] is not None and (not isinstance(artifact["observedDigest"], str) or not digest(artifact["observedDigest"])):
+            raise ValueError("invalid observed digest")
+        exact(receipt["source"], {"namespace", "name", "uid", "resourceVersion"})
+        source = receipt["source"]
+        if not all(isinstance(source[key], str) and source[key] for key in ("namespace", "name")):
+            raise ValueError("invalid source")
+        uuid.UUID(source["uid"])
+        if not re.fullmatch(r"[1-9][0-9]*", source["resourceVersion"]):
+            raise ValueError("invalid source resourceVersion")
+        timestamp(receipt["observedAt"])
+        if not isinstance(receipt["receiptId"], str) or not digest(receipt["receiptId"]):
+            raise ValueError("invalid receipt id")
+
+    class Intake:
+        def __init__(self):
+            Path(DATABASE).parent.mkdir(parents=True, exist_ok=True)
+            with sqlite3.connect(DATABASE) as db:
+                db.execute("PRAGMA journal_mode=WAL")
+                db.execute("CREATE TABLE IF NOT EXISTS identity (subject TEXT PRIMARY KEY, uid TEXT NOT NULL)")
+                db.execute("CREATE TABLE IF NOT EXISTS receipts (receipt_id TEXT PRIMARY KEY, body_digest TEXT NOT NULL, cluster_ref TEXT NOT NULL, binding_digest TEXT NOT NULL, release_id TEXT NOT NULL, sequence INTEGER NOT NULL, accepted_at TEXT NOT NULL)")
+                db.execute("CREATE TABLE IF NOT EXISTS projection (cluster_ref TEXT NOT NULL, binding_digest TEXT NOT NULL, release_id TEXT NOT NULL, sequence INTEGER NOT NULL, receipt_id TEXT NOT NULL, PRIMARY KEY(cluster_ref,binding_digest,release_id))")
+
+        def review(self, bearer):
+            body = canonical({"apiVersion": "authentication.k8s.io/v1", "kind": "TokenReview",
+                              "spec": {"token": bearer, "audiences": [AUDIENCE]}})
+            request = urllib.request.Request(API + "/apis/authentication.k8s.io/v1/tokenreviews",
+                data=body, headers={"Authorization": "Bearer " + Path(TOKEN).read_text().strip(),
+                                    "Content-Type": "application/json"})
+            with urllib.request.urlopen(request, timeout=10,
+                    context=ssl.create_default_context(cafile=CA)) as response:
+                status = json.load(response).get("status", {})
+            if (not status.get("authenticated") or status.get("user", {}).get("username") != SUBJECT
+                    or status.get("audiences") != [AUDIENCE] or not status.get("user", {}).get("uid")):
+                raise PermissionError("unregistered receipt identity")
+            uid = status["user"]["uid"]
+            with sqlite3.connect(DATABASE) as db:
+                row = db.execute("SELECT uid FROM identity WHERE subject=?", (SUBJECT,)).fetchone()
+                if row and row[0] != uid:
+                    raise PermissionError("receipt ServiceAccount identity was replaced")
+                db.execute("INSERT OR IGNORE INTO identity VALUES (?,?)", (SUBJECT, uid))
+                pinned = db.execute("SELECT uid FROM identity WHERE subject=?", (SUBJECT,)).fetchone()
+                if not pinned or pinned[0] != uid:
+                    raise PermissionError("receipt ServiceAccount identity was replaced")
+
+        def accept(self, receipt):
+            validate(receipt)
+            unsigned = {key: value for key, value in receipt.items() if key != "receiptId"}
+            expected = "sha256:" + hashlib.sha256(canonical(unsigned)).hexdigest()
+            if receipt["receiptId"] != expected:
+                raise ValueError("receipt digest mismatch")
+            cluster = receipt["cluster"]
+            if cluster != {"ref": os.environ["CLUSTER_REF"],
+                           "bindingDigest": os.environ["CLUSTER_BINDING_DIGEST"]}:
+                raise PermissionError("authenticated identity does not match receipt target")
+            release = receipt["release"]
+            body_digest = hashlib.sha256(canonical(receipt)).hexdigest()
+            accepted_at = dt.datetime.now(dt.timezone.utc).isoformat()
+            with sqlite3.connect(DATABASE, isolation_level="IMMEDIATE") as db:
+                row = db.execute("SELECT body_digest FROM receipts WHERE receipt_id=?",
+                                 (receipt["receiptId"],)).fetchone()
+                if row and row[0] != body_digest:
+                    raise RuntimeError("receipt id collision")
+                disposition = "duplicate" if row else "accepted"
+                if not row:
+                    db.execute("INSERT INTO receipts VALUES (?,?,?,?,?,?,?)", (
+                        receipt["receiptId"], body_digest, cluster["ref"], cluster["bindingDigest"],
+                        release["id"], release["sequence"], accepted_at))
+                current = db.execute("SELECT sequence FROM projection WHERE cluster_ref=? AND binding_digest=? AND release_id=?",
+                                     (cluster["ref"], cluster["bindingDigest"], release["id"])).fetchone()
+                if not current or release["sequence"] > current[0]:
+                    db.execute("INSERT OR REPLACE INTO projection VALUES (?,?,?,?,?)", (
+                        cluster["ref"], cluster["bindingDigest"], release["id"],
+                        release["sequence"], receipt["receiptId"]))
+                sequence = db.execute("SELECT COUNT(*) FROM receipts").fetchone()[0]
+            return disposition, {"apiVersion": "delivery.re8ch.com/cluster-receipt-ack/v1alpha1",
+                "receiptId": receipt["receiptId"], "disposition": disposition,
+                "acceptedAt": accepted_at, "cloudSequence": sequence}
+
+    INTAKE = Intake()
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def reply(self, status, value):
+            payload = canonical(value) + b"\n"
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+        def do_GET(self):
+            self.reply(200, {"status": "ok"}) if self.path in {"/healthz", "/readyz"} else self.reply(404, {"error": "not_found"})
+        def do_POST(self):
+            if self.path != "/v1/intake":
+                return self.reply(404, {"error": "not_found"})
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if size <= 0 or size > MAX_BODY:
+                    return self.reply(413, {"error": "invalid_body_size"})
+                authorization = self.headers.get("Authorization", "")
+                if not authorization.startswith("Bearer "):
+                    raise PermissionError("bearer token required")
+                receipt = json.loads(self.rfile.read(size))
+                if self.headers.get("Idempotency-Key") != receipt.get("receiptId"):
+                    raise ValueError("idempotency key mismatch")
+                INTAKE.review(authorization.removeprefix("Bearer "))
+                disposition, ack = INTAKE.accept(receipt)
+                self.reply(201 if disposition == "accepted" else 200, ack)
+            except PermissionError as error:
+                self.reply(403, {"error": str(error)})
+            except RuntimeError as error:
+                self.reply(409, {"error": str(error)})
+            except (ValueError, KeyError, json.JSONDecodeError):
+                self.reply(400, {"error": "invalid_receipt"})
+            except (OSError, urllib.error.URLError):
+                self.reply(503, {"error": "identity_verifier_unavailable"})
+        def log_message(self, *_args):
+            pass
+
+    if __name__ == "__main__":
+        http.server.ThreadingHTTPServer(("0.0.0.0", 19445), Handler).serve_forever()
+kind: ConfigMap
+metadata:
+  name: cloud-receipt-intake-code-59gkh788k2
+  namespace: ai-operations
+---
+apiVersion: v1
+data:
+  clusterRef: re8ch
+  digest: 4a449b6518ca60bbdbc751ee5dee75063f28b1d4b8ddaa757670738b1a3a50e3
+kind: ConfigMap
+metadata:
+  name: receipt-cluster-binding
+  namespace: ai-operations
+---
+apiVersion: v1
+data:
+  receipt_agent.py: |
+    #!/usr/bin/env python3
+    """Persist and deliver the immutable Cloud SSA outbox without cluster writes."""
+    import http.server
+    import json
+    import os
+    import random
+    import ssl
+    import threading
+    import time
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+    from pathlib import Path
+
+    API = "https://kubernetes.default.svc"
+    TOKEN = "/var/run/secrets/receipts/token"
+    CA = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+    QUEUE = Path("/var/lib/receipt-agent")
+    PREFIX = "receipt-outbox."
+    LABEL = "delivery.re8ch.com/accepted-state=true"
+
+    class Health(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = b'{"status":"ok"}\n'
+            self.send_response(200 if self.path in {"/healthz", "/readyz"} else 404)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        def log_message(self, *_args):
+            pass
+
+    def request(url, *, data=None, headers=None, timeout=70):
+        token = Path(TOKEN).read_text().strip()
+        merged = {"Authorization": "Bearer " + token, **(headers or {})}
+        context = ssl.create_default_context(cafile=CA if url.startswith(API) else None)
+        return urllib.request.urlopen(urllib.request.Request(url, data=data, headers=merged),
+                                      timeout=timeout, context=context)
+
+    def receipts(item):
+        if item.get("metadata", {}).get("labels", {}).get("delivery.re8ch.com/accepted-state") != "true":
+            return []
+        values = []
+        for key, raw in item.get("data", {}).items():
+            if not key.startswith(PREFIX):
+                continue
+            value = json.loads(raw)
+            if value["cluster"] != {"ref": os.environ["CLUSTER_REF"],
+                                    "bindingDigest": os.environ["CLUSTER_BINDING_DIGEST"]}:
+                raise ValueError("receipt target does not match this agent")
+            values.append(value)
+        return sorted(values, key=lambda value: (value["release"]["sequence"], value["receiptId"]))
+
+    def queue(receipt):
+        QUEUE.mkdir(parents=True, exist_ok=True)
+        name = receipt["receiptId"].removeprefix("sha256:") + ".json"
+        path = QUEUE / name
+        encoded = json.dumps(receipt, sort_keys=True, separators=(",", ":")).encode()
+        if path.exists():
+            if path.read_bytes() != encoded:
+                raise ValueError("receipt id collision in local queue")
+            return
+        temporary = QUEUE / ("." + name + "." + str(os.getpid()))
+        with temporary.open("xb") as handle:
+            handle.write(encoded)
+            handle.flush()
+            os.fsync(handle.fileno())
+        temporary.replace(path)
+
+    def deliver_pending():
+        for path in sorted(QUEUE.glob("*.json")):
+            receipt = json.loads(path.read_text())
+            body = json.dumps(receipt, sort_keys=True, separators=(",", ":")).encode() + b"\n"
+            with request(os.environ["RECEIPT_INTAKE_URL"], data=body,
+                         headers={"Content-Type": "application/json", "Idempotency-Key": receipt["receiptId"]},
+                         timeout=30) as response:
+                ack = json.load(response)
+            if ack.get("receiptId") != receipt["receiptId"] or ack.get("disposition") not in {"accepted", "duplicate"}:
+                raise ValueError("invalid cloud acknowledgement")
+            path.unlink()
+
+    def observe(item):
+        for receipt in receipts(item):
+            queue(receipt)
+
+    def relist(namespace):
+        query = urllib.parse.urlencode({"labelSelector": LABEL})
+        with request(f"{API}/api/v1/namespaces/{namespace}/configmaps?{query}", timeout=30) as response:
+            value = json.load(response)
+        for item in value["items"]:
+            observe(item)
+        deliver_pending()
+        return value["metadata"]["resourceVersion"]
+
+    def watch(namespace, resource_version):
+        query = urllib.parse.urlencode({"labelSelector": LABEL, "watch": "true",
+                                        "allowWatchBookmarks": "true", "resourceVersion": resource_version,
+                                        "timeoutSeconds": "60"})
+        with request(f"{API}/api/v1/namespaces/{namespace}/configmaps?{query}") as response:
+            for line in response:
+                event = json.loads(line)
+                if event["type"] == "ERROR" and event["object"].get("code") == 410:
+                    return None
+                item = event["object"]
+                resource_version = item["metadata"]["resourceVersion"]
+                if event["type"] in {"ADDED", "MODIFIED"}:
+                    observe(item)
+                    deliver_pending()
+        return resource_version
+
+    def main():
+        QUEUE.mkdir(parents=True, exist_ok=True)
+        threading.Thread(target=http.server.ThreadingHTTPServer(
+            ("0.0.0.0", 8080), Health).serve_forever, daemon=True).start()
+        namespace = os.environ["WATCH_NAMESPACE"]
+        resource_version = None
+        failures = 0
+        while True:
+            try:
+                resource_version = resource_version or relist(namespace)
+                resource_version = watch(namespace, resource_version)
+                failures = 0
+            except (OSError, ValueError, KeyError, json.JSONDecodeError, urllib.error.HTTPError):
+                failures += 1
+                time.sleep(random.uniform(0, min(60, 2 ** min(failures, 6))))
+
+    if __name__ == "__main__":
+        main()
+kind: ConfigMap
+metadata:
+  name: gitops-receipt-agent-code-6g6998cmbb
+  namespace: gitops-events
+---
+apiVersion: v1
+data:
+  clusterRef: re8ch
+  digest: 4a449b6518ca60bbdbc751ee5dee75063f28b1d4b8ddaa757670738b1a3a50e3
+kind: ConfigMap
+metadata:
+  name: receipt-cluster-binding
+  namespace: gitops-events
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -1907,6 +2270,54 @@ data:
     {
       "sites": [
         {
+          "id": "compocv",
+          "displayName": "CompoCV",
+          "owner": "compocv/compocv",
+          "repository": {
+            "url": "https://github.com/compocv/compocv.git",
+            "defaultBranch": "main"
+          },
+          "qualityProfile": "page-speed-standard",
+          "healthProfile": "public-static-geo",
+          "agentDiscovery": {
+            "geo": "active",
+            "a2a": "planned"
+          },
+          "deployments": [
+            {
+              "id": "china",
+              "region": "china",
+              "primaryUrl": "https://cn.compocv.re8ch.com",
+              "hostnames": [
+                "cn.compocv.re8ch.com"
+              ],
+              "origin": {
+                "provider": "tencent-cos",
+                "resource": "compocv-1301339749",
+                "region": "ap-guangzhou"
+              },
+              "delivery": {
+                "provider": "tencent-edgeone",
+                "resource": "re8ch.com"
+              },
+              "status": "healthy",
+              "observed": [
+                {
+                  "name": "cn.compocv.re8ch.com",
+                  "hostnames": [
+                    "cn.compocv.re8ch.com"
+                  ],
+                  "provider": "Tencent EdgeOne",
+                  "delivery": "online",
+                  "origin": "compocv-1301339749.cos-website.ap-guangzhou.myqcloud.com",
+                  "dnsMode": "EdgeOne acceleration domain",
+                  "sourceOfTruth": "tccli teo/re8ch.com"
+                }
+              ]
+            }
+          ]
+        },
+        {
           "id": "re8ch",
           "displayName": "RE8CH",
           "owner": "re8ch/re8ch",
@@ -2495,17 +2906,6 @@ data:
           "sourceOfTruth": "tccli teo/re8ch.com"
         },
         {
-          "name": "cn.compocv.re8ch.com",
-          "hostnames": [
-            "cn.compocv.re8ch.com"
-          ],
-          "provider": "Tencent EdgeOne",
-          "delivery": "online",
-          "origin": "compocv-1301339749.cos-website.ap-guangzhou.myqcloud.com",
-          "dnsMode": "EdgeOne acceleration domain",
-          "sourceOfTruth": "tccli teo/re8ch.com"
-        },
-        {
           "name": "cn.image.re8ch.com",
           "hostnames": [
             "cn.image.re8ch.com"
@@ -2776,6 +3176,19 @@ type: kubernetes.io/dockerconfigjson
 apiVersion: v1
 kind: Service
 metadata:
+  name: cloud-receipt-intake
+  namespace: ai-operations
+spec:
+  ports:
+  - name: http
+    port: 19445
+    targetPort: http
+  selector:
+    app: cloud-receipt-intake
+---
+apiVersion: v1
+kind: Service
+metadata:
   annotations:
     delivery.re8ch.com/reconciler: native-flux
   name: controlled-cluster-relay
@@ -2903,6 +3316,19 @@ spec:
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
+  name: cloud-receipt-intake
+  namespace: ai-operations
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  storageClassName: rbd-r640
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
   name: studio-blobs
   namespace: studio-toolkit
 spec:
@@ -2912,6 +3338,217 @@ spec:
     requests:
       storage: 20Gi
   storageClassName: cephfs-r640
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cloud-receipt-intake
+  namespace: ai-operations
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cloud-receipt-intake
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: cloud-receipt-intake
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - command:
+        - python
+        - -B
+        - /app/receipt_intake.py
+        env:
+        - name: CLUSTER_REF
+          valueFrom:
+            configMapKeyRef:
+              key: clusterRef
+              name: receipt-cluster-binding
+        - name: CLUSTER_BINDING_DIGEST
+          valueFrom:
+            configMapKeyRef:
+              key: digest
+              name: receipt-cluster-binding
+        image: python:3.13-alpine@sha256:540c7d91f98ff6880174c40e99067bf5941eb54d818a7a5e094d188b196a934d
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        name: intake
+        ports:
+        - containerPort: 19445
+          name: http
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: http
+          initialDelaySeconds: 2
+          periodSeconds: 5
+        resources:
+          limits:
+            cpu: 100m
+            memory: 96Mi
+          requests:
+            cpu: 10m
+            memory: 32Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /app
+          name: app
+          readOnly: true
+        - mountPath: /var/lib/receipt-intake
+          name: data
+        - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+          name: token-reviewer
+          readOnly: true
+      nodeSelector:
+        scheduling.re8ch.com/service-plane: core
+      securityContext:
+        fsGroup: 65532
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: cloud-receipt-intake
+      volumes:
+      - configMap:
+          name: cloud-receipt-intake-code-59gkh788k2
+        name: app
+      - name: data
+        persistentVolumeClaim:
+          claimName: cloud-receipt-intake
+      - name: token-reviewer
+        projected:
+          defaultMode: 288
+          sources:
+          - serviceAccountToken:
+              expirationSeconds: 3600
+              path: token
+          - configMap:
+              items:
+              - key: ca.crt
+                path: ca.crt
+              name: kube-root-ca.crt
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: receipt-agent
+  namespace: gitops-events
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: receipt-agent
+  template:
+    metadata:
+      labels:
+        app: receipt-agent
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - command:
+        - python
+        - -B
+        - /app/receipt_agent.py
+        env:
+        - name: WATCH_NAMESPACE
+          value: observability-system
+        - name: CLUSTER_REF
+          valueFrom:
+            configMapKeyRef:
+              key: clusterRef
+              name: receipt-cluster-binding
+        - name: CLUSTER_BINDING_DIGEST
+          valueFrom:
+            configMapKeyRef:
+              key: digest
+              name: receipt-cluster-binding
+        - name: RECEIPT_INTAKE_URL
+          value: https://receipts.tools.re8ch.com/v1/intake
+        image: python:3.13-alpine@sha256:540c7d91f98ff6880174c40e99067bf5941eb54d818a7a5e094d188b196a934d
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: health
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        name: agent
+        ports:
+        - containerPort: 8080
+          name: health
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: health
+          initialDelaySeconds: 2
+          periodSeconds: 5
+        resources:
+          limits:
+            cpu: 100m
+            memory: 64Mi
+          requests:
+            cpu: 10m
+            memory: 24Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /app
+          name: app
+          readOnly: true
+        - mountPath: /var/lib/receipt-agent
+          name: queue
+        - mountPath: /var/run/secrets
+          name: receipt-identity
+          readOnly: true
+      nodeSelector:
+        scheduling.re8ch.com/service-plane: core
+      securityContext:
+        fsGroup: 65532
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: receipt-agent
+      tolerations:
+      - effect: NoSchedule
+        key: node-role.kubernetes.io/control-plane
+        operator: Exists
+      volumes:
+      - configMap:
+          name: gitops-receipt-agent-code-6g6998cmbb
+        name: app
+      - emptyDir:
+          sizeLimit: 64Mi
+        name: queue
+      - name: receipt-identity
+        projected:
+          defaultMode: 288
+          sources:
+          - serviceAccountToken:
+              audience: https://receipts.tools.re8ch.com/v1/intake
+              expirationSeconds: 600
+              path: receipts/token
+          - configMap:
+              items:
+              - key: ca.crt
+                path: kubernetes.io/serviceaccount/ca.crt
+              name: kube-root-ca.crt
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -4177,6 +4814,83 @@ spec:
       - emptyDir: {}
         name: migrations
 ---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: cloud-receipt-intake-kube-api
+  namespace: ai-operations
+spec:
+  egress:
+  - toEntities:
+    - kube-apiserver
+  endpointSelector:
+    matchLabels:
+      app: cloud-receipt-intake
+  ingress:
+  - fromEntities:
+    - host
+    toPorts:
+    - ports:
+      - port: "19445"
+        protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: receipt-agent-outbound-only
+  namespace: gitops-events
+spec:
+  egress:
+  - toEntities:
+    - kube-apiserver
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:k8s-app: kube-dns
+    toPorts:
+    - ports:
+      - port: "53"
+        protocol: UDP
+      - port: "53"
+        protocol: TCP
+  - toFQDNs:
+    - matchName: receipts.tools.re8ch.com
+    toPorts:
+    - ports:
+      - port: "443"
+        protocol: TCP
+  endpointSelector:
+    matchLabels:
+      app: receipt-agent
+  ingress:
+  - fromEntities:
+    - host
+    toPorts:
+    - ports:
+      - port: "8080"
+        protocol: TCP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: cloud-receipt-intake
+  namespace: ai-operations
+spec:
+  hostnames:
+  - receipts.tools.re8ch.com
+  parentRefs:
+  - name: re8ch-gateway-canary
+    namespace: kube-system
+    sectionName: tools-wildcard-https
+  rules:
+  - backendRefs:
+    - name: cloud-receipt-intake
+      port: 19445
+    matches:
+    - path:
+        type: Exact
+        value: /v1/intake
+---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -4257,6 +4971,40 @@ spec:
     - path:
         type: PathPrefix
         value: /studio
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cloud-receipt-intake
+  namespace: ai-operations
+spec:
+  egress:
+  - ports:
+    - port: 53
+      protocol: UDP
+    - port: 53
+      protocol: TCP
+    to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+    ports:
+    - port: 19445
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      app: cloud-receipt-intake
+  policyTypes:
+  - Ingress
+  - Egress
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

@@ -206,7 +206,7 @@ def test_reviewed_supabase_identity_role_takeover_is_exact(dry_run):
     assert "--force-conflicts" in argv
     assert result["fieldOwnershipTakeover"] == {
         "policy": "root-seed/identity-access-supabase-identity-executor-access",
-        "manifestDigest": "sha256:f8faf9d2d6bf2e58ad8458d8b2b775f361eda4faa2139da7ba3bcd557b8978f7",
+        "manifestDigest": "sha256:939f5a31e441870925faf46ee78ef37c08510d769c778a7dc50f40ea3ce89aca",
     }
 
     manifest["rules"][0]["verbs"].append("list")
@@ -463,6 +463,123 @@ def test_harbor_openoauth_reconcile_is_fixed_and_verified(monkeypatch):
     assert applied["applied"] is True and applied["verified"] is True
     assert "client-secret" not in json.dumps(applied)
     assert len(requests) == 2
+
+
+def test_harbor_openoauth_identity_migration_preserves_memberships(monkeypatch):
+    import base64
+    import io
+    import urllib.error
+    import urllib.request
+
+    subjects = [f"0000000{i}-0000-4000-8000-00000000000{i}" for i in range(2, 6)]
+    bindings = [{"userId": user_id, "subject": subject} for user_id, subject in zip(range(2, 6), subjects)]
+    credential_id = "1" * 32
+    bindings[0]["credentialRef"] = f"credential://harbor/tenant-ci/{credential_id}"
+    issuer = "https://db-rw.re8ch.com/auth/v1"
+    state = {"active": 18, "oidc": {}, "mode": "db_auth", "inserts": []}
+    fixed_secrets = {
+        "harbor-core-env": {"HARBOR_ADMIN_PASSWORD": base64.b64encode(b"admin-password").decode()},
+        "harbor-pg-identity-oauth": {
+            "client-id": base64.b64encode(b"client-id").decode(),
+            "client-secret": base64.b64encode(b"client-secret").decode(),
+        },
+    }
+
+    def run(argv, **kwargs):
+        if "get" in argv and "secret" in argv:
+            name = argv[argv.index("secret") + 1]
+            if name == "harbor-" + credential_id:
+                return completed(json.dumps({
+                    "metadata": {"labels": {"credentials.re8ch.com/provider": "harbor",
+                                              "credentials.re8ch.com/tenant": "tenant-ci",
+                                              "credentials.re8ch.com/type": "human"}},
+                    "data": {"username": base64.b64encode(b"user2").decode(),
+                             "password": base64.b64encode(b"old-cli-secret").decode()},
+                }))
+            return completed(json.dumps({"data": fixed_secrets[name]}))
+        sql = kwargs["input"]
+        if "json_build_object" in sql:
+            return completed(json.dumps({"activeNonAdminUsers": state["active"], "projectMemberships": 52,
+                                         "nonAdminProjectMemberships": 18, "oidcUsers": len(state["oidc"])}))
+        if sql.startswith("SELECT user_id,username"):
+            return completed("\n".join(f"{user_id}|user{user_id}" for user_id in range(2, 6)))
+        if sql.startswith("SELECT user_id,subiss"):
+            return completed("\n".join(f"{user_id}|{subiss}" for user_id, subiss in sorted(state["oidc"].items())))
+        if sql.startswith("INSERT INTO oidc_user"):
+            state["inserts"].append(sql)
+            state["oidc"] = {item["userId"]: item["subject"] + issuer for item in bindings}
+            return completed("")
+        if sql.startswith("SELECT string_agg"):
+            return completed(",".join(str(user_id) for user_id in range(2, 20)))
+        if sql.startswith("UPDATE harbor_user SET deleted=true"):
+            state["active"] = 0
+            return completed("")
+        if sql.startswith("UPDATE harbor_user SET deleted=false"):
+            state["active"] = 18
+            return completed("")
+        if sql.startswith("DELETE FROM oidc_user"):
+            state["oidc"] = {}
+            return completed("")
+        raise AssertionError(sql)
+
+    class Response(io.BytesIO):
+        status = 200
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            self.close()
+
+    def urlopen(request, timeout):
+        assert timeout == 30
+        if request.get_method() == "PUT":
+            state["mode"] = json.loads(request.data)["auth_mode"]
+            return Response(b"")
+        observed = {key: {"value": value} for key, value in {
+            "auth_mode": state["mode"], "primary_auth_mode": True, "oidc_name": "RE8CH User Hub",
+            "oidc_endpoint": issuer, "oidc_client_id": "client-id",
+            "oidc_scope": "openid,profile,email,offline_access", "oidc_user_claim": "email",
+            "oidc_verify_cert": True, "oidc_auto_onboard": True,
+        }.items()}
+        return Response(json.dumps(observed).encode())
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    platform = CloudPlatform(Inventory([NODE_FIXTURE]), OperationRunner(run), kubeconfig="x", ssh_config="y")
+    preview = platform.migrate_harbor_openoauth_identities(bindings)
+    assert preview["plan"]["membershipMutation"] is False
+    assert preview["plan"]["preservedUnboundUsers"] == 14
+    applied = platform.migrate_harbor_openoauth_identities(bindings, apply=True, plan_hash=preview["planHash"])
+    assert applied == {**preview, "applied": True, "verified": True,
+                       "activeNonAdminUsers": 18, "oidcUsers": 4, "projectMemberships": 52}
+    assert state["mode"] == "oidc_auth" and state["active"] == 18 and len(state["oidc"]) == 4
+    assert base64.b64encode(b"old-cli-secret").decode() in state["inserts"][0]
+    assert "old-cli-secret" not in json.dumps(applied)
+
+    state.update(active=18, oidc={}, mode="db_auth", inserts=[])
+
+    def failing_urlopen(request, timeout):
+        assert timeout == 30 and request.get_method() == "PUT"
+        mode = json.loads(request.data)["auth_mode"]
+        if mode == "oidc_auth":
+            raise urllib.error.URLError("synthetic failure")
+        state["mode"] = mode
+        return Response(b"")
+
+    monkeypatch.setattr(urllib.request, "urlopen", failing_urlopen)
+    rollback_preview = platform.migrate_harbor_openoauth_identities(bindings)
+    with pytest.raises(OperationError) as caught:
+        platform.migrate_harbor_openoauth_identities(
+            bindings, apply=True, plan_hash=rollback_preview["planHash"])
+    assert caught.value.code == "HARBOR_OAUTH_RECONCILE_FAILED"
+    assert state["mode"] == "db_auth" and state["active"] == 18 and state["oidc"] == {}
+
+
+def test_harbor_openoauth_identity_migration_rejects_non_unique_bindings():
+    platform = CloudPlatform(Inventory([NODE_FIXTURE]), OperationRunner(), kubeconfig="x", ssh_config="y")
+    subject = "00000002-0000-4000-8000-000000000002"
+    with pytest.raises(OperationError, match="one-to-one"):
+        platform.migrate_harbor_openoauth_identities([
+            {"userId": user_id, "subject": subject} for user_id in range(2, 6)
+        ])
 
 
 def authentication_git_authority(monkeypatch, commit_sha):

@@ -113,6 +113,11 @@ modules:
       digest: sha256:7ffb822605529fb7881803491e9c855dda092a3024f5edeb476b86f81381d015
     - codename: shield
       digest: sha256:ebe4c9efdd1738affb292285b969c7bdbb73c01faabc52af04ef338831a5b720
+    - codename: ward
+      digest: sha256:aff4e0252fdcdcb9a3910394f8f3c998776286ff3caad52ed7fbc132acea9df7
+      quarantined: missing-or-invalid-signature
+    - codename: watchtower
+      digest: sha256:1410cdf18dd283d800dc5f573a330b9e36883d955ea9d511af3706e666f78412
   clusters/re8ch/components/network/podcidr-fabric:
     releases:
     - codename: bora
@@ -264,6 +269,11 @@ modules:
       digest: sha256:0487c5dd02a7d45e836c081a2ac8b9212ebb1c99314945f80bca181f99e75720
     - codename: aegis-copper
       digest: sha256:28c90f54c1c2f4ca6c43d9a11205902d4b4d56f059cadf958ba12d25338025bb
+    - codename: bastion-copper
+      digest: sha256:7a09b3526a6de0473adb33d2189c20f0114148057130cbe97cb9af2d73879ba6
+      quarantined: missing-or-invalid-signature
+    - codename: citadel-copper
+      digest: sha256:c41202251afe7039d168743bcd3a5d6779a749108db26ba25b3413972b65c772
   platform/headlamp:
     releases:
     - codename: aurora
@@ -426,6 +436,16 @@ modules:
       digest: sha256:64f1c21d74d54db62847ede5d6392e174c9f4547deaa61597d946bddac42b960
     - codename: etesian-amber
       digest: sha256:5dc75141e87a565e32f144f81711379a2293a8e393cdbca6475efe3fec6de0ca
+    - codename: mistral-amber
+      digest: sha256:67464933a74f0f8512a9492c296adfbd2379da6209063a202e9784654f080787
+      quarantined: missing-or-invalid-signature
+    - codename: sirocco-amber
+      digest: sha256:de4dae8ae44d2e78364212fb4b9ebb2f6e2047ab3805bbf0053fa2cb3c8c2760
+      quarantined: missing-or-invalid-signature
+    - codename: tramontane-amber
+      digest: sha256:79905ebfc766242c985dcde7bd25d194b5b33efd1d3b37e7a9701406a0600924
+    - codename: zephyr-amber
+      digest: sha256:beb938625b8ee73fa74b9665e29fbfbc4e576344effb69e55caa81f633267c3d
   platform/scheduling-fabric:
     releases:
     - codename: atoll
@@ -906,6 +926,17 @@ modules:
       quarantined: missing-or-invalid-signature
     - codename: shield-copper
       digest: sha256:4f9a3537c1153c922a93cbb7f9b4df63fae6bea60ab018d8be5cc01f7158f6ce
+    - codename: ward-copper
+      digest: sha256:e7f6eafd9c711599bab04a2cd1d9c4d05b86dc851870d18dde3bacf9f32fb3a1
+    - codename: watchtower-copper
+      digest: sha256:22345ae8bdbc7f701724d76146dc1dbc90b616a4dd5e27d21b57a0ed8aa82c92
+      quarantined: missing-or-invalid-signature
+    - codename: aegis-indigo
+      digest: sha256:2fb59e61cf6e48fe9a6ad8c764a8d119ef5a3764c7c2c34fa647e77cea1e9224
+    - codename: bastion-indigo
+      digest: sha256:19307eaa711ac6888e2d046b88d5a34cf9b3bba77f13970e540aa512a76fa6a4
+    - codename: citadel-indigo
+      digest: sha256:982b9278183f611fac2db990cdd07305bbab54ee228444f7ecbb93cd63be4e78
   platform/connectool:
     releases:
     - codename: anchor

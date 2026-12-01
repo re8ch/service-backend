@@ -22,8 +22,11 @@ listener from client-facing values.
 
 The subscription Store signs users in through Supabase GoTrue OAuth. Browser
 authorization starts at `https://auth.re8ch.com/auth/v1/oauth/authorize` and
-continues through the User Hub on the same host. The issuer and server-side
-token endpoint remain at `https://db-rw.re8ch.com/auth/v1`. The exact registered callback is
+continues through the User Hub on the same host. The token issuer remains
+`https://db-rw.re8ch.com/auth/v1`, while the Store exchanges codes and validates
+users through the main-cluster `supabase-identity-auth` Service. This keeps an
+authenticated SubAccess session independent of PublicEdge candidate selection
+and the Atlantic cluster. The exact registered callback is
 `https://sub.access.re8ch.com/oauth/callback`. The Store validates its OAuth
 bearer token against GoTrue `/user` on every private request. The
 private, otherwise empty `re8ch/access-edge-members` GitHub repository is

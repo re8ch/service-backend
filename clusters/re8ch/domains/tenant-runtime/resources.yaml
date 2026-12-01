@@ -917,7 +917,7 @@ data:
           "advertisementRef": {"name": "re8ch-atlantic-default-kubernetes", "uid": "c282af55-67a5-4684-ba46-66e5667303ba"},
           "importedServiceRef": {"name": "re8ch-atlantic-default-kubernetes-re8ch-atlantic", "uid": "b91afbed-fe93-455f-9700-3424448ac66f"},
           "peerRef": {"name": "re8ch-atlantic", "uid": "d876a0ff-2001-4348-b9d4-c57a93670ef0"},
-          "grantRef": {"name": "re8ch-atlantic-headlamp-admin", "uid": "d9fae24e-cea9-4014-8c93-0837bd8e7e60"},
+          "grantRef": {"name": "re8ch-atlantic-cloud-admin", "uid": "38dfc3fb-3792-4dae-87e9-6be9bad42f2c"},
           "grantScope": {"scope": "Cluster", "rules": [{"apiGroups": ["*"], "resources": ["*"], "verbs": ["*"]}]},
           "executionBindings": {
             "networking-native-atlantic-mail-system": {
@@ -1753,7 +1753,7 @@ spec:
         - name: SENTRY_ENVIRONMENT
           value: production
         - name: SENTRY_RELEASE
-          value: re8ch-cloud-platform@397dee5dc027e5e333dd9b2a6fb59869cd926d5a
+          value: re8ch-cloud-platform@96eb62f75a4e36bfe4183f202545a8a1dfa358ff
         - name: CONFIG_ROOT
           value: /etc/re8ch-platform
         - name: KUBECONFIG
@@ -1783,7 +1783,7 @@ spec:
             secretKeyRef:
               key: token
               name: cluster-infra-service-auth
-        image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:0c3fe67879eedb5519fa45bc8b677e7e07b2c546bcb6562afd1d26c8928b3924
+        image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:9e45151bf999c5d58ce6e759f094d898c54c81c6defd85eb75ee6c844e7b16af
         livenessProbe:
           httpGet:
             path: /healthz

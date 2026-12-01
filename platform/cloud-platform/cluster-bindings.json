@@ -14,7 +14,7 @@
       "advertisementRef": {"name": "re8ch-atlantic-default-kubernetes", "uid": "c282af55-67a5-4684-ba46-66e5667303ba"},
       "importedServiceRef": {"name": "re8ch-atlantic-default-kubernetes-re8ch-atlantic", "uid": "b91afbed-fe93-455f-9700-3424448ac66f"},
       "peerRef": {"name": "re8ch-atlantic", "uid": "d876a0ff-2001-4348-b9d4-c57a93670ef0"},
-      "grantRef": {"name": "re8ch-atlantic-headlamp-admin", "uid": "d9fae24e-cea9-4014-8c93-0837bd8e7e60"},
+      "grantRef": {"name": "re8ch-atlantic-cloud-admin", "uid": "38dfc3fb-3792-4dae-87e9-6be9bad42f2c"},
       "grantScope": {"scope": "Cluster", "rules": [{"apiGroups": ["*"], "resources": ["*"], "verbs": ["*"]}]},
       "executionBindings": {
         "networking-native-atlantic-mail-system": {

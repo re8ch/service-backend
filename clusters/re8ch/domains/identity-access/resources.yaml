@@ -736,8 +736,8 @@ data:
     from pathlib import Path
     from urllib.parse import parse_qs, quote, urlencode, urlparse
 
-    from core import (DEFAULT_NODES, Node, authorization, canonical_subject, clash_meta_import_url, issue_token, mihomo_config, proxy_password,
-                      public_node, shadowrocket_config, shadowrocket_import_url, SHADOWROCKET_PROFILE_REVISION, subscription_body,
+    from core import (DEFAULT_NODES, Node, SUBSCRIPTION_RENEWAL_GRACE_SECONDS, authorization, canonical_subject, clash_meta_import_url, issue_token, mihomo_config, proxy_password,
+                      public_node, published_nodes, shadowrocket_config, shadowrocket_import_url, SHADOWROCKET_PROFILE_REVISION, subscription_body,
                       subscription_headers, v2box_subscription_body, v2box_subscription_import_url, verify_token)
 
     NAMESPACE = os.getenv("POD_NAMESPACE", "egress-fabric")
@@ -748,7 +748,9 @@ data:
     BASE_URL = os.getenv("PUBLIC_BASE_URL", "https://sub.access.re8ch.com").rstrip("/")
     HMAC_SECRET = Path(os.getenv("HMAC_SECRET_PATH", "/secrets/hmac-key")).read_bytes().strip()
     IDENTITY_ALIASES = json.loads(os.getenv("IDENTITY_ALIASES_JSON", "{}"))
-    OAUTH_ISSUER = "https://db-rw.re8ch.com/auth/v1"
+    OAUTH_BACKEND_URL = os.getenv(
+        "OAUTH_BACKEND_URL", "http://supabase-identity-auth.supabase-identity.svc.cluster.local:9999"
+    ).rstrip("/")
     OAUTH_AUTHORIZE_URL = "https://auth.re8ch.com/auth/v1/oauth/authorize"
     OAUTH_CLIENT_ID = "e93247af-5bc0-4f3d-829b-8a70e0a69d31"
     OAUTH_REDIRECT = BASE_URL + "/oauth/callback"
@@ -757,7 +759,7 @@ data:
 
     PORTAL = """<!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>
     <title>access re8ch com</title><style>:root{color-scheme:dark}*{box-sizing:border-box}body{font:16px system-ui;margin:0;background:#101114;color:#eee}main{max-width:920px;margin:auto;padding:32px 20px}button,input,a.cta{font:inherit;padding:11px 16px;border-radius:9px;border:1px solid #3b414b}button{cursor:pointer}input{min-width:280px}a{color:#9ee6a8}.cta{display:inline-block;text-decoration:none;font-weight:650}.primary{background:#83dfa0;color:#102016;border-color:#83dfa0}.secondary{background:#292d35;color:#eee}.danger{color:#ff9c9c}article{background:#1d1f24;padding:20px;margin:14px 0;border-radius:14px}.choice-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}.choice{background:#17191e;border:1px solid #353a44;border-radius:12px;padding:18px}.recommended{border-color:#72d993}.badge{display:inline-block;background:#244a31;color:#a8f0bd;padding:3px 8px;border-radius:99px;font-size:13px;font-weight:700}.muted{color:#aaa}.warning{color:#ffd28a}.row{display:flex;gap:8px;flex-wrap:wrap}.steps{padding-left:22px;line-height:1.65}code.url{display:block;margin-top:10px;padding:10px;background:#0f1114;border-radius:8px;overflow-wrap:anywhere;color:#9ee6a8}@media(max-width:700px){.choice-grid{grid-template-columns:1fr}main{padding:20px 12px}}</style>
-    <main><h1>access re8ch com</h1><p>Mihomo/Shadowrocket 完整配置：洛杉矶 1、洛杉矶 2、德国 Falkenstein、娄底四个真实公网节点；洛杉矶双节点优先、德国备用、娄底可手动选择 · 每月 300 GB 软提醒</p><p id=a></p><form id=f><input id=n maxlength=64 placeholder='设备名称，例如 iPhone'><button>创建设备</button></form><div id=new></div><div id=o></div><p class=muted>设备地址只显示一次；支持 V2Box 节点订阅以及 Shadowrocket 完整配置。</p></main>
+    <main><h1>access re8ch com</h1><p>Mihomo/Shadowrocket 完整配置：洛杉矶 1 AnyTLS/Hysteria2、吉隆坡 AnyTLS、娄底 AnyTLS 四个当前发布节点；失去独立传输资格的入口会从新配置撤回 · 每月 300 GB 软提醒</p><p id=a></p><form id=f><input id=n maxlength=64 placeholder='设备名称，例如 iPhone'><button>创建设备</button></form><div id=new></div><div id=o></div><p class=muted>设备地址只显示一次；支持 V2Box 节点订阅以及 Shadowrocket 完整配置。</p></main>
     <script>const o=document.querySelector('#o'),a=document.querySelector('#a'),nn=document.querySelector('#new');function esc(s){let d=document.createElement('div');d.textContent=s;return d.innerHTML}function size(n){return (n/1073741824).toFixed(2)+' GB'}function when(n){return n?new Date(n*1000).toLocaleString():'尚无'}async function load(){let r=await fetch('/api/me'),j=await r.json();if(!r.ok){a.textContent=j.error||'未授权';return}a.textContent='账号：'+j.account+(j.admin?' · 管理员':'');o.innerHTML=(j.devices||[]).map(x=>`<article><b>${esc(x.name)}</b> · ${x.enabled?'启用':'已撤销'}<br><span class=muted>${x.activeConnections||0} 个连接 · 本月 ${size((x.upload||0)+(x.download||0))} · 最后在线 ${when(x.lastSeenAt)}</span><div class=row><button onclick="rotate('${x.id}')">轮换并生成新配置</button><button class=secondary onclick="revoke('${x.id}')">撤销设备</button></div></article>`).join('')||'<article>还没有设备。输入设备名称并创建，页面会生成一次性导入地址。</article>'}async function revoke(id){await fetch('/api/devices/'+id,{method:'DELETE'});load()}async function rotate(id){let r=await fetch('/api/devices/'+id+'/rotate',{method:'POST'}),j=await r.json();show(j)}function show(j){if(!j.subscriptionURL)return alert(j.error||'创建失败');nn.innerHTML=`<article><h2>选择导入方式</h2><div class=choice-grid><section class="choice recommended"><span class=badge>V2Box</span><h3>V2Box 节点订阅</h3><p>直接创建可自动更新的设备专属订阅，包含当前已验证的节点；流量信息和到期时间会随订阅返回。</p><div class=row><a class="cta primary" href="${esc(j.v2boxImportURL)}">一键导入 V2Box</a><a class="cta secondary" href="${esc(j.v2boxURL)}">打开订阅配置</a></div><h4>手动导入</h4><ol class=steps><li>进入 V2Box → <b>Configs</b> → <b>+</b> → <b>Add Subscription</b>。</li><li>名称填写 <code>access re8ch com</code>，URL 粘贴下方地址并保存。</li></ol><code class=url>${esc(j.v2boxURL)}</code></section><section class=choice><h3>Shadowrocket 完整配置</h3><p>包含节点、策略组、OpenAI/Google 分流规则和安全 DNS。</p><div class=row><a class="cta secondary" href="${esc(j.shadowrocketImportURL)}">一键安装</a><a class="cta secondary" href="${esc(j.shadowrocketURL)}" download="re8ch-shadowrocket.conf">下载 .conf</a></div><hr><h3>Mihomo 完整配置</h3><p>供 Clash Meta、Mihomo 和兼容客户端使用。</p><div class=row><a class="cta secondary" href="${esc(j.clashMetaImportURL)}">一键导入 ClashX Meta</a><a class="cta secondary" href="${esc(j.mihomoURL)}">打开 Mihomo YAML</a></div></section></div></article>`}f.onsubmit=async e=>{e.preventDefault();let r=await fetch('/api/devices',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:n.value||'device'})}),j=await r.json();show(j);load()};load()</script></html>"""
 
     PORTAL = PORTAL.replace(
@@ -860,16 +862,16 @@ data:
 
 
     def subject_from_token(access_token: str) -> str:
-        request = urllib.request.Request(OAUTH_ISSUER + "/user", headers={"Authorization": "Bearer " + access_token})
+        request = urllib.request.Request(OAUTH_BACKEND_URL + "/user", headers={"Authorization": "Bearer " + access_token})
         try:
             with urllib.request.urlopen(request, timeout=5) as response:
                 user = json.load(response)
         except urllib.error.HTTPError as exc:
             if exc.code in (401, 403):
                 raise PermissionError("login required") from exc
-            raise RuntimeError("GoTrue unavailable") from exc
+            raise RuntimeError("identity service temporarily unavailable") from exc
         except (urllib.error.URLError, TimeoutError, ValueError) as exc:
-            raise RuntimeError("GoTrue unavailable") from exc
+            raise RuntimeError("identity service temporarily unavailable") from exc
         if not isinstance(user, dict) or not user.get("id"):
             raise PermissionError("login required")
         github_ids = {str(item.get("id")) for item in user.get("identities", [])
@@ -883,6 +885,10 @@ data:
 
     def login_location() -> str:
         return BASE_URL + "/oauth/start"
+
+
+    def published_status_nodes() -> list[dict]:
+        return [public_node(node) for node in published_nodes(subscription_nodes())]
 
 
     def read_cookie(headers, name: str) -> str:
@@ -943,11 +949,54 @@ data:
                 relative, suffix = relative[:-len(candidate)], candidate
                 break
         token = relative.strip("/")
-        payload = verify_token(HMAC_SECRET, token)
+        now = int(time.time())
+        payload = verify_token(HMAC_SECRET, token, now=now,
+                               expiry_grace_seconds=SUBSCRIPTION_RENEWAL_GRACE_SECONDS)
         record = devices_state().get(payload["jti"])
-        if not record or not record.get("enabled") or record.get("tokenHash") != hashlib.sha256(token.encode()).hexdigest():
+        token_hash = hashlib.sha256(token.encode()).hexdigest()
+        current_token = record and record.get("tokenHash") == token_hash
+        predecessor_token = (record and record.get("previousTokenHash") == token_hash
+                             and int(record.get("previousTokenExpiresAt", 0)) > now)
+        legacy_renewal_token = (record and record.get("enabled") and int(payload["exp"]) <= now
+                                and not record.get("previousTokenHash")
+                                and payload.get("device") == record.get("name")
+                                and canonical_subject(payload.get("sub"), None, IDENTITY_ALIASES)
+                                == canonical_subject(record.get("subject"), None, IDENTITY_ALIASES))
+        if not record or not record.get("enabled") or not (current_token or predecessor_token or legacy_renewal_token):
             raise PermissionError("subscription revoked")
         member_for(canonical_subject(record.get("subject"), None, IDENTITY_ALIASES))
+        if int(payload["exp"]) <= now:
+            renewed = issue_token(HMAC_SECRET, payload["sub"], payload["device"], now=int(payload["exp"]),
+                                  token_id=payload["jti"])
+            renewed_payload = verify_token(HMAC_SECRET, renewed, now=now)
+            new_hash = hashlib.sha256(renewed.encode()).hexdigest()
+            predecessor_expires_at = int(payload["exp"]) + SUBSCRIPTION_RENEWAL_GRACE_SECONDS
+
+            def renew(devices):
+                current = devices.get(payload["jti"])
+                if not current or not current.get("enabled"):
+                    raise PermissionError("subscription revoked")
+                if current.get("tokenHash") == token_hash:
+                    current.update({"expiresAt": renewed_payload["exp"], "tokenHash": new_hash,
+                                    "previousTokenHash": token_hash,
+                                    "previousTokenExpiresAt": predecessor_expires_at,
+                                    "lastSubscriptionAt": now})
+                elif (legacy_renewal_token and not current.get("previousTokenHash")
+                      and current.get("name") == payload.get("device")
+                      and canonical_subject(current.get("subject"), None, IDENTITY_ALIASES)
+                      == canonical_subject(payload.get("sub"), None, IDENTITY_ALIASES)):
+                    current.update({"expiresAt": renewed_payload["exp"], "tokenHash": new_hash,
+                                    "previousTokenHash": token_hash,
+                                    "previousTokenExpiresAt": predecessor_expires_at,
+                                    "lastSubscriptionAt": now})
+                elif not (current.get("tokenHash") == new_hash
+                          and current.get("previousTokenHash") == token_hash
+                          and int(current.get("previousTokenExpiresAt", 0)) > now):
+                    raise PermissionError("subscription revoked")
+                return dict(current)
+
+            record = update_devices(renew)
+            return renewed, renewed_payload, record, suffix
         return token, payload, record, suffix
 
 
@@ -1024,10 +1073,13 @@ data:
                     form = urlencode({"grant_type": "authorization_code", "client_id": OAUTH_CLIENT_ID,
                                       "redirect_uri": OAUTH_REDIRECT, "code": code,
                                       "code_verifier": flow["verifier"]}).encode()
-                    request = urllib.request.Request(OAUTH_ISSUER + "/oauth/token", data=form,
+                    request = urllib.request.Request(OAUTH_BACKEND_URL + "/oauth/token", data=form,
                                                      headers={"Content-Type": "application/x-www-form-urlencoded"})
-                    with urllib.request.urlopen(request, timeout=8) as response:
-                        tokens = json.load(response)
+                    try:
+                        with urllib.request.urlopen(request, timeout=8) as response:
+                            tokens = json.load(response)
+                    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, ValueError) as exc:
+                        raise RuntimeError("identity service temporarily unavailable") from exc
                     access_token = tokens.get("access_token")
                     if not isinstance(access_token, str) or not access_token:
                         raise PermissionError("OAuth token missing")
@@ -1079,7 +1131,7 @@ data:
                 if path == "/api/status":
                     cache = auth_state()
                     manifest = json.loads((RULES_ROOT / "current" / "manifest.json").read_text()) if (RULES_ROOT / "current" / "manifest.json").exists() else {}
-                    return self.json(200, {"profile": "access re8ch com", "quota": "300 GB soft", "nodes": [public_node(n) for n in subscription_nodes()],
+                    return self.json(200, {"profile": "access re8ch com", "quota": "300 GB soft", "nodes": published_status_nodes(),
                                            "rulesVersion": manifest.get("version"), "authorizationLastSuccess": cache.get("lastSuccess")})
                 if path == "/api/admin/users":
                     if not member.get("admin"):
@@ -1099,6 +1151,8 @@ data:
                 self.json(503, {"error": "rule snapshot unavailable"})
             except (PermissionError, ValueError) as exc:
                 self.json(401, {"error": str(exc)})
+            except RuntimeError as exc:
+                self.json(503, {"error": str(exc)})
             except Exception as exc:
                 self.json(503, {"error": type(exc).__name__})
 
@@ -1398,15 +1452,20 @@ data:
     json\nimport secrets\nimport time\nfrom dataclasses import asdict, dataclass\nfrom
     datetime import datetime, timezone\nfrom urllib.parse import quote, urlencode\n\nMONTHLY_SOFT_LIMIT
     = 300 * 1024**3\nAUTH_MAX_STALE_SECONDS = 24 * 60 * 60\nPROFILE_TITLE = \"access
-    re8ch com\"\nSHADOWROCKET_PROFILE_REVISION = \"20261201-locked-publication-1\"\n\n#
-    Client subscriptions are reviewed desired state, not a projection of either\n#
-    Kubernetes cluster. Runtime observations may block a release, but must never\n#
-    add or remove endpoints from an already reviewed publication revision.\nLOCKED_PUBLICATION_IDS
+    re8ch com\"\nSHADOWROCKET_PROFILE_REVISION = \"20261202-transport-qualified-4\"\nSUBSCRIPTION_RENEWAL_GRACE_SECONDS
+    = 30 * 86400\n\n# Client subscriptions are reviewed desired state, not a projection
+    of either\n# Kubernetes cluster. Runtime observations may block a release, but
+    must never\n# add or remove endpoints from an already reviewed publication revision.\nLOCKED_PUBLICATION_IDS
     = frozenset({\n    \"direct-la-anytls\",\n    \"direct-la-hysteria2\",\n    \"direct-la2-anytls\",\n
     \   \"direct-de-anytls\",\n    \"direct-kl-anytls\",\n    \"direct-cn-anytls\",\n})\n\n#
-    Keep critical mainland cloud consoles deterministic even when an upstream\n# community
-    ruleset is incomplete or temporarily unavailable.\nCN_CLOUD_DIRECT_DOMAINS = (\n
-    \   \"cloud.tencent.com\",\n    \"tencentcloud.com\",\n    \"tencentcloudapi.com\",\n
+    Publication intent and transport qualification are separate contracts.  The\n#
+    locked set is stable across cluster discovery, while this set is advanced\n# only
+    after an independent probe reaches the declared public listener.  A\n# declared
+    EndpointSlice or Ready control-plane object is not qualification.\nTRANSPORT_QUALIFIED_PUBLICATION_IDS
+    = frozenset({\n    \"direct-la-anytls\",\n    \"direct-la-hysteria2\",\n    \"direct-kl-anytls\",\n
+    \   \"direct-cn-anytls\",\n})\n\n# Keep critical mainland cloud consoles deterministic
+    even when an upstream\n# community ruleset is incomplete or temporarily unavailable.\nCN_CLOUD_DIRECT_DOMAINS
+    = (\n    \"cloud.tencent.com\",\n    \"tencentcloud.com\",\n    \"tencentcloudapi.com\",\n
     \   \"qcloud.com\",\n    \"myqcloud.com\",\n    \"qcloudcdn.com\",\n    \"aliyun.com\",\n
     \   \"aliyuncs.com\",\n    \"alicdn.com\",\n    \"huaweicloud.com\",\n    \"huaweicloudapis.com\",\n
     \   \"myhuaweicloud.com\",\n)\n\n# Remote-control traffic must never inherit the
@@ -1486,10 +1545,12 @@ data:
     \   (\"cloud\", \"☁️ Cloud Storage\"), (\"speedtest\", \"\U0001F4F6 Speed Test\"),\n
     \   (\"apple\", \"\U0001F34E Apple\"), (\"microsoft\", \"\U0001FA9F Microsoft\"),
     (\"games\", \"\U0001F3AE Games\"),\n)\n\n\ndef publication_enabled(node: Node)
-    -> bool:\n    return node.node_id in LOCKED_PUBLICATION_IDS\n\n\ndef published_nodes(nodes:
-    tuple[Node, ...] = DEFAULT_NODES) -> tuple[Node, ...]:\n    published, endpoints
-    = [], set()\n    for node in nodes:\n        if not (publication_enabled(node)
-    and node.runtime.healthy and node.runtime.qualified_mbps >= 100):\n            continue\n
+    -> bool:\n    return node.node_id in LOCKED_PUBLICATION_IDS\n\n\ndef publication_qualified(node:
+    Node) -> bool:\n    return (\n        publication_enabled(node)\n        and node.node_id
+    in TRANSPORT_QUALIFIED_PUBLICATION_IDS\n        and node.runtime.healthy\n        and
+    node.runtime.qualified_mbps >= 100\n    )\n\n\ndef published_nodes(nodes: tuple[Node,
+    ...] = DEFAULT_NODES) -> tuple[Node, ...]:\n    published, endpoints = [], set()\n
+    \   for node in nodes:\n        if not publication_qualified(node):\n            continue\n
     \       endpoint = (node.protocol, node.server, node.port)\n        if endpoint
     in endpoints:\n            continue\n        endpoints.add(endpoint)\n        published.append(node)\n
     \   return tuple(published)\n\n\ndef priority_nodes(active: tuple[Node, ...])
@@ -1504,11 +1565,10 @@ data:
     \"edge-access-overseas-flk\"})\n    return preferred, backup\n\n\ndef public_node(node:
     Node) -> dict:\n    # Runtime Service/listener names are control-plane details.
     \ Status clients\n    # receive only publication data plus non-sensitive qualification
-    signals.\n    enabled = publication_enabled(node)\n    return {\n        \"id\":
-    node.node_id,\n        \"name\": node.name,\n        **asdict(node.publication),\n
-    \       \"region\": node.runtime.region,\n        \"healthy\": enabled and node.runtime.healthy,\n
-    \       \"qualifiedMbps\": node.runtime.qualified_mbps,\n        \"qualified\":
-    enabled and node.runtime.healthy and node.runtime.qualified_mbps >= 100,\n    }\n\n\ndef
+    signals.\n    enabled = publication_enabled(node)\n    qualified = publication_qualified(node)\n
+    \   return {\n        \"id\": node.node_id,\n        \"name\": node.name,\n        **asdict(node.publication),\n
+    \       \"region\": node.runtime.region,\n        \"healthy\": qualified,\n        \"qualifiedMbps\":
+    node.runtime.qualified_mbps,\n        \"qualified\": qualified,\n    }\n\n\ndef
     canonical_subject(user: str | None, email: str | None, aliases: dict[str, str])
     -> str:\n    normalized_aliases = {str(key).strip().casefold(): str(value).strip()
     for key, value in aliases.items()}\n    for candidate in (email, user):\n        value
@@ -1525,23 +1585,25 @@ data:
     b64url(raw: bytes) -> str:\n    return base64.urlsafe_b64encode(raw).decode().rstrip(\"=\")\n\n\ndef
     b64url_decode(value: str) -> bytes:\n    return base64.urlsafe_b64decode(value
     + \"=\" * (-len(value) % 4))\n\n\ndef issue_token(secret: bytes, subject: str,
-    device: str, ttl_days: int = 90, now: int | None = None) -> str:\n    issued =
-    int(now if now is not None else time.time())\n    payload = {\"sub\": subject,
-    \"device\": device, \"iat\": issued, \"exp\": issued + ttl_days * 86400,\n               \"jti\":
-    hashlib.sha256(f\"{subject}\\0{device}\\0{issued}\\0{secrets.token_hex(8)}\".encode()).hexdigest()[:24]}\n
+    device: str, ttl_days: int = 90, now: int | None = None,\n                token_id:
+    str | None = None) -> str:\n    issued = int(now if now is not None else time.time())\n
+    \   payload = {\"sub\": subject, \"device\": device, \"iat\": issued, \"exp\":
+    issued + ttl_days * 86400,\n               \"jti\": token_id or hashlib.sha256(f\"{subject}\\0{device}\\0{issued}\\0{secrets.token_hex(8)}\".encode()).hexdigest()[:24]}\n
     \   body = b64url(json.dumps(payload, separators=(\",\", \":\"), sort_keys=True).encode())\n
     \   signature = b64url(hmac.new(secret, body.encode(), hashlib.sha256).digest())\n
     \   return f\"{body}.{signature}\"\n\n\ndef verify_token(secret: bytes, token:
-    str, now: int | None = None) -> dict:\n    body, signature = token.split(\".\",
-    1)\n    expected = b64url(hmac.new(secret, body.encode(), hashlib.sha256).digest())\n
-    \   if not hmac.compare_digest(signature, expected):\n        raise ValueError(\"invalid
-    subscription token\")\n    payload = json.loads(b64url_decode(body))\n    if int(payload[\"exp\"])
-    <= int(now if now is not None else time.time()):\n        raise ValueError(\"subscription
-    token expired\")\n    return payload\n\n\ndef proxy_password(secret: bytes, token_id:
-    str) -> str:\n    return hmac.new(secret, f\"proxy:{token_id}\".encode(), hashlib.sha256).hexdigest()\n\n\ndef
-    node_uri(node: Node, password: str) -> str:\n    label = quote(node.name, safe=\"\")\n
-    \   query = urlencode({\"sni\": node.publication.sni, \"insecure\": \"0\"})\n
-    \   if node.protocol == \"anytls\":\n        return f\"anytls://{password}@{node.server}:{node.port}/?{query}#{label}\"\n
+    str, now: int | None = None,\n                 expiry_grace_seconds: int = 0)
+    -> dict:\n    body, signature = token.split(\".\", 1)\n    expected = b64url(hmac.new(secret,
+    body.encode(), hashlib.sha256).digest())\n    if not hmac.compare_digest(signature,
+    expected):\n        raise ValueError(\"invalid subscription token\")\n    payload
+    = json.loads(b64url_decode(body))\n    current = int(now if now is not None else
+    time.time())\n    if int(payload[\"exp\"]) + expiry_grace_seconds <= current:\n
+    \       raise ValueError(\"subscription token expired\")\n    return payload\n\n\ndef
+    proxy_password(secret: bytes, token_id: str) -> str:\n    return hmac.new(secret,
+    f\"proxy:{token_id}\".encode(), hashlib.sha256).hexdigest()\n\n\ndef node_uri(node:
+    Node, password: str) -> str:\n    label = quote(node.name, safe=\"\")\n    query
+    = urlencode({\"sni\": node.publication.sni, \"insecure\": \"0\"})\n    if node.protocol
+    == \"anytls\":\n        return f\"anytls://{password}@{node.server}:{node.port}/?{query}#{label}\"\n
     \   if node.protocol == \"hysteria2\":\n        return f\"hysteria2://{password}@{node.server}:{node.port}/?{query}#{label}\"\n
     \   raise ValueError(f\"unsupported protocol: {node.protocol}\")\n\n\ndef subscription_body(password:
     str, nodes: tuple[Node, ...] = DEFAULT_NODES) -> bytes:\n    raw = \"\\n\".join(node_uri(node,
@@ -2013,7 +2075,7 @@ data:
             time.sleep(5)
 kind: ConfigMap
 metadata:
-  name: access-subscription-code-d46kh47kc8
+  name: access-subscription-code-26tdc7hkk5
   namespace: egress-fabric
 ---
 apiVersion: v1
@@ -8885,7 +8947,7 @@ spec:
       serviceAccountName: access-controller
       volumes:
       - configMap:
-          name: access-subscription-code-d46kh47kc8
+          name: access-subscription-code-26tdc7hkk5
         name: code
       - name: hmac
         secret:
@@ -8952,7 +9014,7 @@ spec:
           type: RuntimeDefault
       volumes:
       - configMap:
-          name: access-subscription-code-d46kh47kc8
+          name: access-subscription-code-26tdc7hkk5
         name: code
       - name: rules
         persistentVolumeClaim:
@@ -9050,7 +9112,7 @@ spec:
       serviceAccountName: access-subscription
       volumes:
       - configMap:
-          name: access-subscription-code-d46kh47kc8
+          name: access-subscription-code-26tdc7hkk5
         name: code
       - name: hmac
         secret:
@@ -9624,7 +9686,7 @@ spec:
       - emptyDir: {}
         name: work
       - configMap:
-          name: access-subscription-code-d46kh47kc8
+          name: access-subscription-code-26tdc7hkk5
         name: app-code
       - name: controller
         secret:
@@ -9797,7 +9859,7 @@ spec:
       - emptyDir: {}
         name: work
       - configMap:
-          name: access-subscription-code-d46kh47kc8
+          name: access-subscription-code-26tdc7hkk5
         name: app-code
       - name: controller
         secret:
@@ -10665,9 +10727,9 @@ spec:
         - name: LEDGER_PUBLIC_BASE_URL
           value: https://api.re8ch.com/ledger
         - name: LEDGER_WECHAT_AUTH_URL
-          value: http://ledger-wechat-auth-local.ledger.svc.cluster.local:8080
+          value: http://ledger-wechat-auth-local.re8ch-ledger.svc.cluster.local:8080
         - name: LEDGER_REPORT_RUNNER_URL
-          value: http://ledger-gnucash-report-runner-local.ledger.svc.cluster.local:8080
+          value: http://ledger-gnucash-report-runner-local.re8ch-ledger.svc.cluster.local:8080
         image: registry.re8ch.com/ledger/processor-ledger-api-gateway:public-edge-20260608195533
         imagePullPolicy: IfNotPresent
         livenessProbe:

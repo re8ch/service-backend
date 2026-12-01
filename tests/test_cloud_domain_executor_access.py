@@ -18,15 +18,20 @@ def test_cloud_domain_adoption_is_named_and_non_destructive():
         if d['kind'] in {'Role', 'ClusterRole'}:
             for rule in d['rules']:
                 assert rule['resourceNames'] and '*' not in rule['resourceNames']
-                if (d['metadata'].get('namespace'), d['metadata']['name']) == (
+                identity = (d['metadata'].get('namespace'), d['metadata']['name'])
+                atlantic_broker_rule = identity == ('byoc-pilot', 'networking-native-byoc-pilot') and rule['resources'] in (
+                    ['roles'], ['rolebindings'])
+                if atlantic_broker_rule:
+                    expected_verbs = {'get', 'patch', 'escalate'} if rule['resources'] == ['roles'] else {'get', 'patch', 'bind'}
+                    assert set(rule['verbs']) == expected_verbs
+                elif identity == (
                         'toolhive-system', 'agent-runtime-domain-toolhive-system'):
                     assert set(rule['verbs']) <= {'get', 'patch', 'update', 'create', 'delete'}
                 else:
                     assert set(rule['verbs']) <= {'get', 'patch', 'update'}
                 restricted = set(rule['resources']) & {'secrets', 'roles', 'rolebindings', 'clusterroles', 'clusterrolebindings', 'jobs'}
                 if restricted:
-                    assert d['metadata']['name'] == 'observability-domain-tenant-infrastructure'
-                    assert rule == {
+                    allowed = d['metadata']['name'] == 'observability-domain-tenant-infrastructure' and rule == {
                         'apiGroups': [''],
                         'resources': ['secrets'],
                         'resourceNames': [
@@ -39,6 +44,8 @@ def test_cloud_domain_adoption_is_named_and_non_destructive():
                         ],
                         'verbs': ['patch', 'update'],
                     }
+                    allowed = allowed or atlantic_broker_rule
+                    assert allowed
         if d['kind'] == 'RoleBinding':
             assert d['roleRef']['kind'] == 'Role'
             assert all(s['kind'] == 'Group' and s['name'].startswith('re8ch:release-executor:') for s in d['subjects'])
@@ -57,6 +64,29 @@ def test_restricted_helm_cluster_access_only_covers_existing_fabric_identities()
     assert len(bindings) == 1
     assert bindings[0]['roleRef'] == {'apiGroup': 'rbac.authorization.k8s.io', 'kind': 'ClusterRole', 'name': roles[0]['metadata']['name']}
     assert bindings[0]['subjects'] == [{'apiGroup': 'rbac.authorization.k8s.io', 'kind': 'Group', 'name': 're8ch:release-executor:networking'}]
+
+
+def test_atlantic_broker_adoption_is_exact_and_group_bound():
+    docs = list(yaml.safe_load_all(PATH.read_text()))
+    role = next(d for d in docs if d['kind'] == 'Role'
+                and d['metadata']['namespace'] == 'byoc-pilot'
+                and d['metadata']['name'] == 'networking-native-byoc-pilot')
+    rbac_rules = [rule for rule in role['rules']
+                  if rule['apiGroups'] == ['rbac.authorization.k8s.io']]
+    assert rbac_rules == [
+        {'apiGroups': ['rbac.authorization.k8s.io'], 'resources': ['rolebindings'],
+         'resourceNames': ['re8ch-cloud-platform-atlantic-broker'],
+         'verbs': ['get', 'patch', 'bind']},
+        {'apiGroups': ['rbac.authorization.k8s.io'], 'resources': ['roles'],
+         'resourceNames': ['re8ch-cloud-platform-atlantic-broker'],
+         'verbs': ['get', 'patch', 'escalate']},
+    ]
+    binding = next(d for d in docs if d['kind'] == 'RoleBinding'
+                   and d['metadata']['namespace'] == 'byoc-pilot'
+                   and d['metadata']['name'] == 'networking-native-byoc-pilot')
+    assert binding['subjects'] == [{
+        'apiGroup': 'rbac.authorization.k8s.io', 'kind': 'Group',
+        'name': 're8ch:release-executor:networking'}]
 
 
 def test_qianwen_observability_access_is_exact_and_secret_free():
@@ -212,9 +242,9 @@ def test_supabase_identity_root_seed_is_exact_and_source_locked():
         'Role', 'supabase-identity', 'identity-access-domain-supabase-identity')
     assert role['metadata']['annotations'] == {
         'delivery.re8ch.com/source-repository': 're8ch/identity-gitops',
-        'delivery.re8ch.com/source-revision': '01822264aeeab308539d36a60532ed095fce21ed',
+        'delivery.re8ch.com/source-revision': 'b3e0ad8d0b7b7c975225d8caf186ebd4424f5811',
         'delivery.re8ch.com/source-path': 'operations/releases/domain-access.yaml',
-        'delivery.re8ch.com/source-sha256': '04ede28589e13792d23bd27306ff827be17c51a8e8dc199d517ec041550f2632',
+        'delivery.re8ch.com/source-sha256': 'b0a1e7fa20e212c438c36438e0146ebc4653ba59d1b5903f19462a1cda7dc1af',
     }
     grants = {(group, resource, name, tuple(rule['verbs']))
               for rule in role['rules'] if rule.get('resourceNames')
@@ -222,7 +252,11 @@ def test_supabase_identity_root_seed_is_exact_and_source_locked():
               for name in rule['resourceNames']}
     assert ('batch', 'jobs', 'supabase-agent-town-presence-v1',
             ('get', 'patch', 'update')) in grants
+    assert ('batch', 'jobs', 'supabase-agent-directory-v2',
+            ('get', 'patch', 'update')) in grants
     assert ('', 'configmaps', 'supabase-agent-town-presence-v1',
+            ('get', 'patch', 'update')) in grants
+    assert ('', 'configmaps', 'supabase-agent-directory-v2',
             ('get', 'patch', 'update')) in grants
     assert {resource for rule in role['rules'] for resource in rule['resources']} <= {
         'deployments', 'jobs', 'configmaps', 'resourcequotas', 'services',

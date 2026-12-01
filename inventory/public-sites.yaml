@@ -48,6 +48,37 @@ spec:
         - path: /.well-known/agent-card.json
           status: 404
   sites:
+    - id: compocv
+      displayName: CompoCV
+      owner: compocv/compocv
+      repository:
+        url: https://github.com/compocv/compocv.git
+        defaultBranch: main
+      qualityProfile: page-speed-standard
+      healthProfile: public-static-geo
+      agentDiscovery:
+        geo: active
+        a2a: planned
+      deployments:
+        - id: china
+          region: china
+          primaryUrl: https://cn.compocv.re8ch.com
+          hostnames:
+            - cn.compocv.re8ch.com
+          build:
+            mode: compiled
+            command: npm run build:china
+            outputDirectory: dist-cn
+          publish:
+            tool: tencent-cos-api
+            replace: true
+          origin:
+            provider: tencent-cos
+            resource: compocv-1301339749
+            region: ap-guangzhou
+          delivery:
+            provider: tencent-edgeone
+            resource: re8ch.com
     - id: re8ch
       displayName: RE8CH
       owner: re8ch/re8ch
