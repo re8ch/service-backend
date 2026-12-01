@@ -20,7 +20,7 @@ func (s *server) registerAgentSessionTool(ms *mcp.Server) {
 		if _, err = agentCustodyValidateTarget(ctx, in); err != nil {
 			return nil, nil, err
 		}
-		if in.Action != "" && in.Action != "revoke" {
+		if in.Action != "" && in.Action != "revoke" && in.Action != "renew" {
 			return nil, nil, errors.New("unsupported bootstrap action")
 		}
 		raw, _ := json.Marshal(in)

@@ -167,6 +167,9 @@ func cubeAgentCustodySink(ctx context.Context, action string, t agentCustodyTarg
 	if err := cubeCustodyControl(ctx, t, action == "revoke"); err != nil {
 		return err
 	}
+	if action == "reseal" || action == "renew-complete" || action == "renew-rollback" {
+		return cubeRenewSink(ctx, action, t, receipt, session)
+	}
 	base := "/sandbox/" + url.PathEscape(t.SandboxID) + "/49983"
 	if action == "seal" {
 		if err := cubeCustodyCommand(ctx, base, "set -eu; test ! -L /root/.re8ch; install -d -m 700 /root/.re8ch; test ! -L /root/.re8ch/session.pending; test ! -e /root/.re8ch/session.json"); err != nil {
@@ -193,7 +196,7 @@ func cubeAgentCustodySink(ctx context.Context, action string, t agentCustodyTarg
 }
 
 func cubeCustodyCleanup(ctx context.Context, base string, t agentCustodyTarget, receipt agentCustodyReceipt) error {
-	for _, path := range []string{"/root/.re8ch/session.pending", agentCustodyPrivatePath} {
+	for _, path := range []string{"/root/.re8ch/session.pending", agentCustodyPrivatePath, agentCustodyBackupPath} {
 		raw, err := cubeCustodyRequest(ctx, "GET", base+"/files?path="+url.QueryEscape(path), nil, "")
 		if errors.Is(err, agentCustodyHTTPStatus(404)) {
 			continue

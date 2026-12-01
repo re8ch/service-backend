@@ -28,7 +28,7 @@ func TestCustodyRevokeMissingFilesIsIdempotent(t *testing.T) {
 		}
 		return custodyResponse(404, ""), nil
 	})}
-	if err := cubeCustodyCleanup(context.Background(), "/sandbox/exact/49983", agentCustodyTarget{}, agentCustodyReceipt{}); err != nil || count != 2 {
+	if err := cubeCustodyCleanup(context.Background(), "/sandbox/exact/49983", agentCustodyTarget{}, agentCustodyReceipt{}); err != nil || count != 3 {
 		t.Fatal(err, count)
 	}
 }
@@ -57,7 +57,7 @@ func TestCustodyRevokePendingAndFinalNeverReturnsMaterial(t *testing.T) {
 		t.Fatal("unexpected request")
 		return nil, nil
 	})}
-	if err := cubeCustodyCleanup(context.Background(), "/sandbox/exact/49983", target, receipt); err != nil || removed != 2 || loggedOut != 2 {
+	if err := cubeCustodyCleanup(context.Background(), "/sandbox/exact/49983", target, receipt); err != nil || removed != 3 || loggedOut != 3 {
 		t.Fatal(err, removed, loggedOut)
 	}
 }
