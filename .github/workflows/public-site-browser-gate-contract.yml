@@ -1,0 +1,30 @@
+name: Public site browser gate contract
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/reusable-public-site-browser-gate.yml
+      - .github/workflows/public-site-browser-gate-contract.yml
+      - operations/public-sites/browser-gate/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24.14.0"
+          cache: npm
+          cache-dependency-path: operations/public-sites/browser-gate/package-lock.json
+      - name: Install the locked package without browser downloads
+        working-directory: operations/public-sites/browser-gate
+        run: npm ci --ignore-scripts
+      - name: Test browser gate policy
+        working-directory: operations/public-sites/browser-gate
+        run: npm test
