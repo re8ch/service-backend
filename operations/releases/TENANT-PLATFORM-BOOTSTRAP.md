@@ -20,6 +20,10 @@ exact profiles include:
 - `agent-domain-access`: the existing agent-runtime tenant-infrastructure Role
   only, refreshed from the locked domain-access source when the domain inventory
   grows beyond its previously bootstrapped object bounds.
+- `main-domain-anycam-access`: the existing delivery-products Role and
+  RoleBinding named `main-delivery-products-anycam`, reconciled by the separate
+  platform-bootstrap identity when the domain executor cannot repair its own
+  exact-name authority. The profile cannot create or delete RBAC objects.
 
 The two cutover profiles reproduce the reviewed access objects from
 `8iops/agent-gitops#450` and `8iops/agent-gitops#442`. They do not include the
@@ -37,6 +41,14 @@ the agent domain access profile does the same only for the pre-existing
 `Role/tenant-infrastructure/agent-runtime-domain-tenant-infrastructure`.
 Their RoleBindings and every other object remain ordinary reconciliation.
 Read-back returns object names only.
+
+The AnyCam main-domain access profile is also require-existing. Its preflight
+proves patch, escalate and bind only for `main-delivery-products-anycam`, proves
+collection create and exact Role delete are denied, and records a JSON readback
+of only that Role and RoleBinding. Its root prerequisite is the exact
+`anycam/github-tenant-platform-bootstrap-main-domain-access` Role/RoleBinding in
+the platform-root seed; it grants no workload, Secret, impersonation or general
+RBAC authority.
 
 ## One-time authority seed
 

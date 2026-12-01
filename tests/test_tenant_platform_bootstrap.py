@@ -12,14 +12,15 @@ EXACT_PROFILES = {
     'catalog-runtime-exact-access': 'agent-runtime-exact-catalog-runtime-manager',
     'tenant-service-api-exact-access': 'agent-runtime-exact-tenant-service-api-manager',
 }
-ALL_PROFILES = ('seed-access', *EXACT_PROFILES, 'pg-re8ch-credential-access', 'pg-re8ch-admin-credential-access')
+MAIN_DOMAIN_ACCESS_PROFILE = 'main-domain-anycam-access'
+ALL_PROFILES = ('seed-access', MAIN_DOMAIN_ACCESS_PROFILE, *EXACT_PROFILES, 'pg-re8ch-credential-access', 'pg-re8ch-admin-credential-access')
 DOMAIN_ACCESS_PROFILE = 'agent-domain-access'
 TOOLHIVE_DOMAIN_ACCESS_PROFILE = 'toolhive-domain-access'
 ALL_PROFILES = (*ALL_PROFILES, DOMAIN_ACCESS_PROFILE, TOOLHIVE_DOMAIN_ACCESS_PROFILE)
 
 def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
     text=(ROOT/'.github/workflows/tenant-platform-bootstrap.yml').read_text()
-    assert ('options: [seed-access, pg-re8ch-exact-access, pg-re8ch-credential-access, pg-re8ch-admin-credential-access, '
+    assert ('options: [seed-access, main-domain-anycam-access, pg-re8ch-exact-access, pg-re8ch-credential-access, pg-re8ch-admin-credential-access, '
             'catalog-runtime-exact-access, tenant-service-api-exact-access, '
             'agent-domain-access, toolhive-domain-access]') in text
     assert 'platform-bootstrap-tenant-infrastructure' in text
@@ -37,7 +38,7 @@ def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
             'agent-runtime-domain-tenant-infrastructure') in text
     assert ('rbac.authorization.k8s.io/Role/toolhive-system/'
             'agent-runtime-domain-toolhive-system') in text
-    assert ('seed-access|pg-re8ch-exact-access|pg-re8ch-credential-access|pg-re8ch-admin-credential-access|'
+    assert ('seed-access|main-domain-anycam-access|pg-re8ch-exact-access|pg-re8ch-credential-access|pg-re8ch-admin-credential-access|'
             'catalog-runtime-exact-access|tenant-service-api-exact-access|'
             'agent-domain-access|toolhive-domain-access') in text
     assert 'preview_root=' in text and 'apply_root=' in text
@@ -50,6 +51,11 @@ def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
         assert role in text
     assert 'role/agent-runtime-domain-tenant-infrastructure' in text
     assert 'agent-runtime-exact-tenant-api-manager' not in text
+    assert 'patch "role/$role" -n "$ns"' in text
+    assert 'patch "rolebinding/$role" -n "$ns"' in text
+    assert 'delete "role/$role" -n "$ns"' in text
+    assert 'main-domain-anycam-access-readback.json' in text
+    assert 'sorted(map(stable, actual)' in text
 
 def test_bootstrap_profiles_are_exact_and_credential_safe():
     exact_profiles={name: docs(
@@ -145,6 +151,29 @@ def test_profiles_compile_against_their_strict_contracts(tmp_path):
             '--rendered',str(rendered_path),'--output',str(tmp_path/f'{name}.bundle')],
             cwd=ROOT,check=True,capture_output=True,text=True)
 
+
+def test_main_domain_anycam_access_matches_authoritative_executor_rbac():
+    profile = docs(
+        'operations/releases/tenant-platform-bootstrap/'
+        'main-domain-anycam-access/resources.yaml')
+    authority = docs(
+        'clusters/re8ch/components/ops/'
+        'github-actions-main-domain-executor-rbac.yaml')
+    expected = [item for item in authority
+                if item['kind'] in {'Role', 'RoleBinding'}
+                and item['metadata']['namespace'] == 'anycam'
+                and item['metadata']['name'] == 'main-delivery-products-anycam']
+    assert profile == expected
+    role, binding = profile
+    assert all(rule.get('resourceNames') for rule in role['rules'])
+    assert all(set(rule['verbs']) == {'get', 'patch', 'update', 'delete'}
+               for rule in role['rules'])
+    assert binding['subjects'] == [{
+        'apiGroup': 'rbac.authorization.k8s.io',
+        'kind': 'Group',
+        'name': 're8ch:release-executor:delivery-products',
+    }]
+
 def test_only_reviewed_existing_roles_allow_ownership_takeover():
     contracts = {
         name: yaml.safe_load((ROOT / 'contracts/releases/bootstrap' /
@@ -164,6 +193,9 @@ def test_only_reviewed_existing_roles_allow_ownership_takeover():
         'toolhive-domain-access':
             'rbac.authorization.k8s.io/Role/toolhive-system/'
             'agent-runtime-domain-toolhive-system',
+        'main-domain-anycam-access':
+            'rbac.authorization.k8s.io/Role/anycam/'
+            'main-delivery-products-anycam',
     }
     for name, force_object in allowed.items():
         assert contracts[name]['spec']['authorization'][
@@ -185,6 +217,7 @@ def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
     assert "'agent-runtime-exact-tenant-service-api-manager'" in expression
     assert "'agent-runtime-domain-tenant-infrastructure'" in expression
     assert "'agent-runtime-domain-toolhive-system'" in expression
+    assert "'main-delivery-products-anycam'" in expression
     assert "'pg-re8ch-mcp-upstream-credential'" in expression
     resources=policies['github-tenant-platform-bootstrap']['spec']['matchConstraints']['resourceRules'][0]['resources']
     assert 'rolebindings' in resources
@@ -198,6 +231,7 @@ def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
     assert "object.subjects[0].apiGroup == ''" in validations
     assert "supabase-pg-re8ch-secrets" in validations
     assert "re8ch:release-executor:agent-runtime" in validations
+    assert "re8ch:release-executor:delivery-products" in validations
     assert "'catalog-runtime-mcp'" in validations
     assert "'catalog-runtime-dns-authority'" in validations
     assert "'tenant-service-api-gateway'" in validations

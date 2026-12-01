@@ -27,6 +27,8 @@ spec:
       object.metadata.name == 'agent-runtime-domain-tenant-infrastructure') ||
       (object.kind == 'Role' && object.metadata.namespace == 'toolhive-system' &&
       object.metadata.name == 'agent-runtime-domain-toolhive-system') ||
+      (object.kind in ['Role','RoleBinding'] && object.metadata.namespace == 'anycam' &&
+      object.metadata.name == 'main-delivery-products-anycam') ||
       (object.kind in ['Role','RoleBinding'] && object.metadata.namespace == 'tenant-infrastructure' &&
       object.metadata.name == 'github-tenant-platform-bootstrap') ||
       (object.kind in ['Role','RoleBinding'] && object.metadata.namespace in ['supabase-pg-re8ch','toolhive-system'] &&
@@ -46,6 +48,10 @@ spec:
       object.roleRef.apiGroup == 'rbac.authorization.k8s.io' && object.roleRef.kind == 'Role' &&
       object.roleRef.name == object.metadata.name &&
       object.subjects == [{'apiGroup':'rbac.authorization.k8s.io','kind':'Group','name':'re8ch:release-executor:agent-runtime'}]) ||
+      (object.metadata.namespace == 'anycam' &&
+      object.metadata.name == 'main-delivery-products-anycam' &&
+      object.roleRef == {'apiGroup':'rbac.authorization.k8s.io','kind':'Role','name':'main-delivery-products-anycam'} &&
+      object.subjects == [{'apiGroup':'rbac.authorization.k8s.io','kind':'Group','name':'re8ch:release-executor:delivery-products'}]) ||
       (object.metadata.namespace == 'tenant-infrastructure' &&
       object.metadata.name == 'github-tenant-platform-bootstrap' &&
       object.roleRef == {'apiGroup':'rbac.authorization.k8s.io','kind':'Role','name':'github-tenant-platform-bootstrap'} &&
@@ -111,6 +117,14 @@ spec:
       {'apiGroups':[''],'resources':['services','serviceaccounts'],'resourceNames':['tenant-service-api'],'verbs':['get','patch','update']},
       {'apiGroups':['cilium.io'],'resources':['ciliumnetworkpolicies'],'resourceNames':['tenant-service-api-gateway'],'verbs':['get','patch','update']},
       {'apiGroups':['networking.k8s.io'],'resources':['networkpolicies'],'resourceNames':['tenant-service-api'],'verbs':['get','patch','update']}])
+      || (object.metadata.namespace == 'anycam' &&
+      object.metadata.name == 'main-delivery-products-anycam' && object.rules == [
+      {'apiGroups':['apps'],'resources':['deployments'],'resourceNames':['anycam-model-downloader','anycam-model-registry','anycam-r640-minio'],'verbs':['get','patch','update','delete']},
+      {'apiGroups':['batch'],'resources':['jobs'],'resourceNames':['anycam-market-demo-seed-v2'],'verbs':['get','patch','update','delete']},
+      {'apiGroups':[''],'resources':['configmaps'],'resourceNames':['anycam-market-demo-seed','ssa-state-main-delivery-products-anycam'],'verbs':['get','patch','update','delete']},
+      {'apiGroups':[''],'resources':['persistentvolumeclaims'],'resourceNames':['anycam-r640-model-store'],'verbs':['get','patch','update','delete']},
+      {'apiGroups':[''],'resources':['services'],'resourceNames':['anycam-model-registry','anycam-r640-minio'],'verbs':['get','patch','update','delete']},
+      {'apiGroups':['gateway.networking.k8s.io'],'resources':['httproutes'],'resourceNames':['anycam-market-public'],'verbs':['get','patch','update','delete']}])
       || (object.metadata.namespace == 'tenant-infrastructure' &&
       object.metadata.name == 'agent-runtime-domain-tenant-infrastructure' && object.rules == [
       {'apiGroups':['apps'],'resources':['daemonsets'],'resourceNames':['tenant-runtime-image-cache'],'verbs':['get','patch','update']},
