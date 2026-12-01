@@ -25,6 +25,14 @@ LABELS = {'app.kubernetes.io/managed-by': 'invocation-pull-projection',
 PREFIX = 'credentials.re8ch.com/'
 
 
+def broker_seed():
+    return {'apiVersion': 'v1', 'kind': 'Secret',
+            'metadata': {'name': BROKER_NAME, 'namespace': BROKER_NAMESPACE,
+                         'labels': {**LABELS, PREFIX + 'tenant': 'admin',
+                                    PREFIX + 'project': PROJECT, PREFIX + 'type': 'robot'}},
+            'type': 'Opaque'}
+
+
 def target_seed():
     # Kubernetes validates this typed Secret's key on create. This public empty
     # configuration is rendered only at the bounded executor; it grants no access.
@@ -149,13 +157,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--idempotency-key')
     parser.add_argument('--seed-target', action='store_true')
+    parser.add_argument('--seed-broker', action='store_true')
     parser.add_argument('--apply', action='store_true')
     parser.add_argument('--plan-hash')
     args = parser.parse_args()
-    if args.seed_target:
-        if args.idempotency_key or args.apply or args.plan_hash:
+    if args.seed_target or args.seed_broker:
+        if (args.seed_target and args.seed_broker) or args.idempotency_key or args.apply or args.plan_hash:
             parser.error('public target seed accepts no credential operation')
-        print(json.dumps(target_seed()))
+        print(json.dumps(target_seed() if args.seed_target else broker_seed()))
         return 0
     if not args.idempotency_key:
         parser.error('--idempotency-key is required')

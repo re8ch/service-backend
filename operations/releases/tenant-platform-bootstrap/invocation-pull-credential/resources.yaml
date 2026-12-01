@@ -1,17 +1,3 @@
-apiVersion: v1
-kind: Secret
-metadata:
-  name: harbor-1fb42dab799e512aba10496e28eff7de
-  namespace: credential-broker
-  labels:
-    app.kubernetes.io/managed-by: invocation-pull-projection
-    credentials.re8ch.com/provider: harbor
-    credentials.re8ch.com/contract: invocation-platform-image-pull-v1
-    credentials.re8ch.com/tenant: admin
-    credentials.re8ch.com/project: image
-    credentials.re8ch.com/type: robot
-type: Opaque
----
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:

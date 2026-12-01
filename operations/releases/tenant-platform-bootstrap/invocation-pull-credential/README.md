@@ -4,15 +4,18 @@ This contract restores only the native invocation credential rotator's access
 to its approved `image/re8ch-ai-operations` image. It does not grant tenant
 robots access to another project or inject credentials into arbitrary namespaces.
 
-The bounded executor applies `resources.yaml`: canonical broker metadata,
-and get/patch of only the exact managed Billing output for the
-existing credential-owner ServiceAccount. Separately render `project.py --seed-target`
-into that executor's server-side dry run/apply; it emits only the fixed typed
-output and public empty auth configuration. No Secret data is committed.
-The empty `auths` seed is public,
-contains no usable credential, and satisfies Kubernetes dockerconfig type
-validation without granting Secret creation to the producer. Never overwrite
-an existing unmanaged object or apply these seeds with replacement semantics.
+The bounded executor applies `resources.yaml` for get/patch of only the exact
+managed Billing output by the existing credential-owner ServiceAccount.
+Separately render `project.py --seed-broker` and `project.py --seed-target`.
+The first is metadata-only; the second emits only the fixed typed output and
+public empty auth configuration. Neither contains usable credentials. Create
+these exact objects only when absent, using server dry run and create-only
+semantics; stop on AlreadyExists instead of replacing an existing object.
+Never reapply an empty target over a producer-owned credential.
+
+No portable Secret document or Secret data is committed. The public empty
+`auths` configuration exists only at the bounded executor to satisfy Kubernetes
+dockerconfig key validation without granting Secret creation to the producer.
 
 Execute `project.py` only inside the existing tenant-provider-reconciler owner
 runtime. Its native Harbor SDK obtains the already-authorized administrator

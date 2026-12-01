@@ -20,7 +20,7 @@ class Kube:
         self.docs = {}
         self.patches = 0
         self.fail_target = False
-        for document in [*yaml.safe_load_all((PATH / 'resources.yaml').read_text()), p.target_seed()]:
+        for document in [*yaml.safe_load_all((PATH / 'resources.yaml').read_text()), p.broker_seed(), p.target_seed()]:
             if document['kind'] != 'Secret': continue
             document['metadata'].update(uid=document['metadata']['name']+'-uid', resourceVersion='1')
             if document.get('stringData'):
