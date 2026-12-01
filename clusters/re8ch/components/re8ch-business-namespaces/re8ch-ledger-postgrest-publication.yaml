@@ -8,22 +8,6 @@ spec:
   ports:
     - {name: http, port: 3080, protocol: TCP}
 ---
-apiVersion: discovery.k8s.io/v1
-kind: EndpointSlice
-metadata:
-  name: ledger-postgrest-rw
-  namespace: re8ch-ledger
-  labels:
-    kubernetes.io/service-name: ledger-postgrest-rw
-    endpointslice.kubernetes.io/managed-by: re8ch-gitops
-addressType: IPv4
-ports:
-  - {name: http, port: 3080, protocol: TCP}
-endpoints:
-  - addresses: [10.181.22.186]
-    conditions: {ready: true}
-    zone: shanghai
----
 apiVersion: v1
 kind: Service
 metadata:
@@ -33,25 +17,10 @@ spec:
   clusterIP: None
   ports:
     - {name: http, port: 3080, protocol: TCP}
----
-apiVersion: discovery.k8s.io/v1
-kind: EndpointSlice
-metadata:
-  name: ledger-postgrest-ro
-  namespace: re8ch-ledger
-  labels:
-    kubernetes.io/service-name: ledger-postgrest-ro
-    endpointslice.kubernetes.io/managed-by: re8ch-gitops
-addressType: IPv4
-ports:
-  - {name: http, port: 3080, protocol: TCP}
-endpoints:
-  - addresses: [10.181.22.79]
-    conditions: {ready: true}
-    zone: shanghai
-  - addresses: [10.181.22.47]
-    conditions: {ready: true}
-    zone: guangzhou
+# EndpointSlices are intentionally absent until an individual PostgREST
+# address passes the protocol probe documented in Issue #3907. Publish one
+# independently evidenced address per EndpointSlice; repository validation
+# rejects combined or unevidenced ready endpoints.
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
