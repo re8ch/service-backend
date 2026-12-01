@@ -118,6 +118,13 @@ def test_changed_test_is_not_silently_skipped():
     assert "tests/test_pipeline_archive.py" in impact.select(["tests/test_pipeline_archive.py"])["tests"]
 
 
+def test_public_site_inventory_change_selects_public_site_tests():
+    for path in ("inventory/public-sites.yaml", "operations/public-sites/validate.py"):
+        plan = impact.select([path])
+        assert plan["domains"] == ["delivery"]
+        assert "tests/test_public_sites.py" in plan["tests"]
+
+
 def test_focused_repository_tool_does_not_expand_to_full_regression():
     plan = impact.select([
         "operations/releases/domain_publish.py",

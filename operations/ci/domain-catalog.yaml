@@ -294,6 +294,7 @@ domains:
       - tests/test_connectool_delivery.py
       - tests/test_hyperswitch_gitops.py
       - tests/test_ontology_neuronpedia_gitops.py
+      - tests/test_public_sites.py
     submodules:
       - catalogs/platform/modules/connectool/source
 
