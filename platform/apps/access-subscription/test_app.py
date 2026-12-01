@@ -45,6 +45,46 @@ class LockedPublicationTests(unittest.TestCase):
         self.assertEqual(renewed_payload["jti"], payload["jti"])
         self.assertEqual(suffix, "/shadowrocket.conf")
         self.assertEqual(renewed_record["tokenHash"], __import__("hashlib").sha256(renewed.encode()).hexdigest())
+        self.assertEqual(renewed_record["previousTokenHash"], __import__("hashlib").sha256(token.encode()).hexdigest())
+
+    def test_expired_predecessor_retry_returns_same_renewal(self):
+        token = issue_token(HMAC_SECRET, "hliu74", "mac", ttl_days=1, now=100)
+        payload = verify_token(HMAC_SECRET, token, now=101)
+        devices = {payload["jti"]: {"subject": "hliu74", "name": "mac", "enabled": True,
+                                    "tokenHash": __import__("hashlib").sha256(token.encode()).hexdigest()}}
+
+        def update(mutator):
+            return mutator(devices)
+
+        with patch("app.time.time", return_value=100 + 86400 + 10), \
+             patch("app.devices_state", return_value=devices), \
+             patch("app.member_for", return_value={"authorized": True}), \
+             patch("app.update_devices", side_effect=update):
+            first = checked_subscription(f"/s/{token}/shadowrocket.conf")
+            second = checked_subscription(f"/s/{token}/shadowrocket.conf")
+        self.assertEqual(first[0], second[0])
+        self.assertEqual(first[1], second[1])
+        self.assertEqual(devices[payload["jti"]]["tokenHash"],
+                         __import__("hashlib").sha256(first[0].encode()).hexdigest())
+
+    def test_predecessor_retry_cannot_override_later_rotation(self):
+        token = issue_token(HMAC_SECRET, "hliu74", "mac", ttl_days=1, now=100)
+        payload = verify_token(HMAC_SECRET, token, now=101)
+        devices = {payload["jti"]: {"subject": "hliu74", "name": "mac", "enabled": True,
+                                    "tokenHash": __import__("hashlib").sha256(token.encode()).hexdigest()}}
+
+        def update(mutator):
+            return mutator(devices)
+
+        now = 100 + 86400 + 10
+        with patch("app.time.time", return_value=now), \
+             patch("app.devices_state", return_value=devices), \
+             patch("app.member_for", return_value={"authorized": True}), \
+             patch("app.update_devices", side_effect=update):
+            checked_subscription(f"/s/{token}/shadowrocket.conf")
+            devices[payload["jti"]]["tokenHash"] = "rotated"
+            with self.assertRaises(PermissionError):
+                checked_subscription(f"/s/{token}/shadowrocket.conf")
 
     def test_expired_revoked_device_does_not_renew(self):
         token = issue_token(HMAC_SECRET, "hliu74", "mac", ttl_days=1, now=100)

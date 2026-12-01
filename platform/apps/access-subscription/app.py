@@ -228,22 +228,33 @@ def checked_subscription(path: str) -> tuple[str, dict, dict, str]:
     payload = verify_token(HMAC_SECRET, token, now=now,
                            expiry_grace_seconds=SUBSCRIPTION_RENEWAL_GRACE_SECONDS)
     record = devices_state().get(payload["jti"])
-    if not record or not record.get("enabled") or record.get("tokenHash") != hashlib.sha256(token.encode()).hexdigest():
+    token_hash = hashlib.sha256(token.encode()).hexdigest()
+    current_token = record and record.get("tokenHash") == token_hash
+    predecessor_token = (record and record.get("previousTokenHash") == token_hash
+                         and int(record.get("previousTokenExpiresAt", 0)) > now)
+    if not record or not record.get("enabled") or not (current_token or predecessor_token):
         raise PermissionError("subscription revoked")
     member_for(canonical_subject(record.get("subject"), None, IDENTITY_ALIASES))
     if int(payload["exp"]) <= now:
-        renewed = issue_token(HMAC_SECRET, payload["sub"], payload["device"], now=now,
+        renewed = issue_token(HMAC_SECRET, payload["sub"], payload["device"], now=int(payload["exp"]),
                               token_id=payload["jti"])
         renewed_payload = verify_token(HMAC_SECRET, renewed, now=now)
-        old_hash = hashlib.sha256(token.encode()).hexdigest()
         new_hash = hashlib.sha256(renewed.encode()).hexdigest()
+        predecessor_expires_at = int(payload["exp"]) + SUBSCRIPTION_RENEWAL_GRACE_SECONDS
 
         def renew(devices):
             current = devices.get(payload["jti"])
-            if not current or not current.get("enabled") or current.get("tokenHash") != old_hash:
+            if not current or not current.get("enabled"):
                 raise PermissionError("subscription revoked")
-            current.update({"expiresAt": renewed_payload["exp"], "tokenHash": new_hash,
-                            "lastSubscriptionAt": now})
+            if current.get("tokenHash") == token_hash:
+                current.update({"expiresAt": renewed_payload["exp"], "tokenHash": new_hash,
+                                "previousTokenHash": token_hash,
+                                "previousTokenExpiresAt": predecessor_expires_at,
+                                "lastSubscriptionAt": now})
+            elif not (current.get("tokenHash") == new_hash
+                      and current.get("previousTokenHash") == token_hash
+                      and int(current.get("previousTokenExpiresAt", 0)) > now):
+                raise PermissionError("subscription revoked")
             return dict(current)
 
         record = update_devices(renew)
