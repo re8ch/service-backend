@@ -160,3 +160,18 @@ def test_collaboration_authority_mismatch_cannot_sign(tmp_path, monkeypatch, cha
         return [row]
     monkeypatch.setattr(issuer,"_json_request",remote)
     with pytest.raises(PermissionError): authority.issue(request(bindingRef=ref))
+
+
+@pytest.mark.parametrize("url", ["", "http://billing/rpc/other", "http://billing/prefix/rpc/resolve_tool_invocation",
+                                 "http://billing/rpc/resolve_tool_invocation/", "http://billing/rpc/resolve_tool_invocation?x=1",
+                                 "http://billing/rpc/resolve_tool_invocation#x", "http://billing/rpc/resolve_tool_invocation?",
+                                 "http://billing/rpc/resolve_tool_invocation#", "file:///rpc/resolve_tool_invocation",
+                                 "http://user:secret@billing/rpc/resolve_tool_invocation"])
+def test_collaboration_rpc_derivation_rejects_ambiguous_server_config(url):
+    assert issuer.collaboration_authority_url(url) == ""
+
+
+def test_collaboration_rpc_derives_only_same_origin_exact_server_path():
+    assert issuer.collaboration_authority_url("http://billing:3000/rpc/resolve_tool_invocation") == "http://billing:3000/rpc/resolve_collaboration_invocation"
+    assert issuer.collaboration_authority_url("https://billing/rpc/resolve_tool_invocation") == "https://billing/rpc/resolve_collaboration_invocation"
+    assert issuer.collaboration_authority_url("invalid", "https://reviewed/rpc/resolve_collaboration_invocation") == "https://reviewed/rpc/resolve_collaboration_invocation"

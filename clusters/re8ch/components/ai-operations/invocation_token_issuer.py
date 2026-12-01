@@ -10,6 +10,7 @@ import json
 import os
 import re
 import time
+import urllib.parse
 import urllib.error
 import urllib.request
 import uuid
@@ -168,6 +169,19 @@ class Issuer:
                 "scopes": requested_scopes, "claims": claims}
 
 
+def collaboration_authority_url(binding_url, explicit_url=""):
+    if explicit_url:
+        return explicit_url
+    parsed = urllib.parse.urlsplit(binding_url)
+    if (parsed.scheme not in ("http", "https") or not parsed.hostname
+            or parsed.username is not None or parsed.password is not None
+            or parsed.query or parsed.fragment or "?" in binding_url or "#" in binding_url
+            or parsed.path != "/rpc/resolve_tool_invocation"):
+        return ""
+    return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc,
+        "/rpc/resolve_collaboration_invocation", "", ""))
+
+
 def from_environment():
     return Issuer(issuer=os.getenv("INVOCATION_TOKEN_ISSUER", ""),
                   key_ring=KeyRing(os.getenv("INVOCATION_SIGNING_KEY_RING", "/var/run/re8ch-invocation-signing/key-ring.json")),
@@ -175,4 +189,6 @@ def from_environment():
                   identity_contexts_url=os.getenv("IDENTITY_CONTEXTS_URL", ""),
                   binding_authority_url=os.getenv("BINDING_AUTHORITY_URL", ""),
                   binding_authority_token=os.getenv("BINDING_AUTHORITY_TOKEN", ""),
-                  collaboration_binding_authority_url=os.getenv("COLLABORATION_BINDING_AUTHORITY_URL", ""))
+                  collaboration_binding_authority_url=collaboration_authority_url(
+                      os.getenv("BINDING_AUTHORITY_URL", ""),
+                      os.getenv("COLLABORATION_BINDING_AUTHORITY_URL", "")))

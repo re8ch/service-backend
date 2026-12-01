@@ -128,7 +128,6 @@ spec:
             - {name: IDENTITY_USER_URL, value: "http://supabase-identity-auth.supabase-identity.svc:9999/user"}
             - {name: IDENTITY_CONTEXTS_URL, value: "http://supabase-identity-rest.supabase-identity.svc:3000/rpc/my_tenant_runtime_contexts"}
             - {name: BINDING_AUTHORITY_URL, value: "http://supabase-billing-rest-rw.supabase-billing.svc:3000/rpc/resolve_tool_invocation"}
-            - {name: COLLABORATION_BINDING_AUTHORITY_URL, value: "http://supabase-billing-rest-rw.supabase-billing.svc:3000/rpc/resolve_collaboration_invocation"}
             - {name: INVOCATION_TOKEN_ISSUER, value: "https://tools.service.re8ch.com/invocation"}
             - {name: POD_NAMESPACE, valueFrom: {fieldRef: {fieldPath: metadata.namespace}}}
             - {name: POD_NAME, valueFrom: {fieldRef: {fieldPath: metadata.name}}}
