@@ -112,6 +112,7 @@ func (s *server) skillMCP(id identity) *mcp.Server {
 		return ms
 	}
 	s.registerSelfServiceCapabilitiesTool(ms)
+	s.registerAgentDirectoryTools(ms)
 	s.registerClaimTools(ms)
 	s.registerNamespaceTools(ms)
 	s.registerBYOCTools(ms)
