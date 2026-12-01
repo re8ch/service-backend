@@ -538,6 +538,46 @@ def test_ledger_postgrest_projection_rejects_state_overrides_and_stale_plan(tmp_
     assert caught.value.code == "PLAN_HASH_REQUIRED"
 
 
+def test_ledger_postgrest_host_helper_atomic_contract_and_pgrst002(monkeypatch, tmp_path):
+    """Keep the host helper in the Cloud Platform release test selection."""
+    import importlib.util
+    import stat
+
+    spec = importlib.util.spec_from_file_location(
+        "ledger_postgrest_project_release_test",
+        ROOT / "operations/host-ops/ledger-postgrest-project.py",
+    )
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    config = """db-uri = "postgres://ledger_pgrst:old@10.181.22.128:5432/ledger"
+db-schemas = "api"
+db-anon-role = "web_anon"
+jwt-secret = "preserve-me"
+server-host = "10.181.22.186"
+server-port = 3014
+"""
+    path = tmp_path / "ledger-api.conf"
+    path.write_text(config)
+    path.chmod(0o640)
+    helper.atomic_install(path, helper.render_config(config, "p" * 64))
+    assert 'ledger_pgrst:' + "p" * 64 + '@10.250.0.128:5432/ledger' in path.read_text()
+    assert 'jwt-secret = "preserve-me"' in path.read_text()
+    assert stat.S_IMODE(path.stat().st_mode) == 0o640
+
+    class Response:
+        status = 200
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self, limit):
+            return b'{"code":"PGRST002"}'
+
+    monkeypatch.setattr(helper.urllib.request, "urlopen", lambda *args, **kwargs: Response())
+    with pytest.raises(helper.ProjectionError, match="http"):
+        helper.verify_http()
+
+
 @pytest.mark.parametrize("service,namespace,target", [
     ("harbor", "harbor", "harbor-pg-identity-oauth"),
     ("grafana", "observability-system", "grafana-pg-identity-oauth"),
