@@ -21,6 +21,15 @@ func TestAdminDatabaseGovernanceIsOrganizationBoundInventoryFirstAndIdempotent(t
 			calls.Add(1)
 			return nil, map[string]any{"status": "executed", "database": input["database"], "credentialMaterialReturned": false}, nil
 		})
+	var rotations atomic.Int32
+	mcp.AddTool(admin, &mcp.Tool{Name: "rotate_ledger_postgrest_credential"},
+		func(_ context.Context, _ *mcp.CallToolRequest, input map[string]any) (*mcp.CallToolResult, any, error) {
+			rotations.Add(1)
+			return nil, map[string]any{
+				"status": "planned", "planHash": "aabbcc", "credentialRef": "credential://postgres/ledger/ledger_pgrst/0123456789abcdef0123",
+				"credentialMaterialReturned": false, "idempotencyKey": input["idempotencyKey"],
+			}, nil
+		})
 	upstream := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return admin }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}))
 	defer upstream.Close()
 	path := filepath.Join(t.TempDir(), "modules.json")
@@ -89,5 +98,18 @@ func TestAdminDatabaseGovernanceIsOrganizationBoundInventoryFirstAndIdempotent(t
 	changed["sql"] = "select 2"
 	if _, err = s.callAdminDatabaseSQL(adminContext, changed); err == nil || calls.Load() != 1 {
 		t.Fatal("idempotency key reuse with changed SQL reached the backend")
+	}
+
+	rotation := map[string]any{
+		"approvalId": "re8ch/service-backend#3901", "inventoryHash": inventoryHash,
+		"idempotencyKey": "ledger-postgrest-recovery-3901",
+	}
+	rotated, err := s.callLedgerPostgRESTCredentialRotate(adminContext, rotation)
+	if err != nil || rotated.IsError || rotations.Load() != 1 {
+		t.Fatalf("fixed Ledger rotation did not reach the backend: %#v %v", rotated, err)
+	}
+	rotation["host"] = "example.invalid"
+	if _, err = s.callLedgerPostgRESTCredentialRotate(adminContext, rotation); err == nil || rotations.Load() != 1 {
+		t.Fatal("caller-controlled Ledger target reached the backend")
 	}
 }
