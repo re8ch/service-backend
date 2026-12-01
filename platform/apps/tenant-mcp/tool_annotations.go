@@ -54,8 +54,8 @@ func toolAnnotations(name string) *mcp.ToolAnnotations {
 	case "reconcile_control_plane_authentication_config":
 		// Replaces two fixed control-plane resources from a verified Git revision.
 		destructive = true
-	case "platform_litellm_openoauth_credential_project", "platform_service_openoauth_credential_project", "platform_harbor_openoauth_reconcile":
-		// Replaces only the fixed LiteLLM Secret from an approved broker reference.
+	case "platform_litellm_openoauth_credential_project", "platform_service_openoauth_credential_project", "platform_harbor_openoauth_reconcile", "platform_harbor_openoauth_identity_migrate":
+		// Replaces only fixed platform credentials or authentication state from reviewed inputs.
 		destructive = true
 	case "pg_re8ch_migration_apply":
 		// Applies reviewed SQL to one fixed Supabase project through an exact preview.
