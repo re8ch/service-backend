@@ -43,3 +43,10 @@ image-pull records, controller image, mail service or existing Agent VMs. After
 the native Job completes, restart only tenant-control-controller to consume
 its generated invocation-authority environment and signing volume, then test
 Agent-owned mail through normal downscoped invocation issuance.
+
+The native credential rotator additionally needs `apiserver-egress.yaml` under
+Billing's existing default deny. The namespaced Cilium selector matches only
+its exact ServiceAccount. Its sole destination is the native kube-apiserver
+entity on TCP443/6443 for service and backend transport; no literal network,
+other ServiceAccount, namespace-wide rule or general Internet permission is
+introduced. Apply only this reviewed policy, then retry the native producer.
