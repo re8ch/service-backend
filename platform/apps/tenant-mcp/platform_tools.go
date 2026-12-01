@@ -566,6 +566,11 @@ func (s *server) registerPlatformTools(ms *mcp.Server) {
 			result, err := s.callAdminDatabaseSQL(ctx, input)
 			return result, nil, err
 		})
+	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("platform_ledger_postgrest_credential_rotate"), Name: "platform_ledger_postgrest_credential_rotate", Description: "Plan or rotate only the managed ledger/ledger_pgrst login and stage its opaque Credential Broker reference at database-updated for the separate projection/restart/verify chain. The active organization must be admin. This tool never marks recovery ready; password and DSN material are never accepted or returned.", InputSchema: json.RawMessage(`{"type":"object","properties":{"approvalId":{"type":"string"},"inventoryHash":{"type":"string","pattern":"^[0-9a-f]{64}$"},"idempotencyKey":{"type":"string","minLength":8,"maxLength":128},"apply":{"type":"boolean","default":false},"planHash":{"type":"string","pattern":"^[0-9a-f]{64}$"}},"required":["approvalId","inventoryHash","idempotencyKey"],"additionalProperties":false}`)},
+		func(ctx context.Context, _ *mcp.CallToolRequest, input map[string]any) (*mcp.CallToolResult, any, error) {
+			result, err := s.callLedgerPostgRESTCredentialRotate(ctx, input)
+			return result, nil, err
+		})
 	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("platform_observability_status"), Name: "platform_observability_status", Description: "Return fixed system Grafana, metrics, logs, traces, alerts and cost health for Re8CH Admin without arbitrary queries, tenant data, or credentials."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 			if _, err := platformIdentity(ctx); err != nil {
