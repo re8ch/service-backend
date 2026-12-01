@@ -36,6 +36,627 @@ metadata:
     scheduling.re8ch.com/control-plane-allowed: "true"
   name: cert-manager
 ---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+  name: authenticatedlinks.peering.re8ch.com
+spec:
+  group: peering.re8ch.com
+  names:
+    kind: AuthenticatedLink
+    plural: authenticatedlinks
+    shortNames:
+    - aclink
+    singular: authenticatedlink
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        properties:
+          spec:
+            properties:
+              localGateway:
+                type: string
+              peerRef:
+                type: string
+              remoteGateway:
+                type: string
+              sessionIdentity:
+                pattern: ^spiffe://
+                type: string
+              transport:
+                enum:
+                - quic-mtls
+                type: string
+            required:
+            - peerRef
+            - transport
+            type: object
+          status:
+            properties:
+              lastHandshakeAt:
+                format: date-time
+                type: string
+              lastObservedAt:
+                format: date-time
+                type: string
+              latencyMillis:
+                format: int64
+                minimum: 0
+                type: integer
+              observedGeneration:
+                format: int64
+                type: integer
+              reason:
+                enum:
+                - ""
+                - NATUnreachable
+                - IdentityMismatch
+                - BundleMismatch
+                - PolicyDenied
+                - TransportError
+                - PersistentSessionUnavailable
+                - ObservationStale
+                - Revoked
+                type: string
+              state:
+                enum:
+                - Pending
+                - Connecting
+                - Ready
+                - Disconnected
+                - Blocked
+                - Closed
+                - Failed
+                type: string
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+  name: clusteridentities.peering.re8ch.com
+spec:
+  group: peering.re8ch.com
+  names:
+    kind: ClusterIdentity
+    plural: clusteridentities
+    shortNames:
+    - acid
+    singular: clusteridentity
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.trustDomain
+      name: Trust Domain
+      type: string
+    - jsonPath: .status.state
+      name: State
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        properties:
+          spec:
+            properties:
+              bundleDigest:
+                pattern: ^sha256:[a-f0-9]{64}$
+                type: string
+              capabilities:
+                items:
+                  type: string
+                type: array
+              clusterID:
+                maxLength: 63
+                minLength: 1
+                type: string
+              gatewayEndpoints:
+                items:
+                  pattern: ^quic://
+                  type: string
+                type: array
+              publicKey:
+                maxLength: 128
+                minLength: 43
+                type: string
+              region:
+                maxLength: 63
+                minLength: 1
+                type: string
+              spiffeID:
+                pattern: ^spiffe://
+                type: string
+              suspended:
+                default: false
+                type: boolean
+              trustDomain:
+                pattern: ^[a-z0-9.-]+$
+                type: string
+            required:
+            - clusterID
+            - trustDomain
+            - spiffeID
+            - bundleDigest
+            - publicKey
+            type: object
+          status:
+            properties:
+              lastGeneration:
+                format: int64
+                minimum: 0
+                type: integer
+              lastNonce:
+                type: string
+              lastSeenAt:
+                format: date-time
+                type: string
+              observedGeneration:
+                format: int64
+                type: integer
+              state:
+                enum:
+                - Pending
+                - Ready
+                - Suspended
+                - Revoked
+                type: string
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+  name: importedservices.peering.re8ch.com
+spec:
+  group: peering.re8ch.com
+  names:
+    kind: ImportedService
+    plural: importedservices
+    shortNames:
+    - acimport
+    singular: importedservice
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        properties:
+          spec:
+            properties:
+              advertisementRef:
+                type: string
+              localPort:
+                maximum: 65535
+                minimum: 1024
+                type: integer
+              localServiceName:
+                type: string
+              peerRef:
+                type: string
+              suspended:
+                default: false
+                type: boolean
+            required:
+            - advertisementRef
+            - peerRef
+            - localServiceName
+            type: object
+          status:
+            properties:
+              reason:
+                type: string
+              serviceRef:
+                type: string
+              state:
+                enum:
+                - Pending
+                - Ready
+                - Suspended
+                - Expired
+                - Failed
+                type: string
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+  name: managedaccessgrants.peering.re8ch.com
+spec:
+  group: peering.re8ch.com
+  names:
+    kind: ManagedAccessGrant
+    plural: managedaccessgrants
+    shortNames:
+    - acgrant
+    singular: managedaccessgrant
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        properties:
+          spec:
+            properties:
+              advertisementRef:
+                type: string
+              approved:
+                default: false
+                type: boolean
+              expiresAt:
+                format: date-time
+                type: string
+              namespaces:
+                items:
+                  type: string
+                minItems: 1
+                type: array
+              peerRef:
+                type: string
+              revoked:
+                default: false
+                type: boolean
+              rules:
+                items:
+                  properties:
+                    apiGroups:
+                      items:
+                        type: string
+                      type: array
+                    resources:
+                      items:
+                        type: string
+                      type: array
+                    verbs:
+                      items:
+                        enum:
+                        - get
+                        - list
+                        - watch
+                        - create
+                        - update
+                        - patch
+                        - delete
+                        - bind
+                        - escalate
+                        - impersonate
+                        - '*'
+                        type: string
+                      type: array
+                  required:
+                  - apiGroups
+                  - resources
+                  - verbs
+                  type: object
+                minItems: 1
+                type: array
+              scope:
+                default: Namespaced
+                enum:
+                - Namespaced
+                - Cluster
+                type: string
+            required:
+            - peerRef
+            - advertisementRef
+            - expiresAt
+            - rules
+            type: object
+            x-kubernetes-validations:
+            - message: Namespaced grants require at least one namespace
+              rule: self.scope == 'Cluster' || (has(self.namespaces) && size(self.namespaces)
+                > 0)
+          status:
+            properties:
+              credentialRef:
+                type: string
+              lastRenewedAt:
+                format: date-time
+                type: string
+              reason:
+                type: string
+              state:
+                enum:
+                - Pending
+                - AwaitingLocalApproval
+                - Provisioning
+                - Active
+                - Expired
+                - Revoked
+                - Failed
+                type: string
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+  name: peerpolicies.peering.re8ch.com
+spec:
+  group: peering.re8ch.com
+  names:
+    kind: PeerPolicy
+    plural: peerpolicies
+    shortNames:
+    - acpolicy
+    singular: peerpolicy
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        properties:
+          spec:
+            properties:
+              directions:
+                items:
+                  enum:
+                  - import
+                  - export
+                  type: string
+                type: array
+              maxAdvertisements:
+                default: 100
+                minimum: 0
+                type: integer
+              peerSelector:
+                properties:
+                  matchAllReady:
+                    default: false
+                    type: boolean
+                  matchNames:
+                    items:
+                      type: string
+                    type: array
+                type: object
+              ports:
+                items:
+                  maximum: 65535
+                  minimum: 1
+                  type: integer
+                type: array
+              protocols:
+                items:
+                  enum:
+                  - http
+                  - https
+                  - tcp
+                  - tls
+                  - kubernetes-api
+                  type: string
+                type: array
+              serviceClasses:
+                items:
+                  type: string
+                type: array
+            required:
+            - peerSelector
+            - serviceClasses
+            - protocols
+            type: object
+        type: object
+    served: true
+    storage: true
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+  name: peers.peering.re8ch.com
+spec:
+  group: peering.re8ch.com
+  names:
+    kind: Peer
+    plural: peers
+    shortNames:
+    - acpeer
+    singular: peer
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        properties:
+          spec:
+            properties:
+              invitationRef:
+                type: string
+              localIdentityRef:
+                type: string
+              remoteIdentityRef:
+                type: string
+              suspended:
+                default: false
+                type: boolean
+              transports:
+                items:
+                  enum:
+                  - quic-mtls
+                  - wireguard
+                  - cilium
+                  - istio
+                  type: string
+                minItems: 1
+                type: array
+            required:
+            - localIdentityRef
+            - remoteIdentityRef
+            - invitationRef
+            - transports
+            type: object
+          status:
+            properties:
+              localBundleConfirmed:
+                type: boolean
+              observedGeneration:
+                format: int64
+                type: integer
+              reason:
+                type: string
+              remoteBundleConfirmed:
+                type: boolean
+              state:
+                enum:
+                - PendingConfirmation
+                - Ready
+                - Suspended
+                - Revoked
+                - Failed
+                type: string
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+  name: serviceadvertisements.peering.re8ch.com
+spec:
+  group: peering.re8ch.com
+  names:
+    kind: ServiceAdvertisement
+    plural: serviceadvertisements
+    shortNames:
+    - acadv
+    singular: serviceadvertisement
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        properties:
+          spec:
+            properties:
+              gatewayEndpoints:
+                items:
+                  pattern: ^quic://
+                  type: string
+                type: array
+              generation:
+                format: int64
+                minimum: 1
+                type: integer
+              localServiceRef:
+                properties:
+                  name:
+                    type: string
+                  namespace:
+                    type: string
+                  portName:
+                    type: string
+                required:
+                - name
+                type: object
+              policyRef:
+                type: string
+              port:
+                maximum: 65535
+                minimum: 1
+                type: integer
+              protocol:
+                enum:
+                - http
+                - https
+                - tcp
+                - tls
+                - kubernetes-api
+                type: string
+              publisherRef:
+                type: string
+              revoked:
+                default: false
+                type: boolean
+              serviceClass:
+                type: string
+              serviceIdentity:
+                pattern: ^spiffe://
+                type: string
+              targetPeers:
+                items:
+                  type: string
+                minItems: 1
+                type: array
+              ttlSeconds:
+                maximum: 86400
+                minimum: 30
+                type: integer
+            required:
+            - publisherRef
+            - serviceIdentity
+            - serviceClass
+            - protocol
+            - port
+            - targetPeers
+            - ttlSeconds
+            - generation
+            - policyRef
+            type: object
+            x-kubernetes-validations:
+            - message: Cross-namespace service references are forbidden; omit namespace
+                for the local namespace
+              rule: '!has(self.localServiceRef) || !has(self.localServiceRef.namespace)'
+          status:
+            properties:
+              expiresAt:
+                format: date-time
+                type: string
+              reason:
+                type: string
+              state:
+                enum:
+                - Pending
+                - Active
+                - Expired
+                - Denied
+                - Revoked
+                type: string
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -45,8 +666,35 @@ metadata:
 apiVersion: v1
 kind: ServiceAccount
 metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-agent@sha256:e546d8e9056a85b813488524282727a6135a0cc544f39d2dc5a8afe23bb042a3
+  name: among-clusters-agent
+  namespace: among-clusters
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+  name: among-clusters-hub
+  namespace: among-clusters
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
   name: cert-manager-cloudflare-bootstrap
   namespace: cert-manager
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+  name: among-clusters-credential-broker
+  namespace: credential-broker
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -159,6 +807,46 @@ rules:
   - deployments
   verbs:
   - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-agent@sha256:e546d8e9056a85b813488524282727a6135a0cc544f39d2dc5a8afe23bb042a3
+  name: among-clusters-agent-identity
+  namespace: among-clusters
+rules:
+- apiGroups:
+  - ""
+  resourceNames:
+  - among-clusters-agent-identity
+  resources:
+  - secrets
+  verbs:
+  - get
+  - update
+- apiGroups:
+  - ""
+  resources:
+  - secrets
+  verbs:
+  - create
+- apiGroups:
+  - ""
+  resourceNames:
+  - among-clusters-service-routes
+  resources:
+  - configmaps
+  verbs:
+  - get
+  - update
+- apiGroups:
+  - ""
+  resources:
+  - configmaps
+  verbs:
+  - create
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -412,6 +1100,25 @@ rules:
   - deployments
   verbs:
   - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+  name: among-clusters-credential-broker
+  namespace: credential-broker
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - secrets
+  verbs:
+  - get
+  - create
+  - update
+  - delete
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -1580,6 +2287,112 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-agent@sha256:e546d8e9056a85b813488524282727a6135a0cc544f39d2dc5a8afe23bb042a3
+  name: among-clusters-agent-observer
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - services
+  verbs:
+  - get
+  - list
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+  name: among-clusters-credential-broker-auth-review
+rules:
+- apiGroups:
+  - authentication.k8s.io
+  resources:
+  - tokenreviews
+  verbs:
+  - create
+- apiGroups:
+  - authorization.k8s.io
+  resources:
+  - subjectaccessreviews
+  verbs:
+  - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+  name: among-clusters-hub
+rules:
+- apiGroups:
+  - peering.re8ch.com
+  resources:
+  - clusteridentities
+  - clusteridentities/status
+  - peers
+  - peers/status
+  - authenticatedlinks
+  - authenticatedlinks/status
+  - peerpolicies
+  - serviceadvertisements
+  - serviceadvertisements/status
+  - importedservices
+  - importedservices/status
+  - managedaccessgrants
+  - managedaccessgrants/status
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+- apiGroups:
+  - ""
+  resources:
+  - secrets
+  - services
+  verbs:
+  - get
+  - list
+  - create
+  - update
+  - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+  labels:
+    rbac.authorization.k8s.io/aggregate-to-view: "true"
+  name: among-clusters-view
+rules:
+- apiGroups:
+  - peering.re8ch.com
+  resources:
+  - clusteridentities
+  - peers
+  - authenticatedlinks
+  - peerpolicies
+  - serviceadvertisements
+  - importedservices
+  - managedaccessgrants
+  verbs:
+  - get
+  - list
+  - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
   name: external-dns-advfab
 rules:
 - apiGroups:
@@ -1740,6 +2553,22 @@ subjects:
 - apiGroup: rbac.authorization.k8s.io
   kind: Group
   name: re8ch:credential-contract:node-observer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-agent@sha256:e546d8e9056a85b813488524282727a6135a0cc544f39d2dc5a8afe23bb042a3
+  name: among-clusters-agent-identity
+  namespace: among-clusters
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: among-clusters-agent-identity
+subjects:
+- kind: ServiceAccount
+  name: among-clusters-agent
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -1922,6 +2751,23 @@ subjects:
 - apiGroup: rbac.authorization.k8s.io
   kind: Group
   name: re8ch:credential-contract:node-observer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+  name: among-clusters-credential-broker
+  namespace: credential-broker
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: among-clusters-credential-broker
+subjects:
+- kind: ServiceAccount
+  name: among-clusters-credential-broker
+  namespace: credential-broker
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -2608,6 +3454,54 @@ subjects:
 - apiGroup: rbac.authorization.k8s.io
   kind: Group
   name: re8ch:credential-contract:node-observer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-agent@sha256:e546d8e9056a85b813488524282727a6135a0cc544f39d2dc5a8afe23bb042a3
+  name: among-clusters-agent-observer
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: among-clusters-agent-observer
+subjects:
+- kind: ServiceAccount
+  name: among-clusters-agent
+  namespace: among-clusters
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+  name: among-clusters-credential-broker-auth-review
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: among-clusters-credential-broker-auth-review
+subjects:
+- kind: ServiceAccount
+  name: among-clusters-credential-broker
+  namespace: credential-broker
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+  name: among-clusters-hub
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: among-clusters-hub
+subjects:
+- kind: ServiceAccount
+  name: among-clusters-hub
+  namespace: among-clusters
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -18394,6 +19288,52 @@ type: Opaque
 apiVersion: v1
 kind: Service
 metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-agent@sha256:e546d8e9056a85b813488524282727a6135a0cc544f39d2dc5a8afe23bb042a3
+  name: among-clusters-gateway
+  namespace: among-clusters
+spec:
+  ports:
+  - name: gateway
+    port: 8443
+    protocol: UDP
+    targetPort: gateway
+  - name: readiness
+    port: 8080
+    protocol: TCP
+    targetPort: readiness
+  - name: qwen-k8s
+    port: 22240
+    protocol: TCP
+    targetPort: qwen-k8s
+  - name: artc-k8s
+    port: 23768
+    protocol: TCP
+    targetPort: artc-k8s
+  selector:
+    app.kubernetes.io/name: among-clusters-gateway
+  type: ClusterIP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+  name: among-clusters-hub
+  namespace: among-clusters
+spec:
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+  selector:
+    app.kubernetes.io/name: among-clusters-hub
+---
+apiVersion: v1
+kind: Service
+metadata:
   name: artc-kubernetes-import
   namespace: among-clusters
 spec:
@@ -18444,6 +19384,22 @@ spec:
     port: 6443
     protocol: TCP
   type: ExternalName
+---
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+  name: among-clusters-credential-broker
+  namespace: credential-broker
+spec:
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+  selector:
+    app.kubernetes.io/name: among-clusters-credential-broker
 ---
 apiVersion: v1
 kind: Service
@@ -18749,6 +19705,355 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       serviceAccountName: external-dns-advfab
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-agent@sha256:e546d8e9056a85b813488524282727a6135a0cc544f39d2dc5a8afe23bb042a3
+  name: among-clusters-agent
+  namespace: among-clusters
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: among-clusters-agent
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: among-clusters-agent
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - command:
+        - /agent
+        env:
+        - name: CLUSTER_ID
+          value: re8ch
+        - name: TENANT
+          value: byoc-pilot
+        - name: TRUST_DOMAIN
+          value: re8ch.internal
+        - name: HUB_ENDPOINT
+          value: https://among-clusters.service.re8ch.com
+        - name: IDENTITY_SECRET
+          value: among-clusters-agent-identity
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        - name: INVITATION_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: token
+              name: among-clusters-invitation
+              optional: true
+        - name: INVITATION_ID
+          valueFrom:
+            secretKeyRef:
+              key: invitation-id
+              name: among-clusters-invitation
+              optional: true
+        - name: GATEWAY_ENDPOINT
+          value: quic://223.159.210.222:8443
+        - name: PEER_CONFIRMATIONS
+          value: '[{"bundleDigest":"sha256:1ca3850085419fd4cb099a0922452e1c1d2ba044396fe64f920f63fd78123357","peerRef":"re8ch-qwen"},{"bundleDigest":"sha256:72dbab1a10af9585ff65e652c0a26240275f3a7cda3206d1aead6ebf5bf71a8e","peerRef":"re8ch-artc"},{"bundleDigest":"sha256:5b7c9a2eeb10e11420d73b2000e2e7b859003570a43131c3f2f63b2876e1990f","peerRef":"re8ch-sijie"}]'
+        - name: LINK_OBSERVATIONS
+          value: '[]'
+        - name: PEER_BUNDLE_FILE
+          value: /peer-bundles/ca.crt
+        - name: KUBERNETES_TLS_SERVER_NAME
+          value: kubernetes.default.svc
+        image: ghcr.io/re8ch/among-clusters@sha256:36065d8d2335e0a447d24a0b07562c859b54cee1cfb1e824e536addfe2d6557a
+        name: agent
+        resources:
+          limits:
+            cpu: 250m
+            memory: 128Mi
+          requests:
+            cpu: 25m
+            memory: 32Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+          name: kubernetes-api
+          readOnly: true
+        - mountPath: /peer-bundles
+          name: peer-bundles
+          readOnly: true
+      hostAliases:
+      - hostnames:
+        - among-clusters.re8ch.com
+        ip: 10.43.158.127
+      nodeSelector:
+        kubernetes.io/os: linux
+        scheduling.re8ch.com/service-plane: core
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: among-clusters-agent
+      volumes:
+      - name: kubernetes-api
+        projected:
+          sources:
+          - serviceAccountToken:
+              expirationSeconds: 3600
+              path: token
+          - configMap:
+              items:
+              - key: ca.crt
+                path: ca.crt
+              name: kube-root-ca.crt
+          - downwardAPI:
+              items:
+              - fieldRef:
+                  fieldPath: metadata.namespace
+                path: namespace
+      - name: peer-bundles
+        secret:
+          secretName: among-clusters-peer-bundle
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-agent@sha256:e546d8e9056a85b813488524282727a6135a0cc544f39d2dc5a8afe23bb042a3
+  name: among-clusters-gateway
+  namespace: among-clusters
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: among-clusters-gateway
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: among-clusters-gateway
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - command:
+        - /gateway
+        env:
+        - name: LISTEN_ADDRESS
+          value: :8443
+        - name: LISTENER_ENABLED
+          value: "true"
+        - name: EXPORTS_JSON
+          value: '[]'
+        - name: EXPORTS_FILE
+          value: /routes/exports.json
+        - name: IMPORTS_JSON
+          value: '[{"expectedSPIFFEID":"spiffe://qwen.byoc/cluster/qwen","listen":":22240","name":"qwen-k8s","port":22240,"serviceIdentity":"spiffe://qwen.byoc/ns/default/service/kubernetes","sessionOnly":true},{"expectedSPIFFEID":"spiffe://artc.byoc/cluster/artc","listen":":23768","name":"artc-k8s","port":23768,"serviceIdentity":"spiffe://artc.byoc/ns/default/service/kubernetes","sessionOnly":true}]'
+        - name: PEER_SESSIONS_JSON
+          value: '[]'
+        - name: PEER_IDENTITIES_JSON
+          value: '{"re8ch-artc":["spiffe://artc.byoc/cluster/artc"],"re8ch-qwen":["spiffe://qwen.byoc/cluster/qwen"],"re8ch-sijie":["spiffe://sijie.byoc/cluster/sijie"]}'
+        image: ghcr.io/re8ch/among-clusters@sha256:36065d8d2335e0a447d24a0b07562c859b54cee1cfb1e824e536addfe2d6557a
+        name: gateway
+        ports:
+        - containerPort: 8443
+          hostPort: 8443
+          name: gateway
+          protocol: UDP
+        - containerPort: 8080
+          name: readiness
+          protocol: TCP
+        - containerPort: 22240
+          name: qwen-k8s
+          protocol: TCP
+        - containerPort: 23768
+          name: artc-k8s
+          protocol: TCP
+        resources:
+          limits:
+            cpu: 250m
+            memory: 128Mi
+          requests:
+            cpu: 25m
+            memory: 32Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /identity
+          name: identity
+          readOnly: true
+        - mountPath: /routes
+          name: service-routes
+          readOnly: true
+        - mountPath: /peer-bundles
+          name: peer-bundles
+          readOnly: true
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      tolerations:
+      - effect: NoSchedule
+        key: node-role.kubernetes.io/control-plane
+        operator: Equal
+        value: "true"
+      volumes:
+      - name: identity
+        secret:
+          optional: true
+          secretName: among-clusters-agent-identity
+      - configMap:
+          name: among-clusters-service-routes
+          optional: true
+        name: service-routes
+      - name: peer-bundles
+        secret:
+          secretName: among-clusters-peer-bundle
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+  name: among-clusters-hub
+  namespace: among-clusters
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: among-clusters-hub
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: among-clusters-hub
+    spec:
+      containers:
+      - command:
+        - /hub
+        env:
+        - name: ADMIN_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: token
+              name: among-clusters-hub-admin
+        - name: MANAGED_ACCESS_ENABLED
+          value: "true"
+        - name: ONBOARDING_PUBLIC_ENDPOINT
+          value: https://among-clusters.service.re8ch.com
+        - name: ONBOARDING_TENANT
+          value: byoc-pilot
+        - name: ONBOARDING_PROVIDER_SPIFFE_ID
+          value: spiffe://re8ch.internal/cluster/re8ch
+        - name: ONBOARDING_PROVIDER_BUNDLE_DIGEST
+          value: sha256:1c033ad2260b1064dd46705361dce35d1c47e8332864a88d239a90b5ffa557e8
+        - name: ONBOARDING_PROVIDER_QUIC_ENDPOINT
+          value: quic://223.159.210.222:8443
+        - name: ONBOARDING_IMAGE_DIGEST
+          value: sha256:3a6b90956f55914d595a9e24d8382b1697a8ef0ad51a65e60b77faa76ed7b692
+        - name: ONBOARDING_CHART_VERSION
+          value: 0.3.25
+        - name: ONBOARDING_PROVIDER_BUNDLE_FILE
+          value: /provider-bundle/bundle.pem
+        image: ghcr.io/re8ch/among-clusters@sha256:36065d8d2335e0a447d24a0b07562c859b54cee1cfb1e824e536addfe2d6557a
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+        name: hub
+        ports:
+        - containerPort: 8080
+          name: http
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+        resources:
+          limits:
+            cpu: 500m
+            memory: 256Mi
+          requests:
+            cpu: 50m
+            memory: 64Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /provider-bundle
+          name: provider-bundle
+          readOnly: true
+      nodeSelector:
+        kubernetes.io/os: linux
+        scheduling.re8ch.com/service-plane: core
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: among-clusters-hub
+      volumes:
+      - name: provider-bundle
+        secret:
+          secretName: among-clusters-agent-identity
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+  name: among-clusters-credential-broker
+  namespace: credential-broker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: among-clusters-credential-broker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: among-clusters-credential-broker
+    spec:
+      automountServiceAccountToken: true
+      containers:
+      - command:
+        - /broker
+        env:
+        - name: HUB_ENDPOINT
+          value: http://among-clusters-hub.among-clusters.svc
+        - name: CREDENTIAL_NAMESPACE
+          value: credential-broker
+        image: ghcr.io/re8ch/among-clusters@sha256:36065d8d2335e0a447d24a0b07562c859b54cee1cfb1e824e536addfe2d6557a
+        name: broker
+        ports:
+        - containerPort: 8080
+          name: http
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: among-clusters-credential-broker
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -20236,6 +21541,22 @@ spec:
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+  name: among-clusters-ingest-tls
+  namespace: kube-system
+spec:
+  dnsNames:
+  - among-clusters.re8ch.com
+  issuerRef:
+    kind: ClusterIssuer
+    name: re8ch-cloudflare-dns01
+  secretName: among-clusters-ingest-tls
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
   name: headlamp-service-pilot
   namespace: kube-system
 spec:
@@ -20544,6 +21865,35 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: among-clusters-gateway
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+  name: among-clusters-hub-gateway
+  namespace: among-clusters
+spec:
+  egress:
+  - toEntities:
+    - kube-apiserver
+    toPorts:
+    - ports:
+      - port: "443"
+        protocol: TCP
+      - port: "6443"
+        protocol: TCP
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: among-clusters-hub
+  ingress:
+  - fromEntities:
+    - ingress
+    toPorts:
+    - ports:
+      - port: "8080"
+        protocol: TCP
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -21450,6 +22800,63 @@ spec:
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+    external-dns.alpha.kubernetes.io/hostname: among-clusters.re8ch.com
+    external-dns.alpha.kubernetes.io/ttl: "60"
+  labels:
+    public.re8ch.com/external-dns: enabled
+  name: among-clusters-ingest
+  namespace: among-clusters
+spec:
+  hostnames:
+  - among-clusters.re8ch.com
+  parentRefs:
+  - name: re8ch-gateway-canary
+    namespace: kube-system
+    sectionName: among-clusters-https
+  rules:
+  - backendRefs:
+    - name: among-clusters-credential-broker
+      namespace: credential-broker
+      port: 80
+    filters:
+    - type: URLRewrite
+      urlRewrite:
+        path:
+          replacePrefixMatch: /
+          type: ReplacePrefixMatch
+    matches:
+    - path:
+        type: PathPrefix
+        value: /broker
+  - backendRefs:
+    - name: among-clusters-credential-broker
+      namespace: credential-broker
+      port: 80
+    matches:
+    - path:
+        type: PathPrefix
+        value: /
+  - backendRefs:
+    - name: among-clusters-hub
+      port: 80
+    matches:
+    - path:
+        type: PathPrefix
+        value: /v1
+  - backendRefs:
+    - name: among-clusters-hub
+      port: 80
+    matches:
+    - path:
+        type: Exact
+        value: /healthz
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
   name: service-zone-among-clusters-among-clusters-ingest
   namespace: among-clusters
 spec:
@@ -22332,6 +23739,24 @@ spec:
     - name: homer-ui
       port: 80
 ---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+  name: among-clusters-hub
+  namespace: credential-broker
+spec:
+  from:
+  - group: gateway.networking.k8s.io
+    kind: HTTPRoute
+    namespace: among-clusters
+  to:
+  - group: ""
+    kind: Service
+    name: among-clusters-credential-broker
+---
 apiVersion: helm.cattle.io/v1
 kind: HelmChart
 metadata:
@@ -22910,199 +24335,6 @@ spec:
   - kind: Secret
     name: cluster-node-inventory
     valuesKey: advanced-fabric-values.yaml
----
-apiVersion: helm.toolkit.fluxcd.io/v2
-kind: HelmRelease
-metadata:
-  name: among-clusters-agent
-  namespace: flux-system
-spec:
-  chartRef:
-    kind: OCIRepository
-    name: among-clusters-agent
-  install:
-    createNamespace: false
-    remediation:
-      retries: 0
-  interval: 1m
-  postRenderers:
-  - kustomize:
-      patches:
-      - patch: |-
-          - op: add
-            path: /spec/template/spec/tolerations
-            value:
-              - {key: node-role.kubernetes.io/control-plane, operator: Equal, value: "true", effect: NoSchedule}
-        target:
-          group: apps
-          kind: Deployment
-          name: among-clusters-gateway
-          version: v1
-      - patch: |-
-          # HTTPS is terminated by the Cilium Gateway. Selecting the
-          # provider Agent for egress enforcement makes Envoy default-deny
-          # these signed control messages before they reach the Hub.
-          - op: remove
-            path: /spec/egress
-          - op: replace
-            path: /spec/policyTypes
-            value: [Ingress]
-        target:
-          group: networking.k8s.io
-          kind: NetworkPolicy
-          name: among-clusters-agent
-          version: v1
-  releaseName: among-clusters-agent
-  storageNamespace: among-clusters
-  targetNamespace: among-clusters
-  upgrade:
-    remediation:
-      remediateLastFailure: false
-      retries: 0
-    timeout: 15m
-  values:
-    apiServer:
-      cidrs:
-      - 10.43.0.1/32
-      - 10.181.22.125/32
-      - 10.181.22.128/32
-      - 10.181.22.147/32
-      port: 6443
-    ciliumPolicy:
-      enabled: false
-    clusterID: re8ch
-    gateway:
-      imports:
-      - expectedSPIFFEID: spiffe://qwen.byoc/cluster/qwen
-        listen: :22240
-        name: qwen-k8s
-        port: 22240
-        serviceIdentity: spiffe://qwen.byoc/ns/default/service/kubernetes
-        sessionOnly: true
-      - expectedSPIFFEID: spiffe://artc.byoc/cluster/artc
-        listen: :23768
-        name: artc-k8s
-        port: 23768
-        serviceIdentity: spiffe://artc.byoc/ns/default/service/kubernetes
-        sessionOnly: true
-      listener:
-        enabled: true
-        hostPort: 8443
-        port: 8443
-        publicEndpoint: quic://223.159.210.222:8443
-      nodeSelector:
-        kubernetes.io/hostname: r640
-      peerBundleSecret: among-clusters-peer-bundle
-      peerIdentities:
-        re8ch-artc:
-        - spiffe://artc.byoc/cluster/artc
-        re8ch-qwen:
-        - spiffe://qwen.byoc/cluster/qwen
-        re8ch-sijie:
-        - spiffe://sijie.byoc/cluster/sijie
-      publicAuthority:
-        deliveryMode: mikrotik-ebgp-transit-dnat
-        dnsProtocols:
-        - udp
-        - tcp
-        edgeType: RouterOS
-        fallbackLanBackend: 192.168.88.251
-        gatewayRef: kube-system/re8ch-gateway-canary
-        gatewayVIP: 10.251.0.4
-        ownership: provider
-        publicIP: 223.159.210.222
-        requiredForwardPorts:
-        - 25
-        - 53
-        - 80
-        - 443
-        - 6443
-        - 465
-        - 587
-        - 993
-        - 4190
-        routingAuthority: AdvancedFabric
-        sourceRef: operations/network/manifests/network/public-mesh/inventory.json#r640.publicAuthority
-    hostAliases:
-    - hostnames:
-      - among-clusters.re8ch.com
-      ip: 10.43.158.127
-    hubEndpoint: https://among-clusters.service.re8ch.com
-    image:
-      digest: sha256:36065d8d2335e0a447d24a0b07562c859b54cee1cfb1e824e536addfe2d6557a
-      repository: ghcr.io/re8ch/among-clusters
-    linkObservations: []
-    managedAccess:
-      enabled: false
-    nodeSelector:
-      kubernetes.io/os: linux
-      scheduling.re8ch.com/service-plane: core
-    peerConfirmations:
-    - bundleDigest: sha256:1ca3850085419fd4cb099a0922452e1c1d2ba044396fe64f920f63fd78123357
-      peerRef: re8ch-qwen
-    - bundleDigest: sha256:72dbab1a10af9585ff65e652c0a26240275f3a7cda3206d1aead6ebf5bf71a8e
-      peerRef: re8ch-artc
-    - bundleDigest: sha256:5b7c9a2eeb10e11420d73b2000e2e7b859003570a43131c3f2f63b2876e1990f
-      peerRef: re8ch-sijie
-    tenant: byoc-pilot
-    trustDomain: re8ch.internal
----
-apiVersion: helm.toolkit.fluxcd.io/v2
-kind: HelmRelease
-metadata:
-  name: among-clusters-hub
-  namespace: flux-system
-spec:
-  chartRef:
-    kind: OCIRepository
-    name: among-clusters-hub
-  install:
-    crds: CreateReplace
-    createNamespace: true
-    remediation:
-      retries: 0
-  interval: 1m
-  releaseName: among-clusters-hub
-  storageNamespace: among-clusters
-  targetNamespace: among-clusters
-  upgrade:
-    crds: CreateReplace
-    remediation:
-      remediateLastFailure: false
-      retries: 0
-    timeout: 15m
-  values:
-    adminTokenSecret: among-clusters-hub-admin
-    ciliumPolicy:
-      enabled: true
-    hostname: among-clusters.re8ch.com
-    image:
-      digest: sha256:36065d8d2335e0a447d24a0b07562c859b54cee1cfb1e824e536addfe2d6557a
-      repository: ghcr.io/re8ch/among-clusters
-    managedAccess:
-      broker:
-        hostname: among-clusters.re8ch.com
-        namespace: credential-broker
-      enabled: true
-    migration:
-      replaceCollaborationCRDs: false
-    nodeSelector:
-      kubernetes.io/os: linux
-      scheduling.re8ch.com/service-plane: core
-    onboarding:
-      chartVersion: 0.3.25
-      enabled: true
-      imageDigest: sha256:3a6b90956f55914d595a9e24d8382b1697a8ef0ad51a65e60b77faa76ed7b692
-      providerBundleDigest: sha256:1c033ad2260b1064dd46705361dce35d1c47e8332864a88d239a90b5ffa557e8
-      providerBundleSecret: among-clusters-agent-identity
-      providerQUICEndpoint: quic://223.159.210.222:8443
-      providerSPIFFEID: spiffe://re8ch.internal/cluster/re8ch
-      publicEndpoint: https://among-clusters.service.re8ch.com
-      tenant: byoc-pilot
-    publication:
-      bootstrapTarget: 223.159.210.222
-      selectedEdge: loudi-r640
-    replicaCount: 1
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -23949,6 +25181,29 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+    external-dns.alpha.kubernetes.io/cloudflare-proxied: "false"
+    external-dns.alpha.kubernetes.io/hostname: among-clusters.re8ch.com
+    external-dns.alpha.kubernetes.io/target: 223.159.210.222
+    external-dns.alpha.kubernetes.io/ttl: "60"
+    networking.re8ch.com/dns-authority: public-edge
+    networking.re8ch.com/provider: public-edge-manager
+    networking.re8ch.com/selected-public-edge: loudi-r640
+  labels:
+    networking.re8ch.com/dns-authority: public-edge
+    public.re8ch.com/external-dns: enabled
+  name: among-clusters-ingest
+  namespace: among-clusters
+spec:
+  ingressClassName: external-dns-only
+  rules:
+  - host: among-clusters.re8ch.com
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
     external-dns.alpha.kubernetes.io/cloudflare-proxied: "false"
     external-dns.alpha.kubernetes.io/target: 223.159.210.222
     external-dns.alpha.kubernetes.io/ttl: "60"
@@ -24105,6 +25360,83 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-agent@sha256:e546d8e9056a85b813488524282727a6135a0cc544f39d2dc5a8afe23bb042a3
+  name: among-clusters-agent
+  namespace: among-clusters
+spec:
+  ingress:
+  - ports:
+    - port: 8443
+      protocol: UDP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: among-clusters-agent
+  policyTypes:
+  - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-agent@sha256:e546d8e9056a85b813488524282727a6135a0cc544f39d2dc5a8afe23bb042a3
+  name: among-clusters-gateway
+  namespace: among-clusters
+spec:
+  egress:
+  - ports:
+    - port: 8443
+      protocol: UDP
+    - port: 443
+      protocol: TCP
+    - port: 6443
+      protocol: TCP
+    to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+  - ports:
+    - port: 53
+      protocol: UDP
+    - port: 53
+      protocol: TCP
+    - port: 443
+      protocol: TCP
+    to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: among-clusters-agent
+    ports:
+    - port: 8080
+      protocol: TCP
+  - ports:
+    - port: 8443
+      protocol: UDP
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: credential-broker
+    ports:
+    - port: 22240
+      protocol: TCP
+    - port: 23768
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: among-clusters-gateway
+  policyTypes:
+  - Ingress
+  - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  annotations:
     re8ch.com/network-authority: public-mesh/inventory.json#r640.publicAuthority
     re8ch.com/r640-dummy-purpose: internal-host-endpoint-only-not-public
   labels:
@@ -24132,6 +25464,90 @@ spec:
     matchLabels:
       app.kubernetes.io/name: among-clusters-gateway
   policyTypes:
+  - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+  name: among-clusters-hub
+  namespace: among-clusters
+spec:
+  egress:
+  - ports:
+    - port: 443
+      protocol: TCP
+    to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+  - ports:
+    - port: 53
+      protocol: UDP
+    - port: 53
+      protocol: TCP
+    to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: credential-broker
+    ports:
+    - port: 8080
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: among-clusters-hub
+  policyTypes:
+  - Ingress
+  - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  annotations:
+    delivery.re8ch.com/rendered-chart-version: 0.3.25
+    delivery.re8ch.com/rendered-from: oci://ghcr.io/re8ch/charts/among-clusters-hub@sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
+  name: among-clusters-credential-broker
+  namespace: credential-broker
+spec:
+  egress:
+  - ports:
+    - port: 80
+      protocol: TCP
+    - port: 443
+      protocol: TCP
+    - port: 6443
+      protocol: TCP
+    - port: 53
+      protocol: UDP
+    - port: 53
+      protocol: TCP
+    to:
+    - namespaceSelector: {}
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: headlamp
+    ports:
+    - port: 8080
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: among-clusters-credential-broker
+  policyTypes:
+  - Ingress
   - Egress
 ---
 apiVersion: networking.k8s.io/v1
@@ -24731,30 +26147,6 @@ spec:
     - issuer: ^https://token\.actions\.githubusercontent\.com$
       subject: ^https://github\.com/advanced-fabrics/core/\.github/workflows/release-chart\.yaml@refs/tags/v1\.0\.0-rc\.14$
     provider: cosign
----
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: among-clusters-agent
-  namespace: flux-system
-spec:
-  interval: 1m
-  provider: generic
-  ref:
-    digest: sha256:e546d8e9056a85b813488524282727a6135a0cc544f39d2dc5a8afe23bb042a3
-  url: oci://ghcr.io/re8ch/charts/among-clusters-agent
----
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: among-clusters-hub
-  namespace: flux-system
-spec:
-  interval: 1m
-  provider: generic
-  ref:
-    digest: sha256:43c9c89801afe04bbb97b89933606a086da34d5e9bb6507d1b89ef4653fc541b
-  url: oci://ghcr.io/re8ch/charts/among-clusters-hub
 ---
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: OCIRepository

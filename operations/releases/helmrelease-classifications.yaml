@@ -13,14 +13,6 @@ releases:
     disposition: retain-helm-lifecycle
     rollbackOwner: network platform owner via helm-controller
     evidence: Networking authority uses chart CRD replacement, Helm tests, secret values and post-rendering; it is excluded from early canaries.
-  - id: helmrelease:flux-system:among-clusters-agent
-    disposition: retain-helm-lifecycle
-    rollbackOwner: cluster federation owner via helm-controller
-    evidence: Cluster connectivity and tenant-bound enrollment use release-specific post-rendering and require a dedicated restore drill.
-  - id: helmrelease:flux-system:among-clusters-hub
-    disposition: retain-helm-lifecycle
-    rollbackOwner: cluster federation owner via helm-controller
-    evidence: The hub manages federation CRDs and identity-bearing enrollment state; equivalent ordered SSA lifecycle is not proven.
   - id: helmrelease:flux-system:birfucate-metering
     disposition: retain-helm-lifecycle
     rollbackOwner: metering platform owner via helm-controller
