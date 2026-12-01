@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -24,6 +26,24 @@ type oauthLifecycleApplication struct {
 	ID        string `json:"application_id"`
 	Owner     string `json:"owner_org_ref"`
 	Lifecycle string `json:"lifecycle"`
+}
+
+var oauthLifecycleRejectionCode = regexp.MustCompile(`^(?:[0-9A-Z]{5}|PGRST[0-9]{3})$`)
+
+func oauthLifecycleRejection(resp *http.Response) error {
+	// Native error text and headers may contain confidential material. Only the
+	// numeric HTTP status and a bounded, syntactically valid code may cross MCP.
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4097))
+	var rejection struct {
+		Code string `json:"code"`
+	}
+	if err == nil && len(raw) <= 4096 {
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		if decoder.Decode(&rejection) == nil && decoder.Decode(new(any)) == io.EOF && oauthLifecycleRejectionCode.MatchString(rejection.Code) {
+			return fmt.Errorf("OAuth lifecycle operation rejected (HTTP %d; code %s)", resp.StatusCode, rejection.Code)
+		}
+	}
+	return fmt.Errorf("OAuth lifecycle operation rejected (HTTP %d)", resp.StatusCode)
 }
 
 func oauthLifecycleRPC(ctx context.Context, token, operation string, input, output any) error {
@@ -50,7 +70,7 @@ func oauthLifecycleRPC(ctx context.Context, token, operation string, input, outp
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return errors.New("OAuth lifecycle operation rejected")
+		return oauthLifecycleRejection(resp)
 	}
 	decoder := json.NewDecoder(io.LimitReader(resp.Body, 1<<20))
 	if decoder.Decode(output) != nil || decoder.Decode(new(any)) != io.EOF {
