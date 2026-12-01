@@ -1,10 +1,10 @@
 apiVersion: delivery.re8ch.com/v1alpha1
 kind: DomainRelease
 module: platform/apps/access-subscription
-codename: aegis-indigo
+codename: bastion-indigo
 bundle:
   url: oci://registry.re8ch.com/gitops-controlplane/platform-apps-access-subscription
-  digest: sha256:2fb59e61cf6e48fe9a6ad8c764a8d119ef5a3764c7c2c34fa647e77cea1e9224
+  digest: sha256:19307eaa711ac6888e2d046b88d5a34cf9b3bba77f13970e540aa512a76fa6a4
   signature: github-attestation
   identity: https://github.com/re8ch/service-backend/.github/workflows/domain-oci-release.yml@refs/heads/main
   issuer: https://token.actions.githubusercontent.com
