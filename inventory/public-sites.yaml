@@ -48,6 +48,55 @@ spec:
         - path: /.well-known/agent-card.json
           status: 404
   sites:
+    - id: aesthete
+      displayName: Aesthete
+      owner: aesthete-robotics/aesthete
+      repository:
+        url: https://github.com/aesthete-robotics/aesthete.git
+        defaultBranch: main
+      qualityProfile: page-speed-standard
+      healthProfile: public-static-geo
+      agentDiscovery:
+        geo: active
+        a2a: planned
+      deployments:
+        - id: global
+          region: global
+          primaryUrl: https://aesthete.re8ch.com
+          hostnames:
+            - aesthete.re8ch.com
+          build:
+            mode: compiled
+            command: npm run build
+            outputDirectory: dist/cloudflare-pages
+          publish:
+            tool: cloudflare-wrangler
+            replace: true
+          origin:
+            provider: cloudflare-pages
+            resource: aesthete
+          delivery:
+            provider: cloudflare-pages
+            resource: aesthete
+        - id: china
+          region: china
+          primaryUrl: https://cn.aesthete.re8ch.com
+          hostnames:
+            - cn.aesthete.re8ch.com
+          build:
+            mode: compiled
+            command: npm run build:china
+            outputDirectory: dist/china
+          publish:
+            tool: tencent-cos-api
+            replace: true
+          origin:
+            provider: tencent-cos
+            resource: aesthetewebsite-1301339749
+            region: ap-guangzhou
+          delivery:
+            provider: tencent-edgeone
+            resource: re8ch.com
     - id: compocv
       displayName: CompoCV
       owner: compocv/compocv
