@@ -280,6 +280,7 @@ domains:
       - .github/actions/static-site-release/**
       - .github/workflows/reusable-static-site-build.yml
       - .github/workflows/reusable-static-site-select.yml
+      - tests/test_public_site_shared_cdn.py
       - platform/adapter/**
       - platform/connectool/**
       - platform/external-projects/**

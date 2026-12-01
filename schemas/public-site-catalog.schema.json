@@ -17,8 +17,9 @@
     "spec": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["allocationPolicy", "qualityProfiles", "healthProfiles", "sites"],
+      "required": ["sharedShell", "allocationPolicy", "qualityProfiles", "healthProfiles", "sites"],
       "properties": {
+        "sharedShell": {"$ref": "#/$defs/sharedShell"},
         "allocationPolicy": {
           "type": "object",
           "additionalProperties": false,
@@ -58,6 +59,46 @@
     }
   },
   "$defs": {
+    "sharedShell": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["release", "origins", "components"],
+      "properties": {
+        "release": {"type": "string", "pattern": "^[0-9]{8}-[a-f0-9]{7,40}$"},
+        "origins": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["global", "china"],
+          "properties": {
+            "global": {"type": "string", "format": "uri", "pattern": "^https://"},
+            "china": {"type": "string", "format": "uri", "pattern": "^https://"}
+          }
+        },
+        "components": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["navigator", "footer"],
+          "properties": {
+            "navigator": {"$ref": "#/$defs/sharedShellComponent"},
+            "footer": {"$ref": "#/$defs/sharedShellComponent"}
+          }
+        }
+      }
+    },
+    "sharedShellComponent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "files"],
+      "properties": {
+        "path": {"type": "string", "pattern": "^dist/(?:navigator|footer)/[0-9]{8}-[a-f0-9]{7,40}$"},
+        "files": {
+          "type": "array",
+          "minItems": 2,
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^re8ch-(?:navigator|footer)\\.(?:js|css)$"}
+        }
+      }
+    },
     "qualityProfile": {
       "type": "object",
       "additionalProperties": false,

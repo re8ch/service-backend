@@ -10,6 +10,7 @@ Validate and reconcile it with the read-only EdgeOne/ESA/Cloudflare snapshot:
 ```sh
 python operations/public-sites/validate.py
 python operations/public-sites/reconcile.py
+python operations/public-sites/shared_cdn.py --output shared-cdn-evidence.json
 ```
 
 The generated `platform/headlamp/public-site-governance.yaml` is consumed by the
@@ -19,6 +20,13 @@ before reconciliation when a fresh cloud snapshot is required.
 Quality profiles are advisory. Build, test, upload, and post-upload artifact
 integrity may fail a release; Lighthouse, accessibility, SEO, GEO, and content
 scores must not be configured as required GitHub checks.
+
+Navigator and Footer are selected through `spec.sharedShell`. The release is
+immutable and identical across global and China builds; only the reviewed asset
+origin changes by region. Product builds must compose URLs from that release
+and must never resolve `/dist/current`, unversioned `/dist`, or another mutable
+alias. `shared_cdn.py` verifies MIME safety, immutable caching and exact digests
+for both regions before a shared-shell upgrade is adopted.
 
 ## Static delivery contract
 
