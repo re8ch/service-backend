@@ -148,3 +148,16 @@ def test_registry_authority_mismatch_is_rejected_before_native_mutation():
     client.base_url = 'https://foreign.invalid/api/v2.0'
     with pytest.raises(PermissionError): p.execute(kube, client, 'operation-3780', True, plan['planHash'])
     assert client.created == 0 and kube.patches == 0
+
+
+def test_producer_network_is_exact_service_account_and_apiserver_tls_only():
+    policy = yaml.safe_load((PATH / 'apiserver-egress.yaml').read_text())
+    assert policy['apiVersion'] == 'cilium.io/v2'
+    assert policy['metadata']['namespace'] == 'supabase-billing'
+    assert policy['spec'] == {
+        'endpointSelector': {'matchLabels': {'io.cilium.k8s.policy.serviceaccount': 'tenant-invocation-credential-rotator'}},
+        'egress': [{'toEntities': ['kube-apiserver'], 'toPorts': [{'ports': [
+            {'port': '443', 'protocol': 'TCP'}, {'port': '6443', 'protocol': 'TCP'}]}]}]}
+    # A namespace change, selector widening, extra endpoint/CIDR or port must
+    # fail this exact boundary rather than silently grant other producers.
+    assert 'ingress' not in policy['spec'] and 'toCIDR' not in json.dumps(policy)
