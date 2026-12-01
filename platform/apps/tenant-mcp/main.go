@@ -60,6 +60,46 @@ type submitInput struct {
 func (s *server) skillMCP(id identity) *mcp.Server {
 	ms := mcp.NewServer(&mcp.Implementation{Name: "re8ch-tenant", Version: "0.4.0"}, &mcp.ServerOptions{Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{ListChanged: true}, Resources: &mcp.ResourceCapabilities{}}})
 	ms.AddReceivingMiddleware(verifiedMCPSessionIdentity, s.diagnostics().middleware, mcpToolTelemetry.middleware)
+	s.registerTenantAccessStatusTool(ms)
+	s.registerOrganizationContextTools(ms)
+	if !id.Service && id.Subject != "" && id.Tenant == "" {
+		return ms
+	}
+	s.registerSelfServiceCapabilitiesTool(ms)
+	s.registerAgentDirectoryTools(ms)
+	s.registerClaimTools(ms)
+	s.registerNamespaceTools(ms)
+	s.registerBYOCTools(ms)
+	s.registerServiceTools(ms)
+	s.registerServiceInstanceInvocationTools(ms)
+	s.registerModelGatewayTools(ms)
+	s.registerOpenOAuthTools(ms)
+	s.registerHarborTools(ms, false)
+	s.registerGrafanaTools(ms)
+	s.registerCollaborationTools(ms)
+	s.registerStalwartRelayTools(ms)
+	s.registerKubernetesTools(ms)
+	s.registerSecretTools(ms)
+	s.registerExposureTools(ms)
+	if !id.Service && id.Tenant == artcTenant() {
+		s.registerArtcTools(ms)
+	}
+	// ToolHive discovers tools with its service credential. Publish these stable
+	// entry points to that discovery session too; each call still requires an
+	// authenticated platform administrator and the backend's own authorization.
+	s.registerPlatformTools(ms)
+	s.registerNativeServiceInstanceTools(ms)
+	_, _ = s.registerCatalogProjection(ms, id)
+	if id.PlatformAdmin && id.Tenant == "admin" && !id.Service {
+		s.registerOrganizationTools(ms)
+		s.registerUserTools(ms)
+	}
+	s.registerResources(ms, id)
+	s.registerDynamicSkillTools(ms)
+	return ms
+}
+
+func (s *server) registerTenantAccessStatusTool(ms *mcp.Server) {
 	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("tenant_access_status"), Name: "tenant_access_status", Description: "Report this session's runtime class and resource access state."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 			caller, ok := ctx.Value(identityKey{}).(identity)
@@ -107,41 +147,29 @@ func (s *server) skillMCP(id identity) *mcp.Server {
 			}
 			return nil, status, nil
 		})
+}
+
+// pluginMCP is the reviewed V3 publication surface. Provider-specific and
+// administrator operations remain available on the internal /mcp endpoint;
+// the official plugin publishes only organization-aware product entrypoints.
+func (s *server) pluginMCP(id identity) *mcp.Server {
+	ms := mcp.NewServer(&mcp.Implementation{Name: "re8ch-v3", Version: "1.0.3"}, &mcp.ServerOptions{Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{ListChanged: true}, Resources: &mcp.ResourceCapabilities{}}})
+	ms.AddReceivingMiddleware(verifiedMCPSessionIdentity, s.diagnostics().middleware, mcpToolTelemetry.middleware)
+	s.registerTenantAccessStatusTool(ms)
 	s.registerOrganizationContextTools(ms)
 	if !id.Service && id.Subject != "" && id.Tenant == "" {
 		return ms
 	}
 	s.registerSelfServiceCapabilitiesTool(ms)
 	s.registerAgentDirectoryTools(ms)
-	s.registerClaimTools(ms)
-	s.registerNamespaceTools(ms)
 	s.registerBYOCTools(ms)
 	s.registerServiceTools(ms)
 	s.registerServiceInstanceInvocationTools(ms)
 	s.registerModelGatewayTools(ms)
-	s.registerOpenOAuthTools(ms)
 	s.registerHarborTools(ms, false)
 	s.registerGrafanaTools(ms)
-	s.registerCollaborationTools(ms)
-	s.registerStalwartRelayTools(ms)
-	s.registerKubernetesTools(ms)
-	s.registerSecretTools(ms)
-	s.registerExposureTools(ms)
-	if !id.Service && id.Tenant == artcTenant() {
-		s.registerArtcTools(ms)
-	}
-	// ToolHive discovers tools with its service credential. Publish these stable
-	// entry points to that discovery session too; each call still requires an
-	// authenticated platform administrator and the backend's own authorization.
-	s.registerPlatformTools(ms)
-	s.registerNativeServiceInstanceTools(ms)
-	_, _ = s.registerCatalogProjection(ms, id)
-	if id.PlatformAdmin && id.Tenant == "admin" && !id.Service {
-		s.registerOrganizationTools(ms)
-		s.registerUserTools(ms)
-	}
-	s.registerResources(ms, id)
 	s.registerDynamicSkillTools(ms)
+	s.registerResources(ms, id)
 	return ms
 }
 
@@ -372,7 +400,7 @@ func (s *server) handler() http.Handler {
 			return s.pgRe8chAdminMCP()
 		}
 		if pluginPublication(req.Context()) {
-			return s.skillMCP(id)
+			return s.pluginMCP(id)
 		}
 		return s.skillMCP(id)
 	}

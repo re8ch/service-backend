@@ -540,6 +540,18 @@ def test_native_toolhive_instance_does_not_publish_a_second_public_route():
     assert auth["spec"]["tokenExchange"]["tokenUrl"] == "https://db-rw.re8ch.com/auth/v1/oauth/token"
 
 
+def test_native_publication_uses_the_v3_plugin_projection():
+    release = documents(ROOT / "platform/birfucate-metering/release.yaml")[0]
+    patches = release["spec"]["postRenderers"][0]["kustomize"]["patches"]
+    patch = next(
+        item
+        for item in patches
+        if item["target"]["kind"] == "MCPServerEntry"
+        and item["target"]["name"] == "re8ch-catalog-runtime-backend"
+    )
+    assert "value: https://catalog-runtime.service.re8ch.com/plugin/mcp" in patch["patch"]
+
+
 def test_tenant_resource_claim_schema_is_bounded():
     docs = tenant_chart_documents()
     claim = next(item for item in docs if item["metadata"]["name"].startswith("tenantresourceclaims."))

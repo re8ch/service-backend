@@ -203,11 +203,11 @@ releases:
     rollback:
       cleanupOnFail: true
     testsEnabled: false
-    postRenderers: false
+    postRenderers: true
     dependsOn: []
   maxHistory: null
   serviceAccountName: null
-  declarationSha256: sha256:1762d69bea22385689aaf79fe94dc90db8c7c2cbb1844e4bdaee0c2caae3c349
+  declarationSha256: sha256:617d0c6c80278a9b9f43aaac57eee10643b4784fe0174e8a2237fb9de989b174
   occurrences:
   - file: clusters/re8ch/domains/observability-metering/resources.yaml
     document: 85

@@ -57,25 +57,34 @@ func TestPlatformAdminCapabilitiesUseDirectClusterConnection(t *testing.T) {
 	}
 	found := false
 	for _, capability := range state["capabilities"].([]map[string]any) {
-		if capability["id"] != "platform-cluster" {
+		if capability["id"] != "byoc" {
 			continue
 		}
 		found = true
 		selection, ok := capability["targetSelection"].(map[string]any)
-		if !ok || selection["discoveryTool"] != "byoc_connection_list" || selection["default"] != "re8ch" || selection["kubectlContextFlag"] != "--context" || selection["kubectlTool"] != "platform_kubectl_exec" {
+		if !ok || selection["discoveryTool"] != "byoc_connection_list" || selection["default"] != "re8ch" || selection["parameter"] != "connectionRef" {
 			t.Fatalf("missing managed target selector: %v", capability)
 		}
-		if capability["connection"] != "managed-byoc" || capability["ownership"] != "re8ch-admin" || capability["scope"] != "cluster" || capability["namespaceSelector"] != "*" || capability["grantIndependent"] != true || capability["canRead"] != true || capability["canWrite"] != true || capability["secretValuesReadable"] != false {
-			t.Fatalf("wrong platform capability: %v", capability)
+		if capability["connection"] != "managed-byoc" || capability["ownership"] != "organization" || capability["scope"] != "cluster" || capability["namespaceSelector"] != "*" || capability["grantIndependent"] != true || capability["canRead"] != true || capability["canWrite"] != true || capability["secretValuesReadable"] != false {
+			t.Fatalf("wrong BYOC capability: %v", capability)
+		}
+		tools := capability["tools"].([]string)
+		for _, legacy := range []string{"platform_cluster_bindings_list", "platform_kubectl_exec", "platform_kubernetes_resource_read", "tenant_kubernetes_get"} {
+			if slices.Contains(tools, legacy) {
+				t.Fatalf("legacy provider operation leaked through BYOC: %v", capability)
+			}
+		}
+		if routing := capability["providerRouting"].(map[string]any); routing["mode"] != "internal" {
+			t.Fatalf("provider routing was not internal: %v", capability)
 		}
 	}
 	if !found {
-		t.Fatal("direct platform cluster capability was not published to Re8ch Admin")
+		t.Fatal("BYOC capability was not published to Re8ch Admin")
 	}
 	ordinary := selfServiceCapabilitiesFromState(identity{Tenant: "re8ch", Role: "admin"}, map[string]any{}, nil)
 	for _, capability := range ordinary["capabilities"].([]map[string]any) {
-		if capability["id"] == "platform-cluster" {
-			t.Fatal("direct platform cluster capability leaked to an ordinary tenant admin")
+		if capability["id"] == "byoc" {
+			t.Fatal("admin BYOC capability leaked to an ordinary tenant admin")
 		}
 	}
 }
