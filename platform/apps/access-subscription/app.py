@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode, urlparse
 
-from core import (DEFAULT_NODES, Node, authorization, canonical_subject, clash_meta_import_url, issue_token, mihomo_config, proxy_password,
+from core import (DEFAULT_NODES, Node, SUBSCRIPTION_RENEWAL_GRACE_SECONDS, authorization, canonical_subject, clash_meta_import_url, issue_token, mihomo_config, proxy_password,
                   public_node, shadowrocket_config, shadowrocket_import_url, SHADOWROCKET_PROFILE_REVISION, subscription_body,
                   subscription_headers, v2box_subscription_body, v2box_subscription_import_url, verify_token)
 
@@ -224,11 +224,30 @@ def checked_subscription(path: str) -> tuple[str, dict, dict, str]:
             relative, suffix = relative[:-len(candidate)], candidate
             break
     token = relative.strip("/")
-    payload = verify_token(HMAC_SECRET, token)
+    now = int(time.time())
+    payload = verify_token(HMAC_SECRET, token, now=now,
+                           expiry_grace_seconds=SUBSCRIPTION_RENEWAL_GRACE_SECONDS)
     record = devices_state().get(payload["jti"])
     if not record or not record.get("enabled") or record.get("tokenHash") != hashlib.sha256(token.encode()).hexdigest():
         raise PermissionError("subscription revoked")
     member_for(canonical_subject(record.get("subject"), None, IDENTITY_ALIASES))
+    if int(payload["exp"]) <= now:
+        renewed = issue_token(HMAC_SECRET, payload["sub"], payload["device"], now=now,
+                              token_id=payload["jti"])
+        renewed_payload = verify_token(HMAC_SECRET, renewed, now=now)
+        old_hash = hashlib.sha256(token.encode()).hexdigest()
+        new_hash = hashlib.sha256(renewed.encode()).hexdigest()
+
+        def renew(devices):
+            current = devices.get(payload["jti"])
+            if not current or not current.get("enabled") or current.get("tokenHash") != old_hash:
+                raise PermissionError("subscription revoked")
+            current.update({"expiresAt": renewed_payload["exp"], "tokenHash": new_hash,
+                            "lastSubscriptionAt": now})
+            return dict(current)
+
+        record = update_devices(renew)
+        return renewed, renewed_payload, record, suffix
     return token, payload, record, suffix
 
 
