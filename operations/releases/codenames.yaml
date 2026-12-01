@@ -113,6 +113,11 @@ modules:
       digest: sha256:7ffb822605529fb7881803491e9c855dda092a3024f5edeb476b86f81381d015
     - codename: shield
       digest: sha256:ebe4c9efdd1738affb292285b969c7bdbb73c01faabc52af04ef338831a5b720
+    - codename: ward
+      digest: sha256:aff4e0252fdcdcb9a3910394f8f3c998776286ff3caad52ed7fbc132acea9df7
+      quarantined: missing-or-invalid-signature
+    - codename: watchtower
+      digest: sha256:1410cdf18dd283d800dc5f573a330b9e36883d955ea9d511af3706e666f78412
   clusters/re8ch/components/network/podcidr-fabric:
     releases:
     - codename: bora
