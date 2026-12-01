@@ -10,13 +10,15 @@ import (
 )
 
 type collaborationConnectionInput struct {
-	Action            string   `json:"action" jsonschema:"plan, start, complete, status, list, delegate, cleanup, or revoke"`
-	ConnectionRef     string   `json:"connectionRef,omitempty" jsonschema:"Opaque connection reference returned by this tool"`
-	WorkloadSubject   string   `json:"workloadSubject,omitempty" jsonschema:"Exact verified workload identity subject to authorize for this binding"`
-	Scopes            []string `json:"scopes,omitempty" jsonschema:"Explicit mail.read, mail.send, calendar.read, calendar.respond, contacts.read, files.read permissions"`
-	AuthorizationMode string   `json:"authorizationMode,omitempty" jsonschema:"userhub (default when published) or device"`
-	PlanHash          string   `json:"planHash,omitempty" jsonschema:"Exact current plan hash for start"`
-	IdempotencyKey    string   `json:"idempotencyKey,omitempty" jsonschema:"Stable unique key for start; use a new key to reconnect"`
+	Action                string   `json:"action" jsonschema:"plan, start, complete, status, list, adopt, delegate, cleanup, or revoke"`
+	ConnectionRef         string   `json:"connectionRef,omitempty" jsonschema:"Opaque connection reference returned by this tool"`
+	ProviderCredentialRef string   `json:"providerCredentialRef,omitempty" jsonschema:"Opaque provider-owned credential reference published by the mailbox service instance"`
+	WorkloadSubject       string   `json:"workloadSubject,omitempty" jsonschema:"Exact verified workload identity subject to authorize for this binding"`
+	Scopes                []string `json:"scopes,omitempty" jsonschema:"Explicit mail.read, mail.send, calendar.read, calendar.respond, contacts.read, files.read permissions"`
+	AuthorizationMode     string   `json:"authorizationMode,omitempty" jsonschema:"userhub (default when published) or device"`
+	PlanHash              string   `json:"planHash,omitempty" jsonschema:"Exact current plan hash for start"`
+	IdempotencyKey        string   `json:"idempotencyKey,omitempty" jsonschema:"Stable unique key for start; use a new key to reconnect"`
+	Apply                 bool     `json:"apply,omitempty" jsonschema:"False previews an adoption; true applies the exact reviewed plan"`
 }
 type collaborationQueryInput struct {
 	ConnectionRef string `json:"connectionRef"`
@@ -76,6 +78,8 @@ func (s *server) callCollaborationConnection(ctx context.Context, id identity, i
 		return c.public(), nil
 	case "revoke":
 		return s.revokeCollaboration(ctx, id, in.ConnectionRef)
+	case "adopt":
+		return s.adoptProviderCollaboration(ctx, id, in.ProviderCredentialRef, in.WorkloadSubject, in.Scopes, in.Apply, in.PlanHash, in.IdempotencyKey)
 	case "delegate":
 		return s.delegateCollaboration(ctx, id, in.ConnectionRef, in.WorkloadSubject)
 	case "cleanup":
