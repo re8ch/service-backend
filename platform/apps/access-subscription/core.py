@@ -15,7 +15,8 @@ from urllib.parse import quote, urlencode
 MONTHLY_SOFT_LIMIT = 300 * 1024**3
 AUTH_MAX_STALE_SECONDS = 24 * 60 * 60
 PROFILE_TITLE = "access re8ch com"
-SHADOWROCKET_PROFILE_REVISION = "20261201-locked-publication-1"
+SHADOWROCKET_PROFILE_REVISION = "20261202-subscription-renewal-1"
+SUBSCRIPTION_RENEWAL_GRACE_SECONDS = 30 * 86400
 
 # Client subscriptions are reviewed desired state, not a projection of either
 # Kubernetes cluster. Runtime observations may block a release, but must never
@@ -199,22 +200,25 @@ def b64url_decode(value: str) -> bytes:
     return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
 
 
-def issue_token(secret: bytes, subject: str, device: str, ttl_days: int = 90, now: int | None = None) -> str:
+def issue_token(secret: bytes, subject: str, device: str, ttl_days: int = 90, now: int | None = None,
+                token_id: str | None = None) -> str:
     issued = int(now if now is not None else time.time())
     payload = {"sub": subject, "device": device, "iat": issued, "exp": issued + ttl_days * 86400,
-               "jti": hashlib.sha256(f"{subject}\0{device}\0{issued}\0{secrets.token_hex(8)}".encode()).hexdigest()[:24]}
+               "jti": token_id or hashlib.sha256(f"{subject}\0{device}\0{issued}\0{secrets.token_hex(8)}".encode()).hexdigest()[:24]}
     body = b64url(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode())
     signature = b64url(hmac.new(secret, body.encode(), hashlib.sha256).digest())
     return f"{body}.{signature}"
 
 
-def verify_token(secret: bytes, token: str, now: int | None = None) -> dict:
+def verify_token(secret: bytes, token: str, now: int | None = None,
+                 expiry_grace_seconds: int = 0) -> dict:
     body, signature = token.split(".", 1)
     expected = b64url(hmac.new(secret, body.encode(), hashlib.sha256).digest())
     if not hmac.compare_digest(signature, expected):
         raise ValueError("invalid subscription token")
     payload = json.loads(b64url_decode(body))
-    if int(payload["exp"]) <= int(now if now is not None else time.time()):
+    current = int(now if now is not None else time.time())
+    if int(payload["exp"]) + expiry_grace_seconds <= current:
         raise ValueError("subscription token expired")
     return payload
 
