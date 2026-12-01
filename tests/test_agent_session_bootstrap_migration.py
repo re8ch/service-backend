@@ -43,5 +43,8 @@ def test_bootstrap_migration_preserves_reviewed_owner_sql_and_fixed_identity_tar
     assert env['PGUSER']['valueFrom']['secretKeyRef']['key'] == 'POSTGRES_USER_READ_WRITE'
     assert env['PGPASSWORD']['valueFrom']['secretKeyRef']['name'] == 'supabase-identity-secrets'
     assert 'readback.sql' in identity['args'][0]
+    assert auth['args'][0].index("current_database()='re8ch_identity'") < auth['args'][0].index('/sql/auth-owner.sql')
+    assert "current_user='supabase_auth_admin'" in auth['args'][0]
+    assert identity['args'][0].index("current_user='supabase_admin'") < identity['args'][0].index('/sql/identity-owner.sql')
     assert 'credentialColumns' in cm['data']['readback.sql']
     assert 'pg_get_userbyid' in cm['data']['readback.sql']

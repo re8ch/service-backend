@@ -126,7 +126,8 @@ spec:
         - /bin/sh
         - -ceu
         args:
-        - psql -X -v ON_ERROR_STOP=1 "$GOTRUE_DB_DATABASE_URL" -f /sql/auth-owner.sql
+        - test "$(psql -X -A -t -v ON_ERROR_STOP=1 "$GOTRUE_DB_DATABASE_URL" -c "SELECT current_database()='re8ch_identity'
+          AND current_user='supabase_auth_admin'")" = t; psql -X -v ON_ERROR_STOP=1 "$GOTRUE_DB_DATABASE_URL" -f /sql/auth-owner.sql
         env:
         - name: GOTRUE_DB_DATABASE_URL
           valueFrom:
@@ -151,7 +152,8 @@ spec:
         - /bin/sh
         - -ceu
         args:
-        - psql -X -v ON_ERROR_STOP=1 -f /sql/identity-owner.sql; psql -X -v ON_ERROR_STOP=1 -f /sql/readback.sql
+        - test "$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT current_database()='re8ch_identity' AND current_user='supabase_admin'")"
+          = t; psql -X -v ON_ERROR_STOP=1 -f /sql/identity-owner.sql; psql -X -v ON_ERROR_STOP=1 -f /sql/readback.sql
         env:
         - name: PGHOST
           value: pg-re8ch-primary.pigsty-external.svc.cluster.local
