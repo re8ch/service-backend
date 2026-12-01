@@ -239,10 +239,17 @@ func (s *server) usageSummary(tenant, resource string) (map[string]any, error) {
 		query += ` AND r.resource_ref=?`
 		args = append(args, resource)
 	}
-	query += `)) SELECT json_extract(event_json, '$.meter'), json_extract(event_json, '$.unit'),
-		SUM(CAST(json_extract(event_json, '$.quantity') AS REAL)), COUNT(*),
-		MAX(json_extract(event_json, '$.observedAt'))
-		FROM events GROUP BY 1,2`
+	if s.ledger.postgres() {
+		query += `)) SELECT event_json::jsonb->>'meter', event_json::jsonb->>'unit',
+			SUM((event_json::jsonb->>'quantity')::double precision), COUNT(*),
+			MAX(event_json::jsonb->>'observedAt')
+			FROM events GROUP BY 1,2`
+	} else {
+		query += `)) SELECT json_extract(event_json, '$.meter'), json_extract(event_json, '$.unit'),
+			SUM(CAST(json_extract(event_json, '$.quantity') AS REAL)), COUNT(*),
+			MAX(json_extract(event_json, '$.observedAt'))
+			FROM events GROUP BY 1,2`
+	}
 	rows, err := s.ledger.Query(query, args...)
 	if err != nil {
 		return nil, err
