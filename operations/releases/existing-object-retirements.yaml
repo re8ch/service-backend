@@ -1,0 +1,16 @@
+apiVersion: delivery.re8ch.com/existing-object-retirements/v1alpha1
+kind: ExistingObjectRetirements
+releases:
+  main-delivery-products-anycam:
+  - apiVersion: apps/v1
+    kind: Deployment
+    namespace: anycam
+    name: anycam-r640-minio
+    uid: 7c86438d-f51c-4b78-b608-2ef6cfda2146
+    resourceVersion: '252242110'
+  - apiVersion: v1
+    kind: Service
+    namespace: anycam
+    name: anycam-r640-minio
+    uid: 6fbd451b-7a8c-4f35-968a-0911dafece50
+    resourceVersion: '100543411'

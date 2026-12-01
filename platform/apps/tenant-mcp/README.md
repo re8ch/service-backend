@@ -211,9 +211,12 @@ The standalone pg-re8ch publication is a separate resource server at
 PG Identity bearer and requires active `admin` organization platform-admin
 membership. It never publishes the internal Supabase Studio address or its
 credentials. `pg_re8ch_migration_preview` binds the fixed `pg-re8ch` project,
-migration name and SQL SHA-256 into a plan hash. Only
+migration name, `re8ch_billing` database and SQL SHA-256 into a plan hash. Only
 `pg_re8ch_migration_apply` accepts that exact plan together with a reviewed
-approval ID and idempotency key; raw `apply_migration` is not published.
+approval ID and idempotency key. The server then previews and applies the same
+SQL through the bounded `postgres_admin_sql` backend, so the project-default
+`postgres` database cannot receive tenant-runtime objects. Raw
+`apply_migration` is not published.
 `pg_re8ch_list_migrations`, `pg_re8ch_list_tables`, and
 `pg_re8ch_execute_sql` provide post-apply readback using the upstream schemas,
 through the fixed project backend and reject mutating or multi-statement SQL. SQL and

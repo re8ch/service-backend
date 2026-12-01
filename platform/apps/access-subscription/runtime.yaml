@@ -11,19 +11,6 @@ kind: Role
 metadata: {name: access-subscription}
 rules:
   - {apiGroups: [""], resources: [configmaps], verbs: [get, update]}
-  - {apiGroups: [""], resources: [pods], verbs: [list]}
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata: {name: access-subscription-nodes}
-rules:
-  - {apiGroups: [""], resources: [nodes], verbs: [list]}
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata: {name: access-subscription-nodes}
-subjects: [{kind: ServiceAccount, name: access-subscription, namespace: egress-fabric}]
-roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: access-subscription-nodes}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role

@@ -12,14 +12,14 @@ EXACT_PROFILES = {
     'catalog-runtime-exact-access': 'agent-runtime-exact-catalog-runtime-manager',
     'tenant-service-api-exact-access': 'agent-runtime-exact-tenant-service-api-manager',
 }
-ALL_PROFILES = ('seed-access', *EXACT_PROFILES, 'pg-re8ch-credential-access')
+ALL_PROFILES = ('seed-access', *EXACT_PROFILES, 'pg-re8ch-credential-access', 'pg-re8ch-admin-credential-access')
 DOMAIN_ACCESS_PROFILE = 'agent-domain-access'
 TOOLHIVE_DOMAIN_ACCESS_PROFILE = 'toolhive-domain-access'
 ALL_PROFILES = (*ALL_PROFILES, DOMAIN_ACCESS_PROFILE, TOOLHIVE_DOMAIN_ACCESS_PROFILE)
 
 def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
     text=(ROOT/'.github/workflows/tenant-platform-bootstrap.yml').read_text()
-    assert ('options: [seed-access, pg-re8ch-exact-access, pg-re8ch-credential-access, '
+    assert ('options: [seed-access, pg-re8ch-exact-access, pg-re8ch-credential-access, pg-re8ch-admin-credential-access, '
             'catalog-runtime-exact-access, tenant-service-api-exact-access, '
             'agent-domain-access, toolhive-domain-access]') in text
     assert 'platform-bootstrap-tenant-infrastructure' in text
@@ -37,14 +37,14 @@ def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
             'agent-runtime-domain-tenant-infrastructure') in text
     assert ('rbac.authorization.k8s.io/Role/toolhive-system/'
             'agent-runtime-domain-toolhive-system') in text
-    assert ('seed-access|pg-re8ch-exact-access|pg-re8ch-credential-access|'
+    assert ('seed-access|pg-re8ch-exact-access|pg-re8ch-credential-access|pg-re8ch-admin-credential-access|'
             'catalog-runtime-exact-access|tenant-service-api-exact-access|'
             'agent-domain-access|toolhive-domain-access') in text
     assert 'preview_root=' in text and 'apply_root=' in text
     assert 'preview-operation.json' in text and 'apply-operation.json' in text
     assert 'escalate role/pg-re8ch-mcp-upstream-credential' in text
     assert 'bind role/pg-re8ch-mcp-upstream-credential' in text
-    assert 'get secret/supabase-pg-re8ch-secrets' in text and '= no' in text
+    assert 'get secrets' in text and '= no' in text
     assert 'list secrets -n supabase-pg-re8ch' in text and 'impersonate users' in text
     for role in EXACT_PROFILES.values():
         assert role in text
@@ -234,3 +234,13 @@ def test_legacy_domain_materializer_tracks_current_postgresql_inventory():
     assert ('networking.k8s.io/v1','NetworkPolicy','postgresql-provider') in allowed
     assert ('tenancy.re8ch.com/v1alpha1','TenantServiceInstance','mcp-catalog-runtime') in allowed
     assert ('apps/v1','Deployment','tenant-api') not in allowed
+
+
+def test_pg_migration_admin_credential_grant_is_exact():
+    items = docs('operations/releases/tenant-platform-bootstrap/pg-re8ch-admin-credential-access/resources.yaml')
+    assert len(items) == 2
+    role, binding = items
+    assert role['metadata']['namespace'] == 'toolhive-system'
+    assert role['rules'] == [{'apiGroups':[''], 'resources':['secrets'], 'resourceNames':['ops-mcp-admin-upstream'], 'verbs':['get']}]
+    assert binding['roleRef']['name'] == role['metadata']['name']
+    assert binding['subjects'] == [{'apiGroup':'', 'kind':'ServiceAccount', 'name':'pg-re8ch-mcp', 'namespace':'tenant-infrastructure'}]
