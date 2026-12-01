@@ -184,12 +184,12 @@ def test_open_oauth_release_has_exact_configmap_and_route_access():
               for group in rule['apiGroups']
               for resource in rule['resources']
               for name in rule['resourceNames']}
-    assert ('', 'configmaps', 'supabase-oauth-application-runtime-v1',
+    assert ('', 'configmaps', 'supabase-oauth-application-runtime-v2',
             ('get', 'patch', 'update')) in grants
     assert ('gateway.networking.k8s.io', 'httproutes', 'supabase-identity-open-oauth',
             ('get', 'patch', 'update')) in grants
     assert not any(resource in {'secrets', 'roles', 'rolebindings'} and
-                   name in {'supabase-oauth-application-runtime-v1', 'supabase-identity-open-oauth'}
+                   name in {'supabase-oauth-application-runtime-v2', 'supabase-identity-open-oauth'}
                    for _, resource, name, _ in grants)
 
     import json

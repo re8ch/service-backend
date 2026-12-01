@@ -20,13 +20,13 @@ import (
 const litellmOAuthCallback = "https://litellm.service.re8ch.com/sso/callback"
 
 type platformOAuthApplication struct {
-	Name, Callback, ClientURI, ProjectionTarget string
+	Name, Callback, ClientURI, ProjectionTarget, TokenEndpointAuthMethod string
 }
 
 var platformOAuthApplications = map[string]platformOAuthApplication{
-	"litellm": {"RE8CH LiteLLM", litellmOAuthCallback, "https://litellm.service.re8ch.com", "litellm-gotrue-sso"},
-	"harbor":  {"RE8CH Harbor", "https://registry.re8ch.com/c/oidc/callback", "https://registry.re8ch.com", "harbor-pg-identity-oauth"},
-	"grafana": {"RE8CH Grafana", "https://grafana.service.re8ch.com/grafana/login/generic_oauth", "https://grafana.service.re8ch.com/grafana", "grafana-pg-identity-oauth"},
+	"litellm": {"RE8CH LiteLLM", litellmOAuthCallback, "https://litellm.service.re8ch.com", "litellm-gotrue-sso", "client_secret_basic"},
+	"harbor":  {"RE8CH Harbor", "https://registry.re8ch.com/c/oidc/callback", "https://registry.re8ch.com", "harbor-pg-identity-oauth", "client_secret_post"},
+	"grafana": {"RE8CH Grafana", "https://grafana.service.re8ch.com/grafana/login/generic_oauth", "https://grafana.service.re8ch.com/grafana", "grafana-pg-identity-oauth", "client_secret_basic"},
 }
 
 var oauthApplicationID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
@@ -68,11 +68,12 @@ func callPlatformOAuthRegister(ctx context.Context, token, operationKey string, 
 		return nil, err
 	}
 	payload := map[string]any{
-		"p_name":          application.Name,
-		"p_redirect_uris": []string{application.Callback},
-		"p_operation_key": operationKey,
-		"p_client_uri":    application.ClientURI,
-		"p_client_type":   "confidential",
+		"p_name":                       application.Name,
+		"p_redirect_uris":              []string{application.Callback},
+		"p_operation_key":              operationKey,
+		"p_client_uri":                 application.ClientURI,
+		"p_client_type":                "confidential",
+		"p_token_endpoint_auth_method": application.TokenEndpointAuthMethod,
 	}
 	raw, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/rpc/create_oauth_application", bytes.NewReader(raw))

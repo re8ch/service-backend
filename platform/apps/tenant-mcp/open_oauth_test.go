@@ -18,7 +18,7 @@ func TestOpenOAuthRegisterUsesFixedConfidentialLiteLLMContract(t *testing.T) {
 		if json.NewDecoder(r.Body).Decode(&input) != nil {
 			t.Fatal("invalid request JSON")
 		}
-		if input["p_client_type"] != "confidential" || input["p_client_uri"] != "https://litellm.service.re8ch.com" || input["p_operation_key"] != "issue-3325-initial" {
+		if input["p_client_type"] != "confidential" || input["p_client_uri"] != "https://litellm.service.re8ch.com" || input["p_operation_key"] != "issue-3325-initial" || input["p_token_endpoint_auth_method"] != "client_secret_basic" {
 			t.Fatalf("unexpected request: %#v", input)
 		}
 		redirects := input["p_redirect_uris"].([]any)
@@ -39,13 +39,13 @@ func TestOpenOAuthRegisterUsesFixedConfidentialLiteLLMContract(t *testing.T) {
 }
 
 func TestPlatformOAuthApplicationsUseExactReviewedCallbacks(t *testing.T) {
-	want := map[string]string{
-		"harbor":  "https://registry.re8ch.com/c/oidc/callback",
-		"grafana": "https://grafana.service.re8ch.com/grafana/login/generic_oauth",
+	want := map[string]struct{ callback, method string }{
+		"harbor":  {"https://registry.re8ch.com/c/oidc/callback", "client_secret_post"},
+		"grafana": {"https://grafana.service.re8ch.com/grafana/login/generic_oauth", "client_secret_basic"},
 	}
-	for service, callback := range want {
+	for service, expected := range want {
 		application := platformOAuthApplications[service]
-		if application.Callback != callback || application.ProjectionTarget != service+"-pg-identity-oauth" {
+		if application.Callback != expected.callback || application.ProjectionTarget != service+"-pg-identity-oauth" || application.TokenEndpointAuthMethod != expected.method {
 			t.Fatalf("unsafe %s OAuth application: %#v", service, application)
 		}
 	}
