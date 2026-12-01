@@ -19,8 +19,11 @@ inputs:
   source-sha:
     description: Reviewed product source revision used by create.
     required: false
-  brand-catalog-sha:
-    description: Reviewed brand catalog revision used by create.
+  brand-catalog-git-sha:
+    description: Git revision containing the reviewed brand catalog.
+    required: false
+  brand-catalog-sha256:
+    description: SHA-256 of the exact reviewed public-sites catalog file.
     required: false
   build-config:
     description: Build configuration identity used by create.
@@ -47,9 +50,12 @@ outputs:
   source_sha:
     description: Verified product source revision.
     value: ${{ steps.verify.outputs.source_sha }}
-  brand_catalog_sha:
-    description: Verified brand catalog revision.
-    value: ${{ steps.verify.outputs.brand_catalog_sha }}
+  brand_catalog_git_sha:
+    description: Verified Git revision containing the brand catalog.
+    value: ${{ steps.verify.outputs.brand_catalog_git_sha }}
+  brand_catalog_sha256:
+    description: Verified SHA-256 of the exact brand catalog file.
+    value: ${{ steps.verify.outputs.brand_catalog_sha256 }}
 runs:
   using: composite
   steps:
@@ -72,7 +78,8 @@ runs:
         SITE_ID: ${{ inputs.site-id }}
         DEPLOYMENT_ID: ${{ inputs.deployment-id }}
         SOURCE_SHA: ${{ inputs.source-sha }}
-        BRAND_CATALOG_SHA: ${{ inputs.brand-catalog-sha }}
+        BRAND_CATALOG_GIT_SHA: ${{ inputs.brand-catalog-git-sha }}
+        BRAND_CATALOG_SHA256: ${{ inputs.brand-catalog-sha256 }}
         BUILD_CONFIG: ${{ inputs.build-config }}
       run: |
         set -euo pipefail
@@ -82,7 +89,8 @@ runs:
           --site-id "$SITE_ID" \
           --deployment-id "$DEPLOYMENT_ID" \
           --source-sha "$SOURCE_SHA" \
-          --brand-catalog-sha "$BRAND_CATALOG_SHA" \
+          --brand-catalog-git-sha "$BRAND_CATALOG_GIT_SHA" \
+          --brand-catalog-sha256 "$BRAND_CATALOG_SHA256" \
           --build-config "$BUILD_CONFIG" \
           --github-output "$GITHUB_OUTPUT"
     - id: verify

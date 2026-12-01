@@ -4,13 +4,14 @@
   "title": "RE8CH immutable static-site release manifest",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "siteId", "deploymentId", "sourceSha", "brandCatalogSha", "buildConfig", "createdAt", "artifact"],
+  "required": ["schemaVersion", "siteId", "deploymentId", "sourceSha", "brandCatalogGitSha", "brandCatalogSha256", "buildConfig", "createdAt", "artifact"],
   "properties": {
     "schemaVersion": {"const": "delivery.re8ch.com/static-site-release/v1"},
     "siteId": {"type": "string", "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"},
     "deploymentId": {"type": "string", "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"},
     "sourceSha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
-    "brandCatalogSha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "brandCatalogGitSha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "brandCatalogSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "buildConfig": {"type": "string", "minLength": 1},
     "createdAt": {"type": "string", "format": "date-time"},
     "artifact": {

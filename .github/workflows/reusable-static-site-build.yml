@@ -12,7 +12,10 @@ on:
       build_config:
         required: true
         type: string
-      brand_catalog_sha:
+      brand_catalog_git_sha:
+        required: true
+        type: string
+      brand_catalog_sha256:
         required: true
         type: string
       install_command:
@@ -83,7 +86,8 @@ jobs:
           site-id: ${{ inputs.site_id }}
           deployment-id: ${{ inputs.deployment_id }}
           source-sha: ${{ github.sha }}
-          brand-catalog-sha: ${{ inputs.brand_catalog_sha }}
+          brand-catalog-git-sha: ${{ inputs.brand_catalog_git_sha }}
+          brand-catalog-sha256: ${{ inputs.brand_catalog_sha256 }}
           build-config: ${{ inputs.build_config }}
       - id: upload
         name: Retain immutable release bundle

@@ -20,8 +20,10 @@ on:
         value: ${{ jobs.select.outputs.artifact_sha256 }}
       source_sha:
         value: ${{ jobs.select.outputs.source_sha }}
-      brand_catalog_sha:
-        value: ${{ jobs.select.outputs.brand_catalog_sha }}
+      brand_catalog_git_sha:
+        value: ${{ jobs.select.outputs.brand_catalog_git_sha }}
+      brand_catalog_sha256:
+        value: ${{ jobs.select.outputs.brand_catalog_sha256 }}
       site_id:
         value: ${{ jobs.select.outputs.site_id }}
       deployment_id:
@@ -38,7 +40,8 @@ jobs:
     outputs:
       artifact_sha256: ${{ steps.verify.outputs.artifact_sha256 }}
       source_sha: ${{ steps.verify.outputs.source_sha }}
-      brand_catalog_sha: ${{ steps.verify.outputs.brand_catalog_sha }}
+      brand_catalog_git_sha: ${{ steps.verify.outputs.brand_catalog_git_sha }}
+      brand_catalog_sha256: ${{ steps.verify.outputs.brand_catalog_sha256 }}
       site_id: ${{ steps.verify.outputs.site_id }}
       deployment_id: ${{ steps.verify.outputs.deployment_id }}
     steps:
@@ -66,12 +69,14 @@ jobs:
         env:
           ARTIFACT_SHA256: ${{ steps.verify.outputs.artifact_sha256 }}
           SOURCE_SHA: ${{ steps.verify.outputs.source_sha }}
-          BRAND_CATALOG_SHA: ${{ steps.verify.outputs.brand_catalog_sha }}
+          BRAND_CATALOG_GIT_SHA: ${{ steps.verify.outputs.brand_catalog_git_sha }}
+          BRAND_CATALOG_SHA256: ${{ steps.verify.outputs.brand_catalog_sha256 }}
         run: |
           {
             echo "### Verified static-site promotion input"
             echo "- Bundle SHA-256: \`$ARTIFACT_SHA256\`"
             echo "- Source SHA: \`$SOURCE_SHA\`"
-            echo "- Brand catalog SHA: \`$BRAND_CATALOG_SHA\`"
+            echo "- Brand catalog Git SHA: \`$BRAND_CATALOG_GIT_SHA\`"
+            echo "- Brand catalog file SHA-256: \`$BRAND_CATALOG_SHA256\`"
             echo "The provider deployment job must download this same run, artifact and digest."
           } >> "$GITHUB_STEP_SUMMARY"

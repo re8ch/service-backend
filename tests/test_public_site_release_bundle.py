@@ -21,7 +21,8 @@ def load_module():
 
 release_bundle = load_module()
 SOURCE_SHA = "1" * 40
-CATALOG_SHA = "2" * 40
+CATALOG_GIT_SHA = "2" * 40
+CATALOG_SHA256 = "a" * 64
 CREATED_AT = "2026-12-02T00:00:00Z"
 
 
@@ -41,7 +42,8 @@ def create(output: Path, release: Path, source_sha: str = SOURCE_SHA):
         site_id="example",
         deployment_id="global",
         source_sha=source_sha,
-        brand_catalog_sha=CATALOG_SHA,
+        brand_catalog_git_sha=CATALOG_GIT_SHA,
+        brand_catalog_sha256=CATALOG_SHA256,
         build_config="global-production",
         created_at=CREATED_AT,
     ))
@@ -55,7 +57,8 @@ def test_bundle_is_deterministic_and_matches_schema(tmp_path):
     jsonschema.validate(manifest, SCHEMA, format_checker=jsonschema.FormatChecker())
     verified = release_bundle.verify_release(tmp_path / "release-one", first["artifact_sha256"])
     assert verified["source_sha"] == SOURCE_SHA
-    assert verified["brand_catalog_sha"] == CATALOG_SHA
+    assert verified["brand_catalog_git_sha"] == CATALOG_GIT_SHA
+    assert verified["brand_catalog_sha256"] == CATALOG_SHA256
 
 
 def test_tampered_bundle_is_rejected(tmp_path):

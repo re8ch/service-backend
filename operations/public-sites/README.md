@@ -72,9 +72,10 @@ Product repositories call `reusable-static-site-build.yml` at an immutable
 service-backend commit. The workflow checks out the caller, runs its declared
 build exactly once and retains a deterministic archive with
 `release-manifest.json`. The manifest binds the site and deployment IDs to the
-product source SHA, reviewed brand-catalog SHA, build configuration and bundle
-SHA-256. Global and China builds therefore remain distinct configurations while
-sharing review provenance.
+product source SHA, the Git revision containing the reviewed brand catalog, the
+exact catalog file SHA-256, build configuration and bundle SHA-256. Global and
+China builds therefore remain distinct configurations while sharing review
+provenance.
 
 Promotion and rollback call `reusable-static-site-select.yml` with the original
 workflow run ID, artifact name and accepted bundle SHA-256. Selection runs in
@@ -93,7 +94,8 @@ jobs:
       site_id: example
       deployment_id: global
       build_config: global-production
-      brand_catalog_sha: <reviewed-catalog-sha>
+      brand_catalog_git_sha: <reviewed-catalog-git-sha>
+      brand_catalog_sha256: <reviewed-public-sites-file-sha256>
       build_command: npm run build
       output_directory: dist
       artifact_name: example-global-${{ github.sha }}

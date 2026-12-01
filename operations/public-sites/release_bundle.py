@@ -78,8 +78,8 @@ def validate_manifest(value: object) -> dict:
     if not isinstance(value, dict):
         raise ValueError("release manifest must be an object")
     expected = {
-        "schemaVersion", "siteId", "deploymentId", "sourceSha", "brandCatalogSha",
-        "buildConfig", "createdAt", "artifact",
+        "schemaVersion", "siteId", "deploymentId", "sourceSha", "brandCatalogGitSha",
+        "brandCatalogSha256", "buildConfig", "createdAt", "artifact",
     }
     if set(value) != expected:
         raise ValueError(f"release manifest fields differ: {sorted(set(value) ^ expected)}")
@@ -89,8 +89,10 @@ def validate_manifest(value: object) -> dict:
     _validate_id("deploymentId", value["deploymentId"])
     if not isinstance(value["sourceSha"], str) or not SHA_RE.fullmatch(value["sourceSha"]):
         raise ValueError("sourceSha must be a lowercase 40-character Git SHA")
-    if not isinstance(value["brandCatalogSha"], str) or not SHA_RE.fullmatch(value["brandCatalogSha"]):
-        raise ValueError("brandCatalogSha must be a lowercase 40-character Git SHA")
+    if not isinstance(value["brandCatalogGitSha"], str) or not SHA_RE.fullmatch(value["brandCatalogGitSha"]):
+        raise ValueError("brandCatalogGitSha must be a lowercase 40-character Git SHA")
+    if not isinstance(value["brandCatalogSha256"], str) or not DIGEST_RE.fullmatch(value["brandCatalogSha256"]):
+        raise ValueError("brandCatalogSha256 must be a lowercase SHA-256")
     if not isinstance(value["buildConfig"], str) or not value["buildConfig"].strip():
         raise ValueError("buildConfig must be non-empty")
     try:
@@ -116,8 +118,10 @@ def create_release(args: argparse.Namespace) -> dict:
     deployment_id = _validate_id("deploymentId", args.deployment_id)
     if not SHA_RE.fullmatch(args.source_sha):
         raise ValueError("sourceSha must be a lowercase 40-character Git SHA")
-    if not SHA_RE.fullmatch(args.brand_catalog_sha):
-        raise ValueError("brandCatalogSha must be a lowercase 40-character Git SHA")
+    if not SHA_RE.fullmatch(args.brand_catalog_git_sha):
+        raise ValueError("brandCatalogGitSha must be a lowercase 40-character Git SHA")
+    if not DIGEST_RE.fullmatch(args.brand_catalog_sha256):
+        raise ValueError("brandCatalogSha256 must be a lowercase SHA-256")
     output_directory = args.output_directory.resolve()
     release_dir = args.release_dir.resolve()
     if release_dir.is_relative_to(output_directory):
@@ -132,7 +136,8 @@ def create_release(args: argparse.Namespace) -> dict:
         "siteId": site_id,
         "deploymentId": deployment_id,
         "sourceSha": args.source_sha,
-        "brandCatalogSha": args.brand_catalog_sha,
+        "brandCatalogGitSha": args.brand_catalog_git_sha,
+        "brandCatalogSha256": args.brand_catalog_sha256,
         "buildConfig": args.build_config,
         "createdAt": created_at,
         "artifact": {
@@ -181,7 +186,8 @@ def verify_release(release_dir: Path, expected_sha256: str | None = None) -> dic
         "site_id": manifest["siteId"],
         "deployment_id": manifest["deploymentId"],
         "source_sha": manifest["sourceSha"],
-        "brand_catalog_sha": manifest["brandCatalogSha"],
+        "brand_catalog_git_sha": manifest["brandCatalogGitSha"],
+        "brand_catalog_sha256": manifest["brandCatalogSha256"],
     }
 
 
@@ -202,7 +208,8 @@ def parser() -> argparse.ArgumentParser:
     create.add_argument("--site-id", required=True)
     create.add_argument("--deployment-id", required=True)
     create.add_argument("--source-sha", required=True)
-    create.add_argument("--brand-catalog-sha", required=True)
+    create.add_argument("--brand-catalog-git-sha", required=True)
+    create.add_argument("--brand-catalog-sha256", required=True)
     create.add_argument("--build-config", required=True)
     create.add_argument("--created-at")
     create.add_argument("--github-output", type=Path)
