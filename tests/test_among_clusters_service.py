@@ -135,6 +135,46 @@ def test_byoc_pilot_enables_generation_bound_managed_access_grants():
         assert grant["spec"]["approved"] is True
 
 
+def test_cloud_platform_reads_only_the_reviewed_atlantic_authority_objects():
+    objects = list(yaml.safe_load_all((ROOT / "platform/among-clusters/byoc-pilot.yaml").read_text()))
+    role = next(item for item in objects if item["kind"] == "Role")
+    binding = next(item for item in objects if item["kind"] == "RoleBinding")
+
+    assert role["metadata"] == {
+        "name": "re8ch-cloud-platform-atlantic-broker",
+        "namespace": "byoc-pilot",
+        "annotations": {
+            "peering.re8ch.com/reviewed-grant-uid": "38dfc3fb-3792-4dae-87e9-6be9bad42f2c",
+        },
+        "labels": {
+            "app.kubernetes.io/part-of": "among-clusters",
+            "delivery.re8ch.com/authority": "github-cloud-ssa",
+        },
+    }
+    assert role["rules"] == [
+        {"apiGroups": ["peering.re8ch.com"], "resources": ["managedaccessgrants"],
+         "resourceNames": ["re8ch-atlantic-cloud-admin"], "verbs": ["get", "use"]},
+        {"apiGroups": ["peering.re8ch.com"], "resources": ["serviceadvertisements"],
+         "resourceNames": ["re8ch-atlantic-default-kubernetes"], "verbs": ["get"]},
+        {"apiGroups": ["peering.re8ch.com"], "resources": ["importedservices"],
+         "resourceNames": ["re8ch-atlantic-default-kubernetes-re8ch-atlantic"], "verbs": ["get"]},
+        {"apiGroups": ["peering.re8ch.com"], "resources": ["peers"],
+         "resourceNames": ["re8ch-atlantic"], "verbs": ["get"]},
+        {"apiGroups": ["peering.re8ch.com"], "resources": ["clusteridentities"],
+         "resourceNames": ["re8ch"], "verbs": ["get"]},
+    ]
+    assert binding["roleRef"] == {
+        "apiGroup": "rbac.authorization.k8s.io",
+        "kind": "Role",
+        "name": "re8ch-cloud-platform-atlantic-broker",
+    }
+    assert binding["subjects"] == [{
+        "kind": "ServiceAccount",
+        "name": "re8ch-cloud-platform",
+        "namespace": "ai-operations",
+    }]
+
+
 def test_byoc_pilot_is_provider_star_and_exports_mihomos_explicitly():
     objects = list(yaml.safe_load_all((ROOT / "platform/among-clusters/byoc-pilot.yaml").read_text()))
     names = {(item["kind"], item["metadata"]["name"]) for item in objects}

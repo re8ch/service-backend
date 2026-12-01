@@ -142,3 +142,52 @@ spec:
     - {apiGroups: ["*"], resources: ["*"], verbs: ["*"]}
   approved: true
   revoked: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: re8ch-cloud-platform-atlantic-broker
+  namespace: byoc-pilot
+  annotations:
+    peering.re8ch.com/reviewed-grant-uid: 38dfc3fb-3792-4dae-87e9-6be9bad42f2c
+  labels:
+    app.kubernetes.io/part-of: among-clusters
+    delivery.re8ch.com/authority: github-cloud-ssa
+rules:
+  - apiGroups: [peering.re8ch.com]
+    resources: [managedaccessgrants]
+    resourceNames: [re8ch-atlantic-cloud-admin]
+    verbs: [get, use]
+  - apiGroups: [peering.re8ch.com]
+    resources: [serviceadvertisements]
+    resourceNames: [re8ch-atlantic-default-kubernetes]
+    verbs: [get]
+  - apiGroups: [peering.re8ch.com]
+    resources: [importedservices]
+    resourceNames: [re8ch-atlantic-default-kubernetes-re8ch-atlantic]
+    verbs: [get]
+  - apiGroups: [peering.re8ch.com]
+    resources: [peers]
+    resourceNames: [re8ch-atlantic]
+    verbs: [get]
+  - apiGroups: [peering.re8ch.com]
+    resources: [clusteridentities]
+    resourceNames: [re8ch]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: re8ch-cloud-platform-atlantic-broker
+  namespace: byoc-pilot
+  labels:
+    app.kubernetes.io/part-of: among-clusters
+    delivery.re8ch.com/authority: github-cloud-ssa
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: re8ch-cloud-platform-atlantic-broker
+subjects:
+  - kind: ServiceAccount
+    name: re8ch-cloud-platform
+    namespace: ai-operations
