@@ -697,6 +697,9 @@ def harbor_project(tenant_ref):
 
 PROVIDER_SERVICE_CLASSES = {"database.postgresql.shared.v1", "registry.harbor.v1", "observability.grafana.v1", "application.ledger.v1", "integration.github.enterprise-governance.v1", "infrastructure.ssh-broker.v1", "ai.model-gateway.v1", "collaboration.stalwart.v1", "sandbox.runtime.v1"}
 MULTI_INSTANCE_PROVIDER_CLASSES = {"ai.model-gateway.v1", "collaboration.stalwart.v1", "sandbox.runtime.v1"}
+# Ledger predates the tenant-scoped Harbor naming contract. Keep this migration
+# allowance explicit and finite rather than accepting caller-selected projects.
+HARBOR_LEGACY_PROJECT_ALIASES = {("re8ch", "ledger")}
 ADOPTED_POSTGRESQL_INSTANCES = {
     ("re8ch", "pg-re8ch"),
     ("admin", "pg-identity"),
@@ -836,8 +839,9 @@ def provider_service_spec(tenant_ref, name, request):
                 raise PermissionError("identityUserRef must identify a Supabase user") from None
         if request.get("planRef") == "project-admin" and identity_user is None:
             raise PermissionError("project-admin requires an active human identityUserRef")
-        project = harbor_project(tenant_ref)
-        if parameters.get("project", project) != project:
+        primary_project = harbor_project(tenant_ref)
+        project = parameters.get("project", primary_project)
+        if project != primary_project and (tenant_ref, project) not in HARBOR_LEGACY_PROJECT_ALIASES:
             raise PermissionError("Harbor project is outside the authenticated tenant")
         quota = parameters.get("quotaGiB")
         duration = parameters.get("robotDurationDays", 90)
@@ -1517,7 +1521,13 @@ class Handler(BaseHTTPRequestHandler):
                 adopted_postgresql = service_class == "database.postgresql.shared.v1" and (tenant, name) in ADOPTED_POSTGRESQL_INSTANCES
                 if service_class in PROVIDER_SERVICE_CLASSES and service_class not in MULTI_INSTANCE_PROVIDER_CLASSES and not adopted_postgresql:
                     existing = [item for item in kube().list("tenantserviceinstances", namespace) if item.get("spec", {}).get("tenantRef") == tenant and item.get("spec", {}).get("serviceClass") == service_class and item.get("metadata", {}).get("name") != name and item.get("status", {}).get("phase") != "Deleted"]
+                    if service_class == "registry.harbor.v1":
+                        project = parameters["project"]
+                        existing = [item for item in existing
+                                    if item.get("spec", {}).get("parameters", {}).get("project", harbor_project(tenant)) == project]
                     if existing:
+                        if service_class == "registry.harbor.v1":
+                            raise PermissionError("one active Harbor Registry instance per tenant and project is allowed")
                         raise PermissionError("one active provider service instance per tenant and class is allowed")
                 desired_state = request.get("desiredState", "Ready")
                 lifecycle = {"Ready": "Requested", "Suspended": "Suspended", "Deleted": "Deleting"}.get(desired_state)
