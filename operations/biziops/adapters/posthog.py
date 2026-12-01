@@ -110,13 +110,17 @@ def collect(
                 "evidence": response,
             })
         except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
-            observations.append({
+            failure = {
                 **project,
                 "state": "error",
                 "query": query,
                 "queryPath": query_path,
                 "error": type(error).__name__,
-            })
+            }
+            if isinstance(error, urllib.error.HTTPError):
+                failure["httpStatus"] = error.code
+                failure["httpReason"] = error.reason
+            observations.append(failure)
     states = [item["state"] for item in observations]
     state = (
         "empty" if not states
