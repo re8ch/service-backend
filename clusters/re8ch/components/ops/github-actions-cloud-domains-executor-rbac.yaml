@@ -2569,11 +2569,24 @@ rules:
   - patch
   - update
 - apiGroups:
+  - batch
+  resources:
+  - jobs
+  resourceNames:
+  - supabase-agent-federation-channels-v1
+  - supabase-agent-federation-dispatch-v1
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
   - ''
   resources:
   - configmaps
   resourceNames:
   - ssa-state-identity-access-domain-supabase-identity
+  - supabase-agent-federation-channels-v1
+  - supabase-agent-federation-dispatch-v1
   - supabase-identity-broker-groups-v2
   - supabase-identity-env
   - supabase-identity-kong-config
