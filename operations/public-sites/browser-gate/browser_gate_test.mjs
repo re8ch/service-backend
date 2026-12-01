@@ -80,6 +80,7 @@ test("reusable workflow pins browser image, actions and its own source revision"
   assert.match(workflow, /mcr\.microsoft\.com\/playwright:v1\.65\.2-noble@sha256:[0-9a-f]{64}/);
   assert.match(workflow, /actions\/checkout@[0-9a-f]{40}/);
   assert.match(workflow, /actions\/upload-artifact@[0-9a-f]{40}/);
+  assert.match(workflow, /docker run --rm --init/);
   assert.match(workflow, /repository: \$\{\{ job\.workflow_repository \}\}/);
   assert.match(workflow, /ref: \$\{\{ job\.workflow_sha \}\}/);
   assert.doesNotMatch(workflow, /@main|@master|@v\d/);

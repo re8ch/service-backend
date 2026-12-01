@@ -21,8 +21,6 @@ jobs:
   browser-gate:
     runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
     timeout-minutes: 15
-    container:
-      image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
     steps:
       - name: Check out the pinned browser gate
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -30,24 +28,31 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .re8ch-browser-gate
-      - name: Install the locked test package
-        working-directory: .re8ch-browser-gate/operations/public-sites/browser-gate
-        run: npm ci --ignore-scripts
       - name: Run functional browser scenarios
-        working-directory: .re8ch-browser-gate/operations/public-sites/browser-gate
         env:
           TARGET_URL: ${{ inputs.target_url }}
-          RESULT_DIRECTORY: ${{ runner.temp }}/public-site-browser-gate
           ENFORCE_BUDGETS: ${{ inputs.enforce_performance_budgets }}
+          BROWSER_IMAGE: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
         run: |
-          args=(--url "$TARGET_URL" --output "$RESULT_DIRECTORY")
-          if [[ "$ENFORCE_BUDGETS" == "true" ]]; then args+=(--enforce-budgets); fi
-          node browser_gate.mjs "${args[@]}"
+          work="$RUNNER_TEMP/public-site-browser-gate"
+          mkdir -p "$work"
+          cp -R .re8ch-browser-gate/operations/public-sites/browser-gate/. "$work/"
+          docker run --rm --init --ipc=host --cap-drop=ALL --security-opt=no-new-privileges \
+            --mount "type=bind,source=$work,target=/work" \
+            --env TARGET_URL --env ENFORCE_BUDGETS \
+            "$BROWSER_IMAGE" \
+            bash -euo pipefail -c '
+              cd /work
+              npm ci --ignore-scripts
+              args=(--url "$TARGET_URL" --output /work/results)
+              if [[ "$ENFORCE_BUDGETS" == "true" ]]; then args+=(--enforce-budgets); fi
+              node browser_gate.mjs "${args[@]}"
+            '
       - name: Retain browser evidence
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ${{ inputs.artifact_name }}
-          path: ${{ runner.temp }}/public-site-browser-gate/
+          path: ${{ runner.temp }}/public-site-browser-gate/results/
           if-no-files-found: error
           retention-days: 30
