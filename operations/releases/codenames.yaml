@@ -426,6 +426,14 @@ modules:
       digest: sha256:64f1c21d74d54db62847ede5d6392e174c9f4547deaa61597d946bddac42b960
     - codename: etesian-amber
       digest: sha256:5dc75141e87a565e32f144f81711379a2293a8e393cdbca6475efe3fec6de0ca
+    - codename: mistral-amber
+      digest: sha256:67464933a74f0f8512a9492c296adfbd2379da6209063a202e9784654f080787
+      quarantined: missing-or-invalid-signature
+    - codename: sirocco-amber
+      digest: sha256:de4dae8ae44d2e78364212fb4b9ebb2f6e2047ab3805bbf0053fa2cb3c8c2760
+      quarantined: missing-or-invalid-signature
+    - codename: tramontane-amber
+      digest: sha256:79905ebfc766242c985dcde7bd25d194b5b33efd1d3b37e7a9701406a0600924
   platform/scheduling-fabric:
     releases:
     - codename: atoll
