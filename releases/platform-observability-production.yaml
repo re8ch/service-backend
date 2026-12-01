@@ -1,10 +1,10 @@
 apiVersion: delivery.re8ch.com/v1alpha1
 kind: DomainRelease
 module: platform/observability/production
-codename: zenith-pearl
+codename: focus-silver
 bundle:
   url: oci://registry.re8ch.com/gitops-controlplane/platform-observability-production
-  digest: sha256:d89fcd8edb742cf64e913d86f9e92ace3eea1467d1d5d5ebde2c1d54721fc998
+  digest: sha256:709af9562655b6cf9274817472c0d62c628048d27dcbb37283d34bf0ee147c8e
   signature: github-attestation
   identity: https://github.com/re8ch/service-backend/.github/workflows/domain-oci-release.yml@refs/heads/main
   issuer: https://token.actions.githubusercontent.com
