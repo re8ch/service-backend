@@ -133,8 +133,8 @@ but is not the SQL execution control plane.
 The initial migration is named `tenant_runtime_state_v1_2b93741b`. Dedicated
 migration execution and its `tenant_runtime.admin_database_operations` ledger
 both use the governed `re8ch_billing` backend, independently of the MCP Catalog
-connection. Only the exact reviewed bootstrap name and SQL digest may initialize
-an empty target. If its ledger already exists without the operation record,
+connection. An absent target ledger is rejected; empty-database initialization requires a
+separately reviewed native workflow. If the ledger exists without the operation record,
 recovery verifies the complete base columns, constraints, indexes, RLS policies
 and grants before recording the prior outcome; it does not reapply the SQL.
 Partial or mismatched state fails closed. Read back the target ledger and schema

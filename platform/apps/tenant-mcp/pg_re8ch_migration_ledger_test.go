@@ -53,7 +53,11 @@ func migrationAuditFixture(t *testing.T, db *sql.DB, input map[string]any, proof
 		rows := [][]any{}
 		switch {
 		case strings.Contains(query, "to_regclass"):
-			rows = [][]any{{"present"}}
+			if proof == "absent" {
+				rows = [][]any{{"absent"}}
+			} else {
+				rows = [][]any{{"present"}}
+			}
 		case query == tenantRuntimeBootstrapVerificationSQL:
 			rows = [][]any{{proof}}
 		default:
@@ -90,7 +94,7 @@ func migrationAuditFixture(t *testing.T, db *sql.DB, input map[string]any, proof
 }
 
 func TestBootstrapRecoveryUsesVerifiedTargetLedgerWithoutReapplyingSQL(t *testing.T) {
-	for _, proof := range []string{"verified", "mismatch"} {
+	for _, proof := range []string{"verified", "mismatch", "absent"} {
 		t.Run(proof, func(t *testing.T) {
 			target := migrationFixtureDB(t)
 			upstreamServer := mcp.NewServer(&mcp.Implementation{Name: "target", Version: "1"}, nil)
@@ -126,7 +130,7 @@ func TestBootstrapRecoveryUsesVerifiedTargetLedgerWithoutReapplyingSQL(t *testin
 			if scanErr := target.QueryRow("SELECT count(*) FROM tenant_runtime.admin_database_operations").Scan(&count); scanErr != nil {
 				t.Fatal(scanErr)
 			}
-			if proof == "mismatch" {
+			if proof != "verified" {
 				if err == nil || count != 0 {
 					t.Fatalf("unverified recovery accepted: rows=%d err=%v", count, err)
 				}
@@ -139,6 +143,12 @@ func TestBootstrapRecoveryUsesVerifiedTargetLedgerWithoutReapplyingSQL(t *testin
 			if err != nil || replay.Meta["re8ch.com/idempotent-replay"] != true {
 				t.Fatalf("target audit replay failed: %v", err)
 			}
+			changed := input
+			changed.ApprovalID = "another-approval"
+			if _, _, err = s.applyGovernedPgRe8chMigration(context.Background(), changed, plan, hash); err == nil {
+				t.Fatal("recovery accepted changed approval for existing key")
+			}
+
 		})
 	}
 }

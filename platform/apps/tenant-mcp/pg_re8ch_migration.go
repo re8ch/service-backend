@@ -49,7 +49,7 @@ func pgRe8chMigrationPlan(name, query string) (map[string]any, string, error) {
 		"tool":           "postgres_admin_sql",
 	}
 	if isTenantRuntimeBootstrap(name, plan["sqlSha256"]) {
-		plan["bootstrapPolicy"] = "verify-existing-or-create-empty"
+		plan["bootstrapPolicy"] = "verify-existing-only"
 	}
 	planHash, err := canonicalHash(plan)
 	return plan, planHash, err

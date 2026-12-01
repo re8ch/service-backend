@@ -94,38 +94,36 @@ func (s *server) applyGovernedPgRe8chMigration(ctx context.Context, input pgRe8c
 	if (input.Name == tenantRuntimeBootstrapName || plan["sqlSha256"] == tenantRuntimeBootstrapSHA256) && !bootstrap {
 		return nil, nil, errors.New("bootstrap recovery requires the exact reviewed name and SQL digest")
 	}
-	if !present && !bootstrap {
-		return nil, nil, errors.New("migration target ledger requires the reviewed bootstrap")
+	if !present {
+		return nil, nil, errors.New("migration target ledger is absent; initialization requires a separately reviewed native workflow")
 	}
-	if present {
-		rows, err = s.migrationTargetRows(ctx, "SELECT request_hash,state,result_json FROM tenant_runtime.admin_database_operations WHERE organization_ref='admin' AND idempotency_key="+migrationSQLLiteral(key))
-		if err != nil {
-			return nil, nil, err
-		}
-		if len(rows) > 1 {
-			return nil, nil, errors.New("migration target ledger returned duplicate operations")
-		}
-		if len(rows) == 1 {
-			row := rows[0]
-			if len(row) != 3 || row[0] != requestHash {
-				return nil, nil, errors.New("idempotencyKey was already used for a different migration")
-			}
-			encoded, ok := row[2].(string)
-			if row[1] != "completed" || !ok || encoded == "" {
-				return nil, nil, errors.New("migration outcome is pending; inspect audit evidence before retrying")
-			}
-			var result mcp.CallToolResult
-			if json.Unmarshal([]byte(encoded), &result) != nil {
-				return nil, nil, errors.New("stored migration result is invalid")
-			}
-			if result.Meta == nil {
-				result.Meta = mcp.Meta{}
-			}
-			result.Meta["re8ch.com/idempotent-replay"] = true
-			return &result, nil, nil
-		}
+	rows, err = s.migrationTargetRows(ctx, "SELECT request_hash,state,result_json FROM tenant_runtime.admin_database_operations WHERE organization_ref='admin' AND idempotency_key="+migrationSQLLiteral(key))
+	if err != nil {
+		return nil, nil, err
 	}
-	if bootstrap && present {
+	if len(rows) > 1 {
+		return nil, nil, errors.New("migration target ledger returned duplicate operations")
+	}
+	if len(rows) == 1 {
+		row := rows[0]
+		if len(row) != 3 || row[0] != requestHash {
+			return nil, nil, errors.New("idempotencyKey was already used for a different migration")
+		}
+		encoded, ok := row[2].(string)
+		if row[1] != "completed" || !ok || encoded == "" {
+			return nil, nil, errors.New("migration outcome is pending; inspect audit evidence before retrying")
+		}
+		var result mcp.CallToolResult
+		if json.Unmarshal([]byte(encoded), &result) != nil {
+			return nil, nil, errors.New("stored migration result is invalid")
+		}
+		if result.Meta == nil {
+			result.Meta = mcp.Meta{}
+		}
+		result.Meta["re8ch.com/idempotent-replay"] = true
+		return &result, nil, nil
+	}
+	if bootstrap {
 		rows, err = s.migrationTargetRows(ctx, tenantRuntimeBootstrapVerificationSQL)
 		if err != nil {
 			return nil, nil, err
@@ -141,40 +139,21 @@ func (s *server) applyGovernedPgRe8chMigration(ctx context.Context, input pgRe8c
 		}
 		return result, nil, nil
 	}
-	if !present {
-		rows, err = s.migrationTargetRows(ctx, "SELECT count(*)::text FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='tenant_runtime' AND c.relkind IN ('r','p')")
-		if err != nil {
-			return nil, nil, err
-		}
-		if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0] != "0" {
-			return nil, nil, errors.New("partial bootstrap state requires investigation")
-		}
-	} else {
-		now := stamp()
-		query := fmt.Sprintf("INSERT INTO tenant_runtime.admin_database_operations(organization_ref,idempotency_key,request_hash,state,result_json,created_at,updated_at) VALUES('admin',%s,%s,'pending',NULL,%s,%s)", migrationSQLLiteral(key), migrationSQLLiteral(requestHash), migrationSQLLiteral(now), migrationSQLLiteral(now))
-		if err = s.migrationTargetWrite(ctx, input, query); err != nil {
-			return nil, nil, err
-		}
+	now := stamp()
+	query := fmt.Sprintf("INSERT INTO tenant_runtime.admin_database_operations(organization_ref,idempotency_key,request_hash,state,result_json,created_at,updated_at) VALUES('admin',%s,%s,'pending',NULL,%s,%s)", migrationSQLLiteral(key), migrationSQLLiteral(requestHash), migrationSQLLiteral(now), migrationSQLLiteral(now))
+	if err = s.migrationTargetWrite(ctx, input, query); err != nil {
+		return nil, nil, err
 	}
 	result, err := s.applyPgRe8chMigration(ctx, input)
 	if err != nil {
 		return nil, nil, err
-	}
-	if bootstrap {
-		rows, err = s.migrationTargetRows(ctx, tenantRuntimeBootstrapVerificationSQL)
-		if err != nil {
-			return nil, nil, err
-		}
-		if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0] != "verified" {
-			return nil, nil, errors.New("bootstrap apply did not produce the reviewed schema")
-		}
 	}
 	if result.Meta == nil {
 		result.Meta = mcp.Meta{}
 	}
 	result.Meta["re8ch.com/plan-hash"] = expected
 	result.Meta["re8ch.com/sql-sha256"] = plan["sqlSha256"]
-	if err = s.completeTargetMigration(ctx, input, key, requestHash, result, !present); err != nil {
+	if err = s.completeTargetMigration(ctx, input, key, requestHash, result, false); err != nil {
 		return nil, nil, err
 	}
 	return result, nil, nil
