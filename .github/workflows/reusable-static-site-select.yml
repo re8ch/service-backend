@@ -35,7 +35,7 @@ permissions:
 
 jobs:
   select:
-    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    runs-on: ubuntu-24.04
     environment: ${{ inputs.target_environment }}
     outputs:
       artifact_sha256: ${{ steps.verify.outputs.artifact_sha256 }}

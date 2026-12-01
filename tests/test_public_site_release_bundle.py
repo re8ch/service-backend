@@ -96,6 +96,9 @@ def test_reusable_workflows_build_once_and_select_by_digest():
     build = (ROOT / ".github/workflows/reusable-static-site-build.yml").read_text()
     select = (ROOT / ".github/workflows/reusable-static-site-select.yml").read_text()
     assert "workflow_call:" in build and "workflow_call:" in select
+    assert "runs-on: ubuntu-24.04" in build
+    assert "runs-on: ubuntu-24.04" in select
+    assert "self-hosted" not in build + select
     assert build.count("BUILD_COMMAND") == 2
     assert "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a" in build
     assert "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093" in select

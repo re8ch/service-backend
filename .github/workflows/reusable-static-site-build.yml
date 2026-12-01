@@ -52,7 +52,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    runs-on: ubuntu-24.04
     outputs:
       artifact_name: ${{ inputs.artifact_name }}
       artifact_sha256: ${{ steps.bundle.outputs.artifact_sha256 }}
