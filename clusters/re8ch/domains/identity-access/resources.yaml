@@ -17313,51 +17313,6 @@ ports:
   port: 24443
   protocol: TCP
 ---
-addressType: IPv4
-apiVersion: discovery.k8s.io/v1
-endpoints:
-- addresses:
-  - 10.181.22.79
-  conditions:
-    ready: true
-  zone: shanghai
-- addresses:
-  - 10.181.22.47
-  conditions:
-    ready: true
-  zone: guangzhou
-kind: EndpointSlice
-metadata:
-  labels:
-    endpointslice.kubernetes.io/managed-by: re8ch-gitops
-    kubernetes.io/service-name: ledger-postgrest-ro
-  name: ledger-postgrest-ro
-  namespace: re8ch-ledger
-ports:
-- name: http
-  port: 3080
-  protocol: TCP
----
-addressType: IPv4
-apiVersion: discovery.k8s.io/v1
-endpoints:
-- addresses:
-  - 10.181.22.186
-  conditions:
-    ready: true
-  zone: shanghai
-kind: EndpointSlice
-metadata:
-  labels:
-    endpointslice.kubernetes.io/managed-by: re8ch-gitops
-    kubernetes.io/service-name: ledger-postgrest-rw
-  name: ledger-postgrest-rw
-  namespace: re8ch-ledger
-ports:
-- name: http
-  port: 3080
-  protocol: TCP
----
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
