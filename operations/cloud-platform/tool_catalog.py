@@ -10,6 +10,7 @@ TOOLS = {
     "credentials.litellm-openoauth.project": "project_litellm_openoauth_credential",
     "credentials.harbor-openoauth.project": "project_platform_openoauth_credential",
     "credentials.grafana-openoauth.project": "project_platform_openoauth_credential",
+    "credentials.ledger-postgrest.project": "project_ledger_postgrest_credential",
     "harbor.openoauth.reconcile": "reconcile_harbor_openoauth",
     "mihomos.controllers.list": "mihomos_capabilities.controllers",
     "mihomos.controller.version": "mihomos_capabilities.controller_version",

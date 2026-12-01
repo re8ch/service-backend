@@ -382,6 +382,162 @@ def test_litellm_openoauth_projection_rejects_overrides_and_stale_plan():
     assert exc.value.code == "PLAN_HASH_REQUIRED"
 
 
+def test_ledger_postgrest_projection_is_fixed_verified_and_secret_free(tmp_path):
+    import base64
+
+    inventory_path = tmp_path / "nodes.yaml"
+    inventory_path.write_text("""apiVersion: operations.re8ch.com/v1alpha1
+kind: InfrastructureTargetList
+items:
+  - metadata: {name: domain-ex}
+    spec:
+      transport: ssh
+      address: domain-ex.invalid
+      credentialRef: test-node-ssh
+      capabilities: [k3s-worker]
+""")
+    operation_id = "0123456789abcdef0123"
+    reference = f"credential://postgres/ledger/ledger_pgrst/{operation_id}"
+    password = "p" * 64
+    source = {
+        "metadata": {"labels": {
+            "credentials.re8ch.com/provider": "postgresql",
+            "credentials.re8ch.com/database": "ledger",
+            "credentials.re8ch.com/role": "ledger_pgrst",
+            "credentials.re8ch.com/projection": "domain-ex-postgrest-ledger-api",
+            "credentials.re8ch.com/state": "database-updated",
+        }},
+        "data": {"password": base64.b64encode(password.encode()).decode()},
+    }
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append((argv, kwargs))
+        if "kubectl" in argv[0]:
+            assert ["ledger-postgrest-" + operation_id, "--namespace", "credential-broker"] == [
+                argv[argv.index("secret") + 1], argv[argv.index("--namespace")],
+                argv[argv.index("--namespace") + 1],
+            ]
+            return completed(json.dumps(source))
+        assert argv == [
+            "ssh", "-F", "y", "--", "domain-ex.invalid",
+            "sudo /usr/local/libexec/re8ch-ai/re8ch-host-op ledger-postgrest-project",
+        ]
+        assert kwargs["input"] == password + "\n"
+        return completed(json.dumps({
+            "status": "verified",
+            "configPath": "/etc/postgrest/ledger-api.conf",
+            "service": "postgrest-ledger-api.service",
+            "freshLoginVerified": True,
+            "httpStatus": 200,
+            "pgrst002": False,
+        }))
+
+    service = CloudPlatform(Inventory([inventory_path]), OperationRunner(run), kubeconfig="x", ssh_config="y")
+    preview = service.project_ledger_postgrest_credential(reference)
+    assert preview["applied"] is False and preview["verified"] is False
+    assert password not in json.dumps(preview)
+    applied = service.project_ledger_postgrest_credential(
+        reference, apply=True, plan_hash=preview["planHash"])
+    assert applied["applied"] is True and applied["verified"] is True
+    assert applied["freshLoginVerified"] is True and applied["pgrst002"] is False
+    assert password not in json.dumps(applied)
+    assert len(calls) == 2
+
+
+def test_ledger_postgrest_projection_fails_closed_and_replays_same_reference(tmp_path):
+    import base64
+
+    inventory_path = tmp_path / "nodes.yaml"
+    inventory_path.write_text("""apiVersion: operations.re8ch.com/v1alpha1
+kind: InfrastructureTargetList
+items:
+  - metadata: {name: domain-ex}
+    spec: {transport: ssh, address: domain-ex.invalid, credentialRef: test-node-ssh, capabilities: [k3s-worker]}
+""")
+    reference = "credential://postgres/ledger/ledger_pgrst/0123456789abcdef0123"
+    password = "q" * 64
+    source = {
+        "metadata": {"labels": {
+            "credentials.re8ch.com/provider": "postgresql",
+            "credentials.re8ch.com/database": "ledger",
+            "credentials.re8ch.com/role": "ledger_pgrst",
+            "credentials.re8ch.com/projection": "domain-ex-postgrest-ledger-api",
+            "credentials.re8ch.com/state": "database-updated",
+        }},
+        "data": {"password": base64.b64encode(password.encode()).decode()},
+    }
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append((argv, kwargs))
+        if "kubectl" in argv[0]:
+            return completed(json.dumps(source))
+        return subprocess.CompletedProcess([], 1, '{"status":"incomplete","stage":"http"}', "")
+
+    service = CloudPlatform(Inventory([inventory_path]), OperationRunner(run), kubeconfig="x", ssh_config="y")
+    preview = service.project_ledger_postgrest_credential(reference)
+    for _ in range(2):
+        with pytest.raises(OperationError) as caught:
+            service.project_ledger_postgrest_credential(
+                reference, apply=True, plan_hash=preview["planHash"])
+        assert caught.value.code == "LEDGER_POSTGREST_RECOVERY_INCOMPLETE"
+        assert password not in str(caught.value)
+    ssh_inputs = [kwargs["input"] for argv, kwargs in calls if argv[0] == "ssh"]
+    assert ssh_inputs == [password + "\n", password + "\n"]
+
+
+def test_ledger_postgrest_projection_rejects_unready_broker_state(tmp_path):
+    import base64
+
+    reference = "credential://postgres/ledger/ledger_pgrst/0123456789abcdef0123"
+    source = {
+        "metadata": {"labels": {
+            "credentials.re8ch.com/provider": "postgresql",
+            "credentials.re8ch.com/database": "ledger",
+            "credentials.re8ch.com/role": "ledger_pgrst",
+            "credentials.re8ch.com/projection": "domain-ex-postgrest-ledger-api",
+            "credentials.re8ch.com/state": "pending",
+        }},
+        "data": {"password": base64.b64encode(("q" * 64).encode()).decode()},
+    }
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append(argv)
+        return completed(json.dumps(source))
+
+    service = CloudPlatform(Inventory([NODE_FIXTURE]), OperationRunner(run), kubeconfig="x", ssh_config="y")
+    preview = service.project_ledger_postgrest_credential(reference)
+    with pytest.raises(OperationError) as caught:
+        service.project_ledger_postgrest_credential(
+            reference, apply=True, plan_hash=preview["planHash"])
+    assert caught.value.code == "CREDENTIAL_INVALID"
+    assert len(calls) == 1
+
+
+def test_ledger_postgrest_projection_rejects_state_overrides_and_stale_plan(tmp_path):
+    import importlib.util
+    from runtime import Identity
+
+    spec = importlib.util.spec_from_file_location(
+        "cloud_platform_server_ledger_test", ROOT / "operations/cloud-platform/server.py")
+    server = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(server)
+    service = CloudPlatform(Inventory([NODE_FIXTURE]), OperationRunner(), kubeconfig="x", ssh_config="y")
+    admin = Identity("operator", (server.ADMIN_GROUP,))
+    reference = "credential://postgres/ledger/ledger_pgrst/0123456789abcdef0123"
+    with pytest.raises(OperationError) as caught:
+        server.dispatch(service, "credentials.ledger-postgrest.project", {
+            "credentialRef": reference, "host": "other",
+        }, admin)
+    assert caught.value.code == "INVALID_ARGUMENT"
+    with pytest.raises(OperationError) as caught:
+        service.project_ledger_postgrest_credential(
+            reference, apply=True, plan_hash="0" * 64)
+    assert caught.value.code == "PLAN_HASH_REQUIRED"
+
+
 @pytest.mark.parametrize("service,namespace,target", [
     ("harbor", "harbor", "harbor-pg-identity-oauth"),
     ("grafana", "observability-system", "grafana-pg-identity-oauth"),
