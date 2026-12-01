@@ -162,7 +162,7 @@ func boundProviderArguments(bindingRef string, input map[string]any) (map[string
 }
 
 func (s *server) registerServiceInstanceInvocationTools(ms *mcp.Server) {
-	mcp.AddTool(ms, &mcp.Tool{Name: "service_instance_capabilities", Description: "Discover the live operation schemas exposed by a tenant-owned service instance through a Ready user binding.", Annotations: toolAnnotations("service_instance_capabilities")}, func(ctx context.Context, _ *mcp.CallToolRequest, input serviceInstanceCapabilitiesInput) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(ms, &mcp.Tool{Name: "service_instance_capabilities", Title: "List service instance operations", Description: "List the exact operations and input schemas currently available through a Ready binding for a service instance owned by the active organization. This read-only operation does not invoke the service.", Annotations: toolAnnotations("service_instance_capabilities")}, func(ctx context.Context, _ *mcp.CallToolRequest, input serviceInstanceCapabilitiesInput) (*mcp.CallToolResult, any, error) {
 		id, err := ownerScopedIdentityFrom(ctx)
 		if err != nil {
 			return nil, nil, err
@@ -170,7 +170,7 @@ func (s *server) registerServiceInstanceInvocationTools(ms *mcp.Server) {
 		value, err := s.serviceInstanceCapabilities(ctx, id, input)
 		return nil, value, err
 	})
-	mcp.AddTool(ms, &mcp.Tool{Name: "service_instance_invoke", Description: "Invoke an exact operation returned by service_instance_capabilities. The server binds the active organization, service instance, Ready user binding and its granted scopes before provider dispatch.", Annotations: toolAnnotations("service_instance_invoke")}, func(ctx context.Context, _ *mcp.CallToolRequest, input serviceInstanceInvokeInput) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(ms, &mcp.Tool{Name: "service_instance_invoke", Title: "Run a service instance operation", Description: "Run one exact operation previously returned by service_instance_capabilities. The server fixes the active organization, service instance, Ready binding, provider target, and granted scopes; callers cannot override them.", Annotations: toolAnnotations("service_instance_invoke")}, func(ctx context.Context, _ *mcp.CallToolRequest, input serviceInstanceInvokeInput) (*mcp.CallToolResult, any, error) {
 		id, err := ownerScopedIdentityFrom(ctx)
 		if err != nil {
 			return nil, nil, err
