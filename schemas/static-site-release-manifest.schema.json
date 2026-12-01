@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.re8ch.com/static-site-release-manifest.schema.json",
+  "title": "RE8CH immutable static-site release manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "siteId", "deploymentId", "sourceSha", "brandCatalogSha", "buildConfig", "createdAt", "artifact"],
+  "properties": {
+    "schemaVersion": {"const": "delivery.re8ch.com/static-site-release/v1"},
+    "siteId": {"type": "string", "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"},
+    "deploymentId": {"type": "string", "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"},
+    "sourceSha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "brandCatalogSha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "buildConfig": {"type": "string", "minLength": 1},
+    "createdAt": {"type": "string", "format": "date-time"},
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "sha256", "sizeBytes"],
+      "properties": {
+        "file": {"type": "string", "pattern": "^[^/]+$"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "sizeBytes": {"type": "integer", "minimum": 1}
+      }
+    }
+  }
+}
