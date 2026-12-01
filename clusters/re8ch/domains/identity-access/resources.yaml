@@ -737,7 +737,7 @@ data:
     from urllib.parse import parse_qs, quote, urlencode, urlparse
 
     from core import (DEFAULT_NODES, Node, SUBSCRIPTION_RENEWAL_GRACE_SECONDS, authorization, canonical_subject, clash_meta_import_url, issue_token, mihomo_config, proxy_password,
-                      public_node, shadowrocket_config, shadowrocket_import_url, SHADOWROCKET_PROFILE_REVISION, subscription_body,
+                      public_node, published_nodes, shadowrocket_config, shadowrocket_import_url, SHADOWROCKET_PROFILE_REVISION, subscription_body,
                       subscription_headers, v2box_subscription_body, v2box_subscription_import_url, verify_token)
 
     NAMESPACE = os.getenv("POD_NAMESPACE", "egress-fabric")
@@ -748,7 +748,9 @@ data:
     BASE_URL = os.getenv("PUBLIC_BASE_URL", "https://sub.access.re8ch.com").rstrip("/")
     HMAC_SECRET = Path(os.getenv("HMAC_SECRET_PATH", "/secrets/hmac-key")).read_bytes().strip()
     IDENTITY_ALIASES = json.loads(os.getenv("IDENTITY_ALIASES_JSON", "{}"))
-    OAUTH_ISSUER = "https://db-rw.re8ch.com/auth/v1"
+    OAUTH_BACKEND_URL = os.getenv(
+        "OAUTH_BACKEND_URL", "http://supabase-identity-auth.supabase-identity.svc.cluster.local:9999"
+    ).rstrip("/")
     OAUTH_AUTHORIZE_URL = "https://auth.re8ch.com/auth/v1/oauth/authorize"
     OAUTH_CLIENT_ID = "e93247af-5bc0-4f3d-829b-8a70e0a69d31"
     OAUTH_REDIRECT = BASE_URL + "/oauth/callback"
@@ -860,16 +862,16 @@ data:
 
 
     def subject_from_token(access_token: str) -> str:
-        request = urllib.request.Request(OAUTH_ISSUER + "/user", headers={"Authorization": "Bearer " + access_token})
+        request = urllib.request.Request(OAUTH_BACKEND_URL + "/user", headers={"Authorization": "Bearer " + access_token})
         try:
             with urllib.request.urlopen(request, timeout=5) as response:
                 user = json.load(response)
         except urllib.error.HTTPError as exc:
             if exc.code in (401, 403):
                 raise PermissionError("login required") from exc
-            raise RuntimeError("GoTrue unavailable") from exc
+            raise RuntimeError("identity service temporarily unavailable") from exc
         except (urllib.error.URLError, TimeoutError, ValueError) as exc:
-            raise RuntimeError("GoTrue unavailable") from exc
+            raise RuntimeError("identity service temporarily unavailable") from exc
         if not isinstance(user, dict) or not user.get("id"):
             raise PermissionError("login required")
         github_ids = {str(item.get("id")) for item in user.get("identities", [])
@@ -883,6 +885,10 @@ data:
 
     def login_location() -> str:
         return BASE_URL + "/oauth/start"
+
+
+    def published_status_nodes() -> list[dict]:
+        return [public_node(node) for node in published_nodes(subscription_nodes())]
 
 
     def read_cookie(headers, name: str) -> str:
@@ -1067,10 +1073,13 @@ data:
                     form = urlencode({"grant_type": "authorization_code", "client_id": OAUTH_CLIENT_ID,
                                       "redirect_uri": OAUTH_REDIRECT, "code": code,
                                       "code_verifier": flow["verifier"]}).encode()
-                    request = urllib.request.Request(OAUTH_ISSUER + "/oauth/token", data=form,
+                    request = urllib.request.Request(OAUTH_BACKEND_URL + "/oauth/token", data=form,
                                                      headers={"Content-Type": "application/x-www-form-urlencoded"})
-                    with urllib.request.urlopen(request, timeout=8) as response:
-                        tokens = json.load(response)
+                    try:
+                        with urllib.request.urlopen(request, timeout=8) as response:
+                            tokens = json.load(response)
+                    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, ValueError) as exc:
+                        raise RuntimeError("identity service temporarily unavailable") from exc
                     access_token = tokens.get("access_token")
                     if not isinstance(access_token, str) or not access_token:
                         raise PermissionError("OAuth token missing")
@@ -1122,7 +1131,7 @@ data:
                 if path == "/api/status":
                     cache = auth_state()
                     manifest = json.loads((RULES_ROOT / "current" / "manifest.json").read_text()) if (RULES_ROOT / "current" / "manifest.json").exists() else {}
-                    return self.json(200, {"profile": "access re8ch com", "quota": "300 GB soft", "nodes": [public_node(n) for n in subscription_nodes()],
+                    return self.json(200, {"profile": "access re8ch com", "quota": "300 GB soft", "nodes": published_status_nodes(),
                                            "rulesVersion": manifest.get("version"), "authorizationLastSuccess": cache.get("lastSuccess")})
                 if path == "/api/admin/users":
                     if not member.get("admin"):
@@ -1142,6 +1151,8 @@ data:
                 self.json(503, {"error": "rule snapshot unavailable"})
             except (PermissionError, ValueError) as exc:
                 self.json(401, {"error": str(exc)})
+            except RuntimeError as exc:
+                self.json(503, {"error": str(exc)})
             except Exception as exc:
                 self.json(503, {"error": type(exc).__name__})
 
@@ -2058,7 +2069,7 @@ data:
             time.sleep(5)
 kind: ConfigMap
 metadata:
-  name: access-subscription-code-7md2h2fhb7
+  name: access-subscription-code-g264f5ctbh
   namespace: egress-fabric
 ---
 apiVersion: v1
@@ -8930,7 +8941,7 @@ spec:
       serviceAccountName: access-controller
       volumes:
       - configMap:
-          name: access-subscription-code-7md2h2fhb7
+          name: access-subscription-code-g264f5ctbh
         name: code
       - name: hmac
         secret:
@@ -8997,7 +9008,7 @@ spec:
           type: RuntimeDefault
       volumes:
       - configMap:
-          name: access-subscription-code-7md2h2fhb7
+          name: access-subscription-code-g264f5ctbh
         name: code
       - name: rules
         persistentVolumeClaim:
@@ -9095,7 +9106,7 @@ spec:
       serviceAccountName: access-subscription
       volumes:
       - configMap:
-          name: access-subscription-code-7md2h2fhb7
+          name: access-subscription-code-g264f5ctbh
         name: code
       - name: hmac
         secret:
@@ -9669,7 +9680,7 @@ spec:
       - emptyDir: {}
         name: work
       - configMap:
-          name: access-subscription-code-7md2h2fhb7
+          name: access-subscription-code-g264f5ctbh
         name: app-code
       - name: controller
         secret:
@@ -9842,7 +9853,7 @@ spec:
       - emptyDir: {}
         name: work
       - configMap:
-          name: access-subscription-code-7md2h2fhb7
+          name: access-subscription-code-g264f5ctbh
         name: app-code
       - name: controller
         secret:
