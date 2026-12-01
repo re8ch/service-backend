@@ -81,7 +81,7 @@ def test_headlamp_snapshot_is_current():
     aesthete = next(site for site in payload["sites"] if site["id"] == "aesthete")
     assert {item["id"]: item["status"] for item in aesthete["deployments"]} == {
         "global": "declared-but-missing",
-        "china": "declared-but-missing",
+        "china": "healthy",
     }
 
 

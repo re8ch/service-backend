@@ -58,8 +58,20 @@ data:
                 "provider": "tencent-edgeone",
                 "resource": "re8ch.com"
               },
-              "status": "declared-but-missing",
-              "observed": []
+              "status": "healthy",
+              "observed": [
+                {
+                  "name": "cn.aesthete.re8ch.com",
+                  "hostnames": [
+                    "cn.aesthete.re8ch.com"
+                  ],
+                  "provider": "Tencent EdgeOne",
+                  "delivery": "online",
+                  "origin": "aesthetewebsite-1301339749.cos-website.ap-guangzhou.myqcloud.com",
+                  "dnsMode": "EdgeOne acceleration domain",
+                  "sourceOfTruth": "tccli teo/re8ch.com"
+                }
+              ]
             }
           ]
         },
@@ -358,6 +370,17 @@ data:
           "sourceOfTruth": "aliyun esa/ynzs.com"
         },
         {
+          "name": "jzstudy.ynzs.com",
+          "hostnames": [
+            "jzstudy.ynzs.com"
+          ],
+          "provider": "Aliyun ESA",
+          "delivery": "CDN proxied",
+          "origin": "-",
+          "dnsMode": "A/AAAA",
+          "sourceOfTruth": "aliyun esa/ynzs.com"
+        },
+        {
           "name": "mgr-ro.jz.ynzs.com",
           "hostnames": [
             "mgr-ro.jz.ynzs.com"
@@ -622,6 +645,17 @@ data:
           "sourceOfTruth": "aliyun esa/ynzs.com"
         },
         {
+          "name": "2woodblog.storage.re8ch.com",
+          "hostnames": [
+            "2woodblog.storage.re8ch.com"
+          ],
+          "provider": "Tencent EdgeOne",
+          "delivery": "online",
+          "origin": "2woodblog-1301339749.cos-website.ap-guangzhou.myqcloud.com",
+          "dnsMode": "EdgeOne acceleration domain",
+          "sourceOfTruth": "tccli teo/re8ch.com"
+        },
+        {
           "name": "analytics.re8ch.com",
           "hostnames": [
             "analytics.re8ch.com"
@@ -665,6 +699,17 @@ data:
           "dnsMode": "EdgeOne acceleration domain",
           "sourceOfTruth": "tccli teo/re8ch.com",
           "notes": "Static assets use COS and EdgeOne; dynamic auth paths use the EdgeOne rule and Cloudflare-proxied Cilium origin. The old cluster routes remain for rollback."
+        },
+        {
+          "name": "catalog.re8ch.com",
+          "hostnames": [
+            "catalog.re8ch.com"
+          ],
+          "provider": "Tencent EdgeOne",
+          "delivery": "online",
+          "origin": "re8ch-catalog-1301339749.cos-website.ap-guangzhou.myqcloud.com",
+          "dnsMode": "EdgeOne acceleration domain",
+          "sourceOfTruth": "tccli teo/re8ch.com"
         },
         {
           "name": "cn.anycam.re8ch.com",
@@ -788,6 +833,39 @@ data:
           "sourceOfTruth": "tccli teo/re8ch.com"
         },
         {
+          "name": "re8ch-avatars.storage.re8ch.com",
+          "hostnames": [
+            "re8ch-avatars.storage.re8ch.com"
+          ],
+          "provider": "Tencent EdgeOne",
+          "delivery": "online",
+          "origin": "re8ch-avatars-1301339749.cos.ap-guangzhou.myqcloud.com",
+          "dnsMode": "EdgeOne acceleration domain",
+          "sourceOfTruth": "tccli teo/re8ch.com"
+        },
+        {
+          "name": "registry-re8ch-product.storage.re8ch.com",
+          "hostnames": [
+            "registry-re8ch-product.storage.re8ch.com"
+          ],
+          "provider": "Tencent EdgeOne",
+          "delivery": "online",
+          "origin": "registry-re8ch-product-1301339749.cos-website.ap-guangzhou.myqcloud.com",
+          "dnsMode": "EdgeOne acceleration domain",
+          "sourceOfTruth": "tccli teo/re8ch.com"
+        },
+        {
+          "name": "spacemining-data.storage.re8ch.com",
+          "hostnames": [
+            "spacemining-data.storage.re8ch.com"
+          ],
+          "provider": "Tencent EdgeOne",
+          "delivery": "online",
+          "origin": "spacemining-data-1301339749.cos.ap-guangzhou.myqcloud.com",
+          "dnsMode": "EdgeOne acceleration domain",
+          "sourceOfTruth": "tccli teo/re8ch.com"
+        },
+        {
           "name": "userdata.re8ch.com",
           "hostnames": [
             "userdata.re8ch.com"
@@ -795,6 +873,17 @@ data:
           "provider": "Tencent EdgeOne",
           "delivery": "online",
           "origin": "re8chuserdata-1301339749.cos.ap-hongkong.myqcloud.com",
+          "dnsMode": "EdgeOne acceleration domain",
+          "sourceOfTruth": "tccli teo/re8ch.com"
+        },
+        {
+          "name": "webassets.storage.re8ch.com",
+          "hostnames": [
+            "webassets.storage.re8ch.com"
+          ],
+          "provider": "Tencent EdgeOne",
+          "delivery": "online",
+          "origin": "webassets-1301339749.cos.ap-guangzhou.myqcloud.com",
           "dnsMode": "EdgeOne acceleration domain",
           "sourceOfTruth": "tccli teo/re8ch.com"
         },
