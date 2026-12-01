@@ -232,7 +232,12 @@ def checked_subscription(path: str) -> tuple[str, dict, dict, str]:
     current_token = record and record.get("tokenHash") == token_hash
     predecessor_token = (record and record.get("previousTokenHash") == token_hash
                          and int(record.get("previousTokenExpiresAt", 0)) > now)
-    if not record or not record.get("enabled") or not (current_token or predecessor_token):
+    legacy_renewal_token = (record and record.get("enabled") and int(payload["exp"]) <= now
+                            and not record.get("previousTokenHash")
+                            and payload.get("device") == record.get("name")
+                            and canonical_subject(payload.get("sub"), None, IDENTITY_ALIASES)
+                            == canonical_subject(record.get("subject"), None, IDENTITY_ALIASES))
+    if not record or not record.get("enabled") or not (current_token or predecessor_token or legacy_renewal_token):
         raise PermissionError("subscription revoked")
     member_for(canonical_subject(record.get("subject"), None, IDENTITY_ALIASES))
     if int(payload["exp"]) <= now:
@@ -247,6 +252,14 @@ def checked_subscription(path: str) -> tuple[str, dict, dict, str]:
             if not current or not current.get("enabled"):
                 raise PermissionError("subscription revoked")
             if current.get("tokenHash") == token_hash:
+                current.update({"expiresAt": renewed_payload["exp"], "tokenHash": new_hash,
+                                "previousTokenHash": token_hash,
+                                "previousTokenExpiresAt": predecessor_expires_at,
+                                "lastSubscriptionAt": now})
+            elif (legacy_renewal_token and not current.get("previousTokenHash")
+                  and current.get("name") == payload.get("device")
+                  and canonical_subject(current.get("subject"), None, IDENTITY_ALIASES)
+                  == canonical_subject(payload.get("sub"), None, IDENTITY_ALIASES)):
                 current.update({"expiresAt": renewed_payload["exp"], "tokenHash": new_hash,
                                 "previousTokenHash": token_hash,
                                 "previousTokenExpiresAt": predecessor_expires_at,

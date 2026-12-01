@@ -67,6 +67,37 @@ class LockedPublicationTests(unittest.TestCase):
         self.assertEqual(devices[payload["jti"]]["tokenHash"],
                          __import__("hashlib").sha256(first[0].encode()).hexdigest())
 
+    def test_expired_legacy_client_recovers_after_untracked_renewal(self):
+        token = issue_token(HMAC_SECRET, "hliu74", "mac", ttl_days=1, now=100)
+        payload = verify_token(HMAC_SECRET, token, now=101)
+        devices = {payload["jti"]: {"subject": "hliu74", "name": "mac", "enabled": True,
+                                    "tokenHash": "untracked-renewal"}}
+
+        def update(mutator):
+            return mutator(devices)
+
+        with patch("app.time.time", return_value=100 + 86400 + 10), \
+             patch("app.devices_state", return_value=devices), \
+             patch("app.member_for", return_value={"authorized": True}), \
+             patch("app.update_devices", side_effect=update):
+            renewed, renewed_payload, renewed_record, _suffix = checked_subscription(
+                f"/s/{token}/shadowrocket.conf")
+        self.assertEqual(renewed_payload["jti"], payload["jti"])
+        self.assertEqual(renewed_record["tokenHash"],
+                         __import__("hashlib").sha256(renewed.encode()).hexdigest())
+        self.assertEqual(renewed_record["previousTokenHash"],
+                         __import__("hashlib").sha256(token.encode()).hexdigest())
+
+    def test_expired_legacy_token_must_match_device_identity(self):
+        token = issue_token(HMAC_SECRET, "hliu74", "mac", ttl_days=1, now=100)
+        payload = verify_token(HMAC_SECRET, token, now=101)
+        devices = {payload["jti"]: {"subject": "hliu74", "name": "other", "enabled": True,
+                                    "tokenHash": "untracked-renewal"}}
+        with patch("app.time.time", return_value=100 + 86400 + 10), \
+             patch("app.devices_state", return_value=devices):
+            with self.assertRaises(PermissionError):
+                checked_subscription(f"/s/{token}/shadowrocket.conf")
+
     def test_predecessor_retry_cannot_override_later_rotation(self):
         token = issue_token(HMAC_SECRET, "hliu74", "mac", ttl_days=1, now=100)
         payload = verify_token(HMAC_SECRET, token, now=101)
