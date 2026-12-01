@@ -116,7 +116,8 @@ func TestMCPRequestHandlerPreservesStatefulTenantSessions(t *testing.T) {
 }
 
 func TestPgRe8chMigrationFacadeBindsPlanAdminAndIdempotency(t *testing.T) {
-	var calls atomic.Int32
+	var previewCalls atomic.Int32
+	var applyCalls atomic.Int32
 	upstreamServer := mcp.NewServer(&mcp.Implementation{Name: "supabase-studio", Version: "1"}, nil)
 	mcp.AddTool(upstreamServer, &mcp.Tool{Name: "apply_migration", InputSchema: map[string]any{
 		"type": "object", "additionalProperties": false,
@@ -127,11 +128,8 @@ func TestPgRe8chMigrationFacadeBindsPlanAdminAndIdempotency(t *testing.T) {
 		"required": []any{"name", "query"},
 	}},
 		func(_ context.Context, _ *mcp.CallToolRequest, input map[string]any) (*mcp.CallToolResult, any, error) {
-			calls.Add(1)
-			if _, ok := input["project_id"]; ok || input["name"] != "tenant_runtime_state_v1" || input["query"] != "CREATE TABLE tenant_runtime.test(id bigint);" {
-				t.Fatalf("migration arguments changed: %#v", input)
-			}
-			return nil, map[string]any{"success": true}, nil
+			t.Fatalf("migration escaped the bounded re8ch_billing writer: %#v", input)
+			return nil, nil, nil
 		})
 	mcp.AddTool(upstreamServer, &mcp.Tool{Name: "execute_sql", InputSchema: map[string]any{
 		"type": "object", "additionalProperties": false,
@@ -178,9 +176,38 @@ func TestPgRe8chMigrationFacadeBindsPlanAdminAndIdempotency(t *testing.T) {
 		upstreamHandler.ServeHTTP(w, r)
 	}))
 	defer upstream.Close()
+	adminServer := mcp.NewServer(&mcp.Implementation{Name: "ops-admin", Version: "1"}, nil)
+	mcp.AddTool(adminServer, &mcp.Tool{Name: "postgres_admin_sql"},
+		func(_ context.Context, _ *mcp.CallToolRequest, input map[string]any) (*mcp.CallToolResult, any, error) {
+			if input["database"] != pgRe8chRuntimeDatabase || input["readOnly"] != false ||
+				input["transactional"] != false || input["sql"] != "CREATE TABLE tenant_runtime.test(id bigint);" ||
+				input["approvalId"] != "re8ch/service-backend#3469" || input["idempotencyKey"] != "issue-3469-tenant-runtime-v1" {
+				t.Fatalf("unsafe Admin SQL arguments: %#v", input)
+			}
+			if input["inventoryHash"] == "" {
+				t.Fatal("migration did not bind the current database governance inventory")
+			}
+			if input["apply"] != true {
+				previewCalls.Add(1)
+				return nil, map[string]any{"status": "planned", "database": pgRe8chRuntimeDatabase, "planHash": "backend-plan"}, nil
+			}
+			if input["planHash"] != "backend-plan" {
+				t.Fatalf("apply did not bind the backend preview: %#v", input)
+			}
+			applyCalls.Add(1)
+			return nil, map[string]any{"status": "executed", "database": pgRe8chRuntimeDatabase}, nil
+		})
+	adminUpstream := httptest.NewServer(mcp.NewStreamableHTTPHandler(
+		func(*http.Request) *mcp.Server { return adminServer },
+		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true},
+	))
+	defer adminUpstream.Close()
 
 	registry := filepath.Join(t.TempDir(), "modules.json")
-	writeRegistry(t, registry, map[string]platformBackend{"pg_re8ch": {URL: upstream.URL, AuthMode: "none"}})
+	writeRegistry(t, registry, map[string]platformBackend{
+		"pg_re8ch":  {URL: upstream.URL, AuthMode: "none"},
+		"ops_admin": {URL: adminUpstream.URL, AuthMode: "none"},
+	})
 	t.Setenv("PLATFORM_MODULE_REGISTRY", registry)
 	s := &server{}
 	var err error
@@ -257,7 +284,8 @@ func TestPgRe8chMigrationFacadeBindsPlanAdminAndIdempotency(t *testing.T) {
 		t.Fatalf("preview failed: %#v %v", preview, err)
 	}
 	plan := preview.StructuredContent.(map[string]any)
-	if plan["projectId"] != pgRe8chProjectID || plan["decision"] != "preview" || plan["sqlSha256"] == "" || plan["planHash"] == "" {
+	if plan["projectId"] != pgRe8chProjectID || plan["database"] != pgRe8chRuntimeDatabase ||
+		plan["tool"] != "postgres_admin_sql" || plan["decision"] != "preview" || plan["sqlSha256"] == "" || plan["planHash"] == "" {
 		t.Fatalf("unsafe preview: %#v", plan)
 	}
 	apply := map[string]any{
@@ -271,8 +299,8 @@ func TestPgRe8chMigrationFacadeBindsPlanAdminAndIdempotency(t *testing.T) {
 			t.Fatalf("apply/replay failed: %#v %v", result, callErr)
 		}
 	}
-	if calls.Load() != 1 {
-		t.Fatalf("migration was not idempotent: calls=%d", calls.Load())
+	if previewCalls.Load() != 1 || applyCalls.Load() != 1 {
+		t.Fatalf("migration was not idempotent: previews=%d applies=%d", previewCalls.Load(), applyCalls.Load())
 	}
 
 	changedPlan, _, err := pgRe8chMigrationPlan("tenant_runtime_state_v1", query+" SELECT 1;")
@@ -293,7 +321,7 @@ func TestPgRe8chMigrationFacadeBindsPlanAdminAndIdempotency(t *testing.T) {
 	if err == nil && !conflict.IsError {
 		t.Fatal("idempotencyKey reuse with changed SQL was accepted")
 	}
-	if calls.Load() != 1 {
+	if applyCalls.Load() != 1 {
 		t.Fatal("rejected idempotency conflict reached Supabase")
 	}
 }
