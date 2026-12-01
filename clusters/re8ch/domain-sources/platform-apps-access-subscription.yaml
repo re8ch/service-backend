@@ -5,13 +5,13 @@ metadata:
   namespace: flux-system
   annotations:
     delivery.re8ch.com/module: platform/apps/access-subscription
-    delivery.re8ch.com/codename: aegis-indigo
+    delivery.re8ch.com/codename: bastion-indigo
     delivery.re8ch.com/attestation: github-native
 spec:
   interval: 1m
   url: oci://registry.re8ch.com/gitops-controlplane/platform-apps-access-subscription
   ref:
-    digest: sha256:2fb59e61cf6e48fe9a6ad8c764a8d119ef5a3764c7c2c34fa647e77cea1e9224
+    digest: sha256:19307eaa711ac6888e2d046b88d5a34cf9b3bba77f13970e540aa512a76fa6a4
   secretRef:
     name: gitops-oci-reader
 ---
@@ -22,7 +22,7 @@ metadata:
   namespace: flux-system
   annotations:
     delivery.re8ch.com/module: platform/apps/access-subscription
-    delivery.re8ch.com/codename: aegis-indigo
+    delivery.re8ch.com/codename: bastion-indigo
 spec:
   interval: 1m
   retryInterval: 1m
