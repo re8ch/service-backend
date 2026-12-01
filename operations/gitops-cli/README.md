@@ -20,3 +20,9 @@ Docker credential configuration populated by the workflow login step.
 This command owns artifact transport only. Rendering, signing, signature
 verification, authorization and Kubernetes writes remain separate bounded
 steps in the Cloud SSA pipeline.
+
+Delivery workflows install the commit-addressed Linux release built and
+attested by `8iops/agent-gitops` through `operations/gitops-cli-install.sh`.
+The setup action pins architecture-specific SHA-256 values and does not install
+Go or compile this client at runtime. Repository checkout remains required for
+the reviewed release engine, contracts, schemas, keys, and desired state.

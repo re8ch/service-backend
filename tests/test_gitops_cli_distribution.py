@@ -1,0 +1,85 @@
+import hashlib
+import os
+import platform
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+
+ROOT = Path(__file__).resolve().parents[1]
+ACTION = ROOT / ".github/actions/setup-gitops-cli/action.yml"
+INSTALLER = ROOT / "operations/gitops-cli-install.sh"
+
+
+def test_delivery_action_installs_commit_addressed_cli_without_go_build():
+    text = ACTION.read_text()
+
+    assert "actions/setup-go" not in text
+    assert "go build" not in text
+    assert "operations/gitops-cli-install.sh" in text
+    assert "GITOPS_CLI_VERSION: 7b6044bf9a9e62dd814bba9bf23208a287bac5ae" in text
+    assert "GITOPS_CLI_SHA256_AMD64: 2ee6272fb6703ab4530a8a7983410b3463b7e7b401b009eb1b98012540dcdaca" in text
+    assert "GITOPS_CLI_SHA256_ARM64: d769d67e419bdc293818426a5b240ff6320120c82d5d8c07dfccf4d2e5f857ce" in text
+
+
+def test_delivery_action_is_valid_composite_yaml():
+    action = yaml.safe_load(ACTION.read_text())
+
+    assert action["runs"]["using"] == "composite"
+    assert action["runs"]["steps"][0]["shell"] == "sh"
+
+
+def test_installer_rejects_mutable_versions_and_verifies_checksum():
+    text = INSTALLER.read_text()
+
+    assert 'test "${#version}" -eq 40' in text
+    assert 'test "${#expected}" -eq 64' in text
+    assert "sha256sum --check --status" in text
+    assert "curl --fail" in text
+    assert "https://github.com/8iops/agent-gitops/releases/download" in text
+
+
+@pytest.mark.skipif(platform.system() != "Linux", reason="production installer targets Linux runners")
+def test_installer_accepts_only_the_pinned_binary(tmp_path):
+    version = "a" * 40
+    arch = "amd64" if platform.machine() in {"x86_64", "amd64"} else "arm64"
+    asset = f"gitops-linux-{arch}"
+    release = tmp_path / f"gitops-cli-{version}"
+    release.mkdir()
+    payload = b"pinned-gitops-client\n"
+    (release / asset).write_bytes(payload)
+    destination = tmp_path / "install"
+    env = {
+        **os.environ,
+        "GITOPS_CLI_VERSION": version,
+        "GITOPS_CLI_INSTALL_DIR": str(destination),
+        "GITOPS_CLI_BASE_URL": tmp_path.as_uri(),
+        f"GITOPS_CLI_SHA256_{arch.upper()}": hashlib.sha256(payload).hexdigest(),
+    }
+
+    subprocess.run([str(INSTALLER)], env=env, check=True)
+
+    assert (destination / "gitops").read_bytes() == payload
+
+
+@pytest.mark.skipif(platform.system() != "Linux", reason="production installer targets Linux runners")
+@pytest.mark.parametrize(
+    "base_url,digest",
+    [("file:///does-not-exist", "0" * 64), ("file:///tmp", "g" * 64)],
+)
+def test_installer_fails_closed_for_offline_or_invalid_inputs(tmp_path, base_url, digest):
+    arch = "AMD64" if platform.machine() in {"x86_64", "amd64"} else "ARM64"
+    env = {
+        **os.environ,
+        "GITOPS_CLI_VERSION": "b" * 40,
+        "GITOPS_CLI_INSTALL_DIR": str(tmp_path / "install"),
+        "GITOPS_CLI_BASE_URL": base_url,
+        f"GITOPS_CLI_SHA256_{arch}": digest,
+    }
+
+    result = subprocess.run([str(INSTALLER)], env=env)
+
+    assert result.returncode != 0
+    assert not (tmp_path / "install/gitops").exists()
