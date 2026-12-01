@@ -160,7 +160,7 @@ releases:
   declarationSha256: sha256:3ecc0f0eb2c99c0b1dd853864d4b7fa4dc5da8f7150e3568220cde061848eb0c
   occurrences:
   - file: clusters/re8ch/domains/networking/resources.yaml
-    document: 315
+    document: 317
   - file: platform/advanced-fabric/release.yaml
     document: 2
   classification:
@@ -590,7 +590,7 @@ releases:
   declarationSha256: sha256:2ea96f216b4bd081e14469dce17e8bb2499d67aa4329f0e5833192e0fe1b57f7
   occurrences:
   - file: clusters/re8ch/domains/networking/resources.yaml
-    document: 316
+    document: 318
   - file: platform/public-edge-manager/release.yaml
     document: 2
   classification:
