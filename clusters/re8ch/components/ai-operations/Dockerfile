@@ -15,6 +15,7 @@ COPY clusters/re8ch/components/ai-operations/tenant_control_controller.py /app/t
 COPY clusters/re8ch/components/ai-operations/invocation_token_issuer.py /app/invocation_token_issuer.py
 COPY clusters/re8ch/components/ai-operations/tenant_provider_reconciler.py /app/tenant_provider_reconciler.py
 COPY clusters/re8ch/components/ai-operations/agent_federation_controller.py /app/agent_federation_controller.py
+COPY clusters/re8ch/components/ai-operations/agent_town_supervisor.py /app/agent_town_supervisor.py
 COPY clusters/re8ch/components/ai-operations/tenant_claims.py /app/tenant_claims.py
 COPY operations/tenant-broker/contracts.py /app/tenant_claim_contracts.py
 RUN addgroup -S re8ch && adduser -S -G re8ch -h /var/lib/re8ch-ai-operations re8ch \

@@ -97,6 +97,28 @@ data:
     revoke all on function api.update_agent_child_dispatch(text,text,text,text,text,jsonb) from public, anon, authenticated;
     grant execute on function api.update_agent_child_dispatch(text,text,text,text,text,jsonb) to service_role;
 
+    create or replace function api.agent_child_runs_for_agent(
+      p_agent_ref text, p_task_ref text default null)
+    returns setof jsonb language plpgsql stable security definer
+      set search_path = pg_catalog, pg_temp as $$
+    declare v_tenant text;
+    begin
+      select tenant_ref into v_tenant from core.agent_identities where agent_ref = p_agent_ref;
+      if not found then raise exception 'agent identity is not registered' using errcode = '23503'; end if;
+      return query select jsonb_build_object(
+        'runRef', r.run_ref, 'taskRef', r.task_ref, 'state', r.state,
+        'executorKind', r.executor_kind, 'childAgentRef', r.child_agent_ref,
+        'externalRef', r.external_ref, 'revision', r.revision,
+        'evidenceRefs', r.evidence_refs, 'createdAt', r.created_at, 'updatedAt', r.updated_at)
+      from core.agent_child_runs r
+      where r.tenant_ref = v_tenant and r.parent_agent_ref = p_agent_ref
+        and (p_task_ref is null or r.task_ref = p_task_ref)
+      order by r.created_at desc limit 100;
+    end $$;
+    alter function api.agent_child_runs_for_agent(text,text) owner to supabase_admin;
+    revoke all on function api.agent_child_runs_for_agent(text,text) from public, anon, authenticated;
+    grant execute on function api.agent_child_runs_for_agent(text,text) to service_role;
+
     notify pgrst, 'reload schema';
     commit;
 ---
