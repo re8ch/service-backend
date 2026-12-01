@@ -5,17 +5,13 @@ metadata:
   namespace: flux-system
   annotations:
     delivery.re8ch.com/module: platform/among-clusters
-    delivery.re8ch.com/codename: etesian-amber
+    delivery.re8ch.com/codename: tramontane-amber
+    delivery.re8ch.com/attestation: github-native
 spec:
   interval: 1m
   url: oci://registry.re8ch.com/gitops-controlplane/platform-among-clusters
   ref:
-    digest: sha256:5dc75141e87a565e32f144f81711379a2293a8e393cdbca6475efe3fec6de0ca
-  verify:
-    provider: cosign
-    matchOIDCIdentity:
-    - issuer: ^https://token\.actions\.githubusercontent\.com$
-      subject: ^https://github\.com/re8ch/service\-backend/\.github/workflows/domain\-oci\-release\.yml@refs/heads/main$
+    digest: sha256:79905ebfc766242c985dcde7bd25d194b5b33efd1d3b37e7a9701406a0600924
   secretRef:
     name: gitops-oci-reader
 ---
@@ -26,7 +22,7 @@ metadata:
   namespace: flux-system
   annotations:
     delivery.re8ch.com/module: platform/among-clusters
-    delivery.re8ch.com/codename: etesian-amber
+    delivery.re8ch.com/codename: tramontane-amber
 spec:
   interval: 1m
   retryInterval: 1m
