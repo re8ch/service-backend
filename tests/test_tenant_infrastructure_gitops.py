@@ -76,6 +76,8 @@ def test_go_tenant_api_requires_verified_image_and_isolates_admin_port():
     admin_env = {v["name"]: v.get("value") for v in admin["env"]}
     assert tenant_env["AUTH_DISCOVERY_URL"] == "http://supabase-identity-auth.supabase-identity.svc:9999/.well-known/oauth-authorization-server"
     assert tenant_env["SUPABASE_USER_URL"] == "http://supabase-identity-auth.supabase-identity.svc:9999/user"
+    assert tenant_env["IDENTITY_REST_URL"] == "http://supabase-identity-rest-ro.supabase-identity.svc:3000"
+    assert tenant_env["IDENTITY_REST_RW_URL"] == "http://supabase-identity-rest.supabase-identity.svc:3000"
     assert tenant_env["INVOCATION_TOKEN_ISSUER_URL"] == "http://tenant-control-controller.tenant-infrastructure.svc/v1/invocation-tokens"
     assert tenant_env["INVOCATION_TOKEN_JWKS_URL"] == "http://tenant-control-controller.tenant-infrastructure.svc/.well-known/invocation-jwks.json"
     assert tenant_env["INVOCATION_TOKEN_ISSUER"] == "https://tools.service.re8ch.com/invocation"
