@@ -36,6 +36,15 @@ SCHEMAS: dict[str, dict[str, Any]] = {
     "credentials.harbor-openoauth.project": {"credentialRef": {"type": "string", "pattern": r"^credential://open-oauth/re8ch/[0-9a-f-]{36}$"}, "apply": {"type": "boolean", "default": False}, "planHash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
     "credentials.grafana-openoauth.project": {"credentialRef": {"type": "string", "pattern": r"^credential://open-oauth/re8ch/[0-9a-f-]{36}$"}, "apply": {"type": "boolean", "default": False}, "planHash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
     "harbor.openoauth.reconcile": {"apply": {"type": "boolean", "default": False}, "planHash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+    "harbor.openoauth.identity-migrate": {
+        "bindings": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "object", "properties": {
+            "userId": {"type": "integer", "minimum": 2},
+            "subject": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"},
+            "credentialRef": {"type": "string", "pattern": "^credential://harbor/[a-z0-9](?:[-a-z0-9]*[a-z0-9])?/[0-9a-f]{32}$"},
+        }, "required": ["userId", "subject"], "additionalProperties": False}},
+        "apply": {"type": "boolean", "default": False},
+        "planHash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    },
     "plugin.capabilities.list": {},
     "plugin.operations.list": {"groupVersion": {"type": "string"}},
     "plugin.operation.read": {"groupVersion": {"type": "string"}, "operationId": {"type": "string"}, "schemaHash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "parameters": {"type": "object"}},
@@ -61,7 +70,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
     "workspace.memory-audit": {},
 }
 
-CLUSTER_TOOLS = {name for name in SCHEMAS if name.startswith("kube.")} | {"kubectl.exec", "nodes.list", "nodes.get", "credentials.litellm-openoauth.project", "credentials.harbor-openoauth.project", "credentials.grafana-openoauth.project", "harbor.openoauth.reconcile"}
+CLUSTER_TOOLS = {name for name in SCHEMAS if name.startswith("kube.")} | {"kubectl.exec", "nodes.list", "nodes.get", "credentials.litellm-openoauth.project", "credentials.harbor-openoauth.project", "credentials.grafana-openoauth.project", "harbor.openoauth.reconcile", "harbor.openoauth.identity-migrate"}
 for cluster_tool in CLUSTER_TOOLS:
     SCHEMAS[cluster_tool] = {**SCHEMAS[cluster_tool], "clusterRef": {"type": "string"},
                             "clusterBindingDigest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
@@ -80,7 +89,7 @@ GENERATED_PLUGIN_TOOLS = {
 }
 PRIVILEGED_TOOLS = {*STALWART_ADMIN_BY_NAME, *MIHOMOS_BY_NAME, ANATOMY_DIFF_TOOL["name"], ANATOMY_DIFF_DELETE_TOOL["name"], CILIUM_CIDR_TOOL["name"], CILIUM_CIDR_DELETE_TOOL["name"], *NETWORK_MUTATIONS, "plugin.operation.read", "plugin.operation.http-check", *GENERATED_PLUGIN_TOOLS}
 
-WRITE_TOOLS = {"credentials.stalwart.authority.ensure", "credentials.stalwart.ensure", "credentials.webmail-session.ensure", "credentials.litellm-openoauth.project", "credentials.harbor-openoauth.project", "credentials.grafana-openoauth.project", "harbor.openoauth.reconcile", "node.ssh.exec", "kubectl.exec", "reconcile_control_plane_authentication_config", "kube.resource.apply", "kube.resource.patch", "kube.resource.delete", "workspace.index", "workspace.sync"}
+WRITE_TOOLS = {"credentials.stalwart.authority.ensure", "credentials.stalwart.ensure", "credentials.webmail-session.ensure", "credentials.litellm-openoauth.project", "credentials.harbor-openoauth.project", "credentials.grafana-openoauth.project", "harbor.openoauth.reconcile", "harbor.openoauth.identity-migrate", "node.ssh.exec", "kubectl.exec", "reconcile_control_plane_authentication_config", "kube.resource.apply", "kube.resource.patch", "kube.resource.delete", "workspace.index", "workspace.sync"}
 
 
 PRIVILEGED_TOOLS |= {"clusters.list", "clusters.resolve"}
@@ -95,6 +104,7 @@ REQUIRED = {
     "credentials.litellm-openoauth.project": ["credentialRef"],
     "credentials.harbor-openoauth.project": ["credentialRef"],
     "credentials.grafana-openoauth.project": ["credentialRef"],
+    "harbor.openoauth.identity-migrate": ["bindings"],
     **{f"kube.resource.{verb}": ["resource"] for verb in ("get", "list", "watch", "apply", "patch", "delete")},
 }
 
@@ -204,6 +214,11 @@ def dispatch(service: CloudPlatform, name: str, args: dict[str, Any], identity: 
             raise OperationError("INVALID_ARGUMENT", "only boolean apply and planHash are accepted")
         return service.reconcile_harbor_openoauth(
             apply=args.get("apply", False), plan_hash=args.get("planHash", ""))
+    if name == "harbor.openoauth.identity-migrate":
+        if set(args) - {"bindings", "apply", "planHash"} or not isinstance(args.get("apply", False), bool):
+            raise OperationError("INVALID_ARGUMENT", "only bindings, boolean apply and planHash are accepted")
+        return service.migrate_harbor_openoauth_identities(
+            args.get("bindings", []), apply=args.get("apply", False), plan_hash=args.get("planHash", ""))
     if name == "plugin.operation.http-check":
         from plugin_http_conformance import conformance
         return conformance(service, args.get("groupVersion"), args.get("operationId"), args.get("schemaHash"), args.get("parameters"))
