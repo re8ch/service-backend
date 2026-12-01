@@ -26,9 +26,9 @@
     },
     {
       "repository": "pillars-infra/network-gitops",
-      "revision": "903a1085f74bcba47e5e68305df2abe5ae7805a7",
+      "revision": "91c02084d3e3f47b4b87fda307a0345c02bd01f5",
       "path": "operations/releases/native-authority.json",
-      "sha256": "888de297c41482d76880f58cfbb72962130bfbebd39a574e566cf41cea8b2252"
+      "sha256": "b3089530406699c0498376536f24bf93b93560dd826be71bc89a94f69e70b37e"
     },
     {
       "repository": "pillars-infra/network-gitops",
@@ -43,7 +43,7 @@
       "sha256": "f16b5d24be2d801a8f75afb41ed5d82f887a761fb5d2df1cfeceae487642b49d"
     }
   ],
-  "scope": "Existing-object adoption; no Secret or RBAC writes or escalation. Bootstrap state metadata must not reset acceptance. Retired roles retain no permissions.",
+  "scope": "Existing-object adoption. RBAC adoption is limited to the exact reviewed Atlantic broker Role and RoleBinding; no Secret writes. Bootstrap state metadata must not reset acceptance. Retired roles retain no permissions.",
   "objects": 245,
   "states": 81,
   "platformDiagnosticAccess": [
