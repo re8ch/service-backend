@@ -43,6 +43,7 @@ class Kube:
 
 
 class Harbor:
+    base_url = 'https://registry.re8ch.com/api/v2.0'
     def __init__(self): self.created = 0; self.disabled = []; self.extra_permission = False
     def create_robot(self, project, name, permission, duration, description):
         assert (project, permission, duration) == ('image', 'pull', 30)
@@ -139,3 +140,11 @@ def test_replay_cannot_replace_different_target_uid():
     kube.docs[(p.TARGET_NAMESPACE, p.TARGET_NAME)]['metadata']['uid'] = 'replacement-uid'
     with pytest.raises(PermissionError): p.execute(kube, client, 'operation-3780', True, plan['planHash'])
     assert client.created == 1
+
+
+def test_registry_authority_mismatch_is_rejected_before_native_mutation():
+    kube, client = Kube(), Harbor()
+    plan = p.execute(kube, None, 'operation-3780')
+    client.base_url = 'https://foreign.invalid/api/v2.0'
+    with pytest.raises(PermissionError): p.execute(kube, client, 'operation-3780', True, plan['planHash'])
+    assert client.created == 0 and kube.patches == 0

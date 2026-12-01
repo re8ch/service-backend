@@ -109,6 +109,8 @@ def execute(kube, client, key, apply=False, plan_hash=None):
         return {'state': 'planned', 'planHash': digest, 'credentialRef': REFERENCE,
                 'target': metadata(target), 'project': PROJECT, 'permission': 'pull',
                 'durationDays': 30, 'credentialMaterialReturned': False}
+    if getattr(client, 'base_url', '') != 'https://' + REGISTRY + '/api/v2.0':
+        raise PermissionError('canonical registry authority required')
     replay = (annotations.get(PREFIX + 'idempotency-key') == key
               and annotations.get(PREFIX + 'plan-hash') == plan_hash
               and annotations.get(PREFIX + 'target-uid') == target['metadata']['uid'])
