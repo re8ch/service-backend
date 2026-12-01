@@ -246,7 +246,8 @@
     "bindings": [
       "identity:oauth-web",
       "project:membership",
-      "access:broker-reference"
+      "access:broker-reference",
+      "kubernetes:image-pull-secret"
     ],
     "meters": {
       "artifact_storage": "GiB-hour",
