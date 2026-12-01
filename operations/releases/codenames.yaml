@@ -895,6 +895,17 @@ modules:
       digest: sha256:0e6dc8a9c2788171464aa7e4b9fb9188290ebcb50cb6b5646ce30ee0361eeff3
     - codename: aegis-copper
       digest: sha256:d7b7d73506a91cc51dfccc0f703ff48ab3b3b5be9b45d7f0117fe74c560df926
+    - codename: bastion-copper
+      digest: sha256:fa6a4d87dc91bfe6b751946fdec4b1f691eb66b1aeaece972b76d568487407a9
+      quarantined: missing-or-invalid-signature
+    - codename: citadel-copper
+      digest: sha256:5fa8723571e8a9b9025384226db4d8878e41dfdf34ea3215860e729b5a5a3ce7
+      quarantined: missing-or-invalid-signature
+    - codename: sentinel-copper
+      digest: sha256:2422ecadb88c68f0eb5f3d07e144b2f235c563c2a2c257941759320c67ba527d
+      quarantined: missing-or-invalid-signature
+    - codename: shield-copper
+      digest: sha256:4f9a3537c1153c922a93cbb7f9b4df63fae6bea60ab018d8be5cc01f7158f6ce
   platform/connectool:
     releases:
     - codename: anchor
