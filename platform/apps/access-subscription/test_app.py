@@ -13,7 +13,8 @@ with tempfile.TemporaryDirectory() as directory:
     secret = Path(directory) / "hmac-key"
     secret.write_bytes(b"test-secret")
     with patch.dict(os.environ, {"HMAC_SECRET_PATH": str(secret)}):
-        from app import HMAC_SECRET, PORTAL, checked_subscription, subscription_nodes
+        from app import (HMAC_SECRET, OAUTH_AUTHORIZE_URL, OAUTH_BACKEND_URL, PORTAL,
+                         checked_subscription, published_status_nodes, subscription_nodes)
 from core import issue_token, verify_token
 
 
@@ -24,6 +25,19 @@ class LockedPublicationTests(unittest.TestCase):
     def test_portal_keeps_supported_import_guidance(self):
         self.assertIn("v2rayN 的 Mihomo 核心", PORTAL)
         self.assertIn("${esc(j.mihomoURL)}</code>", PORTAL)
+
+    def test_server_side_identity_calls_stay_inside_main_cluster(self):
+        self.assertEqual(OAUTH_BACKEND_URL,
+                         "http://supabase-identity-auth.supabase-identity.svc.cluster.local:9999")
+        self.assertEqual(OAUTH_AUTHORIZE_URL, "https://auth.re8ch.com/auth/v1/oauth/authorize")
+        self.assertNotIn("netbird", OAUTH_AUTHORIZE_URL.lower())
+        self.assertNotIn("access.re8ch.com", OAUTH_AUTHORIZE_URL.removeprefix("https://auth.re8ch.com"))
+
+    def test_status_exposes_only_reviewed_publications(self):
+        nodes = published_status_nodes()
+        self.assertEqual(len(nodes), 6)
+        self.assertNotIn("access.re8ch.com", {node["server"] for node in nodes})
+        self.assertFalse(any("netbird" in str(node).lower() for node in nodes))
 
     def test_expired_enabled_device_renews_in_place(self):
         token = issue_token(HMAC_SECRET, "hliu74", "mac", ttl_days=1, now=100)
