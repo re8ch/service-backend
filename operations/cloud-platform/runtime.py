@@ -33,6 +33,9 @@ AUTH_CONFIG_PATH = "clusters/re8ch/components/ops/dex-dual-issuer-authentication
 AUTH_RECONCILER_PATH = "clusters/re8ch/components/ops/authentication-config-reconciler.yaml"
 COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
 OPEN_OAUTH_REF = re.compile(r"^credential://open-oauth/re8ch/([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$")
+HARBOR_CREDENTIAL_REF = re.compile(r"^credential://harbor/([a-z0-9](?:[-a-z0-9]*[a-z0-9])?)/([0-9a-f]{32})$")
+UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+HARBOR_OIDC_ISSUER = "https://db-rw.re8ch.com/auth/v1"
 PG_RE8CH_EXECUTOR_ROLE_DIGEST = "bda0c24c08c00bb7cb3299edeae4df73560c12fd36182c1ff936ce0c04757551"
 SUPABASE_IDENTITY_EXECUTOR_ROLE_DIGEST = "939f5a31e441870925faf46ee78ef37c08510d769c778a7dc50f40ea3ce89aca"
 REVIEWED_ROLE_TAKEOVERS = {
@@ -442,6 +445,15 @@ class CloudPlatform:
                                              plan_hash: str = "") -> dict[str, Any]:
         return self.project_platform_openoauth_credential(credential_ref, "litellm", apply=apply, plan_hash=plan_hash)
 
+    def _harbor_secret(self, name: str, key: str) -> str:
+        response = self._kubectl(["get", "secret", name, "--namespace", "harbor", "-o", "json"])
+        if response["exitCode"]:
+            raise OperationError("CREDENTIAL_UNAVAILABLE", f"required Harbor credential {name} is unavailable")
+        try:
+            return base64.b64decode(json.loads(response["stdout"])["data"][key], validate=True).decode()
+        except (KeyError, ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise OperationError("CREDENTIAL_INVALID", f"required Harbor credential {name} is invalid") from exc
+
     def reconcile_harbor_openoauth(self, *, apply: bool = False, plan_hash: str = "") -> dict[str, Any]:
         """Switch Harbor web authentication to the fixed pg-identity OIDC client."""
         plan = {
@@ -458,18 +470,9 @@ class CloudPlatform:
         if not apply:
             return result
 
-        def secret(name: str, key: str) -> str:
-            response = self._kubectl(["get", "secret", name, "--namespace", "harbor", "-o", "json"])
-            if response["exitCode"]:
-                raise OperationError("CREDENTIAL_UNAVAILABLE", f"required Harbor credential {name} is unavailable")
-            try:
-                return base64.b64decode(json.loads(response["stdout"])["data"][key], validate=True).decode()
-            except (KeyError, ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-                raise OperationError("CREDENTIAL_INVALID", f"required Harbor credential {name} is invalid") from exc
-
-        admin_password = secret("harbor-core-env", "HARBOR_ADMIN_PASSWORD")
-        client_id = secret("harbor-pg-identity-oauth", "client-id")
-        client_secret = secret("harbor-pg-identity-oauth", "client-secret")
+        admin_password = self._harbor_secret("harbor-core-env", "HARBOR_ADMIN_PASSWORD")
+        client_id = self._harbor_secret("harbor-pg-identity-oauth", "client-id")
+        client_secret = self._harbor_secret("harbor-pg-identity-oauth", "client-secret")
         payload = {
             "auth_mode": "oidc_auth", "primary_auth_mode": True,
             "oidc_name": "RE8CH User Hub", "oidc_endpoint": "https://db-rw.re8ch.com/auth/v1",
@@ -498,6 +501,187 @@ class CloudPlatform:
         if any((observed.get(key) or {}).get("value") != value for key, value in required.items()):
             raise OperationError("HARBOR_OAUTH_VERIFY_FAILED", "Harbor did not retain the reviewed OIDC configuration")
         return {**result, "applied": True, "verified": True}
+
+    def _harbor_sql(self, sql: str) -> str:
+        result = self._kubectl([
+            "exec", "-i", "deployment/harbor-postgresql", "--namespace", "harbor", "--",
+            "psql", "-X", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "registry", "-A", "-t", "-f", "-",
+        ], stdin=sql)
+        if result["exitCode"]:
+            raise OperationError("HARBOR_IDENTITY_MIGRATION_FAILED", "Harbor identity database operation failed")
+        return result["stdout"].strip()
+
+    def _harbor_identity_inventory(self) -> dict[str, int]:
+        sql = """
+SELECT json_build_object(
+  'activeNonAdminUsers', (SELECT count(*) FROM harbor_user WHERE deleted=false AND sysadmin_flag=false),
+  'projectMemberships', (SELECT count(*) FROM project_member WHERE entity_type='u'),
+  'nonAdminProjectMemberships', (
+    SELECT count(*) FROM project_member pm JOIN harbor_user hu ON hu.user_id=pm.entity_id
+    WHERE pm.entity_type='u' AND hu.deleted=false AND hu.sysadmin_flag=false
+  ),
+  'oidcUsers', (SELECT count(*) FROM oidc_user)
+)::text
+""".strip()
+        try:
+            value = json.loads(self._harbor_sql(sql))
+            return {key: int(value[key]) for key in (
+                "activeNonAdminUsers", "projectMemberships", "nonAdminProjectMemberships", "oidcUsers")}
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise OperationError("HARBOR_IDENTITY_INVENTORY_INVALID", "Harbor identity inventory is invalid") from exc
+
+    @staticmethod
+    def _normalize_harbor_identity_bindings(bindings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not isinstance(bindings, list) or len(bindings) != 4:
+            raise OperationError("INVALID_ARGUMENT", "exactly four verified Harbor identity bindings are required")
+        normalized = []
+        user_ids, subjects = set(), set()
+        for item in bindings:
+            if not isinstance(item, dict) or set(item) - {"userId", "subject", "credentialRef"}:
+                raise OperationError("INVALID_ARGUMENT", "Harbor identity binding fields are invalid")
+            user_id, subject = item.get("userId"), item.get("subject")
+            credential_ref = item.get("credentialRef", "")
+            if not isinstance(user_id, int) or isinstance(user_id, bool) or user_id <= 1:
+                raise OperationError("INVALID_ARGUMENT", "Harbor identity userId must identify a non-admin user")
+            if not isinstance(subject, str) or not UUID.fullmatch(subject):
+                raise OperationError("INVALID_ARGUMENT", "Harbor identity subject must be a canonical UUID")
+            if credential_ref and (not isinstance(credential_ref, str) or not HARBOR_CREDENTIAL_REF.fullmatch(credential_ref)):
+                raise OperationError("INVALID_ARGUMENT", "Harbor credentialRef is invalid")
+            if user_id in user_ids or subject in subjects:
+                raise OperationError("INVALID_ARGUMENT", "Harbor identity bindings must be one-to-one")
+            user_ids.add(user_id)
+            subjects.add(subject)
+            normalized.append({"userId": user_id, "subject": subject, **({"credentialRef": credential_ref} if credential_ref else {})})
+        return sorted(normalized, key=lambda item: item["userId"])
+
+    def _harbor_bound_users(self, bindings: list[dict[str, Any]]) -> tuple[dict[int, str], dict[int, str]]:
+        ids = ",".join(str(item["userId"]) for item in bindings)
+        users = {}
+        for line in self._harbor_sql(
+            f"SELECT user_id,username FROM harbor_user WHERE deleted=false AND sysadmin_flag=false AND user_id IN ({ids}) ORDER BY user_id"
+        ).splitlines():
+            if line:
+                user_id, username = line.split("|", 1)
+                users[int(user_id)] = username
+        existing = {}
+        for line in self._harbor_sql(
+            f"SELECT user_id,subiss FROM oidc_user WHERE user_id IN ({ids}) ORDER BY user_id"
+        ).splitlines():
+            if line:
+                user_id, subiss = line.split("|", 1)
+                existing[int(user_id)] = subiss
+        return users, existing
+
+    def _harbor_oidc_secret(self, binding: dict[str, Any], username: str) -> str:
+        credential_ref = binding.get("credentialRef")
+        if not credential_ref:
+            return base64.b64encode(secrets.token_bytes(32)).decode()
+        match = HARBOR_CREDENTIAL_REF.fullmatch(credential_ref)
+        tenant, credential_id = match.groups()
+        result = self._kubectl(["get", "secret", "harbor-" + credential_id, "--namespace", "credential-broker", "-o", "json"])
+        if result["exitCode"]:
+            raise OperationError("CREDENTIAL_UNAVAILABLE", "managed Harbor credential is unavailable")
+        try:
+            secret = json.loads(result["stdout"])
+            labels, data = secret["metadata"]["labels"], secret["data"]
+            secret_username = base64.b64decode(data["username"], validate=True).decode()
+            encoded_password = data["password"]
+            base64.b64decode(encoded_password, validate=True)
+            if (labels.get("credentials.re8ch.com/provider") != "harbor"
+                    or labels.get("credentials.re8ch.com/tenant") != tenant
+                    or labels.get("credentials.re8ch.com/type") != "human"
+                    or secret_username != username):
+                raise ValueError
+        except (KeyError, TypeError, ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise OperationError("CREDENTIAL_INVALID", "managed Harbor credential contract is invalid") from exc
+        return encoded_password
+
+    def migrate_harbor_openoauth_identities(self, bindings: list[dict[str, Any]], *, apply: bool = False,
+                                            plan_hash: str = "") -> dict[str, Any]:
+        """Bind verified pg-identity subjects to existing Harbor IDs and switch OIDC without rewriting memberships."""
+        bindings = self._normalize_harbor_identity_bindings(bindings)
+        inventory = self._harbor_identity_inventory()
+        if inventory["activeNonAdminUsers"] != 18 or inventory["projectMemberships"] != 52 or inventory["nonAdminProjectMemberships"] != 18:
+            raise OperationError("HARBOR_IDENTITY_INVENTORY_CHANGED", "Harbor users or project memberships changed; review a new migration")
+        users, existing = self._harbor_bound_users(bindings)
+        if set(users) != {item["userId"] for item in bindings}:
+            raise OperationError("HARBOR_IDENTITY_BINDING_INVALID", "a reviewed Harbor user is absent or inactive")
+        desired = {item["userId"]: item["subject"] + HARBOR_OIDC_ISSUER for item in bindings}
+        if any(existing.get(user_id) not in {None, subiss} for user_id, subiss in desired.items()):
+            raise OperationError("HARBOR_IDENTITY_BINDING_CONFLICT", "an existing Harbor OIDC identity differs from the reviewed subject")
+        if inventory["oidcUsers"] not in {0, 4} or (inventory["oidcUsers"] == 4 and existing != desired):
+            raise OperationError("HARBOR_IDENTITY_BINDING_CONFLICT", "Harbor contains an unreviewed OIDC identity binding")
+        plan = {
+            "target": "harbor/registry", "issuer": HARBOR_OIDC_ISSUER,
+            "identityBindings": bindings,
+            "activeNonAdminUsers": 18, "boundUsers": 4, "preservedUnboundUsers": 14,
+            "projectMemberships": 52, "nonAdminProjectMemberships": 18,
+            "membershipMutation": False, "localAdministratorRecovery": True,
+        }
+        expected = hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        result = {"applied": False, "planHash": expected, "plan": plan}
+        if not apply:
+            return result
+        if plan_hash != expected:
+            raise OperationError("PLAN_HASH_REQUIRED", "apply requires the exact preview planHash")
+
+        active_ids_text = self._harbor_sql(
+            "SELECT string_agg(user_id::text,',' ORDER BY user_id) FROM harbor_user WHERE deleted=false AND sysadmin_flag=false"
+        )
+        if not re.fullmatch(r"[0-9]+(?:,[0-9]+){17}", active_ids_text):
+            raise OperationError("HARBOR_IDENTITY_INVENTORY_CHANGED", "Harbor active user set changed during migration")
+
+        created = [item for item in bindings if item["userId"] not in existing]
+        if created:
+            values = []
+            for item in created:
+                encoded_secret = self._harbor_oidc_secret(item, users[item["userId"]])
+                if not re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", encoded_secret):
+                    raise OperationError("CREDENTIAL_INVALID", "managed Harbor credential encoding is invalid")
+                values.append(
+                    f"({item['userId']},'{encoded_secret}','{desired[item['userId']]}',current_timestamp,current_timestamp)"
+                )
+            self._harbor_sql(
+                "INSERT INTO oidc_user (user_id,secret,subiss,creation_time,update_time) VALUES " + ",".join(values)
+            )
+
+        compensation_error = None
+        migration_error = None
+        try:
+            self._harbor_sql("UPDATE harbor_user SET deleted=true WHERE deleted=false AND sysadmin_flag=false")
+            preview = self.reconcile_harbor_openoauth()
+            self.reconcile_harbor_openoauth(apply=True, plan_hash=preview["planHash"])
+        except Exception as exc:
+            migration_error = exc
+            try:
+                admin_password = self._harbor_secret("harbor-core-env", "HARBOR_ADMIN_PASSWORD")
+                authorization = "Basic " + base64.b64encode(f"admin:{admin_password}".encode()).decode()
+                request = urllib.request.Request(
+                    "https://registry.re8ch.com/api/v2.0/configurations",
+                    data=json.dumps({"auth_mode": "db_auth", "primary_auth_mode": True}).encode(), method="PUT",
+                    headers={"Authorization": authorization, "Accept": "application/json", "Content-Type": "application/json"})
+                with urllib.request.urlopen(request, timeout=30) as response:
+                    if response.status not in {200, 201}:
+                        raise RuntimeError
+                if created:
+                    created_ids = ",".join(str(item["userId"]) for item in created)
+                    self._harbor_sql(f"DELETE FROM oidc_user WHERE user_id IN ({created_ids})")
+            except Exception as exc2:
+                compensation_error = exc2
+        finally:
+            self._harbor_sql(f"UPDATE harbor_user SET deleted=false WHERE user_id IN ({active_ids_text})")
+        if compensation_error:
+            raise OperationError("HARBOR_IDENTITY_COMPENSATION_FAILED", "Harbor identity migration compensation failed") from compensation_error
+        if migration_error:
+            raise migration_error
+
+        verified = self._harbor_identity_inventory()
+        _, observed = self._harbor_bound_users(bindings)
+        if (verified != {"activeNonAdminUsers": 18, "projectMemberships": 52,
+                        "nonAdminProjectMemberships": 18, "oidcUsers": 4} or observed != desired):
+            raise OperationError("HARBOR_IDENTITY_VERIFY_FAILED", "Harbor identity or membership verification failed")
+        return {**result, "applied": True, "verified": True,
+                "activeNonAdminUsers": 18, "oidcUsers": 4, "projectMemberships": 52}
 
     def ensure_webmail_session_secret(self, *, apply: bool = False) -> dict[str, Any]:
         """Create the reviewed system credential without accepting or returning values."""
