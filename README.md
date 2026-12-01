@@ -11,6 +11,35 @@ artifacts; Headlamp and observability systems expose live state.
 
 The bounded cloud SSA executor is the sole cluster delivery writer.
 
+## Use the GitOps CLI
+
+`gitops` is the supported command-line entry point for repository delivery.
+Use it instead of the Flux CLI in local automation and GitHub Actions. Published
+Linux binaries are commit-addressed, attested, and installed with POSIX shell
+plus an architecture-specific SHA-256 check; using the client does not require
+Go, `actions/setup-go`, or a runtime build.
+
+Repository configuration remains declarative. Existing Kubernetes
+`kustomization.yaml` files, rendered YAML, and `ReleaseContract` documents enter
+the delivery path as follows:
+
+```text
+kustomization.yaml + reviewed source
+  → deterministic render
+  → gitops artifact push/pull by immutable digest
+  → signature and ReleaseContract authorization
+  → bounded Cloud SSA apply
+  → Kubernetes readback and receipt
+```
+
+`gitops` transports the immutable artifact; it does not write Kubernetes
+directly. Kubernetes Kustomize configuration is also distinct from the retired
+Flux `Kustomization` custom resource. Flux APIs are not a supported runtime
+entry point, and residual Flux wrapper declarations are retirement debt rather
+than executable desired state.
+
+Start with the [GitOps CLI guide](operations/gitops-cli/README.md).
+
 ## Collaboration model
 
 Every change follows one connected context chain:
@@ -65,6 +94,7 @@ approved secret systems contain values.
 
 ## Entry points
 
+- GitOps CLI and Kustomize delivery: [`operations/gitops-cli/README.md`](operations/gitops-cli/README.md)
 - External project delivery: [`runbooks/external-project-deployment.md`](runbooks/external-project-deployment.md)
 - Service public-path network investigation: [`runbooks/service-public-path-network-investigation.md`](runbooks/service-public-path-network-investigation.md)
 - Cloud SSA delivery: [`operations/releases/CLOUD-SSA-DELIVERY.md`](operations/releases/CLOUD-SSA-DELIVERY.md)
