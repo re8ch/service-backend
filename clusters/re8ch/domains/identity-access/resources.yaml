@@ -736,7 +736,7 @@ data:
     from pathlib import Path
     from urllib.parse import parse_qs, quote, urlencode, urlparse
 
-    from core import (DEFAULT_NODES, Node, authorization, canonical_subject, clash_meta_import_url, issue_token, mihomo_config, proxy_password,
+    from core import (DEFAULT_NODES, Node, SUBSCRIPTION_RENEWAL_GRACE_SECONDS, authorization, canonical_subject, clash_meta_import_url, issue_token, mihomo_config, proxy_password,
                       public_node, shadowrocket_config, shadowrocket_import_url, SHADOWROCKET_PROFILE_REVISION, subscription_body,
                       subscription_headers, v2box_subscription_body, v2box_subscription_import_url, verify_token)
 
@@ -943,11 +943,30 @@ data:
                 relative, suffix = relative[:-len(candidate)], candidate
                 break
         token = relative.strip("/")
-        payload = verify_token(HMAC_SECRET, token)
+        now = int(time.time())
+        payload = verify_token(HMAC_SECRET, token, now=now,
+                               expiry_grace_seconds=SUBSCRIPTION_RENEWAL_GRACE_SECONDS)
         record = devices_state().get(payload["jti"])
         if not record or not record.get("enabled") or record.get("tokenHash") != hashlib.sha256(token.encode()).hexdigest():
             raise PermissionError("subscription revoked")
         member_for(canonical_subject(record.get("subject"), None, IDENTITY_ALIASES))
+        if int(payload["exp"]) <= now:
+            renewed = issue_token(HMAC_SECRET, payload["sub"], payload["device"], now=now,
+                                  token_id=payload["jti"])
+            renewed_payload = verify_token(HMAC_SECRET, renewed, now=now)
+            old_hash = hashlib.sha256(token.encode()).hexdigest()
+            new_hash = hashlib.sha256(renewed.encode()).hexdigest()
+
+            def renew(devices):
+                current = devices.get(payload["jti"])
+                if not current or not current.get("enabled") or current.get("tokenHash") != old_hash:
+                    raise PermissionError("subscription revoked")
+                current.update({"expiresAt": renewed_payload["exp"], "tokenHash": new_hash,
+                                "lastSubscriptionAt": now})
+                return dict(current)
+
+            record = update_devices(renew)
+            return renewed, renewed_payload, record, suffix
         return token, payload, record, suffix
 
 
@@ -1398,10 +1417,10 @@ data:
     json\nimport secrets\nimport time\nfrom dataclasses import asdict, dataclass\nfrom
     datetime import datetime, timezone\nfrom urllib.parse import quote, urlencode\n\nMONTHLY_SOFT_LIMIT
     = 300 * 1024**3\nAUTH_MAX_STALE_SECONDS = 24 * 60 * 60\nPROFILE_TITLE = \"access
-    re8ch com\"\nSHADOWROCKET_PROFILE_REVISION = \"20261201-locked-publication-1\"\n\n#
-    Client subscriptions are reviewed desired state, not a projection of either\n#
-    Kubernetes cluster. Runtime observations may block a release, but must never\n#
-    add or remove endpoints from an already reviewed publication revision.\nLOCKED_PUBLICATION_IDS
+    re8ch com\"\nSHADOWROCKET_PROFILE_REVISION = \"20261202-subscription-renewal-1\"\nSUBSCRIPTION_RENEWAL_GRACE_SECONDS
+    = 30 * 86400\n\n# Client subscriptions are reviewed desired state, not a projection
+    of either\n# Kubernetes cluster. Runtime observations may block a release, but
+    must never\n# add or remove endpoints from an already reviewed publication revision.\nLOCKED_PUBLICATION_IDS
     = frozenset({\n    \"direct-la-anytls\",\n    \"direct-la-hysteria2\",\n    \"direct-la2-anytls\",\n
     \   \"direct-de-anytls\",\n    \"direct-kl-anytls\",\n    \"direct-cn-anytls\",\n})\n\n#
     Keep critical mainland cloud consoles deterministic even when an upstream\n# community
@@ -1525,23 +1544,25 @@ data:
     b64url(raw: bytes) -> str:\n    return base64.urlsafe_b64encode(raw).decode().rstrip(\"=\")\n\n\ndef
     b64url_decode(value: str) -> bytes:\n    return base64.urlsafe_b64decode(value
     + \"=\" * (-len(value) % 4))\n\n\ndef issue_token(secret: bytes, subject: str,
-    device: str, ttl_days: int = 90, now: int | None = None) -> str:\n    issued =
-    int(now if now is not None else time.time())\n    payload = {\"sub\": subject,
-    \"device\": device, \"iat\": issued, \"exp\": issued + ttl_days * 86400,\n               \"jti\":
-    hashlib.sha256(f\"{subject}\\0{device}\\0{issued}\\0{secrets.token_hex(8)}\".encode()).hexdigest()[:24]}\n
+    device: str, ttl_days: int = 90, now: int | None = None,\n                token_id:
+    str | None = None) -> str:\n    issued = int(now if now is not None else time.time())\n
+    \   payload = {\"sub\": subject, \"device\": device, \"iat\": issued, \"exp\":
+    issued + ttl_days * 86400,\n               \"jti\": token_id or hashlib.sha256(f\"{subject}\\0{device}\\0{issued}\\0{secrets.token_hex(8)}\".encode()).hexdigest()[:24]}\n
     \   body = b64url(json.dumps(payload, separators=(\",\", \":\"), sort_keys=True).encode())\n
     \   signature = b64url(hmac.new(secret, body.encode(), hashlib.sha256).digest())\n
     \   return f\"{body}.{signature}\"\n\n\ndef verify_token(secret: bytes, token:
-    str, now: int | None = None) -> dict:\n    body, signature = token.split(\".\",
-    1)\n    expected = b64url(hmac.new(secret, body.encode(), hashlib.sha256).digest())\n
-    \   if not hmac.compare_digest(signature, expected):\n        raise ValueError(\"invalid
-    subscription token\")\n    payload = json.loads(b64url_decode(body))\n    if int(payload[\"exp\"])
-    <= int(now if now is not None else time.time()):\n        raise ValueError(\"subscription
-    token expired\")\n    return payload\n\n\ndef proxy_password(secret: bytes, token_id:
-    str) -> str:\n    return hmac.new(secret, f\"proxy:{token_id}\".encode(), hashlib.sha256).hexdigest()\n\n\ndef
-    node_uri(node: Node, password: str) -> str:\n    label = quote(node.name, safe=\"\")\n
-    \   query = urlencode({\"sni\": node.publication.sni, \"insecure\": \"0\"})\n
-    \   if node.protocol == \"anytls\":\n        return f\"anytls://{password}@{node.server}:{node.port}/?{query}#{label}\"\n
+    str, now: int | None = None,\n                 expiry_grace_seconds: int = 0)
+    -> dict:\n    body, signature = token.split(\".\", 1)\n    expected = b64url(hmac.new(secret,
+    body.encode(), hashlib.sha256).digest())\n    if not hmac.compare_digest(signature,
+    expected):\n        raise ValueError(\"invalid subscription token\")\n    payload
+    = json.loads(b64url_decode(body))\n    current = int(now if now is not None else
+    time.time())\n    if int(payload[\"exp\"]) + expiry_grace_seconds <= current:\n
+    \       raise ValueError(\"subscription token expired\")\n    return payload\n\n\ndef
+    proxy_password(secret: bytes, token_id: str) -> str:\n    return hmac.new(secret,
+    f\"proxy:{token_id}\".encode(), hashlib.sha256).hexdigest()\n\n\ndef node_uri(node:
+    Node, password: str) -> str:\n    label = quote(node.name, safe=\"\")\n    query
+    = urlencode({\"sni\": node.publication.sni, \"insecure\": \"0\"})\n    if node.protocol
+    == \"anytls\":\n        return f\"anytls://{password}@{node.server}:{node.port}/?{query}#{label}\"\n
     \   if node.protocol == \"hysteria2\":\n        return f\"hysteria2://{password}@{node.server}:{node.port}/?{query}#{label}\"\n
     \   raise ValueError(f\"unsupported protocol: {node.protocol}\")\n\n\ndef subscription_body(password:
     str, nodes: tuple[Node, ...] = DEFAULT_NODES) -> bytes:\n    raw = \"\\n\".join(node_uri(node,
@@ -2013,7 +2034,7 @@ data:
             time.sleep(5)
 kind: ConfigMap
 metadata:
-  name: access-subscription-code-d46kh47kc8
+  name: access-subscription-code-k26256gd26
   namespace: egress-fabric
 ---
 apiVersion: v1
@@ -8885,7 +8906,7 @@ spec:
       serviceAccountName: access-controller
       volumes:
       - configMap:
-          name: access-subscription-code-d46kh47kc8
+          name: access-subscription-code-k26256gd26
         name: code
       - name: hmac
         secret:
@@ -8952,7 +8973,7 @@ spec:
           type: RuntimeDefault
       volumes:
       - configMap:
-          name: access-subscription-code-d46kh47kc8
+          name: access-subscription-code-k26256gd26
         name: code
       - name: rules
         persistentVolumeClaim:
@@ -9050,7 +9071,7 @@ spec:
       serviceAccountName: access-subscription
       volumes:
       - configMap:
-          name: access-subscription-code-d46kh47kc8
+          name: access-subscription-code-k26256gd26
         name: code
       - name: hmac
         secret:
@@ -9624,7 +9645,7 @@ spec:
       - emptyDir: {}
         name: work
       - configMap:
-          name: access-subscription-code-d46kh47kc8
+          name: access-subscription-code-k26256gd26
         name: app-code
       - name: controller
         secret:
@@ -9797,7 +9818,7 @@ spec:
       - emptyDir: {}
         name: work
       - configMap:
-          name: access-subscription-code-d46kh47kc8
+          name: access-subscription-code-k26256gd26
         name: app-code
       - name: controller
         secret:

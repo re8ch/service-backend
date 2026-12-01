@@ -23,6 +23,25 @@ class SubscriptionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_token(self.secret, token + "x", now=101)
 
+    def test_expired_token_is_accepted_only_inside_explicit_grace(self):
+        token = issue_token(self.secret, "hliu74", "iphone", ttl_days=1, now=100)
+        expired_at = 100 + 86400
+        self.assertEqual(verify_token(self.secret, token, now=expired_at + 10,
+                                      expiry_grace_seconds=30 * 86400)["device"], "iphone")
+        with self.assertRaises(ValueError):
+            verify_token(self.secret, token, now=expired_at + 30 * 86400,
+                         expiry_grace_seconds=30 * 86400)
+
+    def test_renewed_token_preserves_proxy_identity(self):
+        original = issue_token(self.secret, "hliu74", "iphone", ttl_days=1, now=100)
+        payload = verify_token(self.secret, original, now=101)
+        renewed = issue_token(self.secret, payload["sub"], payload["device"], now=200,
+                              token_id=payload["jti"])
+        renewed_payload = verify_token(self.secret, renewed, now=201)
+        self.assertEqual(renewed_payload["jti"], payload["jti"])
+        self.assertEqual(proxy_password(self.secret, renewed_payload["jti"]),
+                         proxy_password(self.secret, payload["jti"]))
+
     def test_subscription_uses_publication_not_runtime_target(self):
         raw = base64.b64decode(subscription_body("credential")).decode()
         self.assertEqual(len(raw.strip().splitlines()), 6)
@@ -142,7 +161,7 @@ class SubscriptionTests(unittest.TestCase):
         self.assertIn("🇩🇪 Edge Direct · 德国 Falkenstein · AnyTLS = anytls, 2.28.106.230, 24443", config)
         self.assertIn("🇨🇳 Edge Direct · 娄底 · AnyTLS = anytls, direct-cn.access.re8ch.com, 24443", config)
         self.assertIn("🤖 AI = select, CODEX-STABLE, PROXY, AUTO, DIRECT", config)
-        self.assertIn("update-url = https://sub.access.re8ch.com/s/token/shadowrocket.conf?v=20261201-locked-publication-1", config)
+        self.assertIn("update-url = https://sub.access.re8ch.com/s/token/shadowrocket.conf?v=20261202-subscription-renewal-1", config)
         self.assertIn("skip-proxy = 192.168.0.0/16", config)
         self.assertIn("dns-server = https://1.1.1.1/dns-query, https://dns.google/dns-query", config)
         self.assertIn("fallback-dns-server = https://dns.alidns.com/dns-query, https://doh.pub/dns-query", config)
