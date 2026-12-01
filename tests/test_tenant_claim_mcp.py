@@ -206,6 +206,62 @@ def test_harbor_and_grafana_service_requests_use_controller_not_local_store(monk
     assert [call[0] for call in calls] == ["/v1/services/plan", "/v1/services", "/v1/services/plan", "/v1/services"]
 
 
+def test_service_instance_normalizes_catalog_plan_name(monkeypatch, tmp_path):
+    module = load(monkeypatch)
+    module.TENANT_SERVICE_DB = tmp_path / "tenant.db"
+    module._TENANT_SERVICE_STORE = None
+    monkeypatch.setattr(module, "authenticated_tenant", lambda _identity: "acme")
+    monkeypatch.setattr(module, "authenticated_tenant_context", lambda _identity: {"tenantRef": "acme", "role": "operator"})
+    monkeypatch.setattr(module, "authenticated_tenant_grants", lambda _identity: [{"consumableRef": "registry.harbor.v1", "canRequest": True}])
+    calls = []
+    monkeypatch.setattr(module, "tenant_control_request", lambda *args, **_kwargs: calls.append(args) or {"decision": "preview"})
+    value = module.call_tool("service_instance_plan", {"name": "registry", "spec": {
+        "serviceClass": "registry.harbor.v1", "plan": "build-push",
+        "parameters": {"project": "acme", "quotaGiB": 10, "robotDurationDays": 90},
+    }}, {"subject": "agent"})
+    assert value == {"decision": "preview"}
+    assert calls[0][2]["spec"]["planRef"] == "build-push"
+    assert "plan" not in calls[0][2]["spec"]
+
+
+def test_harbor_binding_projects_opaque_robot_to_ready_namespace(monkeypatch, tmp_path):
+    module = load(monkeypatch)
+    module.TENANT_SERVICE_DB = tmp_path / "tenant.db"
+    module._TENANT_SERVICE_STORE = None
+    monkeypatch.setattr(module, "authenticated_tenant", lambda _identity: "acme")
+    monkeypatch.setattr(module, "authenticated_tenant_context", lambda _identity: {"tenantRef": "acme", "role": "operator"})
+    robot_ref = "credential://harbor/acme/" + "a" * 32
+
+    def control(path, tenant, *_args, **_kwargs):
+        assert tenant == "acme"
+        if path == "/v1/services/registry":
+            return {"metadata": {"name": "registry", "uid": "registry-uid"},
+                    "spec": {"tenantRef": "acme", "serviceClass": "registry.harbor.v1"},
+                    "status": {"phase": "Ready", "access": {"robotCredentialRef": robot_ref}}}
+        if path == "/v1/namespaces":
+            return {"items": [{"spec": {"tenantRef": "acme", "namespaceName": "acme-ledger", "operation": "EnsurePresent"},
+                                "status": {"phase": "Ready"}}]}
+        raise AssertionError(path)
+
+    projected = []
+    class Store:
+        def inject_dockerconfig(self, *args):
+            projected.append(args)
+            return {"namespace": args[2], "secret": args[3], "credential_material_returned": False}
+
+    monkeypatch.setattr(module, "tenant_control_request", control)
+    monkeypatch.setattr(module, "credential_store", lambda: Store())
+    result = module.call_tool("service_binding_create", {
+        "resource_ref": "service://acme/registry",
+        "binding_type": "kubernetes:image-pull-secret",
+        "parameters": {"namespace": "acme-ledger", "secretName": "harbor-ledger-pull"},
+    }, {"subject": "agent"})
+    assert projected == [(robot_ref, "acme", "acme-ledger", "harbor-ledger-pull", "registry.re8ch.com")]
+    assert result["credentialMaterialReturned"] is False
+    assert result["state"] == "Ready"
+    assert "credential" not in result
+
+
 def test_artchais_catalog_hides_amongclusters_when_controller_denies_product(monkeypatch):
     module = load(monkeypatch)
     monkeypatch.setattr(module, "authenticated_tenant", lambda _identity: "artchais")

@@ -30,6 +30,7 @@ def test_catalog_has_service_specific_consumables():
     assert "identity:oauth-web" in grafana["bindings"]
     harbor = next(item for item in tenant_infrastructure.catalog() if item["serviceClass"] == "registry.harbor.v1")
     assert "identity:oauth-web" in harbor["bindings"]
+    assert "kubernetes:image-pull-secret" in harbor["bindings"]
 
 
 def test_create_is_tenant_scoped_idempotent_and_secret_free(tmp_path):

@@ -35,8 +35,11 @@ class LockedPublicationTests(unittest.TestCase):
 
     def test_status_exposes_only_reviewed_publications(self):
         nodes = published_status_nodes()
-        self.assertEqual(len(nodes), 6)
+        self.assertEqual(len(nodes), 4)
         self.assertNotIn("access.re8ch.com", {node["server"] for node in nodes})
+        self.assertNotIn("179.253.231.159", {node["server"] for node in nodes})
+        self.assertNotIn("2.28.106.230", {node["server"] for node in nodes})
+        self.assertTrue(all(node["qualified"] and node["healthy"] for node in nodes))
         self.assertFalse(any("netbird" in str(node).lower() for node in nodes))
 
     def test_expired_enabled_device_renews_in_place(self):

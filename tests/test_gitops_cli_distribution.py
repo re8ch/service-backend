@@ -11,6 +11,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 ACTION = ROOT / ".github/actions/setup-gitops-cli/action.yml"
 INSTALLER = ROOT / "operations/gitops-cli-install.sh"
+GUIDE = ROOT / "operations/gitops-cli/README.md"
+ROOT_README = ROOT / "README.md"
 
 
 def test_delivery_action_installs_commit_addressed_cli_without_go_build():
@@ -39,6 +41,22 @@ def test_installer_rejects_mutable_versions_and_verifies_checksum():
     assert "sha256sum --check --status" in text
     assert "curl --fail" in text
     assert "https://github.com/8iops/agent-gitops/releases/download" in text
+
+
+def test_documentation_routes_kustomize_through_gitops_and_bounded_ssa():
+    guide = GUIDE.read_text()
+    root_readme = ROOT_README.read_text()
+
+    assert "kustomization.yaml" in guide
+    assert "gitops artifact push" in guide
+    assert "gitops artifact pull" in guide
+    assert "bounded Cloud SSA executor" in guide
+    assert "It neither runs Kustomize" in guide
+    assert "nor writes Kubernetes" in guide
+    assert "must not be confused with Flux" in guide
+    assert "`Kustomization` CRs" in guide
+    assert "Use the GitOps CLI" in root_readme
+    assert "residual Flux wrapper declarations are retirement debt" in root_readme
 
 
 @pytest.mark.skipif(platform.system() != "Linux", reason="production installer targets Linux runners")
