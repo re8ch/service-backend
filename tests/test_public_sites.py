@@ -78,11 +78,18 @@ def test_headlamp_snapshot_is_current():
     assert {item["id"]: item["status"] for item in compocv["deployments"]} == {
         "china": "healthy",
     }
+    aesthete = next(site for site in payload["sites"] if site["id"] == "aesthete")
+    assert {item["id"]: item["status"] for item in aesthete["deployments"]} == {
+        "global": "declared-but-missing",
+        "china": "healthy",
+    }
 
 
 def test_quality_matrix_contains_all_catalog_deployments():
     rows = quality.matrix(catalog()["spec"])
     assert {(row["site"], row["deployment"]) for row in rows} == {
+        ("aesthete", "global"),
+        ("aesthete", "china"),
         ("compocv", "china"),
         ("re8ch", "global"),
         ("re8ch", "china"),
