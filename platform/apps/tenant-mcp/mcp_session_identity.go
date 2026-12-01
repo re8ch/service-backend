@@ -20,12 +20,15 @@ func withVerifiedMCPSession(next http.Handler) http.Handler {
 		if !ok || id.Subject == "" {
 			return nil, auth.ErrInvalidToken
 		}
+		// An MCP session belongs to the verified account, not to one active
+		// organization. Organization selection is account-wide and may change
+		// between requests. The request identity below is still re-verified and
+		// injected on every call, so this stable key permits an authorized switch
+		// without retaining the previous organization's grants.
 		principal, _ := json.Marshal(struct {
-			Subject, Organization, Tenant, Runtime string
-			Service                                bool
-		}{
-			id.Subject, id.OrganizationRef, id.Tenant, id.RuntimeTenantRef, id.Service,
-		})
+			Subject string
+			Service bool
+		}{id.Subject, id.Service})
 		return &auth.TokenInfo{UserID: fmt.Sprintf("%x", sha256.Sum256(principal)),
 			Extra: map[string]any{"re8ch.verified-identity": id, "re8ch.tool-diagnostics": diagnosticState(ctx)}}, nil
 	}, &auth.RequireBearerTokenOptions{
