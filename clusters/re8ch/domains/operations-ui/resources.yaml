@@ -2270,6 +2270,54 @@ data:
     {
       "sites": [
         {
+          "id": "compocv",
+          "displayName": "CompoCV",
+          "owner": "compocv/compocv",
+          "repository": {
+            "url": "https://github.com/compocv/compocv.git",
+            "defaultBranch": "main"
+          },
+          "qualityProfile": "page-speed-standard",
+          "healthProfile": "public-static-geo",
+          "agentDiscovery": {
+            "geo": "active",
+            "a2a": "planned"
+          },
+          "deployments": [
+            {
+              "id": "china",
+              "region": "china",
+              "primaryUrl": "https://cn.compocv.re8ch.com",
+              "hostnames": [
+                "cn.compocv.re8ch.com"
+              ],
+              "origin": {
+                "provider": "tencent-cos",
+                "resource": "compocv-1301339749",
+                "region": "ap-guangzhou"
+              },
+              "delivery": {
+                "provider": "tencent-edgeone",
+                "resource": "re8ch.com"
+              },
+              "status": "healthy",
+              "observed": [
+                {
+                  "name": "cn.compocv.re8ch.com",
+                  "hostnames": [
+                    "cn.compocv.re8ch.com"
+                  ],
+                  "provider": "Tencent EdgeOne",
+                  "delivery": "online",
+                  "origin": "compocv-1301339749.cos-website.ap-guangzhou.myqcloud.com",
+                  "dnsMode": "EdgeOne acceleration domain",
+                  "sourceOfTruth": "tccli teo/re8ch.com"
+                }
+              ]
+            }
+          ]
+        },
+        {
           "id": "re8ch",
           "displayName": "RE8CH",
           "owner": "re8ch/re8ch",
@@ -2854,17 +2902,6 @@ data:
           "provider": "Tencent EdgeOne",
           "delivery": "online",
           "origin": "clusterwebsite-1301339749.cos-website.ap-chengdu.myqcloud.com",
-          "dnsMode": "EdgeOne acceleration domain",
-          "sourceOfTruth": "tccli teo/re8ch.com"
-        },
-        {
-          "name": "cn.compocv.re8ch.com",
-          "hostnames": [
-            "cn.compocv.re8ch.com"
-          ],
-          "provider": "Tencent EdgeOne",
-          "delivery": "online",
-          "origin": "compocv-1301339749.cos-website.ap-guangzhou.myqcloud.com",
           "dnsMode": "EdgeOne acceleration domain",
           "sourceOfTruth": "tccli teo/re8ch.com"
         },
