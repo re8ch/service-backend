@@ -121,9 +121,34 @@ repos = {x.get('critical', {}).get('identity', {}).get('docker-reference') for x
 if not {source, target} <= repos:
     sys.exit('Destination lacks preserved source proof or its own repository claim')
 PY
-# Harbor can verify the copied digest and its signatures before its digest-only
-# read path serves the OCI index. Pull the fixed source-SHA tag for the cold
-# read, then keep proving that the independent layout's top-level digest is the
-# original immutable digest. A moved tag therefore fails closed.
-prove "$target:${CERTIFIED_SOURCE_SHA}" "$prefix.harbor-cold.json" target
+# Harbor can verify the copied digest and its signatures while its ORAS
+# digest-only read path still rejects the OCI index media type. Use a fresh
+# Engine content store to pull the fixed source-SHA tag, then require Docker's
+# verified top-level RepoDigest to remain the original immutable digest. The
+# digest/referrer/cosign checks above still use the digest reference directly.
+target_tag="$target:${CERTIFIED_SOURCE_SHA}"
+docker image rm -f "$target_tag" "$target@$digest" >/dev/null 2>&1 || true
+docker pull --platform linux/amd64 "$target_tag" >/dev/null
+docker image inspect "$target_tag" > "$work/target-inspect.json"
+python3 - "$work/target-inspect.json" "$target" "$target_tag" "$digest" "$prefix.harbor-cold.json" <<'PY'
+import json, sys
+source, repository, tag, digest, output = sys.argv[1:]
+values = json.load(open(source))
+if len(values) != 1:
+    raise SystemExit('Cold Engine pull returned an unexpected image count')
+image = values[0]
+expected = repository + '@' + digest
+if expected not in image.get('RepoDigests', []):
+    raise SystemExit('Cold Engine pull top-level digest differs from the certified digest')
+if image.get('Os') != 'linux' or image.get('Architecture') != 'amd64':
+    raise SystemExit('Cold Engine pull returned an unexpected platform')
+json.dump({
+    'digest': digest,
+    'pullReference': tag,
+    'repoDigest': expected,
+    'platform': 'linux/amd64',
+    'freshEnginePull': True,
+    'engineVerifiedContentDigests': True,
+}, open(output, 'w'), sort_keys=True)
+PY
 printf '%s@%s\n' "$target" "$digest" > "$prefix.harbor.image"

@@ -97,8 +97,11 @@ def test_network_planner_builds_on_runner_architecture_for_amd64_release():
 
 def test_harbor_cold_read_uses_fixed_source_tag_but_verifies_expected_digest():
     transfer = (ROOT / 'operations/mcp-conformance/cloud-image-transfer.sh').read_text()
-    assert 'prove "$target:${CERTIFIED_SOURCE_SHA}" "$prefix.harbor-cold.json" target' in transfer
-    assert 'verify-image-evidence.py" layout "$work/$name" "$digest"' in transfer
+    assert 'target_tag="$target:${CERTIFIED_SOURCE_SHA}"' in transfer
+    assert 'docker pull --platform linux/amd64 "$target_tag"' in transfer
+    assert "expected = repository + '@' + digest" in transfer
+    assert "expected not in image.get('RepoDigests', [])" in transfer
+    assert "'freshEnginePull': True" in transfer
     assert 'oras discover "${discover_args[@]}" --format json "$target@$digest"' in transfer
     assert 'cosign verify "${verify_args[@]}" "$target@$digest"' in transfer
     assert 'printf \'%s@%s\\n\' "$target" "$digest" > "$prefix.harbor.image"' in transfer
