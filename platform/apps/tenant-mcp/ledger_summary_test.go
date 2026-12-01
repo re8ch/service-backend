@@ -2,9 +2,24 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestUsageSummaryUsesPostgresJSONOperators(t *testing.T) {
+	source, err := os.ReadFile("ledger.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(source)
+	if !strings.Contains(text, "event_json::jsonb->>'meter'") ||
+		!strings.Contains(text, "SUM((event_json::jsonb->>'quantity')::double precision)") ||
+		!strings.Contains(text, "MAX(event_json::jsonb->>'observedAt')") {
+		t.Fatal("usage summary must use PostgreSQL JSON operators for the PostgreSQL ledger")
+	}
+}
 
 func TestUsageSummaryAggregatesWithoutDoubleCountingOutbox(t *testing.T) {
 	db, err := openLedger(filepath.Join(t.TempDir(), "usage.db"))
