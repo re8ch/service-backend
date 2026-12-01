@@ -1,0 +1,13 @@
+{
+  "name": "@re8ch/public-site-browser-gate",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "gate": "node browser_gate.mjs",
+    "test": "node --test browser_gate_test.mjs"
+  },
+  "dependencies": {
+    "playwright": "1.65.2"
+  }
+}
