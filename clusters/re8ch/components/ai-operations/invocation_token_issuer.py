@@ -10,6 +10,7 @@ import json
 import os
 import re
 import time
+import urllib.parse
 import urllib.error
 import urllib.request
 import uuid
@@ -87,10 +88,12 @@ class KeyRing:
 
 class Issuer:
     def __init__(self, *, issuer, key_ring, identity_user_url, identity_contexts_url,
-                 binding_authority_url, binding_authority_token, now=time.time):
+                 binding_authority_url, binding_authority_token, now=time.time,
+                 collaboration_binding_authority_url=""):
         self.issuer, self.key_ring, self.identity_user_url = issuer.rstrip("/"), key_ring, identity_user_url
         self.identity_contexts_url, self.binding_authority_url = identity_contexts_url, binding_authority_url
         self.binding_authority_token, self.now = binding_authority_token, now
+        self.collaboration_binding_authority_url = collaboration_binding_authority_url
 
     def issue(self, request):
         token = request.get("subjectToken")
@@ -111,13 +114,28 @@ class Issuer:
         auth = {"Authorization": "Bearer " + token}
         user = _json_request(self.identity_user_url, headers=auth)
         subject = user.get("id") if isinstance(user, dict) else None
+        try:
+            verified_uuid = uuid.UUID(subject)
+            if verified_uuid.int == 0:
+                raise ValueError("nil subject")
+            subject = str(verified_uuid)
+        except (ValueError, TypeError, AttributeError):
+            raise PermissionError("verified user UUID unavailable") from None
         contexts = _json_request(self.identity_contexts_url, body={}, headers=auth)
         active = [row for row in contexts if isinstance(row, dict) and row.get("is_active") is True]
         if not isinstance(subject, str) or len(active) != 1 or not ORG.fullmatch(str(active[0].get("tenant_ref", ""))):
             raise PermissionError("active organization unavailable")
         active_org = active[0]["tenant_ref"]
 
-        decision = _json_request(self.binding_authority_url, body={"p_binding_ref": request["bindingRef"], "p_active_org_ref": active_org},
+        authority_url = self.binding_authority_url
+        authority_input = {"p_binding_ref": request["bindingRef"], "p_active_org_ref": active_org}
+        if request["bindingRef"].startswith("collaboration://"):
+            authority_url = self.collaboration_binding_authority_url
+            if not authority_url:
+                raise AuthorityUnavailable("collaboration invocation authority is not configured")
+            authority_input.update(p_verified_subject=subject, p_tool_ref=request["toolRef"],
+                                   p_requested_scopes=requested_scopes)
+        decision = _json_request(authority_url, body=authority_input,
                                  headers={"Authorization": "Bearer " + self.binding_authority_token})
         if isinstance(decision, list) and len(decision) == 1 and isinstance(decision[0], dict):
             row = decision[0]
@@ -151,10 +169,26 @@ class Issuer:
                 "scopes": requested_scopes, "claims": claims}
 
 
+def collaboration_authority_url(binding_url, explicit_url=""):
+    if explicit_url:
+        return explicit_url
+    parsed = urllib.parse.urlsplit(binding_url)
+    if (parsed.scheme not in ("http", "https") or not parsed.hostname
+            or parsed.username is not None or parsed.password is not None
+            or parsed.query or parsed.fragment or "?" in binding_url or "#" in binding_url
+            or parsed.path != "/rpc/resolve_tool_invocation"):
+        return ""
+    return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc,
+        "/rpc/resolve_collaboration_invocation", "", ""))
+
+
 def from_environment():
     return Issuer(issuer=os.getenv("INVOCATION_TOKEN_ISSUER", ""),
                   key_ring=KeyRing(os.getenv("INVOCATION_SIGNING_KEY_RING", "/var/run/re8ch-invocation-signing/key-ring.json")),
                   identity_user_url=os.getenv("IDENTITY_USER_URL", ""),
                   identity_contexts_url=os.getenv("IDENTITY_CONTEXTS_URL", ""),
                   binding_authority_url=os.getenv("BINDING_AUTHORITY_URL", ""),
-                  binding_authority_token=os.getenv("BINDING_AUTHORITY_TOKEN", ""))
+                  binding_authority_token=os.getenv("BINDING_AUTHORITY_TOKEN", ""),
+                  collaboration_binding_authority_url=collaboration_authority_url(
+                      os.getenv("BINDING_AUTHORITY_URL", ""),
+                      os.getenv("COLLABORATION_BINDING_AUTHORITY_URL", "")))
