@@ -445,6 +445,102 @@ items:
     assert len(calls) == 2
 
 
+def test_ledger_host_release_is_exact_atomic_and_idempotent(tmp_path, monkeypatch):
+    import ledger_host_release as release
+
+    inventory_path = tmp_path / "nodes.yaml"
+    inventory_path.write_text("""apiVersion: operations.re8ch.com/v1alpha1
+kind: InfrastructureTargetList
+items:
+  - metadata: {name: domain-ex}
+    spec: {transport: ssh, address: domain-ex.invalid, credentialRef: test-node-ssh, capabilities: [k3s-worker]}
+""")
+    source_root = tmp_path / "host-release"
+    source_root.mkdir()
+    for item in release.FILES:
+        source = ROOT / "operations/host-ops" / item["source"]
+        (source_root / item["source"]).write_bytes(source.read_bytes())
+    monkeypatch.setenv("LEDGER_HOST_RELEASE_ROOT", str(source_root))
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append((argv, kwargs))
+        assert argv[:5] == ["ssh", "-F", "y", "--", "domain-ex.invalid"]
+        assert argv[5].startswith("sudo /usr/bin/python3 -c ")
+        sent = json.loads(kwargs["input"])
+        assert sent["sourceCommit"] == release.SOURCE_COMMIT
+        assert sent["idempotencyKey"] == "ledger-helper-release-3941"
+        assert {item["path"] for item in sent["files"]} == {
+            "/usr/local/libexec/re8ch-ai/re8ch-host-op",
+            "/usr/local/libexec/re8ch-ai/ledger-postgrest-project",
+        }
+        return completed(json.dumps({**release.contract(), "status": "verified"}))
+
+    service = CloudPlatform(
+        Inventory([inventory_path]), OperationRunner(run), kubeconfig="x", ssh_config="y")
+    preview = service.release_ledger_postgrest_helpers()
+    assert preview == {
+        "applied": False, "verified": False, "planHash": release.plan_hash(),
+        **release.contract(),
+    }
+    for _ in range(2):
+        applied = service.release_ledger_postgrest_helpers(
+            apply=True, plan_hash=preview["planHash"],
+            idempotency_key="ledger-helper-release-3941")
+        assert applied["applied"] is True and applied["verified"] is True
+        assert applied["files"] == release.contract()["files"]
+        assert "content" not in json.dumps(applied)
+    assert len(calls) == 2
+
+
+def test_ledger_host_release_rejects_overrides_stale_plan_and_bad_readback(tmp_path, monkeypatch):
+    import importlib.util
+    import ledger_host_release as release
+    from runtime import Identity
+
+    source_root = tmp_path / "host-release"
+    source_root.mkdir()
+    for item in release.FILES:
+        source = ROOT / "operations/host-ops" / item["source"]
+        (source_root / item["source"]).write_bytes(source.read_bytes())
+    monkeypatch.setenv("LEDGER_HOST_RELEASE_ROOT", str(source_root))
+    inventory_path = tmp_path / "nodes.yaml"
+    inventory_path.write_text("""apiVersion: operations.re8ch.com/v1alpha1
+kind: InfrastructureTargetList
+items:
+  - metadata: {name: domain-ex}
+    spec: {transport: ssh, address: domain-ex.invalid, credentialRef: test-node-ssh, capabilities: [k3s-worker]}
+""")
+    service = CloudPlatform(
+        Inventory([inventory_path]), OperationRunner(lambda *args, **kwargs: completed("{}")),
+        kubeconfig="x", ssh_config="y")
+    preview = service.release_ledger_postgrest_helpers()
+    with pytest.raises(OperationError) as caught:
+        service.release_ledger_postgrest_helpers(
+            apply=True, plan_hash="0" * 64, idempotency_key="ledger-helper-release-3941")
+    assert caught.value.code == "PLAN_HASH_REQUIRED"
+    with pytest.raises(OperationError) as caught:
+        service.release_ledger_postgrest_helpers(
+            apply=True, plan_hash=preview["planHash"], idempotency_key="short")
+    assert caught.value.code == "IDEMPOTENCY_KEY_REQUIRED"
+    with pytest.raises(OperationError) as caught:
+        service.release_ledger_postgrest_helpers(
+            apply=True, plan_hash=preview["planHash"],
+            idempotency_key="ledger-helper-release-3941")
+    assert caught.value.code == "HOST_RELEASE_READBACK_INVALID"
+
+    spec = importlib.util.spec_from_file_location(
+        "cloud_platform_server_host_release_test", ROOT / "operations/cloud-platform/server.py")
+    server = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(server)
+    admin = Identity("operator", (server.ADMIN_GROUP,))
+    with pytest.raises(OperationError) as caught:
+        server.dispatch(service, "host.ledger-postgrest-helpers.release", {
+            "apply": False, "host": "other",
+        }, admin)
+    assert caught.value.code == "INVALID_ARGUMENT"
+
+
 def test_ledger_postgrest_projection_fails_closed_and_replays_same_reference(tmp_path):
     import base64
 

@@ -13,6 +13,8 @@ COPY operations/cloud-platform/requirements-observability.txt /tmp/requirements-
 RUN pip install --no-cache-dir -r /tmp/requirements-observability.txt
 COPY operations/cloud-platform/re8ch_observability.py ./
 COPY operations/cloud-platform/runtime.py operations/cloud-platform/server.py operations/cloud-platform/plugin_capabilities.py operations/cloud-platform/plugin_http_conformance.py operations/cloud-platform/plugin_http_transport.py operations/cloud-platform/anatomy-operation-authority.json operations/cloud-platform/storage-read-projection.json operations/cloud-platform/mihomos_capabilities.py operations/cloud-platform/mihomo-controller-openapi.json operations/cloud-platform/plugin-operation-tools.json ./
+COPY operations/cloud-platform/ledger_host_release.py ./
+COPY operations/host-ops/re8ch-host-op operations/host-ops/ledger-postgrest-project.py /app/host-release/
 COPY operations/ssh-broker/runtime.py ./ssh_broker_runtime.py
 COPY operations/ssh-broker/server.py ./ssh_broker_server.py
 COPY operations/cloud-platform/anatomy_diff_operation.py ./

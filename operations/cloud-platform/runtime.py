@@ -448,6 +448,46 @@ class CloudPlatform:
                                              plan_hash: str = "") -> dict[str, Any]:
         return self.project_platform_openoauth_credential(credential_ref, "litellm", apply=apply, plan_hash=plan_hash)
 
+    def release_ledger_postgrest_helpers(self, *, apply: bool = False,
+                                          plan_hash: str = "",
+                                          idempotency_key: str = "") -> dict[str, Any]:
+        """Install only the two reviewed Ledger helpers on domain-ex."""
+        import ledger_host_release as release
+
+        expected = release.plan_hash()
+        result = {"applied": False, "verified": False, "planHash": expected, **release.contract()}
+        if not apply:
+            return result
+        if plan_hash != expected:
+            raise OperationError("PLAN_HASH_REQUIRED", "apply requires the exact preview planHash")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}", idempotency_key or ""):
+            raise OperationError("IDEMPOTENCY_KEY_REQUIRED", "apply requires a valid idempotencyKey")
+        try:
+            stdin = release.payload(
+                Path(os.getenv("LEDGER_HOST_RELEASE_ROOT", "/app/host-release")),
+                idempotency_key,
+            )
+        except (OSError, ValueError) as exc:
+            raise OperationError("HOST_RELEASE_SOURCE_INVALID", "reviewed host release source is unavailable") from exc
+        operation = self.runner.run(
+            self._ssh_argv("domain-ex", ["sudo", "/usr/bin/python3", "-c", release.REMOTE_INSTALLER]),
+            target="domain-ex/ledger-host-release", timeout=60, stdin=stdin,
+        )
+        if operation["exitCode"]:
+            raise OperationError("HOST_RELEASE_INCOMPLETE", "fixed Ledger host release failed", retryable=True)
+        try:
+            observed = release.verified_readback(operation["stdout"])
+        except (ValueError, json.JSONDecodeError) as exc:
+            raise OperationError("HOST_RELEASE_READBACK_INVALID", "fixed Ledger host release readback failed") from exc
+        return {
+            "applied": True,
+            "verified": True,
+            "planHash": expected,
+            "idempotencyKey": idempotency_key,
+            **observed,
+            "auditRef": operation["auditRef"],
+        }
+
     def project_ledger_postgrest_credential(self, credential_ref: str, *, apply: bool = False,
                                              plan_hash: str = "") -> dict[str, Any]:
         """Project and verify the fixed Ledger PostgREST credential on domain-ex.
