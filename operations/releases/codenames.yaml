@@ -906,6 +906,8 @@ modules:
       quarantined: missing-or-invalid-signature
     - codename: shield-copper
       digest: sha256:4f9a3537c1153c922a93cbb7f9b4df63fae6bea60ab018d8be5cc01f7158f6ce
+    - codename: ward-copper
+      digest: sha256:e7f6eafd9c711599bab04a2cd1d9c4d05b86dc851870d18dde3bacf9f32fb3a1
   platform/connectool:
     releases:
     - codename: anchor
