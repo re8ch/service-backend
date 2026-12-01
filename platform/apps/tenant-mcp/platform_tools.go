@@ -501,6 +501,10 @@ func platformIdentity(ctx context.Context) (identity, error) {
 
 func (s *server) registerPlatformTools(ms *mcp.Server) {
 	s.registerPlatformClusterTools(ms)
+	mcp.AddTool(ms, &mcp.Tool{Name: "platform_collaboration_adopt", Description: "Preview or apply an exact mailbox-instance credential adoption for one workload subject. Human Admin membership is required; the server derives mailbox ownership and provider reference from the service instance. No credential material is returned.", Annotations: toolAnnotations("platform_collaboration_adopt")}, func(ctx context.Context, _ *mcp.CallToolRequest, in platformCollaborationAdoptionInput) (*mcp.CallToolResult, any, error) {
+		value, err := s.adoptPlatformCollaboration(ctx, in)
+		return nil, value, err
+	})
 	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("platform_database_governance_inventory"), Name: "platform_database_governance_inventory", Description: "Return the fixed Admin-protected database governance inventory, allowed databases, operations, write guards, and opaque credential reference. The active organization must be admin; no secret material is returned."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 			if _, err := adminDatabaseIdentity(ctx); err != nil {
