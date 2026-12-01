@@ -2,6 +2,16 @@
 apiVersion: v1
 kind: Namespace
 metadata:
+  labels:
+    app.kubernetes.io/part-of: re8ch-saas
+    saas.re8ch.com/layer: prod
+    saas.re8ch.com/product: anycam
+    saas.re8ch.com/tenant: anycam
+  name: anycam
+---
+apiVersion: v1
+kind: Namespace
+metadata:
   annotations:
     tenancy.re8ch.com/migration-target: re8ch-anysite
   labels:
