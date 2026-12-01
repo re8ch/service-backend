@@ -250,6 +250,79 @@ def test_provider_service_contract_rejects_cross_tenant_and_over_quota(monkeypat
         controller.provider_service_spec("acme", "registry", {"serviceClass": "registry.harbor.v1", "planRef": "pull", "parameters": {"quotaGiB": 1025, "identityUserRef": "11111111-1111-4111-8111-111111111111"}})
 
 
+def test_harbor_legacy_project_alias_is_exact_and_tenant_bounded(monkeypatch):
+    monkeypatch.setattr(controller, "harbor_project", lambda tenant: tenant)
+    request = {"serviceClass": "registry.harbor.v1", "planRef": "build-push",
+               "parameters": {"project": "ledger", "quotaGiB": 10, "robotDurationDays": 90}}
+    assert controller.provider_service_spec("re8ch", "ledger-build-registry", request) == {
+        "project": "ledger", "quotaGiB": 10, "robotDurationDays": 90}
+    with pytest.raises(PermissionError, match="outside the authenticated tenant"):
+        controller.provider_service_spec("acme", "ledger-build-registry", request)
+    request["parameters"]["project"] = "another-legacy-project"
+    with pytest.raises(PermissionError, match="outside the authenticated tenant"):
+        controller.provider_service_spec("re8ch", "another-registry", request)
+
+
+def test_harbor_allows_distinct_projects_but_rejects_duplicate_active_project(monkeypatch):
+    class ProviderKube:
+        def __init__(self, existing_project):
+            self.existing_project = existing_project
+            self.created = None
+
+        def list(self, plural, namespace=None):
+            if plural == "tenantserviceinstances":
+                return [{"metadata": {"name": "existing-registry"},
+                         "spec": {"tenantRef": "re8ch", "serviceClass": "registry.harbor.v1",
+                                  "parameters": {"project": self.existing_project}},
+                         "status": {"phase": "Ready"}}]
+            if plural == "tenants":
+                return [{"metadata": {"name": "re8ch"}, "spec": {"lifecycle": "Active", "grants": [
+                    {"name": "registry", "consumableRef": "registry.harbor.v1", "roleRef": "operator", "lifecycle": "Active"}]}}]
+            raise AssertionError(plural)
+
+        def create(self, plural, value, namespace):
+            self.created = (plural, value, namespace)
+            return value
+
+        def patch_status(self, *_args):
+            return None
+
+    monkeypatch.setattr(controller, "CLAIM_SERVICE_TOKEN", "test-token")
+    monkeypatch.setattr(controller, "runtime_namespace", lambda _tenant: "re8ch-default")
+    monkeypatch.setattr(controller, "harbor_project", lambda tenant: tenant)
+    body = {"name": "ledger-build-registry", "spec": {"serviceClass": "registry.harbor.v1",
+            "planRef": "build-push", "parameters": {"project": "ledger", "quotaGiB": 10,
+            "robotDurationDays": 90}}, "idempotencyKey": "ledger-registry-3903"}
+
+    class Request:
+        path = "/v1/services"
+        headers = {"X-Tenant-Caller": "tenant", "X-Tenant-Ref": "re8ch",
+                   "X-Tenant-Service-Token": "test-token"}
+
+        def __init__(self):
+            raw = json.dumps(body).encode()
+            self.headers = {**self.headers, "Content-Length": str(len(raw))}
+            self.rfile = io.BytesIO(raw)
+
+        def send_json(self, status, value):
+            self.response = (status, value)
+
+    distinct = ProviderKube("re8ch")
+    monkeypatch.setattr(controller, "KUBE", distinct)
+    request = Request()
+    controller.Handler.do_POST(request)
+    assert request.response[0] == 202
+    assert distinct.created[1]["spec"]["parameters"]["project"] == "ledger"
+
+    duplicate = ProviderKube("ledger")
+    monkeypatch.setattr(controller, "KUBE", duplicate)
+    request = Request()
+    controller.Handler.do_POST(request)
+    assert request.response[0] == 403
+    assert request.response[1]["error"] == "one active Harbor Registry instance per tenant and project is allowed"
+    assert duplicate.created is None
+
+
 def test_github_enterprise_governance_is_admin_only_parameterless_singleton():
     request = {"serviceClass": "integration.github.enterprise-governance.v1",
                "planRef": "managed-governance", "parameters": {}}
