@@ -51,6 +51,16 @@ updates:
         update-types: ["minor", "patch"]
 
   - package-ecosystem: npm
+    directory: /operations/public-sites/browser-gate
+    schedule: {interval: weekly, day: monday, time: "03:00", timezone: Asia/Shanghai}
+    open-pull-requests-limit: 5
+    labels: ["dependencies", "automation/dependabot"]
+    groups:
+      npm-updates:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: npm
     directory: /platform/plugins/headlamp-mihomos-cluster
     schedule: {interval: weekly, day: monday, time: "03:00", timezone: Asia/Shanghai}
     open-pull-requests-limit: 5
