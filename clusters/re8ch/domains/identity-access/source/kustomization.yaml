@@ -8,6 +8,7 @@ resources:
 - ../../../secrets/re8ch-auth-broker-client-auth.sops.yaml
 - ../../../secrets/ghcr-re8ch-auth.sops.yaml
 - ../../../components/tenancy/re8ch-managed-business-namespaces.yaml
+- ../../../components/tenancy/anycam-namespace.yaml
 - ../../../components/auth/deployments/auth-postgrest.yaml
 - ../../../components/auth/deployments/re8ch-auth-gateway.yaml
 - ../../../components/auth/deployments/re8ch-auth-gateway-pdb.yaml

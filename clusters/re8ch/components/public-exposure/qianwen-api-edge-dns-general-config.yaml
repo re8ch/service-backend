@@ -16,6 +16,7 @@ data:
   API_EDGE_USE_ZT_AS_ORIGIN: "false"
   API_SYNC_REGIONAL_RECORDS: "false"
   API_TENANT_DNS_ENABLED: "true"
-  # Headlamp's explicit public target is mirrored here so DNS remains
-  # convergent while ExternalDNS is being rescheduled away from R640.
-  API_TENANT_DNS_RULES: image.re8ch.com=api-shanghai77.re8ch.com headlamp.re8ch.com=1.14.174.244,ttl=1,proxied=true
+  # Product-site hostnames are owned by their static delivery providers. Keep
+  # only Headlamp's explicit public target here while ExternalDNS is being
+  # rescheduled away from R640.
+  API_TENANT_DNS_RULES: headlamp.re8ch.com=1.14.174.244,ttl=1,proxied=true

@@ -47,6 +47,11 @@ def contract(inventory=None, deletion=None):
     }
 
 
+def retirement(kind="Deployment", api_version="apps/v1"):
+    return {"apiVersion": api_version, "kind": kind, "namespace": "demo", "name": "orphan",
+            "uid": "11111111-2222-3333-4444-555555555555", "resourceVersion": "42"}
+
+
 def test_remote_execution_requires_explicit_binding_and_keeps_token_out_of_process_argv(monkeypatch):
     value = contract()
     value["spec"]["target"]["cluster"] = "re8ch-atlantic"
@@ -190,6 +195,56 @@ class Runner:
         if argv[:3] == ["gitops", "artifact", "pull"] and self.pulled_bundle:
             Path(argv[argv.index("--output") + 1], "release.bundle").write_bytes(self.pulled_bundle)
         return subprocess.CompletedProcess(argv, 0, "ok", "")
+
+
+class RetirementRunner(Runner):
+    def __init__(self, live):
+        super().__init__()
+        self.retirement_live = live
+
+    def __call__(self, argv, **kwargs):
+        self.calls.append((argv, kwargs.get("input")))
+        if argv[:3] == ["kubectl", "get", "deployments"] or argv[:3] == ["kubectl", "get", "services"]:
+            return subprocess.CompletedProcess(argv, 0, json.dumps(self.retirement_live) if self.retirement_live else "", "")
+        if argv[:2] == ["kubectl", "get"]:
+            body = {"metadata": {"generation": 2}, "spec": {"replicas": 1},
+                    "status": {"observedGeneration": 2, "availableReplicas": 1}}
+            return subprocess.CompletedProcess(argv, 0, json.dumps(body), "")
+        return subprocess.CompletedProcess(argv, 0, "ok", "")
+
+
+def test_existing_object_retirement_uses_uid_and_resource_version_preconditions():
+    value = contract()
+    ref = retirement()
+    value["spec"]["lifecycle"]["existingObjectRetirements"] = [ref]
+    runner = RetirementRunner({"metadata": {"uid": ref["uid"], "resourceVersion": ref["resourceVersion"]}})
+    executor.Executor(runner=runner).retire_existing_objects(value)
+    delete = next(call for call in runner.calls if call[0][:2] == ["kubectl", "delete"])
+    assert delete[0][2] == "--raw=/apis/apps/v1/namespaces/demo/deployments/orphan"
+    assert json.loads(delete[1])["preconditions"] == {"uid": ref["uid"], "resourceVersion": "42"}
+
+
+def test_existing_object_retirement_is_idempotent_when_object_is_absent():
+    value = contract()
+    value["spec"]["lifecycle"]["existingObjectRetirements"] = [retirement()]
+    runner = RetirementRunner(None)
+    executor.Executor(runner=runner).retire_existing_objects(value)
+    assert not any(call[0][:2] == ["kubectl", "delete"] for call in runner.calls)
+
+
+def test_existing_object_retirement_rejects_replacement_and_protected_storage():
+    value = contract()
+    ref = retirement()
+    value["spec"]["lifecycle"]["existingObjectRetirements"] = [ref]
+    runner = RetirementRunner({"metadata": {"uid": ref["uid"], "resourceVersion": "43"}})
+    with pytest.raises(executor.Rejected, match="precondition changed"):
+        executor.Executor(runner=runner).retire_existing_objects(value)
+    assert not any(call[0][:2] == ["kubectl", "delete"] for call in runner.calls)
+    invalid = retirement("PersistentVolumeClaim", "v1")
+    value["spec"]["lifecycle"]["existingObjectRetirements"] = [invalid]
+    value["spec"]["lifecycle"]["protectedKinds"] = ["PersistentVolumeClaim"]
+    with pytest.raises(executor.Rejected, match="release boundary"):
+        executor.Executor(runner=runner).retire_existing_objects(value)
 
 
 def test_reconcile_dry_runs_applies_persists_and_is_idempotent(tmp_path):

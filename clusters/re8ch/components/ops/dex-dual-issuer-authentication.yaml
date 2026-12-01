@@ -19,6 +19,7 @@ jwt:
         - https://kube-api.re8ch.com/observer
         - https://kube-api.re8ch.com/release-executor-api-conformance
         - https://kube-api.re8ch.com/release-executor-agent-runtime
+        - https://kube-api.re8ch.com/release-executor-auth-gateway
         - https://kube-api.re8ch.com/release-executor-identity-access
         - https://kube-api.re8ch.com/release-executor-observability-metering
         - https://kube-api.re8ch.com/release-executor-networking
@@ -52,7 +53,16 @@ jwt:
              claims.event_name == 'workflow_dispatch' &&
              claims.workflow_ref == 're8ch/service-backend/.github/workflows/main-domain-release.yml@refs/heads/main' &&
              claims.environment in ['release-executor-data-storage', 'release-executor-commerce-billing', 'release-executor-operations-ui', 'release-executor-tenant-runtime'] &&
-             claims.aud == 'https://kube-api.re8ch.com/' + claims.environment))
+             claims.aud == 'https://kube-api.re8ch.com/' + claims.environment) ||
+            (claims.repository_id == '1367237854' &&
+             claims.repository_owner_id == '283958313' &&
+             claims.repository == 're8ch/service-backend' &&
+             claims.ref == 'refs/heads/main' &&
+             claims.runner_environment == 'github-hosted' &&
+             claims.event_name == 'workflow_dispatch' &&
+             claims.workflow_ref == 're8ch/service-backend/.github/workflows/auth-gateway-runtime-release.yml@refs/heads/main' &&
+             claims.environment == 'release-executor-auth-gateway' &&
+             claims.aud == 'https://kube-api.re8ch.com/release-executor-auth-gateway'))
           || (claims.repository_visibility == 'public' && (
           (claims.repository_id == '1435935941' && claims.repository_owner_id == '334604670' &&
            claims.repository == '8iops/agent-gitops' && claims.ref == 'refs/heads/main' &&
@@ -391,7 +401,9 @@ jwt:
             ? 'github-actions:release-executor-api-conformance:' + claims.run_id
             : claims.aud == 'https://kube-api.re8ch.com/release-executor-agent-runtime'
               ? 'github-actions:release-executor-agent-runtime:' + claims.run_id
-              : claims.aud == 'https://kube-api.re8ch.com/release-executor-identity-access'
+              : claims.aud == 'https://kube-api.re8ch.com/release-executor-auth-gateway'
+                ? 'github-actions:release-executor-auth-gateway:' + claims.run_id
+                : claims.aud == 'https://kube-api.re8ch.com/release-executor-identity-access'
                 ? 'github-actions:release-executor-identity-access:' + claims.run_id
                 : claims.aud == 'https://kube-api.re8ch.com/release-executor-observability-metering'
                   ? 'github-actions:release-executor-observability-metering:' + claims.run_id
@@ -433,7 +445,9 @@ jwt:
             ? ['re8ch:release-executor:api-conformance']
             : claims.aud == 'https://kube-api.re8ch.com/release-executor-agent-runtime'
               ? ['re8ch:release-executor:agent-runtime']
-              : claims.aud == 'https://kube-api.re8ch.com/release-executor-identity-access'
+              : claims.aud == 'https://kube-api.re8ch.com/release-executor-auth-gateway'
+                ? ['re8ch:release-executor:auth-gateway']
+                : claims.aud == 'https://kube-api.re8ch.com/release-executor-identity-access'
                 ? ['re8ch:release-executor:identity-access']
                 : claims.aud == 'https://kube-api.re8ch.com/release-executor-observability-metering'
                   ? ['re8ch:release-executor:observability-metering']

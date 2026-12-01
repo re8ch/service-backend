@@ -35,6 +35,26 @@ DATABASE_TOOLS = {
     "pg_re8ch_migration_preview",
 }
 
+COMPATIBILITY_TABLES = {
+    "admin_database_operations",
+    "bindings",
+    "cluster_connections",
+    "cluster_registrations",
+    "collaboration_connections",
+    "collaboration_writes",
+    "credential_adoptions",
+    "credential_redemptions",
+    "dynamic_skills",
+    "instances",
+    "mcp_catalog_heads",
+    "mcp_catalog_outbox",
+    "mcp_catalog_revisions",
+    "operations",
+    "received_usage",
+    "tool_registrations",
+    "usage_outbox",
+}
+
 
 def metadata_url(resource):
     parsed = urllib.parse.urlparse(resource)
@@ -119,16 +139,22 @@ def database_readback(mcp, expected_migration):
             f"migration {expected_migration} is absent from pg-re8ch readback")
     tables = call_tool(mcp, names, "pg_re8ch_list_tables", {})
     tables_json = json.dumps(tables, sort_keys=True)
-    require("tool_registrations" in tables_json and "mcp_catalog_heads" in tables_json,
-            "tenant runtime Catalog tables are absent from pg-re8ch readback")
-    query = ("SELECT current_database() AS database, "
-             "to_regclass('tenant_runtime.tool_registrations')::text AS tool_registrations, "
-             "to_regclass('tenant_runtime.mcp_catalog_heads')::text AS mcp_catalog_heads")
+    missing = sorted(name for name in COMPATIBILITY_TABLES if name not in tables_json)
+    require(not missing, "tenant runtime compatibility tables are absent from pg-re8ch readback: " +
+            ", ".join(missing))
+    projections = ", ".join(
+        f"to_regclass('tenant_runtime.{name}')::text AS {name}"
+        for name in sorted(COMPATIBILITY_TABLES)
+    )
+    query = "SELECT current_database() AS database, " + projections
     sql = call_tool(mcp, names, "pg_re8ch_execute_sql", {"query": query})
     sql_json = json.dumps(sql, sort_keys=True)
-    require("tool_registrations" in sql_json and "mcp_catalog_heads" in sql_json,
-            "read-only SQL did not resolve the tenant runtime Catalog tables")
-    return {"tools": snapshot(names), "migration": expected_migration, "schemaReadback": True}
+    unresolved = sorted(name for name in COMPATIBILITY_TABLES
+                        if f"tenant_runtime.{name}" not in sql_json)
+    require(not unresolved, "read-only SQL did not resolve tenant runtime compatibility tables: " +
+            ", ".join(unresolved))
+    return {"tools": snapshot(names), "migration": expected_migration,
+            "schemaReadback": True, "compatibilityTableCount": len(COMPATIBILITY_TABLES)}
 
 
 def retirement_check(request_fn=request):

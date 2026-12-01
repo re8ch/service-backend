@@ -37,6 +37,7 @@ CLOUD_JOBS = {
     ".github/workflows/commerce-go-release.yml": {"release"},
     ".github/workflows/auth-gateway-image-release.yml": {"release"},
     ".github/workflows/auth-gateway-release.yml": {"release"},
+    ".github/workflows/auth-gateway-runtime-release.yml": {"compile-sign", "execute"},
     ".github/workflows/conformance-result-release.yml": {"release"},
     ".github/workflows/conformance-runner-release.yml": {"release"},
     ".github/workflows/mirror-supabase-auth.yml": {"mirror"},
