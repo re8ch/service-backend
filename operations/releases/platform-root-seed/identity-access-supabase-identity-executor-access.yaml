@@ -34,6 +34,7 @@ rules:
   resources:
   - jobs
   resourceNames:
+  - supabase-codex-session-presence-v1
   - supabase-agent-directory-v2
   - supabase-agent-federation-dispatch-v1
   - supabase-agent-federation-channels-v1
@@ -54,6 +55,7 @@ rules:
   - configmaps
   resourceNames:
   - ssa-state-identity-access-domain-supabase-identity
+  - supabase-codex-session-presence-v1
   - supabase-agent-directory-v2
   - supabase-agent-federation-dispatch-v1
   - supabase-agent-federation-channels-v1

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [{"command": "hooks/codex-presence.py", "timeout": 5, "failClosed": false}],
+    "beforeSubmitPrompt": [{"command": "hooks/codex-presence.py", "timeout": 5, "failClosed": false}],
+    "afterAgentResponse": [{"command": "hooks/codex-presence.py", "timeout": 5, "failClosed": false}],
+    "sessionEnd": [{"command": "hooks/codex-presence.py", "timeout": 5, "failClosed": false}]
+  }
+}
