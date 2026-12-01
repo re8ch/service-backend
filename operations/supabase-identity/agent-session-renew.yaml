@@ -7,6 +7,7 @@ metadata:
     delivery.re8ch.com/source-ref: https://github.com/re8ch/cloud-functions/commit/e8fde9bf3ccf4fc197d5ee8f48dff587feec0798
     delivery.re8ch.com/sql-sha256: 47bdd1ec2e8f4e0aca9a9bd583654cab401d2434a0fbd162c70da6d707306d7b
     delivery.re8ch.com/source-sql-sha256: 1817073f425bc18d173119ce06d05b579c5693d23234793dd9e969eff86077d8
+    delivery.re8ch.com/issue-ref: https://github.com/re8ch/service-backend/issues/3784
 immutable: true
 data:
   identity-owner.sql: "begin;\ncreate table if not exists core.agent_session_renewals (\n user_id uuid not null references\
@@ -102,6 +103,7 @@ metadata:
     delivery.re8ch.com/source-ref: https://github.com/re8ch/cloud-functions/commit/e8fde9bf3ccf4fc197d5ee8f48dff587feec0798
     delivery.re8ch.com/sql-sha256: 47bdd1ec2e8f4e0aca9a9bd583654cab401d2434a0fbd162c70da6d707306d7b
     delivery.re8ch.com/source-sql-sha256: 1817073f425bc18d173119ce06d05b579c5693d23234793dd9e969eff86077d8
+    delivery.re8ch.com/issue-ref: https://github.com/re8ch/service-backend/issues/3784
 spec:
   backoffLimit: 0
   ttlSecondsAfterFinished: 604800
