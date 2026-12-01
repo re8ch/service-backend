@@ -257,61 +257,81 @@ metadata:
 ---
 apiVersion: v1
 data:
-  governance.json: "{\n  \"sites\": [\n    {\n      \"id\": \"compocv\",\n      \"\
-    displayName\": \"CompoCV\",\n      \"owner\": \"compocv/compocv\",\n      \"repository\"\
-    : {\n        \"url\": \"https://github.com/compocv/compocv.git\",\n        \"\
-    defaultBranch\": \"main\"\n      },\n      \"qualityProfile\": \"page-speed-standard\"\
-    ,\n      \"healthProfile\": \"public-static-geo\",\n      \"agentDiscovery\":\
-    \ {\n        \"geo\": \"active\",\n        \"a2a\": \"planned\"\n      },\n  \
-    \    \"deployments\": [\n        {\n          \"id\": \"china\",\n          \"\
-    region\": \"china\",\n          \"primaryUrl\": \"https://cn.compocv.re8ch.com\"\
-    ,\n          \"hostnames\": [\n            \"cn.compocv.re8ch.com\"\n        \
-    \  ],\n          \"origin\": {\n            \"provider\": \"tencent-cos\",\n \
-    \           \"resource\": \"compocv-1301339749\",\n            \"region\": \"\
-    ap-guangzhou\"\n          },\n          \"delivery\": {\n            \"provider\"\
+  governance.json: "{\n  \"sites\": [\n    {\n      \"id\": \"aesthete\",\n      \"\
+    displayName\": \"Aesthete\",\n      \"owner\": \"aesthete-robotics/aesthete\"\
+    ,\n      \"repository\": {\n        \"url\": \"https://github.com/aesthete-robotics/aesthete.git\"\
+    ,\n        \"defaultBranch\": \"main\"\n      },\n      \"qualityProfile\": \"\
+    page-speed-standard\",\n      \"healthProfile\": \"public-static-geo\",\n    \
+    \  \"agentDiscovery\": {\n        \"geo\": \"active\",\n        \"a2a\": \"planned\"\
+    \n      },\n      \"deployments\": [\n        {\n          \"id\": \"global\"\
+    ,\n          \"region\": \"global\",\n          \"primaryUrl\": \"https://aesthete.re8ch.com\"\
+    ,\n          \"hostnames\": [\n            \"aesthete.re8ch.com\"\n          ],\n\
+    \          \"origin\": {\n            \"provider\": \"cloudflare-pages\",\n  \
+    \          \"resource\": \"aesthete\"\n          },\n          \"delivery\": {\n\
+    \            \"provider\": \"cloudflare-pages\",\n            \"resource\": \"\
+    aesthete\"\n          },\n          \"status\": \"declared-but-missing\",\n  \
+    \        \"observed\": []\n        },\n        {\n          \"id\": \"china\"\
+    ,\n          \"region\": \"china\",\n          \"primaryUrl\": \"https://cn.aesthete.re8ch.com\"\
+    ,\n          \"hostnames\": [\n            \"cn.aesthete.re8ch.com\"\n       \
+    \   ],\n          \"origin\": {\n            \"provider\": \"tencent-cos\",\n\
+    \            \"resource\": \"aesthetewebsite-1301339749\",\n            \"region\"\
+    : \"ap-guangzhou\"\n          },\n          \"delivery\": {\n            \"provider\"\
     : \"tencent-edgeone\",\n            \"resource\": \"re8ch.com\"\n          },\n\
-    \          \"status\": \"healthy\",\n          \"observed\": [\n            {\n\
-    \              \"name\": \"cn.compocv.re8ch.com\",\n              \"hostnames\"\
-    : [\n                \"cn.compocv.re8ch.com\"\n              ],\n            \
-    \  \"provider\": \"Tencent EdgeOne\",\n              \"delivery\": \"online\"\
-    ,\n              \"origin\": \"compocv-1301339749.cos-website.ap-guangzhou.myqcloud.com\"\
-    ,\n              \"dnsMode\": \"EdgeOne acceleration domain\",\n             \
-    \ \"sourceOfTruth\": \"tccli teo/re8ch.com\"\n            }\n          ]\n   \
-    \     }\n      ]\n    },\n    {\n      \"id\": \"re8ch\",\n      \"displayName\"\
-    : \"RE8CH\",\n      \"owner\": \"re8ch/re8ch\",\n      \"repository\": {\n   \
-    \     \"url\": \"https://github.com/re8ch/re8ch.git\",\n        \"defaultBranch\"\
+    \          \"status\": \"declared-but-missing\",\n          \"observed\": []\n\
+    \        }\n      ]\n    },\n    {\n      \"id\": \"compocv\",\n      \"displayName\"\
+    : \"CompoCV\",\n      \"owner\": \"compocv/compocv\",\n      \"repository\": {\n\
+    \        \"url\": \"https://github.com/compocv/compocv.git\",\n        \"defaultBranch\"\
     : \"main\"\n      },\n      \"qualityProfile\": \"page-speed-standard\",\n   \
     \   \"healthProfile\": \"public-static-geo\",\n      \"agentDiscovery\": {\n \
     \       \"geo\": \"active\",\n        \"a2a\": \"planned\"\n      },\n      \"\
-    deployments\": [\n        {\n          \"id\": \"global\",\n          \"region\"\
-    : \"global\",\n          \"primaryUrl\": \"https://re8ch.com\",\n          \"\
-    hostnames\": [\n            \"re8ch.com\"\n          ],\n          \"origin\"\
-    : {\n            \"provider\": \"cloudflare-workers\",\n            \"resource\"\
-    : \"re8ch-studio\"\n          },\n          \"delivery\": {\n            \"provider\"\
+    deployments\": [\n        {\n          \"id\": \"china\",\n          \"region\"\
+    : \"china\",\n          \"primaryUrl\": \"https://cn.compocv.re8ch.com\",\n  \
+    \        \"hostnames\": [\n            \"cn.compocv.re8ch.com\"\n          ],\n\
+    \          \"origin\": {\n            \"provider\": \"tencent-cos\",\n       \
+    \     \"resource\": \"compocv-1301339749\",\n            \"region\": \"ap-guangzhou\"\
+    \n          },\n          \"delivery\": {\n            \"provider\": \"tencent-edgeone\"\
+    ,\n            \"resource\": \"re8ch.com\"\n          },\n          \"status\"\
+    : \"healthy\",\n          \"observed\": [\n            {\n              \"name\"\
+    : \"cn.compocv.re8ch.com\",\n              \"hostnames\": [\n                \"\
+    cn.compocv.re8ch.com\"\n              ],\n              \"provider\": \"Tencent\
+    \ EdgeOne\",\n              \"delivery\": \"online\",\n              \"origin\"\
+    : \"compocv-1301339749.cos-website.ap-guangzhou.myqcloud.com\",\n            \
+    \  \"dnsMode\": \"EdgeOne acceleration domain\",\n              \"sourceOfTruth\"\
+    : \"tccli teo/re8ch.com\"\n            }\n          ]\n        }\n      ]\n  \
+    \  },\n    {\n      \"id\": \"re8ch\",\n      \"displayName\": \"RE8CH\",\n  \
+    \    \"owner\": \"re8ch/re8ch\",\n      \"repository\": {\n        \"url\": \"\
+    https://github.com/re8ch/re8ch.git\",\n        \"defaultBranch\": \"main\"\n \
+    \     },\n      \"qualityProfile\": \"page-speed-standard\",\n      \"healthProfile\"\
+    : \"public-static-geo\",\n      \"agentDiscovery\": {\n        \"geo\": \"active\"\
+    ,\n        \"a2a\": \"planned\"\n      },\n      \"deployments\": [\n        {\n\
+    \          \"id\": \"global\",\n          \"region\": \"global\",\n          \"\
+    primaryUrl\": \"https://re8ch.com\",\n          \"hostnames\": [\n           \
+    \ \"re8ch.com\"\n          ],\n          \"origin\": {\n            \"provider\"\
     : \"cloudflare-workers\",\n            \"resource\": \"re8ch-studio\"\n      \
-    \    },\n          \"status\": \"healthy\",\n          \"observed\": [\n     \
-    \       {\n              \"name\": \"re8ch.com\",\n              \"hostnames\"\
-    : [\n                \"re8ch.com\"\n              ],\n              \"provider\"\
-    : \"Cloudflare Workers\",\n              \"delivery\": \"online\",\n         \
-    \     \"origin\": \"re8ch-studio\",\n              \"dnsMode\": \"Worker custom\
-    \ domain\",\n              \"sourceOfTruth\": \"manual\",\n              \"notes\"\
-    : \"Global deployment for the RE8CH website; provider refresh preserves manual\
-    \ records.\"\n            }\n          ]\n        },\n        {\n          \"\
-    id\": \"china\",\n          \"region\": \"china\",\n          \"primaryUrl\":\
-    \ \"https://www.re8ch.com\",\n          \"hostnames\": [\n            \"www.re8ch.com\"\
-    \n          ],\n          \"origin\": {\n            \"provider\": \"tencent-cos\"\
-    ,\n            \"resource\": \"re8ch-1301339749\",\n            \"region\": \"\
-    ap-guangzhou\"\n          },\n          \"delivery\": {\n            \"provider\"\
-    : \"tencent-edgeone\",\n            \"resource\": \"re8ch.com\"\n          },\n\
-    \          \"status\": \"healthy\",\n          \"observed\": [\n            {\n\
-    \              \"name\": \"www.re8ch.com\",\n              \"hostnames\": [\n\
-    \                \"www.re8ch.com\"\n              ],\n              \"provider\"\
-    : \"Tencent EdgeOne\",\n              \"delivery\": \"online\",\n            \
-    \  \"origin\": \"re8ch-1301339749.cos-website.ap-guangzhou.myqcloud.com\",\n \
-    \             \"dnsMode\": \"EdgeOne acceleration domain\",\n              \"\
-    sourceOfTruth\": \"tccli teo/re8ch.com\"\n            }\n          ]\n       \
-    \ }\n      ]\n    }\n  ],\n  \"unmanagedObservedRecords\": [\n    {\n      \"\
-    name\": \"_dnsauth.jz.ynzs.com\",\n      \"hostnames\": [\n        \"_dnsauth.jz.ynzs.com\"\
+    \    },\n          \"delivery\": {\n            \"provider\": \"cloudflare-workers\"\
+    ,\n            \"resource\": \"re8ch-studio\"\n          },\n          \"status\"\
+    : \"healthy\",\n          \"observed\": [\n            {\n              \"name\"\
+    : \"re8ch.com\",\n              \"hostnames\": [\n                \"re8ch.com\"\
+    \n              ],\n              \"provider\": \"Cloudflare Workers\",\n    \
+    \          \"delivery\": \"online\",\n              \"origin\": \"re8ch-studio\"\
+    ,\n              \"dnsMode\": \"Worker custom domain\",\n              \"sourceOfTruth\"\
+    : \"manual\",\n              \"notes\": \"Global deployment for the RE8CH website;\
+    \ provider refresh preserves manual records.\"\n            }\n          ]\n \
+    \       },\n        {\n          \"id\": \"china\",\n          \"region\": \"\
+    china\",\n          \"primaryUrl\": \"https://www.re8ch.com\",\n          \"hostnames\"\
+    : [\n            \"www.re8ch.com\"\n          ],\n          \"origin\": {\n  \
+    \          \"provider\": \"tencent-cos\",\n            \"resource\": \"re8ch-1301339749\"\
+    ,\n            \"region\": \"ap-guangzhou\"\n          },\n          \"delivery\"\
+    : {\n            \"provider\": \"tencent-edgeone\",\n            \"resource\"\
+    : \"re8ch.com\"\n          },\n          \"status\": \"healthy\",\n          \"\
+    observed\": [\n            {\n              \"name\": \"www.re8ch.com\",\n   \
+    \           \"hostnames\": [\n                \"www.re8ch.com\"\n            \
+    \  ],\n              \"provider\": \"Tencent EdgeOne\",\n              \"delivery\"\
+    : \"online\",\n              \"origin\": \"re8ch-1301339749.cos-website.ap-guangzhou.myqcloud.com\"\
+    ,\n              \"dnsMode\": \"EdgeOne acceleration domain\",\n             \
+    \ \"sourceOfTruth\": \"tccli teo/re8ch.com\"\n            }\n          ]\n   \
+    \     }\n      ]\n    }\n  ],\n  \"unmanagedObservedRecords\": [\n    {\n    \
+    \  \"name\": \"_dnsauth.jz.ynzs.com\",\n      \"hostnames\": [\n        \"_dnsauth.jz.ynzs.com\"\
     \n      ],\n      \"provider\": \"Aliyun ESA\",\n      \"delivery\": \"DNS only\"\
     ,\n      \"origin\": \"-\",\n      \"dnsMode\": \"TXT\",\n      \"sourceOfTruth\"\
     : \"aliyun esa/ynzs.com\"\n    },\n    {\n      \"name\": \"_dnsauth.static.ynzs.com\"\
