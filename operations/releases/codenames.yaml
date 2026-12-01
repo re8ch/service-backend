@@ -1917,3 +1917,8 @@ modules:
       quarantined: missing-or-invalid-signature
     - codename: focus-silver
       digest: sha256:709af9562655b6cf9274817472c0d62c628048d27dcbb37283d34bf0ee147c8e
+    - codename: prism-silver
+      digest: sha256:fa8f32fb6227369ee4bbf8f856d59544d8406af5055afcfb0c0d2616c9e7271a
+      quarantined: missing-or-invalid-signature
+    - codename: spectrum-silver
+      digest: sha256:bea2e1dcb2ed9e37a697aaf6571738a3b585ceac59f73d3bdb6bf37239d8d277
