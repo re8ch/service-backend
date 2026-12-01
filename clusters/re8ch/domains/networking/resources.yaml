@@ -204,6 +204,7 @@ rules:
   resourceNames:
   - anycam-model-downloader
   - anycam-model-registry
+  - anycam-r640-minio
   resources:
   - deployments
   verbs:

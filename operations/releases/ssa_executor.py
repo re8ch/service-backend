@@ -518,6 +518,33 @@ class Executor:
                 manifest["metadata"]["namespace"] = ref["namespace"]
             self.command(["kubectl", "delete", "--wait=true", "-f", "-"], json.dumps(manifest), timeout=120)
 
+    def retire_existing_objects(self, contract: dict) -> None:
+        paths = {
+            ("apps/v1", "Deployment"): "apis/apps/v1/namespaces/{namespace}/deployments/{name}",
+            ("v1", "Service"): "api/v1/namespaces/{namespace}/services/{name}",
+        }
+        target_namespace = contract["spec"]["target"]["namespace"]
+        protected = PROTECTED_KINDS | set(contract["spec"]["lifecycle"]["protectedKinds"])
+        for ref in contract["spec"]["lifecycle"].get("existingObjectRetirements", []):
+            if ref["namespace"] != target_namespace or ref["kind"] in protected:
+                raise Rejected("existing-object retirement exceeds the release boundary")
+            template = paths.get((ref["apiVersion"], ref["kind"]))
+            if not template:
+                raise Rejected("existing-object retirement kind is not supported")
+            path = "/" + template.format(**ref)
+            resource = paths[(ref["apiVersion"], ref["kind"])].split("/")[-2]
+            get = self.command(["kubectl", "get", resource, ref["name"], "--namespace", ref["namespace"],
+                                "--ignore-not-found", "-o", "json"], timeout=60)
+            if not get.stdout.strip():
+                continue
+            live = json.loads(get.stdout)
+            metadata = live.get("metadata", {})
+            if metadata.get("uid") != ref["uid"] or metadata.get("resourceVersion") != ref["resourceVersion"]:
+                raise Rejected(f"existing-object retirement precondition changed: {ref['kind']}/{ref['name']}")
+            options = {"apiVersion": "v1", "kind": "DeleteOptions", "propagationPolicy": "Background",
+                       "preconditions": {"uid": ref["uid"], "resourceVersion": ref["resourceVersion"]}}
+            self.command(["kubectl", "delete", "--raw=" + path, "-f", "-"], json.dumps(options), timeout=120)
+
     def rollback(self, previous: dict, attempted_manifest: dict, attempted_objects: list[dict],
                  contract: dict, operation: dict, manager: str, store: Store, reason: str) -> tuple[str, str]:
         rollback_digest = previous["appliedDigest"]
@@ -770,6 +797,7 @@ class Executor:
                 store.accept(blocked)
                 raise Rejected(blocked["blockedReason"]) from error
         elif finalize:
+            self.retire_existing_objects(contract)
             self.prune(previous, set(manifest["inventory"]), contract, manager)
             store.cache_bundle(bundle_path, operation["bundle"]["digest"])
             history = list(previous.get("history", [])) if previous else []
