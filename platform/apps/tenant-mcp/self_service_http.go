@@ -154,7 +154,7 @@ func tenantSystemAccess(ctx context.Context, tenant string) ([]map[string]any, e
 
 func appendAdminSystemCapabilities(result map[string]any, access []map[string]any) {
 	tools := map[string][]string{
-		"system-postgresql":    {"platform_database_governance_inventory", "platform_postgres_admin_sql"},
+		"system-postgresql":    {"platform_database_governance_inventory", "platform_postgres_admin_sql", "platform_ledger_postgrest_credential_rotate"},
 		"system-observability": {"platform_observability_status"},
 		"system-mail":          {"platform_stalwart_status", "platform_stalwart_admin"},
 	}
