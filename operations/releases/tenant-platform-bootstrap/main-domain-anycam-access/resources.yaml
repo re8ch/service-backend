@@ -1,0 +1,48 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: main-delivery-products-anycam
+  namespace: anycam
+  labels:
+    delivery.re8ch.com/rbac-profile: delivery-products
+rules:
+- apiGroups: [apps]
+  resources: [deployments]
+  resourceNames: [anycam-model-downloader, anycam-model-registry, anycam-r640-minio]
+  verbs: [get, patch, update, delete]
+- apiGroups: [batch]
+  resources: [jobs]
+  resourceNames: [anycam-market-demo-seed-v2]
+  verbs: [get, patch, update, delete]
+- apiGroups: [""]
+  resources: [configmaps]
+  resourceNames: [anycam-market-demo-seed, ssa-state-main-delivery-products-anycam]
+  verbs: [get, patch, update, delete]
+- apiGroups: [""]
+  resources: [persistentvolumeclaims]
+  resourceNames: [anycam-r640-model-store]
+  verbs: [get, patch, update, delete]
+- apiGroups: [""]
+  resources: [services]
+  resourceNames: [anycam-model-registry, anycam-r640-minio]
+  verbs: [get, patch, update, delete]
+- apiGroups: [gateway.networking.k8s.io]
+  resources: [httproutes]
+  resourceNames: [anycam-market-public]
+  verbs: [get, patch, update, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: main-delivery-products-anycam
+  namespace: anycam
+  labels:
+    delivery.re8ch.com/rbac-profile: delivery-products
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: main-delivery-products-anycam
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:delivery-products

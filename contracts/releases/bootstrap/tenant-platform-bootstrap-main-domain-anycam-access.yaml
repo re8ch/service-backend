@@ -1,0 +1,33 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata: {name: tenant-platform-bootstrap-main-domain-anycam-access}
+spec:
+  authorityDomain: platform-bootstrap
+  target: {cluster: re8ch, namespace: anycam}
+  source:
+    renderer: kustomize
+    revision: github-main-reviewed
+    repository: re8ch/service-backend
+    path: operations/releases/tenant-platform-bootstrap/main-domain-anycam-access
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/tenant-platform-bootstrap.yml
+    ref: refs/heads/main
+    environment: platform-bootstrap-tenant-infrastructure
+    audience: https://kube-api.re8ch.com/release-executor-tenant-runtime
+    signer: https://github.com/re8ch/service-backend/.github/workflows/tenant-platform-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/tenant-platform-bootstrap-main-domain-anycam-access
+    resources: [rbac.authorization.k8s.io/Role, rbac.authorization.k8s.io/RoleBinding]
+    objectNames: [main-delivery-products-anycam]
+    allowClusterScoped: false
+    requireExisting: true
+    forceConflictObjects:
+    - rbac.authorization.k8s.io/Role/anycam/main-delivery-products-anycam
+  inventory: {digest: sha256:59eed8c8748cb28eb8656e5095274aef23b1d185465a57388489b0792198111f}
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 120
+    protectedKinds: [Namespace, Secret, ClusterRole, ClusterRoleBinding]
+    deletionAllowlist: []

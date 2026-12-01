@@ -90,6 +90,8 @@ def test_root_prerequisite_is_exact_and_non_mutating_outside_seed():
         ("RoleBinding", "tenant-infrastructure", "github-tenant-platform-bootstrap-seed-access"),
         ("Role", "toolhive-system", "github-tenant-platform-bootstrap-toolhive-access"),
         ("RoleBinding", "toolhive-system", "github-tenant-platform-bootstrap-toolhive-access"),
+        ("Role", "anycam", "github-tenant-platform-bootstrap-main-domain-access"),
+        ("RoleBinding", "anycam", "github-tenant-platform-bootstrap-main-domain-access"),
     }
     roles = {(item["kind"], item["metadata"]["name"]): item
              for item in items if item["kind"] in {"Role", "ClusterRole"}}
@@ -110,6 +112,14 @@ def test_root_prerequisite_is_exact_and_non_mutating_outside_seed():
         {"apiGroups": ["rbac.authorization.k8s.io"], "resources": ["roles"],
          "resourceNames": ["agent-runtime-domain-toolhive-system"],
          "verbs": ["get", "patch", "update", "escalate", "bind"]},
+    ]
+    assert roles[("Role", "github-tenant-platform-bootstrap-main-domain-access")]["rules"] == [
+        {"apiGroups": ["rbac.authorization.k8s.io"], "resources": ["roles"],
+         "resourceNames": ["main-delivery-products-anycam"],
+         "verbs": ["get", "patch", "update", "escalate", "bind"]},
+        {"apiGroups": ["rbac.authorization.k8s.io"], "resources": ["rolebindings"],
+         "resourceNames": ["main-delivery-products-anycam"],
+         "verbs": ["get", "patch", "update"]},
     ]
     cluster_role = next(item for item in items if item["kind"] == "ClusterRole")
     assert cluster_role["rules"] == [{
@@ -174,10 +184,10 @@ def test_workflow_fails_closed_before_seed_apply():
     ):
         assert check in main_workflow
     bootstrap_workflow = (ROOT / ".github/workflows/tenant-platform-bootstrap.yml").read_text()
-    assert "seed-access|pg-re8ch-exact-access" in bootstrap_workflow
+    assert "seed-access|main-domain-anycam-access|pg-re8ch-exact-access" in bootstrap_workflow
     seed_preflight = bootstrap_workflow.split(
         "if [[ '${{ inputs.target }}' == seed-access ]]", 1
-    )[1].split("elif [[ '${{ inputs.target }}' == toolhive-domain-access ]]", 1)[0]
+    )[1].split("elif [[ '${{ inputs.target }}' == main-domain-anycam-access ]]", 1)[0]
     assert 'can-i create roles -n "$ns"' not in seed_preflight
     assert 'can-i create rolebindings -n "$ns"' not in seed_preflight
     for check in (
@@ -185,5 +195,13 @@ def test_workflow_fails_closed_before_seed_apply():
         'escalate role/github-tenant-platform-bootstrap -n "$ns"',
         'bind role/github-tenant-platform-bootstrap -n "$ns"',
         'delete role/github-tenant-platform-bootstrap -n "$ns"',
+    ):
+        assert check in bootstrap_workflow
+    for check in (
+        'patch "role/$role" -n "$ns"',
+        'patch "rolebinding/$role" -n "$ns"',
+        'escalate "role/$role" -n "$ns"',
+        'bind "role/$role" -n "$ns"',
+        'delete "role/$role" -n "$ns"',
     ):
         assert check in bootstrap_workflow

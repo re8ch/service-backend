@@ -6,7 +6,7 @@ on:
         description: Exact tenant cutover bootstrap profile
         required: true
         type: choice
-        options: [seed-access, pg-re8ch-exact-access, pg-re8ch-credential-access, pg-re8ch-admin-credential-access, catalog-runtime-exact-access, tenant-service-api-exact-access, agent-domain-access, toolhive-domain-access]
+        options: [seed-access, main-domain-anycam-access, pg-re8ch-exact-access, pg-re8ch-credential-access, pg-re8ch-admin-credential-access, catalog-runtime-exact-access, tenant-service-api-exact-access, agent-domain-access, toolhive-domain-access]
       execute: {description: Apply after the bounded server-side preview, default: false, type: boolean}
 permissions: {contents: read}
 concurrency:
@@ -40,7 +40,7 @@ jobs:
       run: |
         set -euo pipefail
         case '${{ inputs.target }}' in
-          seed-access|pg-re8ch-exact-access|pg-re8ch-credential-access|pg-re8ch-admin-credential-access|catalog-runtime-exact-access|tenant-service-api-exact-access|agent-domain-access|toolhive-domain-access) ;;
+          seed-access|main-domain-anycam-access|pg-re8ch-exact-access|pg-re8ch-credential-access|pg-re8ch-admin-credential-access|catalog-runtime-exact-access|tenant-service-api-exact-access|agent-domain-access|toolhive-domain-access) ;;
           *) exit 1;;
         esac
         source_path="operations/releases/tenant-platform-bootstrap/${{ inputs.target }}"
@@ -89,6 +89,16 @@ jobs:
           test "$(kubectl auth can-i escalate role/github-tenant-platform-bootstrap -n "$ns")" = yes
           test "$(kubectl auth can-i bind role/github-tenant-platform-bootstrap -n "$ns")" = yes
           test "$(kubectl auth can-i delete role/github-tenant-platform-bootstrap -n "$ns")" = no
+        elif [[ '${{ inputs.target }}' == main-domain-anycam-access ]]; then
+          test "$ns" = anycam
+          role=main-delivery-products-anycam
+          test "$(kubectl auth can-i patch "role/$role" -n "$ns")" = yes
+          test "$(kubectl auth can-i patch "rolebinding/$role" -n "$ns")" = yes
+          test "$(kubectl auth can-i escalate "role/$role" -n "$ns")" = yes
+          test "$(kubectl auth can-i bind "role/$role" -n "$ns")" = yes
+          test "$(kubectl auth can-i create roles -n "$ns")" = no
+          test "$(kubectl auth can-i create rolebindings -n "$ns")" = no
+          test "$(kubectl auth can-i delete "role/$role" -n "$ns")" = no
         elif [[ '${{ inputs.target }}' == toolhive-domain-access ]]; then
           test "$ns" = toolhive-system
           role=agent-runtime-domain-toolhive-system
@@ -136,6 +146,9 @@ jobs:
           seed-access)
             materialize_args=(--action force-reconcile --force-object \
               rbac.authorization.k8s.io/Role/tenant-infrastructure/github-tenant-platform-bootstrap) ;;
+          main-domain-anycam-access)
+            materialize_args=(--action force-reconcile --force-object \
+              rbac.authorization.k8s.io/Role/anycam/main-delivery-products-anycam) ;;
           agent-domain-access)
             materialize_args=(--action force-reconcile --force-object \
               rbac.authorization.k8s.io/Role/tenant-infrastructure/agent-runtime-domain-tenant-infrastructure) ;;
@@ -171,6 +184,39 @@ jobs:
             kubectl get role/github-tenant-platform-bootstrap rolebinding/github-tenant-platform-bootstrap \
               -n "$ns" -o name
             exit 0 ;;
+          main-domain-anycam-access)
+            kubectl get role/main-delivery-products-anycam rolebinding/main-delivery-products-anycam \
+              -n "$ns" -o json > "$RUNNER_TEMP/main-domain-anycam-access-readback.json"
+            python - "$RUNNER_TEMP/main-domain-anycam-access-readback.json" <<'PY'
+            import json, pathlib, sys, yaml
+
+            source = pathlib.Path(
+                "operations/releases/tenant-platform-bootstrap/"
+                "main-domain-anycam-access/resources.yaml"
+            )
+            expected = [item for item in yaml.safe_load_all(source.read_text()) if item]
+            actual = json.loads(pathlib.Path(sys.argv[1]).read_text())["items"]
+
+            def stable(item):
+                metadata = item["metadata"]
+                value = {
+                    "apiVersion": item["apiVersion"],
+                    "kind": item["kind"],
+                    "metadata": {
+                        "name": metadata["name"],
+                        "namespace": metadata["namespace"],
+                        "labels": metadata.get("labels", {}),
+                    },
+                }
+                for field in ("rules", "roleRef", "subjects"):
+                    if field in item:
+                        value[field] = item[field]
+                return value
+
+            assert sorted(map(stable, actual), key=lambda item: item["kind"]) == \
+                sorted(map(stable, expected), key=lambda item: item["kind"])
+            PY
+            exit 0 ;;
           pg-re8ch-exact-access)
             state=ssa-state-agent-runtime-exact-pg-re8ch-mcp
             role=agent-runtime-exact-pg-re8ch-mcp ;;
@@ -200,5 +246,6 @@ jobs:
         path: |
           ${{ runner.temp }}/preview.json
           ${{ runner.temp }}/result.json
+          ${{ runner.temp }}/main-domain-anycam-access-readback.json
         retention-days: 30
         if-no-files-found: warn
