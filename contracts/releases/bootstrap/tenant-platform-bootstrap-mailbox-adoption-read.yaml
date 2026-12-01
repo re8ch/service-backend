@@ -1,0 +1,43 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: tenant-platform-bootstrap-mailbox-adoption-read
+spec:
+  authorityDomain: platform-bootstrap
+  target:
+    cluster: re8ch
+    namespace: re8ch-default
+  source:
+    renderer: kustomize
+    revision: github-main-reviewed
+    repository: re8ch/service-backend
+    path: operations/releases/tenant-platform-bootstrap/mailbox-adoption-read
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/tenant-platform-bootstrap.yml
+    ref: refs/heads/main
+    environment: platform-bootstrap-tenant-infrastructure
+    audience: https://kube-api.re8ch.com/release-executor-tenant-runtime
+    signer: https://github.com/re8ch/service-backend/.github/workflows/tenant-platform-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/mailbox-adoption-bootstrap
+    resources:
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - tenant-api-mailbox-adoption-read
+    allowClusterScoped: false
+    requireExisting: false
+  inventory:
+    digest: sha256:952d40a01a9277665d15c25f87d167e2bb50bef9b7a94b653b290ceddb6622d9
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 120
+    protectedKinds:
+    - Namespace
+    - CustomResourceDefinition
+    - PersistentVolume
+    - PersistentVolumeClaim
+    - StorageClass
+    deletionAllowlist: []

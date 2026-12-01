@@ -1,0 +1,30 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: tenant-api-mailbox-adoption-read
+  namespace: re8ch-default
+rules:
+- apiGroups:
+  - tenancy.re8ch.com
+  resources:
+  - tenantserviceinstances
+  resourceNames:
+  - centurion-aurora-mail
+  - centurion-eclipse-mail
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tenant-api-mailbox-adoption-read
+  namespace: re8ch-default
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: tenant-api-mailbox-adoption-read
+subjects:
+- apiGroup: ''
+  kind: ServiceAccount
+  name: tenant-api
+  namespace: tenant-infrastructure

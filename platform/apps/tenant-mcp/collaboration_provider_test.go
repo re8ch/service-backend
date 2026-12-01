@@ -16,12 +16,12 @@ func TestProviderCredentialAdoptionOwnershipRotationAndRevocation(t *testing.T) 
 	owner := identity{Tenant: "re8ch", Subject: "owner"}
 	ref := "credential://stalwart/re8ch/0123456789abcdef0123456789abcdef"
 	t.Setenv("STALWART_URL", "https://id.re8ch.com")
-	t.Setenv("COLLABORATION_CREDENTIAL_NAMESPACE", "credential-broker")
+	t.Setenv("COLLABORATION_CREDENTIAL_NAMESPACE", "stalwart-credentials")
 	material := map[string]string{"tenant": "re8ch", "subject": "owner", "origin": "https://id.re8ch.com", "credentialType": "stalwart-app-password-v1", "accountID": "account-1", "providerCredentialID": "credential-1", "username": "aurora", "password": "app_test-only", "expiresAt": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}
 	old := collaborationBrokerRequest
 	t.Cleanup(func() { collaborationBrokerRequest = old })
 	collaborationBrokerRequest = func(_ context.Context, method, path string, _ any) (map[string]any, error) {
-		if method != http.MethodGet || !strings.HasSuffix(path, "/stalwart-app-0123456789abcdef0123456789abcdef") {
+		if method != http.MethodGet || path != "/api/v1/namespaces/credential-broker/secrets/stalwart-app-0123456789abcdef0123456789abcdef" {
 			t.Fatalf("unexpected broker request %s %s", method, path)
 		}
 		data := map[string]any{}
@@ -70,7 +70,7 @@ func TestAdministrativeProviderAdoptionDerivesOwnerAndBindsActor(t *testing.T) {
 	s := testServer(t)
 	owner := "11111111-1111-1111-1111-111111111111"
 	t.Setenv("STALWART_URL", "https://id.re8ch.com")
-	t.Setenv("COLLABORATION_CREDENTIAL_NAMESPACE", "credential-broker")
+	t.Setenv("COLLABORATION_CREDENTIAL_NAMESPACE", "stalwart-credentials")
 	oldInstance, oldBroker := collaborationInstanceRequest, collaborationBrokerRequest
 	t.Cleanup(func() { collaborationInstanceRequest = oldInstance; collaborationBrokerRequest = oldBroker })
 	class := "collaboration.stalwart.v1"
@@ -81,6 +81,9 @@ func TestAdministrativeProviderAdoptionDerivesOwnerAndBindsActor(t *testing.T) {
 		return map[string]any{"metadata": map[string]any{"uid": "instance-uid", "labels": map[string]any{"tenancy.re8ch.com/tenant": "re8ch"}}, "spec": map[string]any{"serviceClass": class, "lifecycle": "Requested", "tenantRef": "re8ch", "parameters": map[string]any{"identityUserRef": owner}}, "status": map[string]any{"access": map[string]any{"providerCredentialRef": "credential://stalwart/re8ch/0123456789abcdef0123456789abcdef"}}}, nil
 	}
 	collaborationBrokerRequest = func(_ context.Context, method, path string, _ any) (map[string]any, error) {
+		if method != http.MethodGet || path != "/api/v1/namespaces/credential-broker/secrets/stalwart-app-0123456789abcdef0123456789abcdef" {
+			t.Fatalf("unexpected provider source request %s %s", method, path)
+		}
 		data := map[string]any{}
 		for key, value := range map[string]string{"tenant": "re8ch", "subject": owner, "origin": "https://id.re8ch.com", "credentialType": "stalwart-app-password-v1", "accountID": "account-1", "providerCredentialID": "credential-1", "username": "aurora", "password": "app_test-only", "expiresAt": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)} {
 			data[key] = base64.StdEncoding.EncodeToString([]byte(value))

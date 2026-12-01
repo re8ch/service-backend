@@ -247,11 +247,9 @@ func providerCollaborationSecretPath(tenant, ref string) (string, error) {
 	if len(match) != 3 || match[1] != tenant {
 		return "", errors.New("provider credential reference does not belong to the active organization")
 	}
-	namespace := os.Getenv("COLLABORATION_CREDENTIAL_NAMESPACE")
-	if namespace == "" {
-		return "", errors.New("collaboration credential broker is unavailable")
-	}
-	return "/api/v1/namespaces/" + url.PathEscape(namespace) + "/secrets/stalwart-app-" + match[2], nil
+	// Native AppPassword sources are owned by the provider in credential-broker;
+	// the OAuth connection namespace is a separate custody authority.
+	return "/api/v1/namespaces/credential-broker/secrets/stalwart-app-" + match[2], nil
 }
 
 func providerCollaborationCredential(ctx context.Context, id identity, ref string) (map[string]string, time.Time, error) {
