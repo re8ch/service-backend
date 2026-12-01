@@ -1,0 +1,39 @@
+# Invocation image pull projection
+
+This contract restores only the native invocation credential rotator's access
+to its approved `image/re8ch-ai-operations` image. It does not grant tenant
+robots access to another project or inject credentials into arbitrary namespaces.
+
+The bounded executor applies `resources.yaml`: canonical broker metadata,
+one exact managed Billing output, and get/patch of only that output for the
+existing credential-owner ServiceAccount. The empty `auths` seed is public,
+contains no usable credential, and satisfies Kubernetes dockerconfig type
+validation without granting Secret creation to the producer. Never overwrite
+an existing unmanaged object or apply these seeds with replacement semantics.
+
+Execute `project.py` only inside the existing tenant-provider-reconciler owner
+runtime. Its native Harbor SDK obtains the already-authorized administrator
+credential internally. First call with a unique `--idempotency-key`; review the
+exact project, finite30-day pull-only permission, source/output identities and
+returned plan hash. Apply with the same key and `--plan-hash` plus `--apply`.
+Source and target resourceVersions provide CAS. A reserved but incomplete
+native creation is recovery-required; do not automatically create another robot.
+If canonical material was persisted but projection failed, replay the same
+operation to finish the exact output. A failed canonical persistence disables
+the newly created robot. Existing valid canonical credentials are reused.
+
+Only the canonical opaque reference and metadata leave the owner. Passwords
+and dockerconfig bodies pass directly between the native provider and the two
+approved Secret objects; never export them, include them in args/env/logs, or
+copy a legacy Secret. Native readback checks exact robot ownership, image
+project, repository list/pull only, finite expiry and live authentication, then
+compares the projection internally. Read back only managed labels, type and
+resourceVersion outside the producer.
+
+Bind `supabase-billing/tenant-invocation-credential-rotator` to the projected
+`tenant-invocation-harbor-pull` via imagePullSecrets and recreate only its
+pending bootstrap Job with IfNotPresent. Do not modify kubelet verification,
+image-pull records, controller image, mail service or existing Agent VMs. After
+the native Job completes, restart only tenant-control-controller to consume
+its generated invocation-authority environment and signing volume, then test
+Agent-owned mail through normal downscoped invocation issuance.
