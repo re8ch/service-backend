@@ -72,6 +72,10 @@ func (s *server) agentSessionRenewCustody(ctx context.Context, actor identity, i
 			return agentCustodyReceipt{}, bad
 		}
 		if rec.Target.Key == in.Target.Key && sameRenewal(rec.Receipt, receipt) {
+			if rec.Receipt.State == "sealed" && rec.Previous != nil && agentCustodySink(ctx, "renew-complete", in.Target, rec.Receipt, nil) == nil {
+				rec.Previous = nil
+				_ = update()
+			}
 			return respond(rec.Receipt), nil
 		}
 		if rec.Cancelled != nil && sameRenewal(*rec.Cancelled, receipt) && receipt.PlanHash == renewalHash(actor.Subject, in.Target, receipt) {

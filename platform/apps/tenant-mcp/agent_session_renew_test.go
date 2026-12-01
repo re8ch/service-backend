@@ -266,3 +266,48 @@ func TestRenewalRestoredOldSessionStillRevokesNewWhenPendingCleanupFails(t *test
 		t.Fatal(*events)
 	}
 }
+func TestRenewalStatusRetriesOldBackupLogoutWithoutNewLogin(t *testing.T) {
+	s, id, in, stored, events := renewalFixture(t)
+	ctx := context.Background()
+	p, _ := s.agentSessionCustody(ctx, id, in)
+	in.Action = "renew-reserve"
+	in.Receipt = p
+	r, e := s.agentSessionCustody(ctx, id, in)
+	if e != nil {
+		t.Fatal(e)
+	}
+	first := true
+	agentCustodySink = func(_ context.Context, a string, _ agentCustodyTarget, _ agentCustodyReceipt, _ *agentCustodySession) error {
+		*events = append(*events, a)
+		if a == "renew-complete" && first {
+			first = false
+			return errors.New("old logout temporarily unavailable")
+		}
+		return nil
+	}
+	in.Action = "reseal"
+	in.Receipt = r
+	in.Session = &agentCustodySession{Access: "new-private", Refresh: "new-refresh", ExpiresIn: 3600}
+	r, e = s.agentSessionCustody(ctx, id, in)
+	if e != nil || r.State != "sealed" {
+		t.Fatal(r, e)
+	}
+	var rec agentCustodyRecord
+	_ = json.Unmarshal([]byte((*stored)["data"].(map[string]string)["record"]), &rec)
+	if rec.Previous == nil {
+		t.Fatal("lost durable old-backup cleanup intent")
+	}
+	in.Action = "renew-status"
+	in.Session = nil
+	in.Receipt = r
+	r, e = s.agentSessionCustody(ctx, id, in)
+	if e != nil || r.State != "sealed" {
+		t.Fatal(r, e)
+	}
+	_ = json.Unmarshal([]byte((*stored)["data"].(map[string]string)["record"]), &rec) // decode a fresh value; omitted fields otherwise retain prior pointers
+	var final agentCustodyRecord
+	_ = json.Unmarshal([]byte((*stored)["data"].(map[string]string)["record"]), &final)
+	if final.Previous != nil || strings.Count(strings.Join(*events, ","), "reseal") != 1 {
+		t.Fatal("cleanup replay rewrote new session", *events)
+	}
+}
