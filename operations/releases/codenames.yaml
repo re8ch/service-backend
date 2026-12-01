@@ -908,6 +908,11 @@ modules:
       digest: sha256:4f9a3537c1153c922a93cbb7f9b4df63fae6bea60ab018d8be5cc01f7158f6ce
     - codename: ward-copper
       digest: sha256:e7f6eafd9c711599bab04a2cd1d9c4d05b86dc851870d18dde3bacf9f32fb3a1
+    - codename: watchtower-copper
+      digest: sha256:22345ae8bdbc7f701724d76146dc1dbc90b616a4dd5e27d21b57a0ed8aa82c92
+      quarantined: missing-or-invalid-signature
+    - codename: aegis-indigo
+      digest: sha256:2fb59e61cf6e48fe9a6ad8c764a8d119ef5a3764c7c2c34fa647e77cea1e9224
   platform/connectool:
     releases:
     - codename: anchor
