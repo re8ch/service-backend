@@ -130,17 +130,16 @@ Pigsty remains responsible for database cluster topology, not
 application-schema execution. Git records the SQL, digest, and audit reference
 but is not the SQL execution control plane.
 
-The initial migration is named
-`tenant_runtime_state_v1_2b93741b`. Because it creates the
-`tenant_runtime.admin_database_operations` ledger used by later migrations,
-tenant-mcp permits exactly this name and the adjacent recorded SHA-256 to reach
-the bounded `postgres_admin_sql` operation for `re8ch_billing` when PostgreSQL reports
-that the ledger relation does not exist. No other migration, hash, permission
-error or database failure receives this bootstrap treatment. After applying
-it, reconcile the fixed `mcp-catalog-runtime-v1` provider profile, read back
-the exact schema and role privileges through the Admin SQL interface, and only
-then retry tenant service operations. The bootstrap never enables SQLite and
-never performs SQL locally.
+The initial migration is named `tenant_runtime_state_v1_2b93741b`. Dedicated
+migration execution and its `tenant_runtime.admin_database_operations` ledger
+both use the governed `re8ch_billing` backend, independently of the MCP Catalog
+connection. Only the exact reviewed bootstrap name and SQL digest may initialize
+an empty target. If its ledger already exists without the operation record,
+recovery verifies the complete base columns, constraints, indexes, RLS policies
+and grants before recording the prior outcome; it does not reapply the SQL.
+Partial or mismatched state fails closed. Read back the target ledger and schema
+before proceeding with follow-on migrations. This path never enables SQLite or
+executes SQL locally.
 
 PostgREST continues to expose only `payment_api,commerce_api`. Org Cluster
 Binding is available through its three `commerce_api` RPCs. The raw

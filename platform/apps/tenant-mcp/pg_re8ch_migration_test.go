@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,28 +13,15 @@ import (
 
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func TestTenantRuntimeBootstrapWithoutLedgerIsExact(t *testing.T) {
-	missing := &pgconn.PgError{Code: "42P01", Message: `relation "admin_database_operations" does not exist`}
-	if !tenantRuntimeBootstrapWithoutLedger(tenantRuntimeBootstrapName, tenantRuntimeBootstrapSHA256, missing) {
-		t.Fatal("reviewed tenant runtime bootstrap did not accept its missing ledger")
+func TestTenantRuntimeBootstrapIsExact(t *testing.T) {
+	if !isTenantRuntimeBootstrap(tenantRuntimeBootstrapName, tenantRuntimeBootstrapSHA256) {
+		t.Fatal("reviewed bootstrap rejected")
 	}
-	for _, test := range []struct {
-		name   string
-		digest any
-		err    error
-	}{
-		{"other_migration", tenantRuntimeBootstrapSHA256, missing},
-		{tenantRuntimeBootstrapName, "different", missing},
-		{tenantRuntimeBootstrapName, tenantRuntimeBootstrapSHA256, &pgconn.PgError{Code: "42501"}},
-		{tenantRuntimeBootstrapName, tenantRuntimeBootstrapSHA256, errors.New("missing")},
-	} {
-		if tenantRuntimeBootstrapWithoutLedger(test.name, test.digest, test.err) {
-			t.Fatalf("unreviewed bootstrap was accepted: %#v", test)
-		}
+	if isTenantRuntimeBootstrap("other", tenantRuntimeBootstrapSHA256) || isTenantRuntimeBootstrap(tenantRuntimeBootstrapName, "other") {
+		t.Fatal("unreviewed bootstrap accepted")
 	}
 }
 
@@ -176,9 +162,13 @@ func TestPgRe8chMigrationFacadeBindsPlanAdminAndIdempotency(t *testing.T) {
 		upstreamHandler.ServeHTTP(w, r)
 	}))
 	defer upstream.Close()
+	targetDB := migrationFixtureDB(t)
 	adminServer := mcp.NewServer(&mcp.Implementation{Name: "ops-admin", Version: "1"}, nil)
 	mcp.AddTool(adminServer, &mcp.Tool{Name: "postgres_admin_sql"},
 		func(_ context.Context, _ *mcp.CallToolRequest, input map[string]any) (*mcp.CallToolResult, any, error) {
+			if result, handled := migrationAuditFixture(t, targetDB, input, "verified"); handled {
+				return result, nil, nil
+			}
 			if input["database"] != pgRe8chRuntimeDatabase || input["readOnly"] != false ||
 				input["transactional"] != false || input["sql"] != "CREATE TABLE tenant_runtime.test(id bigint);" ||
 				input["approvalId"] != "re8ch/service-backend#3469" || input["idempotencyKey"] != "issue-3469-tenant-runtime-v1" {
@@ -210,12 +200,6 @@ func TestPgRe8chMigrationFacadeBindsPlanAdminAndIdempotency(t *testing.T) {
 	})
 	t.Setenv("PLATFORM_MODULE_REGISTRY", registry)
 	s := &server{}
-	var err error
-	s.ledger, err = openLedger(filepath.Join(t.TempDir(), "ledger.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.ledger.Close()
 	defer func() {
 		if s.modules != nil {
 			s.modules.close()

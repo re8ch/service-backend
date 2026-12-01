@@ -3,14 +3,12 @@ package main
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"regexp"
 	"strings"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -43,11 +41,15 @@ func pgRe8chMigrationPlan(name, query string) (map[string]any, string, error) {
 	}
 	digest := sha256.Sum256([]byte(query))
 	plan := map[string]any{
-		"projectId": pgRe8chProjectID,
-		"database":  pgRe8chRuntimeDatabase,
-		"name":      name,
-		"sqlSha256": hex.EncodeToString(digest[:]),
-		"tool":      "postgres_admin_sql",
+		"projectId":      pgRe8chProjectID,
+		"database":       pgRe8chRuntimeDatabase,
+		"ledgerDatabase": pgRe8chRuntimeDatabase,
+		"name":           name,
+		"sqlSha256":      hex.EncodeToString(digest[:]),
+		"tool":           "postgres_admin_sql",
+	}
+	if isTenantRuntimeBootstrap(name, plan["sqlSha256"]) {
+		plan["bootstrapPolicy"] = "verify-existing-or-create-empty"
 	}
 	planHash, err := canonicalHash(plan)
 	return plan, planHash, err
@@ -132,14 +134,8 @@ func (s *server) applyPgRe8chMigration(ctx context.Context, input pgRe8chMigrati
 	return result, nil
 }
 
-// The first tenant-runtime migration creates the operation ledger used by
-// later migrations. Permit only that repository-reviewed migration to reach
-// the bounded Admin SQL backend when the ledger relation does not exist yet.
-// Every other database error remains fail-closed.
-func tenantRuntimeBootstrapWithoutLedger(name string, sqlSHA256 any, err error) bool {
-	var postgresError *pgconn.PgError
-	return name == tenantRuntimeBootstrapName && sqlSHA256 == tenantRuntimeBootstrapSHA256 &&
-		errors.As(err, &postgresError) && postgresError.Code == "42P01"
+func isTenantRuntimeBootstrap(name string, digest any) bool {
+	return name == tenantRuntimeBootstrapName && digest == tenantRuntimeBootstrapSHA256
 }
 
 func (s *server) pgRe8chAdminMCP() *mcp.Server {
@@ -166,7 +162,7 @@ func (s *server) pgRe8chAdminMCP() *mcp.Server {
 
 	mcp.AddTool(ms, &mcp.Tool{
 		Name:        "pg_re8ch_migration_apply",
-		Description: "Apply the exact previewed migration to re8ch_billing through the bounded Admin SQL backend. Requires Admin membership, the current planHash, an approvalId, and a unique idempotencyKey.",
+		Description: "Apply the exact previewed migration and audit it in re8ch_billing through the bounded Admin SQL backend. The reviewed base bootstrap is verified and recorded when already present, never reapplied to partial state. Requires Admin membership, the current planHash, an approvalId, and a unique idempotencyKey.",
 		Annotations: toolAnnotations("pg_re8ch_migration_apply"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input pgRe8chMigrationApplyInput) (*mcp.CallToolResult, any, error) {
 		if _, err := adminDatabaseIdentity(ctx); err != nil {
@@ -185,87 +181,7 @@ func (s *server) pgRe8chAdminMCP() *mcp.Server {
 		if !adminDatabaseOperationKey.MatchString(input.IdempotencyKey) {
 			return nil, nil, errors.New("apply requires an 8 to 128 character idempotencyKey")
 		}
-		if s.ledger == nil {
-			return nil, nil, errors.New("migration idempotency store unavailable")
-		}
-		request := map[string]any{
-			"plan":           plan,
-			"planHash":       input.PlanHash,
-			"approvalId":     input.ApprovalID,
-			"idempotencyKey": input.IdempotencyKey,
-		}
-		requestHash, err := canonicalHash(request)
-		if err != nil {
-			return nil, nil, err
-		}
-		ledgerKey := "pg-re8ch-migration:" + input.IdempotencyKey
-		var storedHash, state string
-		var storedResult []byte
-		err = s.ledger.QueryRow(`SELECT request_hash,state,result_json FROM admin_database_operations
-			WHERE organization_ref=? AND idempotency_key=?`, adminDatabaseOrganization, ledgerKey).Scan(&storedHash, &state, &storedResult)
-		if err == nil {
-			if storedHash != requestHash {
-				return nil, nil, errors.New("idempotencyKey was already used for a different migration")
-			}
-			if state != "completed" || len(storedResult) == 0 {
-				return nil, nil, errors.New("migration outcome is pending; inspect audit evidence before retrying")
-			}
-			var replay mcp.CallToolResult
-			if json.Unmarshal(storedResult, &replay) != nil {
-				return nil, nil, errors.New("stored migration result is invalid")
-			}
-			if replay.Meta == nil {
-				replay.Meta = mcp.Meta{}
-			}
-			replay.Meta["re8ch.com/idempotent-replay"] = true
-			return &replay, nil, nil
-		}
-		bootstrapWithoutLedger := tenantRuntimeBootstrapWithoutLedger(input.Name, plan["sqlSha256"], err)
-		if !errors.Is(err, sql.ErrNoRows) && !bootstrapWithoutLedger {
-			return nil, nil, err
-		}
-		if !bootstrapWithoutLedger {
-			if _, err = s.ledger.Exec(`INSERT INTO admin_database_operations VALUES(?,?,?,?,?,?,?)`,
-				adminDatabaseOrganization, ledgerKey, requestHash, "pending", nil, stamp(), stamp()); err != nil {
-				return nil, nil, err
-			}
-		}
-		result, err := s.applyPgRe8chMigration(ctx, input)
-		if err != nil {
-			return nil, nil, err
-		}
-		if bootstrapWithoutLedger {
-			if result.Meta == nil {
-				result.Meta = mcp.Meta{}
-			}
-			result.Meta["re8ch.com/plan-hash"] = expected
-			result.Meta["re8ch.com/sql-sha256"] = plan["sqlSha256"]
-			result.Meta["re8ch.com/bootstrap-ledger"] = "created-by-migration"
-			encoded, encodeErr := json.Marshal(result)
-			if encodeErr != nil {
-				return nil, nil, encodeErr
-			}
-			if _, err = s.ledger.Exec(`INSERT INTO admin_database_operations VALUES(?,?,?,?,?,?,?)`,
-				adminDatabaseOrganization, ledgerKey, requestHash, "completed", encoded, stamp(), stamp()); err != nil {
-				return nil, nil, err
-			}
-			return result, nil, nil
-		}
-		encoded, err := json.Marshal(result)
-		if err != nil {
-			return nil, nil, err
-		}
-		if _, err = s.ledger.Exec(`UPDATE admin_database_operations SET state='completed',result_json=?,updated_at=?
-			WHERE organization_ref=? AND idempotency_key=? AND request_hash=?`, encoded, stamp(),
-			adminDatabaseOrganization, ledgerKey, requestHash); err != nil {
-			return nil, nil, err
-		}
-		if result.Meta == nil {
-			result.Meta = mcp.Meta{}
-		}
-		result.Meta["re8ch.com/plan-hash"] = expected
-		result.Meta["re8ch.com/sql-sha256"] = plan["sqlSha256"]
-		return result, nil, nil
+		return s.applyGovernedPgRe8chMigration(ctx, input, plan, expected)
 	})
 	s.registerPgRe8chReadbackTools(ms)
 	return ms
