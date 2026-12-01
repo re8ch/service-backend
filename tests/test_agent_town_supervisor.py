@@ -1,0 +1,61 @@
+"""Bounded scheduling tests for the persistent Agent Town supervisor."""
+import importlib.util
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MODULE_PATH = ROOT / "clusters/re8ch/components/ai-operations/agent_town_supervisor.py"
+SPEC = importlib.util.spec_from_file_location("agent_town_supervisor", MODULE_PATH)
+supervisor = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(supervisor)
+
+
+def task(**values):
+    result = {"taskRef": "github:re8ch/service-backend:42", "title": "Implement cluster maintenance",
+        "summary": "", "labels": ["agent-town"], "priority": "high", "state": "open",
+        "claimRevision": 0, "sourceUrl": "https://github.com/re8ch/service-backend/issues/42"}
+    result.update(values)
+    return result
+
+
+def test_role_selection_and_executor_overrides_are_deterministic():
+    nebula = next(agent for agent in supervisor.AGENTS if agent["ref"] == "centurion-nebula")
+    selected = supervisor.choose_task(nebula, [task(taskRef="low", title="Write report", priority="low"), task(taskRef="code")])
+    assert selected["taskRef"] == "code"
+    assert supervisor.choose_executor(nebula, task(labels=["executor:cube"])) == "cube-sandbox"
+    pulsar = next(agent for agent in supervisor.AGENTS if agent["ref"] == "centurion-pulsar")
+    assert supervisor.choose_executor(pulsar, task()) == "open-sandbox"
+
+
+def test_claim_start_and_child_registration_use_revision_cas(monkeypatch):
+    calls = []
+    def fake_rpc(name, payload):
+        calls.append((name, payload))
+        if name == "agent_bulletin_for_agent":
+            return [task()] if payload["p_agent_ref"] == "centurion-aurora" else []
+        if name == "claim_agent_channel_task":
+            return {"state": "claimed", "claimedBy": payload["p_agent_ref"], "claimRevision": 1}
+        if name == "agent_child_runs_for_agent":
+            return []
+        if name == "transition_agent_channel_task":
+            return {"state": "in_progress", "claimRevision": 2}
+        return {}
+    monkeypatch.setattr(supervisor, "rpc", fake_rpc)
+    monkeypatch.setattr(supervisor, "MAX_ACTIVE", 1)
+    supervisor.run_cycle()
+    assert len([call for call in calls if call[0] == "record_agent_heartbeat"]) == 10
+    start = next(payload for name, payload in calls if name == "transition_agent_channel_task")
+    assert start["p_expected_revision"] == 1 and start["p_action"] == "start"
+    child = next(payload for name, payload in calls if name == "register_agent_child_run")
+    assert child["p_executor_kind"] == "arc-copilot"
+
+
+def test_terminal_child_completes_parent_with_evidence(monkeypatch):
+    calls = []
+    monkeypatch.setattr(supervisor, "rpc", lambda name, payload: calls.append((name, payload)) or
+        ([{"runRef": "run-1", "state": "succeeded", "evidenceRefs": ["https://example.test/evidence"]}]
+         if name == "agent_child_runs_for_agent" else {}))
+    agent = supervisor.AGENTS[0]
+    supervisor.reconcile_owned(agent, task(state="in_progress", claimedBy=agent["ref"], claimRevision=4))
+    finish = next(payload for name, payload in calls if name == "transition_agent_channel_task")
+    assert finish["p_action"] == "complete" and finish["p_expected_revision"] == 4
+    assert finish["p_evidence_refs"] == ["https://example.test/evidence"]
