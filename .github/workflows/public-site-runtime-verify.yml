@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   plan:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
@@ -36,7 +36,7 @@ jobs:
 
   edge:
     needs: plan
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
