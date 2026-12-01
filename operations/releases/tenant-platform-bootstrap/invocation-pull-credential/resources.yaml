@@ -12,19 +12,6 @@ metadata:
     credentials.re8ch.com/type: robot
 type: Opaque
 ---
-apiVersion: v1
-kind: Secret
-metadata:
-  name: tenant-invocation-harbor-pull
-  namespace: supabase-billing
-  labels:
-    app.kubernetes.io/managed-by: invocation-pull-projection
-    credentials.re8ch.com/provider: harbor
-    credentials.re8ch.com/contract: invocation-platform-image-pull-v1
-type: kubernetes.io/dockerconfigjson
-stringData:
-  .dockerconfigjson: '{"auths":{}}'
----
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:

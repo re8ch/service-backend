@@ -20,7 +20,7 @@ class Kube:
         self.docs = {}
         self.patches = 0
         self.fail_target = False
-        for document in yaml.safe_load_all((PATH / 'resources.yaml').read_text()):
+        for document in [*yaml.safe_load_all((PATH / 'resources.yaml').read_text()), p.target_seed()]:
             if document['kind'] != 'Secret': continue
             document['metadata'].update(uid=document['metadata']['name']+'-uid', resourceVersion='1')
             if document.get('stringData'):
@@ -103,7 +103,8 @@ def test_role_limits_and_seed_has_no_usable_auth():
     docs = list(yaml.safe_load_all((PATH / 'resources.yaml').read_text()))
     role = next(d for d in docs if d['kind'] == 'Role')
     assert role['rules'] == [{'apiGroups': [''], 'resources': ['secrets'], 'resourceNames': [p.TARGET_NAME], 'verbs': ['get', 'patch']}]
-    target = next(d for d in docs if d['kind'] == 'Secret' and d['metadata']['namespace'] == p.TARGET_NAMESPACE)
+    target = p.target_seed()
+    assert not any(d.get('data') or d.get('stringData') for d in docs if d['kind'] == 'Secret')
     assert json.loads(target['stringData']['.dockerconfigjson']) == {'auths': {}}
 
 

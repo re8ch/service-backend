@@ -25,6 +25,15 @@ LABELS = {'app.kubernetes.io/managed-by': 'invocation-pull-projection',
 PREFIX = 'credentials.re8ch.com/'
 
 
+def target_seed():
+    # Kubernetes validates this typed Secret's key on create. This public empty
+    # configuration is rendered only at the bounded executor; it grants no access.
+    return {'apiVersion': 'v1', 'kind': 'Secret',
+            'metadata': {'name': TARGET_NAME, 'namespace': TARGET_NAMESPACE, 'labels': LABELS},
+            'type': 'kubernetes.io/dockerconfigjson',
+            'stringData': {'.dockerconfigjson': json.dumps({'auths': {}}, separators=(',', ':'))}}
+
+
 def owned(value):
     if any(value.get('metadata', {}).get('labels', {}).get(key) != expected for key, expected in LABELS.items()):
         raise PermissionError('exact managed projection object required')
@@ -138,10 +147,18 @@ def execute(kube, client, key, apply=False, plan_hash=None):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--idempotency-key', required=True)
+    parser.add_argument('--idempotency-key')
+    parser.add_argument('--seed-target', action='store_true')
     parser.add_argument('--apply', action='store_true')
     parser.add_argument('--plan-hash')
     args = parser.parse_args()
+    if args.seed_target:
+        if args.idempotency_key or args.apply or args.plan_hash:
+            parser.error('public target seed accepts no credential operation')
+        print(json.dumps(target_seed()))
+        return 0
+    if not args.idempotency_key:
+        parser.error('--idempotency-key is required')
     # Execute only in the existing credential-owner runtime, never in the agent shell.
     sys.path.insert(0, '/app')
     import tenant_control_controller as control

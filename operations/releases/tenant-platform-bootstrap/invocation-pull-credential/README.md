@@ -5,8 +5,11 @@ to its approved `image/re8ch-ai-operations` image. It does not grant tenant
 robots access to another project or inject credentials into arbitrary namespaces.
 
 The bounded executor applies `resources.yaml`: canonical broker metadata,
-one exact managed Billing output, and get/patch of only that output for the
-existing credential-owner ServiceAccount. The empty `auths` seed is public,
+and get/patch of only the exact managed Billing output for the
+existing credential-owner ServiceAccount. Separately render `project.py --seed-target`
+into that executor's server-side dry run/apply; it emits only the fixed typed
+output and public empty auth configuration. No Secret data is committed.
+The empty `auths` seed is public,
 contains no usable credential, and satisfies Kubernetes dockerconfig type
 validation without granting Secret creation to the producer. Never overwrite
 an existing unmanaged object or apply these seeds with replacement semantics.
