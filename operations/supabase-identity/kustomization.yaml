@@ -28,5 +28,6 @@ resources:
 - ledger-service-catalog.yaml
 - agent-town-presence.yaml
 - agent-federation-channels.yaml
+- agent-federation-dispatch.yaml
 - agent-session-bootstrap.yaml
 - agent-one-time-session.yaml

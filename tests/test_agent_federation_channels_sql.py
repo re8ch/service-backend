@@ -12,6 +12,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 PRESENCE = ROOT / "operations/supabase-identity/agent-town-presence.yaml"
 FEDERATION = ROOT / "operations/supabase-identity/agent-federation-channels.yaml"
+DISPATCH = ROOT / "operations/supabase-identity/agent-federation-dispatch.yaml"
 ALICE = "11111111-1111-4111-8111-111111111111"
 BOB = "22222222-2222-4222-8222-222222222222"
 TASK = "github:re8ch/service-backend:3860"
@@ -88,6 +89,8 @@ def federation_db(postgres):
     federation, job = list(yaml.safe_load_all(FEDERATION.read_text()))
     postgres(presence["data"]["migration.sql"])
     postgres(federation["data"]["migration.sql"])
+    dispatch, _ = list(yaml.safe_load_all(DISPATCH.read_text()))
+    postgres(dispatch["data"]["migration.sql"])
     return postgres, federation, job
 
 
@@ -188,6 +191,26 @@ def test_cross_tenant_agent_cannot_claim_or_become_child(federation_db):
     assert "tenant mismatch" in child_error
 
 
+def test_dispatcher_atomically_claims_and_binds_external_execution(federation_db):
+    sql, _, _ = federation_db
+    publish(sql)
+    sql(f"set role service_role; select api.claim_agent_channel_task('centurion-aurora','{TASK}','claim-dispatch-0001',900)")
+    sql(f"""
+      set role service_role; select api.register_agent_child_run(
+        'centurion-aurora','{TASK}','arc:run:3860:dispatch','child-dispatch-0001',
+        'arc-copilot',null,null)
+    """)
+    claim = sql("set role service_role; select * from api.claim_agent_child_dispatch('dispatcher-test',1,120)")
+    assert '"runRef": "arc:run:3860:dispatch"' in claim
+    token = sql("select dispatch_token from core.agent_child_runs where run_ref='arc:run:3860:dispatch'")
+    updated = sql(f"""
+      set role service_role; select api.update_agent_child_dispatch(
+        'dispatcher-test','arc:run:3860:dispatch','{token}','running',
+        'github-actions://re8ch/service-backend/run/123',
+        '["https://github.com/re8ch/service-backend/actions/runs/123"]')
+    """)
+    assert '"state": "running"' in updated
+    assert sql("select dispatch_owner is null from core.agent_child_runs where run_ref='arc:run:3860:dispatch'") == "t"
 def test_manifest_and_delivery_permissions_are_wired():
     config_map, job = list(yaml.safe_load_all(FEDERATION.read_text()))
     assert config_map["metadata"]["name"] == job["metadata"]["name"]
@@ -198,3 +221,4 @@ def test_manifest_and_delivery_permissions_are_wired():
     access = yaml.safe_load((ROOT / "operations/releases/platform-root-seed/identity-access-supabase-identity-executor-access.yaml").read_text())
     names = {name for rule in access["rules"] for name in rule.get("resourceNames", [])}
     assert "supabase-agent-federation-channels-v1" in names
+    assert "supabase-agent-federation-dispatch-v1" in names
