@@ -6,7 +6,7 @@ on:
         description: Exact tenant cutover bootstrap profile
         required: true
         type: choice
-        options: [seed-access, tenant-plugin-route, pg-re8ch-exact-access, pg-re8ch-credential-access, pg-re8ch-admin-credential-access, catalog-runtime-exact-access, tenant-service-api-exact-access, agent-domain-access, toolhive-domain-access, mailbox-adoption-read]
+        options: [seed-access, tenant-plugin-route, pg-re8ch-exact-access, pg-re8ch-credential-access, pg-re8ch-admin-credential-access, catalog-runtime-exact-access, tenant-service-api-exact-access, doubao-auth-exact-access, agent-domain-access, toolhive-domain-access, mailbox-adoption-read]
       execute: {description: Apply after the bounded server-side preview, default: false, type: boolean}
 permissions: {contents: read}
 concurrency:
@@ -40,7 +40,7 @@ jobs:
       run: |
         set -euo pipefail
         case '${{ inputs.target }}' in
-          seed-access|tenant-plugin-route|pg-re8ch-exact-access|pg-re8ch-credential-access|pg-re8ch-admin-credential-access|catalog-runtime-exact-access|tenant-service-api-exact-access|agent-domain-access|toolhive-domain-access|mailbox-adoption-read) ;;
+          seed-access|tenant-plugin-route|pg-re8ch-exact-access|pg-re8ch-credential-access|pg-re8ch-admin-credential-access|catalog-runtime-exact-access|tenant-service-api-exact-access|doubao-auth-exact-access|agent-domain-access|toolhive-domain-access|mailbox-adoption-read) ;;
           *) exit 1;;
         esac
         source_path="operations/releases/tenant-platform-bootstrap/${{ inputs.target }}"
@@ -120,6 +120,7 @@ jobs:
             pg-re8ch-exact-access) role=agent-runtime-exact-pg-re8ch-mcp ;;
             catalog-runtime-exact-access) role=agent-runtime-exact-catalog-runtime-manager ;;
             tenant-service-api-exact-access) role=agent-runtime-exact-tenant-service-api-manager ;;
+            doubao-auth-exact-access) role=agent-runtime-exact-doubao-auth ;;
             agent-domain-access) role=agent-runtime-domain-tenant-infrastructure ;;
             *) exit 1 ;;
           esac
@@ -194,6 +195,9 @@ jobs:
           tenant-service-api-exact-access)
             state=ssa-state-agent-runtime-exact-tenant-service-api-manager
             role=agent-runtime-exact-tenant-service-api-manager ;;
+          doubao-auth-exact-access)
+            state=ssa-state-agent-runtime-exact-doubao-auth
+            role=agent-runtime-exact-doubao-auth ;;
           agent-domain-access)
             kubectl get role/agent-runtime-domain-tenant-infrastructure -n "$ns" -o name
             exit 0 ;;
