@@ -23,6 +23,13 @@ def test_oss_migration_targets_the_staged_registry_claim():
         "path": "/var/lib/rancher/harbor/config/registry/config.yml",
         "type": "File",
     }
+    source_mount = next(
+        mount
+        for mount in container["volumeMounts"]
+        if mount["name"] == "registry-source-config"
+    )
+    assert source_mount["mountPath"] == "/source-config/config.yml"
+    assert "subPath" not in source_mount
     script = container["command"][-1]
     assert "s3 sync" in script
     assert '"s3://${bucket}/${prefix}" /target' in script
