@@ -35,7 +35,7 @@ def test_generated_partition_is_current_complete_and_excludes_autonomous_domains
     cohort = yaml.load((ROOT / "operations/releases/main-domain-ssa/cohort.yaml").read_text(), Loader=YAML_SAFE_LOADER)
     assert set(cohort["sourceDomains"]) == DOMAINS
     assert set(cohort["autonomousDomainsExcluded"]) == AUTONOMOUS
-    assert cohort["releaseCount"] == 24
+    assert cohort["releaseCount"] == 25
     source = {compiler.identity(item) for domain in DOMAINS
               for item in documents(ROOT / f"clusters/re8ch/domains/{domain}/resources.yaml")}
     ssa = {compiler.identity(item) for path in (ROOT / "operations/releases/main-domain-ssa").glob("main-*/resources.yaml")
@@ -48,6 +48,28 @@ def test_generated_partition_is_current_complete_and_excludes_autonomous_domains
     assert set(cohort["deferredSSAObjects"]) == compiler.DEFERRED_SSA
     assert compiler.DEFERRED_SSA <= legacy
     assert compiler.DEFERRED_SSA.isdisjoint(ssa)
+
+
+def test_compiler_preserves_reviewed_contracts_while_removing_stale_outputs(tmp_path, monkeypatch):
+    output = tmp_path / "main-domain-ssa"
+    contracts = tmp_path / "contracts"
+    legacy = tmp_path / "main-legacy"
+    monkeypatch.setattr(compiler, "OUTPUT", output)
+    monkeypatch.setattr(compiler, "CONTRACTS", contracts)
+    monkeypatch.setattr(compiler, "LEGACY", legacy)
+
+    preserved = contracts / "main-tenant-runtime-platform-bootstrap-admission.yaml"
+    preserved.parent.mkdir(parents=True)
+    preserved.write_text("reviewed bootstrap contract\n")
+    stale = contracts / "stale-generated-contract.yaml"
+    stale.write_text("stale\n")
+    expected_path = output / "cohort.yaml"
+
+    compiler.write_outputs({expected_path: "current\n"})
+
+    assert preserved.read_text() == "reviewed bootstrap contract\n"
+    assert not stale.exists()
+    assert expected_path.read_text() == "current\n"
 
 
 def test_every_ssa_release_is_signed_bundle_eligible_and_exactly_scoped():

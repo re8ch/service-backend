@@ -20,7 +20,7 @@ func adminDatabaseInventory() (map[string]any, string, error) {
 		"module":                     "admin.database-governance.v1",
 		"organizationRef":            adminDatabaseOrganization,
 		"databases":                  []string{"ledger", "re8ch_billing", "re8ch_commerce", "re8ch_identity"},
-		"operations":                 []string{"inventory", "read", "plan", "apply"},
+		"operations":                 []string{"inventory", "read", "plan", "apply", "rotate-ledger-postgrest-credential"},
 		"writeGuards":                []string{"approvalId", "inventoryHash", "planHash", "idempotencyKey"},
 		"credentialRef":              "credential://platform/admin/system-postgresql",
 		"credentialMaterialReturned": false,
@@ -135,8 +135,12 @@ func (s *server) callAdminDatabaseSQL(ctx context.Context, input map[string]any)
 }
 
 func (s *server) callAdminDatabaseBackend(ctx context.Context, input map[string]any) (*mcp.CallToolResult, error) {
+	return s.callAdminDatabaseBackendTool(ctx, "postgres_admin_sql", input)
+}
+
+func (s *server) callAdminDatabaseBackendTool(ctx context.Context, tool string, input map[string]any) (*mcp.CallToolResult, error) {
 	value, err := s.moduleRegistry().call(ctx, "ops_admin", func(session *mcp.ClientSession) (any, error) {
-		return session.CallTool(ctx, &mcp.CallToolParams{Name: "postgres_admin_sql", Arguments: input})
+		return session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: input})
 	})
 	if err != nil {
 		return nil, err
@@ -146,4 +150,32 @@ func (s *server) callAdminDatabaseBackend(ctx context.Context, input map[string]
 		return nil, errors.New("Admin database backend returned an invalid result")
 	}
 	return result, nil
+}
+
+func (s *server) callLedgerPostgRESTCredentialRotate(ctx context.Context, input map[string]any) (*mcp.CallToolResult, error) {
+	if _, err := adminDatabaseIdentity(ctx); err != nil {
+		return nil, err
+	}
+	allowed := map[string]bool{"approvalId": true, "inventoryHash": true, "idempotencyKey": true, "apply": true, "planHash": true}
+	for key := range input {
+		if !allowed[key] {
+			return nil, errors.New("Ledger PostgREST target and credential overrides are forbidden")
+		}
+	}
+	_, inventoryHash, err := adminDatabaseInventory()
+	if err != nil {
+		return nil, err
+	}
+	if input["inventoryHash"] != inventoryHash {
+		return nil, errors.New("Ledger PostgREST rotation requires the exact current Admin database governance inventoryHash")
+	}
+	approval, _ := input["approvalId"].(string)
+	if !regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9:/._#-]{3,127}$`).MatchString(approval) {
+		return nil, errors.New("Ledger PostgREST rotation requires a reviewed approvalId")
+	}
+	key, _ := input["idempotencyKey"].(string)
+	if !adminDatabaseOperationKey.MatchString(key) {
+		return nil, errors.New("Ledger PostgREST rotation requires an 8 to 128 character idempotencyKey")
+	}
+	return s.callAdminDatabaseBackendTool(ctx, "rotate_ledger_postgrest_credential", input)
 }

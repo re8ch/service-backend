@@ -1240,6 +1240,79 @@ subjects:
 apiVersion: v1
 kind: ConfigMap
 metadata:
+  name: ssa-state-main-operations-ui-comfy-agent
+  namespace: comfy-agent
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: Merge
+  labels:
+    delivery.re8ch.com/state: accepted
+    delivery.re8ch.com/cohort: main-domain
+    delivery.re8ch.com/authority-domain: operations-ui
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: main-operations-ui-comfy-agent
+  namespace: comfy-agent
+  labels:
+    delivery.re8ch.com/rbac-profile: operations-ui
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - comfyui-agent-r640
+  - comfyui-amd
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - comfyui-agent
+  - ssa-state-main-operations-ui-comfy-agent
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - services
+  resourceNames:
+  - comfyui-agent
+  - comfyui-amd
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: main-operations-ui-comfy-agent
+  namespace: comfy-agent
+  labels:
+    delivery.re8ch.com/rbac-profile: operations-ui
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: main-operations-ui-comfy-agent
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:operations-ui
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
   name: ssa-state-main-operations-ui-gitops-events
   namespace: gitops-events
   annotations:

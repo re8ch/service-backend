@@ -54,6 +54,8 @@ CLOUD_JOBS = {
     ".github/workflows/workspace-memory-audit.yml": {"audit"},
     ".github/workflows/architecture-ledger-publish.yml": {"publish"},
     ".github/workflows/agent-town.yml": {"route", "effect"},
+    ".github/workflows/reusable-static-site-build.yml": {"build"},
+    ".github/workflows/reusable-static-site-select.yml": {"select"},
 }
 
 

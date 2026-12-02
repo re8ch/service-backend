@@ -33,11 +33,14 @@ AUTH_CONFIG_PATH = "clusters/re8ch/components/ops/dex-dual-issuer-authentication
 AUTH_RECONCILER_PATH = "clusters/re8ch/components/ops/authentication-config-reconciler.yaml"
 COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
 OPEN_OAUTH_REF = re.compile(r"^credential://open-oauth/re8ch/([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$")
+LEDGER_POSTGREST_CREDENTIAL_REF = re.compile(
+    r"^credential://postgres/ledger/ledger_pgrst/([0-9a-f]{20})$"
+)
 HARBOR_CREDENTIAL_REF = re.compile(r"^credential://harbor/([a-z0-9](?:[-a-z0-9]*[a-z0-9])?)/([0-9a-f]{32})$")
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 HARBOR_OIDC_ISSUER = "https://db-rw.re8ch.com/auth/v1"
 PG_RE8CH_EXECUTOR_ROLE_DIGEST = "bda0c24c08c00bb7cb3299edeae4df73560c12fd36182c1ff936ce0c04757551"
-SUPABASE_IDENTITY_EXECUTOR_ROLE_DIGEST = "5e06fbdcdd640c757874aa2eea27aef806ec9d4ff8735698383df2c9da54afe2"
+SUPABASE_IDENTITY_EXECUTOR_ROLE_DIGEST = "537d30b7c18da4362b18c822a0fedc51499264b61932c235b2dac1e7830173b8"
 REVIEWED_ROLE_TAKEOVERS = {
     PG_RE8CH_EXECUTOR_ROLE_DIGEST: (
         "supabase-pg-re8ch", "identity-access-domain-supabase-pg-re8ch",
@@ -444,6 +447,115 @@ class CloudPlatform:
     def project_litellm_openoauth_credential(self, credential_ref: str, *, apply: bool = False,
                                              plan_hash: str = "") -> dict[str, Any]:
         return self.project_platform_openoauth_credential(credential_ref, "litellm", apply=apply, plan_hash=plan_hash)
+
+    def project_ledger_postgrest_credential(self, credential_ref: str, *, apply: bool = False,
+                                             plan_hash: str = "") -> dict[str, Any]:
+        """Project and verify the fixed Ledger PostgREST credential on domain-ex.
+
+        The password crosses only kubectl stdout inside this process and SSH stdin.
+        Neither the helper's captured output nor the Kubernetes Secret is returned.
+        """
+        matched = LEDGER_POSTGREST_CREDENTIAL_REF.fullmatch(credential_ref or "")
+        if not matched:
+            raise OperationError(
+                "INVALID_CREDENTIAL_REFERENCE",
+                "the fixed Ledger PostgREST broker reference is required",
+            )
+        operation_id = matched.group(1)
+        plan = {
+            "credentialRef": credential_ref,
+            "source": f"credential-broker/ledger-postgrest-{operation_id}",
+            "targetHost": "domain-ex",
+            "configPath": "/etc/postgrest/ledger-api.conf",
+            "service": "postgrest-ledger-api.service",
+            "healthURL": "http://10.181.22.186:3014/",
+            "helper": "/usr/local/libexec/re8ch-ai/re8ch-host-op ledger-postgrest-project",
+        }
+        expected = hashlib.sha256(
+            json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        result = {
+            "applied": False,
+            "verified": False,
+            "planHash": expected,
+            **plan,
+            "credentialMaterialReturned": False,
+        }
+        if not apply:
+            return result
+        if plan_hash != expected:
+            raise OperationError("PLAN_HASH_REQUIRED", "apply requires the exact preview planHash")
+
+        source_result = self._kubectl([
+            "get", "secret", f"ledger-postgrest-{operation_id}",
+            "--namespace", "credential-broker", "-o", "json",
+        ])
+        if source_result["exitCode"]:
+            raise OperationError("CREDENTIAL_UNAVAILABLE", "brokered Ledger credential is unavailable")
+        try:
+            source = json.loads(source_result["stdout"])
+            labels = source["metadata"]["labels"]
+            data = source["data"]
+            required_labels = {
+                "credentials.re8ch.com/provider": "postgresql",
+                "credentials.re8ch.com/database": "ledger",
+                "credentials.re8ch.com/role": "ledger_pgrst",
+                "credentials.re8ch.com/projection": "domain-ex-postgrest-ledger-api",
+                "credentials.re8ch.com/state": "database-updated",
+            }
+            if any(labels.get(key) != value for key, value in required_labels.items()):
+                raise ValueError
+            if set(data) != {"password"}:
+                raise ValueError
+            password = base64.b64decode(data["password"], validate=True).decode("ascii")
+            if not re.fullmatch(r"[A-Za-z0-9_-]{64}", password):
+                raise ValueError
+        except (KeyError, TypeError, ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise OperationError(
+                "CREDENTIAL_INVALID", "brokered Ledger credential contract is invalid"
+            ) from exc
+
+        helper = self.runner.run(
+            self._ssh_argv("domain-ex", [
+                "sudo", "/usr/local/libexec/re8ch-ai/re8ch-host-op",
+                "ledger-postgrest-project",
+            ]),
+            target="domain-ex/ledger-postgrest",
+            timeout=60,
+            stdin=password + "\n",
+        )
+        if helper["exitCode"]:
+            raise OperationError(
+                "LEDGER_POSTGREST_RECOVERY_INCOMPLETE",
+                "fixed Ledger PostgREST projection or verification failed",
+                retryable=True,
+            )
+        try:
+            observed = json.loads(helper["stdout"])
+            if observed != {
+                "status": "verified",
+                "configPath": "/etc/postgrest/ledger-api.conf",
+                "service": "postgrest-ledger-api.service",
+                "freshLoginVerified": True,
+                "httpStatus": 200,
+                "pgrst002": False,
+            }:
+                raise ValueError
+        except (TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise OperationError(
+                "LEDGER_POSTGREST_VERIFICATION_INVALID",
+                "fixed Ledger PostgREST helper returned invalid verification metadata",
+            ) from exc
+        return {
+            **result,
+            "applied": True,
+            "verified": True,
+            "freshLoginVerified": True,
+            "httpStatus": 200,
+            "pgrst002": False,
+            "operationId": helper["operationId"],
+            "auditRef": helper["auditRef"],
+        }
 
     def _harbor_secret(self, name: str, key: str) -> str:
         response = self._kubectl(["get", "secret", name, "--namespace", "harbor", "-o", "json"])

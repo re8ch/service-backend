@@ -677,6 +677,23 @@
   },
   {
     "domain": "main",
+    "namespace": "comfy-agent",
+    "name": "ssa-state-main-operations-ui-comfy-agent",
+    "workloads": [
+      {
+        "kind": "Deployment",
+        "namespace": "comfy-agent",
+        "name": "comfyui-agent-r640"
+      },
+      {
+        "kind": "Deployment",
+        "namespace": "comfy-agent",
+        "name": "comfyui-amd"
+      }
+    ]
+  },
+  {
+    "domain": "main",
     "namespace": "gitops-events",
     "name": "ssa-state-main-operations-ui-gitops-events",
     "workloads": [

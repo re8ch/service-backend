@@ -35,6 +35,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
     "credentials.litellm-openoauth.project": {"credentialRef": {"type": "string", "pattern": r"^credential://open-oauth/re8ch/[0-9a-f-]{36}$"}, "apply": {"type": "boolean", "default": False}, "planHash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
     "credentials.harbor-openoauth.project": {"credentialRef": {"type": "string", "pattern": r"^credential://open-oauth/re8ch/[0-9a-f-]{36}$"}, "apply": {"type": "boolean", "default": False}, "planHash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
     "credentials.grafana-openoauth.project": {"credentialRef": {"type": "string", "pattern": r"^credential://open-oauth/re8ch/[0-9a-f-]{36}$"}, "apply": {"type": "boolean", "default": False}, "planHash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+    "credentials.ledger-postgrest.project": {"credentialRef": {"type": "string", "pattern": r"^credential://postgres/ledger/ledger_pgrst/[0-9a-f]{20}$"}, "apply": {"type": "boolean", "default": False}, "planHash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
     "harbor.openoauth.reconcile": {"apply": {"type": "boolean", "default": False}, "planHash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
     "harbor.openoauth.identity-migrate": {
         "bindings": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "object", "properties": {
@@ -89,7 +90,7 @@ GENERATED_PLUGIN_TOOLS = {
 }
 PRIVILEGED_TOOLS = {*STALWART_ADMIN_BY_NAME, *MIHOMOS_BY_NAME, ANATOMY_DIFF_TOOL["name"], ANATOMY_DIFF_DELETE_TOOL["name"], CILIUM_CIDR_TOOL["name"], CILIUM_CIDR_DELETE_TOOL["name"], *NETWORK_MUTATIONS, "plugin.operation.read", "plugin.operation.http-check", *GENERATED_PLUGIN_TOOLS}
 
-WRITE_TOOLS = {"credentials.stalwart.authority.ensure", "credentials.stalwart.ensure", "credentials.webmail-session.ensure", "credentials.litellm-openoauth.project", "credentials.harbor-openoauth.project", "credentials.grafana-openoauth.project", "harbor.openoauth.reconcile", "harbor.openoauth.identity-migrate", "node.ssh.exec", "kubectl.exec", "reconcile_control_plane_authentication_config", "kube.resource.apply", "kube.resource.patch", "kube.resource.delete", "workspace.index", "workspace.sync"}
+WRITE_TOOLS = {"credentials.stalwart.authority.ensure", "credentials.stalwart.ensure", "credentials.webmail-session.ensure", "credentials.litellm-openoauth.project", "credentials.harbor-openoauth.project", "credentials.grafana-openoauth.project", "credentials.ledger-postgrest.project", "harbor.openoauth.reconcile", "harbor.openoauth.identity-migrate", "node.ssh.exec", "kubectl.exec", "reconcile_control_plane_authentication_config", "kube.resource.apply", "kube.resource.patch", "kube.resource.delete", "workspace.index", "workspace.sync"}
 
 
 PRIVILEGED_TOOLS |= {"clusters.list", "clusters.resolve"}
@@ -104,6 +105,7 @@ REQUIRED = {
     "credentials.litellm-openoauth.project": ["credentialRef"],
     "credentials.harbor-openoauth.project": ["credentialRef"],
     "credentials.grafana-openoauth.project": ["credentialRef"],
+    "credentials.ledger-postgrest.project": ["credentialRef"],
     "harbor.openoauth.identity-migrate": ["bindings"],
     **{f"kube.resource.{verb}": ["resource"] for verb in ("get", "list", "watch", "apply", "patch", "delete")},
 }
@@ -209,6 +211,12 @@ def dispatch(service: CloudPlatform, name: str, args: dict[str, Any], identity: 
         target = name.split(".", 1)[1].split("-", 1)[0]
         return service.project_platform_openoauth_credential(
             args.get("credentialRef", ""), target, apply=args.get("apply", False), plan_hash=args.get("planHash", ""))
+    if name == "credentials.ledger-postgrest.project":
+        if set(args) - {"credentialRef", "apply", "planHash"}:
+            raise OperationError("INVALID_ARGUMENT", "target overrides are forbidden")
+        return service.project_ledger_postgrest_credential(
+            args.get("credentialRef", ""), apply=args.get("apply", False),
+            plan_hash=args.get("planHash", ""))
     if name == "harbor.openoauth.reconcile":
         if set(args) - {"apply", "planHash"} or not isinstance(args.get("apply", False), bool):
             raise OperationError("INVALID_ARGUMENT", "only boolean apply and planHash are accepted")

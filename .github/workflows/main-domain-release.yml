@@ -210,6 +210,7 @@ jobs:
             case "$RELEASE_ID" in
               main-data-storage-ops) takeover_object=apps/Deployment/ops/cloudbeaver ;;
               main-operations-ui-headlamp) takeover_object=apps/Deployment/headlamp/headlamp ;;
+              main-operations-ui-comfy-agent) takeover_object=apps/Deployment/comfy-agent/comfyui-amd ;;
               main-tenant-runtime-ai-operations) takeover_object=apps/Deployment/ai-operations/re8ch-cloud-platform ;;
               main-tenant-runtime-scheduling-system) takeover_object=apps/Deployment/scheduling-system/penrose-controller ;;
               main-tenant-runtime-platform-bootstrap-admission) takeover_object=admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/github-tenant-platform-bootstrap ;;
@@ -218,6 +219,12 @@ jobs:
             takeover_args=(--action force-reconcile --force-object "$takeover_object")
             if [[ "$RELEASE_ID" == main-operations-ui-headlamp ]]; then
               takeover_args+=(--force-object core/ConfigMap/headlamp/headlamp-public-edge-v033-mb4t89f2c6)
+            fi
+            if [[ "$RELEASE_ID" == main-operations-ui-comfy-agent ]]; then
+              takeover_args+=(--force-object apps/Deployment/comfy-agent/comfyui-agent-r640)
+              takeover_args+=(--force-object core/ConfigMap/comfy-agent/comfyui-agent)
+              takeover_args+=(--force-object core/Service/comfy-agent/comfyui-agent)
+              takeover_args+=(--force-object core/Service/comfy-agent/comfyui-amd)
             fi
             if [[ "$RELEASE_ID" == main-tenant-runtime-ai-operations ]]; then
               takeover_args+=(--force-object core/ConfigMap/ai-operations/cloud-cluster-bindings)

@@ -44,6 +44,18 @@ def test_cloud_domain_adoption_is_named_and_non_destructive():
                         ],
                         'verbs': ['patch', 'update'],
                     }
+                    allowed = allowed or (
+                        identity == ('supabase-identity', 'identity-access-domain-supabase-identity')
+                        and rule == {
+                            'apiGroups': ['batch'],
+                            'resources': ['jobs'],
+                            'resourceNames': [
+                                'supabase-agent-federation-channels-v1',
+                                'supabase-agent-federation-dispatch-v1',
+                            ],
+                            'verbs': ['get', 'patch', 'update'],
+                        }
+                    )
                     allowed = allowed or atlantic_broker_rule
                     assert allowed
         if d['kind'] == 'RoleBinding':
@@ -172,12 +184,12 @@ def test_open_oauth_release_has_exact_configmap_and_route_access():
               for group in rule['apiGroups']
               for resource in rule['resources']
               for name in rule['resourceNames']}
-    assert ('', 'configmaps', 'supabase-oauth-application-runtime-v1',
+    assert ('', 'configmaps', 'supabase-oauth-application-runtime-v2',
             ('get', 'patch', 'update')) in grants
     assert ('gateway.networking.k8s.io', 'httproutes', 'supabase-identity-open-oauth',
             ('get', 'patch', 'update')) in grants
     assert not any(resource in {'secrets', 'roles', 'rolebindings'} and
-                   name in {'supabase-oauth-application-runtime-v1', 'supabase-identity-open-oauth'}
+                   name in {'supabase-oauth-application-runtime-v2', 'supabase-identity-open-oauth'}
                    for _, resource, name, _ in grants)
 
     import json
@@ -263,6 +275,29 @@ def test_supabase_identity_root_seed_is_exact_and_source_locked():
         'httproutes', 'referencegrants', 'ingresses',
     }
     assert all(rule['verbs'] == ['create'] for rule in role['rules'] if not rule.get('resourceNames'))
+
+
+def test_supabase_identity_runtime_role_bootstraps_only_federation_migrations():
+    docs = list(yaml.safe_load_all(PATH.read_text()))
+    role = next(d for d in docs if d['kind'] == 'Role'
+                and d['metadata']['name'] == 'identity-access-domain-supabase-identity')
+    grants = {(group, resource, name, tuple(rule['verbs']))
+              for rule in role['rules'] if rule.get('resourceNames')
+              for group in rule['apiGroups'] for resource in rule['resources']
+              for name in rule['resourceNames']}
+    names = (
+        'supabase-agent-federation-channels-v1',
+        'supabase-agent-federation-dispatch-v1',
+    )
+    assert {(group, resource, name, verbs) for group, resource, name, verbs in grants
+            if resource == 'jobs'} == {
+        ('batch', 'jobs', name, ('get', 'patch', 'update')) for name in names
+    }
+    for name in names:
+        assert ('', 'configmaps', name, ('get', 'patch', 'update')) in grants
+    assert not {'secrets', 'roles', 'rolebindings'} & {
+        resource for rule in role['rules'] for resource in rule['resources']
+    }
 
 
 def test_networking_executor_scopes_kube_api_to_its_own_release():

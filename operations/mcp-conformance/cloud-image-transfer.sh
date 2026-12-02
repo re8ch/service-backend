@@ -121,5 +121,9 @@ repos = {x.get('critical', {}).get('identity', {}).get('docker-reference') for x
 if not {source, target} <= repos:
     sys.exit('Destination lacks preserved source proof or its own repository claim')
 PY
-prove "$target@$digest" "$prefix.harbor-cold.json" target
+# Harbor can verify the copied digest and its signatures before its digest-only
+# read path serves the OCI index. Pull the fixed source-SHA tag for the cold
+# read, then keep proving that the independent layout's top-level digest is the
+# original immutable digest. A moved tag therefore fails closed.
+prove "$target:${CERTIFIED_SOURCE_SHA}" "$prefix.harbor-cold.json" target
 printf '%s@%s\n' "$target" "$digest" > "$prefix.harbor.image"

@@ -15,6 +15,9 @@ case $action in
   service-restart)
     case "$allowed_services" in *" $target "*) exec /usr/bin/systemctl restart "$target" ;; esac
     ;;
+  ledger-postgrest-project)
+    [ -z "$target" ] && exec /usr/local/libexec/re8ch-ai/ledger-postgrest-project
+    ;;
   reboot)
     [ "$target" = "--approved" ] && exec /usr/bin/systemctl reboot
     ;;
