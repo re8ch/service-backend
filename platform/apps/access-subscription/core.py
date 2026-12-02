@@ -5,41 +5,21 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
+import re
 import secrets
 import time
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 from urllib.parse import quote, urlencode
 
 MONTHLY_SOFT_LIMIT = 300 * 1024**3
 AUTH_MAX_STALE_SECONDS = 24 * 60 * 60
 PROFILE_TITLE = "access re8ch com"
-SHADOWROCKET_PROFILE_REVISION = "20261202-transport-qualified-4"
 SUBSCRIPTION_RENEWAL_GRACE_SECONDS = 30 * 86400
-
-# Client subscriptions are reviewed desired state, not a projection of either
-# Kubernetes cluster. Runtime observations may block a release, but must never
-# add or remove endpoints from an already reviewed publication revision.
-LOCKED_PUBLICATION_IDS = frozenset({
-    "direct-la-anytls",
-    "direct-la-hysteria2",
-    "direct-la2-anytls",
-    "direct-de-anytls",
-    "direct-kl-anytls",
-    "direct-cn-anytls",
-})
-
-# Publication intent and transport qualification are separate contracts.  The
-# locked set is stable across cluster discovery, while this set is advanced
-# only after an independent probe reaches the declared public listener.  A
-# declared EndpointSlice or Ready control-plane object is not qualification.
-TRANSPORT_QUALIFIED_PUBLICATION_IDS = frozenset({
-    "direct-la-anytls",
-    "direct-la-hysteria2",
-    "direct-kl-anytls",
-    "direct-cn-anytls",
-})
+PUBLICATION_SCHEMA_VERSION = 1
 
 # Keep critical mainland cloud consoles deterministic even when an upstream
 # community ruleset is incomplete or temporarily unavailable.
@@ -74,20 +54,17 @@ class Publication:
 
 
 @dataclass(frozen=True)
-class RuntimeTarget:
-    service: str
-    listener: str
-    region: str
-    qualified_mbps: int
-    healthy: bool = True
-
-
-@dataclass(frozen=True)
 class Node:
     node_id: str
     name: str
     publication: Publication
-    runtime: RuntimeTarget
+    region: str
+    evidence_ref: str
+    tested_at: str
+    consumer_class: str
+    qualified_mbps: int
+    policy_role: str
+    priority: int
 
     @property
     def protocol(self) -> str:
@@ -102,30 +79,134 @@ class Node:
         return self.publication.port
 
 
-DEFAULT_NODES = (
-    Node("auto", "♻️ Auto · Smart Select", Publication("anytls", "access.re8ch.com", 443, "access.re8ch.com"), RuntimeTarget("personal-access-auto", "access-anytls", "auto", 100)),
-    Node("us-ca", "🇺🇸 US · California · AnyTLS", Publication("anytls", "us-ca.access.re8ch.com", 443, "us-ca.access.re8ch.com"), RuntimeTarget("personal-access-us-ca", "access-anytls", "us-ca", 100)),
-    Node("backup", "🛟 Backup · Hysteria2", Publication("hysteria2", "backup.access.re8ch.com", 443, "backup.access.re8ch.com"), RuntimeTarget("personal-access-hysteria2", "access-hysteria2", "auto", 100, healthy=False)),
-    # The first three entries above are immutable compatibility publications.
-    # New topology-aware publications use distinct IDs and DNS names so an
-    # existing Shadowrocket profile can refresh without losing a selected node.
-    Node("route-auto-anytls", "♻️ RouteOS · Auto 决策 · AnyTLS", Publication("anytls", "access.re8ch.com", 443, "access.re8ch.com"), RuntimeTarget("personal-access-auto", "access-anytls", "routeos-auto", 100)),
-    Node("route-auto-hysteria2", "♻️ RouteOS · Auto 决策 · Hysteria2", Publication("hysteria2", "backup.access.re8ch.com", 443, "backup.access.re8ch.com"), RuntimeTarget("personal-access-hysteria2", "access-hysteria2", "routeos-auto", 100, healthy=False)),
-    Node("route-la-anytls", "🇺🇸 RouteOS · 洛杉矶 · AnyTLS", Publication("anytls", "route-la.access.re8ch.com", 443, "route-la.access.re8ch.com"), RuntimeTarget("personal-access-us-la", "access-anytls", "us-la", 100)),
-    Node("route-la-hysteria2", "🇺🇸 RouteOS · 洛杉矶 · Hysteria2", Publication("hysteria2", "route-la.access.re8ch.com", 4443, "route-la.access.re8ch.com"), RuntimeTarget("personal-access-us-la", "access-hysteria2", "us-la", 100, healthy=False)),
-    Node("route-kl-anytls", "🇲🇾 RouteOS · 吉隆坡 · AnyTLS", Publication("anytls", "my-kul.access.re8ch.com", 443, "my-kul.access.re8ch.com"), RuntimeTarget("personal-access-my-kul", "access-anytls", "my-kul", 100, healthy=False)),
-    Node("route-kl-hysteria2", "🇲🇾 RouteOS · 吉隆坡 · Hysteria2", Publication("hysteria2", "route-kl.access.re8ch.com", 4444, "route-kl.access.re8ch.com"), RuntimeTarget("personal-access-my-kul", "access-hysteria2", "my-kul", 100, healthy=False)),
-    Node("direct-la-anytls", "🇺🇸 Edge Direct · 洛杉矶 1 · AnyTLS", Publication("anytls", "direct-la.access.re8ch.com", 24443, "direct-la.access.re8ch.com"), RuntimeTarget("personal-access-us-la", "access-anytls", "us-la-direct", 100)),
-    Node("direct-la-hysteria2", "🇺🇸 Edge Direct · 洛杉矶 1 · Hysteria2", Publication("hysteria2", "direct-la.access.re8ch.com", 24444, "direct-la.access.re8ch.com"), RuntimeTarget("personal-access-us-la", "access-hysteria2", "us-la-direct", 100)),
-    Node("direct-la2-anytls", "🇺🇸 Edge Direct · 洛杉矶 2 · AnyTLS", Publication("anytls", "179.253.231.159", 24443, "access.re8ch.com"), RuntimeTarget("edge-access-anytls", "edge-access-anytls", "us-ca", 1000)),
-    Node("direct-de-anytls", "🇩🇪 Edge Direct · 德国 Falkenstein · AnyTLS", Publication("anytls", "2.28.106.230", 24443, "access.re8ch.com"), RuntimeTarget("edge-access-anytls", "edge-access-anytls", "de-fsn", 400)),
-    Node("direct-ca-hysteria2", "🇺🇸 Edge Direct · 洛杉矶 2 · Hysteria2", Publication("hysteria2", "direct-ca.access.re8ch.com", 24444, "direct-ca.access.re8ch.com"), RuntimeTarget("personal-access-us-ca", "access-hysteria2", "us-ca-direct", 100)),
-    Node("direct-kl-anytls", "🇲🇾 Edge Direct · 吉隆坡 · AnyTLS", Publication("anytls", "direct-kl.access.re8ch.com", 24443, "direct-kl.access.re8ch.com"), RuntimeTarget("personal-access-my-kul", "access-anytls", "my-kul-direct", 100)),
-    Node("direct-kl-hysteria2", "🇲🇾 Edge Direct · 吉隆坡 · Hysteria2", Publication("hysteria2", "direct-kl.access.re8ch.com", 24444, "direct-kl.access.re8ch.com"), RuntimeTarget("personal-access-my-kul", "access-hysteria2", "my-kul-direct", 100)),
-    Node("direct-cn-anytls", "🇨🇳 Edge Direct · 娄底 · AnyTLS", Publication("anytls", "direct-cn.access.re8ch.com", 24443, "direct-cn.access.re8ch.com"), RuntimeTarget("personal-access-cn-loudi", "access-anytls", "cn-loudi-direct", 100)),
-    Node("direct-cn-hysteria2", "🇨🇳 Edge Direct · 娄底 · Hysteria2", Publication("hysteria2", "direct-cn.access.re8ch.com", 24444, "direct-cn.access.re8ch.com"), RuntimeTarget("personal-access-cn-loudi", "access-hysteria2", "cn-loudi-direct", 100)),
-    Node("relay-kl-cn-anytls", "🇲🇾→🇨🇳 吉隆坡中转 · 娄底出口 · AnyTLS", Publication("anytls", "direct-kl.access.re8ch.com", 25443, "direct-kl.access.re8ch.com"), RuntimeTarget("personal-access-my-kul", "access-anytls-loudi-relay", "my-kul-cn-loudi-relay", 100)),
+@dataclass(frozen=True)
+class PublicationManifest:
+    version: str
+    nodes: tuple[Node, ...]
+
+
+class PublicationUnavailable(RuntimeError):
+    pass
+
+
+ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+HOST_PATTERN = re.compile(r"^(?=.{1,253}\.?$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}\.?$")
+EVIDENCE_PATTERN = re.compile(
+    r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[1-9][0-9]*(?:#issuecomment-[1-9][0-9]*)?$"
 )
+CONSUMER_CLASSES = frozenset({"external-android", "external-ios", "external-linux", "external-windows"})
+POLICY_ROLES = frozenset({"preferred", "backup", "manual"})
+
+
+def _safe_text(value: object, maximum: int, *, allow_comma: bool = True) -> bool:
+    return (isinstance(value, str) and 0 < len(value) <= maximum and value == value.strip()
+            and not any(ord(char) < 32 or ord(char) == 127 for char in value)
+            and (allow_comma or "," not in value))
+
+
+def _safe_name(value: object) -> bool:
+    return _safe_text(value, 80, allow_comma=False) and not any(char in "=[]" for char in value)
+
+
+def _public_server(value: object) -> bool:
+    if not _safe_text(value, 253):
+        return False
+    try:
+        return ipaddress.ip_address(value).is_global
+    except ValueError:
+        return bool(HOST_PATTERN.fullmatch(value))
+
+
+def _tls_name(value: object) -> bool:
+    return _safe_text(value, 253) and bool(HOST_PATTERN.fullmatch(value))
+
+
+def parse_publication_manifest(value: object, now: datetime | None = None) -> PublicationManifest:
+    if not isinstance(value, dict) or set(value) != {"schemaVersion", "version", "publications"}:
+        raise PublicationUnavailable("publication manifest invalid")
+    if (not isinstance(value["schemaVersion"], int) or isinstance(value["schemaVersion"], bool)
+            or value["schemaVersion"] != PUBLICATION_SCHEMA_VERSION):
+        raise PublicationUnavailable("publication manifest schema unsupported")
+    version = value["version"]
+    entries = value["publications"]
+    if not _safe_text(version, 64, allow_comma=False) or not isinstance(entries, list):
+        raise PublicationUnavailable("publication manifest invalid")
+    nodes, ids, endpoints = [], set(), set()
+    required = {"id", "name", "state", "protocol", "server", "port", "sni", "region",
+                "policyRole", "priority"}
+    evidence = {"evidenceRef", "testedAt", "consumerClass", "throughputMbps", "acceptance"}
+    for entry in entries:
+        if not isinstance(entry, dict) or not required.issubset(entry) or set(entry) - required - evidence:
+            raise PublicationUnavailable("publication entry invalid")
+        if not isinstance(entry["state"], str) or entry["state"] not in {"published", "withheld"}:
+            raise PublicationUnavailable("publication state invalid")
+        node_id = entry["id"]
+        protocol = entry["protocol"]
+        port = entry["port"]
+        if (not _safe_text(node_id, 63) or not ID_PATTERN.fullmatch(node_id)
+                or not _safe_name(entry["name"])
+                or not _public_server(entry["server"]) or not _tls_name(entry["sni"])
+                or not _safe_text(entry["region"], 63) or not ID_PATTERN.fullmatch(entry["region"])):
+            raise PublicationUnavailable("publication entry invalid")
+        if (node_id in ids or not isinstance(protocol, str) or protocol not in {"anytls", "hysteria2"}
+                or not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535):
+            raise PublicationUnavailable("publication entry invalid")
+        ids.add(node_id)
+        role, priority = entry["policyRole"], entry["priority"]
+        if (not isinstance(role, str) or role not in POLICY_ROLES or not isinstance(priority, int)
+                or isinstance(priority, bool) or not 0 <= priority <= 1000):
+            raise PublicationUnavailable("publication policy invalid")
+        if entry["state"] == "withheld":
+            continue
+        if not evidence.issubset(entry):
+            raise PublicationUnavailable("published entry lacks acceptance evidence")
+        evidence_strings = (entry["evidenceRef"], entry["testedAt"], entry["consumerClass"])
+        throughput = entry["throughputMbps"]
+        if not all(isinstance(item, str) and item.strip() for item in evidence_strings):
+            raise PublicationUnavailable("published entry lacks acceptance evidence")
+        if (not EVIDENCE_PATTERN.fullmatch(entry["evidenceRef"])
+                or not isinstance(entry["consumerClass"], str)
+                or entry["consumerClass"] not in CONSUMER_CLASSES):
+            raise PublicationUnavailable("published entry has invalid acceptance evidence")
+        acceptance = entry["acceptance"]
+        if (not isinstance(acceptance, dict)
+                or set(acceptance) != {"tlsSni", "authentication", "traffic"}
+                or any(acceptance[field] != "passed" for field in acceptance)):
+            raise PublicationUnavailable("published entry has incomplete acceptance")
+        try:
+            tested_at = datetime.fromisoformat(entry["testedAt"].replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise PublicationUnavailable("published entry has invalid acceptance time") from exc
+        if tested_at.tzinfo is None:
+            raise PublicationUnavailable("published entry has invalid acceptance time")
+        current = now or datetime.now(timezone.utc)
+        if tested_at > current.astimezone(tested_at.tzinfo):
+            raise PublicationUnavailable("published entry acceptance time is in the future")
+        if not isinstance(throughput, int) or isinstance(throughput, bool) or throughput < 100:
+            raise PublicationUnavailable("published entry fails throughput gate")
+        endpoint = (protocol, entry["server"], port)
+        if endpoint in endpoints:
+            raise PublicationUnavailable("published endpoint duplicated")
+        endpoints.add(endpoint)
+        nodes.append(Node(node_id, entry["name"], Publication(protocol, entry["server"], port, entry["sni"]),
+                          entry["region"], entry["evidenceRef"], entry["testedAt"],
+                          entry["consumerClass"], throughput, role, priority))
+    if nodes and not any(node.policy_role == "preferred" for node in nodes):
+        raise PublicationUnavailable("published manifest lacks a preferred node")
+    return PublicationManifest(version.strip(), tuple(nodes))
+
+
+def load_publication_manifest(path: str | Path) -> PublicationManifest:
+    try:
+        return parse_publication_manifest(json.loads(Path(path).read_text()))
+    except (OSError, ValueError) as exc:
+        raise PublicationUnavailable("publication manifest unavailable") from exc
+
+
+def require_published_nodes(nodes: tuple[Node, ...]) -> tuple[Node, ...]:
+    if not nodes:
+        raise PublicationUnavailable("no accepted publications")
+    return nodes
 
 SERVICE_RULESETS = (
     ("ai", "🤖 AI"), ("google", "🔎 Google / YouTube"), ("telegram", "✈️ Telegram"),
@@ -135,24 +216,9 @@ SERVICE_RULESETS = (
 )
 
 
-def publication_enabled(node: Node) -> bool:
-    return node.node_id in LOCKED_PUBLICATION_IDS
-
-
-def publication_qualified(node: Node) -> bool:
-    return (
-        publication_enabled(node)
-        and node.node_id in TRANSPORT_QUALIFIED_PUBLICATION_IDS
-        and node.runtime.healthy
-        and node.runtime.qualified_mbps >= 100
-    )
-
-
-def published_nodes(nodes: tuple[Node, ...] = DEFAULT_NODES) -> tuple[Node, ...]:
+def published_nodes(nodes: tuple[Node, ...]) -> tuple[Node, ...]:
     published, endpoints = [], set()
     for node in nodes:
-        if not publication_qualified(node):
-            continue
         endpoint = (node.protocol, node.server, node.port)
         if endpoint in endpoints:
             continue
@@ -162,31 +228,29 @@ def published_nodes(nodes: tuple[Node, ...] = DEFAULT_NODES) -> tuple[Node, ...]
 
 
 def priority_nodes(active: tuple[Node, ...]) -> tuple[tuple[Node, ...], tuple[Node, ...]]:
-    """Prefer both LA hosts, retaining Hysteria2 on the first host as a spare."""
-    by_id = {node.node_id: node for node in active}
-    # direct-la is the qualified overseas-la host until its new EdgeAccess
-    # listener is enabled. Do not drop it when overseas-la-2 is discovered.
-    la_one = by_id.get("edge-access-overseas-la") or by_id.get("direct-la-anytls")
-    la_two = by_id.get("direct-la2-anytls") or by_id.get("edge-access-overseas-la-2")
-    preferred = tuple(node for node in (
-        la_one, la_two, by_id.get("direct-la-hysteria2")) if node)
-    backup = tuple(node for node in active if node.node_id in {"direct-de-anytls", "edge-access-overseas-flk"})
+    ordered = sorted(active, key=lambda node: (node.priority, node.node_id))
+    preferred = tuple(node for node in ordered if node.policy_role == "preferred")
+    backup = tuple(node for node in ordered if node.policy_role == "backup")
+    if active and not preferred:
+        raise PublicationUnavailable("published manifest lacks a preferred node")
     return preferred, backup
 
 
 def public_node(node: Node) -> dict:
-    # Runtime Service/listener names are control-plane details.  Status clients
-    # receive only publication data plus non-sensitive qualification signals.
-    enabled = publication_enabled(node)
-    qualified = publication_qualified(node)
     return {
         "id": node.node_id,
         "name": node.name,
         **asdict(node.publication),
-        "region": node.runtime.region,
-        "healthy": qualified,
-        "qualifiedMbps": node.runtime.qualified_mbps,
-        "qualified": qualified,
+        "region": node.region,
+        "publicationState": "published",
+        "accepted": True,
+        "healthy": None,
+        "policyRole": node.policy_role,
+        "priority": node.priority,
+        "acceptanceEvidence": {"ref": node.evidence_ref, "testedAt": node.tested_at,
+                               "consumerClass": node.consumer_class, "tlsSni": "passed",
+                               "authentication": "passed", "traffic": "passed",
+                               "throughputMbps": node.qualified_mbps},
     }
 
 
@@ -258,14 +322,14 @@ def node_uri(node: Node, password: str) -> str:
     raise ValueError(f"unsupported protocol: {node.protocol}")
 
 
-def subscription_body(password: str, nodes: tuple[Node, ...] = DEFAULT_NODES) -> bytes:
-    raw = "\n".join(node_uri(node, password) for node in published_nodes(nodes)) + "\n"
+def subscription_body(password: str, nodes: tuple[Node, ...]) -> bytes:
+    raw = "\n".join(node_uri(node, password) for node in require_published_nodes(published_nodes(nodes))) + "\n"
     return base64.b64encode(raw.encode())
 
 
-def v2box_subscription_body(password: str, nodes: tuple[Node, ...] = DEFAULT_NODES) -> bytes:
+def v2box_subscription_body(password: str, nodes: tuple[Node, ...]) -> bytes:
     """Return only protocols V2Box can import from this service."""
-    compatible = tuple(node for node in published_nodes(nodes) if node.protocol == "hysteria2")
+    compatible = require_published_nodes(tuple(node for node in published_nodes(nodes) if node.protocol == "hysteria2"))
     raw = "\n".join(node_uri(node, password) for node in compatible) + "\n"
     return base64.b64encode(raw.encode())
 
@@ -278,8 +342,8 @@ def mihomo_proxy(node: Node, password: str) -> list[str]:
             f"    sni: {p.sni}", "    skip-cert-verify: false", "    udp: true"]
 
 
-def mihomo_config(password: str, token: str, base_url: str, nodes: tuple[Node, ...] = DEFAULT_NODES) -> bytes:
-    active = published_nodes(nodes)
+def mihomo_config(password: str, token: str, base_url: str, nodes: tuple[Node, ...]) -> bytes:
+    active = require_published_nodes(published_nodes(nodes))
     names = [json.dumps(node.name, ensure_ascii=False) for node in active]
     preferred, backup = priority_nodes(active)
     preferred_names = [json.dumps(node.name, ensure_ascii=False) for node in preferred]
@@ -348,14 +412,14 @@ def shadowrocket_proxy(node: Node, password: str) -> str:
     raise ValueError(f"unsupported Shadowrocket protocol: {publication.protocol}")
 
 
-def shadowrocket_config(password: str, token: str, base_url: str,
-                        nodes: tuple[Node, ...] = DEFAULT_NODES) -> bytes:
-    active = published_nodes(nodes)
+def shadowrocket_config(password: str, token: str, base_url: str, nodes: tuple[Node, ...],
+                        profile_revision: str) -> bytes:
+    active = require_published_nodes(published_nodes(nodes))
     names = [node.name for node in active]
     preferred, backup = priority_nodes(active)
     preferred_names = [node.name for node in preferred]
     backup_names = [node.name for node in backup]
-    config_url = f"{base_url}/s/{token}/shadowrocket.conf?v={SHADOWROCKET_PROFILE_REVISION}"
+    config_url = f"{base_url}/s/{token}/shadowrocket.conf?v={quote(profile_revision, safe='')}"
     lines = ["[General]", "bypass-system = true", "ipv6 = false", "prefer-ipv6 = false",
              "skip-proxy = 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 127.0.0.0/8, localhost, *.local, todesk.com, *.todesk.com",
              "tun-excluded-routes = 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4",

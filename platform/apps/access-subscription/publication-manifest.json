@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "version": "20261203-independent-publication-1",
+  "publications": [
+    {
+      "id": "direct-la-anytls",
+      "name": "🇺🇸 Edge Direct · 洛杉矶 1 · AnyTLS",
+      "state": "withheld",
+      "protocol": "anytls",
+      "server": "direct-la.access.re8ch.com",
+      "port": 24443,
+      "sni": "direct-la.access.re8ch.com",
+      "region": "us-la-direct",
+      "policyRole": "preferred",
+      "priority": 10
+    },
+    {
+      "id": "direct-la-hysteria2",
+      "name": "🇺🇸 Edge Direct · 洛杉矶 1 · Hysteria2",
+      "state": "withheld",
+      "protocol": "hysteria2",
+      "server": "direct-la.access.re8ch.com",
+      "port": 24444,
+      "sni": "direct-la.access.re8ch.com",
+      "region": "us-la-direct",
+      "policyRole": "backup",
+      "priority": 20
+    },
+    {
+      "id": "direct-kl-anytls",
+      "name": "🇲🇾 Edge Direct · 吉隆坡 · AnyTLS",
+      "state": "withheld",
+      "protocol": "anytls",
+      "server": "direct-kl.access.re8ch.com",
+      "port": 24443,
+      "sni": "direct-kl.access.re8ch.com",
+      "region": "my-kul-direct",
+      "policyRole": "backup",
+      "priority": 30
+    },
+    {
+      "id": "direct-cn-anytls",
+      "name": "🇨🇳 Edge Direct · 娄底 · AnyTLS",
+      "state": "withheld",
+      "protocol": "anytls",
+      "server": "direct-cn.access.re8ch.com",
+      "port": 24443,
+      "sni": "direct-cn.access.re8ch.com",
+      "region": "cn-loudi-direct",
+      "policyRole": "manual",
+      "priority": 100
+    }
+  ]
+}
