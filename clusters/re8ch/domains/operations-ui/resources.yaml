@@ -339,6 +339,8 @@ data:
     COMFY_URL = os.environ.get("COMFY_URL", "http://127.0.0.1:8188").rstrip("/")
     MODEL = os.environ.get("COMFY_MODEL", "v1-5-pruned-emaonly-fp16.safetensors")
     TIMEOUT = float(os.environ.get("COMFY_TIMEOUT_SECONDS", "10"))
+    OAUTH_USER_URL = os.environ.get("OAUTH_USER_URL", "")
+    OAUTH_CLIENT_ID = os.environ.get("OAUTH_CLIENT_ID", "")
 
     def request(method, path, payload=None):
         body = None if payload is None else json.dumps(payload).encode()
@@ -375,6 +377,26 @@ data:
             self.end_headers()
             self.wfile.write(body)
 
+        def authorized(self):
+            if not OAUTH_USER_URL or not OAUTH_CLIENT_ID:
+                self.send_json(503, {"error": "Open OAuth binding is not ready"})
+                return False
+            authorization = self.headers.get("Authorization", "")
+            if not authorization.startswith("Bearer ") or len(authorization) > 16391:
+                self.send_json(401, {"error": "OAuth bearer token required"})
+                return False
+            try:
+                req = urllib.request.Request(OAUTH_USER_URL, method="GET", headers={
+                    "Authorization": authorization, "Accept": "application/json"})
+                with urllib.request.urlopen(req, timeout=5) as response:
+                    user = json.load(response)
+                if not user.get("id") or user.get("is_anonymous"):
+                    raise ValueError("authenticated subject required")
+                return True
+            except Exception:
+                self.send_json(401, {"error": "OAuth bearer token rejected"})
+                return False
+
         def do_GET(self):
             parsed = urllib.parse.urlparse(self.path)
             if parsed.path == "/healthz":
@@ -387,6 +409,11 @@ data:
                     self.send_json(200, {"status": "ready", "devices": len(devices)})
                 except Exception as exc:
                     self.send_json(503, {"status": "unavailable", "error": str(exc)})
+                return
+            if parsed.path == "/oauth/callback":
+                self.send_json(400, {"error": "Agent clients must complete Open OAuth and call the API with a bearer token"})
+                return
+            if parsed.path.startswith("/v1/") and not self.authorized():
                 return
             if parsed.path == "/v1/capabilities":
                 try:
@@ -435,6 +462,8 @@ data:
         def do_POST(self):
             if self.path != "/v1/jobs":
                 self.send_json(404, {"error": "not found"})
+                return
+            if not self.authorized():
                 return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -4383,6 +4412,14 @@ spec:
           value: http://127.0.0.1:8188
         - name: COMFY_MODEL
           value: v1-5-pruned-emaonly-fp16.safetensors
+        - name: OAUTH_USER_URL
+          value: http://supabase-identity-auth.supabase-identity.svc:9999/user
+        - name: OAUTH_CLIENT_ID
+          valueFrom:
+            secretKeyRef:
+              key: client-id
+              name: agent-rendering-openoauth
+              optional: true
         - name: HOME
           value: /tmp
         - name: PYTHONDONTWRITEBYTECODE
@@ -4436,6 +4473,11 @@ spec:
         kubernetes.io/hostname: amdwsl-zt
         scheduling.re8ch.com/capability-gpu: amd-rocm-wsl
       terminationGracePeriodSeconds: 60
+      tolerations:
+      - effect: NoSchedule
+        key: scheduling.re8ch.com/capacity-window
+        operator: Equal
+        value: closed
       volumes:
       - hostPath:
           path: /var/lib/comfy-agent
@@ -5902,6 +5944,35 @@ spec:
     - path:
         type: Exact
         value: /v1/intake
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  annotations:
+    delivery.re8ch.com/issue-ref: https://github.com/re8ch/service-backend/issues/3981
+  name: agent-rendering
+  namespace: comfy-agent
+spec:
+  hostnames:
+  - api.re8ch.com
+  parentRefs:
+  - name: re8ch-gateway-canary
+    namespace: kube-system
+    sectionName: api-https
+  rules:
+  - backendRefs:
+    - name: comfyui-agent
+      port: 8080
+    filters:
+    - type: URLRewrite
+      urlRewrite:
+        path:
+          replacePrefixMatch: /
+          type: ReplacePrefixMatch
+    matches:
+    - path:
+        type: PathPrefix
+        value: /rendering
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute

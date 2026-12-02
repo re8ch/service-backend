@@ -391,6 +391,7 @@ class CloudPlatform:
             "litellm": ("llm-gateway", "litellm-gotrue-sso"),
             "harbor": ("harbor", "harbor-pg-identity-oauth"),
             "grafana": ("observability-system", "grafana-pg-identity-oauth"),
+            "rendering": ("comfy-agent", "agent-rendering-openoauth"),
         }
         if service not in targets:
             raise OperationError("INVALID_ARGUMENT", "reviewed OpenOAuth service required")

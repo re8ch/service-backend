@@ -12,7 +12,7 @@ sourceDomains:
 - operations-ui
 - tenant-runtime
 releaseCount: 25
-objectCount: 194
+objectCount: 195
 legacyObjectCount: 56
 deferredSSAObjects: []
 remainingCapabilities:
@@ -310,7 +310,7 @@ releases:
   domain: operations-ui
   namespace: comfy-agent
   scope: namespaced
-  objects: 5
+  objects: 6
 - name: main-operations-ui-gitops-events
   domain: operations-ui
   namespace: gitops-events

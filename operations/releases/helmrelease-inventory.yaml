@@ -187,7 +187,7 @@ releases:
       namespace: flux-system
   values:
     inlinePresent: true
-    inlineSha256: sha256:a5317d9d962be6cfcdd52e2cf701c18ac988c0708304e12de3dea838afc8bfec
+    inlineSha256: sha256:734353afaf357d015b65686b5b654148eb9ef18fc38cfe0e2fb10f09a0beeb52
     references: []
   lifecycle:
     install:
@@ -207,7 +207,7 @@ releases:
     dependsOn: []
   maxHistory: null
   serviceAccountName: null
-  declarationSha256: sha256:617d0c6c80278a9b9f43aaac57eee10643b4784fe0174e8a2237fb9de989b174
+  declarationSha256: sha256:151777c692e4ef81bbc03067423644bc99f11694958f09f5b3586720f0b9d91f
   occurrences:
   - file: clusters/re8ch/domains/observability-metering/resources.yaml
     document: 85

@@ -76,6 +76,14 @@ jobs:
       - name: Build once
         env:
           BUILD_COMMAND: ${{ inputs.build_command }}
+          GA4_MEASUREMENT_ID: ${{ vars.GA4_MEASUREMENT_ID }}
+          CLOUDFLARE_WEB_ANALYTICS_TOKEN: ${{ secrets.CLOUDFLARE_WEB_ANALYTICS_TOKEN }}
+          POSTHOG_PROJECT_TOKEN: ${{ secrets.POSTHOG_PROJECT_TOKEN }}
+          POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
+          ANALYTICS_GA4_MEASUREMENT_ID: ${{ vars.ANALYTICS_GA4_MEASUREMENT_ID }}
+          ANALYTICS_CLOUDFLARE_WEB_ANALYTICS_TOKEN: ${{ secrets.CLOUDFLARE_WEB_ANALYTICS_TOKEN }}
+          ANALYTICS_POSTHOG_PROJECT_TOKEN: ${{ vars.ANALYTICS_POSTHOG_PROJECT_TOKEN }}
+          ANALYTICS_POSTHOG_HOST: ${{ vars.ANALYTICS_POSTHOG_HOST }}
         run: bash -euo pipefail -c "$BUILD_COMMAND"
       - id: bundle
         uses: ./.re8ch-release-contract/.github/actions/static-site-release

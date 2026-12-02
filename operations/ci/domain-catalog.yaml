@@ -277,12 +277,14 @@ domains:
       - operations/public-sites/**
       - schemas/public-brand-portfolio.schema.json
       - tests/test_public_brand_projection.py
+      - .github/workflows/public-site-runtime-verify.yml
       - tests/test_public_sites.py
       - tests/test_public_site_release_bundle.py
       - .github/actions/static-site-release/**
       - .github/workflows/reusable-static-site-build.yml
       - .github/workflows/reusable-static-site-select.yml
       - tests/test_public_site_shared_cdn.py
+      - tests/test_public_site_runtime.py
       - platform/adapter/**
       - platform/connectool/**
       - platform/external-projects/**
