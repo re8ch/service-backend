@@ -93,6 +93,7 @@ jobs:
           test "$ns" = tenant-infrastructure
           test "$(kubectl auth can-i create httproutes.gateway.networking.k8s.io -n "$ns")" = yes
           test "$(kubectl auth can-i get httproute/tenant-plugin-mcp -n "$ns")" = yes
+          test "$(kubectl auth can-i patch httproute/tenant-plugin-mcp -n "$ns")" = yes
         elif [[ '${{ inputs.target }}' == toolhive-domain-access ]]; then
           test "$ns" = toolhive-system
           role=agent-runtime-domain-toolhive-system

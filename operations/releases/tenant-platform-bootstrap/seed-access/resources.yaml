@@ -41,7 +41,7 @@ rules:
 - apiGroups: [gateway.networking.k8s.io]
   resources: [httproutes]
   resourceNames: [tenant-plugin-mcp]
-  verbs: [get]
+  verbs: [get, patch]
 - apiGroups: [gateway.networking.k8s.io]
   resources: [httproutes]
   verbs: [create]
