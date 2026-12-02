@@ -108,8 +108,9 @@ fi
 sbom_generator="${BUILDKIT_SBOM_GENERATOR:-docker.1ms.run/docker/buildkit-syft-scanner:stable-1}"
 push_attempt=1
 push_attempts="${TENANT_IMAGE_PUSH_ATTEMPTS:-3}"
+use_engine_publish="${TENANT_IMAGE_DOCKER_PUSH:-0}"
 while true; do
-  if [[ "${TENANT_IMAGE_DOCKER_PUSH:-0}" == "1" ]]; then
+  if [[ "$use_engine_publish" == "1" ]]; then
     # Harbor's BuildKit registry exporter can stall indefinitely on layer
     # uploads. Use Docker Engine's separate publication API; do not assume
     # the containerd transport has the classic store's HTTP implementation.
@@ -140,6 +141,10 @@ while true; do
     exit 1
   fi
   delay=$((push_attempt * 10))
+  if [[ "$use_engine_publish" == "1" && "$require_attestations" != "1" ]]; then
+    use_engine_publish=0
+    echo "Engine image import/push failed; falling back to direct BuildKit registry export" >&2
+  fi
   echo "Image build/push attempt ${push_attempt}/${push_attempts} failed; retrying with a fresh registry upload session in ${delay}s" >&2
   sleep "$delay"
   push_attempt=$((push_attempt + 1))
