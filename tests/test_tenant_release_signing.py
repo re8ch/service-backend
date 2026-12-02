@@ -40,8 +40,10 @@ def test_publisher_executes_configured_upload_timeout_without_network(tmp_path):
         path = bindir / name
         path.write_text(f'#!{sys.executable}\n' + body)
         path.chmod(0o755)
-    executable('docker', '''import json, pathlib, sys
+    executable('docker', '''import json, os, pathlib, sys
 args = sys.argv[1:]
+if args[:2] == ['buildx', 'build'] and '--load' in args and os.environ.get('FAIL_ENGINE_LOAD') == '1':
+    sys.exit(1)
 if args[:2] == ['buildx', 'build'] and '--metadata-file' in args:
     pathlib.Path(args[args.index('--metadata-file') + 1]).write_text(json.dumps({'containerimage.digest': 'sha256:' + 'a' * 64}))
 elif args[:3] == ['buildx', 'imagetools', 'inspect']:
@@ -79,6 +81,15 @@ sys.exit(subprocess.call(sys.argv[4:]))
     assert any(row[3:5] == ['docker', 'push'] for row in calls)
     assert any('--load' in row and '--provenance=false' in row for row in calls)
     assert (tmp_path / 'tenant-infrastructure.image').read_text().strip().endswith('@sha256:' + 'b' * 64)
+    env['FAIL_ENGINE_LOAD'] = '1'
+    (tmp_path / 'timeouts.jsonl').write_text('')
+    result = subprocess.run(['bash', script], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    calls = [json.loads(line) for line in (tmp_path / 'timeouts.jsonl').read_text().splitlines()]
+    builds = [row for row in calls if row[3:6] == ['docker', 'buildx', 'build']]
+    assert '--load' in builds[0] and '--push' in builds[1]
+    assert 'falling back to direct BuildKit registry export' in result.stderr
+    env.pop('FAIL_ENGINE_LOAD')
     env.pop('TENANT_IMAGE_DOCKER_PUSH')
     for invalid in ['0', '59', '3601', '0100', 'unbounded']:
         env['TENANT_IMAGE_PUSH_TIMEOUT_SECONDS'] = invalid
