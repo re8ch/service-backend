@@ -43,12 +43,20 @@ spec:
                 - secretRef:
                     name: harbor-s3-backend
               env:
+                # R640 is outside the Aliyun VPC. Override the legacy Secret's
+                # internal endpoint while retaining its write-only credentials.
+                - name: S3_ENDPOINT_URL
+                  value: https://oss-cn-hangzhou.aliyuncs.com
                 - name: AWS_EC2_METADATA_DISABLED
                   value: "true"
                 - name: AWS_RETRY_MODE
                   value: standard
                 - name: AWS_MAX_ATTEMPTS
                   value: "5"
+                - name: AWS_CLI_CONNECT_TIMEOUT
+                  value: "10"
+                - name: AWS_CLI_READ_TIMEOUT
+                  value: "60"
                 - name: TZ
                   value: Asia/Shanghai
               command:
