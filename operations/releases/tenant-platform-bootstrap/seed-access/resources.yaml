@@ -10,6 +10,7 @@ rules:
   - ssa-state-agent-runtime-exact-pg-re8ch-mcp
   - ssa-state-agent-runtime-exact-catalog-runtime-manager
   - ssa-state-agent-runtime-exact-tenant-service-api-manager
+  - ssa-state-agent-runtime-exact-doubao-auth
   verbs: [get, patch, update]
 - apiGroups: [""]
   resources: [configmaps]
@@ -20,6 +21,7 @@ rules:
   - agent-runtime-exact-pg-re8ch-mcp
   - agent-runtime-exact-catalog-runtime-manager
   - agent-runtime-exact-tenant-service-api-manager
+  - agent-runtime-exact-doubao-auth
   - agent-runtime-domain-tenant-infrastructure
   verbs: [get, patch, update, escalate, bind]
 - apiGroups: [rbac.authorization.k8s.io]
@@ -31,6 +33,7 @@ rules:
   - agent-runtime-exact-pg-re8ch-mcp
   - agent-runtime-exact-catalog-runtime-manager
   - agent-runtime-exact-tenant-service-api-manager
+  - agent-runtime-exact-doubao-auth
   verbs: [get, patch, update]
 - apiGroups: [rbac.authorization.k8s.io]
   resources: [rolebindings]
