@@ -27,7 +27,7 @@ spec:
             - {name: IDENTITY_REST_URL, value: "http://supabase-identity-rest.supabase-identity.svc:3000"}
             - {name: IDENTITY_SERVICE_KEY, valueFrom: {secretKeyRef: {name: tenant-provider-identity, key: service-role-key}}}
             - {name: AGENT_FEDERATION_CHANNEL_REF, value: re8ch-github-enterprise}
-            - {name: AGENT_TOWN_MAX_ACTIVE, value: "3"}
+            - {name: AGENT_TOWN_MAX_ACTIVE, value: "10"}
             - {name: AGENT_TOWN_POLL_SECONDS, value: "45"}
           resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {cpu: 100m, memory: 96Mi}}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
@@ -45,6 +45,7 @@ spec:
       ports: [{port: 3000, protocol: TCP}]
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
-          podSelector: {matchLabels: {k8s-app: kube-dns}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: advanced-fabric-doh}}
+        - ipBlock: {cidr: 10.43.0.10/32}
       ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
 {{- end }}

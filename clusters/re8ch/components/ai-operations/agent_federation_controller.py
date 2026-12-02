@@ -16,6 +16,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -32,6 +33,7 @@ POLL_SECONDS = max(30, int(os.getenv("AGENT_FEDERATION_POLL_SECONDS", "60")))
 WEBHOOK_SECRET = os.getenv("GITHUB_FEDERATION_WEBHOOK_SECRET", "")
 ARC_WORKFLOW = os.getenv("AGENT_FEDERATION_ARC_WORKFLOW", "agent-federation-task.yml")
 ARC_REF = os.getenv("AGENT_FEDERATION_ARC_REF", "main")
+DISPATCH_CONCURRENCY = min(16, max(1, int(os.getenv("AGENT_FEDERATION_DISPATCH_CONCURRENCY", "8"))))
 GITHUB_API = "https://api.github.com"
 _token_cache: dict[tuple[str, str], tuple[str, float]] = {}
 
@@ -284,36 +286,43 @@ def observe_kubernetes(item: dict[str, Any]) -> tuple[str, str, list[str]]:
 OBSERVERS = {"arc-copilot": observe_arc, "cube-sandbox": observe_kubernetes, "open-sandbox": observe_kubernetes}
 
 
-def dispatch_pending() -> None:
-    items = rpc("claim_agent_child_dispatch", {"p_dispatcher_ref": DISPATCHER_REF, "p_limit": 8, "p_lease_seconds": 180}) or []
-    for item in items:
-        token = item["dispatchToken"]
+def reconcile_dispatch(item: dict[str, Any]) -> None:
+    token = item["dispatchToken"]
+    try:
+        if item["state"] == "running":
+            observer = OBSERVERS.get(item["executorKind"])
+            if observer is None:
+                raise RuntimeError("unsupported elastic observer")
+            state, external_ref, evidence = observer(item)
+        else:
+            handler = DISPATCHERS.get(item["executorKind"])
+            if handler is None:
+                raise RuntimeError("unsupported elastic executor")
+            external_ref = handler(item)
+            state, evidence = "running", [external_ref]
+        rpc("update_agent_child_dispatch", {"p_dispatcher_ref": DISPATCHER_REF,
+            "p_run_ref": item["runRef"], "p_dispatch_token": token,
+            "p_state": state, "p_external_ref": external_ref,
+            "p_evidence_refs": evidence})
+        LOG.info("reconciled %s through %s to %s", item["runRef"], item["executorKind"], state)
+    except Exception:
+        LOG.exception("dispatch failed for %s", item.get("runRef"))
         try:
-            if item["state"] == "running":
-                observer = OBSERVERS.get(item["executorKind"])
-                if observer is None:
-                    raise RuntimeError("unsupported elastic observer")
-                state, external_ref, evidence = observer(item)
-            else:
-                handler = DISPATCHERS.get(item["executorKind"])
-                if handler is None:
-                    raise RuntimeError("unsupported elastic executor")
-                external_ref = handler(item)
-                state, evidence = "running", [external_ref]
             rpc("update_agent_child_dispatch", {"p_dispatcher_ref": DISPATCHER_REF,
                 "p_run_ref": item["runRef"], "p_dispatch_token": token,
-                "p_state": state, "p_external_ref": external_ref,
-                "p_evidence_refs": evidence})
-            LOG.info("reconciled %s through %s to %s", item["runRef"], item["executorKind"], state)
+                "p_state": item["state"], "p_external_ref": item.get("externalRef"),
+                "p_evidence_refs": [item["externalRef"]] if item.get("externalRef") else []})
         except Exception:
-            LOG.exception("dispatch failed for %s", item.get("runRef"))
-            try:
-                rpc("update_agent_child_dispatch", {"p_dispatcher_ref": DISPATCHER_REF,
-                    "p_run_ref": item["runRef"], "p_dispatch_token": token,
-                    "p_state": item["state"], "p_external_ref": item.get("externalRef"),
-                    "p_evidence_refs": [item["externalRef"]] if item.get("externalRef") else []})
-            except Exception:
-                LOG.exception("could not release dispatch lease for %s", item.get("runRef"))
+            LOG.exception("could not release dispatch lease for %s", item.get("runRef"))
+
+
+def dispatch_pending() -> None:
+    items = rpc("claim_agent_child_dispatch", {"p_dispatcher_ref": DISPATCHER_REF,
+        "p_limit": DISPATCH_CONCURRENCY, "p_lease_seconds": 180}) or []
+    if not items:
+        return
+    with ThreadPoolExecutor(max_workers=DISPATCH_CONCURRENCY, thread_name_prefix="agent-dispatch") as pool:
+        list(pool.map(reconcile_dispatch, items))
 
 
 class WebhookHandler(BaseHTTPRequestHandler):
