@@ -15,15 +15,19 @@ def test_oss_migration_targets_the_staged_registry_claim():
     env = {item["name"]: item["value"] for item in container["env"]}
     assert env["S3_ENDPOINT_URL"] == "https://oss-cn-hangzhou.aliyuncs.com"
     assert env["AWS_CLI_CONNECT_TIMEOUT"] == "10"
-    assert pod["volumes"] == [
-        {
-            "name": "registry-data",
-            "persistentVolumeClaim": {"claimName": "harbor-registry-cephfs"},
-        }
-    ]
+    volumes = {volume["name"]: volume for volume in pod["volumes"]}
+    assert volumes["registry-data"]["persistentVolumeClaim"] == {
+        "claimName": "harbor-registry-cephfs"
+    }
+    assert volumes["registry-source-config"]["hostPath"] == {
+        "path": "/var/lib/rancher/harbor/config/registry/config.yml",
+        "type": "File",
+    }
     script = container["command"][-1]
     assert "s3 sync" in script
     assert '"s3://${bucket}/${prefix}" /target' in script
+    assert "export AWS_ACCESS_KEY_ID=" in script
+    assert "export AWS_SECRET_ACCESS_KEY=" in script
     assert "remote_count" in script and "local_count" in script
     assert "remote_bytes" in script and "local_bytes" in script
 
