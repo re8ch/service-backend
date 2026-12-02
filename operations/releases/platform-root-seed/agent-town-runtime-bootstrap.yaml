@@ -1,0 +1,520 @@
+# Bootstrap input only. An existing platform-root bounded release must apply it;
+# the product publisher never grants its own access. No Secret payloads belong here.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-federation-controller
+  namespace: tenant-infrastructure
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: agent-federation-controller
+  template:
+    metadata:
+      labels:
+        app: agent-federation-controller
+        saas.re8ch.com/tenant: platform
+    spec:
+      serviceAccountName: agent-federation-controller
+      imagePullSecrets:
+      - name: harbor-registry-pull
+      tolerations:
+      - operator: Exists
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: In
+                values:
+                - r640
+      containers:
+      - name: controller
+        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:754f650180538d646b0e079b45fc6c6dbf5c747b3dd52f2fcca9c7bed735e31c
+        command:
+        - python
+        - /app/agent_federation_controller.py
+        env:
+        - name: IDENTITY_REST_URL
+          value: http://supabase-identity-rest.supabase-identity.svc:3000
+        - name: IDENTITY_SERVICE_KEY
+          valueFrom:
+            secretKeyRef:
+              name: tenant-provider-identity
+              key: service-role-key
+        - name: GITHUB_COLLABORATION_APP_ID
+          valueFrom:
+            secretKeyRef:
+              name: github-enterprise-collaboration-app
+              key: app-id
+        - name: GITHUB_COLLABORATION_PRIVATE_KEY
+          valueFrom:
+            secretKeyRef:
+              name: github-enterprise-collaboration-app
+              key: private-key
+        - name: GITHUB_DELIVERY_APP_ID
+          valueFrom:
+            secretKeyRef:
+              name: github-enterprise-delivery-app
+              key: app-id
+        - name: GITHUB_DELIVERY_PRIVATE_KEY
+          valueFrom:
+            secretKeyRef:
+              name: github-enterprise-delivery-app
+              key: private-key
+        - name: GITHUB_FEDERATION_WEBHOOK_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: agent-federation-webhook
+              key: secret
+              optional: true
+        - name: AGENT_FEDERATION_REPOSITORIES
+          value: re8ch/service-backend
+        - name: AGENT_FEDERATION_INTAKE_LABEL
+          value: agent-town
+        - name: HTTP_PROXY
+          value: http://10.181.22.128:17891
+        - name: HTTPS_PROXY
+          value: http://10.181.22.128:17891
+        - name: NO_PROXY
+          value: 127.0.0.1,localhost,::1,.svc,.svc.cluster.local,.cluster.local,10.0.0.0/8,100.64.0.0/10,172.16.0.0/12,192.168.0.0/16
+        ports:
+        - name: http
+          containerPort: 8080
+        startupProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          failureThreshold: 30
+          periodSeconds: 2
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          failureThreshold: 3
+          periodSeconds: 10
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          failureThreshold: 3
+          periodSeconds: 30
+        resources:
+          requests:
+            cpu: 25m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-federation-controller
+  namespace: tenant-infrastructure
+spec:
+  selector:
+    app: agent-federation-controller
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent-federation-controller
+  namespace: tenant-infrastructure
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: agent-federation-github-webhook
+  namespace: tenant-infrastructure
+spec:
+  parentRefs:
+  - name: re8ch-gateway-canary
+    namespace: kube-system
+    sectionName: api-https
+  hostnames:
+  - api.re8ch.com
+  rules:
+  - matches:
+    - path:
+        type: Exact
+        value: /hooks/agent-federation/github
+    filters:
+    - type: URLRewrite
+      urlRewrite:
+        path:
+          type: ReplaceFullPath
+          replaceFullPath: /hooks/github
+    backendRefs:
+    - name: agent-federation-controller
+      port: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent-federation-controller
+  namespace: tenant-infrastructure
+spec:
+  podSelector:
+    matchLabels:
+      app: agent-federation-controller
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+    ports:
+    - port: 8080
+      protocol: TCP
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: supabase-identity
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/component: rest
+    ports:
+    - port: 3000
+      protocol: TCP
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+    ports:
+    - port: 53
+      protocol: UDP
+    - port: 53
+      protocol: TCP
+  - to:
+    - ipBlock:
+        cidr: 10.43.0.1/32
+    ports:
+    - port: 443
+      protocol: TCP
+  - to:
+    - ipBlock:
+        cidr: 10.181.22.128/32
+    ports:
+    - port: 17891
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-town-supervisor
+  namespace: tenant-infrastructure
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: agent-town-supervisor
+  template:
+    metadata:
+      labels:
+        app: agent-town-supervisor
+        saas.re8ch.com/tenant: platform
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+      - name: harbor-registry-pull
+      tolerations:
+      - operator: Exists
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: In
+                values:
+                - r640
+      containers:
+      - name: supervisor
+        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:754f650180538d646b0e079b45fc6c6dbf5c747b3dd52f2fcca9c7bed735e31c
+        command:
+        - python
+        - /app/agent_town_supervisor.py
+        env:
+        - name: IDENTITY_REST_URL
+          value: http://supabase-identity-rest.supabase-identity.svc:3000
+        - name: IDENTITY_SERVICE_KEY
+          valueFrom:
+            secretKeyRef:
+              name: tenant-provider-identity
+              key: service-role-key
+        - name: AGENT_FEDERATION_CHANNEL_REF
+          value: re8ch-github-enterprise
+        - name: AGENT_TOWN_MAX_ACTIVE
+          value: '3'
+        - name: AGENT_TOWN_POLL_SECONDS
+          value: '45'
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            cpu: 100m
+            memory: 96Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent-town-supervisor
+  namespace: tenant-infrastructure
+spec:
+  podSelector:
+    matchLabels:
+      app: agent-town-supervisor
+  policyTypes:
+  - Egress
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: supabase-identity
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/component: rest
+    ports:
+    - port: 3000
+      protocol: TCP
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+    ports:
+    - port: 53
+      protocol: UDP
+    - port: 53
+      protocol: TCP
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-state-observability-chart-birfucate-metering-age-1a62fa481a
+  namespace: tenant-infrastructure
+  labels:
+    delivery.re8ch.com/state: accepted
+    delivery.re8ch.com/authority-domain: observability-metering
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: observability-chart-birfucate-metering-agent-federation
+  namespace: tenant-infrastructure
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - agent-federation-controller
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-observability-chart-birfucate-metering-age-1a62fa481a
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - serviceaccounts
+  resourceNames:
+  - agent-federation-controller
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - services
+  resourceNames:
+  - agent-federation-controller
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - httproutes
+  resourceNames:
+  - agent-federation-github-webhook
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - networkpolicies
+  resourceNames:
+  - agent-federation-controller
+  verbs:
+  - get
+  - patch
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: observability-chart-birfucate-metering-agent-federation
+  namespace: tenant-infrastructure
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: observability-chart-birfucate-metering-agent-federation
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:observability-metering
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-federation-controller
+  namespace: mitos-trial
+rules:
+- apiGroups: [mitos.run]
+  resources: [sandboxes]
+  verbs: [get, create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-federation-controller
+  namespace: mitos-trial
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agent-federation-controller
+subjects:
+- kind: ServiceAccount
+  name: agent-federation-controller
+  namespace: tenant-infrastructure
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-federation-controller
+  namespace: opensandbox-system
+rules:
+- apiGroups: [sandbox.opensandbox.io]
+  resources: [batchsandboxes]
+  verbs: [get, create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-federation-controller
+  namespace: opensandbox-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agent-federation-controller
+subjects:
+- kind: ServiceAccount
+  name: agent-federation-controller
+  namespace: tenant-infrastructure
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-state-observability-chart-birfucate-metering-age-3384c4dc1f
+  namespace: tenant-infrastructure
+  labels:
+    delivery.re8ch.com/state: accepted
+    delivery.re8ch.com/authority-domain: observability-metering
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: observability-chart-birfucate-metering-agent-town-supervisor
+  namespace: tenant-infrastructure
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - agent-town-supervisor
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-observability-chart-birfucate-metering-age-3384c4dc1f
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - networkpolicies
+  resourceNames:
+  - agent-town-supervisor
+  verbs:
+  - get
+  - patch
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: observability-chart-birfucate-metering-agent-town-supervisor
+  namespace: tenant-infrastructure
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: observability-chart-birfucate-metering-agent-town-supervisor
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:observability-metering
