@@ -56,6 +56,10 @@ spec:
               endpoint="${S3_ENDPOINT_URL:?missing S3_ENDPOINT_URL}"
               bucket="${S3_BUCKET:?missing S3_BUCKET}"
               prefix="${S3_PREFIX:-harbor-registry}/registry"
+              export AWS_ACCESS_KEY_ID="$(awk '/^[[:space:]]+accesskeyid:/ {print $2; exit}' /source-config/config.yml)"
+              export AWS_SECRET_ACCESS_KEY="$(awk '/^[[:space:]]+accesskeysecret:/ {print $2; exit}' /source-config/config.yml)"
+              [ -n "$AWS_ACCESS_KEY_ID" ]
+              [ -n "$AWS_SECRET_ACCESS_KEY" ]
               marker=/target/.oss-to-local-20261203.complete
               if [ -f "$marker" ]; then
                 echo "harbor_registry_migration_already_complete"
@@ -80,6 +84,10 @@ spec:
           volumeMounts:
             - name: registry-data
               mountPath: /target
+            - name: registry-source-config
+              mountPath: /source-config/config.yml
+              subPath: config.yml
+              readOnly: true
           resources:
             requests:
               cpu: 100m
@@ -91,3 +99,7 @@ spec:
         - name: registry-data
           persistentVolumeClaim:
             claimName: harbor-registry-cephfs
+        - name: registry-source-config
+          hostPath:
+            path: /var/lib/rancher/harbor/config/registry/config.yml
+            type: File
