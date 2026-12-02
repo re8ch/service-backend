@@ -49573,6 +49573,31 @@ type: Opaque
 apiVersion: v1
 kind: Secret
 metadata:
+  name: tenant-doubao-auth
+  namespace: tenant-infrastructure
+sops:
+  age:
+  - enc: |
+      -----BEGIN AGE ENCRYPTED FILE-----
+      YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBwV1dKQ0FleFc2U05BYkQz
+      bGhNMzJPOFhGQ3pHR2FQNGpJU3NtZkhzVndVCnRWVkUrcWxIWS9nM042bnRoSzNU
+      Z3doSUxMUlY2K1VKZXl4b1Q1WU9CencKLS0tIElxMmdVUVlYLzdQenlOamQ2cHMx
+      SDFMN0haUUVUNnM3b3RnbnJPU3JBd0EKxQ1YOwIAz+H1nhnhzuM3+0ibwbKp4Tay
+      tgTzC97aG0nQ3EvYbHkT+ohvmvQBkHmkiF4qB1Xhq+SXw97TUBsC0w==
+      -----END AGE ENCRYPTED FILE-----
+    recipient: age1476pay72mjnw62u77cpxpqyz2969u6zartcrnneyx97kzefhes3quqzmml
+  encrypted_regex: ^(data|stringData)$
+  lastmodified: "2026-12-02T22:59:10Z"
+  mac: ENC[AES256_GCM,data:F6FNvDUxc7B9KaZi16K+7mdoGKlB0J9X4Wex+Cn02f1pn9iJFAqdZSMoLAu7pRPB4ewww7oMKIfth5+vL9j70VJXhnK++iRKoWcZhoQ/w8iTo0oeMqHbTr8nh9emeSe0b1Va6mVXsS+LHHNGD7DgCLwA5jZSAtWjbGujNtw2XG8=,iv:HtcZijlBxOp4bVAXsUIaAJcHMxaza6GN6gnB+fRadY4=,tag:GFVz5M9aY3wZ2OCx1pat6A==,type:str]
+  version: 3.13.3
+stringData:
+  app-secret: ENC[AES256_GCM,data:V+DYI1kqx3TgctCN4ILz0ZEaBI2x5NTKnQi+YRyy4Pk=,iv:cfgLqXjiTRhOq2YprYoGeuUtvRokvPhOv+U4zR7/Wk4=,tag:xNUGjESf0Ke0Ohk66/Tx9Q==,type:str]
+  token-encryption-key: ENC[AES256_GCM,data:Jr9whRKolOuTzRm4JsXfhSzxlb6upZQaGaczhhiHfudugDja4bmm6+bNvEs=,iv:K5nIDFAeEC3Vd1BGxTVsiPTVa/fPFxQ5HhLuAJkpIXU=,tag:/GUHrCksNCk0faAfaWih3A==,type:str]
+type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
   name: tenant-registry-supply-chain
   namespace: tenant-infrastructure
 sops:
