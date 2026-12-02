@@ -140,6 +140,52 @@ authorization using `auth.uid()`. Results are Credits units, not currency or
 unpriced usage totals.
 
 The Re8ch plugin's public `/tenant-native/mcp` route maps to `/plugin/mcp`.
+
+### Doubao standalone authentication adapter
+
+The optional `/doubao/mcp` publication is a protocol adapter over the same
+tenant MCP and active-organization authority. It does not create another tool
+catalog or tenant database. Doubao calls it with `X-DB-OPENID` and
+`X-DB-ACCESS-TOKEN`; the adapter validates their persisted binding, restores
+the encrypted Re8ch login grant, and then runs the ordinary Supabase and
+tenant-control checks. Missing, expired, revoked, mismatched, or unresolvable
+credentials fail with HTTP 401.
+
+The platform callbacks are `/doubao/auth/fetch-token`, `/doubao/auth/refresh-token`, and
+`/doubao/auth/delete-userinfo`. The preceding `/doubao/auth/login` exchange
+requires an already authenticated Re8ch bearer
+and exchanges the host's one-time `login_code` only with Doubao's official
+OpenID endpoint. The application secret and the 32-byte, base64-encoded
+`DOUBAO_TOKEN_ENCRYPTION_KEY` are runtime secrets; neither has a Git value.
+Setting `DOUBAO_APP_ID`, `DOUBAO_APP_SECRET`, and that encryption key enables
+the adapter atomically. Partial configuration fails startup, and the OpenID
+endpoint must use HTTPS.
+
+Login codes and MCP tokens are random values whose SHA-256 digests are stored
+in the PostgreSQL runtime authority. The upstream Re8ch bearer is AES-GCM
+encrypted at rest. Login-code consumption and refresh-token rotation are
+transactional. Refresh invalidates both the prior refresh token and its paired
+access token before the replacement pair is committed. `delete-userinfo`
+records `request_id` idempotently and deletes
+only host-provided profile fields; the adapter currently stores none, so it
+does not revoke tokens, delete a Page session, or unlink the Re8ch account.
+
+This server core does not implement the standalone application's login page or
+an OAuth callback UI. That thin client must obtain the Re8ch login session,
+call `/tenant-native/doubao/auth/login`, pass only the returned developer login
+code to `postLoginResult`, and never store an MCP token. The PublicEdge route
+rewrites `/tenant-native/doubao/*` to the internal `/doubao/*` handlers.
+
+The chart records the public AppID and the exact runtime Secret object/key names
+under `tenantPlatform.tenantAPI.doubaoAuth`; it never declares Secret data. The
+approved secret broker must provision `app-secret` and a base64-encoded 32-byte
+`token-encryption-key` in `tenant-doubao-auth`. Keep `doubaoAuth.enabled=false`
+until both the reviewed thin client and those runtime keys exist. Enabling it
+projects only those two keys into tenant-api and fails closed if either is
+missing. Run `operations/tenant-provider-acceptance/doubao_route.py` after
+delivery to prove the public route reaches the adapter without using or printing
+credentials. Ordinary Re8ch MCP publications remain unaffected while disabled.
+
 Platform-administration operations are published as explicit tools with
 reviewable input schemas. Tenant-owned service instances additionally expose
 the stable `service_instance_capabilities` and `service_instance_invoke`

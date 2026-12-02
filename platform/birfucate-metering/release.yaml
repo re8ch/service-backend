@@ -70,6 +70,14 @@ spec:
         # the replicated in-cluster Auth Gateway instead of coupling every MCP
         # request directly to the single GoTrue Pod.
         platformSessionURL: http://re8ch-auth-gateway.auth.svc.cluster.local:8080/auth/v2/platform/session
+        # Public AppID and Secret object/key names are desired-state intent.
+        # Enable only after the approved secret broker has provisioned both keys.
+        doubaoAuth:
+          enabled: false
+          appID: db_app_9kIh7uE
+          credentialSecret: tenant-doubao-auth
+          appSecretKey: app-secret
+          tokenEncryptionKey: token-encryption-key
         invocationTokens:
           issuerURL: http://tenant-control-controller.tenant-infrastructure.svc/v1/invocation-tokens
           jwksURL: http://tenant-control-controller.tenant-infrastructure.svc/.well-known/invocation-jwks.json

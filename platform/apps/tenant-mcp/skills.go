@@ -60,6 +60,7 @@ type server struct {
 	platformAdminMu       sync.Mutex
 	platformAdminSessions map[string]platformAdminDecision
 	platformAdminOrder    []string
+	doubao                *doubaoAuth
 }
 
 func open(path string) (*server, error) {

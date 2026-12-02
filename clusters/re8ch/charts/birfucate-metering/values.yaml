@@ -32,6 +32,12 @@ tenantPlatform:
     organizationsURL: ""
     usersURL: ""
     openAIAppsChallengeToken: ""
+    doubaoAuth:
+      enabled: false
+      appID: ""
+      credentialSecret: tenant-doubao-auth
+      appSecretKey: app-secret
+      tokenEncryptionKey: token-encryption-key
     invocationTokens:
       # The binding authority resolves owner Org and provider audience before
       # signing. tenant-mcp never receives the signing key.
