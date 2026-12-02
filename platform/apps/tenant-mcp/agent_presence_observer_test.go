@@ -64,6 +64,7 @@ func TestRealMCPSessionToolCallPublishesTemporaryAgent(t *testing.T) {
 	}))
 	defer authority.Close()
 	t.Setenv("IDENTITY_REST_URL", authority.URL)
+	t.Setenv("IDENTITY_REST_RW_URL", authority.URL)
 
 	ms := mcp.NewServer(&mcp.Implementation{Name: "presence-fixture", Version: "1"}, nil)
 	ms.AddReceivingMiddleware(verifiedMCPSessionIdentity, agentPresenceObserver)
@@ -155,6 +156,7 @@ func TestSecondRealMCPSessionSeesCoworkerInDirectory(t *testing.T) {
 	}))
 	defer authority.Close()
 	t.Setenv("IDENTITY_REST_URL", authority.URL)
+	t.Setenv("IDENTITY_REST_RW_URL", authority.URL)
 
 	ms := mcp.NewServer(&mcp.Implementation{Name: "coworker-fixture", Version: "1"}, nil)
 	ms.AddReceivingMiddleware(verifiedMCPSessionIdentity, agentPresenceObserver)

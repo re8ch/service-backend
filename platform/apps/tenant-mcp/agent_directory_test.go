@@ -37,6 +37,7 @@ func TestAgentDirectoryListUsesActiveOrganizationAndSafeProjection(t *testing.T)
 	}))
 	defer authority.Close()
 	t.Setenv("IDENTITY_REST_URL", authority.URL)
+	t.Setenv("IDENTITY_REST_RW_URL", authority.URL)
 
 	ms := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
 	caller := identity{Subject: "user-1", Token: "user-token", Tenant: "acme", OrganizationRef: "acme"}
