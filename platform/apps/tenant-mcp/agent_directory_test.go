@@ -13,6 +13,7 @@ import (
 
 func TestAgentDirectoryListUsesActiveOrganizationAndSafeProjection(t *testing.T) {
 	var directoryCalled bool
+	var pruneCalled bool
 	authority := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer user-token" {
 			t.Fatalf("authorization=%q", r.Header.Get("Authorization"))
@@ -27,6 +28,9 @@ func TestAgentDirectoryListUsesActiveOrganizationAndSafeProjection(t *testing.T)
 				"state": "working", "activity_category": "review", "status_started_at": "2026-12-02T00:00:00Z",
 				"heartbeat_at": "2026-12-02T00:00:30Z", "public_work_url": "https://github.com/re8ch/service-backend/pull/1",
 			}})
+		case "/rpc/prune_expired_codex_session_agents":
+			pruneCalled = true
+			writeJSON(w, 200, 0)
 		default:
 			http.NotFound(w, r)
 		}
@@ -59,8 +63,8 @@ func TestAgentDirectoryListUsesActiveOrganizationAndSafeProjection(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !directoryCalled {
-		t.Fatal("directory RPC was not called")
+	if !directoryCalled || !pruneCalled {
+		t.Fatalf("directory=%v prune=%v", directoryCalled, pruneCalled)
 	}
 	encoded, _ := json.Marshal(result)
 	for _, expected := range []string{`"organizationRef":"acme"`, `"agentRef":"acme-agent"`, `"activityCategory":"review"`} {
