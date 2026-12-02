@@ -53,6 +53,8 @@ CLOUD_JOBS = {
     ".github/workflows/studio-toolkit-release.yml": {"publish"},
     ".github/workflows/workspace-memory-audit.yml": {"audit"},
     ".github/workflows/architecture-ledger-publish.yml": {"publish"},
+    ".github/workflows/reusable-static-site-build.yml": {"build"},
+    ".github/workflows/reusable-static-site-select.yml": {"select"},
 }
 
 
