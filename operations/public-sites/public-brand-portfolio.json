@@ -5,7 +5,7 @@
     "source": "inventory/public-sites.yaml",
     "sourceApiVersion": "delivery.re8ch.com/v1alpha1",
     "sourceName": "public-sites",
-    "catalogSha256": "8ff8a313e69b3deb455475e63f12adf295792172958b15c4a61891583dfd8c80"
+    "catalogSha256": "38a61af4db74ce51af3c5dd64705984fae4e7c0c244fe101590ef8b881ca9fb5"
   },
   "brands": [
     {
