@@ -118,7 +118,7 @@ func TestActualHandlerModernDiscoveryIsStatelessConsistentAndUsable(t *testing.T
 
 func TestActualHandlerModernAliasesAndLegacySessionRemainUsable(t *testing.T) {
 	endpoint, token := authenticatedMCPFixture(t)
-	for _, path := range []string{"/mcp", "/plugin/mcp", "/self-service/mcp"} {
+	for _, path := range []string{"/mcp", "/plugin/mcp", "/tenant-plugin/mcp", "/self-service/mcp"} {
 		resp, raw := modernHTTP(t, endpoint.URL+path, token, "server/discover")
 		if resp.StatusCode != 200 || !bytes.Contains(raw, []byte(`"2026-07-28"`)) {
 			t.Fatalf("alias %s modern discovery: %d %s", path, resp.StatusCode, raw)

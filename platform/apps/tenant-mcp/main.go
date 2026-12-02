@@ -445,6 +445,9 @@ func (s *server) handler() http.Handler {
 		if origin == "" {
 			origin = "https://tenant.tools.re8ch.com/mcp"
 		}
+		if strings.HasSuffix(r.URL.Path, "/tenant-plugin/mcp") {
+			origin = "https://tools.service.re8ch.com/tenant-plugin/mcp"
+		}
 		if strings.HasSuffix(r.URL.Path, "/tenant-self-service/mcp") {
 			origin = "https://tools.service.re8ch.com/tenant-self-service/mcp"
 		}
@@ -500,10 +503,11 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /collaboration/oauth/callback", s.collaborationOAuthCallback)
 	mcpEndpoint := func(w http.ResponseWriter, r *http.Request) {
 		isPublic := r.URL.Path == "/self-service/mcp"
+		isPlugin := r.URL.Path == "/plugin/mcp" || r.URL.Path == "/tenant-plugin/mcp"
 		if isPublic {
 			r = r.WithContext(context.WithValue(r.Context(), publicSelfServiceKey{}, true))
 		}
-		if r.URL.Path == "/plugin/mcp" {
+		if isPlugin {
 			r = r.WithContext(context.WithValue(r.Context(), pluginPublicationKey{}, true))
 		}
 		if r.URL.Path == "/pg-re8ch/mcp" {
@@ -517,6 +521,9 @@ func (s *server) handler() http.Handler {
 			}
 			if isPublic {
 				metadata = "https://tools.service.re8ch.com/.well-known/oauth-protected-resource/tenant-self-service/mcp"
+			}
+			if r.URL.Path == "/tenant-plugin/mcp" {
+				metadata = "https://tools.service.re8ch.com/.well-known/oauth-protected-resource/tenant-plugin/mcp"
 			}
 			if pgRe8chPublication(r.Context()) {
 				metadata = os.Getenv("PG_RE8CH_RESOURCE_METADATA_URL")
@@ -567,6 +574,7 @@ func (s *server) handler() http.Handler {
 	}
 	mux.Handle("/mcp", s.diagnostics().http(http.HandlerFunc(mcpEndpoint)))
 	mux.Handle("/plugin/mcp", s.diagnostics().http(http.HandlerFunc(mcpEndpoint)))
+	mux.Handle("/tenant-plugin/mcp", s.diagnostics().http(http.HandlerFunc(mcpEndpoint)))
 	mux.Handle("/self-service/mcp", s.diagnostics().http(http.HandlerFunc(mcpEndpoint)))
 	mux.Handle("/pg-re8ch/mcp", s.diagnostics().http(http.HandlerFunc(mcpEndpoint)))
 	mux.Handle("/doubao/mcp", s.diagnostics().http(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

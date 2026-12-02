@@ -607,6 +607,57 @@ func TestPublishedToolCatalogParity(t *testing.T) {
 	}
 }
 
+func TestPublicTenantPluginRoutePublishesBoundedToolsAndExactOAuthResource(t *testing.T) {
+	s := testServer(t)
+	t.Setenv("SERVICE_API_TOKEN", "backend-secret")
+	handler := s.handler()
+
+	metadata := httptest.NewRecorder()
+	handler.ServeHTTP(metadata, httptest.NewRequest(http.MethodGet, "/.well-known/oauth-protected-resource/tenant-plugin/mcp", nil))
+	if metadata.Code != http.StatusOK || !strings.Contains(metadata.Body.String(), `"resource":"https://tools.service.re8ch.com/tenant-plugin/mcp"`) {
+		t.Fatalf("tenant plugin metadata mismatch: status=%d body=%s", metadata.Code, metadata.Body.String())
+	}
+
+	denied := httptest.NewRecorder()
+	handler.ServeHTTP(denied, httptest.NewRequest(http.MethodPost, "/tenant-plugin/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)))
+	wantChallenge := `resource_metadata="https://tools.service.re8ch.com/.well-known/oauth-protected-resource/tenant-plugin/mcp"`
+	if denied.Code != http.StatusUnauthorized || !strings.Contains(denied.Header().Get("WWW-Authenticate"), wantChallenge) {
+		t.Fatalf("tenant plugin challenge mismatch: status=%d header=%q", denied.Code, denied.Header().Get("WWW-Authenticate"))
+	}
+
+	request := httptest.NewRequest(http.MethodPost, "/tenant-plugin/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`))
+	request.Header.Set("Authorization", "Bearer backend-secret")
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json, text/event-stream")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("tenant plugin tools/list status %d: %s", response.Code, response.Body.String())
+	}
+	var envelope struct {
+		Result struct {
+			Tools []struct {
+				Name string `json:"name"`
+			} `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, tool := range envelope.Result.Tools {
+		names[tool.Name] = true
+	}
+	if len(names) == 0 || !names["tenant_access_status"] || !names["tenant_self_service_capabilities"] {
+		t.Fatalf("reviewed plugin tools are missing: %v", names)
+	}
+	for _, forbidden := range []string{"platform_kubectl_exec", "platform_kubernetes_resource_read", "reconcile_control_plane_authentication_config"} {
+		if names[forbidden] {
+			t.Fatalf("native aggregate tool %s leaked into the reviewed plugin route", forbidden)
+		}
+	}
+}
+
 func isLegacyPublicProviderTool(name string) bool {
 	return strings.HasPrefix(name, "platform_") ||
 		strings.HasPrefix(name, "grafana_") ||

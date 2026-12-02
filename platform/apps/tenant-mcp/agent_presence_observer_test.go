@@ -25,6 +25,7 @@ func TestAutomaticMCPSessionPresence(t *testing.T) {
 	}{
 		{name: "tenant core", path: "/mcp", want: true},
 		{name: "plugin compatibility", path: "/plugin/mcp", want: true},
+		{name: "public plugin", path: "/tenant-plugin/mcp", want: true},
 		{name: "tenant native compatibility", path: "/tenant-native/mcp", want: true},
 		{name: "explicit opt in", path: "/self-service/mcp", header: "auto", want: true},
 		{name: "self service", path: "/self-service/mcp", want: false},
