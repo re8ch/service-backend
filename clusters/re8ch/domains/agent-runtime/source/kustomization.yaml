@@ -4,6 +4,7 @@ resources:
 - ../../../../../operations/plugin-capabilities
 - ../../../../../operations/toolhive-catalog
 - ../../../secrets/tenant-claim-internal-auth.sops.yaml
+- ../../../secrets/tenant-doubao-auth.sops.yaml
 - ../../../secrets/api-conformance-github-app.sops.yaml
 - ../../../secrets/tenant-registry-supply-chain.sops.yaml
 - ../../../secrets/admin-vmcp-backend-auth-toolhive.sops.yaml

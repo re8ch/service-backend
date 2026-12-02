@@ -12,16 +12,16 @@ EXACT_PROFILES = {
     'catalog-runtime-exact-access': 'agent-runtime-exact-catalog-runtime-manager',
     'tenant-service-api-exact-access': 'agent-runtime-exact-tenant-service-api-manager',
 }
-ALL_PROFILES = ('seed-access', *EXACT_PROFILES, 'pg-re8ch-credential-access', 'pg-re8ch-admin-credential-access')
+ALL_PROFILES = ('seed-access', 'tenant-plugin-route', *EXACT_PROFILES, 'pg-re8ch-credential-access', 'pg-re8ch-admin-credential-access')
 DOMAIN_ACCESS_PROFILE = 'agent-domain-access'
 TOOLHIVE_DOMAIN_ACCESS_PROFILE = 'toolhive-domain-access'
 ALL_PROFILES = (*ALL_PROFILES, DOMAIN_ACCESS_PROFILE, TOOLHIVE_DOMAIN_ACCESS_PROFILE, 'mailbox-adoption-read')
 
 def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
     text=(ROOT/'.github/workflows/tenant-platform-bootstrap.yml').read_text()
-    assert ('options: [seed-access, pg-re8ch-exact-access, pg-re8ch-credential-access, pg-re8ch-admin-credential-access, '
+    assert ('options: [seed-access, tenant-plugin-route, pg-re8ch-exact-access, pg-re8ch-credential-access, pg-re8ch-admin-credential-access, '
             'catalog-runtime-exact-access, tenant-service-api-exact-access, '
-            'agent-domain-access, toolhive-domain-access, mailbox-adoption-read]') in text
+                'agent-domain-access, toolhive-domain-access, mailbox-adoption-read]') in text
     assert 'platform-bootstrap-tenant-infrastructure' in text
     assert 'unified_bundle.py' in text and 'gitops artifact push' in text and 'cosign sign' in text
     assert 'operations/releases/ssa_executor.py --observe-only' in text
@@ -37,7 +37,7 @@ def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
             'agent-runtime-domain-tenant-infrastructure') in text
     assert ('rbac.authorization.k8s.io/Role/toolhive-system/'
             'agent-runtime-domain-toolhive-system') in text
-    assert ('seed-access|pg-re8ch-exact-access|pg-re8ch-credential-access|pg-re8ch-admin-credential-access|'
+    assert ('seed-access|tenant-plugin-route|pg-re8ch-exact-access|pg-re8ch-credential-access|pg-re8ch-admin-credential-access|'
             'catalog-runtime-exact-access|tenant-service-api-exact-access|'
             'agent-domain-access|toolhive-domain-access|mailbox-adoption-read') in text
     assert 'preview_root=' in text and 'apply_root=' in text
@@ -82,6 +82,16 @@ def test_bootstrap_profiles_are_exact_and_credential_safe():
                                       'resourceNames':['supabase-pg-re8ch-secrets'], 'verbs':['get']}]
     assert credential[1]['subjects']==[{'apiGroup':'','kind':'ServiceAccount','name':'pg-re8ch-mcp',
                                          'namespace':'tenant-infrastructure'}]
+
+    route = docs('operations/releases/tenant-platform-bootstrap/tenant-plugin-route/resources.yaml')
+    assert [(d['kind'], d['metadata']['name']) for d in route] == [('HTTPRoute', 'tenant-plugin-mcp')]
+    assert route[0]['metadata']['namespace'] == 'tenant-infrastructure'
+    assert {match['path']['value'] for rule in route[0]['spec']['rules'] for match in rule['matches']} == {
+        '/tenant-plugin/mcp',
+        '/.well-known/oauth-protected-resource/tenant-plugin/mcp',
+    }
+    assert all(rule['backendRefs'] == [{'name': 'tenant-api', 'port': 80}]
+               for rule in route[0]['spec']['rules'])
 
     catalog=exact_profiles['catalog-runtime-exact-access'][1]
     assert {'apiGroups':['gateway.networking.k8s.io'], 'resources':['httproutes'],
@@ -188,6 +198,7 @@ def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
     assert "'pg-re8ch-mcp-upstream-credential'" in expression
     resources=policies['github-tenant-platform-bootstrap']['spec']['matchConstraints']['resourceRules'][0]['resources']
     assert 'rolebindings' in resources
+    assert 'httproutes' in resources
     validations='\n'.join(item['expression'] for item in
                           policies['github-tenant-platform-bootstrap']['spec']['validations'])
     assert 'stalwart-agent-tools-shadow-v2' in validations
@@ -201,6 +212,7 @@ def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
     assert "'catalog-runtime-mcp'" in validations
     assert "'catalog-runtime-dns-authority'" in validations
     assert "'tenant-service-api-gateway'" in validations
+    assert "object.metadata.name == 'tenant-plugin-mcp'" in validations
     assert 'agent-runtime-exact-tenant-api-manager' not in validations
     roles={d['metadata']['name']:d for d in items if d['kind']=='Role'}
     assert 'github-pg-re8ch-credential-bootstrap' in roles
@@ -213,6 +225,10 @@ def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
     assert all('impersonate' not in rule['verbs'] for rule in all_rules)
     assert all('secrets' not in rule['resources'] for rule in all_rules)
     bootstrap=roles['github-tenant-platform-bootstrap']['rules']
+    assert {'apiGroups':['gateway.networking.k8s.io'], 'resources':['httproutes'],
+            'resourceNames':['tenant-plugin-mcp'], 'verbs':['get']} in bootstrap
+    assert {'apiGroups':['gateway.networking.k8s.io'], 'resources':['httproutes'],
+            'verbs':['create']} in bootstrap
     assert next(rule for rule in bootstrap if rule['resources']==['roles'] and
                 rule.get('resourceNames'))['resourceNames'] == [
                     *EXACT_PROFILES.values(), 'agent-runtime-domain-tenant-infrastructure']
