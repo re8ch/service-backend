@@ -65,3 +65,50 @@ Kubernetes GitOps contract instead.
   sites remain on OSS + ESA unless a reviewed migration says otherwise.
 - Prefer Cloudflare Pages for pure global static sites and Workers when edge
   routing or request logic is part of the site.
+
+## Immutable release workflow
+
+Product repositories call `reusable-static-site-build.yml` at an immutable
+service-backend commit. The workflow checks out the caller, runs its declared
+build exactly once and retains a deterministic archive with
+`release-manifest.json`. The manifest binds the site and deployment IDs to the
+product source SHA, the Git revision containing the reviewed brand catalog, the
+exact catalog file SHA-256, build configuration and bundle SHA-256. Global and
+China builds therefore remain distinct configurations while sharing review
+provenance.
+
+Promotion and rollback call `reusable-static-site-select.yml` with the original
+workflow run ID, artifact name and accepted bundle SHA-256. Selection runs in
+the protected target Environment, downloads the retained artifact and rejects
+tampering before returning its verified identity. The provider job must then
+download that same run, artifact and digest; it must never rebuild source.
+
+Caller workflows pin both reusable workflows to a full commit SHA. A minimal
+caller shape is:
+
+```yaml
+jobs:
+  build-global:
+    uses: re8ch/service-backend/.github/workflows/reusable-static-site-build.yml@<full-sha>
+    with:
+      site_id: example
+      deployment_id: global
+      build_config: global-production
+      brand_catalog_git_sha: <reviewed-catalog-git-sha>
+      brand_catalog_sha256: <reviewed-public-sites-file-sha256>
+      build_command: npm run build
+      output_directory: dist
+      artifact_name: example-global-${{ github.sha }}
+
+  select-global:
+    uses: re8ch/service-backend/.github/workflows/reusable-static-site-select.yml@<full-sha>
+    with:
+      source_run_id: <accepted-build-run-id>
+      artifact_name: <accepted-artifact-name>
+      expected_sha256: <accepted-bundle-sha256>
+      target_environment: global-production
+```
+
+The same selection path handles rollback by choosing an earlier accepted run
+and digest. Provider credentials remain exclusively in the protected
+Environment used by the deployment job.

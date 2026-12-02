@@ -1,0 +1,112 @@
+name: Reusable static site build
+
+on:
+  workflow_call:
+    inputs:
+      site_id:
+        required: true
+        type: string
+      deployment_id:
+        required: true
+        type: string
+      build_config:
+        required: true
+        type: string
+      brand_catalog_git_sha:
+        required: true
+        type: string
+      brand_catalog_sha256:
+        required: true
+        type: string
+      install_command:
+        required: false
+        type: string
+        default: npm ci
+      build_command:
+        required: true
+        type: string
+      output_directory:
+        required: true
+        type: string
+      node_version:
+        required: false
+        type: string
+        default: "22"
+      artifact_name:
+        required: true
+        type: string
+      retention_days:
+        required: false
+        type: number
+        default: 30
+    outputs:
+      artifact_name:
+        value: ${{ jobs.build.outputs.artifact_name }}
+      artifact_sha256:
+        value: ${{ jobs.build.outputs.artifact_sha256 }}
+      github_artifact_digest:
+        value: ${{ jobs.build.outputs.github_artifact_digest }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    outputs:
+      artifact_name: ${{ inputs.artifact_name }}
+      artifact_sha256: ${{ steps.bundle.outputs.artifact_sha256 }}
+      github_artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Check out the pinned release contract
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .re8ch-release-contract
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ inputs.node_version }}
+          cache: npm
+      - name: Install dependencies
+        env:
+          INSTALL_COMMAND: ${{ inputs.install_command }}
+        run: bash -euo pipefail -c "$INSTALL_COMMAND"
+      - name: Build once
+        env:
+          BUILD_COMMAND: ${{ inputs.build_command }}
+        run: bash -euo pipefail -c "$BUILD_COMMAND"
+      - id: bundle
+        uses: ./.re8ch-release-contract/.github/actions/static-site-release
+        with:
+          operation: create
+          output-directory: ${{ inputs.output_directory }}
+          release-directory: ${{ runner.temp }}/static-site-release
+          site-id: ${{ inputs.site_id }}
+          deployment-id: ${{ inputs.deployment_id }}
+          source-sha: ${{ github.sha }}
+          brand-catalog-git-sha: ${{ inputs.brand_catalog_git_sha }}
+          brand-catalog-sha256: ${{ inputs.brand_catalog_sha256 }}
+          build-config: ${{ inputs.build_config }}
+      - id: upload
+        name: Retain immutable release bundle
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ inputs.artifact_name }}
+          path: ${{ runner.temp }}/static-site-release/
+          if-no-files-found: error
+          overwrite: false
+          retention-days: ${{ inputs.retention_days }}
+      - name: Publish release identity
+        env:
+          ARTIFACT_NAME: ${{ inputs.artifact_name }}
+          ARTIFACT_SHA256: ${{ steps.bundle.outputs.artifact_sha256 }}
+          GITHUB_ARTIFACT_DIGEST: ${{ steps.upload.outputs.artifact-digest }}
+        run: |
+          {
+            echo "### Immutable static-site release"
+            echo "- Artifact: \`$ARTIFACT_NAME\`"
+            echo "- Bundle SHA-256: \`$ARTIFACT_SHA256\`"
+            echo "- GitHub artifact digest: \`$GITHUB_ARTIFACT_DIGEST\`"
+          } >> "$GITHUB_STEP_SUMMARY"
