@@ -86,7 +86,6 @@ spec:
               mountPath: /target
             - name: registry-source-config
               mountPath: /source-config/config.yml
-              subPath: config.yml
               readOnly: true
           resources:
             requests:
