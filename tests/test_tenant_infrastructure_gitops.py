@@ -443,6 +443,23 @@ def test_admin_vmcp_uses_one_user_boundary_and_private_service_auth():
     assert all("../../../" + str(path.relative_to(ROOT / "clusters/re8ch")) in domain for path in encrypted_paths)
 
 
+def test_doubao_auth_secret_is_encrypted_and_owned_by_agent_runtime():
+    path = ROOT / "clusters/re8ch/secrets/tenant-doubao-auth.sops.yaml"
+    secret = yaml.safe_load(path.read_text())
+    assert secret["metadata"] == {
+        "name": "tenant-doubao-auth",
+        "namespace": "tenant-infrastructure",
+    }
+    assert set(secret["stringData"]) == {"app-secret", "token-encryption-key"}
+    assert all(value.startswith("ENC[") for value in secret["stringData"].values())
+    assert secret["sops"]["encrypted_regex"] == "^(data|stringData)$"
+
+    domain = yaml.safe_load(
+        (ROOT / "clusters/re8ch/domains/agent-runtime/source/kustomization.yaml").read_text()
+    )
+    assert "../../../secrets/tenant-doubao-auth.sops.yaml" in domain["resources"]
+
+
 def test_production_tenant_readiness_is_truthful_and_supply_chain_is_optional():
     release = documents(ROOT / "platform/birfucate-metering/release.yaml")[0]
     assert release["spec"]["install"]["crds"] == "CreateReplace"
