@@ -739,6 +739,18 @@
   },
   {
     "domain": "main",
+    "namespace": "music-control",
+    "name": "ssa-state-main-operations-ui-music-control",
+    "workloads": [
+      {
+        "kind": "Deployment",
+        "namespace": "music-control",
+        "name": "music-control"
+      }
+    ]
+  },
+  {
+    "domain": "main",
     "namespace": "ops",
     "name": "ssa-state-main-commerce-billing-cluster-bootstrap",
     "workloads": []
