@@ -2,6 +2,13 @@
 apiVersion: v1
 kind: Namespace
 metadata:
+  annotations:
+    delivery.re8ch.com/issue-ref: https://github.com/re8ch/service-backend/issues/3982
+  name: music-control
+---
+apiVersion: v1
+kind: Namespace
+metadata:
   name: studio-toolkit
 ---
 apiVersion: v1
@@ -3855,6 +3862,55 @@ metadata:
 apiVersion: v1
 kind: Secret
 metadata:
+  name: music-control-auth
+  namespace: music-control
+sops:
+  age:
+  - enc: |
+      -----BEGIN AGE ENCRYPTED FILE-----
+      YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBsOG11S09ZMVpJQ1NEUXBx
+      T05xaXVXdEJhU3lRdHAvQ3NtaWR1bVpoK25vCnlLT0lEZHpUUTJOa2lHSmhQSkcy
+      eGR6T0liMklmbC9SeExaZ1FyNEVPRjAKLS0tIFZxRklGQ0xMY1l4SXZFdlN3TDVB
+      OEFyWFI4cEJwUjYwUnptT1FGeHVlbkEKSxDcdum4E6696bSCCKoGErcycah0RwxD
+      I7lqFn9vR7h/gWhi1PXt5jzfSeO11FmMQyRhkqtCPSGdPw43hdZUJg==
+      -----END AGE ENCRYPTED FILE-----
+    recipient: age1c7camhc8ql85t5u4hrjmsmkurfa0n0v7lg05espasa9fqapjz5vqql8lfj
+  encrypted_regex: ^(data|stringData)$
+  lastmodified: "2026-12-02T00:47:00Z"
+  mac: ENC[AES256_GCM,data:1DgelPn/ooaljotjl2U5PoUMJ85h/AEPt5T/P2nEG6+YQz1wpXCIlCEa7EhRMK2fm9zcLH4Zx5csx+btZDz76El8+QKpQwrt1pKz/tk/YCkihl6/LnAShvkNreSAVVOaGC9pT3rt7j0L6SVHSrbVtBMAYDgRMaGaYnHbW/a+AW8=,iv:Gom1ZEgWq61O/zrC8sYDIorMFl26fkmF/1bO02LcQqE=,tag:Z2r8fCp0HDQ0Ty3WXKSuMw==,type:str]
+  version: 3.13.3
+stringData:
+  admin-token: ENC[AES256_GCM,data:B9HwGXrqaUhkkYIJRK5kNDT/Gfx6KSZzWiNPBGqzXwm6sHm9ZvVesA/zmmmWgkwRz+N1aSMEmmsRAekID0MRPQ==,iv:BeL5UXCPO8DrqvCVgDG2BKcVfHbPOmu3KXqYz2L7DaA=,tag:H5BFT8J46rwasaXixkKP0g==,type:str]
+  install-token: ENC[AES256_GCM,data:vWkJaSE0BoYzDu4wXiZFlenVxiL/RxVX59wNowv+lN9aXY8Yl30nnurpm3eihlTdykfG18JPJscymVx4EFt0zw==,iv:MVCWkFMBXUdJMPAdlGixa8eCFpth1A40sUIGmGGyd5E=,tag:RpMOZs+3ZiZ4lnLxYiJv0A==,type:str]
+type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: music-control-registry
+  namespace: music-control
+sops:
+  age:
+  - enc: |
+      -----BEGIN AGE ENCRYPTED FILE-----
+      YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBqSzBCWFgrS0YyYko1b2FR
+      R0pKZ0piZ29uaGhIaDNBU2hPQVJUbFZPTVVrCklGTWZObFJ0L1JHNjZKK0dheUdV
+      V09CVnl1MlEvckRub2ZVejcwT3RKaGsKLS0tIDFvOVZxQTMrZVduQy9PK0gydWJ6
+      WnVjRjVzRzJmVHJINk9kcHdBMW1RMEUKtOyzdUdxhVfmkm8lSVdgSHm/qBXqrjBZ
+      YApKVuu9Zo6utWizPM/gL2esYZGflfg5oZdnaJFqcXD19n0MHX9aYQ==
+      -----END AGE ENCRYPTED FILE-----
+    recipient: age1c7camhc8ql85t5u4hrjmsmkurfa0n0v7lg05espasa9fqapjz5vqql8lfj
+  encrypted_regex: ^(data|stringData)$
+  lastmodified: "2026-12-02T00:47:01Z"
+  mac: ENC[AES256_GCM,data:6/OOL36/cWrBe7nIL+bxCuzphoU8ZgUejH4iD8WcjhJgUCvITjvxCRBW4ejOWkgZt3TRBAka1j8S0TE9So+DnebbXrpTALbvRnyxQ3qeNkNq84XYTEQrv6SocRUSjLlj8WV3bW9i559J+jDIFgFtFRALzSfOjYaN//Jis1JKT54=,iv:kQzHb4nLYRqsq4uYWNlcHg/SKtnYqerTvQPgXHX1bGU=,tag:NTIeiVYFcVAcRt1GtIpUYw==,type:str]
+  version: 3.13.3
+stringData:
+  .dockerconfigjson: ENC[AES256_GCM,data:VR3C95BBMkICwqlQn9a2Piv+biZSQKLpikDlODHr+mub6W3uy/I5FKjB8FNvvLJRUu0QWTeFpo9+WpjCINm1xmRaahi9X74Ol1slo1+X3vEfb77Fknya6V6x7DWoSloB2A==,iv:OzXmyTZiap3jz/zzX0R60RGDfNOAYAaARFDIwgBoyvs=,tag:CSbJql0/0C5i8kBLJdCJvQ==,type:str]
+type: kubernetes.io/dockerconfigjson
+---
+apiVersion: v1
+kind: Secret
+metadata:
   name: studio-config
   namespace: studio-toolkit
 sops:
@@ -4129,6 +4185,19 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
+  name: music-control
+  namespace: music-control
+spec:
+  ports:
+  - name: http
+    port: 8080
+    targetPort: http
+  selector:
+    app: music-control
+---
+apiVersion: v1
+kind: Service
+metadata:
   name: studio-api
   namespace: studio-toolkit
 spec:
@@ -4176,6 +4245,21 @@ spec:
   resources:
     requests:
       storage: 1Gi
+  storageClassName: rbd-r640
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  annotations:
+    delivery.re8ch.com/issue-ref: https://github.com/re8ch/service-backend/issues/3982
+  name: music-control-data
+  namespace: music-control
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
   storageClassName: rbd-r640
 ---
 apiVersion: v1
@@ -5286,6 +5370,99 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
+  annotations:
+    delivery.re8ch.com/issue-ref: https://github.com/re8ch/service-backend/issues/3982
+  name: music-control
+  namespace: music-control
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: music-control
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: music-control
+        app.kubernetes.io/part-of: garageband-mcp
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - env:
+        - name: PORT
+          value: "8080"
+        - name: MUSIC_CONTROL_DATA
+          value: /data
+        - name: MUSIC_CONTROL_ALLOWED_ORIGIN
+          value: https://garageband-mcp.pages.dev
+        - name: MUSIC_CONTROL_ADMIN_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: admin-token
+              name: music-control-auth
+        - name: MUSIC_CONTROL_INSTALL_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: install-token
+              name: music-control-auth
+        image: ghcr.io/garageband-mcp/garageband-mcp-control@sha256:b73d53fed8d510588a9d6004a4ed84bd1d5367c5b2593c2fb49e5194b63e272e
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          initialDelaySeconds: 15
+          periodSeconds: 20
+        name: control
+        ports:
+        - containerPort: 8080
+          name: http
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: http
+          initialDelaySeconds: 3
+          periodSeconds: 10
+        resources:
+          limits:
+            cpu: "1"
+            memory: 512Mi
+          requests:
+            cpu: 50m
+            memory: 96Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /data
+          name: data
+        - mountPath: /tmp
+          name: tmp
+      imagePullSecrets:
+      - name: music-control-registry
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      securityContext:
+        fsGroup: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: music-control-data
+      - emptyDir:
+          sizeLimit: 128Mi
+        name: tmp
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
   name: studio-api
   namespace: studio-toolkit
 spec:
@@ -5977,6 +6154,33 @@ spec:
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
+  name: music-control
+  namespace: music-control
+spec:
+  hostnames:
+  - api.re8ch.com
+  parentRefs:
+  - name: re8ch-gateway-canary
+    namespace: kube-system
+    sectionName: api-https
+  rules:
+  - backendRefs:
+    - name: music-control
+      port: 8080
+    filters:
+    - type: URLRewrite
+      urlRewrite:
+        path:
+          replacePrefixMatch: /
+          type: ReplacePrefixMatch
+    matches:
+    - path:
+        type: PathPrefix
+        value: /music-control
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
   name: studio-api
   namespace: studio-toolkit
 spec:
@@ -6123,6 +6327,40 @@ spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/name: controlled-cluster-relay
+  policyTypes:
+  - Ingress
+  - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: music-control
+  namespace: music-control
+spec:
+  egress:
+  - ports:
+    - port: 53
+      protocol: UDP
+    - port: 53
+      protocol: TCP
+    to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+    ports:
+    - port: 8080
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      app: music-control
   policyTypes:
   - Ingress
   - Egress
