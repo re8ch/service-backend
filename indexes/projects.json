@@ -194,7 +194,7 @@
     "id": "garageband-mcp-site",
     "ownership": "owned",
     "projectType": "web",
-    "repository": "https://github.com/re8ch/garageband-mcp-site.git",
+    "repository": "https://github.com/garageband-mcp/garageband-mcp-site.git",
     "source": "catalogs/garageband/modules/garageband-mcp-site/source"
   },
   {
