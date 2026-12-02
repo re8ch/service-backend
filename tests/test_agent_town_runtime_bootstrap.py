@@ -87,7 +87,7 @@ def test_standard_network_policies_keep_controller_egress_bounded():
         for rule in controller["spec"]["egress"]
         for target in rule["to"] if "ipBlock" in target
     }
-    assert controller_cidrs == {"10.43.0.1/32", "10.181.22.128/32"}
+    assert controller_cidrs == {"10.43.0.1/32", "10.43.0.10/32", "10.181.22.128/32"}
     assert "0.0.0.0/0" not in SEED.read_text()
     deployment = next(item for item in items if item["kind"] == "Deployment"
                       and item["metadata"]["name"] == "agent-federation-controller")
