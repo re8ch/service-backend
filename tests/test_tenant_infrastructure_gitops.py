@@ -114,6 +114,29 @@ def test_release_wires_fail_closed_invocation_authority_without_secret_values():
     assert not any(key.lower().endswith(("token", "password", "privatekey")) for key in config)
 
 
+def test_doubao_public_route_and_credentials_are_bounded_to_declared_secret_keys():
+    docs = tenant_chart_documents(tenant_go_enabled=True, extra_values={
+        "tenantPlatform": {"tenantAPI": {"doubaoAuth": {
+            "enabled": True, "appID": "db_app_9kIh7uE",
+            "credentialSecret": "tenant-doubao-auth", "appSecretKey": "app-secret",
+            "tokenEncryptionKey": "token-encryption-key",
+        }}}
+    })
+    tenant = next(item for item in docs if item.get("kind") == "Deployment" and item["metadata"]["name"] == "tenant-api")
+    env = {item["name"]: item for item in tenant["spec"]["template"]["spec"]["containers"][0]["env"]}
+    assert env["DOUBAO_APP_ID"] == {"name": "DOUBAO_APP_ID", "value": "db_app_9kIh7uE"}
+    assert env["DOUBAO_APP_SECRET"]["valueFrom"]["secretKeyRef"] == {"name": "tenant-doubao-auth", "key": "app-secret", "optional": False}
+    assert env["DOUBAO_TOKEN_ENCRYPTION_KEY"]["valueFrom"]["secretKeyRef"] == {"name": "tenant-doubao-auth", "key": "token-encryption-key", "optional": False}
+    route = next(item for item in docs if item.get("kind") == "HTTPRoute" and item["metadata"]["name"] == "tenant-native-mcp")
+    doubao = next(rule for rule in route["spec"]["rules"] if rule.get("matches") == [{"path": {"type": "PathPrefix", "value": "/tenant-native/doubao"}}])
+    assert doubao["filters"] == [{"type": "URLRewrite", "urlRewrite": {"path": {"type": "ReplacePrefixMatch", "replacePrefixMatch": "/doubao"}}}]
+    assert doubao["backendRefs"] == [{"name": "tenant-api", "port": 80}]
+    defaults = tenant_chart_documents(tenant_go_enabled=True)
+    default_tenant = next(item for item in defaults if item.get("kind") == "Deployment" and item["metadata"]["name"] == "tenant-api")
+    names = {item["name"] for item in default_tenant["spec"]["template"]["spec"]["containers"][0]["env"]}
+    assert not {"DOUBAO_APP_ID", "DOUBAO_APP_SECRET", "DOUBAO_TOKEN_ENCRYPTION_KEY"} & names
+
+
 def test_provider_worker_requires_explicit_signed_image_rollout():
     assert not any(item.get("metadata", {}).get("name") == "tenant-provider-reconciler" for item in tenant_chart_documents())
     docs = tenant_chart_documents(provider_enabled=True)
@@ -257,7 +280,7 @@ def test_tenant_runtime_has_only_admin_and_tenant_audiences_and_digest_gate():
     native_paths = {match["path"]["value"] for rule in native_route["spec"]["rules"] for match in rule["matches"]}
     assert native_paths == {
         "/tenant-native/mcp", "/.well-known/oauth-protected-resource/tenant-native/mcp",
-        "/.well-known/openai-apps-challenge",
+        "/.well-known/openai-apps-challenge", "/tenant-native/doubao",
     }
     mcp_rule = next(rule for rule in native_route["spec"]["rules"]
                     if rule["matches"][0]["path"]["value"] == "/tenant-native/mcp")

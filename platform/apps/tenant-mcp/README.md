@@ -164,10 +164,19 @@ does not revoke tokens, delete a Page session, or unlink the Re8ch account.
 
 This server core does not implement the standalone application's login page or
 an OAuth callback UI. That thin client must obtain the Re8ch login session,
-call `/doubao/auth/login`, pass only the returned developer login code to
-`postLoginResult`, and never store an MCP token. Until that reviewed client and
-public routes exist, leave all three `DOUBAO_*` secrets unset; the ordinary
-Re8ch MCP publications are unaffected.
+call `/tenant-native/doubao/auth/login`, pass only the returned developer login
+code to `postLoginResult`, and never store an MCP token. The PublicEdge route
+rewrites `/tenant-native/doubao/*` to the internal `/doubao/*` handlers.
+
+The chart records the public AppID and the exact runtime Secret object/key names
+under `tenantPlatform.tenantAPI.doubaoAuth`; it never declares Secret data. The
+approved secret broker must provision `app-secret` and a base64-encoded 32-byte
+`token-encryption-key` in `tenant-doubao-auth`. Keep `doubaoAuth.enabled=false`
+until both the reviewed thin client and those runtime keys exist. Enabling it
+projects only those two keys into tenant-api and fails closed if either is
+missing. Run `operations/tenant-provider-acceptance/doubao_route.py` after
+delivery to prove the public route reaches the adapter without using or printing
+credentials. Ordinary Re8ch MCP publications remain unaffected while disabled.
 
 Platform-administration operations are published as explicit tools with
 reviewable input schemas. Tenant-owned service instances additionally expose
