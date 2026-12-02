@@ -264,9 +264,13 @@ def test_supabase_identity_root_seed_is_exact_and_source_locked():
               for name in rule['resourceNames']}
     assert ('batch', 'jobs', 'supabase-agent-town-presence-v1',
             ('get', 'patch', 'update')) in grants
+    assert ('batch', 'jobs', 'supabase-codex-session-presence-v1',
+            ('get', 'patch', 'update')) in grants
     assert ('batch', 'jobs', 'supabase-agent-directory-v2',
             ('get', 'patch', 'update')) in grants
     assert ('', 'configmaps', 'supabase-agent-town-presence-v1',
+            ('get', 'patch', 'update')) in grants
+    assert ('', 'configmaps', 'supabase-codex-session-presence-v1',
             ('get', 'patch', 'update')) in grants
     assert ('', 'configmaps', 'supabase-agent-directory-v2',
             ('get', 'patch', 'update')) in grants
