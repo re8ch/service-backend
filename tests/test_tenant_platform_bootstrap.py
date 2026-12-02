@@ -226,7 +226,7 @@ def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
     assert all('secrets' not in rule['resources'] for rule in all_rules)
     bootstrap=roles['github-tenant-platform-bootstrap']['rules']
     assert {'apiGroups':['gateway.networking.k8s.io'], 'resources':['httproutes'],
-            'resourceNames':['tenant-plugin-mcp'], 'verbs':['get']} in bootstrap
+            'resourceNames':['tenant-plugin-mcp'], 'verbs':['get','patch']} in bootstrap
     assert {'apiGroups':['gateway.networking.k8s.io'], 'resources':['httproutes'],
             'verbs':['create']} in bootstrap
     assert next(rule for rule in bootstrap if rule['resources']==['roles'] and

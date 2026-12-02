@@ -70,7 +70,7 @@ spec:
       {'apiGroups':['rbac.authorization.k8s.io'],'resources':['roles'],'verbs':['create']},
       {'apiGroups':['rbac.authorization.k8s.io'],'resources':['rolebindings'],'resourceNames':['agent-runtime-exact-pg-re8ch-mcp','agent-runtime-exact-catalog-runtime-manager','agent-runtime-exact-tenant-service-api-manager'],'verbs':['get','patch','update']},
       {'apiGroups':['rbac.authorization.k8s.io'],'resources':['rolebindings'],'verbs':['create']},
-      {'apiGroups':['gateway.networking.k8s.io'],'resources':['httproutes'],'resourceNames':['tenant-plugin-mcp'],'verbs':['get']},
+      {'apiGroups':['gateway.networking.k8s.io'],'resources':['httproutes'],'resourceNames':['tenant-plugin-mcp'],'verbs':['get','patch']},
       {'apiGroups':['gateway.networking.k8s.io'],'resources':['httproutes'],'verbs':['create']}]) ||
       (object.metadata.namespace == 'tenant-infrastructure' &&
       object.metadata.name == 'agent-runtime-exact-pg-re8ch-mcp' && object.rules == [
