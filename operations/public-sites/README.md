@@ -132,6 +132,7 @@ caller shape is:
 jobs:
   build-global:
     uses: re8ch/service-backend/.github/workflows/reusable-static-site-build.yml@<full-sha>
+    secrets: inherit
     with:
       site_id: example
       deployment_id: global
@@ -150,6 +151,11 @@ jobs:
       expected_sha256: <accepted-bundle-sha256>
       target_environment: global-production
 ```
+
+The reusable build maps the caller repository's approved GA4 and PostHog
+variables plus inherited Cloudflare/PostHog secrets into the build step.
+Callers must use `secrets: inherit`; China build commands remain responsible for
+clearing third-party analytics values before producing their isolated bundle.
 
 The same selection path handles rollback by choosing an earlier accepted run
 and digest. Provider credentials remain exclusively in the protected
