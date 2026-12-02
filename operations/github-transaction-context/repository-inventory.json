@@ -218,6 +218,21 @@
       "evidence": "catalog membership only; live repository audit pending"
     },
     {
+      "repository": "garageband-mcp/garageband-mcp-site",
+      "localAuthority": "gap: repository authority not yet audited",
+      "approvedProject": "gap: approved Project and fallback not yet declared",
+      "relationships": "missing",
+      "enforcement": "not-installed",
+      "capabilities": {
+        "issueContext": "missing",
+        "pullRequestContext": "missing",
+        "projectContext": "missing",
+        "immutableRevision": "missing",
+        "runtimeEvidenceLink": "missing"
+      },
+      "evidence": "catalog membership only; live repository audit pending"
+    },
+    {
       "repository": "pillars-infra/network-gitops",
       "localAuthority": "repository AGENTS.md and .github creation scaffolding",
       "approvedProject": "declared by repository-local Issue/PR context",
@@ -504,21 +519,6 @@
     },
     {
       "repository": "re8ch/garageband-mcp",
-      "localAuthority": "gap: repository authority not yet audited",
-      "approvedProject": "gap: approved Project and fallback not yet declared",
-      "relationships": "missing",
-      "enforcement": "not-installed",
-      "capabilities": {
-        "issueContext": "missing",
-        "pullRequestContext": "missing",
-        "projectContext": "missing",
-        "immutableRevision": "missing",
-        "runtimeEvidenceLink": "missing"
-      },
-      "evidence": "catalog membership only; live repository audit pending"
-    },
-    {
-      "repository": "re8ch/garageband-mcp-site",
       "localAuthority": "gap: repository authority not yet audited",
       "approvedProject": "gap: approved Project and fallback not yet declared",
       "relationships": "missing",

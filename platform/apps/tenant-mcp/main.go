@@ -559,7 +559,7 @@ func (s *server) handler() http.Handler {
 			return
 		}
 		recordToolAliasUses(r.Context())
-		if r.Method == http.MethodDelete && (r.URL.Path == "/plugin/mcp" || r.Header.Get("X-Re8ch-Agent-Presence") == "auto") {
+		if r.Method == http.MethodDelete && automaticMCPSessionPresence(r) {
 			endMCPSessionPresence(r.Context(), id, verifiedMCPPresenceSessionRef(r, id))
 		}
 		handler := mcpRequestHandler(r, mcpHandler, modernHandler, statefulMCPHandler)

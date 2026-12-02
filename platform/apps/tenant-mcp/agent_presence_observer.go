@@ -14,6 +14,18 @@ import (
 type mcpPresenceSessionKey struct{}
 type mcpPresenceAutomaticKey struct{}
 
+func automaticMCPSessionPresence(request *http.Request) bool {
+	if request.Header.Get("X-Re8ch-Agent-Presence") == "auto" {
+		return true
+	}
+	switch request.URL.Path {
+	case "/mcp", "/plugin/mcp", "/tenant-native/mcp":
+		return true
+	default:
+		return false
+	}
+}
+
 func verifiedMCPPresenceSessionRef(request *http.Request, id identity) string {
 	if value := strings.TrimSpace(request.Header.Get("Mcp-Session-Id")); value != "" && len(value) <= 256 {
 		return "mcp:" + value

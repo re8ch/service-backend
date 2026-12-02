@@ -20,13 +20,21 @@ func TestCreditsWalletsUseCallerToken(t *testing.T) {
 	defer control.Close()
 	var requested bool
 	identityREST := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requested = true
-		if r.URL.Path != "/rpc/credits_wallets" || r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer "+token {
+		if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer "+token {
 			t.Errorf("wallet RPC used unexpected path, method, or caller token")
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"wallets": []map[string]any{{"ownerKind": "personal", "balance": 42}}})
+		switch r.URL.Path {
+		case "/rpc/credits_wallets":
+			requested = true
+			writeJSON(w, http.StatusOK, map[string]any{"wallets": []map[string]any{{"ownerKind": "personal", "balance": 42}}})
+		case "/rpc/upsert_my_codex_session_agent":
+			writeJSON(w, http.StatusOK, map[string]any{"agent_ref": "codex-fixture"})
+		default:
+			t.Errorf("wallet RPC used unexpected path %q", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
 	}))
 	defer identityREST.Close()
 	t.Setenv("SUPABASE_USER_URL", goTrue.URL)

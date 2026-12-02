@@ -77,10 +77,12 @@ spec:
           value: re8ch/service-backend
         - name: AGENT_FEDERATION_INTAKE_LABEL
           value: agent-town
+        - name: AGENT_FEDERATION_DISPATCH_CONCURRENCY
+          value: '8'
         - name: HTTP_PROXY
-          value: http://10.181.22.128:17891
+          value: http://10.250.0.128:17891
         - name: HTTPS_PROXY
-          value: http://10.181.22.128:17891
+          value: http://10.250.0.128:17891
         - name: NO_PROXY
           value: 127.0.0.1,localhost,::1,.svc,.svc.cluster.local,.cluster.local,10.0.0.0/8,100.64.0.0/10,172.16.0.0/12,192.168.0.0/16
         ports:
@@ -201,7 +203,9 @@ spec:
           kubernetes.io/metadata.name: kube-system
       podSelector:
         matchLabels:
-          k8s-app: kube-dns
+          app.kubernetes.io/name: advanced-fabric-doh
+    - ipBlock:
+        cidr: 10.43.0.10/32
     ports:
     - port: 53
       protocol: UDP
@@ -215,7 +219,7 @@ spec:
       protocol: TCP
   - to:
     - ipBlock:
-        cidr: 10.181.22.128/32
+        cidr: 10.250.0.128/32
     ports:
     - port: 17891
       protocol: TCP
@@ -269,7 +273,7 @@ spec:
         - name: AGENT_FEDERATION_CHANNEL_REF
           value: re8ch-github-enterprise
         - name: AGENT_TOWN_MAX_ACTIVE
-          value: '3'
+          value: '10'
         - name: AGENT_TOWN_POLL_SECONDS
           value: '45'
         resources:
@@ -314,7 +318,9 @@ spec:
           kubernetes.io/metadata.name: kube-system
       podSelector:
         matchLabels:
-          k8s-app: kube-dns
+          app.kubernetes.io/name: advanced-fabric-doh
+    - ipBlock:
+        cidr: 10.43.0.10/32
     ports:
     - port: 53
       protocol: UDP

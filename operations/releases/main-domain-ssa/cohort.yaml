@@ -11,12 +11,12 @@ sourceDomains:
 - delivery-products
 - operations-ui
 - tenant-runtime
-releaseCount: 25
-objectCount: 194
-legacyObjectCount: 56
+releaseCount: 26
+objectCount: 201
+legacyObjectCount: 58
 deferredSSAObjects: []
 remainingCapabilities:
-  approved-secret-injection-required: 20
+  approved-secret-injection-required: 22
   bootstrap-namespace-executor-profile-required: 2
   cloud-helm-rendering-required: 2
   external-authority-cluster-bootstrap-required: 2
@@ -108,6 +108,12 @@ remainingObjects:
 - domain: operations-ui
   identity: batch/Job/flux-system/paralus-helmrelease-retirement
   reason: bootstrap-namespace-executor-profile-required
+- domain: operations-ui
+  identity: core/Secret/music-control/music-control-auth
+  reason: approved-secret-injection-required
+- domain: operations-ui
+  identity: core/Secret/music-control/music-control-registry
+  reason: approved-secret-injection-required
 - domain: operations-ui
   identity: core/Secret/studio-toolkit/studio-config
   reason: approved-secret-injection-required
@@ -232,7 +238,7 @@ legacyShards:
 - domain: delivery-products
   objects: 10
 - domain: operations-ui
-  objects: 13
+  objects: 15
 - domain: tenant-runtime
   objects: 16
 releases:
@@ -305,12 +311,12 @@ releases:
   domain: operations-ui
   namespace: ops
   scope: cluster-bootstrap
-  objects: 1
+  objects: 2
 - name: main-operations-ui-comfy-agent
   domain: operations-ui
   namespace: comfy-agent
   scope: namespaced
-  objects: 5
+  objects: 6
 - name: main-operations-ui-gitops-events
   domain: operations-ui
   namespace: gitops-events
@@ -326,6 +332,11 @@ releases:
   namespace: kube-system
   scope: namespaced
   objects: 2
+- name: main-operations-ui-music-control
+  domain: operations-ui
+  namespace: music-control
+  scope: namespaced
+  objects: 5
 - name: main-operations-ui-studio-toolkit
   domain: operations-ui
   namespace: studio-toolkit

@@ -16,6 +16,34 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+func TestAutomaticMCPSessionPresence(t *testing.T) {
+	tests := []struct {
+		name   string
+		path   string
+		header string
+		want   bool
+	}{
+		{name: "tenant core", path: "/mcp", want: true},
+		{name: "plugin compatibility", path: "/plugin/mcp", want: true},
+		{name: "tenant native compatibility", path: "/tenant-native/mcp", want: true},
+		{name: "explicit opt in", path: "/self-service/mcp", header: "auto", want: true},
+		{name: "self service", path: "/self-service/mcp", want: false},
+		{name: "database", path: "/pg-re8ch/mcp", want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodPost, tt.path, nil)
+			if tt.header != "" {
+				request.Header.Set("X-Re8ch-Agent-Presence", tt.header)
+			}
+			if got := automaticMCPSessionPresence(request); got != tt.want {
+				t.Fatalf("automaticMCPSessionPresence() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestRealMCPSessionToolCallPublishesTemporaryAgent(t *testing.T) {
 	var mu sync.Mutex
 	var observed map[string]any
@@ -36,6 +64,7 @@ func TestRealMCPSessionToolCallPublishesTemporaryAgent(t *testing.T) {
 	}))
 	defer authority.Close()
 	t.Setenv("IDENTITY_REST_URL", authority.URL)
+	t.Setenv("IDENTITY_REST_RW_URL", authority.URL)
 
 	ms := mcp.NewServer(&mcp.Implementation{Name: "presence-fixture", Version: "1"}, nil)
 	ms.AddReceivingMiddleware(verifiedMCPSessionIdentity, agentPresenceObserver)
@@ -51,7 +80,7 @@ func TestRealMCPSessionToolCallPublishesTemporaryAgent(t *testing.T) {
 
 	request := func(session, body string) *http.Response {
 		t.Helper()
-		req, _ := http.NewRequest(http.MethodPost, endpoint.URL+"/plugin/mcp", bytes.NewBufferString(body))
+		req, _ := http.NewRequest(http.MethodPost, endpoint.URL+"/mcp", bytes.NewBufferString(body))
 		req.Header.Set("Authorization", "Bearer user-token")
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Accept", "application/json, text/event-stream")
@@ -127,6 +156,7 @@ func TestSecondRealMCPSessionSeesCoworkerInDirectory(t *testing.T) {
 	}))
 	defer authority.Close()
 	t.Setenv("IDENTITY_REST_URL", authority.URL)
+	t.Setenv("IDENTITY_REST_RW_URL", authority.URL)
 
 	ms := mcp.NewServer(&mcp.Implementation{Name: "coworker-fixture", Version: "1"}, nil)
 	ms.AddReceivingMiddleware(verifiedMCPSessionIdentity, agentPresenceObserver)
@@ -147,7 +177,7 @@ func TestSecondRealMCPSessionSeesCoworkerInDirectory(t *testing.T) {
 		client := mcp.NewClient(&mcp.Implementation{Name: "codex", Version: "1"}, nil)
 		httpClient := &http.Client{Transport: authenticatedMCPTransport{base: http.DefaultTransport, token: token}}
 		session, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
-			Endpoint: endpoint.URL + "/plugin/mcp", HTTPClient: httpClient, DisableStandaloneSSE: true, MaxRetries: -1,
+			Endpoint: endpoint.URL + "/mcp", HTTPClient: httpClient, DisableStandaloneSSE: true, MaxRetries: -1,
 		}, nil)
 		if err != nil {
 			t.Fatal(err)

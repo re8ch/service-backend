@@ -1240,6 +1240,33 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
     if (lifecycle == "Deleting" and (instance.get("status") or {}).get("phase") == "Deleted"
             and (instance.get("status") or {}).get("observedGeneration") == meta.get("generation", 1)):
         return
+    if service_class == "application.agent-rendering.v1":
+        if lifecycle in {"Suspended", "Deleting"}:
+            phase = "Suspended" if lifecycle == "Suspended" else "Deleted"
+            kube.patch_status("tenantserviceinstances", meta["name"], {
+                "observedGeneration": meta.get("generation", 1), "phase": phase, "reason": None,
+                "access": (instance.get("status") or {}).get("access"),
+                "conditions": [control.condition("Ready", False, "TenantAccessRevoked")],
+            }, namespace)
+            return
+        request = {"serviceClass": service_class, "planRef": spec["plan"], "parameters": spec.get("parameters") or {}}
+        if control.provider_service_spec(tenant, meta["name"], request) != spec.get("parameters"):
+            raise PermissionError("Agent Rendering service parameters differ from the controller contract")
+        service = kube.get("services", "comfyui-agent", "comfy-agent", "api/v1")
+        if not (service.get("spec") or {}).get("clusterIP"):
+            raise RuntimeError("Agent Rendering service endpoint is not ready")
+        kube.patch_status("tenantserviceinstances", meta["name"], {
+            "observedGeneration": meta.get("generation", 1), "phase": "Ready", "reason": None,
+            "access": {
+                "endpointRef": "https://api.re8ch.com/rendering",
+                "authentication": "oauth",
+                "runtimeRef": "service://comfy-agent/comfyui-agent",
+                "capabilitiesRef": "https://api.re8ch.com/rendering/v1/capabilities",
+            },
+            "humanCredentialRef": None,
+            "conditions": [control.condition("Ready", True, "ExistingServiceEndpointReady")],
+        }, namespace)
+        return
     if service_class == "application.ledger.v1":
         if lifecycle in {"Suspended", "Deleting"}:
             phase = "Suspended" if lifecycle == "Suspended" else "Deleted"

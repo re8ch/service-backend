@@ -11,6 +11,26 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+func TestContextRPCURLUsesWriteAuthorityForMutations(t *testing.T) {
+	t.Setenv("IDENTITY_REST_URL", "http://identity-ro")
+	t.Setenv("IDENTITY_REST_RW_URL", "http://identity-rw")
+
+	for _, name := range []string{
+		"select_active_organization",
+		"upsert_my_codex_session_agent",
+		"end_my_codex_session_agent",
+		"prune_expired_codex_session_agents",
+	} {
+		if got, want := contextRPCURL(name), "http://identity-rw/rpc/"+name; got != want {
+			t.Fatalf("contextRPCURL(%q) = %q, want %q", name, got, want)
+		}
+	}
+
+	if got, want := contextRPCURL("my_agent_directory"), "http://identity-ro/rpc/my_agent_directory"; got != want {
+		t.Fatalf("contextRPCURL(read) = %q, want %q", got, want)
+	}
+}
+
 func TestSelectActiveOrganizationUsesWriteAuthorityAndReadOnlyConfirmation(t *testing.T) {
 	active := "re8ch"
 	readCalls, writeCalls := 0, 0

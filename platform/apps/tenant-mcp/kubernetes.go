@@ -41,6 +41,15 @@ func tenantMutableKind(kind string) bool {
 	return false
 }
 
+func hasSecretPayload(manifest map[string]any) bool {
+	if !strings.EqualFold(asString(manifest, "kind"), "Secret") {
+		return false
+	}
+	_, hasData := manifest["data"]
+	_, hasStringData := manifest["stringData"]
+	return hasData || hasStringData
+}
+
 func (s *server) registerKubernetesTools(ms *mcp.Server) {
 	definitions, err := legacyDefinitions()
 	if err != nil {
@@ -123,9 +132,12 @@ func (s *server) callMetaKubernetes(ctx context.Context, name string, args map[s
 			metadata["namespace"] = namespace
 			manifest["metadata"] = metadata
 		}
+		if hasSecretPayload(manifest) {
+			return nil, nil, errors.New("Secret payloads require an approved write-only credential broker")
+		}
 		if !flag(args, "apply", false) {
 			serialized, _ := json.Marshal(manifest)
-			return callNative("kubectl.exec", map[string]any{"argv": []string{"apply", "--server-side", "--dry-run=server", "--field-manager=" + nativeKubernetesApplyFieldManager, "-f", "-", "-o", "json"}, "stdin": string(serialized), "timeout": 180})
+			return callNative("kubectl.exec", map[string]any{"argv": []string{"apply", "--server-side", "--dry-run=server", "--field-manager=" + nativeKubernetesApplyFieldManager, "-f", "-", "-o", "name"}, "stdin": string(serialized), "timeout": 180})
 		}
 		arguments := map[string]any{"resource": strings.ToLower(asString(manifest, "kind")), "name": asString(metadata, "name"), "manifest": manifest}
 		if namespace != "" {

@@ -30,7 +30,7 @@ func withVerifiedMCPSession(next http.Handler) http.Handler {
 			Service bool
 		}{id.Subject, id.Service})
 		extra := map[string]any{"re8ch.verified-identity": id, "re8ch.tool-diagnostics": diagnosticState(ctx)}
-		if request.URL.Path == "/plugin/mcp" || request.Header.Get("X-Re8ch-Agent-Presence") == "auto" {
+		if automaticMCPSessionPresence(request) {
 			extra["re8ch.agent-presence-auto"] = true
 		}
 		if sessionRef := verifiedMCPPresenceSessionRef(request, id); sessionRef != "" {

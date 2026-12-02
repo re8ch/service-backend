@@ -119,6 +119,14 @@ spec:
           value: http://127.0.0.1:8188
         - name: COMFY_MODEL
           value: v1-5-pruned-emaonly-fp16.safetensors
+        - name: OAUTH_USER_URL
+          value: http://supabase-identity-auth.supabase-identity.svc:9999/user
+        - name: OAUTH_CLIENT_ID
+          valueFrom:
+            secretKeyRef:
+              key: client-id
+              name: agent-rendering-openoauth
+              optional: true
         - name: HOME
           value: /tmp
         - name: PYTHONDONTWRITEBYTECODE
@@ -172,6 +180,11 @@ spec:
         kubernetes.io/hostname: amdwsl-zt
         scheduling.re8ch.com/capability-gpu: amd-rocm-wsl
       terminationGracePeriodSeconds: 60
+      tolerations:
+      - effect: NoSchedule
+        key: scheduling.re8ch.com/capacity-window
+        operator: Equal
+        value: closed
       volumes:
       - hostPath:
           path: /var/lib/comfy-agent
@@ -195,19 +208,20 @@ data:
     \ urllib.parse\nimport urllib.request\nimport uuid\nfrom http.server import BaseHTTPRequestHandler,\
     \ ThreadingHTTPServer\n\nCOMFY_URL = os.environ.get(\"COMFY_URL\", \"http://127.0.0.1:8188\"\
     ).rstrip(\"/\")\nMODEL = os.environ.get(\"COMFY_MODEL\", \"v1-5-pruned-emaonly-fp16.safetensors\"\
-    )\nTIMEOUT = float(os.environ.get(\"COMFY_TIMEOUT_SECONDS\", \"10\"))\n\ndef request(method,\
-    \ path, payload=None):\n    body = None if payload is None else json.dumps(payload).encode()\n\
-    \    req = urllib.request.Request(COMFY_URL + path, data=body, method=method,\n\
-    \        headers={\"Content-Type\": \"application/json\"})\n    return urllib.request.urlopen(req,\
-    \ timeout=TIMEOUT)\n\ndef request_json(method, path, payload=None):\n    with\
-    \ request(method, path, payload) as response:\n        return json.load(response)\n\
-    \ndef workflow(prompt, negative, seed, width, height, steps):\n    return {\n\
-    \        \"3\": {\"class_type\": \"KSampler\", \"inputs\": {\"seed\": seed, \"\
-    steps\": steps,\n            \"cfg\": 7, \"sampler_name\": \"euler\", \"scheduler\"\
-    : \"normal\", \"denoise\": 1,\n            \"model\": [\"4\", 0], \"positive\"\
-    : [\"6\", 0], \"negative\": [\"7\", 0],\n            \"latent_image\": [\"5\"\
-    , 0]}},\n        \"4\": {\"class_type\": \"CheckpointLoaderSimple\", \"inputs\"\
-    : {\"ckpt_name\": MODEL}},\n        \"5\": {\"class_type\": \"EmptyLatentImage\"\
+    )\nTIMEOUT = float(os.environ.get(\"COMFY_TIMEOUT_SECONDS\", \"10\"))\nOAUTH_USER_URL\
+    \ = os.environ.get(\"OAUTH_USER_URL\", \"\")\nOAUTH_CLIENT_ID = os.environ.get(\"\
+    OAUTH_CLIENT_ID\", \"\")\n\ndef request(method, path, payload=None):\n    body\
+    \ = None if payload is None else json.dumps(payload).encode()\n    req = urllib.request.Request(COMFY_URL\
+    \ + path, data=body, method=method,\n        headers={\"Content-Type\": \"application/json\"\
+    })\n    return urllib.request.urlopen(req, timeout=TIMEOUT)\n\ndef request_json(method,\
+    \ path, payload=None):\n    with request(method, path, payload) as response:\n\
+    \        return json.load(response)\n\ndef workflow(prompt, negative, seed, width,\
+    \ height, steps):\n    return {\n        \"3\": {\"class_type\": \"KSampler\"\
+    , \"inputs\": {\"seed\": seed, \"steps\": steps,\n            \"cfg\": 7, \"sampler_name\"\
+    : \"euler\", \"scheduler\": \"normal\", \"denoise\": 1,\n            \"model\"\
+    : [\"4\", 0], \"positive\": [\"6\", 0], \"negative\": [\"7\", 0],\n          \
+    \  \"latent_image\": [\"5\", 0]}},\n        \"4\": {\"class_type\": \"CheckpointLoaderSimple\"\
+    , \"inputs\": {\"ckpt_name\": MODEL}},\n        \"5\": {\"class_type\": \"EmptyLatentImage\"\
     , \"inputs\": {\"width\": width, \"height\": height, \"batch_size\": 1}},\n  \
     \      \"6\": {\"class_type\": \"CLIPTextEncode\", \"inputs\": {\"text\": prompt,\
     \ \"clip\": [\"4\", 1]}},\n        \"7\": {\"class_type\": \"CLIPTextEncode\"\
@@ -220,17 +234,33 @@ data:
     \        self.send_response(status)\n        self.send_header(\"Content-Type\"\
     , \"application/json; charset=utf-8\")\n        self.send_header(\"Content-Length\"\
     , str(len(body)))\n        self.end_headers()\n        self.wfile.write(body)\n\
-    \n    def do_GET(self):\n        parsed = urllib.parse.urlparse(self.path)\n \
-    \       if parsed.path == \"/healthz\":\n            self.send_json(200, {\"status\"\
-    : \"ok\", \"service\": \"agent-rendering-gateway\"})\n            return\n   \
-    \     if parsed.path == \"/readyz\":\n            try:\n                stats\
-    \ = request_json(\"GET\", \"/system_stats\")\n                devices = stats.get(\"\
-    devices\", [])\n                self.send_json(200, {\"status\": \"ready\", \"\
-    devices\": len(devices)})\n            except Exception as exc:\n            \
-    \    self.send_json(503, {\"status\": \"unavailable\", \"error\": str(exc)})\n\
-    \            return\n        if parsed.path == \"/v1/capabilities\":\n       \
-    \     try:\n                stats = request_json(\"GET\", \"/system_stats\")\n\
-    \                self.send_json(200, {\"version\": 1, \"provider\": \"comfyui\"\
+    \n    def authorized(self):\n        if not OAUTH_USER_URL or not OAUTH_CLIENT_ID:\n\
+    \            self.send_json(503, {\"error\": \"Open OAuth binding is not ready\"\
+    })\n            return False\n        authorization = self.headers.get(\"Authorization\"\
+    , \"\")\n        if not authorization.startswith(\"Bearer \") or len(authorization)\
+    \ > 16391:\n            self.send_json(401, {\"error\": \"OAuth bearer token required\"\
+    })\n            return False\n        try:\n            req = urllib.request.Request(OAUTH_USER_URL,\
+    \ method=\"GET\", headers={\n                \"Authorization\": authorization,\
+    \ \"Accept\": \"application/json\"})\n            with urllib.request.urlopen(req,\
+    \ timeout=5) as response:\n                user = json.load(response)\n      \
+    \      if not user.get(\"id\") or user.get(\"is_anonymous\"):\n              \
+    \  raise ValueError(\"authenticated subject required\")\n            return True\n\
+    \        except Exception:\n            self.send_json(401, {\"error\": \"OAuth\
+    \ bearer token rejected\"})\n            return False\n\n    def do_GET(self):\n\
+    \        parsed = urllib.parse.urlparse(self.path)\n        if parsed.path ==\
+    \ \"/healthz\":\n            self.send_json(200, {\"status\": \"ok\", \"service\"\
+    : \"agent-rendering-gateway\"})\n            return\n        if parsed.path ==\
+    \ \"/readyz\":\n            try:\n                stats = request_json(\"GET\"\
+    , \"/system_stats\")\n                devices = stats.get(\"devices\", [])\n \
+    \               self.send_json(200, {\"status\": \"ready\", \"devices\": len(devices)})\n\
+    \            except Exception as exc:\n                self.send_json(503, {\"\
+    status\": \"unavailable\", \"error\": str(exc)})\n            return\n       \
+    \ if parsed.path == \"/oauth/callback\":\n            self.send_json(400, {\"\
+    error\": \"Agent clients must complete Open OAuth and call the API with a bearer\
+    \ token\"})\n            return\n        if parsed.path.startswith(\"/v1/\") and\
+    \ not self.authorized():\n            return\n        if parsed.path == \"/v1/capabilities\"\
+    :\n            try:\n                stats = request_json(\"GET\", \"/system_stats\"\
+    )\n                self.send_json(200, {\"version\": 1, \"provider\": \"comfyui\"\
     , \"model\": MODEL,\n                    \"operations\": [\"text-to-image\", \"\
     job-status\", \"artifact-read\"],\n                    \"workflowContracts\":\
     \ [\"three-render-two-v1\"],\n                    \"limits\": {\"maxWidth\": 768,\
@@ -262,31 +292,31 @@ data:
     error\": str(exc)})\n            return\n        self.send_json(404, {\"error\"\
     : \"not found\"})\n\n    def do_POST(self):\n        if self.path != \"/v1/jobs\"\
     :\n            self.send_json(404, {\"error\": \"not found\"})\n            return\n\
-    \        try:\n            length = int(self.headers.get(\"Content-Length\", \"\
-    0\"))\n            if length < 2 or length > 65536:\n                self.send_json(413,\
-    \ {\"error\": \"request body must be between 2 and 65536 bytes\"})\n         \
-    \       return\n            data = json.loads(self.rfile.read(length))\n     \
-    \       prompt = str(data.get(\"prompt\", \"\")).strip()\n            if not prompt\
-    \ or len(prompt) > 2000:\n                self.send_json(400, {\"error\": \"prompt\
-    \ must contain 1-2000 characters\"})\n                return\n            seed\
-    \ = int(data.get(\"seed\", 42))\n            width = int(data.get(\"width\", 512))\n\
-    \            height = int(data.get(\"height\", 512))\n            steps = int(data.get(\"\
-    steps\", 16))\n            if width % 8 or height % 8 or not 64 <= width <= 768\
-    \ or not 64 <= height <= 768:\n                raise ValueError(\"width and height\
-    \ must be multiples of 8 between 64 and 768\")\n            if not 1 <= steps\
-    \ <= 30 or not 0 <= seed < 2**64:\n                raise ValueError(\"steps must\
-    \ be 1-30 and seed must be an unsigned 64-bit integer\")\n            result =\
-    \ request_json(\"POST\", \"/prompt\", {\"client_id\": str(uuid.uuid4()),\n   \
-    \             \"prompt\": workflow(prompt, str(data.get(\"negativePrompt\", \"\
-    text, watermark, blurry\")),\n                    seed, width, height, steps)})\n\
-    \            self.send_json(202, {\"id\": result[\"prompt_id\"], \"status\": \"\
-    queued\"})\n        except ValueError as exc:\n            self.send_json(400,\
-    \ {\"error\": str(exc)})\n        except urllib.error.HTTPError as exc:\n    \
-    \        self.send_json(502, {\"error\": exc.read().decode(errors=\"replace\"\
-    )})\n        except Exception as exc:\n            self.send_json(500, {\"error\"\
-    : str(exc)})\n\n    def log_message(self, fmt, *args):\n        print(\"%s - %s\"\
-    \ % (self.address_string(), fmt % args), flush=True)\n\nThreadingHTTPServer((\"\
-    0.0.0.0\", 8080), Handler).serve_forever()\n"
+    \        if not self.authorized():\n            return\n        try:\n       \
+    \     length = int(self.headers.get(\"Content-Length\", \"0\"))\n            if\
+    \ length < 2 or length > 65536:\n                self.send_json(413, {\"error\"\
+    : \"request body must be between 2 and 65536 bytes\"})\n                return\n\
+    \            data = json.loads(self.rfile.read(length))\n            prompt =\
+    \ str(data.get(\"prompt\", \"\")).strip()\n            if not prompt or len(prompt)\
+    \ > 2000:\n                self.send_json(400, {\"error\": \"prompt must contain\
+    \ 1-2000 characters\"})\n                return\n            seed = int(data.get(\"\
+    seed\", 42))\n            width = int(data.get(\"width\", 512))\n            height\
+    \ = int(data.get(\"height\", 512))\n            steps = int(data.get(\"steps\"\
+    , 16))\n            if width % 8 or height % 8 or not 64 <= width <= 768 or not\
+    \ 64 <= height <= 768:\n                raise ValueError(\"width and height must\
+    \ be multiples of 8 between 64 and 768\")\n            if not 1 <= steps <= 30\
+    \ or not 0 <= seed < 2**64:\n                raise ValueError(\"steps must be\
+    \ 1-30 and seed must be an unsigned 64-bit integer\")\n            result = request_json(\"\
+    POST\", \"/prompt\", {\"client_id\": str(uuid.uuid4()),\n                \"prompt\"\
+    : workflow(prompt, str(data.get(\"negativePrompt\", \"text, watermark, blurry\"\
+    )),\n                    seed, width, height, steps)})\n            self.send_json(202,\
+    \ {\"id\": result[\"prompt_id\"], \"status\": \"queued\"})\n        except ValueError\
+    \ as exc:\n            self.send_json(400, {\"error\": str(exc)})\n        except\
+    \ urllib.error.HTTPError as exc:\n            self.send_json(502, {\"error\":\
+    \ exc.read().decode(errors=\"replace\")})\n        except Exception as exc:\n\
+    \            self.send_json(500, {\"error\": str(exc)})\n\n    def log_message(self,\
+    \ fmt, *args):\n        print(\"%s - %s\" % (self.address_string(), fmt % args),\
+    \ flush=True)\n\nThreadingHTTPServer((\"0.0.0.0\", 8080), Handler).serve_forever()\n"
   three-render-two-v1.json: "{\n  \"version\": 1,\n  \"name\": \"three-render-two-v1\"\
     ,\n  \"description\": \"Blender NPR control passes into a bounded ComfyUI style\
     \ render\",\n  \"inputs\": [\"beauty\", \"lineArt\", \"depth\", \"normal\", \"\
@@ -325,3 +355,32 @@ spec:
     targetPort: 8188
   selector:
     app: comfyui-amd
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  annotations:
+    delivery.re8ch.com/issue-ref: https://github.com/re8ch/service-backend/issues/3981
+  name: agent-rendering
+  namespace: comfy-agent
+spec:
+  hostnames:
+  - api.re8ch.com
+  parentRefs:
+  - name: re8ch-gateway-canary
+    namespace: kube-system
+    sectionName: api-https
+  rules:
+  - backendRefs:
+    - name: comfyui-agent
+      port: 8080
+    filters:
+    - type: URLRewrite
+      urlRewrite:
+        path:
+          replacePrefixMatch: /
+          type: ReplacePrefixMatch
+    matches:
+    - path:
+        type: PathPrefix
+        value: /rendering

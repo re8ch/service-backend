@@ -160,7 +160,7 @@ releases:
   declarationSha256: sha256:3ecc0f0eb2c99c0b1dd853864d4b7fa4dc5da8f7150e3568220cde061848eb0c
   occurrences:
   - file: clusters/re8ch/domains/networking/resources.yaml
-    document: 317
+    document: 319
   - file: platform/advanced-fabric/release.yaml
     document: 2
   classification:
@@ -187,7 +187,7 @@ releases:
       namespace: flux-system
   values:
     inlinePresent: true
-    inlineSha256: sha256:aebd2298c286a5d728cc0eb568887c82143dd47e6238c71800e2e39c555caa9f
+    inlineSha256: sha256:38f8a4f09f329872760c2336e99450248bde3e8996a5dea1dce53183f0087e45
     references: []
   lifecycle:
     install:
@@ -207,7 +207,7 @@ releases:
     dependsOn: []
   maxHistory: null
   serviceAccountName: null
-  declarationSha256: sha256:1203ab9dbd8cd0cb922ba1d5c41b9ca37a833571782bca7cabbed50bd336d63c
+  declarationSha256: sha256:e5261982ae27127dab331bfd153746bf896ce09db73ff10582330be0a66e0326
   occurrences:
   - file: clusters/re8ch/domains/observability-metering/resources.yaml
     document: 85
@@ -590,7 +590,7 @@ releases:
   declarationSha256: sha256:2ea96f216b4bd081e14469dce17e8bb2499d67aa4329f0e5833192e0fe1b57f7
   occurrences:
   - file: clusters/re8ch/domains/networking/resources.yaml
-    document: 318
+    document: 320
   - file: platform/public-edge-manager/release.yaml
     document: 2
   classification:

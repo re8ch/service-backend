@@ -108,4 +108,8 @@ def test_reusable_workflows_build_once_and_select_by_digest():
     assert "uses: ./.re8ch-release-contract/.github/actions/static-site-release" in select
     assert "environment: ${{ inputs.target_environment }}" in select
     assert "expected-sha256: ${{ inputs.expected_sha256 }}" in select
+    assert "GA4_MEASUREMENT_ID: ${{ vars.GA4_MEASUREMENT_ID }}" in build
+    assert "CLOUDFLARE_WEB_ANALYTICS_TOKEN: ${{ secrets.CLOUDFLARE_WEB_ANALYTICS_TOKEN }}" in build
+    assert "POSTHOG_PROJECT_TOKEN: ${{ secrets.POSTHOG_PROJECT_TOKEN }}" in build
+    assert "POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}" in build
     assert "@main" not in build + select

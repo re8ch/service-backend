@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -7,6 +8,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SEED = ROOT / "operations/releases/platform-root-seed/agent-town-runtime-bootstrap.yaml"
+NETWORK_MODEL = ROOT / "operations/network/fabric/model.json"
 PINNED_AI_IMAGE = "registry.re8ch.com/image/re8ch-ai-operations@sha256:754f650180538d646b0e079b45fc6c6dbf5c747b3dd52f2fcca9c7bed735e31c"
 sys.path.insert(0, str(ROOT / "operations/releases"))
 from unified_bundle import canonical, digest
@@ -65,7 +67,8 @@ def test_seed_runtime_matches_the_production_chart_render(tmp_path):
     rendered = subprocess.check_output([
         "helm", "template", "birfucate-metering",
         str(ROOT / "clusters/re8ch/charts/birfucate-metering"),
-        "--namespace", "observability-ai", "--include-crds", "-f", str(values),
+        "--namespace", "observability-ai", "--kube-version", "1.35.0",
+        "--include-crds", "-f", str(values),
     ], text=True)
     chart_items = [item for item in yaml.safe_load_all(rendered) if item]
     expected = {identity(item): item for item in chart_items if identity(item) in RUNTIME_IDENTITIES}
@@ -87,13 +90,17 @@ def test_standard_network_policies_keep_controller_egress_bounded():
         for rule in controller["spec"]["egress"]
         for target in rule["to"] if "ipBlock" in target
     }
-    assert controller_cidrs == {"10.43.0.1/32", "10.181.22.128/32"}
+    network_model = json.loads(NETWORK_MODEL.read_text())
+    egress_proxy = network_model["hostNetwork"]["controller"]["health"]["egressProxy"]
+    proxy_host = egress_proxy.removeprefix("http://").rsplit(":", 1)[0]
+    assert controller_cidrs == {"10.43.0.1/32", "10.43.0.10/32", f"{proxy_host}/32"}
     assert "0.0.0.0/0" not in SEED.read_text()
     deployment = next(item for item in items if item["kind"] == "Deployment"
                       and item["metadata"]["name"] == "agent-federation-controller")
     env = {item["name"]: item.get("value")
            for item in deployment["spec"]["template"]["spec"]["containers"][0]["env"]}
-    assert env["HTTP_PROXY"] == env["HTTPS_PROXY"] == "http://10.181.22.128:17891"
+    assert env["HTTP_PROXY"] == env["HTTPS_PROXY"] == egress_proxy
+    assert env["AGENT_FEDERATION_DISPATCH_CONCURRENCY"] == "8"
 
 
 def test_runtime_rbac_is_namespaced_and_minimal():

@@ -76,7 +76,7 @@
 	branch = main
 [submodule "garageband/garageband-mcp-site"]
 	path = catalogs/garageband/modules/garageband-mcp-site/source
-	url = https://github.com/re8ch/garageband-mcp-site.git
+	url = https://github.com/garageband-mcp/garageband-mcp-site.git
 	branch = main
 [submodule "garageband/garageband-mcp"]
 	path = catalogs/garageband/modules/garageband-mcp/source
