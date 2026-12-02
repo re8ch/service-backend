@@ -44,7 +44,8 @@ spec:
           podSelector: {matchLabels: {app.kubernetes.io/component: rest}}
       ports: [{port: 3000, protocol: TCP}]
     - to:
+        - ipBlock: {cidr: 10.43.0.10/32}
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
-          podSelector: {matchLabels: {k8s-app: kube-dns}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: advanced-fabric-doh}}
       ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
 {{- end }}
