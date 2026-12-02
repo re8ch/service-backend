@@ -19,7 +19,7 @@ func automaticMCPSessionPresence(request *http.Request) bool {
 		return true
 	}
 	switch request.URL.Path {
-	case "/mcp", "/plugin/mcp", "/tenant-native/mcp":
+	case "/mcp", "/plugin/mcp", "/tenant-plugin/mcp", "/tenant-native/mcp":
 		return true
 	default:
 		return false

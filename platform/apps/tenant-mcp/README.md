@@ -139,7 +139,9 @@ bearer to the read-only identity PostgREST endpoint; the RPC applies wallet
 authorization using `auth.uid()`. Results are Credits units, not currency or
 unpriced usage totals.
 
-The Re8ch plugin's public `/tenant-native/mcp` route maps to `/plugin/mcp`.
+The public `/tenant-native/mcp` route remains the ToolHive native aggregate.
+Reviewed marketplace plugins use `/tenant-plugin/mcp`, which is served by the
+tenant API's bounded `/plugin/mcp` publication surface.
 Platform-administration operations are published as explicit tools with
 reviewable input schemas. Tenant-owned service instances additionally expose
 the stable `service_instance_capabilities` and `service_instance_invoke`

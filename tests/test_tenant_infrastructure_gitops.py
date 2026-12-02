@@ -266,6 +266,14 @@ def test_tenant_runtime_has_only_admin_and_tenant_audiences_and_digest_gate():
         "namespace": "toolhive-system", "port": 4483,
     }]
     assert mcp_rule["filters"][0]["urlRewrite"]["path"]["replaceFullPath"] == "/mcp"
+    plugin_route = next(item for item in docs if item.get("kind") == "HTTPRoute" and item["metadata"]["name"] == "tenant-plugin-mcp")
+    plugin_paths = {match["path"]["value"] for rule in plugin_route["spec"]["rules"] for match in rule["matches"]}
+    assert plugin_paths == {
+        "/tenant-plugin/mcp", "/.well-known/oauth-protected-resource/tenant-plugin/mcp",
+    }
+    for rule in plugin_route["spec"]["rules"]:
+        assert rule["backendRefs"] == [{"name": "tenant-api", "port": 80}]
+        assert "filters" not in rule
     assert tenant_env["OPENAI_APPS_CHALLENGE_TOKEN"] == ""
     challenge_rule = next(rule for rule in native_route["spec"]["rules"] if rule["matches"][0]["path"]["value"] == "/.well-known/openai-apps-challenge")
     assert challenge_rule["backendRefs"] == [{"name": "tenant-api", "port": 80}]
