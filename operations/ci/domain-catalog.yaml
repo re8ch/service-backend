@@ -273,8 +273,13 @@ domains:
     paths:
       - inventory/public-sites.yaml
       - schemas/public-site-catalog.schema.json
+      - schemas/static-site-release-manifest.schema.json
       - operations/public-sites/**
       - tests/test_public_sites.py
+      - tests/test_public_site_release_bundle.py
+      - .github/actions/static-site-release/**
+      - .github/workflows/reusable-static-site-build.yml
+      - .github/workflows/reusable-static-site-select.yml
       - platform/adapter/**
       - platform/connectool/**
       - platform/external-projects/**
@@ -288,6 +293,8 @@ domains:
       - platform/hyperswitch
       - clusters/re8ch/domains/delivery-products
     tests:
+      - tests/test_public_sites.py
+      - tests/test_public_site_release_bundle.py
       - tests/test_adapter.py
       - tests/test_adapter_chart.py
       - tests/test_connectool_chart.py
