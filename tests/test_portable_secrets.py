@@ -4,7 +4,7 @@ import pytest
 
 from operations.security.portable_secrets import (
     ENCRYPTED_REGEX,
-    GENERATED_DOMAIN_HEADER,
+    GENERATED_DOMAIN_HEADERS,
     Rejected,
     validate_document,
     validate_path,
@@ -65,8 +65,9 @@ def test_rejects_plain_yaml_secret():
 
 def test_generated_domain_bundle_defers_to_source_secret_validation(tmp_path):
     bundle = tmp_path / "resources.yaml"
-    bundle.write_text(GENERATED_DOMAIN_HEADER + "apiVersion: v1\nkind: Secret\n")
-    validate_path(bundle, RECIPIENT)
+    for header in GENERATED_DOMAIN_HEADERS:
+        bundle.write_text(header + "apiVersion: v1\nkind: Secret\n")
+        validate_path(bundle, RECIPIENT)
 
 
 def test_helm_template_defers_to_rendered_resource_validation(tmp_path):
