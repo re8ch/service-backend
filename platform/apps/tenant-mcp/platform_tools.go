@@ -527,14 +527,14 @@ func (s *server) registerPlatformTools(ms *mcp.Server) {
 			result, err := callNativePlatformTool(ctx, s, "credentials.litellm-openoauth.project", input)
 			return result, nil, err
 		})
-	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("platform_service_openoauth_credential_project"), Name: "platform_service_openoauth_credential_project", Description: "Preview or project one brokered pg-identity OpenOAuth credential to the fixed Harbor or Grafana Secret through the bounded cloud SSA executor. Secret material is never returned.", InputSchema: json.RawMessage(`{"type":"object","properties":{"service":{"type":"string","enum":["harbor","grafana"]},"credentialRef":{"type":"string","pattern":"^credential://open-oauth/re8ch/[0-9a-f-]{36}$"},"apply":{"type":"boolean","default":false},"planHash":{"type":"string","pattern":"^[0-9a-f]{64}$"}},"required":["service","credentialRef"],"additionalProperties":false}`)},
+	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("platform_service_openoauth_credential_project"), Name: "platform_service_openoauth_credential_project", Description: "Preview or project one brokered pg-identity OpenOAuth credential to a fixed Harbor, Grafana, or Agent Rendering Secret through the bounded cloud SSA executor. Secret material is never returned.", InputSchema: json.RawMessage(`{"type":"object","properties":{"service":{"type":"string","enum":["harbor","grafana","rendering"]},"credentialRef":{"type":"string","pattern":"^credential://open-oauth/re8ch/[0-9a-f-]{36}$"},"apply":{"type":"boolean","default":false},"planHash":{"type":"string","pattern":"^[0-9a-f]{64}$"}},"required":["service","credentialRef"],"additionalProperties":false}`)},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input map[string]any) (*mcp.CallToolResult, any, error) {
 			if _, err := platformIdentity(ctx); err != nil {
 				return nil, nil, err
 			}
 			service, _ := input["service"].(string)
-			if service != "harbor" && service != "grafana" {
-				return nil, nil, errors.New("service must be harbor or grafana")
+			if service != "harbor" && service != "grafana" && service != "rendering" {
+				return nil, nil, errors.New("service must be harbor, grafana, or rendering")
 			}
 			arguments := make(map[string]any, len(input)-1)
 			for key, value := range input {

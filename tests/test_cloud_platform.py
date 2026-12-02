@@ -581,6 +581,7 @@ server-port = 3014
 @pytest.mark.parametrize("service,namespace,target", [
     ("harbor", "harbor", "harbor-pg-identity-oauth"),
     ("grafana", "observability-system", "grafana-pg-identity-oauth"),
+    ("rendering", "comfy-agent", "agent-rendering-openoauth"),
 ])
 def test_platform_openoauth_projection_has_fixed_service_target(service, namespace, target):
     client_id = "123e4567-e89b-42d3-a456-426614174000"
