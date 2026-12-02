@@ -33,6 +33,7 @@ def test_oss_migration_targets_the_staged_registry_claim():
     assert "subPath" not in source_mount
     script = container["command"][-1]
     assert "s3 sync" in script
+    assert "addressing_style virtual" in script
     assert "head-bucket" not in script
     assert '"s3://${bucket}/${prefix}" /target' in script
     assert "export AWS_ACCESS_KEY_ID=" in script
