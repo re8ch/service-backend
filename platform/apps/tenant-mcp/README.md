@@ -104,7 +104,12 @@ Dynamic skills are reviewed workflow text for the current Agent to interpret
 with its existing tools. They do not execute arbitrary code or add new
 privileges. `dynamic_skill_search` returns published matches for the current
 tenant and platform-wide skills; `dynamic_skill_load` returns a selected
-workflow. Tenant operators can submit a draft with `dynamic_skill_submit`.
+workflow. Static ToolHive tools and self-service capabilities are not dynamic
+Skill records and do not populate search results. A successful empty search
+returns `emptyReason: no_published_matching_workflow`, the searched visibility
+scopes, and the `name` and `description` match fields without revealing Pending,
+Revoked, cross-organization, or other-user records. Tenant operators can submit
+a draft with `dynamic_skill_submit`.
 Drafts remain invisible until an admin reviews them.
 Set `visibility: personal` when submitting a workflow that should follow one
 GoTrue user across computers. The server binds it to the authenticated subject;
@@ -118,9 +123,12 @@ The Python `admin-api` publishes four management tools while the Go tenant API
 is enabled: `dynamic_skill_pending`, `dynamic_skill_publish`,
 `dynamic_skill_review`, and `dynamic_skill_revoke`. They call the Go service's
 separate port 19450, which requires the admin backend token and is reachable
-only from `admin-api` under the chart NetworkPolicy. Skills are stored in
-`dynamic-skills.db` on the existing tenant state volume. A new published
-version revokes the previous version of the same name and tenant.
+only from `admin-api` under the chart NetworkPolicy. Production Skills are
+stored in PostgreSQL table `tenant_runtime.dynamic_skills` through
+`MCP_CATALOG_DATABASE_URL`. SQLite is limited to hermetic tests and the
+separately invoked offline import path; it is never a production fallback. A
+new published version revokes the previous version of the same name, tenant,
+and visibility owner.
 
 ## Build and rollout
 
