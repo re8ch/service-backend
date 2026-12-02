@@ -4,6 +4,9 @@
 bundle, then delegates both preview and execution to `ssa_executor.py`. Its
 exact profiles include:
 
+- `tenant-plugin-route`: creates only the reviewed
+  `HTTPRoute/tenant-infrastructure/tenant-plugin-mcp` before the steady-state
+  `requireExisting` domain contracts adopt it;
 - `mailbox-adoption-read`: only `get` on the two existing Aurora/Eclipse mailbox
   TenantServiceInstances in `re8ch-default`, for the `tenant-api` ServiceAccount;
 
