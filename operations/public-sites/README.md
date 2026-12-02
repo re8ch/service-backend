@@ -11,6 +11,7 @@ Validate and reconcile it with the read-only EdgeOne/ESA/Cloudflare snapshot:
 python operations/public-sites/validate.py
 python operations/public-sites/reconcile.py
 python operations/public-sites/shared_cdn.py --output shared-cdn-evidence.json
+python operations/public-sites/runtime.py plan
 ```
 
 Project the reviewed catalog into a provider-free payload for the corporate
@@ -73,6 +74,24 @@ or EdgeOne/ESA/Cloudflare routing only when the site requires them, through the
 provider's reviewed configuration path. A content-only release must not rewrite
 those controls.
 
+## Runtime verification layers
+
+Runtime evidence is deliberately split instead of treating a successful build
+as proof that users can reach a site:
+
+- Origin verification is a provider readback receipt bound to the catalog
+  origin, the full source revision, immutable artifact digest, and the SHA-256
+  of the uploaded `index.html`. Validate it with `runtime.py verify-origin`.
+- Edge verification resolves the public hostname, validates the TLS chain and
+  remaining lifetime, then checks every path in the catalog health profile.
+  The scheduled `public-site-runtime-verify` workflow retains the JSON evidence.
+- Browser verification is a separate gate because hydration, viewport,
+  reduced-motion and WebGL failures cannot be inferred from HTTP success.
+
+An origin receipt is evidence only after the publishing repository reads the
+object back from the declared provider. A locally built file or an edge response
+must never be relabeled as origin evidence.
+
 If a frontend requires a server process, SSR, private credentials, queues,
 database access, or a coupled backend, it is not a static-site release. Deploy
 that runtime with the provider-native runtime CLI or the digest-pinned
@@ -113,6 +132,7 @@ caller shape is:
 jobs:
   build-global:
     uses: re8ch/service-backend/.github/workflows/reusable-static-site-build.yml@<full-sha>
+    secrets: inherit
     with:
       site_id: example
       deployment_id: global
@@ -131,6 +151,11 @@ jobs:
       expected_sha256: <accepted-bundle-sha256>
       target_environment: global-production
 ```
+
+The reusable build maps the caller repository's approved GA4 and PostHog
+variables plus inherited Cloudflare/PostHog secrets into the build step.
+Callers must use `secrets: inherit`; China build commands remain responsible for
+clearing third-party analytics values before producing their isolated bundle.
 
 The same selection path handles rollback by choosing an earlier accepted run
 and digest. Provider credentials remain exclusively in the protected
