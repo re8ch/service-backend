@@ -620,10 +620,13 @@ func (s *server) registerPlatformTools(ms *mcp.Server) {
 			result, err := callNativePlatformTool(ctx, s, "kubectl.exec", arguments)
 			return result, nil, err
 		})
-	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("platform_kubernetes_resource_apply"), Name: "platform_kubernetes_resource_apply", Description: "Server-side dry-run or apply one complete Kubernetes object in any namespace or at cluster scope through a reviewed clusterRef (default self/re8ch). Re8ch Admin membership and an exact preview planHash are required for apply. Secret values remain write-only.", InputSchema: json.RawMessage(`{"type":"object","properties":{"manifest":{"type":"object","description":"Complete Kubernetes object including apiVersion, kind and metadata.name"},"apply":{"type":"boolean"},"planHash":{"type":"string","pattern":"^[0-9a-f]{64}$"},"clusterRef":{"type":"string","description":"Reviewed callable clusterRef from platform_cluster_bindings_list; omission preserves the existing self cluster."}},"required":["manifest"],"additionalProperties":false}`)},
+	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("platform_kubernetes_resource_apply"), Name: "platform_kubernetes_resource_apply", Description: "Server-side dry-run or apply one complete non-Secret Kubernetes object in any namespace or at cluster scope through a reviewed clusterRef (default self/re8ch). Re8ch Admin membership and an exact preview planHash are required for apply. Secret payloads require an approved write-only credential broker.", InputSchema: json.RawMessage(`{"type":"object","properties":{"manifest":{"type":"object","description":"Complete Kubernetes object including apiVersion, kind and metadata.name"},"apply":{"type":"boolean"},"planHash":{"type":"string","pattern":"^[0-9a-f]{64}$"},"clusterRef":{"type":"string","description":"Reviewed callable clusterRef from platform_cluster_bindings_list; omission preserves the existing self cluster."}},"required":["manifest"],"additionalProperties":false}`)},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input platformResourceApplyInput) (*mcp.CallToolResult, any, error) {
 			if _, err := platformIdentity(ctx); err != nil {
 				return nil, nil, err
+			}
+			if hasSecretPayload(input.Manifest) {
+				return nil, nil, errors.New("Secret payloads require an approved write-only credential broker")
 			}
 			metadata := object(input.Manifest["metadata"])
 			if asString(input.Manifest, "apiVersion") == "" || asString(input.Manifest, "kind") == "" || !validKubernetesName(asString(metadata, "name")) {

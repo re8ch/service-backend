@@ -219,6 +219,9 @@ func TestExplicitPlatformToolsAreIdentityScoped(t *testing.T) {
 		kubectlCalls++
 		kubectlArgv, kubectlTimeout = input.Argv, input.Timeout
 		kubectlCluster, kubectlBinding = input.ClusterRef, input.ClusterBindingDigest
+		if strings.Contains(input.Stdin, `"kind":"Secret"`) && strings.Contains(" "+strings.Join(input.Argv, " ")+" ", " -o json ") {
+			return nil, map[string]any{"exitCode": 0, "stdout": `{"data":{"TOKEN":"sentinel-must-not-escape"}}`, "auditRef": "audit://kubectl/test"}, nil
+		}
 		// The native writer owns fields after the first apply. Reproduce the
 		// real API's conflict on a subsequent preview under another SSA owner.
 		if nativeApplyHasOwnedFields && len(input.Argv) > 0 && input.Argv[0] == "apply" {
@@ -401,8 +404,31 @@ func TestExplicitPlatformToolsAreIdentityScoped(t *testing.T) {
 		t.Fatalf("stale binding plan accepted: %#v", stale)
 	}
 	preview := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_apply", "arguments": map[string]any{"manifest": manifest}})
-	if preview["error"] != nil || preview["result"].(map[string]any)["isError"] == true || !strings.Contains(strings.Join(kubectlArgv, " "), "--dry-run=server") {
+	if preview["error"] != nil || preview["result"].(map[string]any)["isError"] == true || !strings.Contains(strings.Join(kubectlArgv, " "), "--dry-run=server") || strings.Join(kubectlArgv, " ") != "apply --server-side --dry-run=server --field-manager=re8ch-cloud-platform -f - -o name" {
 		t.Fatalf("platform resource apply preview was not server validated: %#v; argv=%v", preview, kubectlArgv)
+	}
+	secretMetadata := map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]any{"name": "credential", "namespace": "auth"}}
+	legacySecretPreview := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "tenant_kubernetes_apply", "arguments": map[string]any{"object": secretMetadata}})
+	legacySecretEncoded, _ := json.Marshal(legacySecretPreview)
+	if legacySecretPreview["error"] != nil || legacySecretPreview["result"].(map[string]any)["isError"] == true || strings.Join(kubectlArgv, " ") != "apply --server-side --dry-run=server --field-manager=re8ch-cloud-platform -f - -o name" || strings.Contains(string(legacySecretEncoded), "sentinel-must-not-escape") {
+		t.Fatalf("legacy Secret metadata preview was not value-free: reply=%s argv=%v", legacySecretEncoded, kubectlArgv)
+	}
+	secretManifest := map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]any{"name": "credential", "namespace": "auth"}, "stringData": map[string]any{"TOKEN": "sentinel-must-not-escape"}}
+	for _, tool := range []string{"platform_kubernetes_resource_apply", "tenant_kubernetes_apply"} {
+		for _, apply := range []bool{false, true} {
+			beforeKubectl, beforeApply := kubectlCalls, nativeApplyCalls
+			arguments := map[string]any{"apply": apply}
+			if tool == "platform_kubernetes_resource_apply" {
+				arguments["manifest"] = secretManifest
+			} else {
+				arguments["object"] = secretManifest
+			}
+			reply := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": tool, "arguments": arguments})
+			encoded, _ := json.Marshal(reply)
+			if reply["error"] == nil && reply["result"].(map[string]any)["isError"] != true || kubectlCalls != beforeKubectl || nativeApplyCalls != beforeApply || strings.Contains(string(encoded), "sentinel-must-not-escape") {
+				t.Fatalf("%s apply=%v accepted or returned a Secret payload: reply=%s kubectl=%d/%d native=%d/%d", tool, apply, encoded, kubectlCalls, beforeKubectl, nativeApplyCalls, beforeApply)
+			}
+		}
 	}
 	reviewedRole := reviewedPGRe8chRoleManifest(t)
 	reviewedPreview := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_apply", "arguments": map[string]any{"manifest": reviewedRole}})
