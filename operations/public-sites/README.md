@@ -12,6 +12,21 @@ python operations/public-sites/validate.py
 python operations/public-sites/reconcile.py
 ```
 
+Project the reviewed catalog into a provider-free payload for the corporate
+Products page and shared Footer:
+
+```sh
+python operations/public-sites/project_brand_portfolio.py --check
+python operations/public-sites/project_brand_portfolio.py
+```
+
+`public-brand-portfolio.json` is deterministic and includes the SHA-256 of the
+exact reviewed catalog input. Missing lifecycle is projected as `active` with
+`source: default`; an explicitly declared active lifecycle remains distinguishable
+with `source: catalog`. Consumers must use the projected visibility flags instead
+of inferring lifecycle from deployment health. Provider observations never enter
+this projection.
+
 The generated `platform/headlamp/public-site-governance.yaml` is consumed by the
 Headlamp Public Edge plugin. Provider refresh is observation-only and must run
 before reconciliation when a fresh cloud snapshot is required.

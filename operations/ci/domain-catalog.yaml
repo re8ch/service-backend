@@ -275,6 +275,8 @@ domains:
       - schemas/public-site-catalog.schema.json
       - schemas/static-site-release-manifest.schema.json
       - operations/public-sites/**
+      - schemas/public-brand-portfolio.schema.json
+      - tests/test_public_brand_projection.py
       - tests/test_public_sites.py
       - tests/test_public_site_release_bundle.py
       - .github/actions/static-site-release/**
@@ -295,6 +297,7 @@ domains:
     tests:
       - tests/test_public_sites.py
       - tests/test_public_site_release_bundle.py
+      - tests/test_public_brand_projection.py
       - tests/test_adapter.py
       - tests/test_adapter_chart.py
       - tests/test_connectool_chart.py
