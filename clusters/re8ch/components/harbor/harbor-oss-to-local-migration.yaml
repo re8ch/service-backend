@@ -68,6 +68,7 @@ spec:
                 exit 0
               fi
 
+              aws configure set default.s3.addressing_style virtual
               aws --endpoint-url "$endpoint" s3 sync \
                 "s3://${bucket}/${prefix}" /target --only-show-errors
 
