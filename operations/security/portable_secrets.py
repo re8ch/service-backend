@@ -65,6 +65,10 @@ def validate_document(document: object, recipient: str, path: Path) -> None:
 def validate_path(path: Path, recipient: str) -> None:
     if path.suffix not in {".yaml", ".yml"}:
         return
+    if "templates" in path.parts and any((parent / "Chart.yaml").is_file() for parent in path.parents):
+        # Helm templates are Go-template programs, not YAML documents. Their
+        # rendered output is validated by the render and schema CI jobs.
+        return
     try:
         content = path.read_text()
         # Generated domain bundles preserve reviewed encrypted Secret documents

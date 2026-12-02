@@ -207,6 +207,17 @@ def test_model_gateway_provider_contract_is_bounded(monkeypatch):
             controller.provider_service_spec("re8ch", "agent-models", invalid)
 
 
+def test_agent_rendering_provider_contract_is_re8ch_parameterless():
+    request = {"serviceClass": "application.agent-rendering.v1", "planRef": "managed-access", "parameters": {}}
+    assert controller.provider_service_spec("re8ch", "agent-rendering", request) == {}
+    with pytest.raises(PermissionError, match="Re8ch managed-access"):
+        controller.provider_service_spec("acme", "agent-rendering", request)
+    invalid = json.loads(json.dumps(request))
+    invalid["parameters"] = {"endpoint": "https://attacker.invalid"}
+    with pytest.raises(PermissionError, match="Re8ch managed-access"):
+        controller.provider_service_spec("re8ch", "agent-rendering", invalid)
+
+
 def test_stalwart_provider_contract_requires_bounded_member_identity():
     request = {"serviceClass": "collaboration.stalwart.v1", "planRef": "member", "parameters": {
         "identityUserRef": "11111111-1111-4111-8111-111111111111", "storageGiB": 5,

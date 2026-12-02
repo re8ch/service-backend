@@ -40,12 +40,17 @@ func TestOpenOAuthRegisterUsesFixedConfidentialLiteLLMContract(t *testing.T) {
 
 func TestPlatformOAuthApplicationsUseExactReviewedCallbacks(t *testing.T) {
 	want := map[string]struct{ callback, method string }{
-		"harbor":  {"https://registry.re8ch.com/c/oidc/callback", "client_secret_post"},
-		"grafana": {"https://grafana.service.re8ch.com/grafana/login/generic_oauth", "client_secret_basic"},
+		"harbor":    {"https://registry.re8ch.com/c/oidc/callback", "client_secret_post"},
+		"grafana":   {"https://grafana.service.re8ch.com/grafana/login/generic_oauth", "client_secret_basic"},
+		"rendering": {"https://api.re8ch.com/rendering/oauth/callback", "client_secret_basic"},
 	}
 	for service, expected := range want {
 		application := platformOAuthApplications[service]
-		if application.Callback != expected.callback || application.ProjectionTarget != service+"-pg-identity-oauth" || application.TokenEndpointAuthMethod != expected.method {
+		wantProjection := service + "-pg-identity-oauth"
+		if service == "rendering" {
+			wantProjection = "agent-rendering-openoauth"
+		}
+		if application.Callback != expected.callback || application.ProjectionTarget != wantProjection || application.TokenEndpointAuthMethod != expected.method {
 			t.Fatalf("unsafe %s OAuth application: %#v", service, application)
 		}
 	}

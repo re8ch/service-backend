@@ -26,7 +26,9 @@ spec:
     - apps/Deployment
     - core/ConfigMap
     - core/Service
+    - gateway.networking.k8s.io/HTTPRoute
     objectNames:
+    - agent-rendering
     - comfyui-agent
     - comfyui-agent-r640
     - comfyui-amd
@@ -38,7 +40,7 @@ spec:
     - core/Service/comfy-agent/comfyui-agent
     - core/Service/comfy-agent/comfyui-amd
   inventory:
-    digest: sha256:fa062b64e3a84053dccef20e077057123f84399e08e470664eb8c4482b3d49d4
+    digest: sha256:781e1da3c56489fc0441ba1f595e29d3ea53af54e66f27069dffdf50d9d6ab46
   lifecycle:
     prune: true
     healthTimeoutSeconds: 300
@@ -54,3 +56,4 @@ spec:
     - core/ConfigMap/comfy-agent/comfyui-agent
     - core/Service/comfy-agent/comfyui-agent
     - core/Service/comfy-agent/comfyui-amd
+    - gateway.networking.k8s.io/HTTPRoute/comfy-agent/agent-rendering
