@@ -174,7 +174,7 @@ def test_workflow_fails_closed_before_seed_apply():
     ):
         assert check in main_workflow
     bootstrap_workflow = (ROOT / ".github/workflows/tenant-platform-bootstrap.yml").read_text()
-    assert "seed-access|pg-re8ch-exact-access" in bootstrap_workflow
+    assert "seed-access|tenant-plugin-route|pg-re8ch-exact-access" in bootstrap_workflow
     seed_preflight = bootstrap_workflow.split(
         "if [[ '${{ inputs.target }}' == seed-access ]]", 1
     )[1].split("elif [[ '${{ inputs.target }}' == toolhive-domain-access ]]", 1)[0]
