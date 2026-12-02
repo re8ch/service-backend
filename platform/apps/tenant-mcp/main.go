@@ -463,6 +463,10 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /.well-known/oauth-protected-resource/", metadataHandler)
 	mux.HandleFunc("POST /oauth/token", s.exchangeToken)
 	mux.HandleFunc("POST /oauth/token/compat", oauthTokenCompat)
+	mux.HandleFunc("POST /doubao/auth/login", s.doubaoLogin)
+	mux.HandleFunc("POST /doubao/auth/fetch-token", s.doubaoFetchToken)
+	mux.HandleFunc("POST /doubao/auth/refresh-token", s.doubaoRefreshToken)
+	mux.HandleFunc("POST /doubao/auth/delete-userinfo", s.doubaoDeleteUserInfo)
 	mux.HandleFunc("OPTIONS /billing/usage", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Origin") != "https://auth.re8ch.com" {
 			writeJSON(w, 403, map[string]string{"error": "forbidden"})
@@ -573,6 +577,20 @@ func (s *server) handler() http.Handler {
 	mux.Handle("/tenant-plugin/mcp", s.diagnostics().http(http.HandlerFunc(mcpEndpoint)))
 	mux.Handle("/self-service/mcp", s.diagnostics().http(http.HandlerFunc(mcpEndpoint)))
 	mux.Handle("/pg-re8ch/mcp", s.diagnostics().http(http.HandlerFunc(mcpEndpoint)))
+	mux.Handle("/doubao/mcp", s.diagnostics().http(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, err := s.authenticateDoubaoMCP(r)
+		if err != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_token"})
+			return
+		}
+		// The SDK session middleware consumes the already verified Re8ch bearer;
+		// the untrusted X-DB token never becomes its principal.
+		r.Header.Set("Authorization", "Bearer "+id.Token)
+		r = r.WithContext(context.WithValue(r.Context(), pluginPublicationKey{}, true))
+		recordToolAliasUses(r.Context())
+		handler := mcpRequestHandler(r, mcpHandler, modernHandler, statefulMCPHandler)
+		withVerifiedMCPSession(handler).ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)))
+	})))
 	return mux
 }
 
@@ -798,6 +816,10 @@ func main() {
 			}
 		}
 	}
+	if err != nil {
+		log.Fatal(err)
+	}
+	s.doubao, err = configuredDoubaoAuth(s.db)
 	if err != nil {
 		log.Fatal(err)
 	}

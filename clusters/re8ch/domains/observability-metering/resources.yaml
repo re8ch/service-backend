@@ -3705,6 +3705,12 @@ spec:
       supplyChain:
         required: false
       tenantAPI:
+        doubaoAuth:
+          appID: db_app_9kIh7uE
+          appSecretKey: app-secret
+          credentialSecret: tenant-doubao-auth
+          enabled: false
+          tokenEncryptionKey: token-encryption-key
         enabled: true
         image: registry.re8ch.com/image/re8ch-tenant-mcp@sha256:ee3cb1bc01d4db03e109ffaa2cdf8945daeab73a537f00ad4f4847df19319857
         invocationTokens:
