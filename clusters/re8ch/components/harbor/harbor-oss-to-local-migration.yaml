@@ -41,6 +41,8 @@ spec:
               value: https://oss-cn-hangzhou.aliyuncs.com
             - name: AWS_EC2_METADATA_DISABLED
               value: "true"
+            - name: AWS_DEFAULT_REGION
+              value: cn-hangzhou
             - name: AWS_RETRY_MODE
               value: standard
             - name: AWS_MAX_ATTEMPTS
@@ -66,7 +68,7 @@ spec:
                 exit 0
               fi
 
-              aws --endpoint-url "$endpoint" s3api head-bucket --bucket "$bucket"
+              aws configure set default.s3.addressing_style virtual
               aws --endpoint-url "$endpoint" s3 sync \
                 "s3://${bucket}/${prefix}" /target --only-show-errors
 

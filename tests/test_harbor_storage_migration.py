@@ -14,6 +14,7 @@ def test_oss_migration_targets_the_staged_registry_claim():
     assert container["envFrom"] == [{"secretRef": {"name": "harbor-s3-backend"}}]
     env = {item["name"]: item["value"] for item in container["env"]}
     assert env["S3_ENDPOINT_URL"] == "https://oss-cn-hangzhou.aliyuncs.com"
+    assert env["AWS_DEFAULT_REGION"] == "cn-hangzhou"
     assert env["AWS_CLI_CONNECT_TIMEOUT"] == "10"
     volumes = {volume["name"]: volume for volume in pod["volumes"]}
     assert volumes["registry-data"]["persistentVolumeClaim"] == {
@@ -32,6 +33,8 @@ def test_oss_migration_targets_the_staged_registry_claim():
     assert "subPath" not in source_mount
     script = container["command"][-1]
     assert "s3 sync" in script
+    assert "addressing_style virtual" in script
+    assert "head-bucket" not in script
     assert '"s3://${bucket}/${prefix}" /target' in script
     assert "export AWS_ACCESS_KEY_ID=" in script
     assert "export AWS_SECRET_ACCESS_KEY=" in script
