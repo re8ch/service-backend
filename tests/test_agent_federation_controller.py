@@ -1,6 +1,7 @@
 """Bounded behavior tests for the Agent Federation controller."""
 
 import importlib.util
+import threading
 from pathlib import Path
 
 
@@ -49,3 +50,28 @@ def test_safe_name_is_stable_and_dns_compatible():
     first = controller.safe_name("open:run:42:1")
     assert first == controller.safe_name("open:run:42:1")
     assert first.startswith("agent-") and len(first) < 63
+
+
+def test_dispatch_pending_does_not_head_of_line_block(monkeypatch):
+    entered = threading.Barrier(3)
+    completed = []
+
+    def fake_rpc(name, payload):
+        if name == "claim_agent_child_dispatch":
+            return [{"runRef": f"run-{number}", "taskRef": f"task-{number}",
+                     "parentAgentRef": f"agent-{number}", "executorKind": "arc-copilot",
+                     "state": "queued", "externalRef": None, "dispatchToken": f"token-{number}",
+                     "sourceRepo": "re8ch/service-backend"} for number in range(3)]
+        if name == "update_agent_child_dispatch":
+            completed.append(payload["p_run_ref"])
+        return {}
+
+    def dispatch(item):
+        entered.wait(timeout=1)
+        return f"github-actions://{item['runRef']}"
+
+    monkeypatch.setattr(controller, "rpc", fake_rpc)
+    monkeypatch.setattr(controller, "DISPATCH_CONCURRENCY", 3)
+    monkeypatch.setitem(controller.DISPATCHERS, "arc-copilot", dispatch)
+    controller.dispatch_pending()
+    assert sorted(completed) == ["run-0", "run-1", "run-2"]

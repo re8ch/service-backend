@@ -17,7 +17,7 @@ IDENTITY_REST_URL = os.getenv("IDENTITY_REST_URL", "http://supabase-identity-res
 SERVICE_KEY = os.getenv("IDENTITY_SERVICE_KEY", "")
 CHANNEL_REF = os.getenv("AGENT_FEDERATION_CHANNEL_REF", "re8ch-github-enterprise")
 POLL_SECONDS = max(15, int(os.getenv("AGENT_TOWN_POLL_SECONDS", "45")))
-MAX_ACTIVE = min(10, max(1, int(os.getenv("AGENT_TOWN_MAX_ACTIVE", "3"))))
+MAX_ACTIVE = min(10, max(1, int(os.getenv("AGENT_TOWN_MAX_ACTIVE", "10"))))
 CLAIM_SECONDS = min(3600, max(300, int(os.getenv("AGENT_TOWN_CLAIM_SECONDS", "900"))))
 AGENTS: tuple[dict[str, Any], ...] = (
     {"ref":"centurion-aurora","activity":"coordination","terms":("coordinate","triage","incident","maintain")},
