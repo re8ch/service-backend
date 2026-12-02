@@ -445,7 +445,7 @@ def test_admin_vmcp_uses_one_user_boundary_and_private_service_auth():
 
 def test_doubao_auth_secret_is_encrypted_and_owned_by_agent_runtime():
     path = ROOT / "clusters/re8ch/secrets/tenant-doubao-auth.sops.yaml"
-    secret = yaml.safe_load(path.read_text())
+    secret = yaml.load(path.read_text(), Loader=YAML_SAFE_LOADER)
     assert secret["metadata"] == {
         "name": "tenant-doubao-auth",
         "namespace": "tenant-infrastructure",
@@ -454,8 +454,9 @@ def test_doubao_auth_secret_is_encrypted_and_owned_by_agent_runtime():
     assert all(value.startswith("ENC[") for value in secret["stringData"].values())
     assert secret["sops"]["encrypted_regex"] == "^(data|stringData)$"
 
-    domain = yaml.safe_load(
-        (ROOT / "clusters/re8ch/domains/agent-runtime/source/kustomization.yaml").read_text()
+    domain = yaml.load(
+        (ROOT / "clusters/re8ch/domains/agent-runtime/source/kustomization.yaml").read_text(),
+        Loader=YAML_SAFE_LOADER,
     )
     assert "../../../secrets/tenant-doubao-auth.sops.yaml" in domain["resources"]
 
