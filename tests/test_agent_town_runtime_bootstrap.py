@@ -95,7 +95,7 @@ def test_standard_network_policies_keep_controller_egress_bounded():
     env = {item["name"]: item.get("value")
            for item in deployment["spec"]["template"]["spec"]["containers"][0]["env"]}
     assert env["HTTP_PROXY"] == env["HTTPS_PROXY"] == (
-        "http://identity-egress-gitops.egress-fabric.svc.cluster.local:17893"
+        "http://identity-egress-gitops-headless.egress-fabric.svc.cluster.local:17893"
     )
     assert env["AGENT_FEDERATION_DISPATCH_CONCURRENCY"] == "8"
     proxy_rule = next(
