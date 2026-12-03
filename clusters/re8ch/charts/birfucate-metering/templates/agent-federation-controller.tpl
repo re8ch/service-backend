@@ -51,8 +51,8 @@ spec:
             - {name: AGENT_FEDERATION_REPOSITORIES, value: "re8ch/service-backend"}
             - {name: AGENT_FEDERATION_INTAKE_LABEL, value: agent-town}
             - {name: AGENT_FEDERATION_DISPATCH_CONCURRENCY, value: "8"}
-            - {name: HTTP_PROXY, value: "http://10.250.0.128:17891"}
-            - {name: HTTPS_PROXY, value: "http://10.250.0.128:17891"}
+            - {name: HTTP_PROXY, value: "http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891"}
+            - {name: HTTPS_PROXY, value: "http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891"}
             - {name: NO_PROXY, value: "127.0.0.1,localhost,::1,.svc,.svc.cluster.local,.cluster.local,10.0.0.0/8,100.64.0.0/10,172.16.0.0/12,192.168.0.0/16"}
           ports: [{name: http, containerPort: 8080}]
           startupProbe: {httpGet: {path: /healthz, port: http}, failureThreshold: 30, periodSeconds: 2}
@@ -101,6 +101,8 @@ spec:
       ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
     - to: [{ipBlock: {cidr: 10.43.0.1/32}}]
       ports: [{port: 443, protocol: TCP}]
-    - to: [{ipBlock: {cidr: 10.250.0.128/32}}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: egress-fabric}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: mihomos-node-cn}}
       ports: [{port: 17891, protocol: TCP}]
 {{- end }}
