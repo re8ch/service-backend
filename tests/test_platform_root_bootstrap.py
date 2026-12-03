@@ -201,3 +201,35 @@ def test_execute_persists_readback_then_replays_without_object_writes(tmp_path, 
     assert len(signatures) == 2
     assert live['core/ConfigMap/' + namespace + '/' + state_name] == accepted_before
     assert json.loads((tmp_path / 'second/result.json').read_text())['outcome'] == 'unchanged'
+
+
+def test_cluster_scoped_admission_excludes_namespace():
+    item = next(item for item in root.source('tenant-platform-access') if item['kind'] == 'ClusterRole')
+    assert '(!has(object.metadata.namespace) || object.metadata.namespace == "")' in root.admission_term(item)
+
+
+@pytest.mark.parametrize('status,expected', [(404, ''), (401, None), (403, None), (500, None), (200, 'sha256:' + 'a' * 64)])
+def test_registry_first_publish_and_errors(status, expected, monkeypatch):
+    import io
+    import json
+    import urllib.error
+    import platform_root_registry as registry
+    from types import SimpleNamespace
+    import contextlib
+    monkeypatch.setenv('GITHUB_ACTOR', 'fixture')
+    monkeypatch.setenv('GITHUB_TOKEN', 'synthetic-fixture')
+    seen = []
+    def open_url(request, timeout):
+        seen.append(request.full_url)
+        if len(seen) == 1:
+            return contextlib.closing(io.StringIO(json.dumps({'token': 'synthetic-bearer'})))
+        assert request.method == 'HEAD'
+        if status != 200:
+            raise urllib.error.HTTPError(request.full_url, status, 'fixture', {}, None)
+        return contextlib.nullcontext(SimpleNamespace(headers={'Docker-Content-Digest': expected}))
+    if expected is None:
+        with pytest.raises(ValueError, match='no publish attempted'):
+            registry.resolve('auth-gateway-runtime-access', 'sha256:' + 'b' * 64, open_url=open_url)
+    else:
+        assert registry.resolve('auth-gateway-runtime-access', 'sha256:' + 'b' * 64, open_url=open_url) == expected
+    assert len(seen) == 2

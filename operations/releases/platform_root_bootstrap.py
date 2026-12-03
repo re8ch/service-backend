@@ -132,6 +132,8 @@ def admission_term(item: dict) -> str:
     terms = [f"object.kind == {json.dumps(item['kind'])}", f"object.metadata.name == {json.dumps(meta['name'])}"]
     if meta.get('namespace'):
         terms.append('object.metadata.namespace == ' + json.dumps(meta['namespace']))
+    else:
+        terms.append('(!has(object.metadata.namespace) || object.metadata.namespace == "")')
     if item['kind'] == 'ClusterRole':
         terms.append('!has(object.aggregationRule)')
     for key in ('rules', 'roleRef', 'subjects'):
