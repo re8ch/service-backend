@@ -112,6 +112,12 @@ def exact_readback(expected: list[dict], actual: list[dict]) -> None:
     for desired in expected:
         live = by_id[object_identity(desired)]
         # Compare complete authority-bearing fields, including absence of extras.
+        for key in ('annotations', 'labels'):
+            for name, value in desired['metadata'].get(key, {}).items():
+                if live['metadata'].get(key, {}).get(name) != value:
+                    raise ValueError('readback source metadata mismatch: ' + object_identity(desired))
+        if live.get('binaryData') and not desired.get('binaryData'):
+            raise ValueError('readback has unexpected binaryData')
         if live.get('aggregationRule'):
             raise ValueError('readback has an unexpected aggregationRule')
         for key in {'rules', 'roleRef', 'subjects', 'data', 'binaryData'}:

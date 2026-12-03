@@ -112,3 +112,92 @@ def test_accepted_replay_requires_exact_digest_validation_and_readback(tmp_path,
     else:
         assert execute.accepted_replay(executor, contract, operation, bundle, tmp_path, accepted, objects) == (fault is None)
     assert calls == ([] if fault == 'digest' else ['validate'])
+
+
+def test_readback_preserves_source_pin_and_rejects_binary_payload():
+    expected = root.source('identity-supabase-access')
+    actual = copy.deepcopy(expected)
+    actual[0]['metadata']['annotations']['delivery.re8ch.com/source-revision'] = 'unreviewed'
+    with pytest.raises(ValueError, match='source metadata'):
+        root.exact_readback(expected, actual)
+    expected = root.source('auth-gateway-runtime-access')
+    actual = copy.deepcopy(expected)
+    next(item for item in actual if item['kind'] == 'ConfigMap')['binaryData'] = {'payload': 'YQ=='}
+    with pytest.raises(ValueError, match='binaryData'):
+        root.exact_readback(expected, actual)
+
+
+def test_execute_persists_readback_then_replays_without_object_writes(tmp_path, monkeypatch):
+    import contextlib
+    import json
+    from types import SimpleNamespace
+    import platform_root_execute as execute
+    from operation_materialize import state_configmap_name
+    from unified_bundle import object_identity
+    profile = 'auth-gateway-runtime-access'
+    artifact = tmp_path / 'artifact'
+    root.compile_profile(profile, artifact)
+    contract = root.contract(profile)
+    release_id = contract['metadata']['name']
+    namespace = contract['spec']['target']['namespace']
+    state_name = state_configmap_name(release_id)
+    objects = root.source(profile)
+    state = {'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'namespace': namespace, 'name': state_name}}
+    live = {object_identity(item): copy.deepcopy(item) for item in objects + [state]}
+    for value in live.values():
+        value['metadata'].update(uid='11111111-2222-3333-4444-555555555555', resourceVersion='1')
+    writes, signatures = [], []
+    def locate(resource, name):
+        kind = resource.split('.')[0].split('/')[0].lower()
+        return next(value for value in live.values() if value['kind'].lower() == kind and value['metadata']['name'] == name)
+    def command(self, argv, stdin=None, timeout=60):
+        if argv[0] == 'cosign':
+            signatures.append(argv)
+            return SimpleNamespace(stdout='{}')
+        if '--raw' in argv:
+            attrs = json.loads(stdin)['spec']['resourceAttributes']
+            allowed = (attrs['verb'] in {'get', 'patch', 'update', 'bind', 'escalate'}
+                       and attrs.get('name') in {item['metadata']['name'] for item in objects + [state]})
+            return SimpleNamespace(stdout=json.dumps({'status': {'allowed': allowed}}))
+        if argv[1] == 'get':
+            resource = argv[2]
+            if '/' in resource:
+                resource, name = resource.split('/', 1)
+            else:
+                name = argv[3]
+            value = locate(resource, name)
+            result = value['metadata']['uid'] + ' ' + value['metadata']['resourceVersion'] if any(item.startswith('jsonpath=') for item in argv) else json.dumps(value)
+            return SimpleNamespace(stdout=result, returncode=0)
+        if argv[1] == 'apply':
+            desired = json.loads(stdin)
+            value = live[object_identity(desired)]
+            if '--dry-run=server' not in argv:
+                writes.append(object_identity(desired))
+                value.update(desired)
+            return SimpleNamespace(stdout='{}')
+        if argv[1] == 'patch':
+            value = live['core/ConfigMap/' + namespace + '/' + state_name]
+            patch = json.loads(argv[-1])
+            assert value['metadata']['resourceVersion'] == patch['metadata']['resourceVersion']
+            value.setdefault('data', {}).update(patch['data'])
+            value['metadata']['resourceVersion'] = str(int(value['metadata']['resourceVersion']) + 1)
+            writes.append('state')
+            return SimpleNamespace(stdout='{}')
+        raise AssertionError(argv)
+    monkeypatch.setattr(execute.Executor, 'command', command)
+    monkeypatch.setattr(execute, 'hold', lambda *_: contextlib.nullcontext())
+    for key, value in {'GITHUB_REPOSITORY': 're8ch/service-backend', 'GITHUB_REF': 'refs/heads/main',
+        'GITHUB_WORKFLOW_REF': 're8ch/service-backend/' + root.WORKFLOW + '@refs/heads/main',
+        'GITHUB_SHA': 'a' * 40, 'GITHUB_RUN_ID': '1', 'EXECUTOR_AUDIENCE': root.AUDIENCE}.items():
+        monkeypatch.setenv(key, value)
+    oci_digest = 'sha256:' + 'a' * 64
+    execute.execute(profile, oci_digest, artifact, tmp_path / 'first', True)
+    accepted_before = copy.deepcopy(live['core/ConfigMap/' + namespace + '/' + state_name])
+    assert json.loads(accepted_before['data']['accepted-state.json'])['acceptedDigest'] == oci_digest
+    assert len(writes) == len(objects) + 1
+    writes.clear()
+    execute.execute(profile, oci_digest, artifact, tmp_path / 'second', True)
+    assert not writes
+    assert len(signatures) == 2
+    assert live['core/ConfigMap/' + namespace + '/' + state_name] == accepted_before
+    assert json.loads((tmp_path / 'second/result.json').read_text())['outcome'] == 'unchanged'
