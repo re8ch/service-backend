@@ -221,8 +221,7 @@ domains:
       - operations/tenant-conformance/**
       - operations/mcp-conformance/release-tenant-infrastructure.sh
       - platform/apps/tenant-mcp/**
-      - clusters/re8ch/tenant-mcp-image/**
-      - clusters/re8ch/flux-system/tenant-mcp-image.yaml
+      - operations/releases/tenant-mcp-image.yaml
       - platform/cloud-platform/**
       - platform/runtime-anatomy/**
       - platform/scheduling-fabric/**
@@ -234,7 +233,6 @@ domains:
       - clusters/re8ch/domains/main-legacy/**
     roots:
       - platform/cloud-platform
-      - clusters/re8ch/tenant-mcp-image
       - platform/runtime-anatomy
       - platform/scheduling-fabric
       - platform/scheduling-fabric/resources

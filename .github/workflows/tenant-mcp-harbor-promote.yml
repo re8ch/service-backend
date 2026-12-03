@@ -21,7 +21,7 @@ jobs:
   promote:
     if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
-    timeout-minutes: 10
+    timeout-minutes: 30
     environment: production
     permissions:
       contents: read
@@ -40,7 +40,15 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SOURCE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
-          desired="$(sed -n 's|^  image: ghcr.io/re8ch/service-backend-tenant-mcp@||p' clusters/re8ch/tenant-mcp-image/image.yaml)"
+          desired="$(python - <<'PY'
+          import yaml
+          source = yaml.safe_load(open('operations/releases/tenant-mcp-image.yaml'))['spec']['source']
+          prefix = 'ghcr.io/re8ch/service-backend-tenant-mcp@'
+          if not source.startswith(prefix):
+              raise SystemExit('promotion lock does not contain the GHCR tenant-mcp source')
+          print(source.removeprefix(prefix))
+          PY
+          )"
           [[ "$desired" =~ ^sha256:[0-9a-f]{64}$ ]]
           test "$SOURCE_DIGEST" = "$desired"
           source="$SOURCE_REPOSITORY@$SOURCE_DIGEST"
@@ -63,6 +71,7 @@ jobs:
           HARBOR_USERNAME: ${{ secrets.TENANT_MCP_REGISTRY_USERNAME }}
           HARBOR_PASSWORD: ${{ secrets.TENANT_MCP_REGISTRY_PASSWORD }}
       - name: Copy the existing manifest without rebuilding
+        id: promotion
         if: inputs.execute
         run: |
           set -euo pipefail
@@ -102,6 +111,95 @@ jobs:
           jq -n --arg source "$source" --arg target "$immutable" --arg sourceDigest "$SOURCE_DIGEST" --arg targetDigest "$promoted_digest" \
             '{apiVersion:"delivery.re8ch.com/image-promotion/v1alpha1",source:$source,target:$target,sourceDigest:$sourceDigest,targetDigest:$targetDigest,identityProof:"exact-config-and-layer-digests",reusedExistingArtifact:true,rebuild:false}' \
             > tenant-mcp-harbor-promotion.json
+          echo "image=$immutable" >> "$GITHUB_OUTPUT"
+      - name: Mint repository-scoped observability authority token
+        if: inputs.execute
+        id: authority-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        with:
+          app-id: ${{ vars.GITOPS_ENTERPRISE_MAINTENANCE_APP_ID }}
+          private-key: ${{ secrets.GITOPS_ENTERPRISE_MAINTENANCE_PRIVATE_KEY }}
+          owner: siren-observer
+          repositories: observability-gitops
+          permission-actions: write
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Check out the current observability authority
+        if: inputs.execute
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: siren-observer/observability-gitops
+          token: ${{ steps.authority-token.outputs.token }}
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+          path: observability-authority
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
+        if: inputs.execute
+        with: {version: v4.2.3}
+      - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415 # v4
+        if: inputs.execute
+        with: {version: v1.35.0}
+      - name: Materialize the verified image in the real delivery authority
+        if: inputs.execute
+        env:
+          TARGET_IMAGE: ${{ steps.promotion.outputs.image }}
+        run: |
+          python -m pip install --disable-pip-version-check 'PyYAML>=6.0.2'
+          python operations/releases/prepare_tenant_mcp_authority.py \
+            --authority-root observability-authority \
+            --image "$TARGET_IMAGE" \
+            --release-run "https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --source-revision "$GITHUB_SHA"
+      - name: Open one signed observability desired-state PR
+        if: inputs.execute
+        id: authority-pr
+        uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7
+        with:
+          token: ${{ steps.authority-token.outputs.token }}
+          path: observability-authority
+          base: main
+          branch: codex/tenant-mcp-${{ github.run_id }}
+          sign-commits: true
+          add-paths: |
+            operations/releases/lock_chart_runtimes.py
+            operations/releases/helm-cohort.json
+            contracts/**
+            releases/**
+          commit-message: 'chore(tenant-mcp): advance verified Harbor image'
+          title: 'chore(tenant-mcp): advance verified Harbor image'
+          body: |
+            Promoted image: `${{ steps.promotion.outputs.image }}`
+            Source digest: `${{ inputs.source_digest }}`
+            Promotion run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            The source and target config/layer digests were identical. This PR
+            updates the bounded tenant-infrastructure ReleaseContract inputs;
+            it does not write to the cluster.
+
+            Tracks re8ch/service-backend#3023
+      - name: Merge reviewed authority state and invoke bounded Cloud SSA
+        if: inputs.execute && steps.authority-pr.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ steps.authority-token.outputs.token }}
+          PR: ${{ steps.authority-pr.outputs.pull-request-number }}
+        run: |
+          set -euo pipefail
+          gh pr merge "$PR" --repo siren-observer/observability-gitops --auto --squash
+          for _ in $(seq 1 60); do
+            state="$(gh pr view "$PR" --repo siren-observer/observability-gitops --json state --jq .state)"
+            if [[ "$state" == MERGED ]]; then
+              gh workflow run static-release.yml --repo siren-observer/observability-gitops --ref main \
+                -f mode=publish \
+                -f contract=contracts/observability-chart-birfucate-metering-tenant-infrastructure.yaml \
+                -f execute=true
+              exit 0
+            fi
+            [[ "$state" == OPEN ]] || { echo "Authority PR ended in state $state" >&2; exit 1; }
+            sleep 10
+          done
+          echo 'Authority PR did not merge within the bounded wait.' >&2
+          exit 1
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: inputs.execute
         with:
