@@ -39,14 +39,15 @@ spec:
             - name: awscli
               image: amazon/aws-cli:2.17.60
               imagePullPolicy: IfNotPresent
-              envFrom:
-                - secretRef:
-                    name: harbor-s3-backend
               env:
                 # R640 is outside the Aliyun VPC. Override the legacy Secret's
                 # internal endpoint while retaining its write-only credentials.
                 - name: S3_ENDPOINT_URL
                   value: https://oss-cn-hangzhou.aliyuncs.com
+                - name: S3_BUCKET
+                  value: regitry
+                - name: S3_PREFIX
+                  value: harbor-registry
                 - name: AWS_EC2_METADATA_DISABLED
                   value: "true"
                 - name: AWS_DEFAULT_REGION
@@ -68,6 +69,10 @@ spec:
                   endpoint="${S3_ENDPOINT_URL:?missing S3_ENDPOINT_URL}"
                   bucket="${S3_BUCKET:?missing S3_BUCKET}"
                   prefix="${S3_PREFIX:-harbor-registry}"
+                  export AWS_ACCESS_KEY_ID="$(awk '/^[[:space:]]+accesskeyid:/ {print $2; exit}' /source-config/config.yml)"
+                  export AWS_SECRET_ACCESS_KEY="$(awk '/^[[:space:]]+accesskeysecret:/ {print $2; exit}' /source-config/config.yml)"
+                  [ -n "$AWS_ACCESS_KEY_ID" ]
+                  [ -n "$AWS_SECRET_ACCESS_KEY" ]
                   threshold="${DISK_USAGE_THRESHOLD:-80}"
                   daily_hour="${DAILY_BACKUP_HOUR:-3}"
                   now_hour="$(date +%H | sed 's/^0//')"
@@ -99,6 +104,9 @@ spec:
                 - name: harbor-registry-data
                   mountPath: /source/registry
                   readOnly: true
+                - name: registry-source-config
+                  mountPath: /source-config/config.yml
+                  readOnly: true
               resources:
                 requests:
                   cpu: 25m
@@ -110,3 +118,7 @@ spec:
             - name: harbor-registry-data
               persistentVolumeClaim:
                 claimName: harbor-registry-cephfs
+            - name: registry-source-config
+              hostPath:
+                path: /var/lib/rancher/harbor/config/registry/config.yml
+                type: File

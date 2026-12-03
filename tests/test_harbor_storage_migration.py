@@ -48,12 +48,18 @@ def test_local_primary_and_oss_backup_share_the_same_registry_prefix():
     backup_container = backup["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
     backup_env = {item["name"]: item["value"] for item in backup_container["env"]}
     assert backup_env["S3_ENDPOINT_URL"] == "https://oss-cn-hangzhou.aliyuncs.com"
+    assert backup_env["S3_BUCKET"] == "regitry"
+    assert backup_env["S3_PREFIX"] == "harbor-registry"
     assert backup_env["AWS_DEFAULT_REGION"] == "cn-hangzhou"
     assert backup["spec"]["suspend"] is False
     backup_pod = backup["spec"]["jobTemplate"]["spec"]["template"]["spec"]
     backup_volumes = {item["name"]: item for item in backup_pod["volumes"]}
     assert backup_volumes["harbor-registry-data"]["persistentVolumeClaim"] == {
         "claimName": "harbor-registry-cephfs"
+    }
+    assert backup_volumes["registry-source-config"]["hostPath"] == {
+        "path": "/var/lib/rancher/harbor/config/registry/config.yml",
+        "type": "File",
     }
     migration = yaml.safe_load((HARBOR / "harbor-oss-to-local-migration.yaml").read_text())
     migration_script = migration["spec"]["template"]["spec"]["containers"][0]["command"][-1]
@@ -62,6 +68,9 @@ def test_local_primary_and_oss_backup_share_the_same_registry_prefix():
     assert 'prefix="${S3_PREFIX:-harbor-registry}/registry"' in migration_script
     assert "head-bucket" not in backup_script
     assert "/source/config" not in backup_script
+    assert "export AWS_ACCESS_KEY_ID=" in backup_script
+    assert "export AWS_SECRET_ACCESS_KEY=" in backup_script
+    assert "envFrom" not in backup_container
 
 
 def test_registry_runtime_uses_cephfs_and_renders_filesystem_config():
