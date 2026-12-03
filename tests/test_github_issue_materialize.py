@@ -1,6 +1,7 @@
 """Tests for GitHub App-owned Agent Town Issue materialization."""
 
 import importlib.util
+import hashlib
 from pathlib import Path
 
 import yaml
@@ -61,3 +62,15 @@ def test_workflow_mints_collaboration_app_token_without_github_token():
     assert "RE8CH_ENTERPRISE_COLLABORATION_APP_PRIVATE_KEY" in raw
     assert token["with"]["permission-issues"] == "write"
     assert "secrets.GITHUB_TOKEN" not in raw
+
+
+def test_enterprise_app_avatar_assets_match_contract():
+    suite_path = ROOT / "operations/migrations/github-first-control-plane/github-app-registrations/re8ch-enterprise-app-suite.yaml"
+    suite = yaml.safe_load(suite_path.read_text())
+    apps = {app["name"]: app for app in suite["spec"]["apps"]}
+    for name in ("re8ch-enterprise-collaboration", "re8ch-enterprise-delivery"):
+        branding = apps[name]["branding"]
+        asset = suite_path.parent / branding["avatarAsset"]
+        assert asset.is_file()
+        assert hashlib.sha256(asset.read_bytes()).hexdigest() == branding["avatarSha256"]
+        assert branding["botSignature"] == f"{name}[bot]"

@@ -38,6 +38,13 @@ spec:
     - pages
     - runners-and-runner-images
     - variables
+    branding:
+      avatarIdentity: agent-town-delivery
+      avatarAsset: assets/re8ch-enterprise-delivery.png
+      avatarSha256: c4640d1adfa60f67dad581c9ee48155151ae596aa88e819576dd7f666249ada5
+      avatarSource: enterprise-app-settings
+      accentColor: "#00E676"
+      botSignature: re8ch-enterprise-delivery[bot]
   - name: re8ch-enterprise-security
     displayName: Re8ch Enterprise Security
     appId: 5684183
@@ -69,6 +76,8 @@ spec:
     - members-read
     branding:
       avatarIdentity: agent-town-collaboration
+      avatarAsset: assets/re8ch-enterprise-collaboration.png
+      avatarSha256: 6c8c691c60dbabf7fcca7fcaadfc545b9a2c334b4a1a69f58c0de7e1ad68fe90
       avatarSource: enterprise-app-settings
       accentColor: "#1D76DB"
       botSignature: re8ch-enterprise-collaboration[bot]
