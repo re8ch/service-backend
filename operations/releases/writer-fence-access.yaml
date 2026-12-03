@@ -34,13 +34,26 @@ spec:
   - expression: request.operation == 'UPDATE' && object.metadata.name == 'bounded-cloud-ssa-writer'
       && object.metadata.namespace == 'tenant-infrastructure'
     message: writers may update only the existing cluster writer Lease
-  - expression: oldObject.metadata.annotations['delivery.re8ch.com/writer-protocol']
-      == 'shared-v1' && object.metadata.annotations == oldObject.metadata.annotations
-    message: only an owner may enable or alter the writer protocol
+  - expression: (oldObject.metadata.annotations['delivery.re8ch.com/writer-protocol']
+      == 'shared-v1' && object.metadata.annotations == oldObject.metadata.annotations)
+      || (request.userInfo.username == 'system:admin' && 'authentication.kubernetes.io/credential-id'
+      in request.userInfo.extra && request.userInfo.extra['authentication.kubernetes.io/credential-id']
+      == ['X509SHA256=9606ff2724c7cf23573d0cc9e678193571fa73b3a11c090ba442e458d28701f1']
+      && oldObject.metadata.annotations == {'delivery.re8ch.com/writer-protocol':'disabled'}
+      && object.metadata.annotations == {'delivery.re8ch.com/writer-protocol':'shared-v1'}
+      && (!has(oldObject.spec.holderIdentity) || oldObject.spec.holderIdentity ==
+      '') && (!has(object.spec.holderIdentity) || object.spec.holderIdentity == ''))
+    message: only the exact reviewed owner may enable an empty disabled writer fence
   - expression: ((!has(oldObject.spec.holderIdentity) || oldObject.spec.holderIdentity
       == '') && object.spec.holderIdentity == request.userInfo.username) || (oldObject.spec.holderIdentity
       == request.userInfo.username && (!has(object.spec.holderIdentity) || object.spec.holderIdentity
-      == ''))
+      == '')) || (request.userInfo.username == 'system:admin' && 'authentication.kubernetes.io/credential-id'
+      in request.userInfo.extra && request.userInfo.extra['authentication.kubernetes.io/credential-id']
+      == ['X509SHA256=9606ff2724c7cf23573d0cc9e678193571fa73b3a11c090ba442e458d28701f1']
+      && oldObject.metadata.annotations == {'delivery.re8ch.com/writer-protocol':'disabled'}
+      && object.metadata.annotations == {'delivery.re8ch.com/writer-protocol':'shared-v1'}
+      && (!has(oldObject.spec.holderIdentity) || oldObject.spec.holderIdentity ==
+      '') && (!has(object.spec.holderIdentity) || object.spec.holderIdentity == ''))
     message: writer may claim an empty Lease or release only its own identity
 ---
 apiVersion: admissionregistration.k8s.io/v1

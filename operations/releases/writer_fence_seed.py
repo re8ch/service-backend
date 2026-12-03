@@ -12,6 +12,10 @@ def declarations():
         GROUP, 're8ch:release-executor:auth-gateway', 're8ch:release-executor:api-conformance',
         're8ch:release-executor:ceph-infra', 're8ch:release-executor:ceph-runtime',
         're8ch:release-reconciler:data-storage', 're8ch:platform-bootstrap:tenant-infrastructure'})
+    owner = "request.userInfo.username == 'system:admin' && 'authentication.kubernetes.io/credential-id' in request.userInfo.extra && request.userInfo.extra['authentication.kubernetes.io/credential-id'] == ['X509SHA256=9606ff2724c7cf23573d0cc9e678193571fa73b3a11c090ba442e458d28701f1']"
+    activation = ("(" + owner + f" && oldObject.metadata.annotations == {{'{PROTOCOL}':'disabled'}} && object.metadata.annotations == {{'{PROTOCOL}':'shared-v1'}}"
+                  + " && (!has(oldObject.spec.holderIdentity) || oldObject.spec.holderIdentity == '')"
+                  + " && (!has(object.spec.holderIdentity) || object.spec.holderIdentity == ''))")
     name = 'bounded-cloud-ssa-writer'
     metadata = {'name': name, 'namespace': NAMESPACE}
     role = {'apiVersion': 'rbac.authorization.k8s.io/v1', 'kind': 'Role', 'metadata': metadata,
@@ -29,9 +33,9 @@ def declarations():
             'validations': [
                 {'expression': f"request.operation == 'UPDATE' && object.metadata.name == '{NAME}' && object.metadata.namespace == '{NAMESPACE}'",
                  'message': 'writers may update only the existing cluster writer Lease'},
-                {'expression': f"oldObject.metadata.annotations['{PROTOCOL}'] == 'shared-v1' && object.metadata.annotations == oldObject.metadata.annotations",
-                 'message': 'only an owner may enable or alter the writer protocol'},
-                {'expression': "((!has(oldObject.spec.holderIdentity) || oldObject.spec.holderIdentity == '') && object.spec.holderIdentity == request.userInfo.username) || (oldObject.spec.holderIdentity == request.userInfo.username && (!has(object.spec.holderIdentity) || object.spec.holderIdentity == ''))",
+                {'expression': f"(oldObject.metadata.annotations['{PROTOCOL}'] == 'shared-v1' && object.metadata.annotations == oldObject.metadata.annotations) || " + activation,
+                 'message': 'only the exact reviewed owner may enable an empty disabled writer fence'},
+                {'expression': "((!has(oldObject.spec.holderIdentity) || oldObject.spec.holderIdentity == '') && object.spec.holderIdentity == request.userInfo.username) || (oldObject.spec.holderIdentity == request.userInfo.username && (!has(object.spec.holderIdentity) || object.spec.holderIdentity == ''))" + ' || ' + activation,
                  'message': 'writer may claim an empty Lease or release only its own identity'},
             ]}}
     policy_binding = {'apiVersion': 'admissionregistration.k8s.io/v1', 'kind': 'ValidatingAdmissionPolicyBinding',

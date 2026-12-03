@@ -253,3 +253,68 @@ def test_journal_profile_reuses_exact_access_without_runtime_write_authority():
     contract = root.contract(profile)
     assert contract['spec']['authorization']['requireExisting']
     assert contract['spec']['lifecycle']['prune'] is False
+
+
+def test_normal_failed_result_retains_cluster_ownership(monkeypatch, tmp_path):
+    import contextvars
+    import json
+    from types import SimpleNamespace
+    import writer_fence as fence
+    import ssa_executor
+    from test_ssa_release_executor import prepare, NOW
+    contract, operation, bundle = prepare(tmp_path)
+    lease = {'metadata': {'uid':'lease-id','resourceVersion':'1','annotations':{fence.PROTOCOL:'shared-v1'}}, 'spec':{}}
+    commands=[]
+    def command(argv,*args,**kwargs):
+        commands.append(argv)
+        if 'patch' in argv:
+            lease['spec'].update(json.loads(argv[-1])['spec'])
+            lease['metadata']['resourceVersion']=str(int(lease['metadata']['resourceVersion'])+1)
+        return SimpleNamespace(stdout=json.dumps(lease))
+    executor=ssa_executor.Executor(now=lambda:NOW)
+    monkeypatch.setattr(executor,'command',command)
+    failed={'outcome':'failed','application':{'status':'partial-or-unknown'}}
+    monkeypatch.setattr(executor,'_reconcile_locked',lambda *args:failed)
+    # Test the executor's actual optional fence boundary, including normal dict return.
+    @__import__('contextlib').contextmanager
+    def wrapper(command,observe_only=False):
+        with fence.hold(command,holder='github-actions:failed-native'):
+            yield
+    monkeypatch.setattr(ssa_executor,'optional_hold',wrapper)
+    assert executor.reconcile(contract,operation,bundle,tmp_path)==failed
+    assert lease['spec']['holderIdentity']=='github-actions:failed-native'
+    assert len([c for c in commands if 'patch' in c])==1
+    def contender():
+        with pytest.raises(ValueError,match='occupied'):
+            with fence.hold(command,holder='github-actions:second'):
+                pytest.fail('failed native writer was handed off')
+    contextvars.Context().run(contender)
+
+
+def test_root_clusterrole_cannot_join_an_aggregated_builtin_role():
+    objects=root.source('tenant-platform-access')
+    cluster=next(item for item in objects if item['kind']=='ClusterRole')
+    term=root.admission_term(cluster)
+    assert '!has(object.aggregationRule)' in term
+    assert 'rbac.authorization.k8s.io/aggregate-to-' in term
+    assert '!object.metadata.labels.exists' in term
+    for target in ['view','edit','admin']:
+        live=copy.deepcopy(objects)
+        role=next(item for item in live if item['kind']=='ClusterRole')
+        role['metadata'].setdefault('labels',{})['rbac.authorization.k8s.io/aggregate-to-'+target]='true'
+        with pytest.raises(ValueError,match='aggregation labels'):
+            root.exact_readback(objects,live)
+
+
+def test_owner_activation_is_only_empty_disabled_to_shared_transition():
+    import writer_fence_seed
+    from writer_fence import PROTOCOL
+    policy=writer_fence_seed.declarations()[0]
+    for rule in policy['spec']['validations'][1:]:
+        text=rule['expression']
+        assert "request.userInfo.username == 'system:admin'" in text
+        assert 'X509SHA256=9606ff2724c7cf23573d0cc9e678193571fa73b3a11c090ba442e458d28701f1' in text
+        assert "oldObject.metadata.annotations == {'"+PROTOCOL+"':'disabled'}" in text
+        assert "object.metadata.annotations == {'"+PROTOCOL+"':'shared-v1'}" in text
+        assert "!has(oldObject.spec.holderIdentity)" in text
+        assert "!has(object.spec.holderIdentity)" in text

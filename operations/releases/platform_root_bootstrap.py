@@ -124,6 +124,8 @@ def exact_readback(expected: list[dict], actual: list[dict]) -> None:
             raise ValueError('readback has unexpected binaryData')
         if live.get('aggregationRule'):
             raise ValueError('readback has an unexpected aggregationRule')
+        if live.get('kind') == 'ClusterRole' and any(key.startswith('rbac.authorization.k8s.io/aggregate-to-') for key in live['metadata'].get('labels', {})):
+            raise ValueError('readback has unexpected RBAC aggregation labels')
         for key in {'rules', 'roleRef', 'subjects', 'data', 'binaryData'}:
             if key in {'data', 'binaryData'} and key not in desired:
                 continue
@@ -140,6 +142,7 @@ def admission_term(item: dict) -> str:
         terms.append('(!has(object.metadata.namespace) || object.metadata.namespace == "")')
     if item['kind'] == 'ClusterRole':
         terms.append('!has(object.aggregationRule)')
+        terms.append('(!has(object.metadata.labels) || !object.metadata.labels.exists(k, k.startsWith("rbac.authorization.k8s.io/aggregate-to-")))')
     for key in ('rules', 'roleRef', 'subjects'):
         if key in item:
             terms.append('object.' + key + ' == ' + json.dumps(item[key], separators=(',', ':')))

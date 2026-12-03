@@ -54,6 +54,7 @@ spec:
       == oldObject.data)) && (!has(object.binaryData) || size(object.binaryData) ==
       0)) || (object.kind == "ClusterRole" && object.metadata.name == "main-tenant-runtime-platform-bootstrap-admission"
       && (!has(object.metadata.namespace) || object.metadata.namespace == "") && !has(object.aggregationRule)
+      && (!has(object.metadata.labels) || !object.metadata.labels.exists(k, k.startsWith("rbac.authorization.k8s.io/aggregate-to-")))
       && object.rules == [{"apiGroups":["admissionregistration.k8s.io"],"resources":["validatingadmissionpolicies","validatingadmissionpolicybindings"],"resourceNames":["github-tenant-platform-bootstrap"],"verbs":["get","patch","update"]}])
       || (object.kind == "ClusterRoleBinding" && object.metadata.name == "main-tenant-runtime-platform-bootstrap-admission"
       && (!has(object.metadata.namespace) || object.metadata.namespace == "") && object.roleRef
