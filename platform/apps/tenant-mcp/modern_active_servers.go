@@ -79,19 +79,23 @@ func (a *activeMCPServers) refreshCatalog(s *server, tenant string) bool {
 		err     error
 	}
 	byTenant := map[string]snapshot{}
+	keys := map[string]string{}
 	succeeded := true
 	for _, entry := range entries {
 		view, ok := byTenant[entry.identity.Tenant]
 		if !ok {
 			view.entries, view.err = s.projectionEntries(context.Background(), entry.identity.Tenant)
 			byTenant[entry.identity.Tenant] = view
+			if view.err == nil {
+				keys[entry.identity.Tenant] = s.projectionRefreshKey(view.entries)
+			}
 		}
 		if view.err != nil {
 			succeeded = false
 			continue
 		}
 		entry.projectionMu.Lock()
-		epoch := projectionEpoch(view.entries)
+		epoch := keys[entry.identity.Tenant]
 		if entry.epoch == epoch {
 			entry.projectionMu.Unlock()
 			continue

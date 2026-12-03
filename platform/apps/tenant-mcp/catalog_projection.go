@@ -24,6 +24,18 @@ func projectionEpoch(entries []mcpCatalogEntry) string {
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 
+// Endpoint registry updates can make an unchanged Catalog revision callable.
+// Include only routing identity, never credentials, in the refresh key.
+func (s *server) projectionRefreshKey(entries []mcpCatalogEntry) string {
+	routes := map[string]string{}
+	for name, module := range s.moduleRegistry().snapshot() {
+		routes[name] = module.backend.URL
+	}
+	raw, _ := json.Marshal(routes)
+	digest := sha256.Sum256(raw)
+	return projectionEpoch(entries) + ":" + hex.EncodeToString(digest[:])
+}
+
 func (s *server) projectionEntries(ctx context.Context, tenant string) ([]mcpCatalogEntry, error) {
 	if s.catalogAuthority != nil {
 		return s.authoritativeCatalog(ctx, tenant)

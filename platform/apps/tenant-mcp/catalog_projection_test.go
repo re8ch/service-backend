@@ -43,7 +43,7 @@ func TestCatalogProjectionPublishesSchemaAndNotifiesWithdrawal(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer clientSession.Close()
-	s.catalogServers.entries["acme"].epoch = projectionEpoch([]mcpCatalogEntry{{Revision: applied["revision"].(string), State: "active", Definition: definitionValue}})
+	s.catalogServers.entries["acme"].epoch = s.projectionRefreshKey([]mcpCatalogEntry{{Revision: applied["revision"].(string), State: "active", Definition: definitionValue}})
 	if !s.catalogServers.refreshCatalog(s, "acme") {
 		t.Fatal("unchanged refresh failed")
 	}
@@ -136,6 +136,16 @@ func TestProjectionEpochIsOrderIndependent(t *testing.T) {
 	b.State = "withdrawn"
 	if projectionEpoch([]mcpCatalogEntry{a, b}) == projectionEpoch([]mcpCatalogEntry{a}) {
 		t.Fatal("withdrawal did not change epoch")
+	}
+}
+
+func TestProjectionRefreshKeyTracksReviewedEndpoints(t *testing.T) {
+	s := &server{modules: &platformRegistry{entries: map[string]*platformModule{}}}
+	s.modulesOnce.Do(func() {})
+	before := s.projectionRefreshKey(nil)
+	s.modules.entries["orders"] = &platformModule{backend: platformBackend{URL: "http://orders.platform.svc/mcp"}}
+	if before == s.projectionRefreshKey(nil) {
+		t.Fatal("newly bound endpoint did not invalidate projection")
 	}
 }
 
