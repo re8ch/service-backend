@@ -145,7 +145,8 @@ def execute(profile: str, oci_digest: str, artifact: Path, output: Path, apply: 
             result = executor.reconcile(contract, operation, bundle, state_dir, verify_signature=False, observe_only=phase == 'preview')
             result_path = output / (phase + '-result.json')
             result_path.write_bytes(canonical(result))
-            if result['outcome'] != 'healthy':
+            expected_outcome = 'applied' if phase == 'apply' else 'healthy'
+            if result['outcome'] != expected_outcome:
                 raise ValueError('root ' + phase + ' did not pass')
             if phase == 'apply':
                 exact_readback(objects, read_objects(executor, objects))
