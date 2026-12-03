@@ -679,6 +679,8 @@ modules:
       quarantined: missing-or-invalid-signature
     - codename: tundra-silver
       digest: sha256:d734a615ca24f398a0a8526b3aca8069c8d57cdf14a82b729963c8c581b8e3a5
+    - codename: wetland-silver
+      digest: sha256:d347a77eb40752aa09c1c511a5fce1f54fbedd474d59b8f859201fadd547c469
   platform/advanced-fabric:
     releases:
     - codename: bora
