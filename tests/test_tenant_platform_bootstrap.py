@@ -11,6 +11,7 @@ EXACT_PROFILES = {
     'pg-re8ch-exact-access': 'agent-runtime-exact-pg-re8ch-mcp',
     'catalog-runtime-exact-access': 'agent-runtime-exact-catalog-runtime-manager',
     'tenant-service-api-exact-access': 'agent-runtime-exact-tenant-service-api-manager',
+    'doubao-auth-exact-access': 'agent-runtime-exact-doubao-auth',
 }
 ALL_PROFILES = ('seed-access', 'tenant-plugin-route', *EXACT_PROFILES, 'pg-re8ch-credential-access', 'pg-re8ch-admin-credential-access')
 DOMAIN_ACCESS_PROFILE = 'agent-domain-access'
@@ -20,7 +21,7 @@ ALL_PROFILES = (*ALL_PROFILES, DOMAIN_ACCESS_PROFILE, TOOLHIVE_DOMAIN_ACCESS_PRO
 def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
     text=(ROOT/'.github/workflows/tenant-platform-bootstrap.yml').read_text()
     assert ('options: [seed-access, tenant-plugin-route, pg-re8ch-exact-access, pg-re8ch-credential-access, pg-re8ch-admin-credential-access, '
-            'catalog-runtime-exact-access, tenant-service-api-exact-access, '
+            'catalog-runtime-exact-access, tenant-service-api-exact-access, doubao-auth-exact-access, '
                 'agent-domain-access, toolhive-domain-access, mailbox-adoption-read]') in text
     assert 'platform-bootstrap-tenant-infrastructure' in text
     assert 'unified_bundle.py' in text and 'gitops artifact push' in text and 'cosign sign' in text
@@ -38,7 +39,7 @@ def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
     assert ('rbac.authorization.k8s.io/Role/toolhive-system/'
             'agent-runtime-domain-toolhive-system') in text
     assert ('seed-access|tenant-plugin-route|pg-re8ch-exact-access|pg-re8ch-credential-access|pg-re8ch-admin-credential-access|'
-            'catalog-runtime-exact-access|tenant-service-api-exact-access|'
+            'catalog-runtime-exact-access|tenant-service-api-exact-access|doubao-auth-exact-access|'
             'agent-domain-access|toolhive-domain-access|mailbox-adoption-read') in text
     assert 'preview_root=' in text and 'apply_root=' in text
     assert 'preview-operation.json' in text and 'apply-operation.json' in text
@@ -67,7 +68,8 @@ def test_bootstrap_profiles_are_exact_and_credential_safe():
             'apiGroup':'rbac.authorization.k8s.io', 'kind':'Group',
             'name':'re8ch:release-executor:agent-runtime'}]
         assert any(rule['verbs']==['create'] for rule in exact[1]['rules'])
-        assert all('secrets' not in rule['resources'] for rule in exact[1]['rules'])
+        if name != 'doubao-auth-exact-access':
+            assert all('secrets' not in rule['resources'] for rule in exact[1]['rules'])
         delete_rules=[rule for rule in exact[1]['rules'] if 'delete' in rule['verbs']]
         if name == 'catalog-runtime-exact-access':
             assert delete_rules == [{
@@ -226,7 +228,7 @@ def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
     assert all('secrets' not in rule['resources'] for rule in all_rules)
     bootstrap=roles['github-tenant-platform-bootstrap']['rules']
     assert {'apiGroups':['gateway.networking.k8s.io'], 'resources':['httproutes'],
-            'resourceNames':['tenant-plugin-mcp'], 'verbs':['get']} in bootstrap
+            'resourceNames':['tenant-plugin-mcp'], 'verbs':['get','patch']} in bootstrap
     assert {'apiGroups':['gateway.networking.k8s.io'], 'resources':['httproutes'],
             'verbs':['create']} in bootstrap
     assert next(rule for rule in bootstrap if rule['resources']==['roles'] and
@@ -241,6 +243,22 @@ def test_authentication_configuration_binds_only_exact_workflow():
     assert "claims.workflow_ref == 're8ch/service-backend/.github/workflows/tenant-platform-bootstrap.yml@refs/heads/main'" in text
     assert "claims.environment == 'platform-bootstrap-tenant-infrastructure'" in text
     assert "['re8ch:platform-bootstrap:tenant-infrastructure']" in text
+
+
+def test_doubao_auth_executor_is_bounded_to_one_secret_and_its_state():
+    items = docs('operations/releases/tenant-platform-bootstrap/doubao-auth-exact-access/resources.yaml')
+    role = next(item for item in items if item['kind'] == 'Role')
+    assert role['rules'] == [
+        {'apiGroups': [''], 'resources': ['configmaps'],
+         'resourceNames': ['ssa-state-agent-runtime-exact-doubao-auth'],
+         'verbs': ['get', 'patch', 'update']},
+        {'apiGroups': [''], 'resources': ['configmaps'], 'verbs': ['create']},
+        {'apiGroups': [''], 'resources': ['secrets'],
+         'resourceNames': ['tenant-doubao-auth'],
+         'verbs': ['get', 'create', 'patch', 'update']},
+    ]
+    serialized = yaml.safe_dump(role)
+    assert 'list' not in serialized and 'delete' not in serialized
 
 
 def test_legacy_domain_materializer_tracks_current_postgresql_inventory():

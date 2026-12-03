@@ -9,7 +9,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 SEED = ROOT / "operations/releases/platform-root-seed/agent-town-runtime-bootstrap.yaml"
 NETWORK_MODEL = ROOT / "operations/network/fabric/model.json"
-PINNED_AI_IMAGE = "registry.re8ch.com/image/re8ch-ai-operations@sha256:754f650180538d646b0e079b45fc6c6dbf5c747b3dd52f2fcca9c7bed735e31c"
+PINNED_AI_IMAGE = "registry.re8ch.com/image/re8ch-ai-operations@sha256:77cff2d86573d72b80051bc6aa46105f8763a99868e204a2a56a938517476625"
 sys.path.insert(0, str(ROOT / "operations/releases"))
 from unified_bundle import canonical, digest
 
