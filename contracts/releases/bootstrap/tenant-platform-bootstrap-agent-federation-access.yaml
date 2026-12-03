@@ -15,11 +15,11 @@ spec:
     issuer: https://token.actions.githubusercontent.com
   authorization:
     fieldManager: re8ch-release/agent-federation-access-bootstrap
-    resources: [rbac.authorization.k8s.io/Role]
-    objectNames: [observability-chart-birfucate-metering-agent-federation]
+    resources: [cilium.io/CiliumNetworkPolicy, rbac.authorization.k8s.io/Role]
+    objectNames: [agent-federation-controller, observability-chart-birfucate-metering-agent-federation]
     allowClusterScoped: false
-    requireExisting: true
+    requireExisting: false
     forceConflictObjects:
     - rbac.authorization.k8s.io/Role/tenant-infrastructure/observability-chart-birfucate-metering-agent-federation
-  inventory: {digest: sha256:d635b36d6977568b78f0ad2b74a9aebfca56e2e6d9a49f38b0dc8ae9929f8cf6}
+  inventory: {digest: sha256:a00c079d9ce93d532c733181fc51d6ac6bcb8b67dc89f0a389ceecb9db38164a}
   lifecycle: {prune: false, healthTimeoutSeconds: 120, protectedKinds: [Namespace, CustomResourceDefinition, PersistentVolume, PersistentVolumeClaim, StorageClass], deletionAllowlist: []}
