@@ -537,6 +537,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.robot.outputs.token }}
           DIAGNOSTICS_BINDINGS: ${{ secrets.DIAGNOSTICS_BINDINGS }}
+          KUBE_API_CA_PEM: ${{ secrets.KUBE_API_CA_PEM }}
           DIAGNOSTIC_ISSUE: ${{ inputs.diagnostic_issue }}
           DIAGNOSTIC_COMMENT: ${{ inputs.diagnostic_comment }}
         run: |
