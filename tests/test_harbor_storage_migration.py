@@ -77,6 +77,10 @@ def test_registry_runtime_uses_cephfs_and_renders_filesystem_config():
     }
     for name in ("harbor-registry", "harbor-registryctl"):
         pod = deployments[name]["spec"]["template"]["spec"]
+        assert pod["securityContext"] == {
+            "fsGroup": 10000,
+            "fsGroupChangePolicy": "OnRootMismatch",
+        }
         volumes = {item["name"]: item for item in pod["volumes"]}
         assert volumes["harbor-data"]["persistentVolumeClaim"] == {
             "claimName": "harbor-registry-cephfs"
