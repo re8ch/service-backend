@@ -27,6 +27,8 @@ spec:
     - rbac.authorization.k8s.io/RoleBinding
     objectNames:
     - tenant-api-mailbox-adoption-read
+    forceConflictObjects:
+    - rbac.authorization.k8s.io/Role/re8ch-default/tenant-api-mailbox-adoption-read
     allowClusterScoped: false
     requireExisting: false
   inventory:
