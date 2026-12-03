@@ -409,6 +409,10 @@
         "scan": {
           "type": "boolean"
         },
+        "source_credential_ref": {
+          "description": "Optional opaque repository-bound GitHub source authorization; raw tokens are forbidden",
+          "type": "string"
+        },
         "sign": {
           "type": "boolean"
         },
