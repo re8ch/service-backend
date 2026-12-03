@@ -43,6 +43,26 @@ def test_functions_zone_is_delegation_ready_and_access_stays_on_subaccess():
     assert "sub.access.re8ch.com" in personal_access
 
 
+def test_direct_personal_access_listeners_use_the_host_egress():
+    data_plane = list(yaml.safe_load_all(
+        (ROOT / "clusters/re8ch/components/personal-access/data-plane.yaml").read_text()
+    ))
+    edge_access = list(yaml.safe_load_all(
+        (ROOT / "clusters/re8ch/components/personal-access/edge-access-anytls.yaml").read_text()
+    ))
+    configs = {
+        item["metadata"]["name"]: item["data"]["config.yaml"]
+        for item in data_plane + edge_access
+        if item and item.get("kind") == "ConfigMap"
+    }
+
+    for name in ("personal-access-mihomo", "edge-access-anytls"):
+        config = configs[name]
+        assert "proxy: DIRECT" in config
+        assert "MATCH,DIRECT" in config
+        assert "NODE-SMART-EGRESS" not in config
+
+
 def test_tenant_preview_zone_has_authority_without_ungated_hosts():
     documents = list(yaml.safe_load_all((ROOT / "platform/public-edge-manager/release.yaml").read_text()))
     release = next(item for item in documents if item.get("kind") == "HelmRelease")
