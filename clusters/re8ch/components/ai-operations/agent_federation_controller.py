@@ -162,6 +162,16 @@ def task_ref(repository: str, number: int) -> str:
     return f"github:{repository}:{number}"
 
 
+def dispatch_github_workflow(repository: str, workflow: str, ref: str, inputs: dict[str, str]) -> None:
+    """Dispatch one allowlisted repository workflow as the Delivery App."""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+\.ya?ml", workflow):
+        raise ValueError("invalid workflow name")
+    token = installation_token(repository, "delivery")
+    github_json(f"/repos/{repository}/actions/workflows/{workflow}/dispatches", token, "POST", {
+        "ref": ref, "inputs": inputs,
+    })
+
+
 def publish_issue(repository: str, issue: dict[str, Any], event_id: str) -> None:
     labels = [str(item.get("name", "")) for item in issue.get("labels", []) if item.get("name")]
     if INTAKE_LABEL not in labels or issue.get("state") != "open":
@@ -191,13 +201,10 @@ def safe_name(run_ref: str) -> str:
 
 def dispatch_arc(item: dict[str, Any]) -> str:
     repository = str(item["sourceRepo"])
-    token = installation_token(repository, "delivery")
-    github_json(f"/repos/{repository}/actions/workflows/{ARC_WORKFLOW}/dispatches", token, "POST", {
-        "ref": ARC_REF, "inputs": {
+    dispatch_github_workflow(repository, ARC_WORKFLOW, ARC_REF, {
             "run_ref": item["runRef"], "task_ref": item["taskRef"],
             "agent_ref": item["parentAgentRef"], "source_url": item.get("sourceUrl") or "",
             "task_title": str(item.get("title") or "")[:200],
-        },
     })
     return f"github-actions://{repository}/workflow/{ARC_WORKFLOW}/dispatch/{urllib.parse.quote(item['runRef'], safe='')}"
 

@@ -52,6 +52,27 @@ def test_safe_name_is_stable_and_dns_compatible():
     assert first.startswith("agent-") and len(first) < 63
 
 
+def test_dispatch_github_workflow_uses_delivery_app(monkeypatch):
+    calls = []
+    monkeypatch.setattr(controller, "installation_token", lambda repository, purpose: calls.append((repository, purpose)) or "token")
+    monkeypatch.setattr(controller, "github_json", lambda *args: calls.append(args))
+    controller.dispatch_github_workflow("re8ch/service-backend", "agent-town-issue-materialize.yml", "main", {
+        "task_ref": "planner:42", "agent_ref": "centurion-quasar", "title": "Plan", "body": "Body",
+    })
+    assert calls[0] == ("re8ch/service-backend", "delivery")
+    assert calls[1][0] == "/repos/re8ch/service-backend/actions/workflows/agent-town-issue-materialize.yml/dispatches"
+    assert calls[1][1:3] == ("token", "POST")
+
+
+def test_dispatch_github_workflow_rejects_path_traversal():
+    try:
+        controller.dispatch_github_workflow("re8ch/service-backend", "../workflow.yml", "main", {})
+    except ValueError as exc:
+        assert str(exc) == "invalid workflow name"
+    else:
+        raise AssertionError("invalid workflow was accepted")
+
+
 def test_dispatch_pending_does_not_head_of_line_block(monkeypatch):
     entered = threading.Barrier(3)
     completed = []
