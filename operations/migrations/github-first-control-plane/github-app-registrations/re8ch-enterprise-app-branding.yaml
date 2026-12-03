@@ -1,0 +1,103 @@
+apiVersion: coordination.re8ch.com/github-app-branding/v1alpha1
+kind: GitHubAppBranding
+metadata:
+  name: re8ch-enterprise-apps
+  observedAt: "2026-12-04T00:05:00+08:00"
+spec:
+  owner: {type: enterprise, slug: re8ch}
+  shared:
+    homepageUrl: https://github.com/re8ch/service-backend
+    installationVisibility: re8ch-enterprise-organizations-only
+    oauthOnInstall: false
+    deviceFlow: false
+    webhook:
+      active: false
+      url: null
+      activationGate: [public-route, hmac-secret-in-approved-broker, real-delivery]
+    profilePage: required
+    termsSupportPrivacy: inherited-github-third-party-notices
+  apps:
+  - slug: re8ch-enterprise-governance
+    appId: 5684168
+    role: reviewed-governance
+    badgeColor: "#26145f"
+    avatar: assets/re8ch-enterprise-governance-enterprise.png
+    avatarSha256: 2707561760afd90c7c5a27c79560ab670f82b88f2fdc3bd06bd35a4c03ac5918
+    observedAvatar: custom-enterprise-overlay
+    enterpriseInstallation: {state: installed, installationId: 180243962}
+    permissionReadback: {count: 64, disposition: drift-blocks-agent-push}
+  - slug: re8ch-enterprise-delivery
+    appId: 5684175
+    role: build-release-and-repository-delivery
+    badgeColor: "#075de8"
+    avatar: assets/re8ch-enterprise-delivery-enterprise.png
+    avatarSha256: 418e42a26f2233ebec6e5b81a73d5fac4e1f1ca4b316547259e4f736b77b81f6
+    observedAvatar: custom-enterprise-overlay
+    organizationInstallation:
+      target: re8ch
+      state: installed
+      installationId: 188596145
+    credentials:
+      privateKeySecret: RE8CH_ENTERPRISE_DELIVERY_APP_PRIVATE_KEY
+      appIdVariable: RE8CH_ENTERPRISE_DELIVERY_APP_ID
+      installationIdVariable: RE8CH_ENTERPRISE_DELIVERY_INSTALLATION_ID
+      localPlaintextKey: removed-after-secret-write
+    tokenProbe:
+      endpoint: /app/installations/188596145/access_tokens
+      result: http-201
+      repositorySelection: selected
+    permissionReadback: {count: 16, contents: write, pullRequests: write}
+  - slug: re8ch-enterprise-security
+    appId: 5684183
+    role: security-observation-and-remediation
+    badgeColor: "#b3092f"
+    avatar: assets/re8ch-enterprise-security-enterprise.png
+    avatarSha256: d3155634e3cba9ab87024df30af45c87fef37550b3c724dc87b4d39960dca801
+    observedAvatar: custom-enterprise-overlay
+    permissionReadback: {count: 7}
+  - slug: re8ch-enterprise-collaboration
+    appId: 5684186
+    role: issues-pull-requests-projects-and-discussions
+    badgeColor: "#6d28d9"
+    avatar: assets/re8ch-enterprise-collaboration-enterprise.png
+    avatarSha256: 75cf35b66b8dcf7351f4b7c9f14a165e59553cd759f80e283f12fab6d03c3d18
+    observedAvatar: custom-enterprise-overlay
+    permissionReadback: {count: 6}
+  - slug: re8ch-enterprise-developer-ai
+    appId: 5684190
+    role: agent-copilot-model-and-development-environments
+    badgeColor: "#007f72"
+    avatar: assets/re8ch-enterprise-developer-ai-enterprise.png
+    avatarSha256: c41cdf4854bf831d804e1f4f9bec047179ae97c4742e72d20acac1807c002010
+    observedAvatar: custom-enterprise-overlay
+    permissionReadback: {count: 12}
+  - slug: re8ch-enterprise-identity
+    appId: 5684192
+    role: enterprise-identity-and-access-governance
+    badgeColor: "#5520b7"
+    avatar: assets/re8ch-enterprise-identity-enterprise.png
+    avatarSha256: bd623656bd7a74567f2b248e83e07afc84d0a80632bcad887dfdc5380c7fde2b
+    observedAvatar: custom-enterprise-overlay
+    enterpriseInstallation: {state: not-installed}
+    permissionReadback: {count: 11}
+  - slug: re8ch-enterprise-billing
+    appId: 5684196
+    role: billing-license-budget-and-usage-governance
+    badgeColor: "#087443"
+    avatar: assets/re8ch-enterprise-billing-enterprise.png
+    avatarSha256: ecb108645bbb662184c47b6c94d4a3a0b51443b2465de88ba4a522b65f914dd4
+    observedAvatar: custom-enterprise-overlay
+    enterpriseInstallation: {state: not-installed}
+    permissionReadback: {count: 4}
+  promotion:
+    enterpriseMark:
+      asset: assets/re8ch-enterprise-mark.png
+      sha256: bc2aceec6d206d1452aff5f3838b1d1bbe8c5c9712690dc45d881380403199d6
+      composition: lower-left-lower-layer
+    publicProfiles: enabled
+    differentiators: [display-name, role-description, avatar, badge-color]
+    prohibitedClaims:
+    - stalwart-email-is-a-github-user
+    - per-commit-dynamic-github-app-slug
+    - enterprise-installation-implies-repository-delivery
+    - grant-active-is-runtime-completion
