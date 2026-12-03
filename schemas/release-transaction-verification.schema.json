@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://re8ch.com/schemas/release-transaction-verification.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "transactionDigest",
+    "attemptId",
+    "observedAt",
+    "readback",
+    "consumerProbe",
+    "negativeAuthorizationProbe",
+    "evidenceRef"
+  ],
+  "properties": {
+    "transactionDigest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "attemptId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "observedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "readback": {
+      "type": "boolean"
+    },
+    "consumerProbe": {
+      "type": "boolean"
+    },
+    "negativeAuthorizationProbe": {
+      "type": "boolean"
+    },
+    "evidenceRef": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    }
+  }
+}

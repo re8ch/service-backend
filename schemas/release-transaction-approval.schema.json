@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://re8ch.com/schemas/release-transaction-approval.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "transactionDigest",
+    "stage",
+    "actor",
+    "policy",
+    "policyRef",
+    "approvedAt",
+    "expiresAt",
+    "evidenceRef"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "transactionDigest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "stage": {
+      "const": "execute"
+    },
+    "actor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "policy": {
+      "enum": [
+        "protected-environment",
+        "single-operator"
+      ]
+    },
+    "policyRef": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "approvedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expiresAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "evidenceRef": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "revokedBy": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    }
+  }
+}

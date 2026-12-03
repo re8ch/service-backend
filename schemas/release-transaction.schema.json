@@ -1,0 +1,442 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://re8ch.com/schemas/release-transaction.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "transactionId",
+    "transactionDigest",
+    "tenant",
+    "inputs",
+    "state",
+    "events",
+    "approvals",
+    "attempts",
+    "createdAt",
+    "updatedAt"
+  ],
+  "properties": {
+    "apiVersion": {
+      "const": "delivery.re8ch.com/release-transaction/v1alpha1"
+    },
+    "transactionId": {
+      "type": "string",
+      "pattern": "^txn_[0-9a-f]{64}$"
+    },
+    "transactionDigest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "tenant": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "inputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "releaseId",
+        "clusterRef",
+        "clusterBindingDigest",
+        "authority",
+        "contractDigest",
+        "artifact",
+        "dependencyLockDigest",
+        "inventory"
+      ],
+      "properties": {
+        "releaseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "clusterRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "clusterBindingDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "authority": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "contractDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "artifact": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "reference",
+            "payloadDigest",
+            "sourceCommit",
+            "signer",
+            "issuer"
+          ],
+          "properties": {
+            "reference": {
+              "type": "string",
+              "pattern": "^oci://[^@]+@sha256:[0-9a-f]{64}$"
+            },
+            "payloadDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "sourceCommit": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            },
+            "signer": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "issuer": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            }
+          }
+        },
+        "dependencyLockDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "inventory": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        }
+      }
+    },
+    "state": {
+      "enum": [
+        "Draft",
+        "Validated",
+        "Signed",
+        "AwaitingPrerequisite",
+        "ReadyToExecute",
+        "Executing",
+        "OutcomeUnknown",
+        "Applied",
+        "ReadBackVerified",
+        "ConsumerVerified",
+        "Rejected",
+        "Cancelled"
+      ]
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "from",
+          "to",
+          "at",
+          "durationSeconds",
+          "evidenceRef"
+        ],
+        "properties": {
+          "from": {
+            "enum": [
+              "Draft",
+              "Validated",
+              "Signed",
+              "AwaitingPrerequisite",
+              "ReadyToExecute",
+              "Executing",
+              "OutcomeUnknown",
+              "Applied",
+              "ReadBackVerified",
+              "ConsumerVerified",
+              "Rejected",
+              "Cancelled"
+            ]
+          },
+          "to": {
+            "enum": [
+              "Draft",
+              "Validated",
+              "Signed",
+              "AwaitingPrerequisite",
+              "ReadyToExecute",
+              "Executing",
+              "OutcomeUnknown",
+              "Applied",
+              "ReadBackVerified",
+              "ConsumerVerified",
+              "Rejected",
+              "Cancelled"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "durationSeconds": {
+            "type": "number",
+            "minimum": 0
+          },
+          "evidenceRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        }
+      }
+    },
+    "approvals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "transactionDigest",
+          "stage",
+          "actor",
+          "policy",
+          "policyRef",
+          "approvedAt",
+          "expiresAt",
+          "evidenceRef"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "transactionDigest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "stage": {
+            "const": "execute"
+          },
+          "actor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "policy": {
+            "enum": [
+              "protected-environment",
+              "single-operator"
+            ]
+          },
+          "policyRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "approvedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "evidenceRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "revokedBy": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        }
+      }
+    },
+    "attempts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "key",
+          "startedAt",
+          "state"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "enum": [
+              "Draft",
+              "Validated",
+              "Signed",
+              "AwaitingPrerequisite",
+              "ReadyToExecute",
+              "Executing",
+              "OutcomeUnknown",
+              "Applied",
+              "ReadBackVerified",
+              "ConsumerVerified",
+              "Rejected",
+              "Cancelled"
+            ]
+          },
+          "finishedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "evidenceRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        }
+      }
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "preflight": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "transactionDigest",
+        "dependencyLockDigest",
+        "observedAt",
+        "expiresAt",
+        "evidenceRef",
+        "blockers"
+      ],
+      "properties": {
+        "transactionDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "dependencyLockDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "observedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "evidenceRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "blockers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "owner",
+              "evidenceRef",
+              "nextAction"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "owner": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "evidenceRef": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "nextAction": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              }
+            }
+          }
+        }
+      }
+    },
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "transactionDigest",
+        "attemptId",
+        "observedAt",
+        "readback",
+        "consumerProbe",
+        "negativeAuthorizationProbe",
+        "evidenceRef"
+      ],
+      "properties": {
+        "transactionDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "attemptId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "observedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "readback": {
+          "type": "boolean"
+        },
+        "consumerProbe": {
+          "type": "boolean"
+        },
+        "negativeAuthorizationProbe": {
+          "type": "boolean"
+        },
+        "evidenceRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      }
+    }
+  }
+}

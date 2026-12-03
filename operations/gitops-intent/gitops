@@ -7,11 +7,11 @@ case "$command" in
     shift
     exec python3 "$(dirname "$0")/plan.py" "$@"
     ;;
-  apply|status|rollback)
+  apply|status|rollback|transaction)
     exec python3 "$(dirname "$0")/cloud_client.py" "$@"
     ;;
   *)
-    echo "usage: gitops plan|apply|status|rollback ..." >&2
+    echo "usage: gitops plan|apply|status|rollback|transaction ..." >&2
     exit 2
     ;;
 esac

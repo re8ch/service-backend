@@ -28,3 +28,43 @@ def test_rollback_requires_remote_identity_and_explicit_history_receipt():
                     env={"GITOPS_CLOUD_URL": "", "GITOPS_TOKEN": ""})
     assert result.returncode == 2
     assert "short-lived" in json.loads(result.stderr)["error"]
+
+
+def test_transaction_status_and_resume_use_exact_api_contract():
+    import http.server
+    import threading
+    requests = []
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append(('GET', self.path, None, self.headers.get('Authorization')))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"state":"AwaitingPrerequisite","canResume":false}')
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            requests.append(('POST', self.path, body, self.headers.get('Authorization')))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"state":"Executing","canResume":false}')
+        def log_message(self, *args):
+            pass
+    server = http.server.HTTPServer(('127.0.0.1', 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    env = {'GITOPS_CLOUD_URL': 'http://127.0.0.1:' + str(server.server_port), 'GITOPS_TOKEN': 'test-only-token'}
+    tid = 'txn_' + 'a' * 64
+    digest = 'sha256:' + 'a' * 64
+    try:
+        status = invoke('transaction', 'status', tid, env=env)
+        assert status.returncode == 0 and json.loads(status.stdout)['state'] == 'AwaitingPrerequisite'
+        result = invoke('transaction', 'resume', tid, '--digest', digest,
+                        '--idempotency-key', 'request-0000000001', env=env)
+        assert result.returncode == 0 and json.loads(result.stdout)['state'] == 'Executing'
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
+    assert requests == [('GET', '/v1/gitops/transactions/' + tid, None, 'Bearer test-only-token'),
+                        ('POST', '/v1/gitops/transactions/' + tid + '/resume',
+                         {'transactionDigest': digest, 'idempotencyKey': 'request-0000000001'}, 'Bearer test-only-token')]
+    assert 'test-only-token' not in status.stdout + result.stdout
