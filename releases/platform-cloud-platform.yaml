@@ -1,10 +1,10 @@
 apiVersion: delivery.re8ch.com/v1alpha1
 kind: DomainRelease
 module: platform/cloud-platform
-codename: tundra-silver
+codename: atoll-umber
 bundle:
   url: oci://registry.re8ch.com/gitops-controlplane/platform-cloud-platform
-  digest: sha256:d734a615ca24f398a0a8526b3aca8069c8d57cdf14a82b729963c8c581b8e3a5
+  digest: sha256:500d8f88dc13cf911d8d629d9cb15d7c5ab4b40f34e76848d680e85445bd3f79
   signature: github-attestation
   identity: https://github.com/re8ch/service-backend/.github/workflows/domain-oci-release.yml@refs/heads/main
   issuer: https://token.actions.githubusercontent.com
