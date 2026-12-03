@@ -220,13 +220,13 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
             if (replay_decision(original_path,contract_path)!='eligible'
                     or accepted_before.get('clusterRef','re8ch')!='re8ch'
                     or accepted_before.get('acceptedDigest')!=oci_digest
-                    or accepted_before.get('healthyDigest')!=oci_digest
+                    or accepted_before.get('healthyDigest') not in {None,oci_digest}
                     or accepted_before.get('payloadDigest')!=digest((artifact/'release.bundle').read_bytes())
                     or accepted_before.get('appliedDigest')!=oci_digest):
                 raise ValueError('initial establishment already accepted another digest; use the steady-state writer')
             evidence=readback(executor,profile)
             return {**plan,'outcome':'no-op','acceptedDigest':oci_digest,'objects':evidence,
-                    'consumerVerified':False,'ownershipReturnRequired':True}
+                    'consumerVerified':False,'runtimeHealthVerified':False,'ownershipReturnRequired':True}
         original_path=root/'original-state.json';atomic_json(original_path,original)
         context={'GITHUB_REPOSITORY':'re8ch/service-backend','GITHUB_REF':'refs/heads/main','GITHUB_SHA':revision,'GITHUB_RUN_ID':publisher_run}
         # These fields identify the verified artifact publisher, not this native execution.
@@ -263,7 +263,7 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
         if accepted['appliedDigest']!=oci_digest:
             raise ValueError('initial accepted digest was not durably read back')
         receipt={**plan,'outcome':'applied','operationId':operation['operationId'],
-                 'acceptedDigest':oci_digest,'objects':evidence,'consumerVerified':False,'ownershipReturnRequired':True}
+                 'acceptedDigest':oci_digest,'objects':evidence,'consumerVerified':False,'runtimeHealthVerified':False,'ownershipReturnRequired':True}
         atomic_json(root/'receipt.json',receipt)
         (root/'in-flight.json').unlink()
         return receipt

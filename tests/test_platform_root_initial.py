@@ -111,3 +111,57 @@ def test_cli_creates_fixed_pull_output_before_transport(monkeypatch, tmp_path, c
     initial.main()
     assert len(calls) == 1
     assert json.loads(capsys.readouterr().out)['outcome'] == 'planned'
+
+
+@pytest.mark.parametrize('mutation', [None, 'blocked', 'suspended', 'payloadDigest', 'inventoryDigest', 'clusterRef', 'releaseId', 'acceptedDigest', 'bundleReference'])
+def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tmp_path, mutation):
+    from unified_bundle import object_identity
+    profile = 'initial-projection-consumer'
+    artifact = tmp_path/'artifact'
+    initial.compile_profile(profile, artifact)
+    live, writes = {}, []
+    class Fake(initial.Executor):
+        def command(self, argv, stdin=None, timeout=60):
+            if argv[1] == 'get':
+                kind, name = argv[2:4]
+                found = next((value for value in live.values() if value['kind'].lower() == kind.lower() and value['metadata']['name'] == name), None)
+                if found is None and '--ignore-not-found' in argv:
+                    return SimpleNamespace(stdout='')
+                assert found is not None, argv
+                return SimpleNamespace(stdout=json.dumps(found), returncode=0)
+            if argv[1] == 'apply':
+                desired = json.loads(stdin)
+                if '--dry-run=server' not in argv:
+                    desired['metadata'].update(uid='fixed-uid',resourceVersion='1')
+                    live[object_identity(desired)] = desired
+                    writes.append(object_identity(desired))
+                return SimpleNamespace(stdout='{}')
+            if argv[1] == 'patch':
+                patch = json.loads(Path(argv[-1]).read_text())
+                found = next(value for value in live.values() if value['kind'] == 'ConfigMap')
+                found.setdefault('data',{}).update(patch['data'])
+                writes.append('state')
+                return SimpleNamespace(stdout='{}')
+            raise AssertionError(argv)
+    monkeypatch.setattr(initial,'STATE_ROOT',tmp_path/'state')
+    monkeypatch.setattr(initial,'verified_source',lambda *args: None)
+    monkeypatch.setattr(initial,'prepare',lambda *args: {'planHash':'sha256:reviewed'})
+    executor = Fake()
+    args = (profile,'sha256:'+'a'*64,'a'*40,'1','issue://re8ch/service-backend/4140','audit://window',artifact,'sha256:reviewed')
+    first = initial.execute(*args,executor=executor)
+    assert first['outcome'] == 'applied' and first['consumerVerified'] is False
+    state = json.loads(next(v for v in live.values() if v['kind']=='ConfigMap')['data']['accepted-state.json'])
+    assert 'healthyDigest' not in state
+    assert state['acceptedDigest'] == state['appliedDigest'] == args[1]
+    writes.clear()
+    if mutation:
+        state[mutation] = True if mutation in {'blocked','suspended'} else ('sha256:'+'b'*64 if mutation.endswith('Digest') else 'different')
+        next(v for v in live.values() if v['kind']=='ConfigMap')['data']['accepted-state.json'] = json.dumps(state)
+        with pytest.raises(Exception):
+            initial.execute(*args,executor=executor)
+        assert not writes
+        return
+    second = initial.execute(*args,executor=executor)
+    assert second['outcome'] == 'no-op'
+    assert second['consumerVerified'] is False and second['runtimeHealthVerified'] is False
+    assert not writes
