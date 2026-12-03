@@ -340,7 +340,7 @@ func containsMCPMethod(value any, method string) bool {
 	return false
 }
 
-func isMCPMethod(r *http.Request, method string) bool {
+func isMCPDiscoveryMethod(r *http.Request) bool {
 	if r.Method != http.MethodPost || r.Body == nil {
 		return false
 	}
@@ -355,7 +355,16 @@ func isMCPMethod(r *http.Request, method string) bool {
 		return false
 	}
 	rpc, ok := request.(map[string]any)
-	return ok && rpc["method"] == method
+	if !ok {
+		return false
+	}
+	method, _ := rpc["method"].(string)
+	switch method {
+	case "initialize", "notifications/initialized", "tools/list":
+		return true
+	default:
+		return false
+	}
 }
 
 func rewriteReviewDemoToolNames(value any) bool {
@@ -608,7 +617,7 @@ func (s *server) handler() http.Handler {
 		// Doubao's version builder discovers the declared tool schemas before a
 		// user exists or can complete login. Schema discovery is public metadata;
 		// every tools/call request still follows the verified X-DB token path.
-		if r.Header.Get("X-DB-OPENID") == "" && r.Header.Get("X-DB-ACCESS-TOKEN") == "" && isMCPMethod(r, "tools/list") {
+		if r.Header.Get("X-DB-OPENID") == "" && r.Header.Get("X-DB-ACCESS-TOKEN") == "" && isMCPDiscoveryMethod(r) {
 			r = r.WithContext(context.WithValue(r.Context(), pluginPublicationKey{}, true))
 			handler := mcpRequestHandler(r, mcpHandler, modernHandler, statefulMCPHandler)
 			handler.ServeHTTP(w, r)
