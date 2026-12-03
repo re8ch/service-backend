@@ -332,6 +332,82 @@ def dispatch_pending() -> None:
         list(pool.map(reconcile_dispatch, items))
 
 
+def release_admin_identity(header: str) -> bool:
+    """Validate the original human token at the existing identity authority."""
+    if not header.startswith("Bearer ") or len(header) > 16384:
+        return False
+    token = header.removeprefix("Bearer ")
+    try:
+        encoded = token.split(".")[1]
+        token_claims = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
+        audience = token_claims.get("aud", [])
+        audiences = {audience} if isinstance(audience, str) else set(audience)
+        if os.getenv("OAUTH_AUDIENCE", "re8ch-cloud-platform-tool") not in audiences:
+            return False
+        request = urllib.request.Request(os.getenv("DEX_USERINFO_URL", "https://auth.re8ch.com/userinfo"),
+                                         headers={"Authorization": header, "Accept": "application/json"})
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=5) as response:
+            claims = json.load(response)
+        return (isinstance(claims.get("sub"), str) and bool(claims["sub"])
+                and claims["sub"] == token_claims.get("sub")
+                and isinstance(claims.get("groups"), list)
+                and os.getenv("ADMIN_GROUP", "re8ch:k8s-admins") in claims["groups"])
+    except Exception:
+        return False
+
+
+def release_dispatch_inputs(body):
+    if (not isinstance(body, dict) or set(body) != {"repository", "workflow", "ref", "inputs"}
+            or body["repository"] != "re8ch/service-backend"
+            or body["workflow"] != "main-domain-release.yml" or body["ref"] != "main"):
+        raise ValueError("invalid release dispatch authority")
+    inputs = body["inputs"]
+    fields = {"contract", "execute", "mode", "reuse_digest", "reuse_source_commit",
+              "transaction_id", "transaction_digest", "transaction_attempt_id"}
+    if (not isinstance(inputs, dict) or set(inputs) != fields
+            or inputs["execute"] is not True or inputs["mode"] != "publish"):
+        raise ValueError("invalid release dispatch inputs")
+    patterns = {"contract": r"contracts/releases/main-domain/[a-z0-9][a-z0-9-]*\.yaml",
+                "reuse_digest": r"sha256:[0-9a-f]{64}", "reuse_source_commit": r"[0-9a-f]{40}",
+                "transaction_id": r"txn_[0-9a-f]{64}", "transaction_digest": r"sha256:[0-9a-f]{64}",
+                "transaction_attempt_id": r"attempt_[0-9a-f]{64}"}
+    if any(not isinstance(inputs[key], str) or not re.fullmatch(pattern, inputs[key])
+           for key, pattern in patterns.items()):
+        raise ValueError("invalid release dispatch binding")
+    if inputs["transaction_id"] != "txn_" + inputs["transaction_digest"].removeprefix("sha256:"):
+        raise ValueError("release transaction digest mismatch")
+    return inputs
+
+
+def claim_release_dispatch(inputs, authorization):
+    """Atomically consume the durable journal reservation before contacting GitHub."""
+    origin = "http://re8ch-release-journal.ai-operations.svc.cluster.local:19443"
+    path = "/v1/gitops/transactions/" + inputs["transaction_id"]
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    def call(method, suffix="", body=None):
+        req = urllib.request.Request(origin + path + suffix, method=method,
+            data=None if body is None else json.dumps(body).encode(),
+            headers={"Authorization": authorization, "Content-Type": "application/json"})
+        with opener.open(req, timeout=5) as response:
+            raw = response.read(1024 * 1024 + 1)
+            if len(raw) > 1024 * 1024:
+                raise ValueError("journal response too large")
+            return json.loads(raw)
+    journal = call("GET")
+    immutable = journal["inputs"]
+    attempt = journal["attempts"][-1]
+    if (journal["transactionDigest"] != inputs["transaction_digest"]
+            or journal["state"] != "AwaitingApproval" or attempt["id"] != inputs["transaction_attempt_id"]
+            or immutable["artifact"]["reference"].rsplit("@", 1)[1] != inputs["reuse_digest"]
+            or immutable["artifact"]["sourceCommit"] != inputs["reuse_source_commit"]
+            or "contracts/releases/main-domain/" + immutable["releaseId"] + ".yaml" != inputs["contract"]):
+        raise ValueError("journal reservation mismatch")
+    claimed = call("POST", "/dispatch-claim", {
+        "transactionDigest": inputs["transaction_digest"], "attemptId": inputs["transaction_attempt_id"]})
+    if claimed != {"claimed": True}:
+        raise ValueError("journal dispatch already claimed")
+
+
 class WebhookHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/healthz":
@@ -340,6 +416,8 @@ class WebhookHandler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
+        if self.path == "/v1/releases/dispatch":
+            return self.release_dispatch()
         if self.path != "/hooks/github" or not WEBHOOK_SECRET:
             self.send_error(503 if not WEBHOOK_SECRET else 404); return
         length = min(int(self.headers.get("Content-Length", "0")), 1024 * 1024)
@@ -355,6 +433,32 @@ class WebhookHandler(BaseHTTPRequestHandler):
         if event in {"issues", "pull_request"} and repository in REPOSITORIES and isinstance(issue, dict):
             publish_issue(repository, issue, "webhook-" + delivery)
         self.send_response(202); self.end_headers()
+
+    def release_dispatch(self):
+        def reply(status, payload):
+            raw = json.dumps(payload).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+        if not release_admin_identity(self.headers.get("Authorization", "")):
+            return reply(403, {"error": "release_dispatch_unauthorized"})
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 16384:
+                return reply(413, {"error": "release_dispatch_body_size"})
+            body = json.loads(self.rfile.read(length))
+            inputs = release_dispatch_inputs(body)
+        except (ValueError, TypeError):
+            return reply(400, {"error": "release_dispatch_invalid_request"})
+        try:
+            claim_release_dispatch(inputs, self.headers.get("Authorization", ""))
+            dispatch_github_workflow("re8ch/service-backend", "main-domain-release.yml", "main", inputs)
+        except Exception:
+            # A lost GitHub response may already have dispatched. Never retry here.
+            return reply(503, {"error": "release_dispatch_outcome_unknown"})
+        return reply(202, {"dispatchRef": "github-workflow-dispatch:" + inputs["transaction_attempt_id"]})
 
     def log_message(self, fmt, *args):
         LOG.info("webhook " + fmt, *args)

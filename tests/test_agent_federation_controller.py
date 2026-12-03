@@ -96,3 +96,98 @@ def test_dispatch_pending_does_not_head_of_line_block(monkeypatch):
     monkeypatch.setitem(controller.DISPATCHERS, "arc-copilot", dispatch)
     controller.dispatch_pending()
     assert sorted(completed) == ["run-0", "run-1", "run-2"]
+
+
+def test_release_dispatch_http_authentication_and_exact_authority(monkeypatch):
+    import base64
+    import io
+    import json
+    import urllib.error
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+    real_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def token(aud='re8ch-cloud-platform-tool', sub='admin-human'):
+        payload = base64.urlsafe_b64encode(json.dumps({'aud':aud,'sub':sub}).encode()).decode().rstrip('=')
+        return 'Bearer header.' + payload + '.signature'
+    calls = []
+    class Reply(io.BytesIO):
+        pass
+    class IdentityOpener:
+        def open(self, req, timeout):
+            auth = req.get_header('Authorization')
+            if auth == token(sub='denied'):
+                return Reply(b'{"sub":"denied","groups":[]}')
+            if auth != token():
+                raise OSError('private identity error')
+            return Reply(b'{"sub":"admin-human","groups":["re8ch:k8s-admins"]}')
+    monkeypatch.setattr(controller.urllib.request, 'build_opener', lambda *args: IdentityOpener())
+    monkeypatch.setattr(controller, 'claim_release_dispatch', lambda inputs, auth: calls.append(('claim', inputs, auth)))
+    monkeypatch.setattr(controller, 'dispatch_github_workflow', lambda *args: calls.append(('dispatch', args)))
+    server = ThreadingHTTPServer(('127.0.0.1',0), controller.WebhookHandler)
+    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    inputs = {'contract':'contracts/releases/main-domain/main-identity.yaml', 'execute':True,
+              'mode':'publish', 'reuse_digest':'sha256:'+'a'*64, 'reuse_source_commit':'b'*40,
+              'transaction_id':'txn_'+'c'*64, 'transaction_digest':'sha256:'+'c'*64,
+              'transaction_attempt_id':'attempt_'+'d'*64}
+    body = {'repository':'re8ch/service-backend','workflow':'main-domain-release.yml','ref':'main','inputs':inputs}
+    def request(value=body, auth=None):
+        req = urllib.request.Request('http://127.0.0.1:'+str(server.server_port)+'/v1/releases/dispatch',
+            method='POST', data=json.dumps(value).encode(), headers={'Content-Type':'application/json', **({'Authorization':auth} if auth else {})})
+        try:
+            with real_opener.open(req, timeout=2) as response:
+                return response.status, json.load(response)
+        except urllib.error.HTTPError as error:
+            return error.code, json.load(error)
+    try:
+        assert request()[0] == 403
+        assert request(auth=token(aud='wrong-audience'))[0] == 403
+        assert request(auth=token(sub='denied'))[0] == 403
+        for invalid in [dict(body,repository='other/repository'), dict(body,workflow='other.yml'),
+                        dict(body,ref='feature'), dict(body,inputs={**inputs,'reviewed_takeover':True}),
+                        dict(body,inputs={**inputs,'mode':'reset'}), dict(body,inputs={**inputs,'execute':'true'})]:
+            assert request(invalid, token())[0] == 400
+        assert calls == []
+        status, result = request(auth=token())
+        assert status == 202 and result == {'dispatchRef':'github-workflow-dispatch:'+inputs['transaction_attempt_id']}
+        assert calls[0][0] == 'claim' and calls[1] == ('dispatch', ('re8ch/service-backend','main-domain-release.yml','main',inputs))
+        assert 'signature' not in str(result)
+        monkeypatch.setattr(controller, 'claim_release_dispatch', lambda *args: (_ for _ in ()).throw(ValueError('claimed already')))
+        assert request(auth=token())[0] == 503
+        assert len(calls) == 2
+    finally:
+        server.shutdown(); worker.join(); server.server_close()
+
+
+def test_release_dispatch_claim_matches_durable_attempt(monkeypatch):
+    import io
+    import json
+    inputs = {'contract':'contracts/releases/main-domain/main-identity.yaml','execute':True,'mode':'publish',
+              'reuse_digest':'sha256:'+'a'*64,'reuse_source_commit':'b'*40,
+              'transaction_id':'txn_'+'c'*64,'transaction_digest':'sha256:'+'c'*64,
+              'transaction_attempt_id':'attempt_'+'d'*64}
+    journal = {'inputs':{'releaseId':'main-identity','artifact':{'reference':'oci://registry/x@'+inputs['reuse_digest'],'sourceCommit':inputs['reuse_source_commit']}},
+               'state':'AwaitingApproval','transactionDigest':inputs['transaction_digest'],
+               'attempts':[{'id':inputs['transaction_attempt_id']}]}
+    requests = []
+    class Reply(io.BytesIO):
+        pass
+    class Opener:
+        def open(self, req, timeout):
+            requests.append(req)
+            return Reply(json.dumps(journal if req.method=='GET' else {'claimed':True}).encode())
+    monkeypatch.setattr(controller.urllib.request, 'build_opener', lambda *args: Opener())
+    controller.claim_release_dispatch(inputs, 'Bearer fixture')
+    assert [r.method for r in requests] == ['GET','POST']
+    assert requests[1].full_url.endswith('/dispatch-claim')
+    assert json.loads(requests[1].data) == {'transactionDigest':inputs['transaction_digest'],'attemptId':inputs['transaction_attempt_id']}
+    journal['state'] = 'OutcomeUnknown'
+    requests.clear()
+    try:
+        controller.claim_release_dispatch(inputs,'Bearer fixture')
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('unknown outcome was dispatched')
+    assert len(requests)==1

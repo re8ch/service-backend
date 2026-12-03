@@ -653,6 +653,11 @@
       {
         "kind": "Deployment",
         "namespace": "ai-operations",
+        "name": "re8ch-release-journal"
+      },
+      {
+        "kind": "Deployment",
+        "namespace": "ai-operations",
         "name": "re8ch-ssh-broker"
       }
     ]

@@ -1,0 +1,96 @@
+{
+  "selectedContract": "sha256:9968613e037cb4d04846ec9cf6d9ad6b193b34ddcd0ea5149d8e58e1d090f422",
+  "nodes": {
+    "sha256:716791ef1355c8d0186df68d25e63a7a922152ab4db7f8b89d4332ad6cd22d13": {
+      "id": "authority",
+      "kind": "authority",
+      "repository": "re8ch/service-backend",
+      "workflow": ".github/workflows/main-domain-release.yml",
+      "revision": "dddddddddddddddddddddddddddddddddddddddd",
+      "valueDigest": "sha256:3b7a96b9be0bda866f67e96f2d8f28811f8a218b8690f63168a03ac955468246",
+      "dependencies": []
+    },
+    "sha256:5441d7c41ddfda379dfb233099c6b361975810ecdf75fc752f6605ae88f8392b": {
+      "id": "consumer-schema",
+      "kind": "consumer-schema",
+      "repository": "re8ch/service-backend",
+      "workflow": ".github/workflows/main-domain-release.yml",
+      "revision": "dddddddddddddddddddddddddddddddddddddddd",
+      "valueDigest": "sha256:e14347595f9fa68ef2a03a4c63b21ba12dc7dc8df0a0a4d51e280878502bc11e",
+      "dependencies": []
+    },
+    "sha256:fbb3935d4ce64738a1cf16067a8f12ead8a1d256889e62699fe8d5d4cb063b77": {
+      "id": "migration-schema",
+      "kind": "migration-schema",
+      "repository": "re8ch/service-backend",
+      "workflow": ".github/workflows/main-domain-release.yml",
+      "revision": "dddddddddddddddddddddddddddddddddddddddd",
+      "valueDigest": "sha256:fdbebe35a861f8ff14d988939e0fe2efff43a7d6215726291099497ff800bd80",
+      "dependencies": []
+    },
+    "sha256:6f38d99ee0d202ec0c3994d94b5b26cb15811e5bc1ac0c094e47bb8423b5076e": {
+      "id": "permission-schema",
+      "kind": "permission-schema",
+      "repository": "re8ch/service-backend",
+      "workflow": ".github/workflows/main-domain-release.yml",
+      "revision": "dddddddddddddddddddddddddddddddddddddddd",
+      "valueDigest": "sha256:8f48ca903226de9a18ab5184b23a78e4d77a4907ab774f135cc32698cbf9d702",
+      "dependencies": []
+    },
+    "sha256:eef41d3a8d01baaefa787718a11abf704b153c6ac493def599a254947f5fde9a": {
+      "id": "renderer",
+      "kind": "renderer",
+      "repository": "re8ch/service-backend",
+      "workflow": ".github/workflows/main-domain-release.yml",
+      "revision": "dddddddddddddddddddddddddddddddddddddddd",
+      "valueDigest": "sha256:5ad72ad932433c5dc94876a434ae53ed8b00b7a01b54917ab571dd70bb6738e8",
+      "dependencies": []
+    },
+    "sha256:c3bcf0330f3a2d1c47f83346700aa182e85da195994d87a7fa5ee8817addc643": {
+      "id": "root-seed",
+      "kind": "root-seed",
+      "repository": "re8ch/service-backend",
+      "workflow": ".github/workflows/main-domain-release.yml",
+      "revision": "dddddddddddddddddddddddddddddddddddddddd",
+      "valueDigest": "sha256:8205ff31e46c62694cddd207662088bcc213e30a7e3feaffee61c5c35bd1af5a",
+      "dependencies": []
+    },
+    "sha256:3df7a63d9e20e650b1ff05ad2054d26af55ad99edf4a6302330ded716b8be231": {
+      "id": "runtime-image",
+      "kind": "runtime-image",
+      "repository": "re8ch/service-backend",
+      "workflow": ".github/workflows/main-domain-release.yml",
+      "revision": "dddddddddddddddddddddddddddddddddddddddd",
+      "valueDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "dependencies": []
+    },
+    "sha256:9968613e037cb4d04846ec9cf6d9ad6b193b34ddcd0ea5149d8e58e1d090f422": {
+      "id": "contract",
+      "kind": "contract",
+      "repository": "re8ch/service-backend",
+      "workflow": ".github/workflows/main-domain-release.yml",
+      "revision": "dddddddddddddddddddddddddddddddddddddddd",
+      "valueDigest": "sha256:c6e519349b765f6a7795e7c2a19b5fb6082578adfd4a6ce78c143af34799841b",
+      "dependencies": [
+        "sha256:3df7a63d9e20e650b1ff05ad2054d26af55ad99edf4a6302330ded716b8be231",
+        "sha256:5441d7c41ddfda379dfb233099c6b361975810ecdf75fc752f6605ae88f8392b",
+        "sha256:6f38d99ee0d202ec0c3994d94b5b26cb15811e5bc1ac0c094e47bb8423b5076e",
+        "sha256:716791ef1355c8d0186df68d25e63a7a922152ab4db7f8b89d4332ad6cd22d13",
+        "sha256:c3bcf0330f3a2d1c47f83346700aa182e85da195994d87a7fa5ee8817addc643",
+        "sha256:eef41d3a8d01baaefa787718a11abf704b153c6ac493def599a254947f5fde9a",
+        "sha256:fbb3935d4ce64738a1cf16067a8f12ead8a1d256889e62699fe8d5d4cb063b77"
+      ]
+    }
+  },
+  "scope": {
+    "organization": "admin",
+    "cluster": "re8ch",
+    "namespace": "transaction-sandbox",
+    "clusterBindingDigest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  },
+  "consumerExpectation": {
+    "descriptorEpoch": "sha256:c41c2d593f96248f7e3a5b3dd6506e6e7bde282908231d62b3b6fdfa93b6b32a",
+    "schemaHash": "e14347595f9fa68ef2a03a4c63b21ba12dc7dc8df0a0a4d51e280878502bc11e",
+    "tool": "transaction_sandbox_read"
+  }
+}

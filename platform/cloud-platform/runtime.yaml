@@ -37,6 +37,7 @@ spec:
             - {name: KUBERNETES_SERVER_OVERRIDE, value: "https://10.250.0.147:6443"}
             - {name: CLUSTER_BINDINGS_FILE, value: /etc/re8ch-cluster-bindings/cluster-bindings.json}
             - {name: WORKSPACE_ROOT, value: /srv/service-backend}
+            - {name: GITOPS_TRANSACTION_ORIGIN, value: "http://re8ch-release-journal.ai-operations.svc.cluster.local:19443"}
             - {name: HYPOTHESIS_STORAGE_DIRECTORY, value: /tmp/hypothesis}
             - {name: OAUTH_AUDIENCE, value: re8ch-cloud-platform-tool}
             # The non-secret PublicEdge origin is rollout-reviewed with this
@@ -111,6 +112,8 @@ spec:
   parentRefs: [{name: re8ch-gateway-canary, namespace: kube-system, sectionName: tools-wildcard-https}]
   hostnames: [operate.tools.re8ch.com]
   rules:
+    - matches: [{path: {type: PathPrefix, value: /v1/gitops/transactions}}]
+      backendRefs: [{name: re8ch-cloud-platform, port: 19443}]
     - matches: [{path: {type: Exact, value: /cloud/mcp}}]
       filters:
         - type: URLRewrite

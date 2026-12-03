@@ -801,6 +801,7 @@ rules:
   resourceNames:
   - cloud-receipt-intake
   - re8ch-cloud-platform
+  - re8ch-release-journal
   - re8ch-ssh-broker
   - stagehand-service
   resources:
