@@ -65,7 +65,7 @@ release transaction (#4140), rather than creating another event store.
 
 This primitive does not install a runtime observer, sign a lock, or wire a
 workflow gate automatically. Production adoption depends on the authoritative
-profile summary from #3712 and a trusted accepted-state adapter; current main
+profile summary from #3712 and workflow wiring of the trusted accepted-state adapter; current main
 must not be described as already enforcing a pre-approval closure gate.
 
 ## Validation
@@ -77,3 +77,50 @@ target isolation, replay and concurrent independent tenant sessions.
 measures cold/hot in-process resolution with fetch counts and concurrent tenant
 sessions. It is a synthetic resolver benchmark; it excludes network, registry,
 workflow queue, signing and real cluster execution latency.
+
+## Accepted profile consumer and executor hook
+
+`dependency_admission.py` implements the read-only consumer. It verifies the
+actual contract digest, signed product OCI digest, independently verified lock
+digest, reviewed selected-node digest, and authenticated tenant/target scope
+before reading runtime state. `require_admission` raises `DependencyBlocked`
+with a redacted owner-routed report before a calling pipeline can sign/approve.
+
+`AcceptedProfileObserver` reads the exact reviewed root-owned ConfigMap using
+`executor_summary_reader`. The profile producer must atomically publish
+`dependency-summary.json` beside `accepted-state.json` in that ConfigMap. The
+new `schemas/dependency-profile-summary.schema.json` specifies schemaVersion,
+exact scope, profileDigest, and dependency id/valueDigest/source revision. The
+profile digest must equal the actually applied, accepted, unblocked state;
+root-seed comparison uses the applied digest rather than a summary entry's
+claim. The existing accepted-state schema is also validated. The reader must
+have read-only access to this root-owned location; a tenant-writable ConfigMap
+or an uploaded JSON file is not an authoritative profile summary.
+
+One immutable snapshot is shared within each attempt, including failed reads;
+a subsequent attempt resets it. Effective permission and drift checks are
+mandatory live callbacks, not flags trusted from the summary. All observations
+are judged at completion against the freshness budget. Pass a clock callable
+(e.g. `time.time`) in real execution so API duration cannot extend proof life.
+Successful evidence includes the accepted profile operation ID and sanitized
+dependency digests/revisions, linking prerequisite acceptance to the current
+attempt without exposing payloads or credentials.
+
+`ExecutorAdmission` composes through `Executor(dependency_gate=gate)`. Its
+`load_verified_lock` callback returns the separately provenance-verified lock
+and digest; its observer factory receives verified product objects and builds
+the read-only proof adapter. Reviewed scope and selected-node digest must come
+from platform policy, not tenant request fields. The executor invokes this hook
+inside its existing writer lock after product signature verification and before
+dry-run/apply or accepted-state changes. Negative, misbound or expired reports
+cannot reach mutation. Its `last_report` is available for the caller's existing
+operation evidence artifact. Completed idempotent operations reuse their result
+without another mutation. A new operation always performs fresh admission.
+
+The hook is opt-in at the existing Python composition boundary. No production
+workflow enables it yet: #3712 still needs to publish the authoritative summary,
+reviewed per-contract policy must select the graph, and the existing signing/
+approval workflow must load a verified lock and call the same admission before
+requesting approval. The CLI executor has no flag that accepts arbitrary
+uploaded dependency proofs. These missing deployment integrations remain
+explicit blockers to closing #4138.

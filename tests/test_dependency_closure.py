@@ -173,3 +173,11 @@ def test_untrusted_runtime_messages_are_never_reported():
         'valueDigest': 'SECRET password', 'revision': 'SECRET bearer token', 'stderr': 'SECRET'},
         attempt_id='redaction', now=100)
     assert not report['ready'] and 'SECRET' not in json.dumps(report)
+
+
+def test_all_observations_are_checked_after_slow_reads_complete():
+    blobs, root, _ = fixture()
+    lock = m.Resolver(blobs.__getitem__).resolve(root, PRODUCT, SCOPE)
+    result = m.preflight(lock, observation, attempt_id='slow', now=lambda: 161)
+    assert not result['ready'] and result['checkedAt'] == 161
+    assert {f['reason'] for f in result['failures']} == {'expired-observation'}

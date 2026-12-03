@@ -211,10 +211,11 @@ class Store:
 
 class Executor:
     def __init__(self, runner: Runner = subprocess.run, now: Callable[[], dt.datetime] = utc_now,
-                 sleeper: Callable[[float], None] = time.sleep):
+                 sleeper: Callable[[float], None] = time.sleep, dependency_gate: Callable | None = None):
         self.runner = runner
         self.now = now
         self.sleeper = sleeper
+        self.dependency_gate = dependency_gate
         self.apply_only = False
         self._kube_token: str | None = None
         self._kube_token_refresh_at = 0.0
@@ -660,6 +661,23 @@ class Executor:
             return cached
         if verify_signature:
             self.verify_signature(operation)
+        if self.dependency_gate is not None:
+            # Fresh prerequisite proof belongs inside the existing writer lock,
+            # after immutable product verification and before any mutation.
+            report = self.dependency_gate(contract, operation, objects)
+            if not isinstance(report, dict):
+                raise Rejected("release dependency admission failed")
+            scope, target = report.get("scope", {}), contract["spec"]["target"]
+            checked = report.get("checkedAt")
+            if (report.get("ready") is not True
+                    or report.get("productDigest") != operation["bundle"]["digest"]
+                    or report.get("attemptId") != operation["operationId"]
+                    or not isinstance(scope, dict) or scope.get("cluster") != target["cluster"]
+                    or scope.get("namespace") != target["namespace"]
+                    or (target.get("clusterBindingDigest") and scope.get("clusterBindingDigest") !=
+                        "sha256:" + target["clusterBindingDigest"])
+                    or type(checked) not in (int, float) or not 0 <= self.now().timestamp() - checked <= 60):
+                raise Rejected("release dependency admission failed")
         previous = store.state()
         if operation["action"] == "rollback":
             self.validate_explicit_rollback(

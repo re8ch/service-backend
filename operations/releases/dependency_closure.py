@@ -138,35 +138,50 @@ def preflight(lock, observe, *, attempt_id, now, max_age=60):
     rebuilt = Resolver(blobs.__getitem__).resolve(lock['selectedContract'], lock['productDigest'], lock['scope'])
     if rebuilt != lock:
         raise ValueError('lock contains unrelated or inconsistent dependency nodes')
-    failures = []
+    failures, evidence, observations = [], [], []
     for node in lock['nodes']:
         if node['kind'] not in {'authority', 'root-seed', 'permission-schema', 'migration-schema', 'consumer-schema'}:
             continue
-        state = observe(copy.deepcopy(node), copy.deepcopy(lock['scope']))
+        try:
+            state = observe(copy.deepcopy(node), copy.deepcopy(lock['scope']))
+        except Exception:
+            state = {'unavailable': True}
+        observations.append((node, state))
+    # Judge every observation at completion, not before potentially slow reads.
+    checked_at = now() if callable(now) else now
+    for node, state in observations:
         reason = None
         if state is None:
             reason = 'missing'
+        elif not isinstance(state, dict) or state.get('unavailable') is True:
+            reason = 'observation-unavailable'
         elif state.get('scope') != lock['scope']:
             reason = 'wrong-target'
-        elif type(state.get('observedAt')) not in (int, float) or not 0 <= now - state['observedAt'] <= max_age:
+        elif type(state.get('observedAt')) not in (int, float) or not 0 <= checked_at - state['observedAt'] <= max_age:
             reason = 'expired-observation'
         elif state.get('valueDigest') != node['valueDigest'] or state.get('revision') != node['revision']:
             reason = 'stale-dependency'
         elif state.get('permitted') is not True or state.get('driftFree') is not True:
             reason = 'runtime-proof-failed'
+        if not reason:
+            item = {'id': node['id'], 'valueDigest': state['valueDigest'], 'revision': state['revision']}
+            operation = state.get('operationId')
+            if isinstance(operation, str) and re.fullmatch(r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}', operation):
+                item['operationId'] = operation
+            evidence.append(item)
         if reason:
             failure = {key: node[key] for key in
                        ('id', 'kind', 'repository', 'workflow', 'valueDigest', 'revision')}
             failure['reason'] = reason
             # Never echo arbitrary backend errors or unreviewed payloads.
             for key, pattern in (('valueDigest', PIN), ('revision', re.compile(r'[0-9a-f]{40}'))):
-                value = (state or {}).get(key)
+                value = state.get(key) if isinstance(state, dict) else None
                 if isinstance(value, str) and pattern.fullmatch(value):
                     failure['observed' + key[0].upper() + key[1:]] = value
             failures.append(failure)
     return {'productDigest': lock['productDigest'], 'lockDigest': lock['lockDigest'],
             'attemptId': attempt_id, 'scope': copy.deepcopy(lock['scope']),
-            'checkedAt': now, 'ready': not failures, 'failures': failures}
+            'checkedAt': checked_at, 'ready': not failures, 'failures': failures, 'evidence': evidence}
 
 
 def main():
