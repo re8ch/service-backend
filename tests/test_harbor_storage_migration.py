@@ -79,10 +79,7 @@ def test_registry_runtime_uses_cephfs_and_renders_filesystem_config():
         pod = deployments[name]["spec"]["template"]["spec"]
         assert pod["securityContext"] == {
             "fsGroup": 10000,
-            # The migrated repository subtrees are root-owned even when the
-            # volume root already matches. Always makes kubelet repair every
-            # existing layer and manifest directory before non-root startup.
-            "fsGroupChangePolicy": "Always",
+            "fsGroupChangePolicy": "OnRootMismatch",
         }
         volumes = {item["name"]: item for item in pod["volumes"]}
         assert volumes["harbor-data"]["persistentVolumeClaim"] == {
@@ -97,6 +94,34 @@ def test_registry_runtime_uses_cephfs_and_renders_filesystem_config():
         assert 'print "  filesystem:"' in script
         assert 'print "    rootdirectory: /storage"' in script
         assert "! grep -q '^  oss:$'" in script
+
+
+def test_migrated_repository_permissions_are_repaired_once():
+    resources = [
+        item
+        for item in yaml.safe_load_all((HARBOR / "harbor-registry-app.yaml").read_text())
+        if item
+    ]
+    job = next(
+        item
+        for item in resources
+        if item["kind"] == "Job"
+        and item["metadata"]["name"] == "harbor-registry-cephfs-permissions-v2"
+    )
+    pod = job["spec"]["template"]["spec"]
+    container = pod["containers"][0]
+    assert container["securityContext"]["runAsUser"] == 0
+    assert container["volumeMounts"] == [
+        {"name": "registry-data", "mountPath": "/storage"}
+    ]
+    assert pod["volumes"][0]["persistentVolumeClaim"] == {
+        "claimName": "harbor-registry-cephfs"
+    }
+    script = container["command"][-1]
+    assert ".re8ch-registry-permissions-v2" in script
+    assert "find \"$root\" -type d" in script
+    assert "chgrp 10000" in script
+    assert "chmod g+rwx,g+s" in script
 
 
 def test_storage_policy_allows_only_the_registry_cephfs_claim():
