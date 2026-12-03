@@ -1,4 +1,6 @@
 """Materialize an ephemeral observer kubeconfig for the reviewed self cluster."""
+import base64
+import ssl
 import json
 import os
 import urllib.parse
@@ -20,7 +22,10 @@ def main():
     req = urllib.request.Request(url, headers={'Authorization':'Bearer ' + os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']})
     with urllib.request.urlopen(req, timeout=15) as response:
         token = json.load(response)['value']
-    config = {'apiVersion':'v1','kind':'Config','clusters':[{'name':'re8ch','cluster':{'server':'https://kube-api.service.re8ch.com'}}],
+    ca = os.environ['KUBE_API_CA_PEM']
+    ssl.create_default_context(cadata=ca)
+    encoded_ca = base64.b64encode(ca.encode()).decode()
+    config = {'apiVersion':'v1','kind':'Config','clusters':[{'name':'re8ch','cluster':{'server':'https://kube-api.service.re8ch.com','certificate-authority-data':encoded_ca}}],
               'users':[{'name':'observer','user':{'token':token}}],
               'contexts':[{'name':t['context'],'context':{'cluster':'re8ch','user':'observer','namespace':t['namespace']}} for t in targets]}
     path = Path(os.environ['KUBECONFIG'])

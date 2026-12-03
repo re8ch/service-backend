@@ -54,3 +54,14 @@ def test_issue_hook_has_no_cluster_identity_and_observer_uses_trusted_main():
     assert observer['environment']=='cluster-observation'
     assert "github.ref == 'refs/heads/main'" in observer['if']
     assert observer['permissions']['id-token']=='write'
+
+
+def test_production_observer_carries_ca_without_tls_bypass():
+    import yaml
+    root=Path(__file__).resolve().parents[1]
+    observer=yaml.safe_load((root/'.github/workflows/node-contract-observer.yml').read_text())['jobs']['diagnostics']
+    query_step=next(s for s in observer['steps'] if 'DIAGNOSTIC_COMMENT' in s.get('env',{}))
+    assert query_step['env']['KUBE_API_CA_PEM']=='${{ secrets.KUBE_API_CA_PEM }}'
+    setup=(root/'operations/releases/github_diagnostics_kubeconfig.py').read_text()
+    assert 'certificate-authority-data' in setup
+    assert 'insecure-skip-tls-verify' not in setup
