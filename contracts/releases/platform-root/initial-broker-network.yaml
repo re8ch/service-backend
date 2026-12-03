@@ -1,0 +1,44 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-broker-network
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: tenant-infrastructure
+  source:
+    renderer: kustomize
+    revision: sha256:34b969fb0e3d8f164a9326e6b79d19348bec28add907ff8e6f1a08e5c089b22a
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/broker-network-bootstrap.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-broker-network
+    resources:
+    - core/ConfigMap
+    - networking.k8s.io/NetworkPolicy
+    objectNames:
+    - agent-federation-controller
+    - ssa-state-platform-root-initial-broker-network
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects:
+    - networking.k8s.io/NetworkPolicy/tenant-infrastructure/agent-federation-controller
+  inventory:
+    digest: sha256:feea5d961d1761490dbb350f959bc8f73366ed27cc749490db82db1fd5f358e9
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

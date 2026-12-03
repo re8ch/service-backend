@@ -6,7 +6,7 @@ on:
         description: Reviewed fixed access profile
         required: true
         type: choice
-        options: [auth-gateway-runtime-access, identity-supabase-access, identity-pg-re8ch-access, tenant-platform-access, tenant-mailbox-access, tenant-toolhive-access, release-transaction-journal-access, initial-journal-install, initial-projection-consumer, initial-projection-controller]
+        options: [auth-gateway-runtime-access, identity-supabase-access, identity-pg-re8ch-access, tenant-platform-access, tenant-mailbox-access, tenant-toolhive-access, release-transaction-journal-access, initial-journal-install, initial-projection-consumer, initial-projection-controller, initial-broker-network]
       accepted_digest:
         description: Signed immutable OCI digest; leave empty to publish only
         type: string
