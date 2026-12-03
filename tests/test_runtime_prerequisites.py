@@ -11,6 +11,8 @@ def run(allowed, existing=True):
     calls = []
     def command(argv, stdin=None):
         calls.append((argv, stdin))
+        if '--ignore-not-found' in argv:
+            return SimpleNamespace(stdout='')
         body = {'resources': [{'name': 'jobs', 'kind': 'Job', 'namespaced': True}]} if argv[1] == 'get' else {'status': {'allowed': allowed}}
         return SimpleNamespace(stdout=json.dumps(body))
     executor = SimpleNamespace(command=command, now=lambda: SimpleNamespace(timestamp=lambda: 100))

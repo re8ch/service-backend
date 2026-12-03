@@ -30,7 +30,12 @@ def gate(executor, on_report=lambda report: None):
             for verb in ('get', 'patch'):
                 requests.add((group, resource['name'], namespace, obj['metadata']['name'], verb))
             if not contract['spec']['authorization'].get('requireExisting', False):
-                requests.add((group, resource['name'], namespace, '', 'create'))
+                qualified = resource['name'] + ('.' + group if group else '')
+                argv = ['kubectl', 'get', qualified + '/' + obj['metadata']['name'], '--ignore-not-found', '-o', 'name']
+                if namespace:
+                    argv += ['-n', namespace]
+                if not executor.command(argv).stdout.strip():
+                    requests.add((group, resource['name'], namespace, '', 'create'))
         failures = []
         for group, resource, namespace, name, verb in sorted(requests):
             attributes = {'group': group, 'resource': resource, 'verb': verb}
