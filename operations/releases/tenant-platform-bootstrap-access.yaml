@@ -177,8 +177,24 @@ spec:
       object.kind != 'CiliumNetworkPolicy' ||
       (object.metadata.namespace == 'tenant-infrastructure' &&
       object.metadata.name == 'agent-federation-controller' &&
-      object.spec == {'endpointSelector':{'matchLabels':{'app':'agent-federation-controller'}},
-      'ingress':[{'fromEntities':['ingress'],'toPorts':[{'ports':[{'port':'8080','protocol':'TCP'}]}]}]})
+      object.spec.endpointSelector.matchLabels == {'app':'agent-federation-controller'} &&
+      object.spec.ingress.size() == 1 &&
+      object.spec.ingress[0].fromEntities == ['ingress'] &&
+      object.spec.ingress[0].toPorts.size() == 1 &&
+      object.spec.ingress[0].toPorts[0].ports == [{'port':'8080','protocol':'TCP'}] &&
+      !has(object.spec.egress) && !has(object.spec.egressDeny) &&
+      !has(object.spec.ingressDeny) && !has(object.spec.nodeSelector) &&
+      !has(object.spec.description) && !has(object.spec.labels) &&
+      !has(object.spec.ingress[0].fromEndpoints) &&
+      !has(object.spec.ingress[0].fromRequires) &&
+      !has(object.spec.ingress[0].fromCIDR) &&
+      !has(object.spec.ingress[0].fromCIDRSet) &&
+      !has(object.spec.ingress[0].fromNodes) &&
+      !has(object.spec.ingress[0].icmps) &&
+      !has(object.spec.ingress[0].authentication) &&
+      !has(object.spec.ingress[0].toPorts[0].rules) &&
+      !has(object.spec.ingress[0].toPorts[0].serverNames) &&
+      !has(object.spec.ingress[0].toPorts[0].listener))
     message: bootstrap may create only the exact Agent Federation gateway ingress policy
 ---
 apiVersion: admissionregistration.k8s.io/v1
