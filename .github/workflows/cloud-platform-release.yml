@@ -5,6 +5,7 @@ on:
       - .github/workflows/cloud-platform-release.yml
       - operations/cloud-platform/**
       - operations/releases/http_stream.py
+      - operations/releases/writer_fence.py
       - operations/ssh-broker/**
       - clusters/re8ch/charts/runtime-anatomy/files/controller.py
       - operations/plugin-capabilities/**
@@ -14,6 +15,7 @@ on:
       - tests/test_mihomos_capabilities.py
       - tests/test_plugin_declaration_audit.py
       - tests/test_cloud_platform*.py
+      - tests/test_native_writer_fence.py
       - tests/test_python_sentry.py
       - tests/test_registry_transfer.py
       - tests/test_ssh_broker.py
@@ -30,6 +32,7 @@ on:
       - .github/workflows/cloud-platform-release.yml
       - operations/cloud-platform/**
       - operations/releases/http_stream.py
+      - operations/releases/writer_fence.py
       - operations/ssh-broker/**
       - clusters/re8ch/charts/runtime-anatomy/files/controller.py
       - operations/plugin-capabilities/**
@@ -115,7 +118,7 @@ jobs:
       - name: Smoke test packaged tool discovery
         run: |
           docker run --rm --network none --entrypoint python re8ch-cloud-platform:pr -c '
-          import server, schemathesis, plugin_http_conformance, plugin_http_transport, cluster_execution_proxy, http_stream, sentry_sdk, prometheus_client, re8ch_observability
+          import server, schemathesis, plugin_http_conformance, plugin_http_transport, cluster_execution_proxy, http_stream, writer_fence, native_writer_fence, sentry_sdk, prometheus_client, re8ch_observability
           assert re8ch_observability.metrics()[2] == 200
           from runtime import Identity
           admin = Identity("build-smoke", (server.ADMIN_GROUP,))
