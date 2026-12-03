@@ -13,6 +13,7 @@ ROOTS = (
 )
 
 CLOUD_JOBS = {
+    ".github/workflows/platform-root-bootstrap.yml": {"artifact", "bootstrap"},
     ".github/workflows/headlamp-public-edge-check.yml": {"model-and-build"},
     ".github/workflows/main-unit-baseline.yml": {"unit"},
     ".github/workflows/gitops-maintenance-summary.yml": {"summarize"},
