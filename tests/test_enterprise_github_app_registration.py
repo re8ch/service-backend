@@ -16,6 +16,7 @@ BRANDING = REGISTRATION.with_name("re8ch-enterprise-app-branding.yaml")
 AGENT_IDENTITIES = REGISTRATION.with_name("agent-git-identity.yaml")
 DEVELOPER_AI = REGISTRATION.with_name("developer-ai-boundary.yaml")
 COLLABORATION = REGISTRATION.with_name("re8ch-enterprise-collaboration.yaml")
+IDENTITY_BOUNDARY = REGISTRATION.with_name("identity-read-only-boundary.yaml")
 
 
 def registration():
@@ -229,3 +230,19 @@ def test_developer_ai_is_a_selected_control_plane_not_a_delivery_actor():
         "re8ch-enterprise-delivery"
     )
     assert spec["interaction"]["webhook"]["active"] is False
+
+
+def test_identity_app_is_enterprise_read_only_and_not_a_collaboration_actor():
+    spec = yaml.safe_load(IDENTITY_BOUNDARY.read_text())["spec"]
+    assert spec["desiredInstallation"]["targetType"] == "Enterprise"
+    assert spec["permissions"] == {
+        "enterprisePeople": "read",
+        "enterpriseScim": "read",
+        "enterpriseSso": "read",
+        "enterpriseVerifiableDomains": "read",
+    }
+    assert spec["execution"]["mutation"] == "prohibited"
+    assert spec["interaction"]["webhook"]["active"] is False
+    assert spec["interaction"]["routineIssueOrPullRequestActor"] is False
+    assert spec["evidence"]["organizationPlaceholder"]["effectivePermissions"] == {}
+    assert "enterprise-scim-write" in spec["denied"]
