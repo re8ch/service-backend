@@ -206,7 +206,7 @@ def test_reviewed_supabase_identity_role_takeover_is_exact(dry_run):
     assert "--force-conflicts" in argv
     assert result["fieldOwnershipTakeover"] == {
         "policy": "root-seed/identity-access-supabase-identity-executor-access",
-        "manifestDigest": "sha256:1aab3879e3123a30a6654cb2945d70af2fba74f4519d046a939c2b3ffa792f40",
+        "manifestDigest": "sha256:ca84858e07129e3a011d027bf150a9f081399ab89b8fd19275691a61e235652c",
     }
 
     manifest["rules"][0]["verbs"].append("list")

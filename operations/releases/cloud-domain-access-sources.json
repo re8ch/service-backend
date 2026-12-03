@@ -8,9 +8,9 @@
     },
     {
       "repository": "re8ch/identity-gitops",
-      "revision": "35af58117fed3946d9827b8886329a85d8148632",
+      "revision": "3ccb0852ea0b0a56eac2d78579009548c12b4114",
       "path": "operations/releases/domain-access.yaml",
-      "sha256": "bdbd236e054b4bbe9af0fb341b84c7a8b4e5d1bdcebe7484d7c451d3d41eb801"
+      "sha256": "50e695d06188f1a1cf667e2e7a9650aaf05e6c2e4c02b764c64180397e77d62e"
     },
     {
       "repository": "siren-observer/observability-gitops",
