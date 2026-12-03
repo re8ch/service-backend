@@ -107,6 +107,7 @@ spec:
                 enum:
                 - read
                 - mutation
+                - probe
                 maxLength: 8
                 type: string
               publication:
@@ -142,6 +143,30 @@ spec:
                 - imageDigest
                 - schemaSha256
                 - installationId
+                type: object
+              releaseProjection:
+                properties:
+                  artifactDigest:
+                    pattern: ^sha256:[a-f0-9]{64}$
+                    type: string
+                  attemptId:
+                    pattern: ^attempt_[a-f0-9]{64}$
+                    type: string
+                  clusterBindingDigest:
+                    pattern: ^sha256:[a-f0-9]{64}$
+                    type: string
+                  payloadDigest:
+                    pattern: ^sha256:[a-f0-9]{64}$
+                    type: string
+                  transactionDigest:
+                    pattern: ^sha256:[a-f0-9]{64}$
+                    type: string
+                required:
+                - transactionDigest
+                - attemptId
+                - artifactDigest
+                - payloadDigest
+                - clusterBindingDigest
                 type: object
               targetRef:
                 maxLength: 253
@@ -48459,6 +48484,10 @@ data:
             job = jobs.get(run["metadata"]["name"])
             if not job or not (job.get("status", {}).get("succeeded") or job.get("status", {}).get("failed")):
                 continue
+            if run['spec'].get('mode') == 'probe':
+                from release_projection_controller import collect
+                collect(run, job, kube_request, patch_status)
+                continue
             text = pod_log(run["metadata"]["name"])
             try:
                 report = project_report(json.loads(next(line for line in reversed(text.splitlines()) if line.startswith("{"))), run)
@@ -48606,6 +48635,16 @@ data:
             phase = run.get("status", {}).get("phase", "Pending")
             if phase != "Pending" or run.get("spec", {}).get("trigger") != "manual":
                 continue
+            if run.get('spec', {}).get('mode') == 'probe':
+                if len(running) < 2:
+                    from release_projection_controller import submit
+                    try:
+                        submit(run, kube_request, patch_status)
+                    except ValueError:
+                        patch_status('apiconformanceruns', run['metadata']['name'],
+                                     {'phase': 'Failed', 'finishedAt': timestamp(), 'reason': 'invalid_projection_probe'})
+                    return
+                continue
             target = targets.get(run.get("spec", {}).get("targetRef"))
             mode = run.get("spec", {}).get("mode")
             valid = (target and not target["spec"].get("suspend", False) and
@@ -48736,6 +48775,171 @@ data:
                            "commit": a["commit"], "imageDigest": a["imageDigest"], "schemaSha256": clean["schemaSha256"],
                            "passed": clean["status"] == "passed", "operations": clean["counts"]["operationsTested"],
                            "summary": clean}}
+  release_projection_controller.py: |
+    """Use the existing conformance execution controller for one fixed reader probe."""
+    import datetime as dt
+    import hashlib
+    import json
+    from pathlib import Path
+    import re
+
+    from release_projection_probe import IMAGE, NAMESPACE, SERVICE_ACCOUNT, request
+
+
+    def submit(run, kube, patch):
+        expected = request(run)
+        name = run['metadata']['name']
+        if not re.fullmatch(r'[a-z0-9]([-a-z0-9]*[a-z0-9])?', name) or len(name) > 63:
+            raise ValueError('invalid probe run name')
+        patch('apiconformanceruns', name, {'phase': 'Starting', 'startedAt': dt.datetime.now(dt.timezone.utc).isoformat()})
+        source = Path(__file__).with_name('release_projection_probe.py').read_text()
+        # The sealed source is projected by reviewed controller ConfigMap, never caller code.
+        command = "import pathlib; p=pathlib.Path('/tmp/release_projection_probe.py'); p.write_text(" + repr(source) + "); exec(compile(p.read_text(),str(p),'exec'),{'__name__':'__main__','__file__':str(p)})"
+        labels = {'conformance.re8ch.com/run': name, 'conformance.re8ch.com/profile': 'release-projection'}
+        job = {'apiVersion': 'batch/v1', 'kind': 'Job', 'metadata': {'name': name, 'namespace': NAMESPACE, 'labels': labels},
+               'spec': {'suspend': True, 'backoffLimit': 0, 'activeDeadlineSeconds': 90, 'ttlSecondsAfterFinished': 3600,
+                        'template': {'metadata': {'labels': labels}, 'spec': {
+                            'serviceAccountName': SERVICE_ACCOUNT, 'automountServiceAccountToken': True,
+                            'restartPolicy': 'Never', 'securityContext': {'runAsNonRoot': True, 'runAsUser': 65532,
+                            'runAsGroup': 65532, 'seccompProfile': {'type': 'RuntimeDefault'}},
+                            'containers': [{'name': 'runner', 'image': IMAGE, 'command': ['python', '-c', command],
+                                'env': [{'name': 'PROBE_REQUEST', 'value': json.dumps(expected, sort_keys=True)}],
+                                'resources': {'requests': {'cpu': '10m', 'memory': '32Mi'}, 'limits': {'cpu': '100m', 'memory': '64Mi'}},
+                                'securityContext': {'allowPrivilegeEscalation': False, 'readOnlyRootFilesystem': True,
+                                                    'capabilities': {'drop': ['ALL']}},
+                                'volumeMounts': [{'name': 'tmp', 'mountPath': '/tmp'}]}],
+                            'volumes': [{'name': 'tmp', 'emptyDir': {'sizeLimit': '1Mi'}}]}}}}
+        created = kube('POST', '/apis/batch/v1/namespaces/' + NAMESPACE + '/jobs', job)
+        policy = {'apiVersion': 'cilium.io/v2', 'kind': 'CiliumNetworkPolicy',
+                  'metadata': {'name': name, 'namespace': NAMESPACE, 'ownerReferences': [{'apiVersion': 'batch/v1',
+                      'kind': 'Job', 'name': name, 'uid': created['metadata']['uid'], 'controller': True, 'blockOwnerDeletion': True}]},
+                  'spec': {'endpointSelector': {'matchLabels': {'conformance.re8ch.com/run': name}},
+                           'egress': [{'toEntities': ['kube-apiserver'], 'toPorts': [{'ports': [
+                               {'port': '443', 'protocol': 'TCP'}, {'port': '6443', 'protocol': 'TCP'}]}]}]}}
+        kube('POST', '/apis/cilium.io/v2/namespaces/' + NAMESPACE + '/ciliumnetworkpolicies', policy)
+        kube('PATCH', '/apis/batch/v1/namespaces/' + NAMESPACE + '/jobs/' + name, {'spec': {'suspend': False}}, 'application/merge-patch+json')
+        patch('apiconformanceruns', name, {'phase': 'Running', 'jobRef': name, 'jobUid': created['metadata']['uid']})
+
+
+    def collect(run, job, kube, patch):
+        expected = request(run)
+        name = run['metadata']['name']
+        pods = kube('GET', '/api/v1/namespaces/' + NAMESPACE + '/pods?labelSelector=conformance.re8ch.com%2Frun%3D' + name).get('items', [])
+        try:
+            pod, = [p for p in pods if any(r.get('uid') == job['metadata']['uid'] and r.get('kind') == 'Job'
+                        for r in p.get('metadata', {}).get('ownerReferences', []))]
+            status, = [c for c in pod['status']['containerStatuses'] if c['name'] == 'runner']
+            terminated = status['state']['terminated']
+            proof = json.loads(terminated['message'])
+            if (terminated['exitCode'] != 0 or proof.get('status') != 'passed'
+                    or any(proof.get(k) != v for k, v in expected.items())
+                    or proof.get('schemaHash') != hashlib.sha256(Path(__file__).with_name('release_projection_probe.py').read_bytes()).hexdigest()
+                    or any(proof.get(k) is not True for k in ('readbackPassed', 'invocationPassed', 'denialPassed'))
+                    or not proof.get('startedAt') or not proof.get('observedAt')):
+                raise ValueError('consumer evidence differs')
+            started = dt.datetime.fromisoformat(proof['startedAt'].replace('Z', '+00:00'))
+            observed = dt.datetime.fromisoformat(proof['observedAt'].replace('Z', '+00:00'))
+            created = dt.datetime.fromisoformat(expected['runCreatedAt'].replace('Z', '+00:00'))
+            if not created <= started <= observed <= dt.datetime.now(dt.timezone.utc):
+                raise ValueError('consumer evidence timestamp differs')
+            proof.update(jobUid=job['metadata']['uid'], sourceCommit=run['spec']['commit'])
+            completion = {'phase': 'Succeeded', 'releaseProjectionProof': proof}
+        except Exception:
+            completion = {'phase': 'Failed', 'reason': 'bounded_consumer_evidence_invalid'}
+        patch('apiconformanceruns', name, {**completion, 'finishedAt': dt.datetime.now(dt.timezone.utc).isoformat()})
+  release_projection_probe.py: |
+    """Fixed read-only release-projection consumer; no arbitrary URL, object or command."""
+    from __future__ import annotations
+    import datetime as dt
+    import hashlib
+    import json
+    import os
+    from pathlib import Path
+    import re
+    import ssl
+    import urllib.error
+    import urllib.request
+
+    NAMESPACE = 'api-conformance-runners'
+    RELEASE = 'api-conformance-runner-projection'
+    CONFIGMAP = 'api-conformance-runner-projection-contract'
+    STATE = 're8ch-release-state-api-conformance-runner-projection'
+    SERVICE_ACCOUNT = 'release-projection-consumer'
+    IMAGE = 'python:3.13-alpine@sha256:540c7d91f98ff6880174c40e99067bf5941eb54d818a7a5e094d188b196a934d'
+    DIGEST = r'sha256:[0-9a-f]{64}'
+    FIELDS = {'transactionDigest', 'attemptId', 'artifactDigest', 'payloadDigest', 'clusterBindingDigest'}
+
+
+    def request(run):
+        spec = run.get('spec', {})
+        expected = spec.get('releaseProjection', {})
+        if (spec.get('mode') != 'probe' or spec.get('targetRef') != 'release-projection'
+                or spec.get('trigger') != 'manual' or set(expected) != FIELDS
+                or not re.fullmatch(r'[0-9a-f]{40}', spec.get('commit', ''))
+                or spec.get('imageDigest') != IMAGE.rsplit('@', 1)[1]
+                or not re.fullmatch(r'attempt_[0-9a-f]{64}', expected.get('attemptId', ''))
+                or any(not re.fullmatch(DIGEST, expected.get(k, '')) for k in FIELDS - {'attemptId'})
+                or not run.get('metadata', {}).get('uid')
+                or not run['metadata'].get('creationTimestamp')):
+            raise ValueError('invalid fixed release projection probe')
+        return {**expected, 'runUid': run['metadata']['uid'], 'runCreatedAt': run['metadata']['creationTimestamp']}
+
+
+    def consume(expected, fetch, now):
+        projection = fetch('configmaps', CONFIGMAP)
+        envelope = fetch('configmaps', STATE)
+        if (projection.get('metadata', {}).get('name') != CONFIGMAP
+                or projection['metadata'].get('namespace') != NAMESPACE
+                or projection.get('data', {}).get('authority') != 'flux-system-policy-boundary'
+                or envelope.get('metadata', {}).get('name') != STATE
+                or envelope['metadata'].get('namespace') != NAMESPACE):
+            raise ValueError('projection consumer contract differs')
+        accepted = json.loads(envelope.get('data', {}).get('accepted-state.json', '{}'))
+        if (accepted.get('releaseId') != RELEASE or accepted.get('clusterRef', 're8ch') != 're8ch'
+                or accepted.get('appliedDigest') != expected['artifactDigest']
+                or accepted.get('acceptedDigest', accepted.get('healthyDigest')) != expected['artifactDigest']
+                or accepted.get('payloadDigest') != expected['payloadDigest']
+                or accepted.get('blocked') is not False or accepted.get('suspended', False)):
+            raise ValueError('projection consumer accepted artifact differs')
+        try:
+            fetch('secrets', 'release-projection-negative-probe')
+        except urllib.error.HTTPError as error:
+            if error.code != 403:
+                raise ValueError('negative authorization response is not forbidden') from None
+        else:
+            raise ValueError('consumer unexpectedly authorized for Secret access')
+        return {'kind': 'release-projection', **expected, 'observedAt': now(),
+                'schemaHash': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+                'readbackPassed': True, 'invocationPassed': True, 'denialPassed': True}
+
+
+    def main():
+        expected = json.loads(os.environ['PROBE_REQUEST'])
+        started = dt.datetime.now(dt.timezone.utc).isoformat()
+        token = Path('/var/run/secrets/kubernetes.io/serviceaccount/token').read_text().strip()
+        context = ssl.create_default_context(cafile='/var/run/secrets/kubernetes.io/serviceaccount/ca.crt')
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context))
+        origin = 'https://' + os.environ['KUBERNETES_SERVICE_HOST'] + ':' + os.environ['KUBERNETES_SERVICE_PORT_HTTPS']
+        def fetch(resource, name):
+            req = urllib.request.Request(origin + '/api/v1/namespaces/' + NAMESPACE + '/' + resource + '/' + name,
+                                         headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/json'})
+            with opener.open(req, timeout=10) as response:
+                return json.loads(response.read(256 * 1024))
+        result = {'kind': 'release-projection', **expected, 'startedAt': started, 'status': 'failed'}
+        code = 1
+        try:
+            result.update(consume(expected, fetch, lambda: dt.datetime.now(dt.timezone.utc).isoformat()), status='passed')
+            code = 0
+        except Exception:
+            result['reason'] = 'bounded_consumer_probe_failed'
+        payload = json.dumps(result, sort_keys=True)
+        Path('/dev/termination-log').write_text(payload)
+        print(payload, flush=True)
+        return code
+
+
+    if __name__ == '__main__':
+        raise SystemExit(main())
   request_budget.py: |
     """Cross-process attempt budget. State contains counters only, never HTTP data."""
     import fcntl
@@ -49031,7 +49235,7 @@ data:
             raise SystemExit(1)
 kind: ConfigMap
 metadata:
-  name: api-conformance-code-b85hdm9t6c
+  name: api-conformance-code-c7m4gf45g6
   namespace: api-conformance-system
 ---
 apiVersion: v1
@@ -50003,7 +50207,7 @@ spec:
         - /app/controller.py
         env:
         - name: CODE_CONFIG_MAP
-          value: api-conformance-code-b85hdm9t6c
+          value: api-conformance-code-c7m4gf45g6
         - name: GITHUB_REPOSITORY_INSTALLATIONS
           value: '{"re8ch/cloud-functions":"171153917"}'
         - name: DISCOVERY_ENABLED
@@ -50066,7 +50270,7 @@ spec:
       serviceAccountName: api-conformance-controller
       volumes:
       - configMap:
-          name: api-conformance-code-b85hdm9t6c
+          name: api-conformance-code-c7m4gf45g6
         name: code
       - name: github-app
         secret:
