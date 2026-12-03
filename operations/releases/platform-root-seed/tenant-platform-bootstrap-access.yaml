@@ -101,6 +101,45 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
+  name: github-tenant-platform-bootstrap-mailbox-adoption-access
+  namespace: re8ch-default
+  labels:
+    delivery.re8ch.com/rbac-profile: platform-bootstrap
+rules:
+- apiGroups: [rbac.authorization.k8s.io]
+  resources: [roles]
+  resourceNames: [tenant-api-mailbox-adoption-read]
+  verbs: [get, patch, update, escalate, bind]
+- apiGroups: [rbac.authorization.k8s.io]
+  resources: [roles]
+  verbs: [create]
+- apiGroups: [rbac.authorization.k8s.io]
+  resources: [rolebindings]
+  resourceNames: [tenant-api-mailbox-adoption-read]
+  verbs: [get, patch, update]
+- apiGroups: [rbac.authorization.k8s.io]
+  resources: [rolebindings]
+  verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: github-tenant-platform-bootstrap-mailbox-adoption-access
+  namespace: re8ch-default
+  labels:
+    delivery.re8ch.com/rbac-profile: platform-bootstrap
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: github-tenant-platform-bootstrap-mailbox-adoption-access
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:platform-bootstrap:tenant-infrastructure
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
   name: github-tenant-platform-bootstrap-toolhive-access
   namespace: toolhive-system
   labels:
