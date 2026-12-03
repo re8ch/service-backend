@@ -308,6 +308,64 @@ spec:
             path: /var/lib/rancher/harbor/data
             type: Directory
 ---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: harbor-registry-cephfs-permissions-v2
+  namespace: harbor
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      tolerations:
+        - key: dedicated
+          operator: Equal
+          value: observability
+          effect: NoSchedule
+        - key: harbor.re8ch.com/standalone
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+      containers:
+        - name: repair-repository-permissions
+          image: amazon/aws-cli:2.17.60
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              marker=/storage/.re8ch-registry-permissions-v2
+              if [ -f "$marker" ]; then
+                echo "harbor_repository_permissions already_repaired=true"
+                exit 0
+              fi
+              root=/storage/docker/registry/v2
+              test -d "$root"
+              find "$root" -type d \( ! -group 10000 -o ! -perm -0020 -o ! -perm -1000 \) \
+                -exec chgrp 10000 {} + -exec chmod g+rwx,g+s {} +
+              touch "$marker"
+              chgrp 10000 "$marker"
+              chmod 0664 "$marker"
+              echo "harbor_repository_permissions repaired=true gid=10000"
+          volumeMounts:
+            - name: registry-data
+              mountPath: /storage
+      volumes:
+        - name: registry-data
+          persistentVolumeClaim:
+            claimName: harbor-registry-cephfs
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
