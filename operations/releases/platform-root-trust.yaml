@@ -53,9 +53,11 @@ spec:
       && !has(oldObject.data)) || (has(object.data) && has(oldObject.data) && object.data
       == oldObject.data)) && (!has(object.binaryData) || size(object.binaryData) ==
       0)) || (object.kind == "ClusterRole" && object.metadata.name == "main-tenant-runtime-platform-bootstrap-admission"
-      && !has(object.aggregationRule) && object.rules == [{"apiGroups":["admissionregistration.k8s.io"],"resources":["validatingadmissionpolicies","validatingadmissionpolicybindings"],"resourceNames":["github-tenant-platform-bootstrap"],"verbs":["get","patch","update"]}])
+      && (!has(object.metadata.namespace) || object.metadata.namespace == "") && !has(object.aggregationRule)
+      && object.rules == [{"apiGroups":["admissionregistration.k8s.io"],"resources":["validatingadmissionpolicies","validatingadmissionpolicybindings"],"resourceNames":["github-tenant-platform-bootstrap"],"verbs":["get","patch","update"]}])
       || (object.kind == "ClusterRoleBinding" && object.metadata.name == "main-tenant-runtime-platform-bootstrap-admission"
-      && object.roleRef == {"apiGroup":"rbac.authorization.k8s.io","kind":"ClusterRole","name":"main-tenant-runtime-platform-bootstrap-admission"}
+      && (!has(object.metadata.namespace) || object.metadata.namespace == "") && object.roleRef
+      == {"apiGroup":"rbac.authorization.k8s.io","kind":"ClusterRole","name":"main-tenant-runtime-platform-bootstrap-admission"}
       && object.subjects == [{"apiGroup":"rbac.authorization.k8s.io","kind":"Group","name":"re8ch:release-executor:tenant-runtime"}])
       || (object.kind == "Role" && object.metadata.name == "github-tenant-platform-bootstrap-seed-access"
       && object.metadata.namespace == "tenant-infrastructure" && object.rules == [{"apiGroups":["rbac.authorization.k8s.io"],"resources":["roles"],"resourceNames":["github-tenant-platform-bootstrap"],"verbs":["get","patch","update","escalate","bind"]},{"apiGroups":["rbac.authorization.k8s.io"],"resources":["rolebindings"],"resourceNames":["github-tenant-platform-bootstrap"],"verbs":["get","patch","update"]}])
