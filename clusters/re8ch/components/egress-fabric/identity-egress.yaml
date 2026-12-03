@@ -195,10 +195,6 @@ spec:
             matchLabels: {kubernetes.io/metadata.name: api-conformance-system}
           podSelector:
             matchLabels: {app.kubernetes.io/name: api-conformance-controller}
-        - namespaceSelector:
-            matchLabels: {kubernetes.io/metadata.name: tenant-infrastructure}
-          podSelector:
-            matchLabels: {app: agent-federation-controller}
       ports: [{port: 17893, protocol: TCP}]
   egress:
     - to:
@@ -214,6 +210,20 @@ spec:
             cidr: 0.0.0.0/0
             except: [10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
       ports: [{port: 443, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: identity-egress-agent-town, namespace: egress-fabric}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: identity-egress}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: tenant-infrastructure}
+          podSelector:
+            matchLabels: {app: agent-federation-controller}
+      ports: [{port: 17893, protocol: TCP}]
 ---
 # Tenant claim traffic is transparently SNATed on the controlled R640 egress
 # node. The per-claim NetworkPolicy independently rejects private/control-plane
