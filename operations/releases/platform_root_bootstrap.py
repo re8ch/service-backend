@@ -183,7 +183,15 @@ def trust_seed() -> list[dict]:
     if (len(runtime) != 5 or {item['kind'] for item in runtime} != {'PersistentVolumeClaim', 'ServiceAccount', 'Deployment', 'Service', 'NetworkPolicy'}
             or any(item['metadata'].get('namespace') != 'ai-operations' or item['metadata']['name'] != 're8ch-release-journal' for item in runtime)):
         raise ValueError('journal initial runtime differs from the fixed first-install inventory')
-    result = [policy, binding, fence, *objects.values(), *states.values(), *runtime]
+    consumer = [item for item in yaml.safe_load_all((ROOT / 'operations/releases/platform-root-seed/release-projection-consumer-bootstrap.yaml').read_text()) if item]
+    if (len(consumer) != 3 or {item['kind'] for item in consumer} != {'ServiceAccount', 'Role', 'RoleBinding'}
+            or any(item['metadata'].get('namespace') != 'api-conformance-runners' or item['metadata']['name'] != 'release-projection-consumer' for item in consumer)):
+        raise ValueError('consumer initial identity differs from the fixed sandbox inventory')
+    consumer_role = next(item for item in consumer if item['kind'] == 'Role')
+    if consumer_role['rules'] != [{'apiGroups': [''], 'resources': ['configmaps'],
+            'resourceNames': ['api-conformance-runner-projection-contract', 're8ch-release-state-api-conformance-runner-projection'], 'verbs': ['get']}]:
+        raise ValueError('sandbox consumer authority differs from exact read-only proof')
+    result = [policy, binding, fence, *objects.values(), *states.values(), *runtime, *consumer]
     # No create permission: initial installation must seed every object first.
     namespaces = sorted({item['metadata'].get('namespace', '') for item in [*objects.values(), *states.values()]})
     for namespace in namespaces:
