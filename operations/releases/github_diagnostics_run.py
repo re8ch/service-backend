@@ -168,7 +168,7 @@ def main():
         with ThreadPoolExecutor(max_workers=4) as pool:
             for uid, result in pool.map(attempt_receipt, snapshot['attempts'].items()):
                 store.ingest(key, result['state'], pod_uid=uid, stream_ref=result.get('streamRef'), category=result.get('category'))
-        if not snapshot['attempts']:
+        if len(snapshot['attempts']) < max(1, (job.get('status', {}).get('failed', 0) or 0) + (job.get('status', {}).get('succeeded', 0) or 0)):
             store.ingest(key, 'failed')
         report = store.read(key, subject='github-' + str(comment['user']['id']), tenant=None, operator=True)
         for field in ('releaseDigest', 'releaseId', 'workflow'):

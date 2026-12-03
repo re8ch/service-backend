@@ -31,7 +31,7 @@ def receipt(get, namespace, job_uid, containers, *, created_at, now=None):
              'kubernetes.pod_labels.batch.kubernetes.io/controller-uid': job_uid}
     expr = '_time:14d ' + ' '.join(k + ':=' + json.dumps(v) for k, v in terms.items())
     expr += ' (' + ' OR '.join('kubernetes.container_id:=' + json.dumps(c) for c in ids) + ')'
-    expr += ' | fields ' + ', '.join(FIELDS)
+    expr += ' | uniq by (' + ', '.join(FIELDS) + ')'
     try:
         raw = get(SERVICE + '?' + urlencode({'query': expr, 'limit': '256'}))
         if len(raw.encode()) > 256 * 1024:
