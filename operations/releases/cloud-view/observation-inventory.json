@@ -1432,29 +1432,9 @@
     "name": "ssa-state-observability-chart-birfucate-metering-ten-dff87672e0",
     "workloads": [
       {
-        "kind": "DaemonSet",
-        "namespace": "tenant-infrastructure",
-        "name": "tenant-runtime-image-cache"
-      },
-      {
-        "kind": "Deployment",
-        "namespace": "tenant-infrastructure",
-        "name": "admin-api"
-      },
-      {
         "kind": "Deployment",
         "namespace": "tenant-infrastructure",
         "name": "tenant-api"
-      },
-      {
-        "kind": "Deployment",
-        "namespace": "tenant-infrastructure",
-        "name": "tenant-control-controller"
-      },
-      {
-        "kind": "Deployment",
-        "namespace": "tenant-infrastructure",
-        "name": "tenant-provider-reconciler"
       }
     ]
   },
