@@ -73,7 +73,7 @@ spec:
         # Public AppID and Secret object/key names are desired-state intent.
         # Enable only after the approved secret broker has provisioned both keys.
         doubaoAuth:
-          enabled: false
+          enabled: true
           appID: db_app_9kIh7uE
           credentialSecret: tenant-doubao-auth
           appSecretKey: app-secret
