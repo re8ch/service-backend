@@ -37,6 +37,7 @@ LEDGER_POSTGREST_CREDENTIAL_REF = re.compile(
     r"^credential://postgres/ledger/ledger_pgrst/([0-9a-f]{20})$"
 )
 AGENT_FEDERATION_WEBHOOK_CREDENTIAL_REF = "credential://tenant-secret/re8ch/re8ch-default/agent-federation-webhook-source"
+AGENT_FEDERATION_COLLABORATION_WEBHOOK_CREDENTIAL_REF = "credential://tenant-secret/re8ch/re8ch-default/agent-federation-collaboration-webhook-source"
 HARBOR_CREDENTIAL_REF = re.compile(r"^credential://harbor/([a-z0-9](?:[-a-z0-9]*[a-z0-9])?)/([0-9a-f]{32})$")
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 HARBOR_OIDC_ISSUER = "https://db-rw.re8ch.com/auth/v1"
@@ -463,19 +464,37 @@ class CloudPlatform:
     def project_agent_federation_webhook_credential(self, credential_ref: str, *, apply: bool = False,
                                                      plan_hash: str = "") -> dict[str, Any]:
         """Project the fixed tenant-brokered HMAC into the Agent Federation receiver."""
-        if credential_ref != AGENT_FEDERATION_WEBHOOK_CREDENTIAL_REF:
+        return self._project_agent_federation_webhook_credential(
+            credential_ref, AGENT_FEDERATION_WEBHOOK_CREDENTIAL_REF,
+            "agent-federation-webhook-source", "agent-federation-webhook",
+            "agent-federation-webhook-credential", apply=apply, plan_hash=plan_hash,
+        )
+
+    def project_agent_federation_collaboration_webhook_credential(
+            self, credential_ref: str, *, apply: bool = False, plan_hash: str = "") -> dict[str, Any]:
+        """Project the fixed tenant-brokered HMAC into the Collaboration App receiver."""
+        return self._project_agent_federation_webhook_credential(
+            credential_ref, AGENT_FEDERATION_COLLABORATION_WEBHOOK_CREDENTIAL_REF,
+            "agent-federation-collaboration-webhook-source", "agent-federation-collaboration-webhook",
+            "agent-federation-collaboration-webhook-credential", apply=apply, plan_hash=plan_hash,
+        )
+
+    def _project_agent_federation_webhook_credential(
+            self, credential_ref: str, expected_ref: str, source_name: str, target_name: str,
+            field_manager: str, *, apply: bool, plan_hash: str) -> dict[str, Any]:
+        if credential_ref != expected_ref:
             raise OperationError("INVALID_CREDENTIAL_REFERENCE", "the fixed Agent Federation webhook credential is required")
         plan = {
             "credentialRef": credential_ref,
-            "source": "re8ch-default/agent-federation-webhook-source",
-            "target": "tenant-infrastructure/agent-federation-webhook",
-            "fieldManager": "re8ch-release/agent-federation-webhook-credential",
+            "source": f"re8ch-default/{source_name}",
+            "target": f"tenant-infrastructure/{target_name}",
+            "fieldManager": f"re8ch-release/{field_manager}",
         }
         expected = hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         if apply and plan_hash != expected:
             raise OperationError("PLAN_HASH_REQUIRED", "apply requires the exact preview planHash")
         source_result = self._kubectl([
-            "get", "secret", "agent-federation-webhook-source", "--namespace", "re8ch-default", "-o", "json",
+            "get", "secret", source_name, "--namespace", "re8ch-default", "-o", "json",
         ])
         if source_result["exitCode"]:
             raise OperationError("CREDENTIAL_UNAVAILABLE", "brokered Agent Federation webhook credential is unavailable")
@@ -494,13 +513,13 @@ class CloudPlatform:
         manifest = {
             "apiVersion": "v1", "kind": "Secret", "type": "Opaque",
             "metadata": {
-                "name": "agent-federation-webhook", "namespace": "tenant-infrastructure",
+                "name": target_name, "namespace": "tenant-infrastructure",
                 "annotations": {"credentials.re8ch.com/content-ref": credential_ref},
             },
             "data": {"secret": data["secret"]},
         }
         operation = self._kubectl([
-            "apply", "--server-side", "--field-manager=re8ch-release/agent-federation-webhook-credential",
+            "apply", "--server-side", f"--field-manager=re8ch-release/{field_manager}",
             "--namespace", "tenant-infrastructure", "-f", "-",
         ], stdin=json.dumps(manifest))
         if operation["exitCode"]:
