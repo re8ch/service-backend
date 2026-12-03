@@ -169,6 +169,8 @@ jobs:
           SIGNER: '${{ needs.validate.outputs.signer }}'
         run: |
           set -euo pipefail
+          [[ "$REUSE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ && "$REUSE_SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          [[ "$RELEASE_ID" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || exit 1
           python operations/releases/verify_reuse_source.py --commit "$REUSE_SOURCE_COMMIT" --contract "$CONTRACT"
           reference="oci://ghcr.io/re8ch/service-backend-release/$RELEASE_ID"
           cosign verify --certificate-identity "$SIGNER" \
