@@ -1,0 +1,11 @@
+apiVersion: delivery.re8ch.com/image-promotion-lock/v1alpha1
+kind: ImagePromotionLock
+metadata:
+  name: tenant-mcp
+spec:
+  source: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:165c6833b2b5a2a4491abaa880d86837a5c59dcf9230da3bd09213e81d1bdc10
+  targetRepository: registry.re8ch.com/image/re8ch-tenant-mcp
+  deliveryAuthority:
+    repository: siren-observer/observability-gitops
+    workflow: .github/workflows/static-release.yml
+    contract: contracts/observability-chart-birfucate-metering-tenant-infrastructure.yaml

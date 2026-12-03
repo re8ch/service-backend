@@ -1,13 +1,24 @@
 from pathlib import Path
+import importlib.util
+
+import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def load_preparer():
+    path = ROOT / "operations/releases/prepare_tenant_mcp_authority.py"
+    spec = importlib.util.spec_from_file_location("tenant_mcp_authority", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def test_tenant_mcp_promotion_reuses_one_verified_artifact():
     workflow = (ROOT / ".github/workflows/tenant-mcp-harbor-promote.yml").read_text()
 
-    assert "clusters/re8ch/tenant-mcp-image/image.yaml" in workflow
+    assert "operations/releases/tenant-mcp-image.yaml" in workflow
     assert 'test "$SOURCE_DIGEST" = "$desired"' in workflow
     assert "docker buildx imagetools create" in workflow
     assert 'select(.platform.os == "linux" and .platform.architecture == "amd64")' in workflow
@@ -23,3 +34,18 @@ def test_tenant_mcp_promotion_reuses_one_verified_artifact():
     assert "TENANT_MCP_REGISTRY_PASSWORD" in workflow
     assert 'BUILDX_CONFIG="${HOME}/.docker/buildx"' in workflow
     assert "docker buildx inspect r640-mihomos" in workflow
+    assert "GITOPS_ENTERPRISE_MAINTENANCE_APP_ID" in workflow
+    assert "prepare_tenant_mcp_authority.py" in workflow
+    assert "permission-actions: write" in workflow
+    assert "gh workflow run static-release.yml" in workflow
+    assert "kubectl apply" not in workflow
+
+
+def test_authority_preparer_requires_one_reviewed_evidence_assignment():
+    preparer = load_preparer()
+    source = "tenant_mcp_image='old'\ntenant_mcp_release_run='run'\n"
+    assert "tenant_mcp_image='new'" in preparer.replace_assignment(
+        source, "tenant_mcp_image", "new"
+    )
+    with pytest.raises(RuntimeError, match="exactly one"):
+        preparer.replace_assignment("tenant_mcp_image='a'\ntenant_mcp_image='b'\n", "tenant_mcp_image", "new")
