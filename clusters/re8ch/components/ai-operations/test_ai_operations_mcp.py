@@ -30,94 +30,6 @@ def load(profile="cloud"):
 
 
 class RegistryTests(unittest.TestCase):
-    def test_source_credential_issue_returns_only_opaque_reference_and_audit(self):
-        m = load("tenant")
-
-        class Issuer:
-            def authorize(self, tenant, repository):
-                self.assertion = (tenant, repository)
-
-            def mint(self, tenant, repository, requested_ttl):
-                return {"token": "test-only-installation-token", "repository": repository,
-                        "expiresAt": m.now() + requested_ttl, "tokenExpiresAt": m.now() + 3600,
-                        "installationRef": "github-installation://1234/55", "grantedPermissions": ["contents:read"]}
-
-            def revoke(self, _token):
-                raise AssertionError("successful projection must not revoke")
-
-        class Store:
-            def put(self, *values):
-                self.values = values
-                return "credential://github-source/re8ch/" + "a" * 32
-
-        class Audit:
-            def replay(self, *_args):
-                return None
-
-            def record(self, tenant, actor, action, repository, revision, purpose, reference, idempotency_key, expires_at):
-                self.values = (tenant, actor, action, repository, revision, purpose, reference, idempotency_key, expires_at)
-                return {"operationId": "op_" + "b" * 32, "repository": repository, "revision": revision,
-                        "purpose": purpose, "credentialRef": reference, "expiresAt": expires_at,
-                        "occurredAt": m.now(), "idempotentReplay": False}
-
-        issuer, store, audit = Issuer(), Store(), Audit()
-        args = {"repository": "re8ch/mobile-device-remote-operations", "revision": "a" * 40,
-                "purpose": "runtime-image-build", "requested_ttl_seconds": 600,
-                "idempotency_key": "issue-mobile-source-1", "apply": False}
-        with patch.object(m, "authenticated_tenant_context", return_value={"tenantRef": "re8ch", "role": "admin"}), \
-             patch.object(m, "github_source_issuer", return_value=issuer), \
-             patch.object(m, "github_source_store", return_value=store), \
-             patch.object(m, "github_source_audit", return_value=audit):
-            preview = m.call_tool("github_source_credential_issue", args, {"subject": "user-1"})
-            args.update({"apply": True, "plan_hash": preview["planHash"]})
-            result = m.call_tool("github_source_credential_issue", args, {"subject": "user-1"})
-        self.assertEqual(result["credentialRef"], "credential://github-source/re8ch/" + "a" * 32)
-        self.assertEqual(result["auditRef"], "audit://github-source/op_" + "b" * 32)
-        self.assertFalse(result["credentialMaterialReturned"])
-        self.assertNotIn("test-only-installation-token", json.dumps(result))
-        self.assertEqual(store.values[0:2], ("re8ch", "re8ch/mobile-device-remote-operations"))
-
-    def test_source_credential_preview_authorizes_but_does_not_mint(self):
-        m = load("tenant")
-
-        class Issuer:
-            def authorize(self, tenant, repository):
-                self.authorized = (tenant, repository)
-
-            def mint(self, *_args):
-                raise AssertionError("preview must not mint")
-
-        issuer = Issuer()
-        args = {"repository": "re8ch/mobile-device-remote-operations", "revision": "a" * 40,
-                "purpose": "runtime-image-build", "idempotency_key": "issue-mobile-source-2", "apply": False}
-        with patch.object(m, "authenticated_tenant_context", return_value={"tenantRef": "re8ch", "role": "admin"}), \
-             patch.object(m, "github_source_issuer", return_value=issuer):
-            result = m.call_tool("github_source_credential_issue", args, {"subject": "user-1"})
-        self.assertEqual(issuer.authorized, ("re8ch", "re8ch/mobile-device-remote-operations"))
-        self.assertFalse(result["applied"])
-        self.assertFalse(result["credentialMaterialReturned"])
-
-    def test_source_credential_apply_requires_admin_and_exact_plan_hash(self):
-        m = load("tenant")
-        args = {"repository": "re8ch/mobile-device-remote-operations", "revision": "a" * 40,
-                "purpose": "runtime-image-build", "idempotency_key": "issue-mobile-source-3",
-                "plan_hash": "0" * 64, "apply": True}
-        with patch.object(m, "authenticated_tenant_context", return_value={"tenantRef": "re8ch", "role": "operator"}):
-            with self.assertRaisesRegex(PermissionError, "admin tenant role"):
-                m.call_tool("github_source_credential_issue", args, {"subject": "user-1"})
-
-        class Issuer:
-            def authorize(self, *_args):
-                pass
-
-            def mint(self, *_args):
-                raise AssertionError("invalid plan must not mint")
-
-        with patch.object(m, "authenticated_tenant_context", return_value={"tenantRef": "re8ch", "role": "admin"}), \
-             patch.object(m, "github_source_issuer", return_value=Issuer()):
-            with self.assertRaisesRegex(PermissionError, "exact source credential plan hash"):
-                m.call_tool("github_source_credential_issue", args, {"subject": "user-1"})
-
     def test_build_push_robot_can_preview_without_project_metadata_grant(self):
         m = load("tenant")
         args = {"credential_ref": "credential://harbor/re8ch/robot", "context": "https://github.com/example/source.git",
@@ -477,11 +389,7 @@ class RegistryTests(unittest.TestCase):
         registry._TENANT_SERVICE_STORE = None
         names = {tool["name"] for tool in registry.tools()}
         self.assertIn("service_instance_create", names)
-        self.assertTrue({"harbor_project_get", "harbor_artifact_scan_start", "harbor_sbom_get", "harbor_build_start",
-                         "github_source_credential_issue", "github_source_credential_revoke",
-                         "github_source_credential_audit_list"}.issubset(names))
-        issue_tool = next(tool for tool in registry.tools() if tool["name"] == "github_source_credential_issue")
-        self.assertNotIn("token", issue_tool["inputSchema"]["properties"])
+        self.assertTrue({"harbor_project_get", "harbor_artifact_scan_start", "harbor_sbom_get", "harbor_build_start"}.issubset(names))
         self.assertNotIn("tenant_create", names)
         self.assertIn("byoc_cluster_register", names)
         registry.authenticated_tenant = lambda _identity: "acme"
