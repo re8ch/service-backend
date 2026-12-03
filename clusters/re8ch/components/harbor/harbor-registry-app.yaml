@@ -341,7 +341,7 @@ spec:
       enableServiceLinks: false
       securityContext:
         fsGroup: 10000
-        fsGroupChangePolicy: OnRootMismatch
+        fsGroupChangePolicy: Always
       initContainers:
         - name: render-filesystem-config
           image: amazon/aws-cli:2.17.60
@@ -437,7 +437,7 @@ spec:
       enableServiceLinks: false
       securityContext:
         fsGroup: 10000
-        fsGroupChangePolicy: OnRootMismatch
+        fsGroupChangePolicy: Always
       initContainers:
         - name: render-filesystem-config
           image: amazon/aws-cli:2.17.60
