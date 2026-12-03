@@ -20,13 +20,14 @@ from pathlib import Path
 import yaml
 
 from operation_materialize import hydrate, request, state_configmap_name, state_patch, replay_state, replay_decision
-from ssa_executor import Executor, Store, load_archive, atomic_json
+from ssa_executor import Executor as SharedExecutor, Store, load_archive, atomic_json
 from unified_bundle import canonical, compile_bundle, digest, object_identity, validate_schema
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILES = {
     'initial-journal-install': ('release-transaction-journal-bootstrap.yaml', 'ai-operations'),
     'initial-projection-consumer': ('release-projection-consumer-bootstrap.yaml', 'api-conformance-runners'),
+    'initial-broker-network': ('broker-network-bootstrap.yaml', 'tenant-infrastructure'),
     'initial-projection-controller': ('release-projection-controller-bootstrap.yaml', 'api-conformance-system'),
 }
 REGISTRY = 'oci://ghcr.io/re8ch/service-backend-release/platform-root-'
@@ -34,6 +35,26 @@ WORKFLOW = '.github/workflows/platform-root-bootstrap.yml'
 OWNER_CREDENTIAL = 'X509SHA256=9606ff2724c7cf23573d0cc9e678193571fa73b3a11c090ba442e458d28701f1'
 KUBECONFIG = '/etc/rancher/k3s/k3s.yaml'
 STATE_ROOT = Path('/var/lib/re8ch-platform-initial')
+
+
+BROKER_POLICY = 'networking.k8s.io/NetworkPolicy/tenant-infrastructure/agent-federation-controller'
+
+
+class Executor(SharedExecutor):
+    """The shared executor with one fixed policy's existing-object precondition."""
+    def apply(self, objects, field_manager, dry_run, force_objects=None, require_existing=False):
+        if getattr(self, 'initial_profile', None)=='initial-broker-network':
+            guarded=[]
+            for item in objects:
+                if object_identity(item)==BROKER_POLICY:
+                    item=json.loads(json.dumps(item))
+                    if getattr(self,'broker_policy_uid',None):
+                        item['metadata']['uid']=self.broker_policy_uid
+                    item=self.with_existing_versions([item])[0]
+                    self.broker_policy_uid=item['metadata']['uid']
+                guarded.append(item)
+            objects=guarded
+        return super().apply(objects,field_manager,dry_run,force_objects,require_existing)
 
 
 def objects(profile):
@@ -50,6 +71,8 @@ def objects(profile):
     elif profile=='initial-projection-consumer':
         expected = {f'{group}/{kind}/api-conformance-runners/release-projection-consumer' for group, kind in
                     [('core','ServiceAccount'), ('rbac.authorization.k8s.io','Role'), ('rbac.authorization.k8s.io','RoleBinding')]}
+    elif profile=='initial-broker-network':
+        expected = {BROKER_POLICY}
     else:
         expected = {'apiextensions.k8s.io/CustomResourceDefinition/_/apiconformanceruns.conformance.re8ch.com',
                     'core/ConfigMap/api-conformance-system/api-conformance-code-c7m4gf45g6',
@@ -77,13 +100,15 @@ def contract(profile):
                                          else 're8ch-release/platform-root-'+profile),
             'resources':sorted({object_identity(d).split('/')[0]+'/'+d['kind'] for d in docs}),
             'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile=='initial-projection-controller','requireExisting':False,
-            'forceConflictObjects':[object_identity(d) for d in docs if d['kind']=='Role']},
+            'forceConflictObjects':[object_identity(d) for d in docs if d['kind']=='Role' or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY)]},
         'inventory':{'digest':digest(canonical([object_identity(d) for d in docs]))},
         'lifecycle':{'prune':False,'healthTimeoutSeconds':300,'protectedKinds':['Namespace','Secret','PersistentVolumeClaim'],
                      'deletionAllowlist':[]}}}
 
 
 def generate(check=False):
+    from compile_broker_network_seed import generate as broker_generate
+    broker_generate(check)
     for profile in PROFILES:
         path=ROOT/'contracts/releases/platform-root'/(profile+'.yaml')
         expected=yaml.safe_dump(contract(profile),sort_keys=False)
@@ -159,11 +184,18 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
                and c.get('critical',{}).get('image',{}).get('docker-manifest-digest')==oci_digest for c in claims):
         raise ValueError('signature does not bind the fixed initial repository and digest')
     target=owner_target(executor)
+    existing=[]
+    if profile=='initial-broker-network':
+        policy=executor.with_existing_versions([next(d for d in objects(profile) if object_identity(d)==BROKER_POLICY)])[0]
+        executor.broker_policy_uid=policy['metadata']['uid']
+        existing=[{'object':BROKER_POLICY,'uid':executor.broker_policy_uid}]
     body={'profile':profile,'artifactDigest':oci_digest,'sourceRevision':revision,'publisherRun':publisher_run,
           'approvalRef':approval_ref,'ownershipRef':ownership_ref,'target':target,
           'inventory':[object_identity(d) for d in objects(profile)],
           'contractDigest':digest(canonical(value)),'runtimeWriter':'bounded-cloud-ssa',
           'executionIdentity':'audited-native-owner','ownershipMode':'owner-reviewed-initial-establishment','publisherIdentity':value['spec']['provenance']['signer']}
+    if existing:
+        body['existingObjects']=existing
     return {**body,'planHash':digest(canonical(body))}
 
 
@@ -181,6 +213,9 @@ def readback(executor, profile):
         live = json.loads(executor.command(['kubectl','get',desired['kind'],meta['name'],*(['-n',meta['namespace']] if meta.get('namespace') else []),'-o','json']).stdout)
         if not live.get('metadata', {}).get('uid') or not contains(live, desired):
             raise ValueError('fixed initial readback differs: '+object_identity(desired))
+        if profile=='initial-broker-network' and desired['kind']=='NetworkPolicy':
+            if live.get('spec')!=desired['spec'] or live['metadata']['uid']!=getattr(executor,'broker_policy_uid',None):
+                raise ValueError('fixed broker network policy differs or was replaced')
         if desired['kind']=='ConfigMap' and 'data' in desired:
             if live.get('data')!=desired['data'] or live.get('binaryData'):
                 raise ValueError('initial controller code bytes differ')
@@ -202,6 +237,10 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     os.environ['KUBECONFIG']=KUBECONFIG
     os.environ.pop('EXECUTOR_AUDIENCE',None)
     executor=executor or Executor()
+    if profile=='initial-broker-network' and type(executor).apply is not Executor.apply:
+        raise ValueError('fixed broker existing-object executor guard is required')
+    if profile=='initial-broker-network':
+        executor.initial_profile=profile
     verified_source(revision,publisher_run)
     plan=prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor)
     if plan_hash is None:
@@ -226,6 +265,13 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
         original_path=root/'original-state.json';atomic_json(original_path,original)
         accepted_before=json.loads(original.get('data',{}).get('accepted-state.json','null'))
         if accepted_before:
+            if profile=='initial-broker-network':
+                bindings=json.loads(original.get('data',{}).get('initial-existing-objects.json','{}'))
+                if set(bindings)!={BROKER_POLICY} or not isinstance(bindings[BROKER_POLICY],str) or not bindings[BROKER_POLICY]:
+                    raise ValueError('durable existing broker identity binding is missing')
+                if getattr(executor,'broker_policy_uid',bindings[BROKER_POLICY])!=bindings[BROKER_POLICY]:
+                    raise ValueError('accepted broker policy was replaced')
+                executor.broker_policy_uid=bindings[BROKER_POLICY]
             contract_path=ROOT/'contracts/releases/platform-root'/(profile+'.yaml')
             _,accepted_before,_=replay_state(original_path,contract_path)
             if (replay_decision(original_path,contract_path)!='eligible'
@@ -268,9 +314,15 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
         atomic_json(original_path,live)
         patch=root/'state-patch.json'
         state_patch(original_path,root/'apply',release,root/'apply-result.json',patch)
+        if profile=='initial-broker-network':
+            state_patch_value=json.loads(patch.read_text())
+            state_patch_value['data']['initial-existing-objects.json']=json.dumps({BROKER_POLICY:executor.broker_policy_uid},sort_keys=True)
+            atomic_json(patch,state_patch_value)
         executor.command(['kubectl','patch','configmap',state_name,'-n',namespace,'--type=merge','--patch-file',str(patch)])
         confirmed=json.loads(executor.command(['kubectl','get','configmap',state_name,'-n',namespace,'-o','json']).stdout)
         accepted=json.loads(confirmed['data']['accepted-state.json'])
+        if profile=='initial-broker-network' and json.loads(confirmed['data'].get('initial-existing-objects.json','{}'))!={BROKER_POLICY:executor.broker_policy_uid}:
+            raise ValueError('existing broker identity was not durably read back')
         if accepted['appliedDigest']!=oci_digest:
             raise ValueError('initial accepted digest was not durably read back')
         receipt={**plan,'outcome':'applied','operationId':operation['operationId'],
