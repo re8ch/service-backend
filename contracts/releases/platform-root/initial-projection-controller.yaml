@@ -34,7 +34,6 @@ spec:
     allowClusterScoped: true
     requireExisting: false
     forceConflictObjects:
-    - apiextensions.k8s.io/CustomResourceDefinition/_/apiconformanceruns.conformance.re8ch.com
     - rbac.authorization.k8s.io/Role/api-conformance-system/agent-runtime-domain-api-conformance-system
   inventory:
     digest: sha256:8f4568037c3f4fd830c4a9549f7affe5ce0980d90ede1c513e8b86ded96a2e23

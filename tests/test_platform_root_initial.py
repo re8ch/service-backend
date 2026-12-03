@@ -113,10 +113,10 @@ def test_cli_creates_fixed_pull_output_before_transport(monkeypatch, tmp_path, c
     assert json.loads(capsys.readouterr().out)['outcome'] == 'planned'
 
 
+@pytest.mark.parametrize('profile', ['initial-projection-consumer','initial-projection-controller'])
 @pytest.mark.parametrize('mutation', [None, 'blocked', 'suspended', 'payloadDigest', 'inventoryDigest', 'clusterRef', 'releaseId', 'acceptedDigest', 'bundleReference'])
-def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tmp_path, mutation):
+def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tmp_path, mutation, profile):
     from unified_bundle import object_identity
-    profile = 'initial-projection-consumer'
     artifact = tmp_path/'artifact'
     initial.compile_profile(profile, artifact)
     live, writes = {}, []
@@ -138,7 +138,7 @@ def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tm
                 return SimpleNamespace(stdout='{}')
             if argv[1] == 'patch':
                 patch = json.loads(Path(argv[-1]).read_text())
-                found = next(value for value in live.values() if value['kind'] == 'ConfigMap')
+                found = next(value for value in live.values() if value['kind'] == 'ConfigMap' and value['metadata']['name']==argv[3])
                 found.setdefault('data',{}).update(patch['data'])
                 writes.append('state')
                 return SimpleNamespace(stdout='{}')
@@ -150,13 +150,13 @@ def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tm
     args = (profile,'sha256:'+'a'*64,'a'*40,'1','issue://re8ch/service-backend/4140','audit://window',artifact,'sha256:reviewed')
     first = initial.execute(*args,executor=executor)
     assert first['outcome'] == 'applied' and first['consumerVerified'] is False
-    state = json.loads(next(v for v in live.values() if v['kind']=='ConfigMap')['data']['accepted-state.json'])
+    state = json.loads(next(v for v in live.values() if v['kind']=='ConfigMap' and 'accepted-state.json' in v.get('data',{}))['data']['accepted-state.json'])
     assert 'healthyDigest' not in state
     assert state['acceptedDigest'] == state['appliedDigest'] == args[1]
     writes.clear()
     if mutation:
         state[mutation] = True if mutation in {'blocked','suspended'} else ('sha256:'+'b'*64 if mutation.endswith('Digest') else 'different')
-        next(v for v in live.values() if v['kind']=='ConfigMap')['data']['accepted-state.json'] = json.dumps(state)
+        next(v for v in live.values() if v['kind']=='ConfigMap' and 'accepted-state.json' in v.get('data',{}))['data']['accepted-state.json'] = json.dumps(state)
         with pytest.raises(Exception):
             initial.execute(*args,executor=executor)
         assert not writes
@@ -178,4 +178,5 @@ def test_controller_seed_reuses_main_snapshot_exact_code_and_crd():
     assert all(not {'create','delete','*'}.intersection(rule['verbs']) for rule in role['rules'])
     contract = initial.contract('initial-projection-controller')
     assert contract['spec']['authorization']['allowClusterScoped'] is True
+    assert contract['spec']['authorization']['forceConflictObjects'] == ['rbac.authorization.k8s.io/Role/api-conformance-system/agent-runtime-domain-api-conformance-system']
     assert [d['metadata']['name'] for d in selected if not d['metadata'].get('namespace')] == ['apiconformanceruns.conformance.re8ch.com']
