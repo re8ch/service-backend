@@ -25,6 +25,13 @@ data:
     {"tenants":{"2woodblog":{},"aesthete":{},"anycam":{"harbor":{"project":"anycam","webUsername":"anycam"}},"anysiteonearth":{},"artchais":{},"baozou-ppt-studio":{},"career-ops":{},"compocv":{},"farseer":{"harbor":{"project":"farseer","webUsername":"farseer"}},"garageband":{},"jjklive":{},"ledger":{"harbor":{"project":"ledger","webUsername":"ledger"}},"motor-muscle-sim":{},"network-decomplexer":{},"phonaid":{},"platform":{},"qwen":{"harbor":{"project":"qianwen","webUsername":"tianruoyou2022","accountEmail":"85153954@qq.com"}},"space-mining-stage":{},"tenant-ci":{},"thiking-machine":{},"re8ch":{"harbor":{"project":"re8ch","webUsername":"harry","accountEmail":"harry@re8ch.com"}}}}
 ---
 apiVersion: v1
+kind: ConfigMap
+metadata: {name: github-source-credential-policy, namespace: credential-broker}
+data:
+  policy.json: |
+    {"tenants":{"re8ch":["re8ch/mobile-device-remote-operations"]}}
+---
+apiVersion: v1
 kind: ServiceAccount
 metadata: {name: ai-operations, namespace: ai-operations}
 automountServiceAccountToken: false
@@ -37,7 +44,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata: {name: credential-broker, namespace: credential-broker}
 rules:
-  - {apiGroups: [""], resources: [secrets], verbs: [get, list, create, update, patch]}
+  - {apiGroups: [""], resources: [secrets], verbs: [get, list, create, update, patch, delete]}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -326,6 +333,9 @@ spec:
             - {name: DEVICE_REGISTRY_PATH, value: /var/lib/re8ch-ai-operations/devices.db}
             - {name: CREDENTIAL_NAMESPACE, value: credential-broker}
             - {name: HARBOR_TENANTS_PATH, value: /etc/re8ch-ai-operations/harbor-tenants.json}
+            - {name: GITHUB_SOURCE_POLICY_PATH, value: /etc/re8ch-ai-operations/github-source-policy.json}
+            - {name: GITHUB_SOURCE_APP_ID, valueFrom: {secretKeyRef: {name: github-source-app, key: app-id}}}
+            - {name: GITHUB_SOURCE_PRIVATE_KEY, valueFrom: {secretKeyRef: {name: github-source-app, key: private-key}}}
           ports: [{name: http, containerPort: 19443}]
           readinessProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 5}
           livenessProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 15}
@@ -334,9 +344,11 @@ spec:
           volumeMounts:
             - {name: registry, mountPath: /var/lib/re8ch-ai-operations}
             - {name: harbor-tenants, mountPath: /etc/re8ch-ai-operations/harbor-tenants.json, subPath: harbor-tenants.json, readOnly: true}
+            - {name: github-source-policy, mountPath: /etc/re8ch-ai-operations/github-source-policy.json, subPath: policy.json, readOnly: true}
       volumes:
         - {name: registry, persistentVolumeClaim: {claimName: credential-broker-registry}}
         - {name: harbor-tenants, configMap: {name: harbor-tenant-catalog}}
+        - {name: github-source-policy, configMap: {name: github-source-credential-policy}}
 ---
 apiVersion: v1
 kind: Service

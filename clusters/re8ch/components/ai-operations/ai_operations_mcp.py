@@ -29,6 +29,11 @@ from typing import Any
 
 from harbor_integration import HarborClient, HarborError, KubernetesCredentialStore, RedemptionRegistry, desired_tenant
 from harbor_supply_chain import SupplyChainClient
+from github_source_credentials import (
+    GitHubSourceCredentialStore,
+    GitHubSourceIssuer,
+    SourceCredentialAudit,
+)
 from tenant_infrastructure import ServiceError, ServiceStore, catalog as service_catalog
 from grafana_exploration import (
     RESULTS as GRAFANA_RESULTS,
@@ -67,6 +72,7 @@ VMCP_TOKEN_EXCHANGE_TTL = int(os.getenv("VMCP_TOKEN_EXCHANGE_TTL_SECONDS", "300"
 HARBOR_URL = os.getenv("HARBOR_URL", "https://registry.re8ch.com")
 GRAFANA_URL = os.getenv("GRAFANA_URL", "https://grafana.service.re8ch.com/grafana")
 HARBOR_TENANTS_PATH = Path(os.getenv("HARBOR_TENANTS_PATH", "/etc/re8ch-ai-operations/harbor-tenants.json"))
+GITHUB_SOURCE_POLICY_PATH = Path(os.getenv("GITHUB_SOURCE_POLICY_PATH", "/etc/re8ch-ai-operations/github-source-policy.json"))
 CREDENTIAL_NAMESPACE = os.getenv("CREDENTIAL_NAMESPACE", "credential-broker")
 TENANT_SERVICE_DB = Path(os.getenv("TENANT_SERVICE_DB", "/var/lib/re8ch-ai-operations/tenant-services.db"))
 BYOC_AGENT_CHART = os.getenv("BYOC_AGENT_CHART", "oci://ghcr.io/re8ch/charts/among-clusters-agent")
@@ -121,6 +127,7 @@ ALLOW_AUTHENTICATED_DEX = os.getenv("ALLOW_AUTHENTICATED_DEX", "false").lower() 
 OPERATIONS: dict[str, dict[str, Any]] = {}
 SESSIONS: dict[str, subprocess.Popen[bytes]] = {}
 SESSION_LOCK = threading.Lock()
+SOURCE_CREDENTIAL_LOCK = threading.Lock()
 INSTALL_STATES: dict[str, tuple[str, int, str]] = {}
 INSTALL_STATE_LOCK = threading.Lock()
 DEX_AUTH_URL = os.getenv("DEX_AUTH_URL", "https://auth.re8ch.com/authorize")
@@ -887,6 +894,9 @@ HARBOR_TENANT_TOOLS = [
     {"name": "harbor_tag_create", "description": "Preview or create a tag on an existing tenant artifact.", "inputSchema": schema({"credential_ref": {"type": "string"}, "repository": {"type": "string"}, "reference": {"type": "string"}, "tag": {"type": "string"}, "apply": {"type": "boolean"}}, ["credential_ref", "repository", "reference", "tag"])},
     {"name": "harbor_tag_delete", "description": "Preview or delete one explicitly selected tenant artifact tag.", "inputSchema": schema({"credential_ref": {"type": "string"}, "repository": {"type": "string"}, "reference": {"type": "string"}, "tag": {"type": "string"}, "apply": {"type": "boolean"}}, ["credential_ref", "repository", "reference", "tag"])},
     {"name": "harbor_audit_log_list", "description": "Read the authenticated tenant project's sanitized Harbor audit events.", "inputSchema": schema({"credential_ref": {"type": "string"}}, ["credential_ref"])},
+    {"name": "github_source_credential_issue", "description": "Admin: preview or mint a short-lived, revision- and repository-bound GitHub App source authorization. Apply requires the exact preview plan hash and returns only an opaque credential reference.", "inputSchema": schema({"repository": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"}, "revision": {"type": "string", "pattern": "^[a-f0-9]{40}$"}, "purpose": {"type": "string", "enum": ["runtime-image-build"]}, "requested_ttl_seconds": {"type": "integer", "minimum": 60, "maximum": 600, "default": 600}, "idempotency_key": {"type": "string", "minLength": 8, "maxLength": 128}, "plan_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "apply": {"type": "boolean"}}, ["repository", "revision", "purpose", "idempotency_key"])},
+    {"name": "github_source_credential_revoke", "description": "Admin: preview or revoke one repository-, revision-, and purpose-bound source authorization and delete its broker Secret. Apply requires the exact preview plan hash.", "inputSchema": schema({"credential_ref": {"type": "string", "pattern": "^credential://github-source/[a-z0-9][a-z0-9._-]*/[a-f0-9]{32}$"}, "repository": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"}, "revision": {"type": "string", "pattern": "^[a-f0-9]{40}$"}, "purpose": {"type": "string", "enum": ["runtime-image-build"]}, "idempotency_key": {"type": "string", "minLength": 8, "maxLength": 128}, "plan_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "apply": {"type": "boolean"}}, ["credential_ref", "repository", "revision", "purpose", "idempotency_key"])},
+    {"name": "github_source_credential_audit_list", "description": "Admin: list non-secret source authorization issuance and revocation evidence for the authenticated tenant.", "inputSchema": schema({"limit": {"type": "integer", "minimum": 1, "maximum": 100}})},
     {"name": "harbor_build_start", "description": "Start an isolated BuildKit build with mandatory SBOM and provenance attestations, optional signing and Harbor scan.", "inputSchema": schema({"credential_ref": {"type": "string"}, "source_credential_ref": {"type": "string", "description": "Optional opaque repository-bound GitHub source authorization; raw tokens are forbidden"}, "context": {"type": "string"}, "revision": {"type": "string"}, "dockerfile": {"type": "string"}, "repository": {"type": "string"}, "tag": {"type": "string"}, "platforms": {"type": "array", "items": {"type": "string", "enum": ["linux/amd64", "linux/arm64"]}, "maxItems": 2}, "build_args": {"type": "object", "additionalProperties": {"type": "string"}}, "sign": {"type": "boolean"}, "scan": {"type": "boolean"}, "idempotency_key": {"type": "string"}, "apply": {"type": "boolean"}}, ["credential_ref", "context", "repository", "tag", "idempotency_key"])},
     {"name": "harbor_build_get", "description": "Read one tenant build, attestation, signature and scan operation summary.", "inputSchema": schema({"operation_id": {"type": "string"}}, ["operation_id"])},
     {"name": "harbor_build_list", "description": "List the authenticated tenant's supply-chain operations.", "inputSchema": schema({})},
@@ -1645,6 +1655,26 @@ def tenant_client(tenant: str, reference: str) -> tuple[HarborClient, str]:
 
 def supply_chain_client() -> SupplyChainClient:
     return SupplyChainClient(SUPPLY_CHAIN_URL, os.getenv("HARBOR_SUPPLY_CHAIN_TOKEN", ""))
+
+
+def github_source_issuer() -> GitHubSourceIssuer:
+    if not GITHUB_SOURCE_POLICY_PATH.exists():
+        raise RuntimeError("GitHub source authorization policy is unavailable")
+    policy = json.loads(GITHUB_SOURCE_POLICY_PATH.read_text())
+    return GitHubSourceIssuer(
+        os.getenv("GITHUB_SOURCE_APP_ID", ""),
+        os.getenv("GITHUB_SOURCE_PRIVATE_KEY", ""),
+        policy,
+    )
+
+
+def github_source_store() -> GitHubSourceCredentialStore:
+    kubeconfig = str(KUBECONFIG_DIR / "re8ch.yaml") if (KUBECONFIG_DIR / "re8ch.yaml").exists() else None
+    return GitHubSourceCredentialStore(CREDENTIAL_NAMESPACE, kubeconfig=kubeconfig)
+
+
+def github_source_audit() -> SourceCredentialAudit:
+    return SourceCredentialAudit(REGISTRY_PATH)
 
 
 def litellm_get(path: str, authenticated: bool = True) -> dict[str, Any]:
@@ -2559,11 +2589,73 @@ def call_tool(name: str, args: dict[str, Any], identity: dict[str, Any]) -> Any:
         return preview
 
     if PROFILE == "tenant" and name in {tool["name"] for tool in HARBOR_TENANT_TOOLS}:
-        tenant = authenticated_tenant(identity)
+        source_tools = {"github_source_credential_issue", "github_source_credential_revoke", "github_source_credential_audit_list"}
+        if name in source_tools:
+            source_context = authenticated_tenant_context(identity)
+            if source_context["role"] != "admin":
+                raise PermissionError("an admin tenant role is required")
+            tenant = source_context["tenantRef"]
+        else:
+            tenant = authenticated_tenant(identity)
         if name == "tenant_human_access_issue":
             require_ready_human_credential(tenant, args["credential_ref"])
             credential_store().get(args["credential_ref"], tenant)
             return {"tenantRef": tenant, "credential": redemption_registry().issue(args["credential_ref"], tenant), "credentialMaterialReturned": False}
+        if name == "github_source_credential_audit_list":
+            return {"tenantRef": tenant, "items": github_source_audit().list(tenant, int(args.get("limit", 50))), "credentialMaterialReturned": False}
+        if name in {"github_source_credential_issue", "github_source_credential_revoke"}:
+            repository = args["repository"]
+            revision = args["revision"]
+            purpose = args["purpose"]
+            requested_ttl = int(args.get("requested_ttl_seconds", 600))
+            action = "issue" if name.endswith("_issue") else "revoke"
+            issuer = github_source_issuer()
+            issuer.authorize(tenant, repository)
+            plan = {"tenantRef": tenant, "action": action, "repository": repository, "revision": revision,
+                    "purpose": purpose}
+            if action == "issue":
+                plan["requestedTtlSeconds"] = requested_ttl
+            if action == "revoke":
+                plan["credentialRef"] = args["credential_ref"]
+            plan_hash = hashlib.sha256(canonical_json(plan).encode()).hexdigest()
+            preview = mutation_preview(
+                f"github-source/{tenant}/{repository}",
+                None if action == "issue" else {"credentialRef": args["credential_ref"]},
+                {"repository": repository, "revision": revision, "purpose": purpose,
+                 "requestedTtlSeconds": requested_ttl, "shortLived": True} if action == "issue" else {"revoked": True},
+                bool(args.get("apply")),
+                "revoke the source authorization" if action == "issue" else "mint a new authorization",
+            )
+            preview.update({"planHash": plan_hash, "plan": plan})
+            if not args.get("apply"):
+                return {**preview, "tenantRef": tenant, "credentialMaterialReturned": False}
+            if not hmac.compare_digest(str(args.get("plan_hash") or ""), plan_hash):
+                raise PermissionError("apply requires the exact source credential plan hash")
+            with SOURCE_CREDENTIAL_LOCK:
+                audit = github_source_audit()
+                replay = audit.replay(tenant, action, args["idempotency_key"], repository, revision, purpose)
+                if replay:
+                    return {**preview, **replay, "tenantRef": tenant, "auditRef": f"audit://github-source/{replay['operationId']}", "credentialMaterialReturned": False}
+                actor = str(identity.get("subject") or "unknown")
+                if action == "issue":
+                    minted = issuer.mint(tenant, repository, requested_ttl)
+                    try:
+                        reference = github_source_store().put(
+                            tenant, repository, revision, purpose, minted["installationRef"], minted["grantedPermissions"],
+                            minted["token"], int(minted["expiresAt"]), now(),
+                        )
+                    except Exception:
+                        issuer.revoke(minted["token"])
+                        raise
+                    evidence = audit.record(tenant, actor, action, repository, revision, purpose, reference, args["idempotency_key"], int(minted["expiresAt"]))
+                    evidence.update({"installationRef": minted["installationRef"], "grantedPermissions": minted["grantedPermissions"]})
+                else:
+                    reference = args["credential_ref"]
+                    material = github_source_store().get(reference, tenant, repository, revision, purpose)
+                    issuer.revoke(material["token"])
+                    github_source_store().delete(reference, tenant)
+                    evidence = audit.record(tenant, actor, action, repository, revision, purpose, reference, args["idempotency_key"], int(material["expiresAt"]))
+            return {**preview, **evidence, "tenantRef": tenant, "auditRef": f"audit://github-source/{evidence['operationId']}", "credentialMaterialReturned": False}
         if name.startswith("harbor_build_"):
             if name == "harbor_build_get": return supply_chain_client().get_build(tenant, args["operation_id"])
             if name == "harbor_build_list": return supply_chain_client().list_builds(tenant)

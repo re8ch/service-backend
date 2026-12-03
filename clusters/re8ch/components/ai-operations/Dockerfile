@@ -10,6 +10,7 @@ COPY clusters/re8ch/components/ai-operations/grafana_exploration.py /app/grafana
 COPY clusters/re8ch/components/ai-operations/grafana_capabilities.json /app/grafana_capabilities.json
 COPY clusters/re8ch/components/ai-operations/harbor_integration.py /app/harbor_integration.py
 COPY clusters/re8ch/components/ai-operations/harbor_supply_chain.py /app/harbor_supply_chain.py
+COPY clusters/re8ch/components/ai-operations/github_source_credentials.py /app/github_source_credentials.py
 COPY clusters/re8ch/components/ai-operations/tenant_infrastructure.py /app/tenant_infrastructure.py
 COPY clusters/re8ch/components/ai-operations/tenant_control_controller.py /app/tenant_control_controller.py
 COPY clusters/re8ch/components/ai-operations/invocation_token_issuer.py /app/invocation_token_issuer.py
