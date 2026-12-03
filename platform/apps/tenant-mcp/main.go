@@ -337,6 +337,24 @@ func containsMCPMethod(value any, method string) bool {
 	return false
 }
 
+func isMCPMethod(r *http.Request, method string) bool {
+	if r.Method != http.MethodPost || r.Body == nil {
+		return false
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return false
+	}
+	_ = r.Body.Close()
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	var request any
+	if json.Unmarshal(body, &request) != nil {
+		return false
+	}
+	rpc, ok := request.(map[string]any)
+	return ok && rpc["method"] == method
+}
+
 func rewriteReviewDemoToolNames(value any) bool {
 	return rewriteToolNames(value, nil)
 }
@@ -579,6 +597,20 @@ func (s *server) handler() http.Handler {
 	mux.Handle("/self-service/mcp", s.diagnostics().http(http.HandlerFunc(mcpEndpoint)))
 	mux.Handle("/pg-re8ch/mcp", s.diagnostics().http(http.HandlerFunc(mcpEndpoint)))
 	mux.Handle("/doubao/mcp", s.diagnostics().http(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		if err := rewriteReviewDemoToolCall(r); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"})
+			return
+		}
+		// Doubao's version builder discovers the declared tool schemas before a
+		// user exists or can complete login. Schema discovery is public metadata;
+		// every tools/call request still follows the verified X-DB token path.
+		if r.Header.Get("X-DB-OPENID") == "" && r.Header.Get("X-DB-ACCESS-TOKEN") == "" && isMCPMethod(r, "tools/list") {
+			r = r.WithContext(context.WithValue(r.Context(), pluginPublicationKey{}, true))
+			handler := mcpRequestHandler(r, mcpHandler, modernHandler, statefulMCPHandler)
+			handler.ServeHTTP(w, r)
+			return
+		}
 		id, err := s.authenticateDoubaoMCP(r)
 		if err != nil {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_token"})
