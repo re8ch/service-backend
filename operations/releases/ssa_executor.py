@@ -28,6 +28,7 @@ import yaml
 
 from main_domain_profile import profiles, replay_provenance
 from unified_bundle import canonical, digest, object_identity, validate_schema
+from writer_fence import optional_hold, retain_on_failed_result
 from existing_objects import bind_existing, ExistingObjectError, resource_version_conflict
 from job_evidence import EvidenceStore, evidence_id
 
@@ -662,9 +663,11 @@ class Executor:
         self.bind_cluster_target(contract)
         validate_schema(operation, "release-operation.schema.json")
         store = Store(state_root, operation["releaseId"])
-        with store.lock():
-            return self._reconcile_locked(contract, operation, bundle_path, store, started, verify_signature, stages,
-                                          finalize, current_bundle_path, rollback_stages or set(), observe_only)
+        with store.lock(), optional_hold(self.command, observe_only=observe_only):
+            result = self._reconcile_locked(contract, operation, bundle_path, store, started, verify_signature, stages,
+                                            finalize, current_bundle_path, rollback_stages or set(), observe_only)
+            retain_on_failed_result(result)
+            return result
 
     def _reconcile_locked(self, contract: dict, operation: dict, bundle_path: Path, store: Store,
                           started: dt.datetime, verify_signature: bool, selected_stages: set[str] | None,

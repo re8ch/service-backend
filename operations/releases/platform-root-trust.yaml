@@ -1,0 +1,1417 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: github-platform-root-bootstrap
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - ''
+      - rbac.authorization.k8s.io
+      apiVersions:
+      - v1
+      operations:
+      - CREATE
+      - UPDATE
+      - DELETE
+      resources:
+      - configmaps
+      - roles
+      - rolebindings
+      - clusterroles
+      - clusterrolebindings
+    - apiGroups:
+      - coordination.k8s.io
+      apiVersions:
+      - v1
+      operations:
+      - CREATE
+      - UPDATE
+      - DELETE
+      resources:
+      - leases
+  matchConditions:
+  - name: root-identity
+    expression: '"re8ch:release-executor:platform-root" in request.userInfo.groups'
+  validations:
+  - expression: request.operation == 'UPDATE' && ((object.kind == "ConfigMap" && object.metadata.name
+      == "ssa-state-auth-gateway-runtime" && object.metadata.namespace == "auth" &&
+      ((!has(object.data) && !has(oldObject.data)) || (has(object.data) && has(oldObject.data)
+      && object.data == oldObject.data)) && (!has(object.binaryData) || size(object.binaryData)
+      == 0)) || (object.kind == "Role" && object.metadata.name == "auth-gateway-runtime-release"
+      && object.metadata.namespace == "auth" && object.rules == [{"apiGroups":["apps"],"resources":["deployments"],"resourceNames":["re8ch-auth-gateway"],"verbs":["get","patch","update"]},{"apiGroups":[""],"resources":["configmaps"],"resourceNames":["ssa-state-auth-gateway-runtime"],"verbs":["get","patch","update"]}])
+      || (object.kind == "RoleBinding" && object.metadata.name == "auth-gateway-runtime-release"
+      && object.metadata.namespace == "auth" && object.roleRef == {"apiGroup":"rbac.authorization.k8s.io","kind":"Role","name":"auth-gateway-runtime-release"}
+      && object.subjects == [{"apiGroup":"rbac.authorization.k8s.io","kind":"Group","name":"re8ch:release-executor:auth-gateway"}])
+      || (object.kind == "Role" && object.metadata.name == "identity-access-domain-supabase-identity"
+      && object.metadata.namespace == "supabase-identity" && object.rules == [{"apiGroups":["apps"],"resources":["deployments"],"resourceNames":["identity-avatar-worker","supabase-identity-auth","supabase-identity-realtime","supabase-identity-rest","supabase-identity-rest-ro"],"verbs":["get","patch","update"]},{"apiGroups":["apps"],"resources":["deployments"],"verbs":["create"]},{"apiGroups":["batch"],"resources":["jobs"],"resourceNames":["supabase-agent-directory-v2","supabase-agent-federation-channels-v1","supabase-agent-federation-dispatch-v1","supabase-agent-town-presence-v1","supabase-codex-session-presence-v1","supabase-oauth-application-runtime-v2"],"verbs":["get","patch","update"]},{"apiGroups":["batch"],"resources":["jobs"],"verbs":["create"]},{"apiGroups":[""],"resources":["configmaps"],"resourceNames":["ssa-state-identity-access-domain-supabase-identity","supabase-agent-directory-v2","supabase-agent-federation-channels-v1","supabase-agent-federation-dispatch-v1","supabase-agent-town-presence-v1","supabase-codex-session-presence-v1","supabase-identity-broker-groups-v2","supabase-identity-env","supabase-identity-kong-config","supabase-identity-privacy-v1","supabase-multi-organization-memberships-v1","supabase-oauth-application-runtime-v2","supabase-oauth-client-tenant-mcp-v1","supabase-oauth-client-toolhive-v1","supabase-oauth-clients-access-subscription-v1","supabase-oauth-clients-anycam-v1","supabase-oauth-clients-catalog-v1","supabase-oauth-clients-cube-v3","supabase-oauth-clients-grafana-v1","supabase-oauth-clients-headlamp-v2","supabase-oauth-clients-stalwart-v1","supabase-platform-admin-api-v5","supabase-tenant-runtime-contexts-v4","supabase-tenant-runtime-memberships-v1"],"verbs":["get","patch","update"]},{"apiGroups":[""],"resources":["configmaps"],"verbs":["create"]},{"apiGroups":[""],"resources":["resourcequotas"],"resourceNames":["supabase-identity-quota"],"verbs":["get","patch","update"]},{"apiGroups":[""],"resources":["resourcequotas"],"verbs":["create"]},{"apiGroups":[""],"resources":["services"],"resourceNames":["supabase-identity","supabase-identity-auth","supabase-identity-kong","supabase-identity-meta","supabase-identity-realtime","supabase-identity-rest","supabase-identity-rest-ro","supabase-identity-studio"],"verbs":["get","patch","update"]},{"apiGroups":[""],"resources":["services"],"verbs":["create"]},{"apiGroups":["gateway.networking.k8s.io"],"resources":["httproutes"],"resourceNames":["re8ch-supabase-auth-db-rw","supabase-identity-data-db-ro","supabase-identity-data-db-rw","supabase-identity-open-oauth","supabase-identity-studio-http-redirect","supabase-identity-studio-public"],"verbs":["get","patch","update"]},{"apiGroups":["gateway.networking.k8s.io"],"resources":["httproutes"],"verbs":["create"]},{"apiGroups":["gateway.networking.k8s.io"],"resources":["referencegrants"],"resourceNames":["allow-auth-route-to-supabase-auth"],"verbs":["get","patch","update"]},{"apiGroups":["gateway.networking.k8s.io"],"resources":["referencegrants"],"verbs":["create"]},{"apiGroups":["networking.k8s.io"],"resources":["ingresses"],"resourceNames":["supabase-identity-studio-dns"],"verbs":["get","patch","update"]},{"apiGroups":["networking.k8s.io"],"resources":["ingresses"],"verbs":["create"]}])
+      || (object.kind == "Role" && object.metadata.name == "identity-access-domain-supabase-pg-re8ch"
+      && object.metadata.namespace == "supabase-pg-re8ch" && object.rules == [{"apiGroups":["apps"],"resources":["deployments"],"resourceNames":["supabase-kong","supabase-rest"],"verbs":["get","patch","update"]},{"apiGroups":["batch"],"resources":["jobs"],"resourceNames":["supabase-billing-dynamic-mcp-catalog-v2"],"verbs":["get","patch","update"]},{"apiGroups":["cilium.io"],"resources":["ciliumnetworkpolicies"],"resourceNames":["supabase-billing-schema-migrator"],"verbs":["get","patch","update"]},{"apiGroups":[""],"resources":["configmaps"],"resourceNames":["ssa-state-identity-access-domain-supabase-pg-re8ch","supabase-billing-dynamic-mcp-catalog-v2","supabase-billing-org-cluster-bindings-v1","supabase-billing-tool-publication-authority-v1","supabase-kong-config"],"verbs":["get","patch","update"]},{"apiGroups":[""],"resources":["serviceaccounts"],"resourceNames":["supabase-billing-schema-migrator"],"verbs":["get","patch","update"]}])
+      || (object.kind == "ConfigMap" && object.metadata.name == "ssa-state-main-tenant-runtime-platform-bootstrap-admission"
+      && object.metadata.namespace == "tenant-infrastructure" && ((!has(object.data)
+      && !has(oldObject.data)) || (has(object.data) && has(oldObject.data) && object.data
+      == oldObject.data)) && (!has(object.binaryData) || size(object.binaryData) ==
+      0)) || (object.kind == "ClusterRole" && object.metadata.name == "main-tenant-runtime-platform-bootstrap-admission"
+      && (!has(object.metadata.namespace) || object.metadata.namespace == "") && !has(object.aggregationRule)
+      && (!has(object.metadata.labels) || !object.metadata.labels.exists(k, k.startsWith("rbac.authorization.k8s.io/aggregate-to-")))
+      && object.rules == [{"apiGroups":["admissionregistration.k8s.io"],"resources":["validatingadmissionpolicies","validatingadmissionpolicybindings"],"resourceNames":["github-tenant-platform-bootstrap"],"verbs":["get","patch","update"]}])
+      || (object.kind == "ClusterRoleBinding" && object.metadata.name == "main-tenant-runtime-platform-bootstrap-admission"
+      && (!has(object.metadata.namespace) || object.metadata.namespace == "") && object.roleRef
+      == {"apiGroup":"rbac.authorization.k8s.io","kind":"ClusterRole","name":"main-tenant-runtime-platform-bootstrap-admission"}
+      && object.subjects == [{"apiGroup":"rbac.authorization.k8s.io","kind":"Group","name":"re8ch:release-executor:tenant-runtime"}])
+      || (object.kind == "Role" && object.metadata.name == "github-tenant-platform-bootstrap-seed-access"
+      && object.metadata.namespace == "tenant-infrastructure" && object.rules == [{"apiGroups":["rbac.authorization.k8s.io"],"resources":["roles"],"resourceNames":["github-tenant-platform-bootstrap"],"verbs":["get","patch","update","escalate","bind"]},{"apiGroups":["rbac.authorization.k8s.io"],"resources":["rolebindings"],"resourceNames":["github-tenant-platform-bootstrap"],"verbs":["get","patch","update"]}])
+      || (object.kind == "Role" && object.metadata.name == "main-tenant-runtime-platform-bootstrap-admission"
+      && object.metadata.namespace == "tenant-infrastructure" && object.rules == [{"apiGroups":[""],"resources":["configmaps"],"resourceNames":["ssa-state-main-tenant-runtime-platform-bootstrap-admission"],"verbs":["get","patch","update"]}])
+      || (object.kind == "RoleBinding" && object.metadata.name == "github-tenant-platform-bootstrap-seed-access"
+      && object.metadata.namespace == "tenant-infrastructure" && object.roleRef ==
+      {"apiGroup":"rbac.authorization.k8s.io","kind":"Role","name":"github-tenant-platform-bootstrap-seed-access"}
+      && object.subjects == [{"apiGroup":"rbac.authorization.k8s.io","kind":"Group","name":"re8ch:platform-bootstrap:tenant-infrastructure"}])
+      || (object.kind == "RoleBinding" && object.metadata.name == "main-tenant-runtime-platform-bootstrap-admission"
+      && object.metadata.namespace == "tenant-infrastructure" && object.roleRef ==
+      {"apiGroup":"rbac.authorization.k8s.io","kind":"Role","name":"main-tenant-runtime-platform-bootstrap-admission"}
+      && object.subjects == [{"apiGroup":"rbac.authorization.k8s.io","kind":"Group","name":"re8ch:release-executor:tenant-runtime"}])
+      || (object.kind == "Role" && object.metadata.name == "github-tenant-platform-bootstrap-mailbox-adoption-access"
+      && object.metadata.namespace == "re8ch-default" && object.rules == [{"apiGroups":["rbac.authorization.k8s.io"],"resources":["roles"],"resourceNames":["tenant-api-mailbox-adoption-read"],"verbs":["get","patch","update","escalate","bind"]},{"apiGroups":["rbac.authorization.k8s.io"],"resources":["roles"],"verbs":["create"]},{"apiGroups":["rbac.authorization.k8s.io"],"resources":["rolebindings"],"resourceNames":["tenant-api-mailbox-adoption-read"],"verbs":["get","patch","update"]},{"apiGroups":["rbac.authorization.k8s.io"],"resources":["rolebindings"],"verbs":["create"]}])
+      || (object.kind == "RoleBinding" && object.metadata.name == "github-tenant-platform-bootstrap-mailbox-adoption-access"
+      && object.metadata.namespace == "re8ch-default" && object.roleRef == {"apiGroup":"rbac.authorization.k8s.io","kind":"Role","name":"github-tenant-platform-bootstrap-mailbox-adoption-access"}
+      && object.subjects == [{"apiGroup":"rbac.authorization.k8s.io","kind":"Group","name":"re8ch:platform-bootstrap:tenant-infrastructure"}])
+      || (object.kind == "Role" && object.metadata.name == "github-tenant-platform-bootstrap-toolhive-access"
+      && object.metadata.namespace == "toolhive-system" && object.rules == [{"apiGroups":["rbac.authorization.k8s.io"],"resources":["roles"],"resourceNames":["agent-runtime-domain-toolhive-system"],"verbs":["get","patch","update","escalate","bind"]}])
+      || (object.kind == "RoleBinding" && object.metadata.name == "github-tenant-platform-bootstrap-toolhive-access"
+      && object.metadata.namespace == "toolhive-system" && object.roleRef == {"apiGroup":"rbac.authorization.k8s.io","kind":"Role","name":"github-tenant-platform-bootstrap-toolhive-access"}
+      && object.subjects == [{"apiGroup":"rbac.authorization.k8s.io","kind":"Group","name":"re8ch:platform-bootstrap:tenant-infrastructure"}])
+      || (object.kind == "Role" && object.metadata.name == "main-tenant-runtime-ai-operations"
+      && object.metadata.namespace == "ai-operations" && object.rules == [{"apiGroups":["apps"],"resources":["deployments"],"resourceNames":["re8ch-cloud-platform","re8ch-release-journal","re8ch-ssh-broker"],"verbs":["get","patch","update","delete"]},{"apiGroups":[""],"resources":["configmaps"],"resourceNames":["cloud-cluster-bindings","ssa-state-main-tenant-runtime-ai-operations"],"verbs":["get","patch","update","delete"]},{"apiGroups":[""],"resources":["persistentvolumeclaims"],"resourceNames":["re8ch-release-journal"],"verbs":["get","patch","update"]},{"apiGroups":[""],"resources":["serviceaccounts"],"resourceNames":["re8ch-cloud-platform","re8ch-release-journal"],"verbs":["get","patch","update","delete"]},{"apiGroups":[""],"resources":["services"],"resourceNames":["re8ch-cloud-platform","re8ch-release-journal","re8ch-ssh-broker"],"verbs":["get","patch","update","delete"]},{"apiGroups":["gateway.networking.k8s.io"],"resources":["httproutes"],"resourceNames":["re8ch-cloud-platform-admin"],"verbs":["get","patch","update","delete"]},{"apiGroups":["networking.k8s.io"],"resources":["networkpolicies"],"resourceNames":["re8ch-release-journal"],"verbs":["get","patch","update","delete"]},{"apiGroups":["policy"],"resources":["poddisruptionbudgets"],"resourceNames":["re8ch-cloud-platform","re8ch-ssh-broker"],"verbs":["get","patch","update","delete"]}])
+      || (object.kind == "ConfigMap" && object.metadata.namespace == "auth" && object.metadata.name
+      == "ssa-state-platform-root-auth-gateway-runtime-access" && (!has(object.binaryData)
+      || size(object.binaryData) == 0)) || (object.kind == "ConfigMap" && object.metadata.namespace
+      == "supabase-identity" && object.metadata.name == "ssa-state-platform-root-identity-supabase-access"
+      && (!has(object.binaryData) || size(object.binaryData) == 0)) || (object.kind
+      == "ConfigMap" && object.metadata.namespace == "supabase-pg-re8ch" && object.metadata.name
+      == "ssa-state-platform-root-identity-pg-re8ch-access" && (!has(object.binaryData)
+      || size(object.binaryData) == 0)) || (object.kind == "ConfigMap" && object.metadata.namespace
+      == "tenant-infrastructure" && object.metadata.name == "ssa-state-platform-root-tenant-platform-access"
+      && (!has(object.binaryData) || size(object.binaryData) == 0)) || (object.kind
+      == "ConfigMap" && object.metadata.namespace == "re8ch-default" && object.metadata.name
+      == "ssa-state-platform-root-tenant-mailbox-access" && (!has(object.binaryData)
+      || size(object.binaryData) == 0)) || (object.kind == "ConfigMap" && object.metadata.namespace
+      == "toolhive-system" && object.metadata.name == "ssa-state-platform-root-tenant-toolhive-access"
+      && (!has(object.binaryData) || size(object.binaryData) == 0)) || (object.kind
+      == "ConfigMap" && object.metadata.namespace == "ai-operations" && object.metadata.name
+      == "ssa-state-platform-root-release-transaction-journal-access" && (!has(object.binaryData)
+      || size(object.binaryData) == 0)) || (object.kind == "Lease" && object.metadata.namespace
+      == "tenant-infrastructure" && object.metadata.name == "bounded-cloud-ssa-writer"
+      && oldObject.metadata.annotations["delivery.re8ch.com/writer-protocol"] == "shared-v1"
+      && object.metadata.annotations == oldObject.metadata.annotations))
+    message: platform-root may update only the exact reviewed access profiles
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: github-platform-root-bootstrap
+spec:
+  policyName: github-platform-root-bootstrap
+  validationActions:
+  - Deny
+---
+apiVersion: coordination.k8s.io/v1
+kind: Lease
+metadata:
+  name: bounded-cloud-ssa-writer
+  namespace: tenant-infrastructure
+  annotations:
+    delivery.re8ch.com/writer-protocol: disabled
+spec: {}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-state-auth-gateway-runtime
+  namespace: auth
+  labels:
+    delivery.re8ch.com/state: accepted
+    delivery.re8ch.com/authority-domain: identity-access
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: auth-gateway-runtime-release
+  namespace: auth
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - re8ch-auth-gateway
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-auth-gateway-runtime
+  verbs:
+  - get
+  - patch
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: auth-gateway-runtime-release
+  namespace: auth
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: auth-gateway-runtime-release
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:auth-gateway
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: identity-access-domain-supabase-identity
+  namespace: supabase-identity
+  annotations:
+    delivery.re8ch.com/source-repository: re8ch/identity-gitops
+    delivery.re8ch.com/source-revision: 3ccb0852ea0b0a56eac2d78579009548c12b4114
+    delivery.re8ch.com/source-path: operations/releases/domain-access.yaml
+    delivery.re8ch.com/source-sha256: 50e695d06188f1a1cf667e2e7a9650aaf05e6c2e4c02b764c64180397e77d62e
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - identity-avatar-worker
+  - supabase-identity-auth
+  - supabase-identity-realtime
+  - supabase-identity-rest
+  - supabase-identity-rest-ro
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  verbs:
+  - create
+- apiGroups:
+  - batch
+  resources:
+  - jobs
+  resourceNames:
+  - supabase-agent-directory-v2
+  - supabase-agent-federation-channels-v1
+  - supabase-agent-federation-dispatch-v1
+  - supabase-agent-town-presence-v1
+  - supabase-codex-session-presence-v1
+  - supabase-oauth-application-runtime-v2
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - batch
+  resources:
+  - jobs
+  verbs:
+  - create
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-identity-access-domain-supabase-identity
+  - supabase-agent-directory-v2
+  - supabase-agent-federation-channels-v1
+  - supabase-agent-federation-dispatch-v1
+  - supabase-agent-town-presence-v1
+  - supabase-codex-session-presence-v1
+  - supabase-identity-broker-groups-v2
+  - supabase-identity-env
+  - supabase-identity-kong-config
+  - supabase-identity-privacy-v1
+  - supabase-multi-organization-memberships-v1
+  - supabase-oauth-application-runtime-v2
+  - supabase-oauth-client-tenant-mcp-v1
+  - supabase-oauth-client-toolhive-v1
+  - supabase-oauth-clients-access-subscription-v1
+  - supabase-oauth-clients-anycam-v1
+  - supabase-oauth-clients-catalog-v1
+  - supabase-oauth-clients-cube-v3
+  - supabase-oauth-clients-grafana-v1
+  - supabase-oauth-clients-headlamp-v2
+  - supabase-oauth-clients-stalwart-v1
+  - supabase-platform-admin-api-v5
+  - supabase-tenant-runtime-contexts-v4
+  - supabase-tenant-runtime-memberships-v1
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  verbs:
+  - create
+- apiGroups:
+  - ''
+  resources:
+  - resourcequotas
+  resourceNames:
+  - supabase-identity-quota
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - resourcequotas
+  verbs:
+  - create
+- apiGroups:
+  - ''
+  resources:
+  - services
+  resourceNames:
+  - supabase-identity
+  - supabase-identity-auth
+  - supabase-identity-kong
+  - supabase-identity-meta
+  - supabase-identity-realtime
+  - supabase-identity-rest
+  - supabase-identity-rest-ro
+  - supabase-identity-studio
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - services
+  verbs:
+  - create
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - httproutes
+  resourceNames:
+  - re8ch-supabase-auth-db-rw
+  - supabase-identity-data-db-ro
+  - supabase-identity-data-db-rw
+  - supabase-identity-open-oauth
+  - supabase-identity-studio-http-redirect
+  - supabase-identity-studio-public
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - httproutes
+  verbs:
+  - create
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - referencegrants
+  resourceNames:
+  - allow-auth-route-to-supabase-auth
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - referencegrants
+  verbs:
+  - create
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - ingresses
+  resourceNames:
+  - supabase-identity-studio-dns
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - ingresses
+  verbs:
+  - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: identity-access-domain-supabase-pg-re8ch
+  namespace: supabase-pg-re8ch
+  annotations:
+    delivery.re8ch.com/source-repository: re8ch/identity-gitops
+    delivery.re8ch.com/source-revision: a29e300700660cfcf0de60fc4cec39991664b953
+    delivery.re8ch.com/source-path: operations/releases/domain-access.yaml
+    delivery.re8ch.com/source-sha256: e61328bcbdd8dc27ffa3ce5f051ed45683aef93110b335c2c3e74e409ea617b9
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - supabase-kong
+  - supabase-rest
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - batch
+  resources:
+  - jobs
+  resourceNames:
+  - supabase-billing-dynamic-mcp-catalog-v2
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - cilium.io
+  resources:
+  - ciliumnetworkpolicies
+  resourceNames:
+  - supabase-billing-schema-migrator
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-identity-access-domain-supabase-pg-re8ch
+  - supabase-billing-dynamic-mcp-catalog-v2
+  - supabase-billing-org-cluster-bindings-v1
+  - supabase-billing-tool-publication-authority-v1
+  - supabase-kong-config
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - serviceaccounts
+  resourceNames:
+  - supabase-billing-schema-migrator
+  verbs:
+  - get
+  - patch
+  - update
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-state-main-tenant-runtime-platform-bootstrap-admission
+  namespace: tenant-infrastructure
+  labels:
+    delivery.re8ch.com/state: accepted
+    delivery.re8ch.com/cohort: main-domain
+    delivery.re8ch.com/authority-domain: tenant-runtime
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: main-tenant-runtime-platform-bootstrap-admission
+  labels:
+    delivery.re8ch.com/rbac-profile: tenant-runtime
+rules:
+- apiGroups:
+  - admissionregistration.k8s.io
+  resources:
+  - validatingadmissionpolicies
+  - validatingadmissionpolicybindings
+  resourceNames:
+  - github-tenant-platform-bootstrap
+  verbs:
+  - get
+  - patch
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: main-tenant-runtime-platform-bootstrap-admission
+  labels:
+    delivery.re8ch.com/rbac-profile: tenant-runtime
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: main-tenant-runtime-platform-bootstrap-admission
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:tenant-runtime
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: github-tenant-platform-bootstrap-seed-access
+  namespace: tenant-infrastructure
+  labels:
+    delivery.re8ch.com/rbac-profile: platform-bootstrap
+rules:
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - roles
+  resourceNames:
+  - github-tenant-platform-bootstrap
+  verbs:
+  - get
+  - patch
+  - update
+  - escalate
+  - bind
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - rolebindings
+  resourceNames:
+  - github-tenant-platform-bootstrap
+  verbs:
+  - get
+  - patch
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: main-tenant-runtime-platform-bootstrap-admission
+  namespace: tenant-infrastructure
+  labels:
+    delivery.re8ch.com/rbac-profile: tenant-runtime
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-main-tenant-runtime-platform-bootstrap-admission
+  verbs:
+  - get
+  - patch
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: github-tenant-platform-bootstrap-seed-access
+  namespace: tenant-infrastructure
+  labels:
+    delivery.re8ch.com/rbac-profile: platform-bootstrap
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: github-tenant-platform-bootstrap-seed-access
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:platform-bootstrap:tenant-infrastructure
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: main-tenant-runtime-platform-bootstrap-admission
+  namespace: tenant-infrastructure
+  labels:
+    delivery.re8ch.com/rbac-profile: tenant-runtime
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: main-tenant-runtime-platform-bootstrap-admission
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:tenant-runtime
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: github-tenant-platform-bootstrap-mailbox-adoption-access
+  namespace: re8ch-default
+  labels:
+    delivery.re8ch.com/rbac-profile: platform-bootstrap
+rules:
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - roles
+  resourceNames:
+  - tenant-api-mailbox-adoption-read
+  verbs:
+  - get
+  - patch
+  - update
+  - escalate
+  - bind
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - roles
+  verbs:
+  - create
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - rolebindings
+  resourceNames:
+  - tenant-api-mailbox-adoption-read
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - rolebindings
+  verbs:
+  - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: github-tenant-platform-bootstrap-mailbox-adoption-access
+  namespace: re8ch-default
+  labels:
+    delivery.re8ch.com/rbac-profile: platform-bootstrap
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: github-tenant-platform-bootstrap-mailbox-adoption-access
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:platform-bootstrap:tenant-infrastructure
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: github-tenant-platform-bootstrap-toolhive-access
+  namespace: toolhive-system
+  labels:
+    delivery.re8ch.com/rbac-profile: platform-bootstrap
+rules:
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - roles
+  resourceNames:
+  - agent-runtime-domain-toolhive-system
+  verbs:
+  - get
+  - patch
+  - update
+  - escalate
+  - bind
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: github-tenant-platform-bootstrap-toolhive-access
+  namespace: toolhive-system
+  labels:
+    delivery.re8ch.com/rbac-profile: platform-bootstrap
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: github-tenant-platform-bootstrap-toolhive-access
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:platform-bootstrap:tenant-infrastructure
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: main-tenant-runtime-ai-operations
+  namespace: ai-operations
+  labels:
+    delivery.re8ch.com/rbac-profile: tenant-runtime
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - re8ch-cloud-platform
+  - re8ch-release-journal
+  - re8ch-ssh-broker
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - cloud-cluster-bindings
+  - ssa-state-main-tenant-runtime-ai-operations
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - persistentvolumeclaims
+  resourceNames:
+  - re8ch-release-journal
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - serviceaccounts
+  resourceNames:
+  - re8ch-cloud-platform
+  - re8ch-release-journal
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - services
+  resourceNames:
+  - re8ch-cloud-platform
+  - re8ch-release-journal
+  - re8ch-ssh-broker
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - httproutes
+  resourceNames:
+  - re8ch-cloud-platform-admin
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - networkpolicies
+  resourceNames:
+  - re8ch-release-journal
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - policy
+  resources:
+  - poddisruptionbudgets
+  resourceNames:
+  - re8ch-cloud-platform
+  - re8ch-ssh-broker
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-state-platform-root-auth-gateway-runtime-access
+  namespace: auth
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-state-platform-root-identity-supabase-access
+  namespace: supabase-identity
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-state-platform-root-identity-pg-re8ch-access
+  namespace: supabase-pg-re8ch
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-state-platform-root-tenant-platform-access
+  namespace: tenant-infrastructure
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-state-platform-root-tenant-mailbox-access
+  namespace: re8ch-default
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-state-platform-root-tenant-toolhive-access
+  namespace: toolhive-system
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-state-platform-root-release-transaction-journal-access
+  namespace: ai-operations
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: re8ch-release-journal
+  namespace: ai-operations
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: re8ch-release-journal
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: re8ch-release-journal
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - env:
+        - name: GITOPS_TRANSACTION_ROLE
+          value: journal
+        - name: GITOPS_TRANSACTION_DATABASE
+          value: /var/lib/re8ch-release-journal/transactions.sqlite
+        - name: WORKSPACE_ROOT
+          value: /srv/service-backend
+        - name: CLUSTER_BINDINGS_FILE
+          value: /etc/re8ch-cluster-bindings/cluster-bindings.json
+        - name: OAUTH_AUDIENCE
+          value: re8ch-cloud-platform-tool
+        - name: HYPOTHESIS_STORAGE_DIRECTORY
+          value: /tmp/hypothesis
+        image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:7af173e4f33c7c2e075d066d22f1bc5a7a290e84cebbb202f809298704c7ced3
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: api
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        name: journal
+        ports:
+        - containerPort: 19443
+          name: api
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: api
+          initialDelaySeconds: 2
+          periodSeconds: 5
+        resources:
+          limits:
+            cpu: 500m
+            memory: 256Mi
+          requests:
+            cpu: 50m
+            memory: 64Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+        volumeMounts:
+        - mountPath: /var/lib/re8ch-release-journal
+          name: journal
+        - mountPath: /tmp
+          name: tmp
+        - mountPath: /etc/re8ch-cluster-bindings
+          name: bindings
+          readOnly: true
+      imagePullSecrets:
+      - name: harbor-registry-pull
+      securityContext:
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+      serviceAccountName: re8ch-release-journal
+      volumes:
+      - name: journal
+        persistentVolumeClaim:
+          claimName: re8ch-release-journal
+      - emptyDir:
+          medium: Memory
+          sizeLimit: 16Mi
+        name: tmp
+      - configMap:
+          name: cloud-cluster-bindings
+        name: bindings
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: re8ch-release-journal
+  namespace: ai-operations
+spec:
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: re8ch-cloud-platform
+    ports:
+    - port: 19443
+      protocol: TCP
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: tenant-infrastructure
+      podSelector:
+        matchLabels:
+          app: agent-federation-controller
+    ports:
+    - port: 19443
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      app: re8ch-release-journal
+  policyTypes:
+  - Ingress
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: re8ch-release-journal
+  namespace: ai-operations
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  storageClassName: rbd-r640
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: re8ch-release-journal
+  namespace: ai-operations
+spec:
+  ports:
+  - name: api
+    port: 19443
+    targetPort: api
+  selector:
+    app: re8ch-release-journal
+---
+apiVersion: v1
+automountServiceAccountToken: false
+kind: ServiceAccount
+metadata:
+  name: re8ch-release-journal
+  namespace: ai-operations
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: release-projection-consumer
+  namespace: api-conformance-runners
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: release-projection-consumer
+  namespace: api-conformance-runners
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - api-conformance-runner-projection-contract
+  - re8ch-release-state-api-conformance-runner-projection
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: release-projection-consumer
+  namespace: api-conformance-runners
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: release-projection-consumer
+subjects:
+- kind: ServiceAccount
+  name: release-projection-consumer
+  namespace: api-conformance-runners
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: github-platform-root-bootstrap
+rules:
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - clusterroles
+  resourceNames:
+  - main-tenant-runtime-platform-bootstrap-admission
+  verbs:
+  - get
+  - patch
+  - update
+  - bind
+  - escalate
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - clusterrolebindings
+  resourceNames:
+  - main-tenant-runtime-platform-bootstrap-admission
+  verbs:
+  - get
+  - patch
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: github-platform-root-bootstrap
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: github-platform-root-bootstrap
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:platform-root
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: github-platform-root-bootstrap
+  namespace: ai-operations
+rules:
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - roles
+  resourceNames:
+  - main-tenant-runtime-ai-operations
+  verbs:
+  - get
+  - patch
+  - update
+  - bind
+  - escalate
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-platform-root-release-transaction-journal-access
+  verbs:
+  - get
+  - patch
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: github-platform-root-bootstrap
+  namespace: ai-operations
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: github-platform-root-bootstrap
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:platform-root
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: github-platform-root-bootstrap
+  namespace: auth
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-auth-gateway-runtime
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - roles
+  resourceNames:
+  - auth-gateway-runtime-release
+  verbs:
+  - get
+  - patch
+  - update
+  - bind
+  - escalate
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - rolebindings
+  resourceNames:
+  - auth-gateway-runtime-release
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-platform-root-auth-gateway-runtime-access
+  verbs:
+  - get
+  - patch
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: github-platform-root-bootstrap
+  namespace: auth
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: github-platform-root-bootstrap
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:platform-root
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: github-platform-root-bootstrap
+  namespace: re8ch-default
+rules:
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - roles
+  resourceNames:
+  - github-tenant-platform-bootstrap-mailbox-adoption-access
+  verbs:
+  - get
+  - patch
+  - update
+  - bind
+  - escalate
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - rolebindings
+  resourceNames:
+  - github-tenant-platform-bootstrap-mailbox-adoption-access
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-platform-root-tenant-mailbox-access
+  verbs:
+  - get
+  - patch
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: github-platform-root-bootstrap
+  namespace: re8ch-default
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: github-platform-root-bootstrap
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:platform-root
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: github-platform-root-bootstrap
+  namespace: supabase-identity
+rules:
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - roles
+  resourceNames:
+  - identity-access-domain-supabase-identity
+  verbs:
+  - get
+  - patch
+  - update
+  - bind
+  - escalate
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-platform-root-identity-supabase-access
+  verbs:
+  - get
+  - patch
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: github-platform-root-bootstrap
+  namespace: supabase-identity
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: github-platform-root-bootstrap
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:platform-root
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: github-platform-root-bootstrap
+  namespace: supabase-pg-re8ch
+rules:
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - roles
+  resourceNames:
+  - identity-access-domain-supabase-pg-re8ch
+  verbs:
+  - get
+  - patch
+  - update
+  - bind
+  - escalate
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-platform-root-identity-pg-re8ch-access
+  verbs:
+  - get
+  - patch
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: github-platform-root-bootstrap
+  namespace: supabase-pg-re8ch
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: github-platform-root-bootstrap
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:platform-root
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: github-platform-root-bootstrap
+  namespace: tenant-infrastructure
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-main-tenant-runtime-platform-bootstrap-admission
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - roles
+  resourceNames:
+  - github-tenant-platform-bootstrap-seed-access
+  verbs:
+  - get
+  - patch
+  - update
+  - bind
+  - escalate
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - roles
+  resourceNames:
+  - main-tenant-runtime-platform-bootstrap-admission
+  verbs:
+  - get
+  - patch
+  - update
+  - bind
+  - escalate
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - rolebindings
+  resourceNames:
+  - github-tenant-platform-bootstrap-seed-access
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - rolebindings
+  resourceNames:
+  - main-tenant-runtime-platform-bootstrap-admission
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-platform-root-tenant-platform-access
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - coordination.k8s.io
+  resources:
+  - leases
+  resourceNames:
+  - bounded-cloud-ssa-writer
+  verbs:
+  - get
+  - patch
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: github-platform-root-bootstrap
+  namespace: tenant-infrastructure
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: github-platform-root-bootstrap
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:platform-root
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: github-platform-root-bootstrap
+  namespace: toolhive-system
+rules:
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - roles
+  resourceNames:
+  - github-tenant-platform-bootstrap-toolhive-access
+  verbs:
+  - get
+  - patch
+  - update
+  - bind
+  - escalate
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - rolebindings
+  resourceNames:
+  - github-tenant-platform-bootstrap-toolhive-access
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-platform-root-tenant-toolhive-access
+  verbs:
+  - get
+  - patch
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: github-platform-root-bootstrap
+  namespace: toolhive-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: github-platform-root-bootstrap
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:platform-root

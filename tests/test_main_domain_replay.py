@@ -66,6 +66,10 @@ def test_durable_state_write_refreshes_expired_outer_identity(tmp_path):
     for workflow, job in [('main-domain-release.yml', 'execute'), ('main-domain-reconcile.yml', 'reconcile')]:
         definition = yaml.safe_load((ROOT / '.github/workflows' / workflow).read_text())
         script = next(step['run'] for step in definition['jobs'][job]['steps'] if 'state-patch --configmap' in step.get('run', ''))
+        # The complete delivery body now runs under the shared writer wrapper.
+        # Exercise the exact token-refresh/write subsection, not its heredoc delimiter.
+        if "<<'RE8CH_WRITER_BODY'" in script:
+            script = script.split("<<'RE8CH_WRITER_BODY'\n", 1)[1].rsplit('\nRE8CH_WRITER_BODY', 1)[0]
         script = script[script.rindex('if [[ -s "$RUNNER_TEMP/state-patch.json"'):]
         assert '--token=' not in script and 'Authorization: bearer' not in script
         run_dir = tmp_path / job
