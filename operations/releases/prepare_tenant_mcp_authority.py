@@ -12,6 +12,7 @@ import yaml
 IMAGE = re.compile(r"registry\.re8ch\.com/image/re8ch-tenant-mcp@sha256:[0-9a-f]{64}")
 REVISION = re.compile(r"[0-9a-f]{40}")
 RUN = re.compile(r"https://github\.com/re8ch/service-backend/actions/runs/[1-9][0-9]*")
+TENANT_MCP_RELEASE = "observability-chart-birfucate-metering-tenant-infrastructure"
 
 
 def replace_assignment(text: str, name: str, value: str) -> str:
@@ -43,9 +44,13 @@ def main() -> None:
     text = replace_assignment(text, "tenant_mcp_release_run", args.release_run)
     text = replace_assignment(text, "tenant_mcp_source_revision", args.source_revision)
     generator.write_text(text)
-    subprocess.run(["python", str(generator)], cwd=root, check=True)
+    subprocess.run(
+        ["python", str(generator), "--release", TENANT_MCP_RELEASE],
+        cwd=root,
+        check=True,
+    )
 
-    contract = root / "contracts/observability-chart-birfucate-metering-tenant-infrastructure.yaml"
+    contract = root / f"contracts/{TENANT_MCP_RELEASE}.yaml"
     document = yaml.safe_load(contract.read_text())
     release_root = root / document["spec"]["source"]["path"]
     resources = (release_root / "resources.yaml").read_text()
