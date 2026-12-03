@@ -1,18 +1,6 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: access-subscription-nodes
-rules:
-- apiGroups:
-  - ''
-  resources:
-  - nodes
-  verbs:
-  - list
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
   name: identity-dependency-volume-reader
 rules:
 - apiGroups:
@@ -35,19 +23,6 @@ rules:
   - get
   - list
   - watch
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: access-subscription-nodes
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: access-subscription-nodes
-subjects:
-- kind: ServiceAccount
-  name: access-subscription
-  namespace: egress-fabric
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

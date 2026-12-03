@@ -17,8 +17,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode, urlparse
 
-from core import (DEFAULT_NODES, Node, SUBSCRIPTION_RENEWAL_GRACE_SECONDS, authorization, canonical_subject, clash_meta_import_url, issue_token, mihomo_config, proxy_password,
-                  public_node, published_nodes, shadowrocket_config, shadowrocket_import_url, SHADOWROCKET_PROFILE_REVISION, subscription_body,
+from core import (Node, PublicationManifest, PublicationUnavailable, SUBSCRIPTION_RENEWAL_GRACE_SECONDS,
+                  authorization, canonical_subject, clash_meta_import_url, issue_token,
+                  load_publication_manifest, mihomo_config, proxy_password, public_node,
+                  published_nodes, require_published_nodes, shadowrocket_config, shadowrocket_import_url, subscription_body,
                   subscription_headers, v2box_subscription_body, v2box_subscription_import_url, verify_token)
 
 NAMESPACE = os.getenv("POD_NAMESPACE", "egress-fabric")
@@ -26,6 +28,7 @@ STATE_NAME = os.getenv("STATE_CONFIGMAP", "access-subscription-devices")
 AUTH_NAME = os.getenv("AUTH_CONFIGMAP", "access-members-cache")
 USAGE_NAME = os.getenv("USAGE_CONFIGMAP", "access-device-usage")
 RULES_ROOT = Path(os.getenv("RULES_ROOT", "/rules"))
+PUBLICATION_MANIFEST_PATH = Path(os.getenv("PUBLICATION_MANIFEST_PATH", "/app/publication-manifest.json"))
 BASE_URL = os.getenv("PUBLIC_BASE_URL", "https://sub.access.re8ch.com").rstrip("/")
 HMAC_SECRET = Path(os.getenv("HMAC_SECRET_PATH", "/secrets/hmac-key")).read_bytes().strip()
 IDENTITY_ALIASES = json.loads(os.getenv("IDENTITY_ALIASES_JSON", "{}"))
@@ -40,7 +43,7 @@ FLOW_COOKIE = "__Host-access_oauth_flow"
 
 PORTAL = """<!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>
 <title>access re8ch com</title><style>:root{color-scheme:dark}*{box-sizing:border-box}body{font:16px system-ui;margin:0;background:#101114;color:#eee}main{max-width:920px;margin:auto;padding:32px 20px}button,input,a.cta{font:inherit;padding:11px 16px;border-radius:9px;border:1px solid #3b414b}button{cursor:pointer}input{min-width:280px}a{color:#9ee6a8}.cta{display:inline-block;text-decoration:none;font-weight:650}.primary{background:#83dfa0;color:#102016;border-color:#83dfa0}.secondary{background:#292d35;color:#eee}.danger{color:#ff9c9c}article{background:#1d1f24;padding:20px;margin:14px 0;border-radius:14px}.choice-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}.choice{background:#17191e;border:1px solid #353a44;border-radius:12px;padding:18px}.recommended{border-color:#72d993}.badge{display:inline-block;background:#244a31;color:#a8f0bd;padding:3px 8px;border-radius:99px;font-size:13px;font-weight:700}.muted{color:#aaa}.warning{color:#ffd28a}.row{display:flex;gap:8px;flex-wrap:wrap}.steps{padding-left:22px;line-height:1.65}code.url{display:block;margin-top:10px;padding:10px;background:#0f1114;border-radius:8px;overflow-wrap:anywhere;color:#9ee6a8}@media(max-width:700px){.choice-grid{grid-template-columns:1fr}main{padding:20px 12px}}</style>
-<main><h1>access re8ch com</h1><p>Mihomo/Shadowrocket 完整配置：洛杉矶 1 AnyTLS/Hysteria2、吉隆坡 AnyTLS、娄底 AnyTLS 四个当前发布节点；失去独立传输资格的入口会从新配置撤回 · 每月 300 GB 软提醒</p><p id=a></p><form id=f><input id=n maxlength=64 placeholder='设备名称，例如 iPhone'><button>创建设备</button></form><div id=new></div><div id=o></div><p class=muted>设备地址只显示一次；支持 V2Box 节点订阅以及 Shadowrocket 完整配置。</p></main>
+<main><h1>access re8ch com</h1><p>Mihomo/Shadowrocket 完整配置仅包含独立设备验收后写入锁定发布清单的节点；集群运行时状态不会动态改写订阅 · 每月 300 GB 软提醒</p><p id=a></p><form id=f><input id=n maxlength=64 placeholder='设备名称，例如 iPhone'><button>创建设备</button></form><div id=new></div><div id=o></div><p class=muted>设备地址只显示一次；支持 V2Box 节点订阅以及 Shadowrocket 完整配置。</p></main>
 <script>const o=document.querySelector('#o'),a=document.querySelector('#a'),nn=document.querySelector('#new');function esc(s){let d=document.createElement('div');d.textContent=s;return d.innerHTML}function size(n){return (n/1073741824).toFixed(2)+' GB'}function when(n){return n?new Date(n*1000).toLocaleString():'尚无'}async function load(){let r=await fetch('/api/me'),j=await r.json();if(!r.ok){a.textContent=j.error||'未授权';return}a.textContent='账号：'+j.account+(j.admin?' · 管理员':'');o.innerHTML=(j.devices||[]).map(x=>`<article><b>${esc(x.name)}</b> · ${x.enabled?'启用':'已撤销'}<br><span class=muted>${x.activeConnections||0} 个连接 · 本月 ${size((x.upload||0)+(x.download||0))} · 最后在线 ${when(x.lastSeenAt)}</span><div class=row><button onclick="rotate('${x.id}')">轮换并生成新配置</button><button class=secondary onclick="revoke('${x.id}')">撤销设备</button></div></article>`).join('')||'<article>还没有设备。输入设备名称并创建，页面会生成一次性导入地址。</article>'}async function revoke(id){await fetch('/api/devices/'+id,{method:'DELETE'});load()}async function rotate(id){let r=await fetch('/api/devices/'+id+'/rotate',{method:'POST'}),j=await r.json();show(j)}function show(j){if(!j.subscriptionURL)return alert(j.error||'创建失败');nn.innerHTML=`<article><h2>选择导入方式</h2><div class=choice-grid><section class="choice recommended"><span class=badge>V2Box</span><h3>V2Box 节点订阅</h3><p>直接创建可自动更新的设备专属订阅，包含当前已验证的节点；流量信息和到期时间会随订阅返回。</p><div class=row><a class="cta primary" href="${esc(j.v2boxImportURL)}">一键导入 V2Box</a><a class="cta secondary" href="${esc(j.v2boxURL)}">打开订阅配置</a></div><h4>手动导入</h4><ol class=steps><li>进入 V2Box → <b>Configs</b> → <b>+</b> → <b>Add Subscription</b>。</li><li>名称填写 <code>access re8ch com</code>，URL 粘贴下方地址并保存。</li></ol><code class=url>${esc(j.v2boxURL)}</code></section><section class=choice><h3>Shadowrocket 完整配置</h3><p>包含节点、策略组、OpenAI/Google 分流规则和安全 DNS。</p><div class=row><a class="cta secondary" href="${esc(j.shadowrocketImportURL)}">一键安装</a><a class="cta secondary" href="${esc(j.shadowrocketURL)}" download="re8ch-shadowrocket.conf">下载 .conf</a></div><hr><h3>Mihomo 完整配置</h3><p>供 Clash Meta、Mihomo 和兼容客户端使用。</p><div class=row><a class="cta secondary" href="${esc(j.clashMetaImportURL)}">一键导入 ClashX Meta</a><a class="cta secondary" href="${esc(j.mihomoURL)}">打开 Mihomo YAML</a></div></section></div></article>`}f.onsubmit=async e=>{e.preventDefault();let r=await fetch('/api/devices',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:n.value||'device'})}),j=await r.json();show(j);load()};load()</script></html>"""
 
 PORTAL = PORTAL.replace(
@@ -49,6 +52,11 @@ PORTAL = PORTAL.replace(
 ).replace(
     '<a class="cta secondary" href="${esc(j.shadowrocketURL)}" download="re8ch-shadowrocket.conf">下载 .conf</a></div><hr><h3>Mihomo 完整配置</h3>',
     '<a class="cta secondary" href="${esc(j.shadowrocketURL)}" download="re8ch-shadowrocket.conf">下载 .conf</a></div><h4>macOS 稳定导入</h4><ol class=steps><li>复制下方完整配置地址。</li><li>进入 Shadowrocket → <b>配置</b> → <b>+</b> → <b>从 URL 下载</b>。</li><li>粘贴地址并下载，点击 <code>shadowrocket.conf</code> → <b>使用配置</b>。以后在配置页选择<b>更新</b>，不要在首页创建节点订阅。</li></ol><code class=url>${esc(j.shadowrocketURL)}</code><hr><h3>Mihomo 完整配置</h3>',
+)
+
+PORTAL = PORTAL.replace(
+    '<section class="choice recommended">',
+    '<section class="choice recommended" style="${j.v2boxURL?\'\':\'display:none\'}">',
 )
 
 PORTAL = PORTAL.replace(
@@ -73,8 +81,12 @@ def kube_request(method: str, path: str, body: dict | None = None, content_type:
         return json.load(response) if response.length != 0 else {}
 
 
+def publication_manifest() -> PublicationManifest:
+    return load_publication_manifest(PUBLICATION_MANIFEST_PATH)
+
+
 def subscription_nodes() -> tuple[Node, ...]:
-    return DEFAULT_NODES
+    return publication_manifest().nodes
 
 
 def configmap(name: str) -> tuple[dict, dict]:
@@ -169,7 +181,21 @@ def login_location() -> str:
 
 
 def published_status_nodes() -> list[dict]:
-    return [public_node(node) for node in published_nodes(subscription_nodes())]
+    return [public_node(node) for node in require_published_nodes(published_nodes(subscription_nodes()))]
+
+
+def subscription_links(root: str, manifest: PublicationManifest) -> dict[str, str]:
+    shadowrocket_url = root + f"/shadowrocket.conf?v={quote(manifest.version, safe='')}"
+    mihomo_url = root + "/mihomo.yaml"
+    links = {"subscriptionURL": root, "mihomoURL": mihomo_url,
+             "clashMetaImportURL": clash_meta_import_url(mihomo_url),
+             "shadowrocketURL": shadowrocket_url,
+             "shadowrocketImportURL": shadowrocket_import_url(shadowrocket_url)}
+    if any(node.protocol == "hysteria2" for node in manifest.nodes):
+        v2box_url = root + "/v2box.txt"
+        links.update({"v2boxURL": v2box_url,
+                      "v2boxImportURL": v2box_subscription_import_url(v2box_url)})
+    return links
 
 
 def read_cookie(headers, name: str) -> str:
@@ -317,6 +343,9 @@ class Handler(BaseHTTPRequestHandler):
     def json(self, status: int, value: object) -> None:
         self.send(status, (json.dumps(value, separators=(",", ":"), ensure_ascii=False) + "\n").encode(), "application/json")
 
+    def error(self, status: int, code: str, message: str) -> None:
+        self.json(status, {"code": code, "error": message})
+
     def body(self) -> dict:
         length = min(int(self.headers.get("Content-Length", "0")), 65536)
         return json.loads(self.rfile.read(length) or b"{}")
@@ -375,17 +404,16 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path.startswith("/s/"):
                 token, payload, record, suffix = checked_subscription(self.path)
-                now = int(time.time())
-                update_devices(lambda devices: devices[payload["jti"]].update({"lastSubscriptionAt": now}))
                 password = proxy_password(HMAC_SECRET, payload["jti"])
-                nodes = subscription_nodes()
+                manifest = publication_manifest()
+                nodes = manifest.nodes
                 stats = usage_state().get(payload["jti"], {})
                 headers = subscription_headers(int(stats.get("upload", 0)), int(stats.get("download", 0)))
                 if suffix == "/mihomo.yaml":
                     return self.send(200, mihomo_config(password, token, BASE_URL, nodes), "text/yaml; charset=utf-8", headers)
                 if suffix == "/shadowrocket.conf":
                     headers["Content-Disposition"] = 'attachment; filename="shadowrocket.conf"'
-                    return self.send(200, shadowrocket_config(password, token, BASE_URL, nodes), "text/plain; charset=utf-8", headers)
+                    return self.send(200, shadowrocket_config(password, token, BASE_URL, nodes, manifest.version), "text/plain; charset=utf-8", headers)
                 if suffix == "/v2box.txt":
                     headers["Content-Disposition"] = 'attachment; filename="re8ch-v2box.txt"'
                     return self.send(200, v2box_subscription_body(password, nodes), "text/plain; charset=utf-8", headers)
@@ -432,10 +460,12 @@ class Handler(BaseHTTPRequestHandler):
             self.json(503, {"error": "rule snapshot unavailable"})
         except (PermissionError, ValueError) as exc:
             self.json(401, {"error": str(exc)})
+        except PublicationUnavailable as exc:
+            self.error(503, "PUBLICATION_UNAVAILABLE", str(exc))
         except RuntimeError as exc:
-            self.json(503, {"error": str(exc)})
-        except Exception as exc:
-            self.json(503, {"error": type(exc).__name__})
+            self.error(503, "SERVICE_UNAVAILABLE", str(exc))
+        except Exception:
+            self.error(503, "SERVICE_UNAVAILABLE", "service temporarily unavailable")
 
     def do_POST(self) -> None:
         try:
@@ -446,6 +476,8 @@ class Handler(BaseHTTPRequestHandler):
             path = self.path.split("?", 1)[0]
             if path != "/api/devices" and not (path.startswith("/api/devices/") and path.endswith("/rotate")):
                 return self.json(404, {"error": "not found"})
+            manifest = publication_manifest()
+            require_published_nodes(manifest.nodes)
             body = self.body()
             old_id = path.removeprefix("/api/devices/").removesuffix("/rotate").strip("/") if path.endswith("/rotate") else ""
             current = devices_state().get(old_id) if old_id else None
@@ -463,19 +495,15 @@ class Handler(BaseHTTPRequestHandler):
                                              "expiresAt": payload["exp"], "tokenHash": hashlib.sha256(token.encode()).hexdigest()}
             update_devices(mutate)
             root = f"{BASE_URL}/s/{token}"
-            shadowrocket_url = root + f"/shadowrocket.conf?v={SHADOWROCKET_PROFILE_REVISION}"
-            v2box_url = root + "/v2box.txt"
-            mihomo_url = root + "/mihomo.yaml"
-            return self.json(201, {"id": payload["jti"], "subscriptionURL": root, "mihomoURL": root + "/mihomo.yaml",
-                                   "clashMetaImportURL": clash_meta_import_url(mihomo_url),
-                                   "shadowrocketURL": shadowrocket_url,
-                                   "shadowrocketImportURL": shadowrocket_import_url(shadowrocket_url),
-                                   "v2boxURL": v2box_url,
-                                   "v2boxImportURL": v2box_subscription_import_url(v2box_url)})
+            return self.json(201, {"id": payload["jti"], **subscription_links(root, manifest)})
         except (PermissionError, ValueError) as exc:
             self.json(400, {"error": str(exc)})
-        except Exception as exc:
-            self.json(503, {"error": type(exc).__name__})
+        except PublicationUnavailable as exc:
+            self.error(503, "PUBLICATION_UNAVAILABLE", str(exc))
+        except RuntimeError as exc:
+            self.error(503, "STATE_CONFLICT", str(exc))
+        except Exception:
+            self.error(503, "SERVICE_UNAVAILABLE", "service temporarily unavailable")
 
     def do_DELETE(self) -> None:
         try:
@@ -499,8 +527,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send(204, b"", "application/json")
         except PermissionError as exc:
             self.json(404, {"error": str(exc)})
-        except Exception as exc:
-            self.json(503, {"error": type(exc).__name__})
+        except RuntimeError as exc:
+            self.error(503, "STATE_CONFLICT", str(exc))
+        except Exception:
+            self.error(503, "SERVICE_UNAVAILABLE", "service temporarily unavailable")
 
     def log_message(self, _format: str, *_args: object) -> None:
         return

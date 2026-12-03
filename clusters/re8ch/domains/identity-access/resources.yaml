@@ -736,8 +736,10 @@ data:
     from pathlib import Path
     from urllib.parse import parse_qs, quote, urlencode, urlparse
 
-    from core import (DEFAULT_NODES, Node, SUBSCRIPTION_RENEWAL_GRACE_SECONDS, authorization, canonical_subject, clash_meta_import_url, issue_token, mihomo_config, proxy_password,
-                      public_node, published_nodes, shadowrocket_config, shadowrocket_import_url, SHADOWROCKET_PROFILE_REVISION, subscription_body,
+    from core import (Node, PublicationManifest, PublicationUnavailable, SUBSCRIPTION_RENEWAL_GRACE_SECONDS,
+                      authorization, canonical_subject, clash_meta_import_url, issue_token,
+                      load_publication_manifest, mihomo_config, proxy_password, public_node,
+                      published_nodes, require_published_nodes, shadowrocket_config, shadowrocket_import_url, subscription_body,
                       subscription_headers, v2box_subscription_body, v2box_subscription_import_url, verify_token)
 
     NAMESPACE = os.getenv("POD_NAMESPACE", "egress-fabric")
@@ -745,6 +747,7 @@ data:
     AUTH_NAME = os.getenv("AUTH_CONFIGMAP", "access-members-cache")
     USAGE_NAME = os.getenv("USAGE_CONFIGMAP", "access-device-usage")
     RULES_ROOT = Path(os.getenv("RULES_ROOT", "/rules"))
+    PUBLICATION_MANIFEST_PATH = Path(os.getenv("PUBLICATION_MANIFEST_PATH", "/app/publication-manifest.json"))
     BASE_URL = os.getenv("PUBLIC_BASE_URL", "https://sub.access.re8ch.com").rstrip("/")
     HMAC_SECRET = Path(os.getenv("HMAC_SECRET_PATH", "/secrets/hmac-key")).read_bytes().strip()
     IDENTITY_ALIASES = json.loads(os.getenv("IDENTITY_ALIASES_JSON", "{}"))
@@ -759,7 +762,7 @@ data:
 
     PORTAL = """<!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>
     <title>access re8ch com</title><style>:root{color-scheme:dark}*{box-sizing:border-box}body{font:16px system-ui;margin:0;background:#101114;color:#eee}main{max-width:920px;margin:auto;padding:32px 20px}button,input,a.cta{font:inherit;padding:11px 16px;border-radius:9px;border:1px solid #3b414b}button{cursor:pointer}input{min-width:280px}a{color:#9ee6a8}.cta{display:inline-block;text-decoration:none;font-weight:650}.primary{background:#83dfa0;color:#102016;border-color:#83dfa0}.secondary{background:#292d35;color:#eee}.danger{color:#ff9c9c}article{background:#1d1f24;padding:20px;margin:14px 0;border-radius:14px}.choice-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}.choice{background:#17191e;border:1px solid #353a44;border-radius:12px;padding:18px}.recommended{border-color:#72d993}.badge{display:inline-block;background:#244a31;color:#a8f0bd;padding:3px 8px;border-radius:99px;font-size:13px;font-weight:700}.muted{color:#aaa}.warning{color:#ffd28a}.row{display:flex;gap:8px;flex-wrap:wrap}.steps{padding-left:22px;line-height:1.65}code.url{display:block;margin-top:10px;padding:10px;background:#0f1114;border-radius:8px;overflow-wrap:anywhere;color:#9ee6a8}@media(max-width:700px){.choice-grid{grid-template-columns:1fr}main{padding:20px 12px}}</style>
-    <main><h1>access re8ch com</h1><p>Mihomo/Shadowrocket 完整配置：洛杉矶 1 AnyTLS/Hysteria2、吉隆坡 AnyTLS、娄底 AnyTLS 四个当前发布节点；失去独立传输资格的入口会从新配置撤回 · 每月 300 GB 软提醒</p><p id=a></p><form id=f><input id=n maxlength=64 placeholder='设备名称，例如 iPhone'><button>创建设备</button></form><div id=new></div><div id=o></div><p class=muted>设备地址只显示一次；支持 V2Box 节点订阅以及 Shadowrocket 完整配置。</p></main>
+    <main><h1>access re8ch com</h1><p>Mihomo/Shadowrocket 完整配置仅包含独立设备验收后写入锁定发布清单的节点；集群运行时状态不会动态改写订阅 · 每月 300 GB 软提醒</p><p id=a></p><form id=f><input id=n maxlength=64 placeholder='设备名称，例如 iPhone'><button>创建设备</button></form><div id=new></div><div id=o></div><p class=muted>设备地址只显示一次；支持 V2Box 节点订阅以及 Shadowrocket 完整配置。</p></main>
     <script>const o=document.querySelector('#o'),a=document.querySelector('#a'),nn=document.querySelector('#new');function esc(s){let d=document.createElement('div');d.textContent=s;return d.innerHTML}function size(n){return (n/1073741824).toFixed(2)+' GB'}function when(n){return n?new Date(n*1000).toLocaleString():'尚无'}async function load(){let r=await fetch('/api/me'),j=await r.json();if(!r.ok){a.textContent=j.error||'未授权';return}a.textContent='账号：'+j.account+(j.admin?' · 管理员':'');o.innerHTML=(j.devices||[]).map(x=>`<article><b>${esc(x.name)}</b> · ${x.enabled?'启用':'已撤销'}<br><span class=muted>${x.activeConnections||0} 个连接 · 本月 ${size((x.upload||0)+(x.download||0))} · 最后在线 ${when(x.lastSeenAt)}</span><div class=row><button onclick="rotate('${x.id}')">轮换并生成新配置</button><button class=secondary onclick="revoke('${x.id}')">撤销设备</button></div></article>`).join('')||'<article>还没有设备。输入设备名称并创建，页面会生成一次性导入地址。</article>'}async function revoke(id){await fetch('/api/devices/'+id,{method:'DELETE'});load()}async function rotate(id){let r=await fetch('/api/devices/'+id+'/rotate',{method:'POST'}),j=await r.json();show(j)}function show(j){if(!j.subscriptionURL)return alert(j.error||'创建失败');nn.innerHTML=`<article><h2>选择导入方式</h2><div class=choice-grid><section class="choice recommended"><span class=badge>V2Box</span><h3>V2Box 节点订阅</h3><p>直接创建可自动更新的设备专属订阅，包含当前已验证的节点；流量信息和到期时间会随订阅返回。</p><div class=row><a class="cta primary" href="${esc(j.v2boxImportURL)}">一键导入 V2Box</a><a class="cta secondary" href="${esc(j.v2boxURL)}">打开订阅配置</a></div><h4>手动导入</h4><ol class=steps><li>进入 V2Box → <b>Configs</b> → <b>+</b> → <b>Add Subscription</b>。</li><li>名称填写 <code>access re8ch com</code>，URL 粘贴下方地址并保存。</li></ol><code class=url>${esc(j.v2boxURL)}</code></section><section class=choice><h3>Shadowrocket 完整配置</h3><p>包含节点、策略组、OpenAI/Google 分流规则和安全 DNS。</p><div class=row><a class="cta secondary" href="${esc(j.shadowrocketImportURL)}">一键安装</a><a class="cta secondary" href="${esc(j.shadowrocketURL)}" download="re8ch-shadowrocket.conf">下载 .conf</a></div><hr><h3>Mihomo 完整配置</h3><p>供 Clash Meta、Mihomo 和兼容客户端使用。</p><div class=row><a class="cta secondary" href="${esc(j.clashMetaImportURL)}">一键导入 ClashX Meta</a><a class="cta secondary" href="${esc(j.mihomoURL)}">打开 Mihomo YAML</a></div></section></div></article>`}f.onsubmit=async e=>{e.preventDefault();let r=await fetch('/api/devices',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:n.value||'device'})}),j=await r.json();show(j);load()};load()</script></html>"""
 
     PORTAL = PORTAL.replace(
@@ -768,6 +771,11 @@ data:
     ).replace(
         '<a class="cta secondary" href="${esc(j.shadowrocketURL)}" download="re8ch-shadowrocket.conf">下载 .conf</a></div><hr><h3>Mihomo 完整配置</h3>',
         '<a class="cta secondary" href="${esc(j.shadowrocketURL)}" download="re8ch-shadowrocket.conf">下载 .conf</a></div><h4>macOS 稳定导入</h4><ol class=steps><li>复制下方完整配置地址。</li><li>进入 Shadowrocket → <b>配置</b> → <b>+</b> → <b>从 URL 下载</b>。</li><li>粘贴地址并下载，点击 <code>shadowrocket.conf</code> → <b>使用配置</b>。以后在配置页选择<b>更新</b>，不要在首页创建节点订阅。</li></ol><code class=url>${esc(j.shadowrocketURL)}</code><hr><h3>Mihomo 完整配置</h3>',
+    )
+
+    PORTAL = PORTAL.replace(
+        '<section class="choice recommended">',
+        '<section class="choice recommended" style="${j.v2boxURL?\'\':\'display:none\'}">',
     )
 
     PORTAL = PORTAL.replace(
@@ -792,8 +800,12 @@ data:
             return json.load(response) if response.length != 0 else {}
 
 
+    def publication_manifest() -> PublicationManifest:
+        return load_publication_manifest(PUBLICATION_MANIFEST_PATH)
+
+
     def subscription_nodes() -> tuple[Node, ...]:
-        return DEFAULT_NODES
+        return publication_manifest().nodes
 
 
     def configmap(name: str) -> tuple[dict, dict]:
@@ -888,7 +900,21 @@ data:
 
 
     def published_status_nodes() -> list[dict]:
-        return [public_node(node) for node in published_nodes(subscription_nodes())]
+        return [public_node(node) for node in require_published_nodes(published_nodes(subscription_nodes()))]
+
+
+    def subscription_links(root: str, manifest: PublicationManifest) -> dict[str, str]:
+        shadowrocket_url = root + f"/shadowrocket.conf?v={quote(manifest.version, safe='')}"
+        mihomo_url = root + "/mihomo.yaml"
+        links = {"subscriptionURL": root, "mihomoURL": mihomo_url,
+                 "clashMetaImportURL": clash_meta_import_url(mihomo_url),
+                 "shadowrocketURL": shadowrocket_url,
+                 "shadowrocketImportURL": shadowrocket_import_url(shadowrocket_url)}
+        if any(node.protocol == "hysteria2" for node in manifest.nodes):
+            v2box_url = root + "/v2box.txt"
+            links.update({"v2boxURL": v2box_url,
+                          "v2boxImportURL": v2box_subscription_import_url(v2box_url)})
+        return links
 
 
     def read_cookie(headers, name: str) -> str:
@@ -1036,6 +1062,9 @@ data:
         def json(self, status: int, value: object) -> None:
             self.send(status, (json.dumps(value, separators=(",", ":"), ensure_ascii=False) + "\n").encode(), "application/json")
 
+        def error(self, status: int, code: str, message: str) -> None:
+            self.json(status, {"code": code, "error": message})
+
         def body(self) -> dict:
             length = min(int(self.headers.get("Content-Length", "0")), 65536)
             return json.loads(self.rfile.read(length) or b"{}")
@@ -1094,17 +1123,16 @@ data:
                     return
                 if path.startswith("/s/"):
                     token, payload, record, suffix = checked_subscription(self.path)
-                    now = int(time.time())
-                    update_devices(lambda devices: devices[payload["jti"]].update({"lastSubscriptionAt": now}))
                     password = proxy_password(HMAC_SECRET, payload["jti"])
-                    nodes = subscription_nodes()
+                    manifest = publication_manifest()
+                    nodes = manifest.nodes
                     stats = usage_state().get(payload["jti"], {})
                     headers = subscription_headers(int(stats.get("upload", 0)), int(stats.get("download", 0)))
                     if suffix == "/mihomo.yaml":
                         return self.send(200, mihomo_config(password, token, BASE_URL, nodes), "text/yaml; charset=utf-8", headers)
                     if suffix == "/shadowrocket.conf":
                         headers["Content-Disposition"] = 'attachment; filename="shadowrocket.conf"'
-                        return self.send(200, shadowrocket_config(password, token, BASE_URL, nodes), "text/plain; charset=utf-8", headers)
+                        return self.send(200, shadowrocket_config(password, token, BASE_URL, nodes, manifest.version), "text/plain; charset=utf-8", headers)
                     if suffix == "/v2box.txt":
                         headers["Content-Disposition"] = 'attachment; filename="re8ch-v2box.txt"'
                         return self.send(200, v2box_subscription_body(password, nodes), "text/plain; charset=utf-8", headers)
@@ -1151,10 +1179,12 @@ data:
                 self.json(503, {"error": "rule snapshot unavailable"})
             except (PermissionError, ValueError) as exc:
                 self.json(401, {"error": str(exc)})
+            except PublicationUnavailable as exc:
+                self.error(503, "PUBLICATION_UNAVAILABLE", str(exc))
             except RuntimeError as exc:
-                self.json(503, {"error": str(exc)})
-            except Exception as exc:
-                self.json(503, {"error": type(exc).__name__})
+                self.error(503, "SERVICE_UNAVAILABLE", str(exc))
+            except Exception:
+                self.error(503, "SERVICE_UNAVAILABLE", "service temporarily unavailable")
 
         def do_POST(self) -> None:
             try:
@@ -1165,6 +1195,8 @@ data:
                 path = self.path.split("?", 1)[0]
                 if path != "/api/devices" and not (path.startswith("/api/devices/") and path.endswith("/rotate")):
                     return self.json(404, {"error": "not found"})
+                manifest = publication_manifest()
+                require_published_nodes(manifest.nodes)
                 body = self.body()
                 old_id = path.removeprefix("/api/devices/").removesuffix("/rotate").strip("/") if path.endswith("/rotate") else ""
                 current = devices_state().get(old_id) if old_id else None
@@ -1182,19 +1214,15 @@ data:
                                                  "expiresAt": payload["exp"], "tokenHash": hashlib.sha256(token.encode()).hexdigest()}
                 update_devices(mutate)
                 root = f"{BASE_URL}/s/{token}"
-                shadowrocket_url = root + f"/shadowrocket.conf?v={SHADOWROCKET_PROFILE_REVISION}"
-                v2box_url = root + "/v2box.txt"
-                mihomo_url = root + "/mihomo.yaml"
-                return self.json(201, {"id": payload["jti"], "subscriptionURL": root, "mihomoURL": root + "/mihomo.yaml",
-                                       "clashMetaImportURL": clash_meta_import_url(mihomo_url),
-                                       "shadowrocketURL": shadowrocket_url,
-                                       "shadowrocketImportURL": shadowrocket_import_url(shadowrocket_url),
-                                       "v2boxURL": v2box_url,
-                                       "v2boxImportURL": v2box_subscription_import_url(v2box_url)})
+                return self.json(201, {"id": payload["jti"], **subscription_links(root, manifest)})
             except (PermissionError, ValueError) as exc:
                 self.json(400, {"error": str(exc)})
-            except Exception as exc:
-                self.json(503, {"error": type(exc).__name__})
+            except PublicationUnavailable as exc:
+                self.error(503, "PUBLICATION_UNAVAILABLE", str(exc))
+            except RuntimeError as exc:
+                self.error(503, "STATE_CONFLICT", str(exc))
+            except Exception:
+                self.error(503, "SERVICE_UNAVAILABLE", "service temporarily unavailable")
 
         def do_DELETE(self) -> None:
             try:
@@ -1218,8 +1246,10 @@ data:
                 self.send(204, b"", "application/json")
             except PermissionError as exc:
                 self.json(404, {"error": str(exc)})
-            except Exception as exc:
-                self.json(503, {"error": type(exc).__name__})
+            except RuntimeError as exc:
+                self.error(503, "STATE_CONFLICT", str(exc))
+            except Exception:
+                self.error(503, "SERVICE_UNAVAILABLE", "service temporarily unavailable")
 
         def log_message(self, _format: str, *_args: object) -> None:
             return
@@ -1449,136 +1479,142 @@ data:
             time.sleep(max(1, 60 - (time.monotonic() - started)))
   core.py: "\"\"\"Pure helpers for the RE8CH personal access control plane.\"\"\"\n\nfrom
     __future__ import annotations\n\nimport base64\nimport hashlib\nimport hmac\nimport
-    json\nimport secrets\nimport time\nfrom dataclasses import asdict, dataclass\nfrom
-    datetime import datetime, timezone\nfrom urllib.parse import quote, urlencode\n\nMONTHLY_SOFT_LIMIT
-    = 300 * 1024**3\nAUTH_MAX_STALE_SECONDS = 24 * 60 * 60\nPROFILE_TITLE = \"access
-    re8ch com\"\nSHADOWROCKET_PROFILE_REVISION = \"20261202-transport-qualified-4\"\nSUBSCRIPTION_RENEWAL_GRACE_SECONDS
-    = 30 * 86400\n\n# Client subscriptions are reviewed desired state, not a projection
-    of either\n# Kubernetes cluster. Runtime observations may block a release, but
-    must never\n# add or remove endpoints from an already reviewed publication revision.\nLOCKED_PUBLICATION_IDS
-    = frozenset({\n    \"direct-la-anytls\",\n    \"direct-la-hysteria2\",\n    \"direct-la2-anytls\",\n
-    \   \"direct-de-anytls\",\n    \"direct-kl-anytls\",\n    \"direct-cn-anytls\",\n})\n\n#
-    Publication intent and transport qualification are separate contracts.  The\n#
-    locked set is stable across cluster discovery, while this set is advanced\n# only
-    after an independent probe reaches the declared public listener.  A\n# declared
-    EndpointSlice or Ready control-plane object is not qualification.\nTRANSPORT_QUALIFIED_PUBLICATION_IDS
-    = frozenset({\n    \"direct-la-anytls\",\n    \"direct-la-hysteria2\",\n    \"direct-kl-anytls\",\n
-    \   \"direct-cn-anytls\",\n})\n\n# Keep critical mainland cloud consoles deterministic
-    even when an upstream\n# community ruleset is incomplete or temporarily unavailable.\nCN_CLOUD_DIRECT_DOMAINS
-    = (\n    \"cloud.tencent.com\",\n    \"tencentcloud.com\",\n    \"tencentcloudapi.com\",\n
-    \   \"qcloud.com\",\n    \"myqcloud.com\",\n    \"qcloudcdn.com\",\n    \"aliyun.com\",\n
-    \   \"aliyuncs.com\",\n    \"alicdn.com\",\n    \"huaweicloud.com\",\n    \"huaweicloudapis.com\",\n
-    \   \"myhuaweicloud.com\",\n)\n\n# Remote-control traffic must never inherit the
-    cross-border exit. Process\n# rules cover ToDesk's P2P sessions and dynamic UDP
-    destinations; the domain\n# rule also protects clients that only honor system-proxy
-    bypasses.\nREMOTE_CONTROL_DIRECT_DOMAINS = (\"todesk.com\",)\nREMOTE_CONTROL_DIRECT_PROCESSES
+    ipaddress\nimport json\nimport re\nimport secrets\nimport time\nfrom dataclasses
+    import asdict, dataclass\nfrom datetime import datetime, timezone\nfrom pathlib
+    import Path\nfrom urllib.parse import quote, urlencode\n\nMONTHLY_SOFT_LIMIT =
+    300 * 1024**3\nAUTH_MAX_STALE_SECONDS = 24 * 60 * 60\nPROFILE_TITLE = \"access
+    re8ch com\"\nSUBSCRIPTION_RENEWAL_GRACE_SECONDS = 30 * 86400\nPUBLICATION_SCHEMA_VERSION
+    = 1\nMIN_PUBLICATION_THROUGHPUT_MBPS = 30\n\n# Keep critical mainland cloud consoles
+    deterministic even when an upstream\n# community ruleset is incomplete or temporarily
+    unavailable.\nCN_CLOUD_DIRECT_DOMAINS = (\n    \"cloud.tencent.com\",\n    \"tencentcloud.com\",\n
+    \   \"tencentcloudapi.com\",\n    \"qcloud.com\",\n    \"myqcloud.com\",\n    \"qcloudcdn.com\",\n
+    \   \"aliyun.com\",\n    \"aliyuncs.com\",\n    \"alicdn.com\",\n    \"huaweicloud.com\",\n
+    \   \"huaweicloudapis.com\",\n    \"myhuaweicloud.com\",\n)\n\n# Remote-control
+    traffic must never inherit the cross-border exit. Process\n# rules cover ToDesk's
+    P2P sessions and dynamic UDP destinations; the domain\n# rule also protects clients
+    that only honor system-proxy bypasses.\nREMOTE_CONTROL_DIRECT_DOMAINS = (\"todesk.com\",)\nREMOTE_CONTROL_DIRECT_PROCESSES
     = (\"ToDesk\", \"ToDesk_Service\", \"ToDesk_Session_Proxy\")\n\n\n@dataclass(frozen=True)\nclass
     Publication:\n    protocol: str\n    server: str\n    port: int\n    sni: str\n\n\n@dataclass(frozen=True)\nclass
-    RuntimeTarget:\n    service: str\n    listener: str\n    region: str\n    qualified_mbps:
-    int\n    healthy: bool = True\n\n\n@dataclass(frozen=True)\nclass Node:\n    node_id:
-    str\n    name: str\n    publication: Publication\n    runtime: RuntimeTarget\n\n
-    \   @property\n    def protocol(self) -> str:\n        return self.publication.protocol\n\n
-    \   @property\n    def server(self) -> str:\n        return self.publication.server\n\n
-    \   @property\n    def port(self) -> int:\n        return self.publication.port\n\n\nDEFAULT_NODES
-    = (\n    Node(\"auto\", \"♻️ Auto · Smart Select\", Publication(\"anytls\", \"access.re8ch.com\",
-    443, \"access.re8ch.com\"), RuntimeTarget(\"personal-access-auto\", \"access-anytls\",
-    \"auto\", 100)),\n    Node(\"us-ca\", \"\U0001F1FA\U0001F1F8 US · California ·
-    AnyTLS\", Publication(\"anytls\", \"us-ca.access.re8ch.com\", 443, \"us-ca.access.re8ch.com\"),
-    RuntimeTarget(\"personal-access-us-ca\", \"access-anytls\", \"us-ca\", 100)),\n
-    \   Node(\"backup\", \"\U0001F6DF Backup · Hysteria2\", Publication(\"hysteria2\",
-    \"backup.access.re8ch.com\", 443, \"backup.access.re8ch.com\"), RuntimeTarget(\"personal-access-hysteria2\",
-    \"access-hysteria2\", \"auto\", 100, healthy=False)),\n    # The first three entries
-    above are immutable compatibility publications.\n    # New topology-aware publications
-    use distinct IDs and DNS names so an\n    # existing Shadowrocket profile can
-    refresh without losing a selected node.\n    Node(\"route-auto-anytls\", \"♻️
-    RouteOS · Auto 决策 · AnyTLS\", Publication(\"anytls\", \"access.re8ch.com\", 443,
-    \"access.re8ch.com\"), RuntimeTarget(\"personal-access-auto\", \"access-anytls\",
-    \"routeos-auto\", 100)),\n    Node(\"route-auto-hysteria2\", \"♻️ RouteOS · Auto
-    决策 · Hysteria2\", Publication(\"hysteria2\", \"backup.access.re8ch.com\", 443,
-    \"backup.access.re8ch.com\"), RuntimeTarget(\"personal-access-hysteria2\", \"access-hysteria2\",
-    \"routeos-auto\", 100, healthy=False)),\n    Node(\"route-la-anytls\", \"\U0001F1FA\U0001F1F8
-    RouteOS · 洛杉矶 · AnyTLS\", Publication(\"anytls\", \"route-la.access.re8ch.com\",
-    443, \"route-la.access.re8ch.com\"), RuntimeTarget(\"personal-access-us-la\",
-    \"access-anytls\", \"us-la\", 100)),\n    Node(\"route-la-hysteria2\", \"\U0001F1FA\U0001F1F8
-    RouteOS · 洛杉矶 · Hysteria2\", Publication(\"hysteria2\", \"route-la.access.re8ch.com\",
-    4443, \"route-la.access.re8ch.com\"), RuntimeTarget(\"personal-access-us-la\",
-    \"access-hysteria2\", \"us-la\", 100, healthy=False)),\n    Node(\"route-kl-anytls\",
-    \"\U0001F1F2\U0001F1FE RouteOS · 吉隆坡 · AnyTLS\", Publication(\"anytls\", \"my-kul.access.re8ch.com\",
-    443, \"my-kul.access.re8ch.com\"), RuntimeTarget(\"personal-access-my-kul\", \"access-anytls\",
-    \"my-kul\", 100, healthy=False)),\n    Node(\"route-kl-hysteria2\", \"\U0001F1F2\U0001F1FE
-    RouteOS · 吉隆坡 · Hysteria2\", Publication(\"hysteria2\", \"route-kl.access.re8ch.com\",
-    4444, \"route-kl.access.re8ch.com\"), RuntimeTarget(\"personal-access-my-kul\",
-    \"access-hysteria2\", \"my-kul\", 100, healthy=False)),\n    Node(\"direct-la-anytls\",
-    \"\U0001F1FA\U0001F1F8 Edge Direct · 洛杉矶 1 · AnyTLS\", Publication(\"anytls\",
-    \"direct-la.access.re8ch.com\", 24443, \"direct-la.access.re8ch.com\"), RuntimeTarget(\"personal-access-us-la\",
-    \"access-anytls\", \"us-la-direct\", 100)),\n    Node(\"direct-la-hysteria2\",
-    \"\U0001F1FA\U0001F1F8 Edge Direct · 洛杉矶 1 · Hysteria2\", Publication(\"hysteria2\",
-    \"direct-la.access.re8ch.com\", 24444, \"direct-la.access.re8ch.com\"), RuntimeTarget(\"personal-access-us-la\",
-    \"access-hysteria2\", \"us-la-direct\", 100)),\n    Node(\"direct-la2-anytls\",
-    \"\U0001F1FA\U0001F1F8 Edge Direct · 洛杉矶 2 · AnyTLS\", Publication(\"anytls\",
-    \"179.253.231.159\", 24443, \"access.re8ch.com\"), RuntimeTarget(\"edge-access-anytls\",
-    \"edge-access-anytls\", \"us-ca\", 1000)),\n    Node(\"direct-de-anytls\", \"\U0001F1E9\U0001F1EA
-    Edge Direct · 德国 Falkenstein · AnyTLS\", Publication(\"anytls\", \"2.28.106.230\",
-    24443, \"access.re8ch.com\"), RuntimeTarget(\"edge-access-anytls\", \"edge-access-anytls\",
-    \"de-fsn\", 400)),\n    Node(\"direct-ca-hysteria2\", \"\U0001F1FA\U0001F1F8 Edge
-    Direct · 洛杉矶 2 · Hysteria2\", Publication(\"hysteria2\", \"direct-ca.access.re8ch.com\",
-    24444, \"direct-ca.access.re8ch.com\"), RuntimeTarget(\"personal-access-us-ca\",
-    \"access-hysteria2\", \"us-ca-direct\", 100)),\n    Node(\"direct-kl-anytls\",
-    \"\U0001F1F2\U0001F1FE Edge Direct · 吉隆坡 · AnyTLS\", Publication(\"anytls\", \"direct-kl.access.re8ch.com\",
-    24443, \"direct-kl.access.re8ch.com\"), RuntimeTarget(\"personal-access-my-kul\",
-    \"access-anytls\", \"my-kul-direct\", 100)),\n    Node(\"direct-kl-hysteria2\",
-    \"\U0001F1F2\U0001F1FE Edge Direct · 吉隆坡 · Hysteria2\", Publication(\"hysteria2\",
-    \"direct-kl.access.re8ch.com\", 24444, \"direct-kl.access.re8ch.com\"), RuntimeTarget(\"personal-access-my-kul\",
-    \"access-hysteria2\", \"my-kul-direct\", 100)),\n    Node(\"direct-cn-anytls\",
-    \"\U0001F1E8\U0001F1F3 Edge Direct · 娄底 · AnyTLS\", Publication(\"anytls\", \"direct-cn.access.re8ch.com\",
-    24443, \"direct-cn.access.re8ch.com\"), RuntimeTarget(\"personal-access-cn-loudi\",
-    \"access-anytls\", \"cn-loudi-direct\", 100)),\n    Node(\"direct-cn-hysteria2\",
-    \"\U0001F1E8\U0001F1F3 Edge Direct · 娄底 · Hysteria2\", Publication(\"hysteria2\",
-    \"direct-cn.access.re8ch.com\", 24444, \"direct-cn.access.re8ch.com\"), RuntimeTarget(\"personal-access-cn-loudi\",
-    \"access-hysteria2\", \"cn-loudi-direct\", 100)),\n    Node(\"relay-kl-cn-anytls\",
-    \"\U0001F1F2\U0001F1FE→\U0001F1E8\U0001F1F3 吉隆坡中转 · 娄底出口 · AnyTLS\", Publication(\"anytls\",
-    \"direct-kl.access.re8ch.com\", 25443, \"direct-kl.access.re8ch.com\"), RuntimeTarget(\"personal-access-my-kul\",
-    \"access-anytls-loudi-relay\", \"my-kul-cn-loudi-relay\", 100)),\n)\n\nSERVICE_RULESETS
-    = (\n    (\"ai\", \"\U0001F916 AI\"), (\"google\", \"\U0001F50E Google / YouTube\"),
-    (\"telegram\", \"✈️ Telegram\"),\n    (\"streaming\", \"\U0001F3AC Streaming\"),
-    (\"social\", \"\U0001F4AC Social\"), (\"developer\", \"\U0001F9D1‍\U0001F4BB Developer\"),\n
+    Node:\n    node_id: str\n    name: str\n    publication: Publication\n    region:
+    str\n    evidence_ref: str\n    tested_at: str\n    consumer_class: str\n    qualified_mbps:
+    int\n    policy_role: str\n    priority: int\n\n    @property\n    def protocol(self)
+    -> str:\n        return self.publication.protocol\n\n    @property\n    def server(self)
+    -> str:\n        return self.publication.server\n\n    @property\n    def port(self)
+    -> int:\n        return self.publication.port\n\n\n@dataclass(frozen=True)\nclass
+    PublicationManifest:\n    version: str\n    nodes: tuple[Node, ...]\n\n\nclass
+    PublicationUnavailable(RuntimeError):\n    pass\n\n\nID_PATTERN = re.compile(r\"^[a-z0-9][a-z0-9-]{0,62}$\")\nHOST_PATTERN
+    = re.compile(r\"^(?=.{1,253}\\.?$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,63}\\.?$\")\nEVIDENCE_PATTERN
+    = re.compile(\n    r\"^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[1-9][0-9]*(?:#issuecomment-[1-9][0-9]*)?$\"\n)\nCONSUMER_CLASSES
+    = frozenset({\"external-android\", \"external-ios\", \"external-linux\", \"external-windows\"})\nPOLICY_ROLES
+    = frozenset({\"preferred\", \"backup\", \"manual\"})\n\n\ndef _safe_text(value:
+    object, maximum: int, *, allow_comma: bool = True) -> bool:\n    return (isinstance(value,
+    str) and 0 < len(value) <= maximum and value == value.strip()\n            and
+    not any(ord(char) < 32 or ord(char) == 127 for char in value)\n            and
+    (allow_comma or \",\" not in value))\n\n\ndef _safe_name(value: object) -> bool:\n
+    \   return _safe_text(value, 80, allow_comma=False) and not any(char in \"=[]\"
+    for char in value)\n\n\ndef _public_server(value: object) -> bool:\n    if not
+    _safe_text(value, 253):\n        return False\n    try:\n        return ipaddress.ip_address(value).is_global\n
+    \   except ValueError:\n        return bool(HOST_PATTERN.fullmatch(value))\n\n\ndef
+    _tls_name(value: object) -> bool:\n    return _safe_text(value, 253) and bool(HOST_PATTERN.fullmatch(value))\n\n\ndef
+    parse_publication_manifest(value: object, now: datetime | None = None) -> PublicationManifest:\n
+    \   if not isinstance(value, dict) or set(value) != {\"schemaVersion\", \"version\",
+    \"publications\"}:\n        raise PublicationUnavailable(\"publication manifest
+    invalid\")\n    if (not isinstance(value[\"schemaVersion\"], int) or isinstance(value[\"schemaVersion\"],
+    bool)\n            or value[\"schemaVersion\"] != PUBLICATION_SCHEMA_VERSION):\n
+    \       raise PublicationUnavailable(\"publication manifest schema unsupported\")\n
+    \   version = value[\"version\"]\n    entries = value[\"publications\"]\n    if
+    not _safe_text(version, 64, allow_comma=False) or not isinstance(entries, list):\n
+    \       raise PublicationUnavailable(\"publication manifest invalid\")\n    nodes,
+    ids, endpoints = [], set(), set()\n    required = {\"id\", \"name\", \"state\",
+    \"protocol\", \"server\", \"port\", \"sni\", \"region\",\n                \"policyRole\",
+    \"priority\"}\n    evidence = {\"evidenceRef\", \"testedAt\", \"consumerClass\",
+    \"throughputMbps\", \"acceptance\"}\n    for entry in entries:\n        if not
+    isinstance(entry, dict) or not required.issubset(entry) or set(entry) - required
+    - evidence:\n            raise PublicationUnavailable(\"publication entry invalid\")\n
+    \       if not isinstance(entry[\"state\"], str) or entry[\"state\"] not in {\"published\",
+    \"withheld\"}:\n            raise PublicationUnavailable(\"publication state invalid\")\n
+    \       node_id = entry[\"id\"]\n        protocol = entry[\"protocol\"]\n        port
+    = entry[\"port\"]\n        if (not _safe_text(node_id, 63) or not ID_PATTERN.fullmatch(node_id)\n
+    \               or not _safe_name(entry[\"name\"])\n                or not _public_server(entry[\"server\"])
+    or not _tls_name(entry[\"sni\"])\n                or not _safe_text(entry[\"region\"],
+    63) or not ID_PATTERN.fullmatch(entry[\"region\"])):\n            raise PublicationUnavailable(\"publication
+    entry invalid\")\n        if (node_id in ids or not isinstance(protocol, str)
+    or protocol not in {\"anytls\", \"hysteria2\"}\n                or not isinstance(port,
+    int) or isinstance(port, bool) or not 1 <= port <= 65535):\n            raise
+    PublicationUnavailable(\"publication entry invalid\")\n        ids.add(node_id)\n
+    \       role, priority = entry[\"policyRole\"], entry[\"priority\"]\n        if
+    (not isinstance(role, str) or role not in POLICY_ROLES or not isinstance(priority,
+    int)\n                or isinstance(priority, bool) or not 0 <= priority <= 1000):\n
+    \           raise PublicationUnavailable(\"publication policy invalid\")\n        if
+    entry[\"state\"] == \"withheld\":\n            continue\n        if not evidence.issubset(entry):\n
+    \           raise PublicationUnavailable(\"published entry lacks acceptance evidence\")\n
+    \       evidence_strings = (entry[\"evidenceRef\"], entry[\"testedAt\"], entry[\"consumerClass\"])\n
+    \       throughput = entry[\"throughputMbps\"]\n        if not all(isinstance(item,
+    str) and item.strip() for item in evidence_strings):\n            raise PublicationUnavailable(\"published
+    entry lacks acceptance evidence\")\n        if (not EVIDENCE_PATTERN.fullmatch(entry[\"evidenceRef\"])\n
+    \               or not isinstance(entry[\"consumerClass\"], str)\n                or
+    entry[\"consumerClass\"] not in CONSUMER_CLASSES):\n            raise PublicationUnavailable(\"published
+    entry has invalid acceptance evidence\")\n        acceptance = entry[\"acceptance\"]\n
+    \       if (not isinstance(acceptance, dict)\n                or set(acceptance)
+    != {\"tlsSni\", \"authentication\", \"traffic\"}\n                or any(acceptance[field]
+    != \"passed\" for field in acceptance)):\n            raise PublicationUnavailable(\"published
+    entry has incomplete acceptance\")\n        try:\n            tested_at = datetime.fromisoformat(entry[\"testedAt\"].replace(\"Z\",
+    \"+00:00\"))\n        except ValueError as exc:\n            raise PublicationUnavailable(\"published
+    entry has invalid acceptance time\") from exc\n        if tested_at.tzinfo is
+    None:\n            raise PublicationUnavailable(\"published entry has invalid
+    acceptance time\")\n        current = now or datetime.now(timezone.utc)\n        if
+    tested_at > current.astimezone(tested_at.tzinfo):\n            raise PublicationUnavailable(\"published
+    entry acceptance time is in the future\")\n        if (not isinstance(throughput,
+    int) or isinstance(throughput, bool)\n                or throughput < MIN_PUBLICATION_THROUGHPUT_MBPS):\n
+    \           raise PublicationUnavailable(\"published entry fails throughput gate\")\n
+    \       endpoint = (protocol, entry[\"server\"], port)\n        if endpoint in
+    endpoints:\n            raise PublicationUnavailable(\"published endpoint duplicated\")\n
+    \       endpoints.add(endpoint)\n        nodes.append(Node(node_id, entry[\"name\"],
+    Publication(protocol, entry[\"server\"], port, entry[\"sni\"]),\n                          entry[\"region\"],
+    entry[\"evidenceRef\"], entry[\"testedAt\"],\n                          entry[\"consumerClass\"],
+    throughput, role, priority))\n    if nodes and not any(node.policy_role == \"preferred\"
+    for node in nodes):\n        raise PublicationUnavailable(\"published manifest
+    lacks a preferred node\")\n    return PublicationManifest(version.strip(), tuple(nodes))\n\n\ndef
+    load_publication_manifest(path: str | Path) -> PublicationManifest:\n    try:\n
+    \       return parse_publication_manifest(json.loads(Path(path).read_text()))\n
+    \   except (OSError, ValueError) as exc:\n        raise PublicationUnavailable(\"publication
+    manifest unavailable\") from exc\n\n\ndef require_published_nodes(nodes: tuple[Node,
+    ...]) -> tuple[Node, ...]:\n    if not nodes:\n        raise PublicationUnavailable(\"no
+    accepted publications\")\n    return nodes\n\nSERVICE_RULESETS = (\n    (\"ai\",
+    \"\U0001F916 AI\"), (\"google\", \"\U0001F50E Google / YouTube\"), (\"telegram\",
+    \"✈️ Telegram\"),\n    (\"streaming\", \"\U0001F3AC Streaming\"), (\"social\",
+    \"\U0001F4AC Social\"), (\"developer\", \"\U0001F9D1‍\U0001F4BB Developer\"),\n
     \   (\"cloud\", \"☁️ Cloud Storage\"), (\"speedtest\", \"\U0001F4F6 Speed Test\"),\n
     \   (\"apple\", \"\U0001F34E Apple\"), (\"microsoft\", \"\U0001FA9F Microsoft\"),
-    (\"games\", \"\U0001F3AE Games\"),\n)\n\n\ndef publication_enabled(node: Node)
-    -> bool:\n    return node.node_id in LOCKED_PUBLICATION_IDS\n\n\ndef publication_qualified(node:
-    Node) -> bool:\n    return (\n        publication_enabled(node)\n        and node.node_id
-    in TRANSPORT_QUALIFIED_PUBLICATION_IDS\n        and node.runtime.healthy\n        and
-    node.runtime.qualified_mbps >= 100\n    )\n\n\ndef published_nodes(nodes: tuple[Node,
-    ...] = DEFAULT_NODES) -> tuple[Node, ...]:\n    published, endpoints = [], set()\n
-    \   for node in nodes:\n        if not publication_qualified(node):\n            continue\n
-    \       endpoint = (node.protocol, node.server, node.port)\n        if endpoint
-    in endpoints:\n            continue\n        endpoints.add(endpoint)\n        published.append(node)\n
-    \   return tuple(published)\n\n\ndef priority_nodes(active: tuple[Node, ...])
-    -> tuple[tuple[Node, ...], tuple[Node, ...]]:\n    \"\"\"Prefer both LA hosts,
-    retaining Hysteria2 on the first host as a spare.\"\"\"\n    by_id = {node.node_id:
-    node for node in active}\n    # direct-la is the qualified overseas-la host until
-    its new EdgeAccess\n    # listener is enabled. Do not drop it when overseas-la-2
-    is discovered.\n    la_one = by_id.get(\"edge-access-overseas-la\") or by_id.get(\"direct-la-anytls\")\n
-    \   la_two = by_id.get(\"direct-la2-anytls\") or by_id.get(\"edge-access-overseas-la-2\")\n
-    \   preferred = tuple(node for node in (\n        la_one, la_two, by_id.get(\"direct-la-hysteria2\"))
-    if node)\n    backup = tuple(node for node in active if node.node_id in {\"direct-de-anytls\",
-    \"edge-access-overseas-flk\"})\n    return preferred, backup\n\n\ndef public_node(node:
-    Node) -> dict:\n    # Runtime Service/listener names are control-plane details.
-    \ Status clients\n    # receive only publication data plus non-sensitive qualification
-    signals.\n    enabled = publication_enabled(node)\n    qualified = publication_qualified(node)\n
-    \   return {\n        \"id\": node.node_id,\n        \"name\": node.name,\n        **asdict(node.publication),\n
-    \       \"region\": node.runtime.region,\n        \"healthy\": qualified,\n        \"qualifiedMbps\":
-    node.runtime.qualified_mbps,\n        \"qualified\": qualified,\n    }\n\n\ndef
-    canonical_subject(user: str | None, email: str | None, aliases: dict[str, str])
-    -> str:\n    normalized_aliases = {str(key).strip().casefold(): str(value).strip()
-    for key, value in aliases.items()}\n    for candidate in (email, user):\n        value
-    = str(candidate or \"\").strip()\n        if value and value.casefold() in normalized_aliases:\n
-    \           return normalized_aliases[value.casefold()]\n    subject = str(user
-    or email or \"\").strip()\n    if not subject:\n        raise ValueError(\"Dex
-    identity required\")\n    return subject.casefold()\n\n\ndef authorization(cache:
-    dict, subject: str, now: int | None = None) -> dict:\n    current = int(time.time()
-    if now is None else now)\n    last_success = int(cache.get(\"lastSuccess\", 0)
-    or 0)\n    if not last_success or current - last_success > AUTH_MAX_STALE_SECONDS:\n
+    (\"games\", \"\U0001F3AE Games\"),\n)\n\n\ndef published_nodes(nodes: tuple[Node,
+    ...]) -> tuple[Node, ...]:\n    published, endpoints = [], set()\n    for node
+    in nodes:\n        endpoint = (node.protocol, node.server, node.port)\n        if
+    endpoint in endpoints:\n            continue\n        endpoints.add(endpoint)\n
+    \       published.append(node)\n    return tuple(published)\n\n\ndef priority_nodes(active:
+    tuple[Node, ...]) -> tuple[tuple[Node, ...], tuple[Node, ...]]:\n    ordered =
+    sorted(active, key=lambda node: (node.priority, node.node_id))\n    preferred
+    = tuple(node for node in ordered if node.policy_role == \"preferred\")\n    backup
+    = tuple(node for node in ordered if node.policy_role == \"backup\")\n    if active
+    and not preferred:\n        raise PublicationUnavailable(\"published manifest
+    lacks a preferred node\")\n    return preferred, backup\n\n\ndef public_node(node:
+    Node) -> dict:\n    return {\n        \"id\": node.node_id,\n        \"name\":
+    node.name,\n        **asdict(node.publication),\n        \"region\": node.region,\n
+    \       \"publicationState\": \"published\",\n        \"accepted\": True,\n        \"healthy\":
+    None,\n        \"policyRole\": node.policy_role,\n        \"priority\": node.priority,\n
+    \       \"acceptanceEvidence\": {\"ref\": node.evidence_ref, \"testedAt\": node.tested_at,\n
+    \                              \"consumerClass\": node.consumer_class, \"tlsSni\":
+    \"passed\",\n                               \"authentication\": \"passed\", \"traffic\":
+    \"passed\",\n                               \"throughputMbps\": node.qualified_mbps},\n
+    \   }\n\n\ndef canonical_subject(user: str | None, email: str | None, aliases:
+    dict[str, str]) -> str:\n    normalized_aliases = {str(key).strip().casefold():
+    str(value).strip() for key, value in aliases.items()}\n    for candidate in (email,
+    user):\n        value = str(candidate or \"\").strip()\n        if value and value.casefold()
+    in normalized_aliases:\n            return normalized_aliases[value.casefold()]\n
+    \   subject = str(user or email or \"\").strip()\n    if not subject:\n        raise
+    ValueError(\"Dex identity required\")\n    return subject.casefold()\n\n\ndef
+    authorization(cache: dict, subject: str, now: int | None = None) -> dict:\n    current
+    = int(time.time() if now is None else now)\n    last_success = int(cache.get(\"lastSuccess\",
+    0) or 0)\n    if not last_success or current - last_success > AUTH_MAX_STALE_SECONDS:\n
     \       raise PermissionError(\"authorization cache stale\")\n    member = cache.get(\"members\",
     {}).get(subject)\n    if not member or not member.get(\"authorized\"):\n        raise
     PermissionError(\"GitHub repository access required\")\n    return member\n\n\ndef
@@ -1606,20 +1642,21 @@ data:
     == \"anytls\":\n        return f\"anytls://{password}@{node.server}:{node.port}/?{query}#{label}\"\n
     \   if node.protocol == \"hysteria2\":\n        return f\"hysteria2://{password}@{node.server}:{node.port}/?{query}#{label}\"\n
     \   raise ValueError(f\"unsupported protocol: {node.protocol}\")\n\n\ndef subscription_body(password:
-    str, nodes: tuple[Node, ...] = DEFAULT_NODES) -> bytes:\n    raw = \"\\n\".join(node_uri(node,
-    password) for node in published_nodes(nodes)) + \"\\n\"\n    return base64.b64encode(raw.encode())\n\n\ndef
-    v2box_subscription_body(password: str, nodes: tuple[Node, ...] = DEFAULT_NODES)
-    -> bytes:\n    \"\"\"Return only protocols V2Box can import from this service.\"\"\"\n
-    \   compatible = tuple(node for node in published_nodes(nodes) if node.protocol
-    == \"hysteria2\")\n    raw = \"\\n\".join(node_uri(node, password) for node in
-    compatible) + \"\\n\"\n    return base64.b64encode(raw.encode())\n\n\ndef mihomo_proxy(node:
-    Node, password: str) -> list[str]:\n    p = node.publication\n    credential_field
-    = \"password\"\n    return [f\"  - name: {json.dumps(node.name, ensure_ascii=False)}\",
-    f\"    type: {p.protocol}\",\n            f\"    server: {p.server}\", f\"    port:
-    {p.port}\", f\"    {credential_field}: {json.dumps(password)}\",\n            f\"
-    \   sni: {p.sni}\", \"    skip-cert-verify: false\", \"    udp: true\"]\n\n\ndef
-    mihomo_config(password: str, token: str, base_url: str, nodes: tuple[Node, ...]
-    = DEFAULT_NODES) -> bytes:\n    active = published_nodes(nodes)\n    names = [json.dumps(node.name,
+    str, nodes: tuple[Node, ...]) -> bytes:\n    raw = \"\\n\".join(node_uri(node,
+    password) for node in require_published_nodes(published_nodes(nodes))) + \"\\n\"\n
+    \   return base64.b64encode(raw.encode())\n\n\ndef v2box_subscription_body(password:
+    str, nodes: tuple[Node, ...]) -> bytes:\n    \"\"\"Return only protocols V2Box
+    can import from this service.\"\"\"\n    compatible = require_published_nodes(tuple(node
+    for node in published_nodes(nodes) if node.protocol == \"hysteria2\"))\n    raw
+    = \"\\n\".join(node_uri(node, password) for node in compatible) + \"\\n\"\n    return
+    base64.b64encode(raw.encode())\n\n\ndef mihomo_proxy(node: Node, password: str)
+    -> list[str]:\n    p = node.publication\n    credential_field = \"password\"\n
+    \   return [f\"  - name: {json.dumps(node.name, ensure_ascii=False)}\", f\"    type:
+    {p.protocol}\",\n            f\"    server: {p.server}\", f\"    port: {p.port}\",
+    f\"    {credential_field}: {json.dumps(password)}\",\n            f\"    sni:
+    {p.sni}\", \"    skip-cert-verify: false\", \"    udp: true\"]\n\n\ndef mihomo_config(password:
+    str, token: str, base_url: str, nodes: tuple[Node, ...]) -> bytes:\n    active
+    = require_published_nodes(published_nodes(nodes))\n    names = [json.dumps(node.name,
     ensure_ascii=False) for node in active]\n    preferred, backup = priority_nodes(active)\n
     \   preferred_names = [json.dumps(node.name, ensure_ascii=False) for node in preferred]\n
     \   backup_names = [json.dumps(node.name, ensure_ascii=False) for node in backup]\n
@@ -1687,22 +1724,22 @@ data:
     udp=1\"\n    if publication.protocol == \"hysteria2\":\n        return f\"{common},
     auth={password}, peer={publication.sni}, udp=1\"\n    raise ValueError(f\"unsupported
     Shadowrocket protocol: {publication.protocol}\")\n\n\ndef shadowrocket_config(password:
-    str, token: str, base_url: str,\n                        nodes: tuple[Node, ...]
-    = DEFAULT_NODES) -> bytes:\n    active = published_nodes(nodes)\n    names = [node.name
-    for node in active]\n    preferred, backup = priority_nodes(active)\n    preferred_names
-    = [node.name for node in preferred]\n    backup_names = [node.name for node in
-    backup]\n    config_url = f\"{base_url}/s/{token}/shadowrocket.conf?v={SHADOWROCKET_PROFILE_REVISION}\"\n
-    \   lines = [\"[General]\", \"bypass-system = true\", \"ipv6 = false\", \"prefer-ipv6
-    = false\",\n             \"skip-proxy = 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12,
-    127.0.0.0/8, localhost, *.local, todesk.com, *.todesk.com\",\n             \"tun-excluded-routes
-    = 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16,
-    224.0.0.0/4\",\n             \"dns-server = https://1.1.1.1/dns-query, https://dns.google/dns-query\",\n
-    \            \"fallback-dns-server = https://dns.alidns.com/dns-query, https://doh.pub/dns-query\",\n
-    \            \"dns-direct-system = false\", \"dns-fallback-system = false\",\n
-    \            \"icmp-auto-reply = true\", \"private-ip-answer = false\",\n             f\"update-url
-    = {config_url}\",\n             \"udp-policy-not-supported-behaviour = REJECT\",
-    \"\", \"[Proxy]\"]\n    lines.extend(shadowrocket_proxy(node, password) for node
-    in active)\n    lines.extend([\"\", \"[Proxy Group]\",\n                  f\"PROXY
+    str, token: str, base_url: str, nodes: tuple[Node, ...],\n                        profile_revision:
+    str) -> bytes:\n    active = require_published_nodes(published_nodes(nodes))\n
+    \   names = [node.name for node in active]\n    preferred, backup = priority_nodes(active)\n
+    \   preferred_names = [node.name for node in preferred]\n    backup_names = [node.name
+    for node in backup]\n    config_url = f\"{base_url}/s/{token}/shadowrocket.conf?v={quote(profile_revision,
+    safe='')}\"\n    lines = [\"[General]\", \"bypass-system = true\", \"ipv6 = false\",
+    \"prefer-ipv6 = false\",\n             \"skip-proxy = 192.168.0.0/16, 10.0.0.0/8,
+    172.16.0.0/12, 127.0.0.0/8, localhost, *.local, todesk.com, *.todesk.com\",\n
+    \            \"tun-excluded-routes = 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16,
+    172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4\",\n             \"dns-server = https://1.1.1.1/dns-query,
+    https://dns.google/dns-query\",\n             \"fallback-dns-server = https://dns.alidns.com/dns-query,
+    https://doh.pub/dns-query\",\n             \"dns-direct-system = false\", \"dns-fallback-system
+    = false\",\n             \"icmp-auto-reply = true\", \"private-ip-answer = false\",\n
+    \            f\"update-url = {config_url}\",\n             \"udp-policy-not-supported-behaviour
+    = REJECT\", \"\", \"[Proxy]\"]\n    lines.extend(shadowrocket_proxy(node, password)
+    for node in active)\n    lines.extend([\"\", \"[Proxy Group]\",\n                  f\"PROXY
     = select, AUTO, CODEX-STABLE, {', '.join(names)}, DIRECT\",\n                  \"CODEX-STABLE
     = select, AUTO\",\n                  f\"AUTO = fallback, LA-PREFERRED, {', '.join(backup_names
     + ['DIRECT'])}, interval=600, timeout=5, url=https://www.gstatic.com/generate_204\",\n
@@ -1752,6 +1789,40 @@ data:
     PROFILE_TITLE, \"Profile-Update-Interval\": \"6\",\n            \"Cache-Control\":
     \"no-store, no-cache, must-revalidate\", \"Pragma\": \"no-cache\", \"Expires\":
     \"0\"}\n"
+  publication-manifest.json: "{\n  \"schemaVersion\": 1,\n  \"version\": \"20261203-independent-publication-2\",\n
+    \ \"publications\": [\n    {\n      \"id\": \"direct-la-anytls\",\n      \"name\":
+    \"\U0001F1FA\U0001F1F8 Edge Direct · 洛杉矶 1 · AnyTLS\",\n      \"state\": \"published\",\n
+    \     \"protocol\": \"anytls\",\n      \"server\": \"direct-la.access.re8ch.com\",\n
+    \     \"port\": 24443,\n      \"sni\": \"direct-la.access.re8ch.com\",\n      \"region\":
+    \"us-la-direct\",\n      \"policyRole\": \"preferred\",\n      \"priority\": 10,\n
+    \     \"evidenceRef\": \"https://github.com/re8ch/service-backend/issues/4048#issuecomment-7363742035\",\n
+    \     \"testedAt\": \"2026-12-03T00:50:00Z\",\n      \"consumerClass\": \"external-linux\",\n
+    \     \"throughputMbps\": 32,\n      \"acceptance\": {\"tlsSni\": \"passed\",
+    \"authentication\": \"passed\", \"traffic\": \"passed\"}\n    },\n    {\n      \"id\":
+    \"direct-la-hysteria2\",\n      \"name\": \"\U0001F1FA\U0001F1F8 Edge Direct ·
+    洛杉矶 1 · Hysteria2\",\n      \"state\": \"published\",\n      \"protocol\": \"hysteria2\",\n
+    \     \"server\": \"direct-la.access.re8ch.com\",\n      \"port\": 24444,\n      \"sni\":
+    \"direct-la.access.re8ch.com\",\n      \"region\": \"us-la-direct\",\n      \"policyRole\":
+    \"backup\",\n      \"priority\": 20,\n      \"evidenceRef\": \"https://github.com/re8ch/service-backend/issues/4048#issuecomment-7363742035\",\n
+    \     \"testedAt\": \"2026-12-03T00:50:00Z\",\n      \"consumerClass\": \"external-linux\",\n
+    \     \"throughputMbps\": 68,\n      \"acceptance\": {\"tlsSni\": \"passed\",
+    \"authentication\": \"passed\", \"traffic\": \"passed\"}\n    },\n    {\n      \"id\":
+    \"direct-kl-anytls\",\n      \"name\": \"\U0001F1F2\U0001F1FE Edge Direct · 吉隆坡
+    · AnyTLS\",\n      \"state\": \"published\",\n      \"protocol\": \"anytls\",\n
+    \     \"server\": \"direct-kl.access.re8ch.com\",\n      \"port\": 24443,\n      \"sni\":
+    \"direct-kl.access.re8ch.com\",\n      \"region\": \"my-kul-direct\",\n      \"policyRole\":
+    \"backup\",\n      \"priority\": 30,\n      \"evidenceRef\": \"https://github.com/re8ch/service-backend/issues/4048#issuecomment-7363742035\",\n
+    \     \"testedAt\": \"2026-12-03T00:50:00Z\",\n      \"consumerClass\": \"external-linux\",\n
+    \     \"throughputMbps\": 33,\n      \"acceptance\": {\"tlsSni\": \"passed\",
+    \"authentication\": \"passed\", \"traffic\": \"passed\"}\n    },\n    {\n      \"id\":
+    \"direct-cn-anytls\",\n      \"name\": \"\U0001F1E8\U0001F1F3 Edge Direct · 娄底
+    · AnyTLS\",\n      \"state\": \"published\",\n      \"protocol\": \"anytls\",\n
+    \     \"server\": \"direct-cn.access.re8ch.com\",\n      \"port\": 24443,\n      \"sni\":
+    \"direct-cn.access.re8ch.com\",\n      \"region\": \"cn-loudi-direct\",\n      \"policyRole\":
+    \"manual\",\n      \"priority\": 100,\n      \"evidenceRef\": \"https://github.com/re8ch/service-backend/issues/4048#issuecomment-7363742035\",\n
+    \     \"testedAt\": \"2026-12-03T00:50:00Z\",\n      \"consumerClass\": \"external-linux\",\n
+    \     \"throughputMbps\": 202,\n      \"acceptance\": {\"tlsSni\": \"passed\",
+    \"authentication\": \"passed\", \"traffic\": \"passed\"}\n    }\n  ]\n}\n"
   rule_sync.py: |
     #!/usr/bin/env python3
     """Fetch, validate, version and atomically promote public routing rules."""
@@ -2075,17 +2146,16 @@ data:
             time.sleep(5)
 kind: ConfigMap
 metadata:
-  name: access-subscription-code-26tdc7hkk5
+  name: access-subscription-code-552kb4f9dg
   namespace: egress-fabric
 ---
 apiVersion: v1
 data:
   config.yaml: |
+    # A direct publication endpoint must use the hosting node's own egress.
     allow-lan: false
     mode: rule
     log-level: warning
-    proxies:
-      - {name: NODE-SMART-EGRESS, type: socks5, server: 127.0.0.1, port: 17891, udp: true}
     listeners:
       - name: edge-access-anytls
         type: anytls
@@ -2096,8 +2166,8 @@ data:
         certificate: /etc/mihomo/tls/tls.crt
         private-key:
           /etc/mihomo/tls/tls.key
-        proxy: NODE-SMART-EGRESS
-    rules: ["MATCH,NODE-SMART-EGRESS"]
+        proxy: DIRECT
+    rules: ["MATCH,DIRECT"]
 kind: ConfigMap
 metadata:
   name: edge-access-anytls
@@ -2106,13 +2176,12 @@ metadata:
 apiVersion: v1
 data:
   config.yaml: |
+    # A direct publication endpoint must use the hosting node's own egress.
     allow-lan: false
     mode: rule
     log-level: warning
     external-controller: 127.0.0.1:9090
     secret: __CONTROLLER_SECRET__
-    proxies:
-      - {name: NODE-SMART-EGRESS, type: socks5, server: identity-egress.egress-fabric.svc.cluster.local, port: 17893, udp: true}
     listeners:
       - name: access-anytls
         type: anytls
@@ -2123,7 +2192,7 @@ data:
         certificate: /etc/mihomo/tls/tls.crt
         private-key:
           /etc/mihomo/tls/tls.key
-        proxy: NODE-SMART-EGRESS
+        proxy: DIRECT
       - name: access-hysteria2
         type: hysteria2
         listen: 0.0.0.0
@@ -2135,8 +2204,8 @@ data:
         certificate: /etc/mihomo/tls/tls.crt
         private-key:
           /etc/mihomo/tls/tls.key
-        proxy: NODE-SMART-EGRESS
-    rules: ["MATCH,NODE-SMART-EGRESS"]
+        proxy: DIRECT
+    rules: ["MATCH,DIRECT"]
 kind: ConfigMap
 metadata:
   name: personal-access-mihomo
@@ -9648,7 +9717,7 @@ spec:
       serviceAccountName: access-controller
       volumes:
       - configMap:
-          name: access-subscription-code-26tdc7hkk5
+          name: access-subscription-code-552kb4f9dg
         name: code
       - name: hmac
         secret:
@@ -9715,7 +9784,7 @@ spec:
           type: RuntimeDefault
       volumes:
       - configMap:
-          name: access-subscription-code-26tdc7hkk5
+          name: access-subscription-code-552kb4f9dg
         name: code
       - name: rules
         persistentVolumeClaim:
@@ -9813,7 +9882,7 @@ spec:
       serviceAccountName: access-subscription
       volumes:
       - configMap:
-          name: access-subscription-code-26tdc7hkk5
+          name: access-subscription-code-552kb4f9dg
         name: code
       - name: hmac
         secret:
@@ -10387,7 +10456,7 @@ spec:
       - emptyDir: {}
         name: work
       - configMap:
-          name: access-subscription-code-26tdc7hkk5
+          name: access-subscription-code-552kb4f9dg
         name: app-code
       - name: controller
         secret:
@@ -10560,7 +10629,7 @@ spec:
       - emptyDir: {}
         name: work
       - configMap:
-          name: access-subscription-code-26tdc7hkk5
+          name: access-subscription-code-552kb4f9dg
         name: app-code
       - name: controller
         secret:

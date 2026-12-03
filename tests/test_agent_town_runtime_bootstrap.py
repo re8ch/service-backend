@@ -95,19 +95,19 @@ def test_standard_network_policies_keep_controller_egress_bounded():
     env = {item["name"]: item.get("value")
            for item in deployment["spec"]["template"]["spec"]["containers"][0]["env"]}
     assert env["HTTP_PROXY"] == env["HTTPS_PROXY"] == (
-        "http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891"
+        "http://identity-egress-gitops.egress-fabric.svc.cluster.local:17893"
     )
     assert env["AGENT_FEDERATION_DISPATCH_CONCURRENCY"] == "8"
     proxy_rule = next(
         rule for rule in controller["spec"]["egress"]
-        if rule.get("ports") == [{"port": 17891, "protocol": "TCP"}]
+        if rule.get("ports") == [{"port": 17893, "protocol": "TCP"}]
     )
     assert proxy_rule["to"] == [{
         "namespaceSelector": {"matchLabels": {
             "kubernetes.io/metadata.name": "egress-fabric",
         }},
         "podSelector": {"matchLabels": {
-            "app.kubernetes.io/name": "mihomos-node-cn",
+            "app.kubernetes.io/name": "identity-egress",
         }},
     }]
 
