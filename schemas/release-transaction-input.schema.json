@@ -85,6 +85,35 @@
         "minLength": 1,
         "maxLength": 512
       }
+    },
+    "namespace": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "consumerExpectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "descriptorEpoch",
+        "schemaHash",
+        "tool"
+      ],
+      "properties": {
+        "descriptorEpoch": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "schemaHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "tool": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      }
     }
   }
 }

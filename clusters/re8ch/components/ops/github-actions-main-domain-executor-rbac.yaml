@@ -1876,6 +1876,7 @@ rules:
   - deployments
   resourceNames:
   - re8ch-cloud-platform
+  - re8ch-release-journal
   - re8ch-ssh-broker
   verbs:
   - get
@@ -1897,9 +1898,20 @@ rules:
 - apiGroups:
   - ''
   resources:
+  - persistentvolumeclaims
+  resourceNames:
+  - re8ch-release-journal
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
   - serviceaccounts
   resourceNames:
   - re8ch-cloud-platform
+  - re8ch-release-journal
   verbs:
   - get
   - patch
@@ -1911,6 +1923,7 @@ rules:
   - services
   resourceNames:
   - re8ch-cloud-platform
+  - re8ch-release-journal
   - re8ch-ssh-broker
   verbs:
   - get
@@ -1923,6 +1936,17 @@ rules:
   - httproutes
   resourceNames:
   - re8ch-cloud-platform-admin
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - networkpolicies
+  resourceNames:
+  - re8ch-release-journal
   verbs:
   - get
   - patch

@@ -43,20 +43,58 @@ operations/gitops-intent/gitops transaction resume txn_<digest> \
   --digest sha256:<transaction-digest> --idempotency-key <stable-request-key>
 ```
 
-These client commands require an authenticated host to mount
-`GET /v1/gitops/transactions/{id}` and `POST .../{id}/resume` using
-`Transactions.request`. This repository does not currently mount those routes
-in a production server. Missing protected resume adapters fail before reserving
-an attempt. This is a protocol implementation, not a completed runtime rollout.
+The existing cloud-platform server mounts authenticated
+`GET /v1/gitops/transactions/{id}` and `POST .../{id}/resume` routes. The initial
+surface is explicitly Admin-only, scoped to `admin`, using the existing verified
+identity boundary; client-supplied organization fields cannot select ownership.
+The durable journal topology and required reviewed deployment inputs are in
+[`TRANSACTION-JOURNAL.md`](../../platform/cloud-platform/TRANSACTION-JOURNAL.md).
+Missing storage, broker, reviewed closure or fresh runtime evidence is a blocker,
+never permission to dispatch without those dependencies. Source integration does
+not establish that the production deployment or its public route is active.
+
 The installed attested artifact CLI is a separate binary; these commands extend
 only the existing intent client in this directory.
 
-The host derives the organization from authenticated identity. Trusted compiler,
-GitHub approval, executor and receipt adapters call the journal evidence methods;
-those methods must never be exposed as arbitrary client evidence writes.
-The host derives cluster authority and inventory from the reviewed contract,
-verifies exclusive object ownership, and authenticates every checkpoint. Database
-access itself is privileged; the journal is not an authentication mechanism.
+The main-domain workflow registers signed native publishes through
+`POST /v1/gitops/transactions` and sends protected execute checkpoints to
+`POST /v1/gitops/transactions/{id}/checkpoints`. Intake verifies the fixed GitHub
+issuer, audience, repository, workflow, main ref and exact protected Environment.
+It records Environment gate evidence without claiming the workflow actor is the
+human reviewer. Execute-start binds the run and attempt before any cluster
+mutation; result checkpoints from another run are rejected. Tokens travel only
+in request headers and error messages do not contain upstream response bodies.
+
+`main-domain-release` accepts certified immutable reuse through a read-only
+verification job. It checks unchanged flat source and the original cosign
+workflow SHA, then enters the original protected execute Environment. Reuse does
+not render, build, push, sign or request a second compile/sign approval. API resume
+cannot select reset, takeover, an arbitrary workflow, source or mutable tag.
+Unified release remains an existing separate delivery path and is not a supported
+transaction dispatcher target in this implementation.
+
+The compiler reads the selected reviewed graph from
+`operations/releases/transaction-closures/{releaseId}.json`, with exactly
+`selectedContract`, `nodes` (digest-to-node mapping), `scope`, and mandatory
+`consumerExpectation` (`descriptorEpoch`, bare SHA-256 `schemaHash`, and `tool`).
+The expectation must match the unique consumer-schema node digest after SHA-256
+prefix normalization. Missing expectations block registration; boolean probe
+flags cannot substitute for fresh consumer epoch/schema evidence. Nodes use the
+#4138 `dependency_closure.Resolver` contract. Structural graph, target and root
+contract checks run before protected signing; final lock construction binds the
+published OCI digest without rebuilding. Missing graphs leave legacy releases
+outside the opt-in transaction path. Set the reviewed repository variable
+`GITOPS_TRANSACTIONS_REQUIRED=true` to reject missing graphs instead. Existing
+releases do not acquire fabricated graph or compatibility evidence. The checked-in
+[`nonproduction fixture`](../../tests/fixtures/release-transaction/README.md) exercises
+valid bundle compilation and the normal OIDC registration helper through actual
+workflow intake without inventing production observations.
+
+Runtime observation uses reviewed exact profiles, not caller assertions. The
+#4138 report carries product, lock, attempt, target and original freshness data;
+missing or stale observations identify the owning dependency. The #3403 consumer
+contract binds the expected descriptor epoch, schema hash and tool to fresh-session
+acknowledgement, representative invocation and authorization-denial evidence.
 
 Artifact identity, dependency lock digest, transaction digest and individual
 attempt IDs are distinct. Content, target binding, inventory or lock changes
@@ -74,7 +112,8 @@ proceed concurrently. Every writer for a protected authority must use the same
 reservation store and trusted dispatch adapter; these reservations alone do not
 fence independent GitHub workflows or multiple database copies.
 
-An attempt is reserved before dispatch. A lost dispatch response, partial apply
+An attempt is reserved in AwaitingApproval before dispatch. The actual protected
+Environment gate advances it to Executing; queue admission is not approval. A lost dispatch response, partial apply
 or uncertain cancellation preserves its reservation and cannot be blindly
 retried. Only an authenticated executor checkpoint proving no mutation can
 return a denied prerequisite to a resumable state. A completed apply releases
@@ -90,7 +129,7 @@ recovery and concurrency measurements with:
 ```sh
 uv run --no-project --with pyyaml --with jsonschema --with pytest \
   python -m pytest tests/test_release_transaction.py \
-  tests/test_gitops_cloud_client.py --durations=10 -q
+  tests/test_gitops_cloud_client.py tests/test_transaction_workflow.py --durations=10 -q
 ```
 
 The recovery test asserts one signing stage across two attempts, and the

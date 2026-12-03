@@ -155,12 +155,14 @@ def test_independent_authorities_can_execute_without_global_reservation(tmp_path
     assert j.db.execute('SELECT count(*) FROM release_reservations').fetchone()[0] == 2
 
 
-def test_revoked_or_expired_approval_cannot_resume(tmp_path):
+def test_revoked_approval_can_enqueue_but_cannot_start_mutation(tmp_path):
     j = journal(tmp_path)
     tx = ready(j)
     j.revoke('tenant-a', tx['transactionId'], 'approval-1', 'revocation-1')
-    with pytest.raises(ValueError, match='approval'):
-        resume(j, tx)
+    attempt = resume(j, tx)['attempt']
+    assert attempt['state'] == 'AwaitingApproval'
+    with pytest.raises(ValueError, match='immutable'):
+        j.execute_start('tenant-a', tx['transactionId'], attempt['id'], approval(tx), 'run-1')
     with pytest.raises(ValueError, match='immutable'):
         j.approve('tenant-a', tx['transactionId'], approval(tx))
 
@@ -240,3 +242,62 @@ def test_noop_replay_requires_fresh_comparison_and_never_dispatches(tmp_path):
     j.now = lambda: NOW + dt.timedelta(minutes=2)
     with pytest.raises(ValueError, match='fresh aligned'):
         j.request('tenant-a', 'POST', tx['transactionId'], body, compare=lambda _: proof)
+
+
+def test_closure_adapter_binds_exact_target_and_product(tmp_path):
+    j = journal(tmp_path)
+    source = {**inputs(), 'namespace': 'auth'}
+    tx = j.create('tenant-a', source)
+    tid = tx['transactionId']
+    j.advance('tenant-a', tid, 'Validated', 'validation')
+    j.advance('tenant-a', tid, 'Signed', 'signature')
+    report = {'productDigest': D, 'lockDigest': D, 'attemptId': 'preflight-1',
+              'scope': {'organization': 'tenant-a', 'cluster': 're8ch', 'namespace': 'auth',
+                        'clusterBindingDigest': D},
+              'checkedAt': NOW.timestamp(), 'ready': True, 'failures': []}
+    assert j.closure_preflight('tenant-a', tid, report, 'closure-1')['state'] == 'ReadyToExecute'
+    with pytest.raises(ValueError, match='another release'):
+        j.closure_preflight('tenant-a', tid, {**report, 'productDigest': 'sha256:' + 'b'*64}, 'closure-2')
+    with pytest.raises(ValueError, match='another release'):
+        j.closure_preflight('tenant-a', tid, {**report, 'checkedAt': float('nan')}, 'closure-2')
+
+
+def test_returned_page_epoch_is_not_consumer_acceptance(tmp_path):
+    j = journal(tmp_path)
+    expected = {'descriptorEpoch': D, 'schemaHash': 'a'*64, 'tool': 'harmless-read'}
+    tx = j.create('tenant-a', {**inputs(), 'consumerExpectation': expected})
+    tid = tx['transactionId']
+    j.advance('tenant-a', tid, 'Validated', 'validation')
+    j.advance('tenant-a', tid, 'Signed', 'signature')
+    j.preflight('tenant-a', tid, preflight(tx))
+    j.approve('tenant-a', tid, approval(tx))
+    attempt = resume(j, tx)['attempt']
+    j.result('tenant-a', tid, attempt['id'], 'applied', 'executor')
+    proof = {'transactionDigest': tx['transactionDigest'], 'attemptId': attempt['id'],
+             'observedAt': NOW.isoformat(), 'readback': True, 'consumerProbe': True,
+             'negativeAuthorizationProbe': True, 'evidenceRef': 'probe-1'}
+    with pytest.raises(ValueError, match='consumer epoch'):
+        j.verify('tenant-a', tid, proof)
+    proof['consumer'] = {**expected, 'freshSession': True, 'consumerAcknowledged': True,
+                         'invocationPassed': True, 'denialPassed': True, 'catalogComplete': True,
+                         'sessionRef': 'session-fresh', 'invocationRef': 'invoke-1', 'denialRef': 'deny-1'}
+    assert j.verify('tenant-a', tid, proof)['state'] == 'ConsumerVerified'
+
+
+def test_queue_claim_is_durable_and_protected_start_pins_attempt_and_run(tmp_path):
+    j = journal(tmp_path)
+    tx = signed(j)
+    j.preflight('tenant-a', tx['transactionId'], preflight(tx))
+    queued = resume(j, tx)
+    attempt = queued['attempt']['id']
+    assert queued['attempt']['state'] == 'AwaitingApproval'
+    assert j.claim_dispatch('tenant-a', tx['transactionId'], tx['transactionDigest'], attempt) == {'claimed': True}
+    j = journal(tmp_path)
+    with pytest.raises(ValueError, match='already claimed'):
+        j.claim_dispatch('tenant-a', tx['transactionId'], tx['transactionDigest'], attempt)
+    j.execute_start('tenant-a', tx['transactionId'], attempt, approval(tx), 'verified-run-1')
+    assert j.get('tenant-a', tx['transactionId'])['state'] == 'Executing'
+    with pytest.raises(ValueError, match='approval or attempt differs'):
+        j.execute_start('tenant-a', tx['transactionId'], 'different-attempt', approval(tx), 'verified-run-1')
+    with pytest.raises(ValueError):
+        j.execute_start('tenant-a', tx['transactionId'], attempt, approval(tx), 'another-run')

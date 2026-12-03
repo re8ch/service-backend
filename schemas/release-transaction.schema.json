@@ -118,6 +118,35 @@
             "minLength": 1,
             "maxLength": 512
           }
+        },
+        "namespace": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "consumerExpectation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "descriptorEpoch",
+            "schemaHash",
+            "tool"
+          ],
+          "properties": {
+            "descriptorEpoch": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "schemaHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "tool": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            }
+          }
         }
       }
     },
@@ -134,7 +163,8 @@
         "ReadBackVerified",
         "ConsumerVerified",
         "Rejected",
-        "Cancelled"
+        "Cancelled",
+        "AwaitingApproval"
       ]
     },
     "events": {
@@ -163,7 +193,8 @@
               "ReadBackVerified",
               "ConsumerVerified",
               "Rejected",
-              "Cancelled"
+              "Cancelled",
+              "AwaitingApproval"
             ]
           },
           "to": {
@@ -179,7 +210,8 @@
               "ReadBackVerified",
               "ConsumerVerified",
               "Rejected",
-              "Cancelled"
+              "Cancelled",
+              "AwaitingApproval"
             ]
           },
           "at": {
@@ -303,7 +335,8 @@
               "ReadBackVerified",
               "ConsumerVerified",
               "Rejected",
-              "Cancelled"
+              "Cancelled",
+              "AwaitingApproval"
             ]
           },
           "finishedAt": {
@@ -314,6 +347,14 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 512
+          },
+          "runRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "dispatchClaimed": {
+            "type": "boolean"
           }
         }
       }
@@ -435,6 +476,68 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512
+        },
+        "consumer": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "descriptorEpoch",
+            "schemaHash",
+            "tool",
+            "freshSession",
+            "consumerAcknowledged",
+            "invocationPassed",
+            "denialPassed",
+            "catalogComplete",
+            "sessionRef",
+            "invocationRef",
+            "denialRef"
+          ],
+          "properties": {
+            "descriptorEpoch": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "schemaHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "tool": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "freshSession": {
+              "const": true
+            },
+            "consumerAcknowledged": {
+              "const": true
+            },
+            "invocationPassed": {
+              "const": true
+            },
+            "denialPassed": {
+              "const": true
+            },
+            "catalogComplete": {
+              "const": true
+            },
+            "sessionRef": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "invocationRef": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "denialRef": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            }
+          }
         }
       }
     }

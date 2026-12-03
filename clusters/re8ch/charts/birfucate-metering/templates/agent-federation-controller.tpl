@@ -91,7 +91,15 @@ spec:
     - from:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
       ports: [{port: 8080, protocol: TCP}]
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ai-operations}}
+          podSelector: {matchLabels: {app: re8ch-release-journal}}
+      ports: [{port: 8080, protocol: TCP}]
   egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ai-operations}}
+          podSelector: {matchLabels: {app: re8ch-release-journal}}
+      ports: [{port: 19443, protocol: TCP}]
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: supabase-identity}}
           podSelector: {matchLabels: {app.kubernetes.io/component: rest}}

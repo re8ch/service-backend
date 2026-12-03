@@ -300,12 +300,20 @@ def compile_outputs() -> dict[Path, str]:
                 and any(item["kind"] == "Namespace" and item["metadata"]["name"] == "gitops-system"
                         for item in items)
             )
+        if name == "main-tenant-runtime-ai-operations":
+            # The journal PVC and first-install objects are seeded by reviewed
+            # platform ownership (#3712), never self-created by the publisher.
+            contract["spec"]["authorization"]["requireExisting"] = True
         files[CONTRACTS / f"{name}.yaml"] = yaml.safe_dump(contract, sort_keys=False)
         state_name = state_configmap_name(name)
         retirement_items = [{"apiVersion": ref["apiVersion"], "kind": ref["kind"],
                              "metadata": {"name": ref["name"], "namespace": ref["namespace"]}}
                             for ref in retirement_refs]
         namespaced_rules = role_rules([] if cluster else items + retirement_items, state_name, allow_delete=prune)
+        if name == "main-tenant-runtime-ai-operations":
+            for rule in namespaced_rules:
+                if rule["resources"] == ["persistentvolumeclaims"]:
+                    rule["verbs"] = ["get", "patch", "update"]
         if name in retired:
             for rule in namespaced_rules:
                 rule["verbs"] = ["get"]

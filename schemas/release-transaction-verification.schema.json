@@ -39,6 +39,68 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 512
+    },
+    "consumer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "descriptorEpoch",
+        "schemaHash",
+        "tool",
+        "freshSession",
+        "consumerAcknowledged",
+        "invocationPassed",
+        "denialPassed",
+        "catalogComplete",
+        "sessionRef",
+        "invocationRef",
+        "denialRef"
+      ],
+      "properties": {
+        "descriptorEpoch": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "schemaHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "tool": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "freshSession": {
+          "const": true
+        },
+        "consumerAcknowledged": {
+          "const": true
+        },
+        "invocationPassed": {
+          "const": true
+        },
+        "denialPassed": {
+          "const": true
+        },
+        "catalogComplete": {
+          "const": true
+        },
+        "sessionRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "invocationRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "denialRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      }
     }
   }
 }

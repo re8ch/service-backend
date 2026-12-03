@@ -1,0 +1,48 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: main-operations-ui-transaction-sandbox
+spec:
+  target:
+    cluster: re8ch
+    namespace: transaction-sandbox
+  source:
+    renderer: kustomize
+    revision: dddddddddddddddddddddddddddddddddddddddd
+    repository: re8ch/service-backend
+    path: render
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/main-domain-release.yml
+    ref: refs/heads/main
+    environment: release-executor-operations-ui
+    audience: https://kube-api.re8ch.com/release-executor-operations-ui
+    signer: https://github.com/re8ch/service-backend/.github/workflows/main-domain-release.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/main-operations-ui-transaction-sandbox
+    resources:
+    - core/ConfigMap
+    objectNames:
+    - transaction-sandbox
+    allowClusterScoped: false
+  inventory:
+    digest: sha256:19d1d810d1e0ec397a520b58f5f422737b5ae9004229245ed9da80794bcb8782
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 30
+    protectedKinds:
+    - Namespace
+    - CustomResourceDefinition
+    - PersistentVolume
+    - PersistentVolumeClaim
+    - StorageClass
+    deletionAllowlist: []
+    healthChecks:
+    - apiVersion: v1
+      kind: ConfigMap
+      namespace: transaction-sandbox
+      name: transaction-sandbox
+      jsonPointer: /data/status
+      equals: fixture-only
+  authorityDomain: operations-ui

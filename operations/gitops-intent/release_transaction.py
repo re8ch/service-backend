@@ -9,6 +9,7 @@ import contextlib
 import datetime as dt
 import hashlib
 import json
+import math
 import sqlite3
 
 from plan import canonical, validate
@@ -99,7 +100,7 @@ class Transactions:
         """#4138 adapter: exact transaction + immutable lock, fresh live observations."""
         validate(evidence, "release-transaction-preflight.schema.json")
         with self.edit(tenant, transaction_id) as value:
-            if value["state"] not in {"Signed", "AwaitingPrerequisite", "ReadyToExecute"}:
+            if value["state"] not in {"Signed", "AwaitingPrerequisite", "ReadyToExecute", "AwaitingApproval"}:
                 raise ValueError("preflight cannot clear an execution or unknown result")
             self.bound(value, evidence)
             if evidence["dependencyLockDigest"] != value["inputs"]["dependencyLockDigest"]:
@@ -107,7 +108,8 @@ class Transactions:
             if not stamp(evidence["observedAt"]) <= self.now() < stamp(evidence["expiresAt"]):
                 raise ValueError("preflight is stale or not yet valid")
             value["preflight"] = evidence
-            self.event(value, "AwaitingPrerequisite" if evidence["blockers"] else "ReadyToExecute",
+            self.event(value, ("AwaitingApproval" if value["state"] == "AwaitingApproval" else
+                               "AwaitingPrerequisite" if evidence["blockers"] else "ReadyToExecute"),
                        evidence["evidenceRef"])
         return value
 
@@ -126,7 +128,7 @@ class Transactions:
         validate(approval, "release-transaction-approval.schema.json")
         with self.edit(tenant, transaction_id) as value:
             self.bound(value, approval)
-            if value["state"] != "ReadyToExecute" or not self.ready(value):
+            if value["state"] not in {"ReadyToExecute", "AwaitingApproval"} or not self.ready(value):
                 raise ValueError("prove current prerequisites before requesting execute approval")
             if not stamp(approval["approvedAt"]) <= self.now() < stamp(approval["expiresAt"]):
                 raise ValueError("approval is expired or not yet valid")
@@ -145,11 +147,13 @@ class Transactions:
 
     def status(self, tenant, transaction_id):
         value = self.get(tenant, transaction_id)
-        approval = any(not a.get("revokedBy") and stamp(a["expiresAt"]) > self.now()
+        approval = any(not a.get("revokedBy") and stamp(a["approvedAt"]) <= self.now() < stamp(a["expiresAt"])
                        for a in value["approvals"])
         ready = value["state"] == "ReadyToExecute" and self.ready(value)
         state = value["state"]
-        if state in {"Executing", "OutcomeUnknown"}:
+        if state == "AwaitingApproval":
+            action = "wait for the protected workflow approval; this attempt is reserved"
+        elif state in {"Executing", "OutcomeUnknown"}:
             action = "inspect attempt and reconcile exact target; do not retry or release reservation"
         elif state in {"Applied", "ReadBackVerified"}:
             action = "collect target readback and consumer plus negative authorization probes"
@@ -161,7 +165,7 @@ class Transactions:
             action = "request protected execute approval for this transaction digest"
         else:
             action = "resume the same signed artifact through the bounded executor"
-        return {**value, "canResume": ready and approval, "nextAction": action,
+        return {**value, "canResume": ready, "nextAction": action,
                 "mutationBoundary": value["inputs"]["inventory"],
                 "blockers": value.get("preflight", {}).get("blockers", [])}
 
@@ -212,6 +216,9 @@ class Transactions:
                     or evidence["attemptId"] != value["attempts"][-1]["id"]
                     or not self.now() - dt.timedelta(seconds=60) <= stamp(evidence["observedAt"]) <= self.now()):
                 raise ValueError("fresh aligned accepted-state and owned-object comparison required")
+            if not evidence["consumerProbe"] or not evidence["negativeAuthorizationProbe"]:
+                raise ValueError("fresh consumer and negative authorization probes required")
+            self.consumer_evidence(value, evidence)
             self.event(value, "ConsumerVerified", evidence["evidenceRef"])
         return {**self.status(tenant, transaction_id), "disposition": "no-op"}
 
@@ -234,7 +241,7 @@ class Transactions:
                 raise ValueError(view["nextAction"])
             attempt = {"id": "attempt_" + sha([transaction_id, idempotency_key])[7:],
                        "key": idempotency_key, "startedAt": self.now().isoformat(),
-                       "state": "Executing"}
+                       "state": "AwaitingApproval"}
             # Same cluster/authority is exclusive across organizations. Distinct
             # authorities and clusters remain concurrent; no network under this lock.
             scope = sha([value["inputs"]["clusterRef"], value["inputs"]["authority"]])
@@ -244,9 +251,48 @@ class Transactions:
             except sqlite3.IntegrityError:
                 raise ValueError("cluster authority has an unresolved execution") from None
             value["attempts"].append(attempt)
-            self.event(value, "Executing", attempt["id"])
+            self.event(value, "AwaitingApproval", attempt["id"])
         return {"dispatch": True, "attempt": attempt, "inputs": value["inputs"],
                 "transactionDigest": transaction_digest}
+
+    def claim_dispatch(self, tenant, transaction_id, transaction_digest, attempt_id):
+        with self.edit(tenant, transaction_id) as value:
+            if value["transactionDigest"] != transaction_digest or not value["attempts"]:
+                raise ValueError("dispatch claim transaction mismatch")
+            attempt = value["attempts"][-1]
+            if (value["state"] != "AwaitingApproval" or attempt["id"] != attempt_id
+                    or attempt.get("dispatchClaimed")):
+                raise ValueError("dispatch attempt already claimed or no longer pending")
+            attempt["dispatchClaimed"] = True
+        return {"claimed": True}
+
+    def execute_start(self, tenant, transaction_id, attempt_id, approval, run_ref):
+        existing = self.get(tenant, transaction_id)
+        if existing["state"] == "Executing" and existing["attempts"][-1].get("runRef") == run_ref:
+            attempt = existing["attempts"][-1]
+            if attempt["id"] != attempt_id or not any(a["id"] == approval["id"] and not a.get("revokedBy")
+                    and stamp(a["approvedAt"]) <= self.now() < stamp(a["expiresAt"]) for a in existing["approvals"]):
+                raise ValueError("execution approval or attempt differs")
+            return existing
+        self.approve(tenant, transaction_id, approval)
+        with self.edit(tenant, transaction_id) as value:
+            attempt = value["attempts"][-1]
+            if attempt["id"] != attempt_id:
+                raise ValueError("execution attempt mismatch")
+            if attempt.get("runRef") and attempt["runRef"] != run_ref:
+                raise ValueError("execution belongs to another workflow run")
+            if attempt["state"] == "Executing":
+                return value
+            if attempt["state"] != "AwaitingApproval":
+                raise ValueError("execution is not awaiting protected approval")
+            if not any(a["id"] == approval["id"] and a == approval and not a.get("revokedBy")
+                       and stamp(a["approvedAt"]) <= self.now() < stamp(a["expiresAt"]) for a in value["approvals"]):
+                raise ValueError("protected approval was revoked or expired before execution")
+            if not self.ready(value):
+                raise ValueError("refresh prerequisites before execution")
+            attempt.update(state="Executing", runRef=run_ref)
+            self.event(value, "Executing", run_ref)
+        return value
 
     def result(self, tenant, transaction_id, attempt_id, outcome, evidence_ref):
         """Trusted executor checkpoint: pre-mutation Forbidden is resumable.
@@ -263,9 +309,11 @@ class Transactions:
         with self.edit(tenant, transaction_id) as value:
             attempt = next(a for a in value["attempts"] if a["id"] == attempt_id)
             state = states[outcome]
+            if attempt is not value["attempts"][-1]:
+                raise ValueError("stale or completed attempt")
             if attempt["state"] == state:
                 return value
-            if attempt is not value["attempts"][-1] or attempt["state"] not in {"Executing", "OutcomeUnknown"}:
+            if attempt["state"] not in {"AwaitingApproval", "Executing", "OutcomeUnknown"}:
                 raise ValueError("stale or completed attempt")
             attempt.update(state=state, finishedAt=self.now().isoformat(), evidenceRef=evidence_ref)
             self.event(value, state, evidence_ref)
@@ -281,7 +329,7 @@ class Transactions:
         validate(evidence, "release-transaction-verification.schema.json")
         with self.edit(tenant, transaction_id) as value:
             self.bound(value, evidence)
-            if evidence["attemptId"] != value["attempts"][-1]["id"]:
+            if not value["attempts"] or evidence["attemptId"] != value["attempts"][-1]["id"]:
                 raise ValueError("verification is for a stale attempt")
             if value["state"] not in {"Applied", "ReadBackVerified", "ConsumerVerified"}:
                 raise ValueError("verification requires a proven complete apply")
@@ -291,12 +339,59 @@ class Transactions:
                 if value.get("verification") == evidence:
                     return value
                 raise ValueError("completed verification is immutable; collect replay evidence separately")
+            if value.get("verification") and stamp(evidence["observedAt"]) < stamp(value["verification"]["observedAt"]):
+                raise ValueError("verification observation regressed")
+            self.consumer_evidence(value, evidence)
             value["verification"] = evidence
             if evidence["readback"]:
                 state = ("ConsumerVerified" if evidence["consumerProbe"] and evidence["negativeAuthorizationProbe"]
                          else "ReadBackVerified")
                 self.event(value, state, evidence["evidenceRef"])
         return value
+
+    @staticmethod
+    def consumer_evidence(value, evidence):
+        expected = value["inputs"].get("consumerExpectation")
+        if not expected or not evidence["consumerProbe"]:
+            return
+        actual = evidence.get("consumer") or {}
+        if (actual.get("descriptorEpoch") != expected["descriptorEpoch"]
+                or actual.get("schemaHash") != expected["schemaHash"]
+                or actual.get("tool") != expected["tool"]
+                or actual.get("freshSession") is not True
+                or actual.get("consumerAcknowledged") is not True
+                or actual.get("invocationPassed") is not True
+                or actual.get("denialPassed") is not True
+                or actual.get("catalogComplete") is not True):
+            raise ValueError("fresh consumer epoch, schema, invocation and denial evidence required")
+
+    def closure_preflight(self, tenant, transaction_id, report, evidence_ref, *, max_age=60):
+        """Normalize #4138's verified report; host calls its real observe adapter first."""
+        value = self.get(tenant, transaction_id)
+        inputs = value["inputs"]
+        scope = {"organization": tenant, "cluster": inputs["clusterRef"],
+                 "namespace": inputs.get("namespace"), "clusterBindingDigest": inputs["clusterBindingDigest"]}
+        checked = report.get("checkedAt")
+        if (not inputs.get("namespace") or report.get("scope") != scope
+                or report.get("productDigest") != inputs["artifact"]["reference"].rsplit("@", 1)[1]
+                or report.get("lockDigest") != inputs["dependencyLockDigest"]
+                or type(checked) not in (int, float) or not math.isfinite(checked)
+                or not 0 <= self.now().timestamp() - checked <= max_age
+                or not 0 < max_age <= 300
+                or type(report.get("ready")) is not bool
+                or not isinstance(report.get("failures"), list)
+                or report["ready"] != (not report["failures"])):
+            raise ValueError("dependency closure report is stale or bound to another release")
+        blockers = [{"code": failure["reason"], "owner": failure["repository"],
+                     "evidenceRef": evidence_ref,
+                     "nextAction": "advance " + failure["id"] + " through " + failure["workflow"]}
+                    for failure in report["failures"]]
+        return self.preflight(tenant, transaction_id, {
+            "transactionDigest": value["transactionDigest"],
+            "dependencyLockDigest": inputs["dependencyLockDigest"],
+            "observedAt": dt.datetime.fromtimestamp(checked, dt.timezone.utc).isoformat(),
+            "expiresAt": dt.datetime.fromtimestamp(checked + max_age, dt.timezone.utc).isoformat(),
+            "evidenceRef": evidence_ref, "blockers": blockers})
 
     def cancel(self, tenant, transaction_id, evidence_ref):
         with self.edit(tenant, transaction_id) as value:

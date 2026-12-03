@@ -112,6 +112,6 @@ def test_user_token_must_target_cloud_platform_client(monkeypatch):
 def test_admin_route_and_oauth_resource_match():
     route = next(item for item in resources() if item["kind"] == "HTTPRoute")
     paths = {match["path"]["value"] for rule in route["spec"]["rules"] for match in rule["matches"]}
-    assert paths == {"/cloud/mcp", "/.well-known/oauth-protected-resource/cloud/mcp"}
+    assert paths == {"/cloud/mcp", "/.well-known/oauth-protected-resource/cloud/mcp", "/v1/gitops/transactions"}
     assert route["spec"]["hostnames"] == ["operate.tools.re8ch.com"]
     assert server.PUBLIC_MCP_URL == "https://operate.tools.re8ch.com/cloud/mcp"
