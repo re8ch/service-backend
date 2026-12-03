@@ -124,3 +124,18 @@ approval workflow must load a verified lock and call the same admission before
 requesting approval. The CLI executor has no flag that accepts arbitrary
 uploaded dependency proofs. These missing deployment integrations remain
 explicit blockers to closing #4138.
+
+Use `ProfileObservers` to route dependency IDs to their reviewed owning release
+readers. A root-owned profile supplies only root/permission/authority facts it
+actually owns. Migration and consumer schemas can come from their own accepted
+release state; do not copy those authorities into a root controller. Each
+unique owner is read once per attempt. An unmapped dependency fails as missing,
+with no fallback to an arbitrary tenant-selected backend.
+
+The current #3712 implementation draft, PR #4153, provides fixed-profile
+compilation and accepted-state/readback primitives. It does not yet publish
+`dependency-summary.json`, and its main-cluster profile contracts lack explicit
+clusterBindingDigest. These are concrete producer integration requirements;
+this consumer fails closed rather than inferring a binding or inventing an
+accepted summary. The executor admission hook and PR #4153's optional writer
+fence compose at separate points in the existing reconcile critical section.

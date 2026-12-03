@@ -229,3 +229,41 @@ def test_summary_schema_rejects_duplicate_ids_and_unreviewed_payload_fields():
     cm['data']['dependency-summary.json'] = json.dumps(summary)
     report = admission.admit(lock, observer(cm), **options(lock))
     assert not report['ready'] and 'SECRET' not in json.dumps(report)
+
+
+def test_each_schema_is_read_from_its_own_authority_without_mirroring_under_root():
+    lock, root_cm = setup()
+    consumer_cm = copy.deepcopy(root_cm)
+    consumer_cm['metadata']['name'] = 'ssa-state-consumer-profile'
+    consumer_state = json.loads(consumer_cm['data']['accepted-state.json'])
+    consumer_state['releaseId'] = 'consumer-profile'
+    consumer_state['acceptedDigest'] = consumer_state['appliedDigest'] = 'sha256:' + 'f' * 64
+    consumer_cm['data']['accepted-state.json'] = json.dumps(consumer_state)
+    owned = {'consumer-schema', 'migration-schema'}
+    root_summary = json.loads(root_cm['data']['dependency-summary.json'])
+    consumer_summary = copy.deepcopy(root_summary)
+    root_summary['dependencies'] = [e for e in root_summary['dependencies'] if e['id'] not in owned]
+    consumer_summary['dependencies'] = [e for e in consumer_summary['dependencies'] if e['id'] in owned]
+    consumer_summary['profileDigest'] = consumer_state['appliedDigest']
+    root_cm['data']['dependency-summary.json'] = json.dumps(root_summary)
+    consumer_cm['data']['dependency-summary.json'] = json.dumps(consumer_summary)
+    reads = []
+
+    def read(namespace, name):
+        reads.append(name)
+        return copy.deepcopy(consumer_cm if name == 'ssa-state-consumer-profile' else root_cm)
+
+    root_source = admission.AcceptedProfileObserver(read, lambda *_: (True, True), namespace='gitops-system',
+        name='ssa-state-root-profile', release_id='root-profile', now=lambda: 100)
+    consumer_source = admission.AcceptedProfileObserver(read, lambda *_: (True, True), namespace='gitops-system',
+        name='ssa-state-consumer-profile', release_id='consumer-profile', now=lambda: 100)
+    by_id = {n['id']: consumer_source if n['id'] in owned else root_source
+             for n in lock['nodes'] if n['kind'] in admission.RUNTIME_KINDS}
+    sources = admission.ProfileObservers(by_id)
+    assert admission.admit(lock, sources, **options(lock))['ready']
+    assert sorted(reads) == ['ssa-state-consumer-profile', 'ssa-state-root-profile']
+    # Removing the independently owned consumer source must fail; root has no fallback.
+    del by_id['consumer-schema']
+    report = admission.admit(lock, admission.ProfileObservers(by_id), **options(lock))
+    failure, = report['failures']
+    assert failure['id'] == 'consumer-schema' and failure['reason'] == 'missing'

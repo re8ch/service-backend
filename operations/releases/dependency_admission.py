@@ -175,3 +175,22 @@ class ExecutorAdmission:
         report = preflight(bound, observer, attempt_id=operation['operationId'], now=self.now)
         self.last_report = copy.deepcopy(report)
         return report
+
+
+class ProfileObservers:
+    """Route each dependency to its reviewed authoritative accepted-state reader.
+
+    Root profiles prove only root-owned prerequisites. Consumer/migration schema
+    entries may belong to another owner release; never mirror them under root.
+    The mapping is platform policy, not a tenant-supplied backend selector.
+    """
+    def __init__(self, by_dependency_id):
+        self.by_dependency_id = dict(by_dependency_id)
+
+    def start(self):
+        for source in {id(value): value for value in self.by_dependency_id.values()}.values():
+            source.start()
+
+    def __call__(self, node, scope):
+        source = self.by_dependency_id.get(node['id'])
+        return source(node, scope) if source is not None else None
