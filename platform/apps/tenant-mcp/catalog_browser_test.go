@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"net/http"
 	"net/http/httptest"
@@ -30,8 +31,38 @@ func TestCatalogBrowserHarness(t *testing.T) {
 	ms := mcp.NewServer(&mcp.Implementation{Name: "local-catalog", Version: "1"}, nil)
 	ms.AddReceivingMiddleware(catalogEpochMiddleware)
 	s.catalogServers = &activeMCPServers{entries: map[string]*activeMCPServer{"local": {server: ms, identity: id, requests: 1}}}
+
+	probeServer := mcp.NewServer(&mcp.Implementation{Name: "local-session-probe", Version: "1"}, nil)
+	mcp.AddTool(probeServer, &mcp.Tool{Name: "tenant_access_status"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+		return nil, map[string]any{"authenticated": true, "tenantAuthorized": true, "organizationRef": "acme"}, nil
+	})
+	mcp.AddTool(probeServer, &mcp.Tool{Name: "platform_database_governance_inventory"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+		return nil, nil, errors.New("Admin database governance requires the active admin organization")
+	})
+	probeHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return probeServer }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	probeBackend := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer local-fixture-session" {
+			http.Error(w, "unauthorized", 401)
+			return
+		}
+		probeHandler.ServeHTTP(w, r)
+	}))
+	defer probeBackend.Close()
 	var revision string
 	mux := http.NewServeMux()
+
+	mux.HandleFunc("POST /session-probe", func(w http.ResponseWriter, r *http.Request) {
+		caller := identity{Tenant: "acme", Token: "local-fixture-session", Subject: "local-user"}
+		if r.Header.Get("X-Test-Tenant") == "other" {
+			caller.Tenant = "other"
+		}
+		result, err := probeCatalogSession(r.Context(), caller, probeBackend.URL, probeBackend.Client().Transport)
+		if err != nil {
+			writeJSON(w, 403, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, result)
+	})
 	mux.HandleFunc("POST /publish", func(w http.ResponseWriter, r *http.Request) {
 		d := customCatalogDefinition("orders", backend.URL, "acme")
 		// Use an actual TLS MCP upstream inside the hermetic local fixture.
