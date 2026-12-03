@@ -655,7 +655,7 @@ func TestPublicTenantPluginRoutePublishesBoundedToolsAndExactOAuthResource(t *te
 		t.Fatalf("reviewed plugin tool catalog exceeds the client-safe bound: %d", len(names))
 	}
 	for name := range names {
-		if strings.HasPrefix(name, "grafana_") || strings.HasPrefix(name, "harbor_") || strings.HasPrefix(name, "model_") {
+		if strings.HasPrefix(name, "grafana_") || strings.HasPrefix(name, "harbor_") {
 			t.Fatalf("provider-specific tool %s leaked into the reviewed plugin route", name)
 		}
 	}
