@@ -25,6 +25,7 @@ def test_all_control_planes_share_supabase_authentication():
     }
     github = auth['jwt'][1]
     assert github['issuer']['audiences'] == [
+        'https://kube-api.re8ch.com/release-executor-platform-root',
         'https://kube-api.re8ch.com/observer',
         'https://kube-api.re8ch.com/release-executor-api-conformance',
         'https://kube-api.re8ch.com/release-executor-agent-runtime',
@@ -68,7 +69,7 @@ def test_all_control_planes_share_supabase_authentication():
     assert "claims.runner_environment == 'github-hosted'" in runner_rule['expression']
     assert "claims.runner_environment == 'self-hosted' ||" in runner_rule['expression']
     assert "claims.repository_visibility == 'private' ||" in public_rule['expression']
-    route = github['claimValidationRules'][-1]['expression']
+    route = next(rule['expression'] for rule in github['claimValidationRules'] if rule['message'] == 'token audience and workflow context must match one reviewed credential contract')
     for required in (
         "claims.aud == 'https://kube-api.re8ch.com/observer'",
         "claims.aud == 'https://kube-api.re8ch.com/release-executor-api-conformance'",
@@ -170,7 +171,7 @@ def test_mubao_k3s_start_gate_keeps_oidc_discovery_on_internal_gateway():
 def test_replay_identity_is_bound_to_reviewed_hosted_workflow():
     config = yaml.safe_load((ROOT / 'dex-dual-issuer-authentication.yaml').read_text())
     github = next(j for j in config['jwt'] if j['issuer']['url'] == 'https://token.actions.githubusercontent.com')
-    for rule in github['claimValidationRules']:
+    for rule in [r for r in github['claimValidationRules'] if r['message'] != 'platform-root requires the exact protected main workflow identity']:
         route = next(part for part in rule['expression'].split('|| (claims.repository_visibility')
                      if 'main-domain-reconcile.yml' in part)
         assert "claims.workflow_ref == 're8ch/service-backend/.github/workflows/main-domain-reconcile.yml@refs/heads/main'" in route
@@ -188,7 +189,7 @@ def test_replay_identity_is_bound_to_reviewed_hosted_workflow():
 
 def test_network_replay_has_exact_identity_and_existing_permission_group():
     github = yaml.safe_load((ROOT / 'dex-dual-issuer-authentication.yaml').read_text())['jwt'][1]
-    for rule in github['claimValidationRules']:
+    for rule in [r for r in github['claimValidationRules'] if r['message'] != 'platform-root requires the exact protected main workflow identity']:
         branches = rule['expression'].split('|| (claims.repository_visibility')
         branch = next(b for b in branches if 'networking-reconcile.yml' in b)
         for constraint in [
@@ -211,7 +212,7 @@ def test_network_replay_has_exact_identity_and_existing_permission_group():
 def test_delivery_replay_private_runner_claims_are_exact():
     from types import SimpleNamespace
     github = yaml.safe_load((ROOT / 'dex-dual-issuer-authentication.yaml').read_text())['jwt'][1]
-    routes = github['claimValidationRules'][-1]['expression'].split('|| (claims.repository_visibility')
+    routes = next(rule['expression'] for rule in github['claimValidationRules'] if rule['message'] == 'token audience and workflow context must match one reviewed credential contract').split('|| (claims.repository_visibility')
     branch = next(part for part in routes if 'delivery-products-reconcile.yml' in part)
     expression = ('claims.repository_visibility' + branch).strip().removesuffix(')').replace('&&', ' and ')
     expression = ' '.join(expression.split())
@@ -278,7 +279,7 @@ def test_ceph_cloud_runner_exception_is_owned_by_storage_gitops():
         "claims.aud == 'https://kube-api.re8ch.com/' + claims.environment",
     ):
         assert boundary in runner
-    route = github['claimValidationRules'][-1]['expression']
+    route = next(rule['expression'] for rule in github['claimValidationRules'] if rule['message'] == 'token audience and workflow context must match one reviewed credential contract')
     assert "claims.repository == 'strata-silica/storage-gitops'" in route
     assert "claims.workflow_ref == 'strata-silica/storage-gitops/.github/workflows/ceph-static-release.yml@refs/heads/main'" in route
     assert "re8ch/service-backend/.github/workflows/ceph-static-release.yml" not in route
