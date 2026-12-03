@@ -30,6 +30,7 @@ rules:
       - agent-runtime-exact-tenant-service-api-manager
       - agent-runtime-exact-doubao-auth
       - agent-runtime-domain-tenant-infrastructure
+      - observability-chart-birfucate-metering-agent-federation
     verbs: [get, patch, update, escalate, bind]
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [roles]
