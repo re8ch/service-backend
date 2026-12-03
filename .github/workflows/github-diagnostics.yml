@@ -1,0 +1,40 @@
+name: GitHub Job diagnostics
+on:
+  issue_comment:
+    types: [created]
+permissions: {contents: read}
+concurrency:
+  group: github-diagnostics-${{ github.event.issue.number }}
+  cancel-in-progress: false
+jobs:
+  query:
+    if: github.event.repository.full_name == 're8ch/service-backend' && !github.event.issue.pull_request && startsWith(github.event.comment.body, '/re8ch-diagnostics ')
+    runs-on: ubuntu-24.04
+    environment: cluster-observation
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {ref: main, persist-credentials: false}
+      - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415
+        with: {version: v1.33.1}
+      - run: python -m pip install 'PyYAML>=6.0.2' 'jsonschema>=4.23'
+      - id: robot
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
+        with:
+          app-id: ${{ vars.GITOPS_ENTERPRISE_MAINTENANCE_APP_ID }}
+          private-key: ${{ secrets.GITOPS_ENTERPRISE_MAINTENANCE_PRIVATE_KEY }}
+          owner: re8ch
+          repositories: service-backend
+          permission-issues: write
+          permission-organization-projects: write
+      - name: Query reviewed runtime target and publish private evidence
+        env:
+          GH_TOKEN: ${{ steps.robot.outputs.token }}
+          DIAGNOSTICS_BINDINGS: ${{ secrets.DIAGNOSTICS_BINDINGS }}
+        run: |
+          export KUBECONFIG="$RUNNER_TEMP/diagnostics-kubeconfig"
+          python operations/releases/github_diagnostics_kubeconfig.py
+          python operations/releases/github_diagnostics_run.py
