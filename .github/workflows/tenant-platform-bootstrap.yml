@@ -198,7 +198,8 @@ jobs:
             role=agent-runtime-exact-tenant-service-api-manager ;;
           doubao-auth-exact-access)
             state=ssa-state-agent-runtime-exact-doubao-auth
-            role=agent-runtime-exact-doubao-auth ;;
+            role=agent-runtime-exact-doubao-auth
+            kubectl get secret/tenant-doubao-auth -n "$ns" -o name ;;
           agent-domain-access)
             kubectl get role/agent-runtime-domain-tenant-infrastructure -n "$ns" -o name
             exit 0 ;;

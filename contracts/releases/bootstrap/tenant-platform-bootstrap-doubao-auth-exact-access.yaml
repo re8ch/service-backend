@@ -15,9 +15,9 @@ spec:
     issuer: https://token.actions.githubusercontent.com
   authorization:
     fieldManager: re8ch-release/doubao-auth-exact-bootstrap
-    resources: [core/ConfigMap, rbac.authorization.k8s.io/Role, rbac.authorization.k8s.io/RoleBinding]
-    objectNames: [ssa-state-agent-runtime-exact-doubao-auth, agent-runtime-exact-doubao-auth]
+    resources: [core/ConfigMap, core/Secret, rbac.authorization.k8s.io/Role, rbac.authorization.k8s.io/RoleBinding]
+    objectNames: [ssa-state-agent-runtime-exact-doubao-auth, tenant-doubao-auth, agent-runtime-exact-doubao-auth]
     allowClusterScoped: false
     requireExisting: false
-  inventory: {digest: sha256:84f32d2b1af61a25cd2c53aa5b7147e510eb0b339a2dad32cdabf7f2116d9059}
+  inventory: {digest: sha256:d40088388f6b0a35d5bb2cbe078be6356b4709b784f71a701d67415cdb2f0e21}
   lifecycle: {prune: false, healthTimeoutSeconds: 120, protectedKinds: [Namespace, CustomResourceDefinition, PersistentVolume, PersistentVolumeClaim, StorageClass], deletionAllowlist: []}

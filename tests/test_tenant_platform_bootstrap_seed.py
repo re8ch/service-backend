@@ -70,12 +70,12 @@ def test_admission_allows_only_the_exact_seed_access_rbac_shape():
         "object.metadata.name=='github-tenant-platform-bootstrap'&&"
         f"object.roleRef=={cel_literal(binding['roleRef'])}&&"
         f"object.subjects=={cel_literal(binding['subjects'])})"
-    ) in validations[2]
+    ) in validations[3]
     assert (
         "(object.metadata.namespace=='tenant-infrastructure'&&"
         "object.metadata.name=='github-tenant-platform-bootstrap'&&"
         f"object.rules=={cel_literal(role['rules'])})"
-    ) in validations[3]
+    ) in validations[4]
 
 
 def test_root_prerequisite_is_exact_and_non_mutating_outside_seed():

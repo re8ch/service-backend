@@ -41,6 +41,12 @@ def validate_document(document: object, recipient: str, path: Path) -> None:
         return
     if document.get("kind") != "Secret":
         return
+    if (
+        not document.get("data")
+        and not document.get("stringData")
+        and document.get("type", "Opaque") == "Opaque"
+    ):
+        return
     if path.name.endswith(".sops.yaml") or path.name.endswith(".sops.yml"):
         metadata = document.get("sops")
         if not isinstance(metadata, dict):

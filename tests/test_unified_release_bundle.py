@@ -90,6 +90,28 @@ def test_mutable_image_is_rejected():
         bundle.compile_bundle(contract(), rendered("registry.example/demo:latest"))
 
 
+def test_only_empty_opaque_secret_placeholders_are_allowed():
+    import yaml
+    secret_contract = contract()
+    secret_contract["spec"]["target"]["namespace"] = "demo"
+    secret_contract["spec"]["authorization"]["resources"] = ["core/Secret"]
+    secret_contract["spec"]["authorization"]["objectNames"] = ["demo"]
+    inventory = ["core/Secret/demo/demo"]
+    secret_contract["spec"]["inventory"]["digest"] = bundle.digest(bundle.canonical(inventory))
+    placeholder = {
+        "apiVersion": "v1", "kind": "Secret", "type": "Opaque",
+        "metadata": {"name": "demo", "namespace": "demo"},
+    }
+    bundle.compile_bundle(secret_contract, yaml.safe_dump(placeholder).encode())
+
+    for payload in ({"data": {"example": "placeholder"}},
+                    {"stringData": {"example": "placeholder"}}):
+        value = copy.deepcopy(placeholder)
+        value.update(payload)
+        with pytest.raises(ValueError, match="Secret payloads are forbidden"):
+            bundle.compile_bundle(secret_contract, yaml.safe_dump(value).encode())
+
+
 def test_inventory_mismatch_and_duplicate_identity_are_rejected():
     bad = copy.deepcopy(contract())
     bad["spec"]["inventory"]["digest"] = "sha256:" + "0" * 64

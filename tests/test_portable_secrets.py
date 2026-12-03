@@ -32,6 +32,23 @@ def test_accepts_repository_owned_ciphertext():
     validate_document(secret(), RECIPIENT, PATH)
 
 
+def test_accepts_empty_opaque_placeholder_without_sops():
+    document = {
+        "apiVersion": "v1", "kind": "Secret", "type": "Opaque",
+        "metadata": {"name": "example", "namespace": "example"},
+    }
+    validate_document(document, RECIPIENT, Path("clusters/re8ch/secrets/example.yaml"))
+
+
+def test_rejects_empty_non_opaque_placeholder_without_sops():
+    document = {
+        "apiVersion": "v1", "kind": "Secret", "type": "kubernetes.io/tls",
+        "metadata": {"name": "example", "namespace": "example"},
+    }
+    with pytest.raises(Rejected, match="must be a .sops.yaml"):
+        validate_document(document, RECIPIENT, Path("clusters/re8ch/secrets/example.yaml"))
+
+
 def test_rejects_plaintext_secret():
     document = secret()
     document["stringData"]["token"] = "plaintext"

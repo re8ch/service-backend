@@ -9,7 +9,7 @@ spec:
     - apiGroups: ["", rbac.authorization.k8s.io, gateway.networking.k8s.io]
       apiVersions: ["*"]
       operations: [CREATE, UPDATE]
-      resources: [configmaps, roles, rolebindings, httproutes]
+      resources: [configmaps, secrets, roles, rolebindings, httproutes]
   matchConditions:
   - name: bootstrap-group
     expression: "'re8ch:platform-bootstrap:tenant-infrastructure' in request.userInfo.groups"
@@ -20,6 +20,8 @@ spec:
       'ssa-state-agent-runtime-exact-catalog-runtime-manager',
       'ssa-state-agent-runtime-exact-tenant-service-api-manager',
       'ssa-state-agent-runtime-exact-doubao-auth']) ||
+      (object.kind == 'Secret' && object.metadata.namespace == 'tenant-infrastructure' &&
+      object.metadata.name == 'tenant-doubao-auth') ||
       (object.kind in ['Role','RoleBinding'] && object.metadata.namespace == 'tenant-infrastructure' &&
       object.metadata.name in ['agent-runtime-exact-pg-re8ch-mcp',
       'agent-runtime-exact-catalog-runtime-manager',
@@ -41,6 +43,10 @@ spec:
       (object.metadata.labels['delivery.re8ch.com/state'] == 'accepted' &&
       object.metadata.labels['delivery.re8ch.com/authority-domain'] == 'agent-runtime')
     message: bootstrap state labels must match the exact agent-runtime state contract
+  - expression: >-
+      object.kind != 'Secret' ||
+      (object.type == 'Opaque' && !has(object.data) && !has(object.stringData))
+    message: bootstrap may create only an empty opaque Secret placeholder
   - expression: >-
       object.kind != 'RoleBinding' ||
       (object.metadata.namespace == 'tenant-infrastructure' &&
@@ -69,6 +75,8 @@ spec:
       object.metadata.name == 'github-tenant-platform-bootstrap' && object.rules == [
       {'apiGroups':[''],'resources':['configmaps'],'resourceNames':['ssa-state-agent-runtime-exact-pg-re8ch-mcp','ssa-state-agent-runtime-exact-catalog-runtime-manager','ssa-state-agent-runtime-exact-tenant-service-api-manager','ssa-state-agent-runtime-exact-doubao-auth'],'verbs':['get','patch','update']},
       {'apiGroups':[''],'resources':['configmaps'],'verbs':['create']},
+      {'apiGroups':[''],'resources':['secrets'],'resourceNames':['tenant-doubao-auth'],'verbs':['get','patch','update']},
+      {'apiGroups':[''],'resources':['secrets'],'verbs':['create']},
       {'apiGroups':['rbac.authorization.k8s.io'],'resources':['roles'],'resourceNames':['agent-runtime-exact-pg-re8ch-mcp','agent-runtime-exact-catalog-runtime-manager','agent-runtime-exact-tenant-service-api-manager','agent-runtime-exact-doubao-auth','agent-runtime-domain-tenant-infrastructure'],'verbs':['get','patch','update','escalate','bind']},
       {'apiGroups':['rbac.authorization.k8s.io'],'resources':['roles'],'verbs':['create']},
       {'apiGroups':['rbac.authorization.k8s.io'],'resources':['rolebindings'],'resourceNames':['agent-runtime-exact-pg-re8ch-mcp','agent-runtime-exact-catalog-runtime-manager','agent-runtime-exact-tenant-service-api-manager','agent-runtime-exact-doubao-auth'],'verbs':['get','patch','update']},
@@ -122,7 +130,7 @@ spec:
       object.metadata.name == 'agent-runtime-exact-doubao-auth' && object.rules == [
       {'apiGroups':[''],'resources':['configmaps'],'resourceNames':['ssa-state-agent-runtime-exact-doubao-auth'],'verbs':['get','patch','update']},
       {'apiGroups':[''],'resources':['configmaps'],'verbs':['create']},
-      {'apiGroups':[''],'resources':['secrets'],'resourceNames':['tenant-doubao-auth'],'verbs':['get','create','patch','update']}])
+      {'apiGroups':[''],'resources':['secrets'],'resourceNames':['tenant-doubao-auth'],'verbs':['get','patch','update']}])
       || (object.metadata.namespace == 'tenant-infrastructure' &&
       object.metadata.name == 'agent-runtime-domain-tenant-infrastructure' && object.rules == [
       {'apiGroups':['apps'],'resources':['daemonsets'],'resourceNames':['tenant-runtime-image-cache'],'verbs':['get','patch','update']},
@@ -166,6 +174,13 @@ rules:
   verbs: [get, patch, update]
 - apiGroups: [""]
   resources: [configmaps]
+  verbs: [create]
+- apiGroups: [""]
+  resources: [secrets]
+  resourceNames: [tenant-doubao-auth]
+  verbs: [get, patch, update]
+- apiGroups: [""]
+  resources: [secrets]
   verbs: [create]
 - apiGroups: [rbac.authorization.k8s.io]
   resources: [roles]
