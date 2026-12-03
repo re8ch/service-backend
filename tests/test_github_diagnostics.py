@@ -65,3 +65,75 @@ def test_production_observer_carries_ca_without_tls_bypass():
     setup=(root/'operations/releases/github_diagnostics_kubeconfig.py').read_text()
     assert 'certificate-authority-data' in setup
     assert 'insecure-skip-tls-verify' not in setup
+
+
+def test_native_log_receipt_requires_every_container_and_exact_owner():
+    from job_evidence_logs import receipt
+    import datetime as dt
+    now=dt.datetime.now(dt.timezone.utc)
+    created=(now-dt.timedelta(minutes=3)).isoformat()
+    container={'containerId':'containerd://'+'a'*64,'state':'terminated'}
+    row={'_stream_id':'b'*32,'kubernetes.container_id':'containerd://'+'a'*64,'kubernetes.pod_namespace':'test',
+         'kubernetes.pod_labels.batch.kubernetes.io/controller-uid':'job-uid'}
+    paths=[]
+    def get(path):
+        paths.append(path)
+        return json.dumps(row)
+    assert receipt(get,'test','job-uid',[container],created_at=created)['state']=='acknowledged'
+    assert '_msg' not in paths[0] and 'limit=256' in paths[0]
+    assert receipt(lambda p:'','test','job-uid',[container],created_at=created)['state']=='failed'
+    assert receipt(lambda p:'','test','job-uid',[container],created_at=now.isoformat())['state']=='pending'
+    assert receipt(get,'other','job-uid',[container],created_at=created)['state']=='failed'
+    assert receipt(get,'test','job-uid',[container,{'containerId':'containerd://'+'c'*64,'state':'terminated'}],created_at=created)['state']=='failed'
+    row['_msg']='SECRET SENTINEL'
+    assert receipt(get,'test','job-uid',[container],created_at=created)['state']=='failed'
+    assert receipt(get,'test','job-uid',[{'state':'waiting'}],created_at=created)=={'state':'failed','category':'not-started'}
+
+
+def test_retention_only_erases_expired_robot_drafts():
+    from github_diagnostics_retention import expired, PREFIX
+    import datetime as dt
+    now=dt.datetime.now(dt.timezone.utc)
+    created=now-dt.timedelta(days=15)
+    content={'__typename':'DraftIssue','creator':{'login':'re8ch-enterprise-maintenance'},
+             'title':'re8ch-diagnostics-'+REQUEST['requestId'],'createdAt':created.isoformat()}
+    report={'requestId':REQUEST['requestId'],'expiresAt':(created+dt.timedelta(days=14)).isoformat()}
+    content['body']=PREFIX+json.dumps(report)+'\n```'
+    assert expired(content,now)
+    for patch in ({'__typename':'Issue'},{'creator':{'login':'Woomou'}},{'title':'unrelated'},{'body':'unrelated'}):
+        assert not expired({**content,**patch},now)
+    assert not expired(content,created+dt.timedelta(days=13))
+
+
+def test_retained_projection_binds_namespace_job_and_pod_uid():
+    from job_evidence_logs import retained_objects
+    row={'object.kind':'Pod','object.apiVersion':'v1','object.metadata.name':'fast',
+         'object.metadata.namespace':'test','object.metadata.uid':'pod-uid',
+         'object.metadata.ownerReferences.0.uid':'job-uid','object.metadata.ownerReferences.0.kind':'Job',
+         'object.metadata.ownerReferences.0.controller':'true',
+         'object.status.containerStatuses.0.name':'main','object.status.containerStatuses.0.containerID':'containerd://'+'a'*64,
+         'object.status.containerStatuses.0.state.terminated.exitCode':'0'}
+    result=retained_objects(lambda p:json.dumps(row),'test','job-uid')
+    assert result[0]['metadata']['uid']=='pod-uid' and result[0]['status']['containerStatuses'][0]['state']=={'terminated':{'exitCode':0}}
+    with pytest.raises(PermissionError):retained_objects(lambda p:json.dumps(row),'other','job-uid')
+    with pytest.raises(PermissionError):retained_objects(lambda p:json.dumps(row),'test','other-job')
+
+
+def test_sweep_erases_body_before_removing_project_membership():
+    from github_diagnostics_retention import sweep, PREFIX
+    import datetime as dt
+    now=dt.datetime.now(dt.timezone.utc);created=now-dt.timedelta(days=15)
+    content={'id':'draft','__typename':'DraftIssue','creator':{'login':'re8ch-enterprise-maintenance'},
+             'title':'re8ch-diagnostics-'+REQUEST['requestId'],'createdAt':created.isoformat(),
+             'body':PREFIX+json.dumps({'requestId':REQUEST['requestId'],'expiresAt':(created+dt.timedelta(days=14)).isoformat()})+'\n```'}
+    calls=[]
+    def query(document,**variables):
+        calls.append(document)
+        if 'items(first:' in document:return {'node':{'items':{'nodes':[{'id':'item','content':content}],'pageInfo':{'hasNextPage':False}}}}
+        if 'updateProjectV2DraftIssue' in document:
+            content['body']=variables['body'];return {}
+        if 'deleteProjectV2Item' in document:return {'deleteProjectV2Item':{'deletedItemId':'item'}}
+        return {'node':{'body':content['body']}}
+    assert sweep(query,{'id':'project','public':False},now=now)==1
+    assert 'expired' in content['body'] and 'deleteProjectV2Item' in calls[-1]
+    with pytest.raises(PermissionError):sweep(query,{'id':'project','public':True},now=now)

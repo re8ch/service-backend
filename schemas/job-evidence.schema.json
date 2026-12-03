@@ -226,6 +226,13 @@
                     "null"
                   ],
                   "format": "date-time"
+                },
+                "containerId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^(containerd|docker|cri-o)://[0-9a-f]{64}$"
                 }
               },
               "required": [
@@ -328,7 +335,11 @@
                 ]
               },
               "category": {
-                "const": "not-started"
+                "enum": [
+                  "not-started",
+                  "no-searchable-records",
+                  "query-unavailable"
+                ]
               }
             },
             "required": [
