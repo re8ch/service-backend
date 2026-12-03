@@ -107,6 +107,10 @@ def tenant_cutover_gate(path: Path, job_name: str, document: dict, job: dict) ->
     dispatch = triggers.get('workflow_dispatch') if isinstance(triggers, dict) else None
     mode = ((dispatch or {}).get('inputs') or {}).get('mode') if isinstance(dispatch, dict) else None
     expected_condition = {
+        'catalog-probe': (
+            "github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' "
+            "&& inputs.mode == 'catalog-probe'"
+        ),
         'cutover': (
             "github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' "
             "&& inputs.mode == 'cutover'"
