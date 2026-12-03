@@ -31,6 +31,7 @@ REPOSITORIES = tuple(filter(None, os.getenv("AGENT_FEDERATION_REPOSITORIES", "re
 INTAKE_LABEL = os.getenv("AGENT_FEDERATION_INTAKE_LABEL", "agent-town")
 POLL_SECONDS = max(30, int(os.getenv("AGENT_FEDERATION_POLL_SECONDS", "60")))
 WEBHOOK_SECRET = os.getenv("GITHUB_FEDERATION_WEBHOOK_SECRET", "")
+COLLABORATION_WEBHOOK_SECRET = os.getenv("GITHUB_COLLABORATION_WEBHOOK_SECRET", "")
 ARC_WORKFLOW = os.getenv("AGENT_FEDERATION_ARC_WORKFLOW", "agent-federation-task.yml")
 ARC_REF = os.getenv("AGENT_FEDERATION_ARC_REF", "main")
 DISPATCH_CONCURRENCY = min(16, max(1, int(os.getenv("AGENT_FEDERATION_DISPATCH_CONCURRENCY", "8"))))
@@ -432,11 +433,18 @@ class WebhookHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path == "/v1/releases/dispatch":
             return self.release_dispatch()
-        if self.path != "/hooks/github" or not WEBHOOK_SECRET:
-            self.send_error(503 if not WEBHOOK_SECRET else 404); return
+        secrets = {
+            "/hooks/github": WEBHOOK_SECRET,
+            "/hooks/github-app": COLLABORATION_WEBHOOK_SECRET,
+        }
+        if self.path not in secrets:
+            self.send_error(404); return
+        secret = secrets[self.path]
+        if not secret:
+            self.send_error(503); return
         length = min(int(self.headers.get("Content-Length", "0")), 1024 * 1024)
         raw = self.rfile.read(length)
-        expected = "sha256=" + hmac.new(WEBHOOK_SECRET.encode(), raw, hashlib.sha256).hexdigest()
+        expected = "sha256=" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
         if not hmac.compare_digest(expected, self.headers.get("X-Hub-Signature-256", "")):
             self.send_error(401); return
         event = self.headers.get("X-GitHub-Event", "")
@@ -444,7 +452,9 @@ class WebhookHandler(BaseHTTPRequestHandler):
         payload = json.loads(raw)
         repository = str((payload.get("repository") or {}).get("full_name") or "")
         issue = payload.get("issue") or payload.get("pull_request")
-        if event in {"issues", "pull_request"} and repository in REPOSITORIES and isinstance(issue, dict):
+        eligible_delivery = (self.path == "/hooks/github"
+                             or isinstance(payload.get("installation"), dict))
+        if eligible_delivery and event in {"issues", "pull_request"} and repository in REPOSITORIES and isinstance(issue, dict):
             publish_issue(repository, issue, "webhook-" + delivery)
         self.send_response(202); self.end_headers()
 
