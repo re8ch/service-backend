@@ -1,0 +1,144 @@
+name: platform-root-bootstrap
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Reviewed fixed access profile
+        required: true
+        type: choice
+        options: [auth-gateway-runtime-access, identity-supabase-access, identity-pg-re8ch-access, tenant-platform-access, tenant-mailbox-access, tenant-toolhive-access, release-transaction-journal-access, initial-journal-install, initial-projection-consumer, initial-projection-controller]
+      accepted_digest:
+        description: Signed immutable OCI digest; leave empty to publish only
+        type: string
+        default: ''
+      execute:
+        description: Apply the supplied digest after server preview
+        type: boolean
+        default: false
+permissions: {contents: read}
+jobs:
+  artifact:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {contents: read, id-token: write, packages: write}
+    concurrency: {group: 'platform-root-artifact-${{ inputs.profile }}', cancel-in-progress: false}
+    outputs:
+      digest: ${{ steps.artifact.outputs.digest }}
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with: {persist-credentials: false}
+    - uses: ./.github/actions/setup-gitops-cli
+    - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62
+    - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+      with:
+        registry: ghcr.io
+        username: '${{ github.actor }}'
+        password: '${{ secrets.GITHUB_TOKEN }}'
+    - run: python -m pip install --disable-pip-version-check 'PyYAML>=6.0.2' 'jsonschema>=4.23'
+    - id: artifact
+      env:
+        PROFILE: ${{ inputs.profile }}
+        ACCEPTED_DIGEST: ${{ inputs.accepted_digest }}
+        EXECUTE: ${{ inputs.execute }}
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        set -euo pipefail
+        case "$PROFILE" in
+          initial-*) test "$EXECUTE" = false ;;
+        esac
+        python operations/releases/platform_root_bootstrap.py check
+        reference="oci://ghcr.io/re8ch/service-backend-release/platform-root-$PROFILE"
+        if [[ -z "$ACCEPTED_DIGEST" ]]; then
+          test "$EXECUTE" = false
+          python operations/releases/platform_root_bootstrap.py compile --profile "$PROFILE" --output "$RUNNER_TEMP/artifact"
+          # A content-addressed tag avoids publishing/signing an unchanged profile again.
+          payload="$(jq -r .payloadDigest "$RUNNER_TEMP/artifact/bundle-metadata.json")"
+          tag="payload-${payload#sha256:}"
+          digest="$(python operations/releases/platform_root_registry.py --profile "$PROFILE" --payload "$payload")"
+          if [[ -n "$digest" ]]; then
+            install -d "$RUNNER_TEMP/existing"
+            gitops artifact pull "$reference@$digest" --output "$RUNNER_TEMP/existing"
+            cmp "$RUNNER_TEMP/artifact/release.bundle" "$RUNNER_TEMP/existing/release.bundle"
+            cmp "$RUNNER_TEMP/artifact/bundle-metadata.json" "$RUNNER_TEMP/existing/bundle-metadata.json"
+          else
+            gitops artifact push "$reference:$tag" --path "$RUNNER_TEMP/artifact" --reproducible \
+              --source "https://github.com/$GITHUB_REPOSITORY" --revision "$payload" \
+              --output json > "$RUNNER_TEMP/published.json"
+            digest="$(jq -r .digest "$RUNNER_TEMP/published.json")"
+            cosign sign --yes "${reference#oci://}@$digest"
+          fi
+        else
+          [[ "$ACCEPTED_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          digest="$ACCEPTED_DIGEST"
+        fi
+        [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+        cosign verify --certificate-identity \
+          'https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main' \
+          --certificate-oidc-issuer https://token.actions.githubusercontent.com "${reference#oci://}@$digest" >/dev/null
+        echo "digest=$digest" >> "$GITHUB_OUTPUT"
+        echo "Fixed profile: $PROFILE; signed digest: $digest; execute: $EXECUTE" >> "$GITHUB_STEP_SUMMARY"
+  bootstrap:
+    if: inputs.accepted_digest != '' && !startsWith(inputs.profile, 'initial-')
+    needs: artifact
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release-executor-platform-root
+    concurrency: {group: bounded-cloud-ssa-re8ch, cancel-in-progress: false}
+    permissions: {contents: read, id-token: write, packages: read}
+    env:
+      EXECUTOR_AUDIENCE: https://kube-api.re8ch.com/release-executor-platform-root
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with: {persist-credentials: false}
+    - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415
+      with: {version: v1.33.1}
+    - uses: ./.github/actions/setup-gitops-cli
+    - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62
+    - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+      with:
+        registry: ghcr.io
+        username: '${{ github.actor }}'
+        password: '${{ secrets.GITHUB_TOKEN }}'
+    - run: python -m pip install --disable-pip-version-check 'PyYAML>=6.0.2' 'jsonschema>=4.23'
+    - name: Pull the verified digest without rendering or signing
+      env: {PROFILE: '${{ inputs.profile }}', DIGEST: '${{ needs.artifact.outputs.digest }}'}
+      run: |
+        set -euo pipefail
+        install -d "$RUNNER_TEMP/artifact"
+        gitops artifact pull "oci://ghcr.io/re8ch/service-backend-release/platform-root-$PROFILE@$DIGEST" --output "$RUNNER_TEMP/artifact"
+        python operations/releases/platform_root_bootstrap.py validate --profile "$PROFILE" \
+          --bundle "$RUNNER_TEMP/artifact/release.bundle" --metadata "$RUNNER_TEMP/artifact/bundle-metadata.json"
+    - name: Configure the cluster-specific API with pinned CA
+      env: {KUBE_API_CA: '${{ secrets.KUBE_API_CA_PEM }}'}
+      run: |
+        set -euo pipefail
+        test -n "$KUBE_API_CA"
+        printf '%s' "$KUBE_API_CA" > "$RUNNER_TEMP/re8ch-ca.crt"
+        export KUBECONFIG="$RUNNER_TEMP/root.kubeconfig"
+        kubectl config set-cluster re8ch --server=https://kube-api.service.re8ch.com \
+          --certificate-authority="$RUNNER_TEMP/re8ch-ca.crt" --embed-certs=true
+        # Executor supplies refreshed short-lived tokens directly; no token enters this file.
+        kubectl config set-credentials platform-root
+        kubectl config set-context platform-root --cluster=re8ch --user=platform-root
+        kubectl config use-context platform-root
+        echo "KUBECONFIG=$KUBECONFIG" >> "$GITHUB_ENV"
+    - name: Prove authority, preview, apply and read back under the cluster fence
+      env: {PROFILE: '${{ inputs.profile }}', DIGEST: '${{ needs.artifact.outputs.digest }}', EXECUTE: '${{ inputs.execute }}'}
+      run: |
+        set -euo pipefail
+        args=()
+        if [[ "$EXECUTE" == true ]]; then args=(--execute); fi
+        python operations/releases/platform_root_execute.py --profile "$PROFILE" --digest "$DIGEST" \
+          --artifact "$RUNNER_TEMP/artifact" --output "$RUNNER_TEMP/evidence" "${args[@]}"
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: always()
+      with:
+        name: platform-root-${{ inputs.profile }}-${{ github.run_id }}
+        path: |
+          ${{ runner.temp }}/evidence/preflight.json
+          ${{ runner.temp }}/evidence/*operation.json
+          ${{ runner.temp }}/evidence/*result.json
+          ${{ runner.temp }}/evidence/readback.json
+        retention-days: 30
+        if-no-files-found: warn
