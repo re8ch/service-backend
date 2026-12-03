@@ -36,6 +36,18 @@ than being duplicated in pg-identity.
   clears the suspended disable marker. Deleted is terminal; restoring a deleted
   application requires a separate reviewed contract that is not part of this API.
 
+The tenant MCP publishes `oauth_application_register` as the bounded
+self-service registration entry point for public clients. It normalizes and
+previews the application name, exact HTTPS redirect URIs, optional HTTPS client
+URI, active organization and operation key, then requires the exact
+`planHash` to apply. The native RPC rechecks the human bearer and active
+organization membership, and the MCP reads the application back before
+acknowledging success. The tool fixes `client_type=public`,
+`token_endpoint_auth_method=none`, and mandatory PKCE; it cannot register a
+confidential client or return credential material. Generic confidential client
+registration remains blocked until an approved Credential Broker projection
+contract exists.
+
 The tables have RLS enabled and no direct authenticated DML grants. The bounded
 security-definer RPCs re-derive current identity, active organization membership,
 and management rights for every operation. `service_role` does not receive these
