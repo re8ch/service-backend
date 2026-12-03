@@ -19,7 +19,7 @@ from pathlib import Path
 
 import yaml
 
-from operation_materialize import hydrate, request, state_configmap_name, state_patch
+from operation_materialize import hydrate, request, state_configmap_name, state_patch, replay_state, replay_decision
 from ssa_executor import Executor, Store, load_archive, atomic_json
 from unified_bundle import canonical, compile_bundle, digest, object_identity, validate_schema
 
@@ -212,9 +212,17 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
             original=json.loads(result.stdout)
         else:
             original={'apiVersion':'v1','kind':'ConfigMap','metadata':{'name':state_name,'namespace':namespace},'data':{}}
+        original_path=root/'original-state.json';atomic_json(original_path,original)
         accepted_before=json.loads(original.get('data',{}).get('accepted-state.json','null'))
         if accepted_before:
-            if accepted_before.get('appliedDigest')!=oci_digest:
+            contract_path=ROOT/'contracts/releases/platform-root'/(profile+'.yaml')
+            _,accepted_before,_=replay_state(original_path,contract_path)
+            if (replay_decision(original_path,contract_path)!='eligible'
+                    or accepted_before.get('clusterRef','re8ch')!='re8ch'
+                    or accepted_before.get('acceptedDigest')!=oci_digest
+                    or accepted_before.get('healthyDigest')!=oci_digest
+                    or accepted_before.get('payloadDigest')!=digest((artifact/'release.bundle').read_bytes())
+                    or accepted_before.get('appliedDigest')!=oci_digest):
                 raise ValueError('initial establishment already accepted another digest; use the steady-state writer')
             evidence=readback(executor,profile)
             return {**plan,'outcome':'no-op','acceptedDigest':oci_digest,'objects':evidence,
@@ -295,6 +303,7 @@ def main():
             parser.error('exact fixed profile and OCI digest required')
         with tempfile.TemporaryDirectory(prefix='re8ch-fixed-initial-') as temporary:
             artifact=Path(temporary)/'artifact'
+            artifact.mkdir(mode=0o700)
             subprocess.run(['gitops','artifact','pull',REGISTRY+args.profile+'@'+args.digest,'--output',str(artifact)],check=True)
             print(json.dumps(execute(args.profile,args.digest,args.revision,args.publisher_run,args.approval_ref,args.ownership_ref,
                                      artifact,args.plan_hash if args.command=='apply' else None),sort_keys=True))

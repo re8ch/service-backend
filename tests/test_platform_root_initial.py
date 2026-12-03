@@ -96,3 +96,18 @@ def test_readback_rejects_authority_widening_and_missing_fields():
     live['Role']['rules'][0]['verbs'].append('list')
     with pytest.raises(ValueError):
         initial.readback(Fake(), 'initial-projection-consumer')
+
+
+def test_cli_creates_fixed_pull_output_before_transport(monkeypatch, tmp_path, capsys):
+    calls = []
+    def run(argv, **kwargs):
+        assert argv[:3] == ['gitops', 'artifact', 'pull']
+        assert argv[3] == initial.REGISTRY+'initial-journal-install@sha256:'+'a'*64
+        assert Path(argv[-1]).is_dir()
+        calls.append(argv)
+    monkeypatch.setattr(initial.subprocess, 'run', run)
+    monkeypatch.setattr(initial, 'execute', lambda *args: {'outcome':'planned'})
+    monkeypatch.setattr(sys, 'argv', ['initial', 'plan','--profile','initial-journal-install','--digest','sha256:'+'a'*64])
+    initial.main()
+    assert len(calls) == 1
+    assert json.loads(capsys.readouterr().out)['outcome'] == 'planned'
