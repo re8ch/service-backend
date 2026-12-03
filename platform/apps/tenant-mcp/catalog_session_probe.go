@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -105,4 +106,27 @@ func catalogAdminDenied(result *mcp.CallToolResult) bool {
 		}
 	}
 	return false
+}
+
+// Opt-in release acceptance uses the already-published status tool, so an old
+// connector tool snapshot can verify a new Catalog without credential export.
+func appendCatalogSessionAcceptance(ctx context.Context, caller identity, status map[string]any) {
+	if os.Getenv("CATALOG_SESSION_ACCEPTANCE") != "true" {
+		return
+	}
+	result := map[string]any{"status": "failed", "credentialMaterialReturned": false}
+	status["catalogAcceptance"] = result
+	// Only the stable consumer entry may initiate this probe. The target cannot
+	// initiate another probe, even if this mode is accidentally enabled there.
+	if os.Getenv("PUBLIC_MCP_URL") != "https://tools.service.re8ch.com/tenant-native/mcp" || caller.Token == "" || caller.Service || caller.Tenant == "" || caller.Tenant == "admin" {
+		result["reason"] = "acceptance requires a non-admin organization user at the stable consumer entry"
+		return
+	}
+	receipt, err := probeCatalogSession(ctx, caller, catalogAcceptanceResource, http.DefaultTransport)
+	if err != nil {
+		result["reason"] = err.Error()
+		return
+	}
+	result["status"] = "passed"
+	result["receipt"] = receipt
 }

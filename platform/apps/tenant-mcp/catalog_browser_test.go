@@ -27,9 +27,10 @@ func TestCatalogBrowserHarness(t *testing.T) {
 	defer func() { http.DefaultTransport = previousTransport }()
 	s.modules = &platformRegistry{entries: map[string]*platformModule{"orders": {backend: platformBackend{URL: backend.URL, AuthMode: "none"}}}}
 	s.modulesOnce.Do(func() {})
-	id := identity{Tenant: "acme", Subject: "local-user"}
+	id := identity{Tenant: "acme", Subject: "local-user", Token: "local-fixture-session"}
 	ms := mcp.NewServer(&mcp.Implementation{Name: "local-catalog", Version: "1"}, nil)
 	ms.AddReceivingMiddleware(catalogEpochMiddleware)
+	s.registerTenantAccessStatusTool(ms)
 	s.catalogServers = &activeMCPServers{entries: map[string]*activeMCPServer{"local": {server: ms, identity: id, requests: 1}}}
 
 	probeServer := mcp.NewServer(&mcp.Implementation{Name: "local-session-probe", Version: "1"}, nil)
@@ -48,21 +49,13 @@ func TestCatalogBrowserHarness(t *testing.T) {
 		probeHandler.ServeHTTP(w, r)
 	}))
 	defer probeBackend.Close()
+	t.Setenv("CATALOG_SESSION_ACCEPTANCE", "true")
+	t.Setenv("PUBLIC_MCP_URL", "https://tools.service.re8ch.com/tenant-native/mcp")
+	http.DefaultTransport = catalogProbeTestTransport{target: probeBackend.URL, base: probeBackend.Client().Transport, fallback: backend.Client().Transport}
+
 	var revision string
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("POST /session-probe", func(w http.ResponseWriter, r *http.Request) {
-		caller := identity{Tenant: "acme", Token: "local-fixture-session", Subject: "local-user"}
-		if r.Header.Get("X-Test-Tenant") == "other" {
-			caller.Tenant = "other"
-		}
-		result, err := probeCatalogSession(r.Context(), caller, probeBackend.URL, probeBackend.Client().Transport)
-		if err != nil {
-			writeJSON(w, 403, map[string]any{"error": err.Error()})
-			return
-		}
-		writeJSON(w, 200, result)
-	})
 	mux.HandleFunc("POST /publish", func(w http.ResponseWriter, r *http.Request) {
 		d := customCatalogDefinition("orders", backend.URL, "acme")
 		// Use an actual TLS MCP upstream inside the hermetic local fixture.
