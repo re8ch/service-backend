@@ -1,0 +1,77 @@
+apiVersion: coordination.re8ch.com/github-app-registration/v1alpha1
+kind: GitHubAppRegistration
+metadata:
+  name: re8ch-enterprise-collaboration
+spec:
+  registration:
+    appId: 5684186
+    clientId: Iv23liUVHW1mE86ZnJwI
+    publicLink: https://github.com/apps/re8ch-enterprise-collaboration
+    state: registered
+  owner: {type: enterprise, slug: re8ch}
+  displayName: Re8ch Enterprise Collaboration
+  description: >-
+    GitHub-native Issue, pull request, Discussion and Project collaboration.
+    Routine collaboration is kept separate from high-privilege governance.
+  liveInstallation:
+    target: {type: organization, slug: re8ch}
+    installationId: 188595778
+    repositorySelection: selected
+    repositories: [service-backend]
+    privateKeySecret: RE8CH_ENTERPRISE_COLLABORATION_APP_PRIVATE_KEY
+    appIdVariable: RE8CH_ENTERPRISE_COLLABORATION_APP_ID
+    credentialRepository: re8ch/service-backend
+  permissions:
+    organization:
+      organizationProjects: write
+    repository:
+      discussions: write
+      issues: write
+      mergeQueues: write
+      metadata: read
+      pullRequests: write
+      repositoryProjects: admin
+  permissionReadback:
+    source: GET /orgs/re8ch/installations
+    observedAt: "2026-12-04T04:05:09+08:00"
+    organizationProjects: write
+    repositorySelection: selected
+    events: []
+    suspended: false
+  capabilities:
+    transactionContextIntake:
+      repositories: [re8ch/service-backend]
+      trigger: issues.opened
+      tokenPermissions:
+        issues: write
+        organizationProjects: write
+      mutations:
+      - issue-type
+      - project-enrollment
+      - missing-project-fields
+      - one-idempotent-marker-comment
+      denied:
+      - repository-content-write
+      - repository-administration
+      - organization-administration
+      - ruleset-mutation
+      - secret-value-read
+      - webhook-mutation
+    scheduledGitOpsIntake:
+      actor: re8ch-enterprise-maintenance[bot]
+      state: unchanged-pending-canary
+  webhook:
+    active: false
+    endpoint: null
+    secret: null
+    activationRequires:
+    - public-route-readback
+    - hmac-secret-custody
+    - successful-real-delivery
+  changeContract:
+    phases: [declare, apply-github-setting, read-back, canary]
+    canaryEvidence:
+    - actor-is-re8ch-enterprise-collaboration-bot
+    - issue-type-readback
+    - project-fields-readback
+    - exactly-one-intake-marker

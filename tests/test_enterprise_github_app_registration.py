@@ -15,6 +15,7 @@ MATRIX = REGISTRATION.with_name("enterprise-organization-installation-matrix.yam
 BRANDING = REGISTRATION.with_name("re8ch-enterprise-app-branding.yaml")
 AGENT_IDENTITIES = REGISTRATION.with_name("agent-git-identity.yaml")
 DEVELOPER_AI = REGISTRATION.with_name("developer-ai-boundary.yaml")
+COLLABORATION = REGISTRATION.with_name("re8ch-enterprise-collaboration.yaml")
 
 
 def registration():
@@ -104,6 +105,49 @@ def test_enterprise_suite_uses_durable_responsibility_boundaries():
     assert "ruleset-bypass" in spec["exclusions"]
     assert "all-delete-operations" in spec["exclusions"]
     assert spec["coverageContract"]["operationUnion"] == "all-supported-non-delete-github-api-operations"
+
+
+def test_collaboration_app_owns_bounded_transaction_context_intake():
+    spec = yaml.safe_load(COLLABORATION.read_text())["spec"]
+    assert spec["owner"] == {"type": "enterprise", "slug": "re8ch"}
+    assert spec["liveInstallation"]["installationId"] == 188595778
+    assert spec["permissions"]["organization"] == {
+        "organizationProjects": "write"
+    }
+    assert spec["permissionReadback"]["organizationProjects"] == "write"
+    assert spec["permissionReadback"]["events"] == []
+    intake = spec["capabilities"]["transactionContextIntake"]
+    assert intake["repositories"] == ["re8ch/service-backend"]
+    assert intake["tokenPermissions"] == {
+        "issues": "write",
+        "organizationProjects": "write",
+    }
+    assert "repository-content-write" in intake["denied"]
+    assert "organization-administration" in intake["denied"]
+    assert spec["webhook"]["active"] is False
+
+
+def test_service_backend_intake_uses_collaboration_not_governance_or_maintenance():
+    path = ROOT / ".github/workflows/transaction-context-intake.yml"
+    raw = path.read_text()
+    workflow = yaml.safe_load(raw)
+    token = next(
+        step
+        for step in workflow["jobs"]["reconcile"]["steps"]
+        if step.get("id") == "app"
+    )
+    assert "RE8CH_ENTERPRISE_COLLABORATION_APP_ID" in raw
+    assert "RE8CH_ENTERPRISE_COLLABORATION_APP_PRIVATE_KEY" in raw
+    assert "GITOPS_ENTERPRISE_MAINTENANCE" not in raw
+    assert "RE8CH_ENTERPRISE_GOVERNANCE" not in raw
+    assert token["with"]["permission-issues"] == "write"
+    assert token["with"]["permission-organization-projects"] == "write"
+    assert "permission-contents" not in token["with"]
+
+    scheduled = (
+        ROOT / ".github/workflows/gitops-transaction-context-intake.yml"
+    ).read_text()
+    assert "GITOPS_ENTERPRISE_MAINTENANCE_APP_ID" in scheduled
 
 
 def test_installation_matrix_covers_every_observed_enterprise_organization():
