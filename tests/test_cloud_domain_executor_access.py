@@ -384,6 +384,7 @@ def test_litellm_adoption_has_only_five_runtime_objects_plus_state():
 
 
 def test_toolhive_executor_matches_locked_collaboration_inventory():
+    import json
     docs = list(yaml.safe_load_all(PATH.read_text()))
     role = next(d for d in docs if d['kind'] == 'Role'
                 and d['metadata']['name'] == 'agent-runtime-domain-toolhive-system')
@@ -391,11 +392,13 @@ def test_toolhive_executor_matches_locked_collaboration_inventory():
              for group in rule['apiGroups'] for resource in rule['resources']
              for name in rule['resourceNames']}
     assert {
+        ('', 'serviceaccounts', 'mobile-control-gateway-backend'),
         ('', 'serviceaccounts', 'stalwart-agent-tools'),
         ('gateway.networking.k8s.io', 'httproutes', 'tenant-mcp'),
         ('networking.k8s.io', 'networkpolicies', 'stalwart-agent-tools-shadow'),
         ('networking.k8s.io', 'networkpolicies', 'stalwart-agent-tools-shadow-v2'),
         ('toolhive.stacklok.dev', 'mcpgroups', 'collaboration-user-shadow'),
+        ('toolhive.stacklok.dev', 'mcpservers', 'mobile-control-gateway-backend'),
         ('toolhive.stacklok.dev', 'mcpservers', 'stalwart-agent-tools-shadow'),
         ('toolhive.stacklok.dev', 'mcpservers', 'stalwart-agent-tools-shadow-v2'),
     } <= names
@@ -411,3 +414,12 @@ def test_toolhive_executor_matches_locked_collaboration_inventory():
                if not rule.get('resourceNames'))
     assert all('*' not in rule['resources'] and '*' not in rule['verbs']
                and 'secrets' not in rule['resources'] for rule in role['rules'])
+    ledger = json.loads((ROOT / 'operations/releases/cloud-domain-access-sources.json').read_text())
+    source = next(item for item in ledger['sources']
+                  if item['repository'] == '8iops/agent-gitops')
+    assert source == {
+        'repository': '8iops/agent-gitops',
+        'revision': '7ecbd23d8b6cc2f71d15ad27d7dd76b37336e1d9',
+        'path': 'operations/releases/domain-access.yaml',
+        'sha256': 'eb7c69a84f4582f80f7436613d92dbb6fd7783ca611630042a995d73996c7229',
+    }
