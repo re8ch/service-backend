@@ -5602,12 +5602,11 @@ data:
       where a.user_id = p_user and m.status = 'active' and o.status = 'active'
         and u.deleted_at is null and m.role in ('owner', 'admin', 'member')
     $$;
-    alter function core.active_oauth_org(uuid) owner to supabase_admin;
+    alter function core.active_oauth_org(uuid) owner to supabase_auth_admin;
     revoke all on function core.active_oauth_org(uuid) from public, anon, authenticated, service_role;
     grant usage on schema api to supabase_auth_admin;
     grant execute on function api.current_user_id() to supabase_auth_admin;
     grant usage on schema core to supabase_auth_admin;
-    grant execute on function core.active_oauth_org(uuid) to supabase_auth_admin;
 
     create or replace function core.can_manage_oauth_application(
       p_user uuid, p_application uuid
@@ -5626,9 +5625,8 @@ data:
             or (m.role = 'member' and app.created_by_user_id = p_user))
       )
     $$;
-    alter function core.can_manage_oauth_application(uuid, uuid) owner to supabase_admin;
+    alter function core.can_manage_oauth_application(uuid, uuid) owner to supabase_auth_admin;
     revoke all on function core.can_manage_oauth_application(uuid, uuid) from public, anon, authenticated, service_role;
-    grant execute on function core.can_manage_oauth_application(uuid, uuid) to supabase_auth_admin;
 
     drop function if exists api.create_oauth_application(text,jsonb,text,text,text);
     create or replace function api.create_oauth_application(
