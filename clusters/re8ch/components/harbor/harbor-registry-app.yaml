@@ -339,6 +339,9 @@ spec:
           value: "true"
           effect: NoSchedule
       enableServiceLinks: false
+      securityContext:
+        fsGroup: 10000
+        fsGroupChangePolicy: OnRootMismatch
       initContainers:
         - name: render-filesystem-config
           image: amazon/aws-cli:2.17.60
@@ -432,6 +435,9 @@ spec:
           value: "true"
           effect: NoSchedule
       enableServiceLinks: false
+      securityContext:
+        fsGroup: 10000
+        fsGroupChangePolicy: OnRootMismatch
       initContainers:
         - name: render-filesystem-config
           image: amazon/aws-cli:2.17.60
