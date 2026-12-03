@@ -129,6 +129,12 @@ def tenant_cutover_gate(path: Path, job_name: str, document: dict, job: dict) ->
 
 def arc_scale_set_smoke(path: Path, job_name: str, document: dict, job: dict) -> bool:
     triggers = document.get('on', document.get(True))
+    app_issue_materialize = (
+        path == Path('.github/workflows/agent-town-issue-materialize.yml')
+        and job_name == 'materialize'
+        and isinstance(triggers, dict) and set(triggers) == {'workflow_dispatch'}
+        and document.get('permissions') == {}
+    )
     byok_smoke = (
         path == Path('.github/workflows/copilot-byok-arc-smoke.yml')
         and job_name == 'byok-model'
@@ -146,14 +152,20 @@ def arc_scale_set_smoke(path: Path, job_name: str, document: dict, job: dict) ->
         (path == Path('.github/workflows/arc-agent-runtime-smoke.yml')
          and job_name == 'ephemeral-boundary'
          and isinstance(triggers, dict) and set(triggers) == {'workflow_dispatch'})
-        or byok_smoke or federation_task
+        or byok_smoke or federation_task or app_issue_materialize
     ) and (
         job.get('runs-on') == {
             'group': 'RE8CH Self-Hosted',
             'labels': 're8ch-self-hosted-ephemeral',
         }
-        and document.get('permissions') == {'contents': 'read'}
-        and job.get('permissions', {'contents': 'read'}) == {'contents': 'read'}
+        and (
+            (app_issue_materialize and job.get('permissions', {}) == {})
+            or (
+                not app_issue_materialize
+                and document.get('permissions') == {'contents': 'read'}
+                and job.get('permissions', {'contents': 'read'}) == {'contents': 'read'}
+            )
+        )
     )
 
 

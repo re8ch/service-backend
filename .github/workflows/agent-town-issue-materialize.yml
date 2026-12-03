@@ -32,7 +32,9 @@ concurrency:
 
 jobs:
   materialize:
-    runs-on: ubuntu-24.04
+    runs-on:
+      group: RE8CH Self-Hosted
+      labels: re8ch-self-hosted-ephemeral
     timeout-minutes: 5
     steps:
       - name: Mint bounded Collaboration App token
