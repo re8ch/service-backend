@@ -67,10 +67,32 @@ spec:
       re8ch-enterprise-governance: 64
       re8ch-enterprise-delivery: 16
       re8ch-enterprise-security: 7
-      re8ch-enterprise-collaboration: 6
+      re8ch-enterprise-collaboration: 7
       re8ch-enterprise-developer-ai: 12
       re8ch-enterprise-identity: 11
       re8ch-enterprise-billing: 4
+  collaborationInstallation:
+    installationId: 188595778
+    targetType: Organization
+    target: re8ch
+    repositorySelection: selected
+    repositories: [service-backend]
+    privateKeySecret: RE8CH_ENTERPRISE_COLLABORATION_APP_PRIVATE_KEY
+    appIdVariable: RE8CH_ENTERPRISE_COLLABORATION_APP_ID
+    currentPermissionCount: 7
+    desiredPermissionCount: 7
+    desiredAddition:
+      organizationProjects: write
+    permissionReadback:
+      organizationProjects: write
+      observedAt: "2026-12-04T04:05:09+08:00"
+      events: []
+      suspended: false
+    webhook: disabled
+    canary:
+      workflow: .github/workflows/transaction-context-intake.yml
+      actor: re8ch-enterprise-collaboration[bot]
+      scheduledGitOpsIntake: unchanged-on-maintenance
   deliveryInstallation:
     installationId: 188596145
     targetType: Organization
