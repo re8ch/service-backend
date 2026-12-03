@@ -662,6 +662,23 @@ modules:
       quarantined: missing-or-invalid-signature
     - codename: wetland-pearl
       digest: sha256:3fd51d7a9cab864652a055aab4c2462895527433f479579f1810546ad7162020
+    - codename: atoll-silver
+      digest: sha256:4f65898091d80da2fc8a41b4ee81f49b6194e11f49dbeb47ba8fe859bf683d17
+      quarantined: missing-or-invalid-signature
+    - codename: canopy-silver
+      digest: sha256:efab6b643b8bd99f66d9064ef4ee820fbc2ea935c205ae6c78ee224bcd075911
+      quarantined: missing-or-invalid-signature
+    - codename: delta-silver
+      digest: sha256:d0ffb58addd462b5b73fb9164b69de79ef6285c65c179ecf2f78bdabacc121d9
+      quarantined: missing-or-invalid-signature
+    - codename: grove-silver
+      digest: sha256:641a2ec97de1a814b486f20d68909522af7891f3b7b352113e4e76444961f77d
+      quarantined: missing-or-invalid-signature
+    - codename: reef-silver
+      digest: sha256:b26a7fd4a918a2be4a652f2ac4ced286c2e7ce36eda22d419c6403881be40e55
+      quarantined: missing-or-invalid-signature
+    - codename: tundra-silver
+      digest: sha256:d734a615ca24f398a0a8526b3aca8069c8d57cdf14a82b729963c8c581b8e3a5
   platform/advanced-fabric:
     releases:
     - codename: bora
