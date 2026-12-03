@@ -113,6 +113,8 @@ def test_collaboration_app_owns_bounded_transaction_context_intake():
     assert spec["permissions"]["organization"] == {
         "organizationProjects": "write"
     }
+    assert spec["permissionReadback"]["organizationProjects"] == "write"
+    assert spec["permissionReadback"]["events"] == []
     intake = spec["capabilities"]["transactionContextIntake"]
     assert intake["repositories"] == ["re8ch/service-backend"]
     assert intake["tokenPermissions"] == {
