@@ -1,0 +1,25 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata: {name: tenant-platform-bootstrap-agent-federation-access}
+spec:
+  authorityDomain: platform-bootstrap
+  target: {cluster: re8ch, namespace: tenant-infrastructure}
+  source: {renderer: kustomize, revision: github-main-reviewed, repository: re8ch/service-backend, path: operations/releases/tenant-platform-bootstrap/agent-federation-access}
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/tenant-platform-bootstrap.yml
+    ref: refs/heads/main
+    environment: platform-bootstrap-tenant-infrastructure
+    audience: https://kube-api.re8ch.com/release-executor-tenant-runtime
+    signer: https://github.com/re8ch/service-backend/.github/workflows/tenant-platform-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/agent-federation-access-bootstrap
+    resources: [rbac.authorization.k8s.io/Role]
+    objectNames: [observability-chart-birfucate-metering-agent-federation]
+    allowClusterScoped: false
+    requireExisting: true
+    forceConflictObjects:
+    - rbac.authorization.k8s.io/Role/tenant-infrastructure/observability-chart-birfucate-metering-agent-federation
+  inventory: {digest: sha256:d635b36d6977568b78f0ad2b74a9aebfca56e2e6d9a49f38b0dc8ae9929f8cf6}
+  lifecycle: {prune: false, healthTimeoutSeconds: 120, protectedKinds: [Namespace, CustomResourceDefinition, PersistentVolume, PersistentVolumeClaim, StorageClass], deletionAllowlist: []}
