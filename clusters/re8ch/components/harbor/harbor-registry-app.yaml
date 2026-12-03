@@ -339,6 +339,34 @@ spec:
           value: "true"
           effect: NoSchedule
       enableServiceLinks: false
+      initContainers:
+        - name: render-filesystem-config
+          image: amazon/aws-cli:2.17.60
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              cp -a /source/registry/. /target/
+              awk '
+                /^  oss:$/ {
+                  print "  filesystem:"
+                  print "    rootdirectory: /storage"
+                  skip = 1
+                  next
+                }
+                skip && /^  maintenance:$/ { skip = 0 }
+                !skip { print }
+              ' /source/registry/config.yml > /target/config.yml.tmp
+              mv /target/config.yml.tmp /target/config.yml
+              ! grep -q '^  oss:$' /target/config.yml
+              grep -q '^  filesystem:$' /target/config.yml
+          volumeMounts:
+            - name: harbor-config-root
+              mountPath: /source
+              readOnly: true
+            - name: effective-registry-config
+              mountPath: /target
       containers:
         - name: registry
           image: goharbor/registry-photon:v2.15.1
@@ -349,13 +377,10 @@ spec:
           volumeMounts:
             - name: harbor-data
               mountPath: /storage
-              subPath: registry
-            - name: harbor-config-root
+            - name: effective-registry-config
               mountPath: /etc/registry
-              subPath: registry
-            - name: harbor-data
+            - name: harbor-registry-root-cert
               mountPath: /etc/registry/root.crt
-              subPath: secret/registry/root.crt
               readOnly: true
             - name: harbor-config-root
               mountPath: /harbor_cust_cert
@@ -363,9 +388,14 @@ spec:
               readOnly: true
       volumes:
         - name: harbor-data
+          persistentVolumeClaim:
+            claimName: harbor-registry-cephfs
+        - name: effective-registry-config
+          emptyDir: {}
+        - name: harbor-registry-root-cert
           hostPath:
-            path: /var/lib/rancher/harbor/data
-            type: Directory
+            path: /var/lib/rancher/harbor/data/secret/registry/root.crt
+            type: File
         - name: harbor-config-root
           hostPath:
             path: /var/lib/rancher/harbor/config
@@ -402,6 +432,34 @@ spec:
           value: "true"
           effect: NoSchedule
       enableServiceLinks: false
+      initContainers:
+        - name: render-filesystem-config
+          image: amazon/aws-cli:2.17.60
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              cp -a /source/registry/. /target/
+              awk '
+                /^  oss:$/ {
+                  print "  filesystem:"
+                  print "    rootdirectory: /storage"
+                  skip = 1
+                  next
+                }
+                skip && /^  maintenance:$/ { skip = 0 }
+                !skip { print }
+              ' /source/registry/config.yml > /target/config.yml.tmp
+              mv /target/config.yml.tmp /target/config.yml
+              ! grep -q '^  oss:$' /target/config.yml
+              grep -q '^  filesystem:$' /target/config.yml
+          volumeMounts:
+            - name: harbor-config-root
+              mountPath: /source
+              readOnly: true
+            - name: effective-registry-config
+              mountPath: /target
       containers:
         - name: registryctl
           image: goharbor/harbor-registryctl:v2.15.1
@@ -415,10 +473,8 @@ spec:
           volumeMounts:
             - name: harbor-data
               mountPath: /storage
-              subPath: registry
-            - name: harbor-config-root
+            - name: effective-registry-config
               mountPath: /etc/registry
-              subPath: registry
             - name: harbor-config-root
               mountPath: /etc/registryctl/config.yml
               subPath: registryctl/config.yml
@@ -429,9 +485,10 @@ spec:
               readOnly: true
       volumes:
         - name: harbor-data
-          hostPath:
-            path: /var/lib/rancher/harbor/data
-            type: Directory
+          persistentVolumeClaim:
+            claimName: harbor-registry-cephfs
+        - name: effective-registry-config
+          emptyDir: {}
         - name: harbor-config-root
           hostPath:
             path: /var/lib/rancher/harbor/config

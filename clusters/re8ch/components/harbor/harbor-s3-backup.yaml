@@ -8,7 +8,7 @@ metadata:
     app.kubernetes.io/component: backup
 spec:
   schedule: "17 * * * *"
-  suspend: true
+  suspend: false
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 5
@@ -49,6 +49,8 @@ spec:
                   value: https://oss-cn-hangzhou.aliyuncs.com
                 - name: AWS_EC2_METADATA_DISABLED
                   value: "true"
+                - name: AWS_DEFAULT_REGION
+                  value: cn-hangzhou
                 - name: AWS_RETRY_MODE
                   value: standard
                 - name: AWS_MAX_ATTEMPTS
@@ -91,16 +93,11 @@ spec:
                   fi
 
                   echo "harbor_s3_backup_start reason=${reason} usage=${usage}% bucket=${bucket} prefix=${prefix}"
-                  aws --endpoint-url "${endpoint}" s3api head-bucket --bucket "${bucket}"
                   aws --endpoint-url "${endpoint}" s3 sync /source/registry "s3://${bucket}/${prefix}/registry" --only-show-errors
-                  aws --endpoint-url "${endpoint}" s3 sync /source/config "s3://${bucket}/${prefix}/config" --only-show-errors --exclude "registry/passwd"
                   echo "harbor_s3_backup_done reason=${reason} usage=${usage}%"
               volumeMounts:
                 - name: harbor-registry-data
                   mountPath: /source/registry
-                  readOnly: true
-                - name: harbor-config-root
-                  mountPath: /source/config
                   readOnly: true
               resources:
                 requests:
@@ -111,10 +108,5 @@ spec:
                   memory: 512Mi
           volumes:
             - name: harbor-registry-data
-              hostPath:
-                path: /var/lib/rancher/harbor/data/registry
-                type: Directory
-            - name: harbor-config-root
-              hostPath:
-                path: /var/lib/rancher/harbor/config
-                type: Directory
+              persistentVolumeClaim:
+                claimName: harbor-registry-cephfs
