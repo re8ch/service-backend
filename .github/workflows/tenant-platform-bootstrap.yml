@@ -157,7 +157,8 @@ jobs:
               rbac.authorization.k8s.io/Role/toolhive-system/agent-runtime-domain-toolhive-system) ;;
           mailbox-adoption-read)
             materialize_args=(--action force-reconcile --force-object \
-              rbac.authorization.k8s.io/Role/re8ch-default/tenant-api-mailbox-adoption-read) ;;
+              rbac.authorization.k8s.io/Role/re8ch-default/tenant-api-mailbox-adoption-read \
+              --force-object rbac.authorization.k8s.io/RoleBinding/re8ch-default/tenant-api-mailbox-adoption-read) ;;
         esac
         preview_root="$RUNNER_TEMP/preview-state"; install -d "$preview_root/state" "$preview_root/results/$RELEASE_ID"
         python operations/releases/operation_materialize.py request --contract "$CONTRACT" \

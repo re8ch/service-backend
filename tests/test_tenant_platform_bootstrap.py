@@ -185,13 +185,15 @@ def test_only_reviewed_existing_roles_allow_ownership_takeover():
         'toolhive-domain-access':
             'rbac.authorization.k8s.io/Role/toolhive-system/'
             'agent-runtime-domain-toolhive-system',
-        'mailbox-adoption-read':
-            'rbac.authorization.k8s.io/Role/re8ch-default/'
-            'tenant-api-mailbox-adoption-read',
     }
     for name, force_object in allowed.items():
         assert contracts[name]['spec']['authorization'][
             'forceConflictObjects'] == [force_object]
+    assert contracts['mailbox-adoption-read']['spec']['authorization'][
+        'forceConflictObjects'] == [
+            'rbac.authorization.k8s.io/Role/re8ch-default/tenant-api-mailbox-adoption-read',
+            'rbac.authorization.k8s.io/RoleBinding/re8ch-default/tenant-api-mailbox-adoption-read']
+    allowed['mailbox-adoption-read'] = ''
     for name, contract in contracts.items():
         if name not in allowed:
             assert 'forceConflictObjects' not in contract['spec']['authorization']
