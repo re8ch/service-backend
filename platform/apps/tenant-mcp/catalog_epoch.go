@@ -23,6 +23,14 @@ func catalogEpochMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
 		copyResult.Tools = make([]*mcp.Tool, 0, len(listed.Tools))
 		var descriptors []string
 		for _, tool := range listed.Tools {
+			if provenance, ok := tool.Meta["re8ch.com/catalog"].(map[string]any); ok {
+				if tenant, scoped := provenance["tenantRef"].(string); scoped {
+					caller, verified := ctx.Value(identityKey{}).(identity)
+					if !verified || caller.Tenant != tenant {
+						continue
+					}
+				}
+			}
 			copyTool := *tool
 			copyTool.Meta = mcp.Meta{}
 			for key, value := range tool.Meta {

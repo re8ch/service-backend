@@ -166,7 +166,7 @@ func (s *server) installCatalogProjection(ms *mcp.Server, id identity, entries [
 			}
 			schema, _ := json.Marshal(published.InputSchema)
 			schemaHash := sha256.Sum256(schema)
-			mcp.AddTool(ms, &mcp.Tool{Meta: mcp.Meta{"re8ch.com/catalog": map[string]any{"epoch": epoch, "revision": entry.Revision, "definitionSha256": entry.DefinitionSHA256, "activationSequence": entry.ActivationSequence, "sourceSchemaSha256": published.SourceSchemaSHA256, "schemaSha256": hex.EncodeToString(schemaHash[:]), "refresh": "tools/list_changed; refresh tools/list or reconnect"}}, Name: toolName, Description: description, InputSchema: published.InputSchema, Annotations: annotations},
+			mcp.AddTool(ms, &mcp.Tool{Meta: mcp.Meta{"re8ch.com/catalog": map[string]any{"tenantRef": id.Tenant, "epoch": epoch, "revision": entry.Revision, "definitionSha256": entry.DefinitionSHA256, "activationSequence": entry.ActivationSequence, "sourceSchemaSha256": published.SourceSchemaSHA256, "schemaSha256": hex.EncodeToString(schemaHash[:]), "refresh": "tools/list_changed; refresh tools/list or reconnect"}}, Name: toolName, Description: description, InputSchema: published.InputSchema, Annotations: annotations},
 				func(ctx context.Context, _ *mcp.CallToolRequest, arguments map[string]any) (*mcp.CallToolResult, any, error) {
 					if err := s.validateProjectedCall(ctx, id, entry, published); err != nil {
 						return nil, nil, err

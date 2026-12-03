@@ -33,3 +33,28 @@ func TestCatalogEpochDescribesStaticSchemasWithoutMutatingServerTools(t *testing
 		t.Fatal("changed static schema retained epoch")
 	}
 }
+
+func TestCatalogEpochHidesPreviousOrganizationDynamicTools(t *testing.T) {
+	result := &mcp.ListToolsResult{Tools: []*mcp.Tool{
+		{Name: "static", InputSchema: map[string]any{"type": "object"}},
+		{Name: "private", InputSchema: map[string]any{"type": "object"}, Meta: mcp.Meta{"re8ch.com/catalog": map[string]any{"tenantRef": "acme"}}},
+	}}
+	invoke := catalogEpochMiddleware(func(context.Context, string, mcp.Request) (mcp.Result, error) { return result, nil })
+	for _, tenant := range []string{"acme", "other", ""} {
+		ctx := context.WithValue(context.Background(), identityKey{}, identity{Tenant: tenant, Subject: "user"})
+		value, err := invoke(ctx, "tools/list", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wanted := 1
+		if tenant == "acme" {
+			wanted = 2
+		}
+		if len(value.(*mcp.ListToolsResult).Tools) != wanted {
+			t.Fatalf("tenant %q received previous organization descriptors", tenant)
+		}
+	}
+	if len(result.Tools) != 2 {
+		t.Fatal("shared SDK result mutated")
+	}
+}
