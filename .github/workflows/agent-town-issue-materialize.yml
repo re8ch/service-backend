@@ -53,6 +53,9 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+          filter: blob:none
+          sparse-checkout: operations/agent-orchestra/github_issue_materialize.py
+          sparse-checkout-cone-mode: false
       - name: Create idempotent App-owned Issue
         id: issue
         env:
