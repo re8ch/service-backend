@@ -317,5 +317,5 @@ def test_mailbox_adoption_grant_is_exact_and_read_only():
             'centurion-supernova-mail', 'centurion-zenith-mail'],
         'verbs': ['get']}]
     assert binding['roleRef']['name'] == role['metadata']['name']
-    assert binding['subjects'] == [{'apiGroup': '', 'kind': 'ServiceAccount',
-        'name': 'tenant-api', 'namespace': 'tenant-infrastructure'}]
+    assert binding['subjects'] == [{'kind': 'ServiceAccount', 'name': 'tenant-api',
+        'namespace': 'tenant-infrastructure'}]
