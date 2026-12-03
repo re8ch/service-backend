@@ -13,6 +13,15 @@ image:
   useDigest: true
   pullPolicy: IfNotPresent
 
+# The agent is a node-critical datapath process. Reserve enough CPU for steady
+# endpoint reconciliation and leave bounded burst headroom for policy/xDS
+# updates instead of running it as BestEffort.
+resources:
+  requests:
+    cpu: 500m
+  limits:
+    cpu: "4"
+
 nodeSelector:
   kubernetes.io/os: linux
   re8ch.com/cilium-migrate: "true"
@@ -108,6 +117,9 @@ operator:
 
 hubble:
   enabled: true
+  # This queue only absorbs short event bursts. It limits observability loss;
+  # it does not remediate endpoint, policy, or xDS churn.
+  eventQueueSize: "32768"
   relay:
     enabled: true
     replicas: 2

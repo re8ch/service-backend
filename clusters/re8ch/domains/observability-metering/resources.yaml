@@ -2852,6 +2852,15 @@ spec:
       backoffLimit: 0
       template:
         spec:
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values:
+                    - r640
           automountServiceAccountToken: false
           containers:
           - args:
@@ -2918,6 +2927,15 @@ spec:
       backoffLimit: 0
       template:
         spec:
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values:
+                    - r640
           automountServiceAccountToken: false
           containers:
           - args:

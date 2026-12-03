@@ -54,6 +54,7 @@ def test_pr_gate_is_offline_while_production_monitor_keeps_failure_signal():
     assert "k6-contracts" in ci["jobs"]["control-plane-validate"]["needs"]
     monitor = yaml.safe_load((root / ".github/workflows/k6-contracts.yml").read_text())
     live = monitor["jobs"]["contracts"]
+    assert live["runs-on"] == "ubuntu-latest"
     assert not live.get("continue-on-error", False)
     probes = [s for s in live["steps"] if "run --summary-export" in s.get("run", "")]
     assert len(probes) == 1 and not probes[0].get("continue-on-error", False)
