@@ -6,6 +6,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync/atomic"
 	"testing"
 )
@@ -46,6 +47,30 @@ func TestCatalogSessionProbeCurrentOrganization(t *testing.T) {
 			if err == nil && (!receipt.AuthenticatedInvocation || !receipt.AdminInvocationDenied || receipt.CredentialMaterialReturned) {
 				t.Fatal("invalid receipt")
 			}
+			t.Setenv("CATALOG_SESSION_ACCEPTANCE", "true")
+			t.Setenv("PUBLIC_MCP_URL", "https://tools.service.re8ch.com/tenant-native/mcp")
+			previous := http.DefaultTransport
+			http.DefaultTransport = catalogProbeTestTransport{target: upstream.URL, base: upstream.Client().Transport, fallback: previous}
+			defer func() { http.DefaultTransport = previous }()
+			status := map[string]any{}
+			caller := identity{Tenant: "re8ch", Subject: "user", Token: "fixture-session"}
+			appendCatalogSessionAcceptance(context.Background(), caller, status)
+			result := status["catalogAcceptance"].(map[string]any)
+			if (result["status"] == "passed") != (organization == "re8ch") {
+				t.Fatalf("incorrect stable status receipt: %v", result)
+			}
+			t.Setenv("PUBLIC_MCP_URL", catalogAcceptanceResource)
+			appendCatalogSessionAcceptance(context.Background(), caller, status)
+			if status["catalogAcceptance"].(map[string]any)["status"] != "failed" {
+				t.Fatal("target allowed recursive acceptance")
+			}
+			t.Setenv("CATALOG_SESSION_ACCEPTANCE", "false")
+			status = map[string]any{}
+			appendCatalogSessionAcceptance(context.Background(), caller, status)
+			if len(status) != 0 {
+				t.Fatal("disabled acceptance changed normal status")
+			}
+
 		})
 	}
 }
@@ -59,4 +84,21 @@ func TestCatalogSessionProbeRejectsRedirect(t *testing.T) {
 	if err == nil || calls.Load() != 0 {
 		t.Fatal("redirect boundary failed")
 	}
+}
+
+// Rewrites only the fixed acceptance resource to a local TLS fixture.
+type catalogProbeTestTransport struct {
+	target   string
+	base     http.RoundTripper
+	fallback http.RoundTripper
+}
+
+func (t catalogProbeTestTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.String() != catalogAcceptanceResource {
+		return t.fallback.RoundTrip(r)
+	}
+	request := r.Clone(r.Context())
+	request.URL, _ = url.Parse(t.target)
+	request.Host = request.URL.Host
+	return t.base.RoundTrip(request)
 }
