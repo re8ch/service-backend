@@ -41,6 +41,9 @@ def test_tenant_mcp_promotion_reuses_one_verified_artifact():
     assert "rm -f \"$temporary\"" in workflow
     assert "GITOPS_ENTERPRISE_MAINTENANCE_APP_ID" in workflow
     assert "prepare_tenant_mcp_authority.py" in workflow
+    assert "authority_pr_gate.py" in workflow
+    assert "gh pr merge \"$PR\" --repo siren-observer/observability-gitops --squash" in workflow
+    assert "gh pr merge \"$PR\" --repo siren-observer/observability-gitops --auto" not in workflow
     assert "permission-actions: write" in workflow
     assert "gh workflow run static-release.yml" in workflow
     assert "kubectl apply" not in workflow

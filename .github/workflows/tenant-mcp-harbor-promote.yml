@@ -217,28 +217,23 @@ jobs:
             it does not write to the cluster.
 
             Tracks re8ch/service-backend#3023
-      - name: Merge reviewed authority state and invoke bounded Cloud SSA
+      - name: Gate, merge, and invoke bounded Cloud SSA
         if: inputs.execute && steps.authority-pr.outputs.pull-request-number != ''
         env:
           GH_TOKEN: ${{ steps.authority-token.outputs.token }}
           PR: ${{ steps.authority-pr.outputs.pull-request-number }}
         run: |
           set -euo pipefail
-          gh pr merge "$PR" --repo siren-observer/observability-gitops --auto --squash
-          for _ in $(seq 1 60); do
-            state="$(gh pr view "$PR" --repo siren-observer/observability-gitops --json state --jq .state)"
-            if [[ "$state" == MERGED ]]; then
-              gh workflow run static-release.yml --repo siren-observer/observability-gitops --ref main \
-                -f mode=publish \
-                -f contract=contracts/observability-chart-birfucate-metering-tenant-infrastructure.yaml \
-                -f execute=true
-              exit 0
-            fi
-            [[ "$state" == OPEN ]] || { echo "Authority PR ended in state $state" >&2; exit 1; }
-            sleep 10
-          done
-          echo 'Authority PR did not merge within the bounded wait.' >&2
-          exit 1
+          python operations/releases/authority_pr_gate.py \
+            --repository siren-observer/observability-gitops \
+            --pull-request "$PR"
+          gh pr merge "$PR" --repo siren-observer/observability-gitops --squash
+          state="$(gh pr view "$PR" --repo siren-observer/observability-gitops --json state --jq .state)"
+          [[ "$state" == MERGED ]] || { echo "Authority PR ended in state $state" >&2; exit 1; }
+          gh workflow run static-release.yml --repo siren-observer/observability-gitops --ref main \
+            -f mode=publish \
+            -f contract=contracts/observability-chart-birfucate-metering-tenant-infrastructure.yaml \
+            -f execute=true
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: inputs.execute
         with:
