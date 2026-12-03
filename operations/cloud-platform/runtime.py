@@ -65,6 +65,16 @@ def reviewed_role_takeover_policy(manifest: dict[str, Any], cluster_ref: str) ->
     return {"policy": reviewed[2], "manifestDigest": "sha256:" + digest}
 
 
+def kubernetes_resource_is(resource: str, expected: str) -> bool:
+    """Match one exact Kubernetes resource, with optional plural and API group."""
+    parts = resource.strip().lower().split(".", 1)
+    if parts[0] not in {expected, expected + "s"}:
+        return False
+    if len(parts) == 1:
+        return True
+    return expected == "role" and parts[1] == "rbac.authorization.k8s.io"
+
+
 class OperationError(RuntimeError):
     def __init__(self, code: str, message: str, *, retryable: bool = False):
         super().__init__(message)
@@ -352,7 +362,7 @@ class CloudPlatform:
             manifest = {**manifest, "metadata": {**metadata, "resourceVersion": resource_version}}
         if manifest is not None:
             manifest_kind = str(manifest.get("kind", "")).lower()
-            secret_resource = resource.lower().rstrip("s") == "secret" or manifest_kind == "secret"
+            secret_resource = kubernetes_resource_is(resource, "secret") or manifest_kind == "secret"
             secret_payload = secret_resource and any(key in manifest for key in {"data", "stringData"})
             if secret_payload or any(key in manifest for key in SECRET_KEYS - {"data", "stringData"}):
                 raise OperationError("SECRET_VALUE_FORBIDDEN", "use a Credential Broker content reference")
@@ -362,7 +372,7 @@ class CloudPlatform:
                 if dry_run:
                     argv.append("--dry-run=server")
                 reviewed_takeover = (reviewed_role_takeover_policy(manifest, self.cluster_ref)
-                                     if resource.lower().rstrip("s") == "role" and
+                                     if kubernetes_resource_is(resource, "role") and
                                      (manifest.get("metadata") or {}).get("namespace") == namespace else None)
                 if reviewed_takeover:
                     argv.append("--force-conflicts")
