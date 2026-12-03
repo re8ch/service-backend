@@ -19604,6 +19604,23 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
+  labels:
+    app.kubernetes.io/name: identity-egress
+  name: identity-egress-gitops-headless
+  namespace: egress-fabric
+spec:
+  clusterIP: None
+  ports:
+  - name: proxy
+    port: 17893
+    protocol: TCP
+    targetPort: proxy
+  selector:
+    app.kubernetes.io/name: identity-egress
+---
+apiVersion: v1
+kind: Service
+metadata:
   name: mihomo-egress
   namespace: egress-fabric
 spec:
