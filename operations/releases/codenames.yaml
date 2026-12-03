@@ -679,6 +679,14 @@ modules:
       quarantined: missing-or-invalid-signature
     - codename: tundra-silver
       digest: sha256:d734a615ca24f398a0a8526b3aca8069c8d57cdf14a82b729963c8c581b8e3a5
+    - codename: wetland-silver
+      digest: sha256:d347a77eb40752aa09c1c511a5fce1f54fbedd474d59b8f859201fadd547c469
+      quarantined: missing-or-invalid-signature
+    - codename: atoll-umber
+      digest: sha256:500d8f88dc13cf911d8d629d9cb15d7c5ab4b40f34e76848d680e85445bd3f79
+      quarantined: missing-or-invalid-signature
+    - codename: canopy-umber
+      digest: sha256:44198ba591c9cb695b3aec39ada79f2c7ce707b58ba30797f3df8baf362b39f0
   platform/advanced-fabric:
     releases:
     - codename: bora
