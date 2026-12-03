@@ -1,7 +1,13 @@
 """Bounded behavior tests for the Agent Federation controller."""
 
 import importlib.util
+import hashlib
+import hmac
+import json
 import threading
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 
@@ -50,6 +56,48 @@ def test_safe_name_is_stable_and_dns_compatible():
     first = controller.safe_name("open:run:42:1")
     assert first == controller.safe_name("open:run:42:1")
     assert first.startswith("agent-") and len(first) < 63
+
+
+def test_collaboration_webhook_has_an_independent_secret_and_bounded_events(monkeypatch):
+    published = []
+    monkeypatch.setattr(controller, "WEBHOOK_SECRET", "enterprise-secret")
+    monkeypatch.setattr(controller, "COLLABORATION_WEBHOOK_SECRET", "collaboration-secret")
+    monkeypatch.setattr(controller, "REPOSITORIES", ("re8ch/service-backend",))
+    monkeypatch.setattr(controller, "publish_issue", lambda repository, issue, event_id: published.append(
+        (repository, issue["number"], event_id)))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), controller.WebhookHandler)
+    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+
+    def deliver(event, payload, secret="collaboration-secret"):
+        raw = json.dumps(payload).encode()
+        signature = "sha256=" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{server.server_port}/hooks/github-app", method="POST", data=raw,
+            headers={"Content-Type": "application/json", "X-GitHub-Event": event,
+                     "X-GitHub-Delivery": "delivery-1", "X-Hub-Signature-256": signature})
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=2) as response:
+                return response.status
+        except urllib.error.HTTPError as error:
+            return error.code
+
+    issue = {"number": 42, "state": "open", "title": "Task", "body": "Body", "labels": [],
+             "html_url": "https://github.com/re8ch/service-backend/issues/42",
+             "updated_at": "2026-12-04T00:00:00Z"}
+    payload = {"installation": {"id": 188595778},
+               "repository": {"full_name": "re8ch/service-backend"}, "issue": issue}
+    try:
+        assert deliver("issues", payload, "enterprise-secret") == 401
+        assert deliver("issues", payload) == 202
+        assert published == [("re8ch/service-backend", 42, "webhook-delivery-1")]
+        assert deliver("issue_comment", payload) == 202
+        assert deliver("issues", {**payload, "installation": None}) == 202
+        assert len(published) == 1
+    finally:
+        server.shutdown()
+        worker.join()
+        server.server_close()
 
 
 def test_dispatch_github_workflow_uses_delivery_app(monkeypatch):
