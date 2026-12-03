@@ -1,0 +1,109 @@
+# Reviewed original CRD intent from service-backend01d0fa466d33b21174e698a5f1bc6203a2c45ade; not a runtime dump.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: apiconformanceruns.conformance.re8ch.com
+spec:
+  group: conformance.re8ch.com
+  scope: Namespaced
+  names:
+    plural: apiconformanceruns
+    singular: apiconformancerun
+    kind: APIConformanceRun
+    shortNames:
+    - acr
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    additionalPrinterColumns:
+    - name: Target
+      type: string
+      jsonPath: .spec.targetRef
+    - name: Mode
+      type: string
+      jsonPath: .spec.mode
+    - name: Phase
+      type: string
+      jsonPath: .status.phase
+    subresources:
+      status: {}
+    schema:
+      openAPIV3Schema:
+        type: object
+        required:
+        - spec
+        properties:
+          spec:
+            type: object
+            required:
+            - targetRef
+            - mode
+            - trigger
+            - commit
+            x-kubernetes-validations:
+            - rule: self == oldSelf
+              message: Run specifications are immutable; create a new run.
+            properties:
+              targetRef:
+                type: string
+                minLength: 1
+                maxLength: 253
+              mode:
+                type: string
+                maxLength: 8
+                enum:
+                - read
+                - mutation
+              trigger:
+                type: string
+                maxLength: 10
+                enum:
+                - schedule
+                - deployment
+                - manual
+              commit:
+                type: string
+                maxLength: 40
+                pattern: ^[a-f0-9]{40}$
+              imageDigest:
+                type: string
+                maxLength: 71
+                pattern: ^$|^sha256:[a-f0-9]{64}$
+              publication:
+                type: object
+                required:
+                - repository
+                - commit
+                - branch
+                - imageDigest
+                - schemaSha256
+                - installationId
+                properties:
+                  repository:
+                    type: string
+                    maxLength: 200
+                    pattern: ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$
+                  commit:
+                    type: string
+                    maxLength: 40
+                    pattern: ^[a-f0-9]{40}$
+                  branch:
+                    type: string
+                    maxLength: 200
+                    pattern: ^[A-Za-z0-9_./-]+$
+                  imageDigest:
+                    type: string
+                    maxLength: 71
+                    pattern: ^sha256:[a-f0-9]{64}$
+                  schemaSha256:
+                    type: string
+                    maxLength: 64
+                    pattern: ^[a-f0-9]{64}$
+                  installationId:
+                    type: string
+                    maxLength: 30
+                    pattern: ^[0-9]+$
+          status:
+            type: object
+            x-kubernetes-preserve-unknown-fields: true
