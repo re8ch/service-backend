@@ -31,11 +31,11 @@ def request(method, path, headers, body=None):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     try:
         try:
-            response = opener.open(req, timeout=20)
+            response = opener.open(req, timeout=15)
         except urllib.error.HTTPError as error:
             response = error
         with response:
-            if response.status not in {200, 400, 401, 403, 404, 409, 413, 503}:
+            if response.status not in {200, 202, 400, 401, 403, 404, 409, 413, 503}:
                 return 503, {'error': 'transaction_journal_unavailable'}
             raw = response.read(MAX_BODY + 1)
             if len(raw) > MAX_BODY:

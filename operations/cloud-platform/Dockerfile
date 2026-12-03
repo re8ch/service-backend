@@ -20,7 +20,7 @@ COPY operations/cloud-platform/cilium_cidr_operation.py ./
 COPY operations/cloud-platform/network_native_mutations.py ./
 COPY operations/cloud-platform/stalwart_admin.py operations/cloud-platform/stalwart_bootstrap.py operations/cloud-platform/stalwart_authority.py ./
 COPY operations/cloud-platform/cluster_bindings.py ./
-COPY operations/cloud-platform/transaction_journal_proxy.py operations/cloud-platform/transaction_observer.py ./
+COPY operations/cloud-platform/transaction_journal_proxy.py operations/cloud-platform/transaction_observer.py operations/cloud-platform/transaction_live_observation.py operations/cloud-platform/transaction_consumer_runtime.py ./
 COPY operations/cloud-platform/cluster_execution_proxy.py ./
 COPY operations/releases/http_stream.py ./
 COPY operations/cloud-platform/network-planner/operations.json ./network-planner/operations.json
@@ -39,6 +39,7 @@ COPY operations/releases/unified_bundle.py operations/releases/dependency_closur
 COPY operations/releases/transaction-closures/ /srv/service-backend/operations/releases/transaction-closures/
 COPY operations/releases/transaction-observations/ /srv/service-backend/operations/releases/transaction-observations/
 COPY contracts/releases/main-domain/ /srv/service-backend/contracts/releases/main-domain/
+COPY contracts/releases/api-conformance-runner-projection.yaml /srv/service-backend/contracts/releases/api-conformance-runner-projection.yaml
 USER 65532:65532
 EXPOSE 19443
 ENTRYPOINT ["python", "/app/server.py"]

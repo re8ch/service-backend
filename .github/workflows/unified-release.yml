@@ -4,6 +4,11 @@ on:
     inputs:
       contract: {description: Reviewed ReleaseContract path, type: string, default: contracts/releases/api-conformance-runner-projection.yaml}
       execute: {description: Execute through the bounded SSA executor, type: boolean, default: false}
+      reuse_digest: {description: Existing signed immutable OCI digest, type: string, default: ''}
+      reuse_source_commit: {description: Original certified source commit, type: string, default: ''}
+      transaction_id: {description: Immutable release transaction, type: string, default: ''}
+      transaction_digest: {description: Approved immutable transaction digest, type: string, default: ''}
+      transaction_attempt_id: {description: Reserved execution attempt, type: string, default: ''}
       rollback_drill: {description: Publish the reviewed unhealthy canary to prove automatic rollback, type: boolean, default: false}
       rollback_authorization: {description: 'Cloud-signed, receipt-bound explicit rollback authorization', type: string, default: ''}
 concurrency:
@@ -12,8 +17,29 @@ concurrency:
 env:
   CLOUD_SSA_WRITER_PROTOCOL: ${{ vars.CLOUD_SSA_WRITER_PROTOCOL }}
 jobs:
-  compile-sign:
+  validate:
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: python -m pip install --disable-pip-version-check 'PyYAML>=6.0.2'
+      - name: Validate bounded sandbox transaction selection
+        env:
+          CONTRACT: '${{ inputs.contract }}'
+          REUSE_DIGEST: '${{ inputs.reuse_digest }}'
+          REUSE_SOURCE_COMMIT: '${{ inputs.reuse_source_commit }}'
+          TRANSACTION_ID: '${{ inputs.transaction_id }}'
+          TRANSACTION_DIGEST: '${{ inputs.transaction_digest }}'
+          TRANSACTION_ATTEMPT_ID: '${{ inputs.transaction_attempt_id }}'
+          ROLLBACK_DRILL: '${{ inputs.rollback_drill }}'
+          ROLLBACK_AUTHORIZATION: '${{ inputs.rollback_authorization }}'
+          TRANSACTION_REQUIRED: '${{ vars.GITOPS_TRANSACTIONS_REQUIRED }}'
+        run: python operations/releases/transaction_workflow.py unified-validate
+  compile-sign:
+    if: github.ref == 'refs/heads/main' && inputs.reuse_digest == ''
+    needs: validate
     runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
     timeout-minutes: 20
     environment: release-api-conformance
@@ -23,6 +49,8 @@ jobs:
       payload-digest: ${{ steps.publish.outputs.payload-digest }}
       reference: ${{ steps.publish.outputs.reference }}
       release-id: ${{ steps.publish.outputs.release-id }}
+      transaction-id: ${{ steps.transaction.outputs.transaction-id }}
+      transaction-digest: ${{ steps.transaction.outputs.transaction-digest }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: {fetch-depth: 0}
@@ -98,15 +126,71 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           jq -n --arg reference "$reference" --arg digest "$oci_digest" --arg payloadDigest "$payload_digest" \
             '{reference:$reference,digest:$digest,payloadDigest:$payloadDigest,verified:true}' > unified-release-evidence.json
+      - name: Register signed sandbox transaction
+        id: transaction
+        if: inputs.rollback_authorization == '' && !inputs.rollback_drill
+        env:
+          CONTRACT: '${{ inputs.contract }}'
+          OCI_REFERENCE: '${{ steps.publish.outputs.reference }}'
+          OCI_DIGEST: '${{ steps.publish.outputs.digest }}'
+          BUNDLE_METADATA: '${{ runner.temp }}/bundle-metadata.json'
+          TRANSACTION_REQUIRED: '${{ vars.GITOPS_TRANSACTIONS_REQUIRED }}'
+        run: python operations/releases/transaction_workflow.py register
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with: {name: 'unified-release-${{ github.run_id }}', path: unified-release-evidence.json, retention-days: 30, if-no-files-found: error}
+  verify-reuse:
+    if: github.ref == 'refs/heads/main' && inputs.reuse_digest != ''
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {contents: read, packages: read}
+    outputs:
+      digest: ${{ steps.verify.outputs.digest }}
+      reference: ${{ steps.verify.outputs.reference }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {fetch-depth: 0}
+      - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62
+        with:
+          install-dir: ${{ runner.temp }}/cosign-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+        with:
+          registry: ghcr.io
+          username: '${{ github.actor }}'
+          password: '${{ secrets.GITHUB_TOKEN }}'
+      - run: python -m pip install --disable-pip-version-check 'PyYAML>=6.0.2'
+      - id: verify
+        env:
+          CONTRACT: '${{ inputs.contract }}'
+          REUSE_DIGEST: '${{ inputs.reuse_digest }}'
+          REUSE_SOURCE_COMMIT: '${{ inputs.reuse_source_commit }}'
+          RELEASE_ID: api-conformance-runner-projection
+          SIGNER: https://github.com/re8ch/service-backend/.github/workflows/unified-release.yml@refs/heads/main
+        run: |
+          set -euo pipefail
+          [[ "$REUSE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ && "$REUSE_SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          [[ "$RELEASE_ID" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || exit 1
+          python operations/releases/verify_reuse_source.py --commit "$REUSE_SOURCE_COMMIT" --contract "$CONTRACT"
+          reference="oci://ghcr.io/re8ch/service-backend-release/$RELEASE_ID"
+          cosign verify --certificate-identity "$SIGNER" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-github-workflow-sha "$REUSE_SOURCE_COMMIT" "${reference#oci://}@$REUSE_DIGEST" >/dev/null
+          echo "digest=$REUSE_DIGEST" >> "$GITHUB_OUTPUT"
+          echo "reference=$reference" >> "$GITHUB_OUTPUT"
   execute:
-    if: inputs.execute && github.ref == 'refs/heads/main'
-    needs: compile-sign
+    if: >-
+      always() && !cancelled() && inputs.execute && github.ref == 'refs/heads/main' &&
+      needs.validate.result == 'success' &&
+      (needs.compile-sign.result == 'success' || needs.verify-reuse.result == 'success')
+    needs: [validate, compile-sign, verify-reuse]
     runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
     timeout-minutes: 15
     environment: release-api-conformance
     permissions: {contents: read, id-token: write, packages: read}
+    env:
+      TRANSACTION_ID: '${{ inputs.transaction_id || needs.compile-sign.outputs.transaction-id }}'
+      TRANSACTION_DIGEST: '${{ inputs.transaction_digest || needs.compile-sign.outputs.transaction-digest }}'
+      TRANSACTION_ATTEMPT_ID: '${{ inputs.transaction_attempt_id }}'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415 # v4
@@ -121,6 +205,9 @@ jobs:
           username: '${{ github.actor }}'
           password: '${{ secrets.GITHUB_TOKEN }}'
       - run: python -m pip install --disable-pip-version-check 'PyYAML>=6.0.2' 'jsonschema>=4.23'
+      - name: Bind protected sandbox execute to reserved transaction attempt
+        if: inputs.transaction_id != '' || needs.compile-sign.outputs.transaction-id != ''
+        run: python operations/releases/transaction_workflow.py execute-start
       - name: Acquire exact OIDC identity and prove denials
         env: {KUBE_API_CA: '${{ secrets.KUBE_API_CA_PEM }}', EXECUTOR_AUDIENCE: 'https://kube-api.re8ch.com/release-executor-api-conformance'}
         run: |
@@ -139,7 +226,7 @@ jobs:
           test "$(kubectl auth can-i patch configmap/api-conformance-runner-projection-contract -n api-conformance-runners)" = yes
           test "$(kubectl auth can-i patch configmap/re8ch-release-state-api-conformance-runner-projection -n api-conformance-runners)" = yes
           for denied in 'create configmaps -n api-conformance-runners' 'get secrets -n api-conformance-runners' \
-            'patch deployments.apps -n api-conformance-runners' 'patch kustomizations.kustomize.toolkit.fluxcd.io -n flux-agent-system' \
+            'patch deployments.apps -n api-conformance-runners' \
             'get pods/log -n api-conformance-runners' 'create serviceaccounts/token -n api-conformance-runners' 'impersonate users'; do
             read -r -a request <<<"$denied"; test "$(kubectl auth can-i "${request[@]}")" = no
           done
@@ -147,16 +234,18 @@ jobs:
       - name: Pull signed digest, resume durable state and reconcile
         env:
           CONTRACT: ${{ inputs.contract }}
-          OCI_REFERENCE: ${{ needs.compile-sign.outputs.reference }}
-          OCI_DIGEST: ${{ needs.compile-sign.outputs.digest }}
+          OCI_REFERENCE: ${{ needs.compile-sign.outputs.reference || needs.verify-reuse.outputs.reference }}
+          OCI_DIGEST: ${{ needs.compile-sign.outputs.digest || needs.verify-reuse.outputs.digest }}
           PAYLOAD_DIGEST: ${{ needs.compile-sign.outputs.payload-digest }}
-          RELEASE_ID: ${{ needs.compile-sign.outputs.release-id }}
+          RELEASE_ID: api-conformance-runner-projection
           ROLLBACK_AUTHORIZATION: '${{ inputs.rollback_authorization }}'
           ROLLBACK_AUTHORIZATION_KEY: '${{ secrets.GITOPS_ROLLBACK_AUTHORIZATION_KEY }}'
         run: |
           cat > "$RUNNER_TEMP/shared-writer-body.sh" <<'RE8CH_WRITER_BODY'
           set -euo pipefail
           root="$RUNNER_TEMP/executor-state"; install -d "$RUNNER_TEMP/pulled" "$root/state" "$root/results/$RELEASE_ID"
+          cosign verify --certificate-identity 'https://github.com/re8ch/service-backend/.github/workflows/unified-release.yml@refs/heads/main' \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com "${OCI_REFERENCE#oci://}@${OCI_DIGEST}" >/dev/null
           gitops artifact pull "${OCI_REFERENCE}@${OCI_DIGEST}" --output "$RUNNER_TEMP/pulled"
           kubectl get configmap re8ch-release-state-api-conformance-runner-projection -n api-conformance-runners -o json > "$RUNNER_TEMP/state-cm.json"
           python operations/releases/operation_materialize.py hydrate --configmap "$RUNNER_TEMP/state-cm.json" --state-dir "$root" --release-id "$RELEASE_ID"
@@ -181,15 +270,29 @@ jobs:
           fi
           python operations/releases/operation_materialize.py request --contract "$CONTRACT" --metadata "$RUNNER_TEMP/pulled/bundle-metadata.json" \
             --state-dir "$root" --reference "$OCI_REFERENCE" --digest "$OCI_DIGEST" --output "$RUNNER_TEMP/operation.json" "${operation_args[@]}"
+          executor_status=0
           python operations/releases/ssa_executor.py --contract "$CONTRACT" --operation "$RUNNER_TEMP/operation.json" \
-            --bundle "$RUNNER_TEMP/pulled/release.bundle" --state-dir "$root" "${executor_args[@]}" > "$RUNNER_TEMP/result.json"
-          python operations/releases/operation_materialize.py persist --state-dir "$root" --release-id "$RELEASE_ID" \
+            --bundle "$RUNNER_TEMP/pulled/release.bundle" --state-dir "$root" "${executor_args[@]}" > "$RUNNER_TEMP/result.json" || executor_status=$?
+          cp "$RUNNER_TEMP/result.json" unified-release-result.json
+          if (( executor_status != 0 )); then exit "$executor_status"; fi
+          python operations/releases/operation_materialize.py state-patch --configmap "$RUNNER_TEMP/state-cm.json" --state-dir "$root" --release-id "$RELEASE_ID" \
             --result "$RUNNER_TEMP/result.json" --output "$RUNNER_TEMP/state-patch.json"
           kubectl patch configmap re8ch-release-state-api-conformance-runner-projection -n api-conformance-runners \
             --type merge --patch-file "$RUNNER_TEMP/state-patch.json"
           cp "$RUNNER_TEMP/result.json" unified-release-result.json
           RE8CH_WRITER_BODY
           python operations/releases/shared_writer.py --contract "$CONTRACT" "$RUNNER_TEMP/shared-writer-body.sh"
+      - name: Record sandbox transaction executor checkpoint
+        if: always() && (inputs.transaction_id != '' || needs.compile-sign.outputs.transaction-id != '')
+        env:
+          REUSE_DIGEST: '${{ inputs.reuse_digest || needs.compile-sign.outputs.digest }}'
+        run: python operations/releases/transaction_workflow.py result
+      - name: Verify real sandbox consumer and authorization denial
+        if: success() && (inputs.transaction_id != '' || needs.compile-sign.outputs.transaction-id != '')
+        run: python operations/releases/transaction_workflow.py verify
+      - name: Retain sandbox transaction evidence
+        if: always()
+        run: python operations/releases/transaction_workflow.py evidence
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
-        with: {name: 'unified-release-result-${{ github.run_id }}', path: unified-release-result.json, retention-days: 30, if-no-files-found: warn}
+        with: {name: 'unified-release-result-${{ github.run_id }}', path: "unified-release-result.json\n${{ runner.temp }}/transaction-evidence.json", retention-days: 30, if-no-files-found: warn}

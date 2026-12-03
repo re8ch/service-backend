@@ -355,6 +355,19 @@ class Transactions:
         if not expected or not evidence["consumerProbe"]:
             return
         actual = evidence.get("consumer") or {}
+        if expected.get("kind") == "release-projection":
+            artifact = value["inputs"]["artifact"]
+            if (actual.get("kind") != "release-projection" or actual.get("schemaHash") != expected["schemaHash"]
+                    or actual.get("transactionDigest") != value["transactionDigest"]
+                    or actual.get("attemptId") != evidence["attemptId"]
+                    or actual.get("artifactDigest") != artifact["reference"].rsplit("@", 1)[1]
+                    or actual.get("payloadDigest") != artifact["payloadDigest"]
+                    or actual.get("sourceCommit") != artifact["sourceCommit"]
+                    or actual.get("clusterBindingDigest") != value["inputs"]["clusterBindingDigest"]
+                    or any(actual.get(k) is not True for k in ("readbackPassed", "invocationPassed", "denialPassed"))
+                    or not stamp(value["attempts"][-1]["startedAt"]) <= stamp(actual["runCreatedAt"]) <= stamp(actual["startedAt"]) <= stamp(actual["observedAt"])):
+                raise ValueError("fresh target-bound real release projection consumer proof required")
+            return
         if (actual.get("descriptorEpoch") != expected["descriptorEpoch"]
                 or actual.get("schemaHash") != expected["schemaHash"]
                 or actual.get("tool") != expected["tool"]
