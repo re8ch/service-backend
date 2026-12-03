@@ -6,10 +6,10 @@ spec:
   failurePolicy: Fail
   matchConstraints:
     resourceRules:
-    - apiGroups: ["", rbac.authorization.k8s.io, gateway.networking.k8s.io]
+    - apiGroups: ["", rbac.authorization.k8s.io, gateway.networking.k8s.io, cilium.io]
       apiVersions: ["*"]
       operations: [CREATE, UPDATE]
-      resources: [configmaps, secrets, roles, rolebindings, httproutes]
+      resources: [configmaps, secrets, roles, rolebindings, httproutes, ciliumnetworkpolicies]
   matchConditions:
   - name: bootstrap-group
     expression: "'re8ch:platform-bootstrap:tenant-infrastructure' in request.userInfo.groups"
@@ -29,6 +29,8 @@ spec:
       'agent-runtime-exact-doubao-auth']) ||
       (object.kind == 'Role' && object.metadata.namespace == 'tenant-infrastructure' &&
       object.metadata.name == 'agent-runtime-domain-tenant-infrastructure') ||
+      (object.kind == 'Role' && object.metadata.namespace == 'tenant-infrastructure' &&
+      object.metadata.name == 'observability-chart-birfucate-metering-agent-federation') ||
       (object.kind == 'Role' && object.metadata.namespace == 'toolhive-system' &&
       object.metadata.name == 'agent-runtime-domain-toolhive-system') ||
       (object.kind in ['Role','RoleBinding'] && object.metadata.namespace == 're8ch-default' &&
@@ -39,6 +41,8 @@ spec:
       object.metadata.name == 'pg-re8ch-mcp-upstream-credential')
       || (object.kind == 'HTTPRoute' && object.metadata.namespace == 'tenant-infrastructure' &&
       object.metadata.name == 'tenant-plugin-mcp')
+      || (object.kind == 'CiliumNetworkPolicy' && object.metadata.namespace == 'tenant-infrastructure' &&
+      object.metadata.name == 'agent-federation-controller')
     message: platform bootstrap may write only the reviewed exact-object inventory
   - expression: >-
       object.kind != 'ConfigMap' ||
@@ -83,12 +87,14 @@ spec:
       {'apiGroups':[''],'resources':['configmaps'],'verbs':['create']},
       {'apiGroups':[''],'resources':['secrets'],'resourceNames':['tenant-doubao-auth'],'verbs':['get','patch','update']},
       {'apiGroups':[''],'resources':['secrets'],'verbs':['create']},
-      {'apiGroups':['rbac.authorization.k8s.io'],'resources':['roles'],'resourceNames':['agent-runtime-exact-pg-re8ch-mcp','agent-runtime-exact-catalog-runtime-manager','agent-runtime-exact-tenant-service-api-manager','agent-runtime-exact-doubao-auth','agent-runtime-domain-tenant-infrastructure'],'verbs':['get','patch','update','escalate','bind']},
+      {'apiGroups':['rbac.authorization.k8s.io'],'resources':['roles'],'resourceNames':['agent-runtime-exact-pg-re8ch-mcp','agent-runtime-exact-catalog-runtime-manager','agent-runtime-exact-tenant-service-api-manager','agent-runtime-exact-doubao-auth','agent-runtime-domain-tenant-infrastructure','observability-chart-birfucate-metering-agent-federation'],'verbs':['get','patch','update','escalate','bind']},
       {'apiGroups':['rbac.authorization.k8s.io'],'resources':['roles'],'verbs':['create']},
       {'apiGroups':['rbac.authorization.k8s.io'],'resources':['rolebindings'],'resourceNames':['agent-runtime-exact-pg-re8ch-mcp','agent-runtime-exact-catalog-runtime-manager','agent-runtime-exact-tenant-service-api-manager','agent-runtime-exact-doubao-auth'],'verbs':['get','patch','update']},
       {'apiGroups':['rbac.authorization.k8s.io'],'resources':['rolebindings'],'verbs':['create']},
       {'apiGroups':['gateway.networking.k8s.io'],'resources':['httproutes'],'resourceNames':['tenant-plugin-mcp'],'verbs':['get','patch']},
-      {'apiGroups':['gateway.networking.k8s.io'],'resources':['httproutes'],'verbs':['create']}]) ||
+      {'apiGroups':['gateway.networking.k8s.io'],'resources':['httproutes'],'verbs':['create']},
+      {'apiGroups':['cilium.io'],'resources':['ciliumnetworkpolicies'],'resourceNames':['agent-federation-controller'],'verbs':['get','patch','update']},
+      {'apiGroups':['cilium.io'],'resources':['ciliumnetworkpolicies'],'verbs':['create']}]) ||
       (object.metadata.namespace == 're8ch-default' &&
       object.metadata.name == 'tenant-api-mailbox-adoption-read' && object.rules == [
       {'apiGroups':['tenancy.re8ch.com'],'resources':['tenantserviceinstances'],
@@ -154,11 +160,26 @@ spec:
       {'apiGroups':['policy'],'resources':['poddisruptionbudgets'],'resourceNames':['tenant-control-controller'],'verbs':['get','patch','update']},
       {'apiGroups':['tenancy.re8ch.com'],'resources':['tenantserviceinstances'],'resourceNames':['mcp-catalog-runtime'],'verbs':['get','patch','update']},
       {'apiGroups':[''],'resources':['pods','events'],'verbs':['get','list']},
-      {'apiGroups':['apps'],'resources':['replicasets'],'verbs':['get','list']}])
+      {'apiGroups':['apps'],'resources':['replicasets'],'verbs':['get','list']}]) ||
+      (object.metadata.namespace == 'tenant-infrastructure' &&
+      object.metadata.name == 'observability-chart-birfucate-metering-agent-federation' && object.rules == [
+      {'apiGroups':['apps'],'resources':['deployments'],'resourceNames':['agent-federation-controller'],'verbs':['get','patch','update']},
+      {'apiGroups':[''],'resources':['configmaps'],'resourceNames':['ssa-state-observability-chart-birfucate-metering-age-1a62fa481a'],'verbs':['get','patch','update']},
+      {'apiGroups':[''],'resources':['serviceaccounts','services'],'resourceNames':['agent-federation-controller'],'verbs':['get','patch','update']},
+      {'apiGroups':['gateway.networking.k8s.io'],'resources':['httproutes'],'resourceNames':['agent-federation-github-webhook'],'verbs':['get','patch','update']},
+      {'apiGroups':['networking.k8s.io'],'resources':['networkpolicies'],'resourceNames':['agent-federation-controller'],'verbs':['get','patch','update']},
+      {'apiGroups':['cilium.io'],'resources':['ciliumnetworkpolicies'],'resourceNames':['agent-federation-controller'],'verbs':['get','patch','update']}])
       || (object.metadata.namespace == 'toolhive-system' &&
       object.metadata.name == 'agent-runtime-domain-toolhive-system' && object.rules ==
       [{"apiGroups":["apps"],"resources":["deployments"],"resourceNames":["re8ch-plugin-runtime","toolhive-cloud-ui"],"verbs":["get","create","patch","update","delete"]},{"apiGroups":[""],"resources":["configmaps"],"resourceNames":["ops-mcp-server-code","re8ch-approved-tool-catalog","re8ch-plugin-definitions","re8ch-plugin-operation-catalog","ssa-state-agent-runtime-domain-toolhive-system"],"verbs":["get","create","patch","update","delete"]},{"apiGroups":[""],"resources":["serviceaccounts"],"resourceNames":["ops-mcp-public","plugin-advanced-fabrics","plugin-cilium","plugin-mihomos-cluster","plugin-public-edge","plugin-rook-ceph","re8ch-catalog-runtime-backend","re8ch-plugin-runtime","stalwart-agent-tools"],"verbs":["get","create","patch","update","delete"]},{"apiGroups":[""],"resources":["services"],"resourceNames":["re8ch-plugin-runtime","toolhive-cloud-ui"],"verbs":["get","create","patch","update","delete"]},{"apiGroups":["gateway.networking.k8s.io"],"resources":["httproutes"],"resourceNames":["admin-tools-public","connectool-cloud-mcp","tenant-mcp","toolhive-cloud-ui"],"verbs":["get","create","patch","update","delete"]},{"apiGroups":["networking.k8s.io"],"resources":["ingresses"],"resourceNames":["admin-tools-re8ch-com","connectool-tools-re8ch-com","toolhive-cloud-ui","tools-re8ch-com"],"verbs":["get","create","patch","update","delete"]},{"apiGroups":["networking.k8s.io"],"resources":["networkpolicies"],"resourceNames":["re8ch-plugin-runtime","stalwart-agent-tools-shadow","stalwart-agent-tools-shadow-v2","vmcp-internal-backends"],"verbs":["get","create","patch","update","delete"]},{"apiGroups":["policy"],"resources":["poddisruptionbudgets"],"resourceNames":["re8ch-plugin-runtime","toolhive-operator"],"verbs":["get","create","patch","update","delete"]},{"apiGroups":["toolhive.stacklok.dev"],"resources":["mcpexternalauthconfigs"],"resourceNames":["vmcp-admin-backend-auth","vmcp-observe-backend-auth"],"verbs":["get","create","patch","update","delete"]},{"apiGroups":["toolhive.stacklok.dev"],"resources":["mcpgroups"],"resourceNames":["collaboration-user-shadow","platform-admin-public","platform-operate-public","platform-tools-public","tenant-public"],"verbs":["get","create","patch","update","delete"]},{"apiGroups":["toolhive.stacklok.dev"],"resources":["mcpoidcconfigs"],"resourceNames":["re8ch-native-issuer"],"verbs":["get","create","patch","update","delete"]},{"apiGroups":["toolhive.stacklok.dev"],"resources":["mcpservers"],"resourceNames":["re8ch-catalog-runtime-backend","stalwart-agent-tools-shadow","stalwart-agent-tools-shadow-v2"],"verbs":["get","create","patch","update","delete"]},{"apiGroups":["toolhive.stacklok.dev"],"resources":["mcptelemetryconfigs"],"resourceNames":["platform-tools-telemetry"],"verbs":["get","create","patch","update","delete"]},{"apiGroups":["toolhive.stacklok.dev"],"resources":["mcptoolconfigs"],"resourceNames":["ops-admin-tools","ops-operate-tools","ops-public-read-tools"],"verbs":["get","create","patch","update","delete"]},{"apiGroups":["toolhive.stacklok.dev"],"resources":["virtualmcpservers"],"resourceNames":["re8ch-native"],"verbs":["get","create","patch","update","delete"]},{"apiGroups":["toolhive.stacklok.dev"],"resources":["mcpexternalauthconfigs"],"resourceNames":["admin-vmcp-backend-auth","vmcp-internal-backend"],"verbs":["get","create","patch","update","delete"]},{"apiGroups":["toolhive.stacklok.dev"],"resources":["mcpgroups"],"resourceNames":["platform-admin","platform-observe","platform-operate"],"verbs":["get","create","patch","update","delete"]},{"apiGroups":["toolhive.stacklok.dev"],"resources":["mcpoidcconfigs"],"resourceNames":["admin-workload-identity","external-admin-oidc","external-observe-oidc","external-operate-oidc","observe-workload-identity","operate-workload-identity","re8ch-admin-vmcp-issuer","re8ch-operate-vmcp-issuer","re8ch-tools-vmcp-issuer","tenant-vmcp-issuer"],"verbs":["get","create","patch","update","delete"]},{"apiGroups":["toolhive.stacklok.dev"],"resources":["mcpserverentries"],"resourceNames":["admin-api-backend","ops-admin-vmcp-backend","ops-observe-vmcp-backend","ops-operate-vmcp-backend"],"verbs":["get","create","patch","update","delete"]},{"apiGroups":["toolhive.stacklok.dev"],"resources":["mcptoolconfigs"],"resourceNames":["ops-observe-tools"],"verbs":["get","create","patch","update","delete"]},{"apiGroups":["toolhive.stacklok.dev"],"resources":["virtualmcpservers"],"resourceNames":["re8ch-admin-vmcp","re8ch-operate-vmcp","re8ch-tools-vmcp","tenant-vmcp"],"verbs":["get","create","patch","update","delete"]}])
     message: bootstrap roles must contain exactly the reviewed rules
+  - expression: >-
+      object.kind != 'CiliumNetworkPolicy' ||
+      (object.metadata.namespace == 'tenant-infrastructure' &&
+      object.metadata.name == 'agent-federation-controller' &&
+      object.spec == {'endpointSelector':{'matchLabels':{'app':'agent-federation-controller'}},
+      'ingress':[{'fromEntities':['ingress'],'toPorts':[{'ports':[{'port':'8080','protocol':'TCP'}]}]}]})
+    message: bootstrap may create only the exact Agent Federation gateway ingress policy
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
@@ -200,6 +221,7 @@ rules:
   - agent-runtime-exact-tenant-service-api-manager
   - agent-runtime-exact-doubao-auth
   - agent-runtime-domain-tenant-infrastructure
+  - observability-chart-birfucate-metering-agent-federation
   verbs: [get, patch, update, escalate, bind]
 - apiGroups: [rbac.authorization.k8s.io]
   resources: [roles]
@@ -221,6 +243,13 @@ rules:
   verbs: [get, patch]
 - apiGroups: [gateway.networking.k8s.io]
   resources: [httproutes]
+  verbs: [create]
+- apiGroups: [cilium.io]
+  resources: [ciliumnetworkpolicies]
+  resourceNames: [agent-federation-controller]
+  verbs: [get, patch, update]
+- apiGroups: [cilium.io]
+  resources: [ciliumnetworkpolicies]
   verbs: [create]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

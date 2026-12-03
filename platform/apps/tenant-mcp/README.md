@@ -143,6 +143,27 @@ The public `/tenant-native/mcp` route remains the ToolHive native aggregate.
 Reviewed marketplace plugins use `/tenant-plugin/mcp`, which is served by the
 tenant API's bounded `/plugin/mcp` publication surface.
 
+`tools/list` returns `re8ch.com/catalog` result metadata with a descriptor
+digest of the returned page, pagination completeness and reconnect guidance.
+Each descriptor includes `re8ch.com/input-schema-sha256`. This covers static
+platform tools, including OpenOAuth, independently of dynamic Catalog revisions.
+It describes this runtime's response; `consumerAcknowledged: false` explicitly
+does not assert that ToolHive or an already-open plugin refreshed its snapshot.
+
+Dynamic descriptors additionally expose their projection epoch, immutable
+revision, activation sequence and source definition/schema digests. The source
+schema digest is distinct from the SHA-256 of Go's serialized input schema.
+Refresh reads once per active tenant and skips unchanged projection epochs.
+Clients should re-list on `tools/list_changed`, or reconnect if they retain a
+snapshot. SDK tool updates are not a transaction across an entire catalog.
+Before dynamic dispatch, the runtime rechecks the authenticated principal and
+current active revision, endpoint, binding reference and tool definition.
+`CATALOG_STALE` requires rediscovery; `CATALOG_IDENTITY_CHANGED` requires a new
+authenticated session for the current organization. Authority failures deny
+invocation while discovery retains its last valid projection. This gate depends
+on the authority removing revoked revisions from its active view; it does not
+replace installation/binding authorization or an outbound OAuth session broker.
+
 ### Doubao standalone authentication adapter
 
 The optional `/doubao/mcp` publication is a protocol adapter over the same

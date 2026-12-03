@@ -15,14 +15,16 @@ EXACT_PROFILES = {
 }
 ALL_PROFILES = ('seed-access', 'tenant-plugin-route', *EXACT_PROFILES, 'pg-re8ch-credential-access', 'pg-re8ch-admin-credential-access')
 DOMAIN_ACCESS_PROFILE = 'agent-domain-access'
+AGENT_FEDERATION_ACCESS_PROFILE = 'agent-federation-access'
 TOOLHIVE_DOMAIN_ACCESS_PROFILE = 'toolhive-domain-access'
-ALL_PROFILES = (*ALL_PROFILES, DOMAIN_ACCESS_PROFILE, TOOLHIVE_DOMAIN_ACCESS_PROFILE, 'mailbox-adoption-read')
+ALL_PROFILES = (*ALL_PROFILES, DOMAIN_ACCESS_PROFILE, AGENT_FEDERATION_ACCESS_PROFILE,
+                TOOLHIVE_DOMAIN_ACCESS_PROFILE, 'mailbox-adoption-read')
 
 def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
     text=(ROOT/'.github/workflows/tenant-platform-bootstrap.yml').read_text()
     assert ('options: [seed-access, tenant-plugin-route, pg-re8ch-exact-access, pg-re8ch-credential-access, pg-re8ch-admin-credential-access, '
             'catalog-runtime-exact-access, tenant-service-api-exact-access, doubao-auth-exact-access, '
-                'agent-domain-access, toolhive-domain-access, mailbox-adoption-read]') in text
+                'agent-domain-access, agent-federation-access, toolhive-domain-access, mailbox-adoption-read]') in text
     assert 'platform-bootstrap-tenant-infrastructure' in text
     assert 'unified_bundle.py' in text and 'gitops artifact push' in text and 'cosign sign' in text
     assert 'operations/releases/ssa_executor.py --observe-only' in text
@@ -40,7 +42,7 @@ def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
             'agent-runtime-domain-toolhive-system') in text
     assert ('seed-access|tenant-plugin-route|pg-re8ch-exact-access|pg-re8ch-credential-access|pg-re8ch-admin-credential-access|'
             'catalog-runtime-exact-access|tenant-service-api-exact-access|doubao-auth-exact-access|'
-            'agent-domain-access|toolhive-domain-access|mailbox-adoption-read') in text
+            'agent-domain-access|agent-federation-access|toolhive-domain-access|mailbox-adoption-read') in text
     assert 'preview_root=' in text and 'apply_root=' in text
     assert 'preview-operation.json' in text and 'apply-operation.json' in text
     assert 'escalate role/pg-re8ch-mcp-upstream-credential' in text
@@ -182,6 +184,9 @@ def test_only_reviewed_existing_roles_allow_ownership_takeover():
         'agent-domain-access':
             'rbac.authorization.k8s.io/Role/tenant-infrastructure/'
             'agent-runtime-domain-tenant-infrastructure',
+            'agent-federation-access':
+                'rbac.authorization.k8s.io/Role/tenant-infrastructure/'
+                'observability-chart-birfucate-metering-agent-federation',
         'toolhive-domain-access':
             'rbac.authorization.k8s.io/Role/toolhive-system/'
             'agent-runtime-domain-toolhive-system',
@@ -254,7 +259,8 @@ def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
             'verbs':['create']} in bootstrap
     assert next(rule for rule in bootstrap if rule['resources']==['roles'] and
                 rule.get('resourceNames'))['resourceNames'] == [
-                    *EXACT_PROFILES.values(), 'agent-runtime-domain-tenant-infrastructure']
+                    *EXACT_PROFILES.values(), 'agent-runtime-domain-tenant-infrastructure',
+                    'observability-chart-birfucate-metering-agent-federation']
     assert next(rule for rule in bootstrap if rule['resources']==['rolebindings'] and
                 rule.get('resourceNames'))['resourceNames'] == list(EXACT_PROFILES.values())
 

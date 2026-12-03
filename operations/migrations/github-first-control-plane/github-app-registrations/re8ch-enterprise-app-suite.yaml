@@ -82,16 +82,26 @@ spec:
       accentColor: "#1D76DB"
       botSignature: re8ch-enterprise-collaboration[bot]
     webhook:
+      active: false
       enterpriseInstallation: disabled-by-github
-      organizationInstallation: enabled
-      endpoint: https://agent.re8ch.com/hooks/github
-      events: [issues, pull_request, discussion, discussion_comment, project_v2_item]
-      verification: hmac-sha256
+      organizationInstallation: disabled-pending-verification
+      endpoint: null
+      activationRequires:
+      - public-route-readback
+      - hmac-secret-custody
+      - successful-real-delivery
     nativeOperations:
       issues: [create, read, update, comment]
       pullRequests: [read, review, comment]
       projectsV2: [read, update]
       identityEnvelope: [agent-ref, task-ref, source-url]
+    transactionContextIntake:
+      canaryRepository: re8ch/service-backend
+      tokenPermissions:
+        issues: write
+        organizationProjects: write
+      governanceActor: prohibited
+      scheduledGitOpsActor: re8ch-enterprise-maintenance[bot]
   - name: re8ch-enterprise-developer-ai
     displayName: Re8ch Enterprise Developer AI
     appId: 5684190
