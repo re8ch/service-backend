@@ -127,6 +127,7 @@ def verify_completed_receipt(profile, oci_digest, revision, publisher_run, comma
             envelopes = [envelopes]
     except json.JSONDecodeError:
         envelopes = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+    matching = []
     for envelope in envelopes:
         statement = json.loads(base64.b64decode(envelope.get('payload', ''), validate=True))
         predicate = statement.get('predicate', {})
@@ -139,7 +140,9 @@ def verify_completed_receipt(profile, oci_digest, revision, publisher_run, comma
                   'receiptWorkflow': RECEIPT_WORKFLOW}
         if predicate == wanted and all(predicate.get(k) == v for k, v in expected.items()):
             canonical = json.dumps(predicate, sort_keys=True, separators=(',', ':')).encode()
-            return {**predicate, 'receiptPredicateDigest': 'sha256:'+hashlib.sha256(canonical).hexdigest()}
+            matching.append({**predicate, 'receiptPredicateDigest': 'sha256:'+hashlib.sha256(canonical).hexdigest()})
+    if matching:
+        return min(matching, key=lambda value: (value['runAttempt'], value['receiptPredicateDigest']))
     raise ValueError('successful source-bound publisher completion receipt required')
 
 
