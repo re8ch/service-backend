@@ -210,7 +210,13 @@ class CloudPlatform:
         if reviewed_takeover:
             effective_argv.append("--force-conflicts")
         from plugin_http_transport import kubectl_prefix
-        result = self.runner.run([*kubectl_prefix(self.kubeconfig), *effective_argv], target="re8ch-k3s" if self.cluster_ref == "re8ch" else self.cluster_ref, timeout=timeout, stdin=stdin)
+        from native_writer_fence import hold, kubectl_mutates, require_success
+        if kubectl_mutates(effective_argv):
+            with hold(self):
+                result = self.runner.run([*kubectl_prefix(self.kubeconfig), *effective_argv], target="re8ch-k3s" if self.cluster_ref == "re8ch" else self.cluster_ref, timeout=timeout, stdin=stdin)
+                require_success(result)
+        else:
+            result = self.runner.run([*kubectl_prefix(self.kubeconfig), *effective_argv], target="re8ch-k3s" if self.cluster_ref == "re8ch" else self.cluster_ref, timeout=timeout, stdin=stdin)
         if reviewed_takeover:
             result["fieldOwnershipTakeover"] = reviewed_takeover
         return result
@@ -998,7 +1004,11 @@ SELECT json_build_object(
 
     def _plugin_http_request(self, method: str, path: str, body: bytes | None = None, content_type: str = "application/json") -> dict[str, Any]:
         from plugin_http_transport import request
-        return request(self.kubeconfig, method, path, body, content_type)
+        if method in {'GET', 'HEAD'}:
+            return request(self.kubeconfig, method, path, body, content_type)
+        from native_writer_fence import hold, require_success
+        with hold(self):
+            return require_success(request(self.kubeconfig, method, path, body, content_type))
 
     def _kubectl(self, argv: list[str], stdin: str | None = None) -> dict[str, Any]:
         return self.kubectl_exec(argv, stdin=stdin)
