@@ -5,11 +5,13 @@ import os
 import subprocess
 import sys
 import hashlib
+import time
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
 from github_diagnostics import validate, resolve_public_request
 from job_evidence import EvidenceStore
+from job_evidence_logs import receipt, retained_objects
 
 
 def github(path, body=None):
@@ -77,7 +79,7 @@ def main():
         response = subprocess.run(['kubectl', '--context', context, *args, '--request-timeout=10s', '-o', 'json'],
                                   text=True, capture_output=True, timeout=15)
         if response.returncode:
-            category = 'authentication' if any(v in response.stderr.lower() for v in ('unauthorized', 'credentials', '401')) else 'forbidden' if 'forbidden' in response.stderr.lower() else 'tls' if 'x509' in response.stderr.lower() else 'unavailable'
+            category = 'authentication' if any(v in response.stderr.lower() for v in ('unauthorized', 'credentials', '401')) else 'forbidden' if 'forbidden' in response.stderr.lower() else 'tls' if 'x509' in response.stderr.lower() else 'not-found' if 'notfound' in response.stderr.lower() or 'not found' in response.stderr.lower() else 'unavailable'
             error = RuntimeError('runtime diagnostic read unavailable')
             error.category = category
             raise error
@@ -98,17 +100,41 @@ def main():
     # request-only binding above as an observed deployment digest to the viewer.
     state = 'unavailable'
     report = {'requestId':request['requestId'],'status':state,'ingestion':'pending'}
+    def log_get(path):
+        response = subprocess.run(['kubectl', '--context', context, 'get', '--raw', path, '--request-timeout=10s'],
+                              text=True, capture_output=True, timeout=15)
+        if response.returncode:
+            raise RuntimeError('log receipt unavailable')
+        return response.stdout
     stage = 'job-read'
     try:
-        job = kube('get', 'job', request['job'], '-n', request['namespace'])
+        try:
+            retained = retained_objects(log_get, request['namespace'], request['jobUid'])
+        except Exception:
+            retained = []
+        job_deleted = False
+        try:
+            job = kube('get', 'job', request['job'], '-n', request['namespace'])
+        except RuntimeError as error:
+            if getattr(error, 'category', None) != 'not-found':
+                raise
+            job = next((o for o in retained if o['kind']=='Job' and o['metadata']['uid']==request['jobUid'] and o['metadata']['name']==request['job']), None)
+            if job is None:
+                raise RuntimeError('retained Job unavailable') from None
+            job_deleted = True
         if job['metadata']['uid'] != request['jobUid']:
             raise PermissionError('Job UID mismatch')
         key, = store.begin(operation, [job])
-        store.observe(key, request['cluster'], request['jobUid'], job)
+        store.observe(key, request['cluster'], request['jobUid'], job, deleted=job_deleted)
         stage = 'pod-read'
         pods = kube('get', 'pods', '-n', request['namespace'], '-l', 'batch.kubernetes.io/controller-uid=' + request['jobUid'], '--chunk-size=100')
         if pods.get('metadata', {}).get('continue') or len(pods['items']) > 64:
             raise RuntimeError('Pod evidence exceeds bound')
+        live_uids = {p['metadata']['uid'] for p in pods['items']}
+        for pod in retained:
+            if pod['kind'] == 'Pod' and pod['metadata']['uid'] not in live_uids:
+                store.observe(key, request['cluster'], request['jobUid'], pod)
+                store.observe(key, request['cluster'], request['jobUid'], pod, deleted=True)
         for pod in pods['items']:
             store.observe(key, request['cluster'], request['jobUid'], pod)
         def object_events(uid):
@@ -123,14 +149,38 @@ def main():
             for event_group in pool.map(object_events, object_uids):
                 for event_row in event_group:
                     store.event(key, request['cluster'], event_row)
+        stage = 'log-receipt'
+        snapshot = store.read(key, subject='log-receipt', tenant=None, operator=True)
+        def attempt_receipt(item):
+            uid, attempt = item
+            deadline = time.monotonic() + 90
+            delay = 1
+            while True:
+                result = receipt(log_get, request['namespace'], request['jobUid'], attempt['containers'],
+                                 created_at=job['metadata']['creationTimestamp'])
+                if result['state'] != 'pending':
+                    return uid, result
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return uid, {'state':'failed','category':'no-searchable-records'}
+                time.sleep(min(delay, remaining))
+                delay = min(delay * 2, 15)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for uid, result in pool.map(attempt_receipt, snapshot['attempts'].items()):
+                store.ingest(key, result['state'], pod_uid=uid, stream_ref=result.get('streamRef'), category=result.get('category'))
+        if not snapshot['attempts']:
+            store.ingest(key, 'failed')
         report = store.read(key, subject='github-' + str(comment['user']['id']), tenant=None, operator=True)
         for field in ('releaseDigest', 'releaseId', 'workflow'):
             report.pop(field, None)
         report['status'] = state = 'observed'
     except Exception as error:
         # Fixed classifications only, never raw responses or command strings.
-        report = {'requestId':request['requestId'],'status':'unavailable','ingestion':'pending',
+        report = {'requestId':request['requestId'],'status':'unavailable','ingestion':{'state':'failed','streamRef':None},
                   'failureStage':stage,'failureCategory':getattr(error,'category','projection-or-read-failed')}
+    import datetime as dt
+    report.setdefault('expiresAt', (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=14)).isoformat())
+    report['requestId'] = request['requestId']
     report['requesterId'] = comment['user']['id']
     report['sourceCommentId'] = event.get('comment', {}).get('id')
     report['queryRunId'] = os.environ['GITHUB_RUN_ID']
@@ -154,7 +204,7 @@ def main():
         query('mutation($project:ID!,$title:String!,$body:String!){addProjectV2DraftIssue(input:{projectId:$project,title:$title,body:$body}){projectItem{id}}}', project=project['id'], title=title, body=body)
     # Only fixed status and an authorized private Project link reach the Issue.
     reply_marker = '<!-- ' + marker + ' -->'
-    public_body = reply_marker + '\nDiagnostic query: **' + state + '**. Evidence: https://github.com/orgs/' + policy['projectOwner'] + '/projects/' + str(policy['projectNumber']) + '\nLog ingestion is not acknowledged by this query.'
+    public_body = reply_marker + '\nDiagnostic query: **' + state + '**. Evidence: https://github.com/orgs/' + policy['projectOwner'] + '/projects/' + str(policy['projectNumber']) + '\nLog ingestion: **' + report.get('ingestion', {}).get('state', 'failed') + '**.'
     comments = github(f"repos/{repo}/issues/{request['issue']}/comments?per_page=100")
     if len(comments) == 100:
         raise RuntimeError('diagnostic reply lookup exceeds bound')

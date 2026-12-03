@@ -389,7 +389,7 @@ unit_defaults:
   - operations/ci/unit_report.py
 validation_units:
   tests/test_github_diagnostics.py:
-    sources: [operations/releases/github_diagnostics.py, operations/releases/github_diagnostics_run.py, operations/releases/github_diagnostics_kubeconfig.py]
+    sources: [operations/releases/github_diagnostics.py, operations/releases/github_diagnostics_run.py, operations/releases/github_diagnostics_kubeconfig.py, operations/releases/github_diagnostics_retention.py, operations/releases/job_evidence_logs.py]
     data: []
     helpers: []
     tools: [python]

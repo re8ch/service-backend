@@ -27,3 +27,28 @@ roleRef:
   kind: Role
   apiGroup: rbac.authorization.k8s.io
   name: github-job-diagnostics
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: github-job-log-receipts
+  namespace: observability-system
+rules:
+  - apiGroups: ['']
+    resources: [services/proxy]
+    resourceNames: ['http:vlsingle-re8ch-logs:9428']
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: github-job-log-receipts
+  namespace: observability-system
+subjects:
+  - kind: Group
+    apiGroup: rbac.authorization.k8s.io
+    name: re8ch:credential-contract:node-observer
+roleRef:
+  kind: Role
+  apiGroup: rbac.authorization.k8s.io
+  name: github-job-log-receipts
