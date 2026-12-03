@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PROFILES = {
     'initial-journal-install': ('release-transaction-journal-bootstrap.yaml', 'ai-operations'),
     'initial-projection-consumer': ('release-projection-consumer-bootstrap.yaml', 'api-conformance-runners'),
+    'initial-projection-controller': ('release-projection-controller-bootstrap.yaml', 'api-conformance-system'),
 }
 REGISTRY = 'oci://ghcr.io/re8ch/service-backend-release/platform-root-'
 WORKFLOW = '.github/workflows/platform-root-bootstrap.yml'
@@ -46,9 +47,13 @@ def objects(profile):
             ('core','Service','re8ch-release-journal'), ('core','ServiceAccount','re8ch-release-journal'),
             ('networking.k8s.io','NetworkPolicy','re8ch-release-journal'),
             ('rbac.authorization.k8s.io','Role','main-tenant-runtime-ai-operations')]}
-    else:
+    elif profile=='initial-projection-consumer':
         expected = {f'{group}/{kind}/api-conformance-runners/release-projection-consumer' for group, kind in
                     [('core','ServiceAccount'), ('rbac.authorization.k8s.io','Role'), ('rbac.authorization.k8s.io','RoleBinding')]}
+    else:
+        expected = {'apiextensions.k8s.io/CustomResourceDefinition/_/apiconformanceruns.conformance.re8ch.com',
+                    'core/ConfigMap/api-conformance-system/api-conformance-code-c7m4gf45g6',
+                    'rbac.authorization.k8s.io/Role/api-conformance-system/agent-runtime-domain-api-conformance-system'}
     if len(docs) != len(expected) or {object_identity(d) for d in docs} != expected:
         raise ValueError('fixed initial inventory differs')
     state = {'apiVersion':'v1','kind':'ConfigMap','metadata':{
@@ -69,10 +74,10 @@ def contract(profile):
             'signer':'https://github.com/re8ch/service-backend/'+WORKFLOW+'@refs/heads/main',
             'issuer':'https://token.actions.githubusercontent.com'},
         'authorization':{'fieldManager':('re8ch-release/main-tenant-runtime-ai-operations' if profile=='initial-journal-install'
-                                         else 're8ch-release/platform-root-initial-projection-consumer'),
+                                         else 're8ch-release/platform-root-'+profile),
             'resources':sorted({object_identity(d).split('/')[0]+'/'+d['kind'] for d in docs}),
-            'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':False,'requireExisting':False,
-            'forceConflictObjects':[object_identity(d) for d in docs if d['kind']=='Role']},
+            'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile=='initial-projection-controller','requireExisting':False,
+            'forceConflictObjects':[object_identity(d) for d in docs if d['kind'] in {'Role','CustomResourceDefinition'}]},
         'inventory':{'digest':digest(canonical([object_identity(d) for d in docs]))},
         'lifecycle':{'prune':False,'healthTimeoutSeconds':300,'protectedKinds':['Namespace','Secret','PersistentVolumeClaim'],
                      'deletionAllowlist':[]}}}
@@ -173,9 +178,15 @@ def readback(executor, profile):
     identities = []
     for desired in objects(profile):
         meta = desired['metadata']
-        live = json.loads(executor.command(['kubectl','get',desired['kind'],meta['name'],'-n',meta['namespace'],'-o','json']).stdout)
+        live = json.loads(executor.command(['kubectl','get',desired['kind'],meta['name'],*(['-n',meta['namespace']] if meta.get('namespace') else []),'-o','json']).stdout)
         if not live.get('metadata', {}).get('uid') or not contains(live, desired):
             raise ValueError('fixed initial readback differs: '+object_identity(desired))
+        if desired['kind']=='ConfigMap' and 'data' in desired:
+            if live.get('data')!=desired['data'] or live.get('binaryData'):
+                raise ValueError('initial controller code bytes differ')
+        if desired['kind']=='CustomResourceDefinition':
+            if [(v['name'],v.get('schema')) for v in live['spec']['versions']] != [(v['name'],v.get('schema')) for v in desired['spec']['versions']]:
+                raise ValueError('initial CRD schema differs')
         if desired['kind'] in {'Role','RoleBinding'}:
             for field in ['rules','subjects','roleRef']:
                 if live.get(field) != desired.get(field):

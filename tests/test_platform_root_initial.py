@@ -19,7 +19,7 @@ def test_fixed_initial_profile_roundtrip(profile, tmp_path):
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is False
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile=='initial-projection-controller')
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -165,3 +165,17 @@ def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tm
     assert second['outcome'] == 'no-op'
     assert second['consumerVerified'] is False and second['runtimeHealthVerified'] is False
     assert not writes
+
+
+def test_controller_seed_reuses_main_snapshot_exact_code_and_crd():
+    import yaml
+    selected = initial.objects('initial-projection-controller')
+    snapshot = {initial.object_identity(d):d for d in yaml.safe_load_all((ROOT/'clusters/re8ch/domains/agent-runtime/resources.yaml').read_text()) if d}
+    for desired in selected:
+        if desired['kind']=='CustomResourceDefinition' or (desired['kind']=='ConfigMap' and 'data' in desired):
+            assert snapshot[initial.object_identity(desired)] == desired
+    role = next(d for d in selected if d['kind']=='Role')
+    assert all(not {'create','delete','*'}.intersection(rule['verbs']) for rule in role['rules'])
+    contract = initial.contract('initial-projection-controller')
+    assert contract['spec']['authorization']['allowClusterScoped'] is True
+    assert [d['metadata']['name'] for d in selected if not d['metadata'].get('namespace')] == ['apiconformanceruns.conformance.re8ch.com']
