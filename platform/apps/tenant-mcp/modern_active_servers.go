@@ -13,6 +13,7 @@ type activeMCPServer struct {
 	server       *mcp.Server
 	identity     identity
 	dynamic      []string
+	epoch        string
 	projectionMu sync.Mutex
 	requests     int
 }
@@ -73,13 +74,29 @@ func (a *activeMCPServers) refreshCatalog(s *server, tenant string) bool {
 		}
 	}
 	a.mu.Unlock()
+	type snapshot struct {
+		entries []mcpCatalogEntry
+		err     error
+	}
+	byTenant := map[string]snapshot{}
+	succeeded := true
 	for _, entry := range entries {
-		entry.projectionMu.Lock()
-		next, err := s.registerCatalogProjection(entry.server, entry.identity)
-		if err != nil {
-			entry.projectionMu.Unlock()
-			return false
+		view, ok := byTenant[entry.identity.Tenant]
+		if !ok {
+			view.entries, view.err = s.projectionEntries(context.Background(), entry.identity.Tenant)
+			byTenant[entry.identity.Tenant] = view
 		}
+		if view.err != nil {
+			succeeded = false
+			continue
+		}
+		entry.projectionMu.Lock()
+		epoch := projectionEpoch(view.entries)
+		if entry.epoch == epoch {
+			entry.projectionMu.Unlock()
+			continue
+		}
+		next := s.installCatalogProjection(entry.server, entry.identity, view.entries)
 		retained := map[string]bool{}
 		for _, name := range next {
 			retained[name] = true
@@ -94,7 +111,8 @@ func (a *activeMCPServers) refreshCatalog(s *server, tenant string) bool {
 			entry.server.RemoveTools(removed...)
 		}
 		entry.dynamic = next
+		entry.epoch = epoch
 		entry.projectionMu.Unlock()
 	}
-	return true
+	return succeeded
 }
