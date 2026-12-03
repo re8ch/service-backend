@@ -69,7 +69,7 @@ def test_identity_egress_is_restricted_to_declared_identity_consumers():
     docs = documents(ROOT / "clusters/re8ch/components/egress-fabric/identity-egress.yaml")
     policy = next(item for item in docs if item["kind"] == "NetworkPolicy")
     rule = policy["spec"]["ingress"][0]
-    dex_source, auth_source, flux_source, conformance_source, agent_town_source = rule["from"]
+    dex_source, auth_source, flux_source, conformance_source = rule["from"]
     assert dex_source["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"] == "dex"
     expression = dex_source["podSelector"]["matchExpressions"][0]
     assert expression == {
@@ -92,12 +92,19 @@ def test_identity_egress_is_restricted_to_declared_identity_consumers():
         "podSelector": {
             "matchLabels": {"app.kubernetes.io/name": "api-conformance-controller"}},
     }
+    agent_town_policy = next(
+        item for item in docs
+        if item["kind"] == "NetworkPolicy"
+        and item["metadata"]["name"] == "identity-egress-agent-town")
+    agent_town_source = agent_town_policy["spec"]["ingress"][0]["from"][0]
     assert agent_town_source == {
         "namespaceSelector": {
             "matchLabels": {"kubernetes.io/metadata.name": "tenant-infrastructure"}},
         "podSelector": {
             "matchLabels": {"app": "agent-federation-controller"}},
     }
+    assert agent_town_policy["spec"]["ingress"][0]["ports"] == [
+        {"port": 17893, "protocol": "TCP"}]
 
 
 def test_identity_egress_is_reachable_from_the_cluster_root_overlay():
