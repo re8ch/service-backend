@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 import urllib.parse
 import urllib.request
 
@@ -54,14 +55,16 @@ def evidence(env):
 AUDIENCE = "https://operate.tools.re8ch.com/v1/gitops/transactions"
 
 
-def callback(env, action, *, open_url=urllib.request.urlopen):
+def callback(env, action, *, open_url=urllib.request.urlopen, clock=time.monotonic, sleep=time.sleep):
     value = correlation(env, allow_unreserved=action == "execute-start")
     if value is None:
         return
-    if action not in {"execute-start", "result"}:
+    if action not in {"execute-start", "result", "verify"}:
         raise ValueError("unsupported transaction checkpoint")
     payload = {"action": action, "transactionDigest": value["TRANSACTION_DIGEST"],
                "attemptId": value["TRANSACTION_ATTEMPT_ID"]}
+    if action == "verify":
+        payload.pop("attemptId")
     if action == "result":
         path = Path(env["RUNNER_TEMP"]) / "result.json"
         outcome = "partial-or-unknown"
@@ -85,8 +88,18 @@ def callback(env, action, *, open_url=urllib.request.urlopen):
             AUDIENCE + "/" + value["TRANSACTION_ID"] + "/checkpoints",
             data=json.dumps(payload).encode(), method="POST",
             headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
-        with open_url(request, timeout=15) as response:
-            acknowledgement = json.load(response)
+        deadline = clock() + 180
+        while True:
+            with open_url(request, timeout=15) as response:
+                status = getattr(response, 'status', 200)
+                acknowledgement = json.load(response)
+            if action != "verify" or status != 202:
+                break
+            if clock() >= deadline:
+                raise ValueError("consumer verification remains pending")
+            # The same immutable attempt polls one existing conformance Run;
+            # it never starts a replacement Job after an uncertain response.
+            sleep(min(3, max(0, deadline - clock())))
         if action == "execute-start" and env.get("GITHUB_ENV"):
             attempt = (acknowledgement.get("attemptId") or acknowledgement.get("attempt", {}).get("id")
                        or (acknowledgement.get("attempts") or [{}])[-1].get("id"))
@@ -96,6 +109,21 @@ def callback(env, action, *, open_url=urllib.request.urlopen):
                 handle.write("TRANSACTION_ATTEMPT_ID=" + attempt + "\n")
     except Exception:
         raise ValueError("transaction checkpoint unavailable; inspect status before retry") from None
+
+
+def unified_validate(env, root=Path(".")):
+    if env.get("CONTRACT") != "contracts/releases/api-conformance-runner-projection.yaml":
+        raise ValueError("unified transaction path requires the reviewed sandbox ReleaseContract")
+    selected = env.get("REUSE_DIGEST", "") or env.get("REUSE_SOURCE_COMMIT", "")
+    if selected and (not re.fullmatch(r"sha256:[0-9a-f]{64}", env.get("REUSE_DIGEST", ""))
+                     or not re.fullmatch(r"[0-9a-f]{40}", env.get("REUSE_SOURCE_COMMIT", ""))):
+        raise ValueError("reuse requires an immutable digest and certified source commit")
+    value = correlation(env)
+    if (selected or value) and (env.get("ROLLBACK_DRILL") != "false" or env.get("ROLLBACK_AUTHORIZATION")):
+        raise ValueError("transaction resume cannot select rollback or canary mutation")
+    if value and not selected:
+        raise ValueError("transaction resume cannot rebuild its signed artifact")
+    validate_closure(env, root)
 
 
 def validate_closure(env, root=Path(".")):
@@ -156,7 +184,7 @@ def registration_inputs(env, root=Path(".")):
     provenance = contract["spec"]["provenance"]
     return {"releaseId": release_id, "clusterRef": target["cluster"], "namespace": target["namespace"],
             "clusterBindingDigest": scope["clusterBindingDigest"],
-            "authority": contract["spec"]["authorityDomain"], "contractDigest": contract_digest,
+            "authority": contract["spec"].get("authorityDomain", "api-conformance"), "contractDigest": contract_digest,
             "artifact": {"reference": env["OCI_REFERENCE"] + "@" + artifact_digest,
                          "payloadDigest": metadata["payloadDigest"], "sourceCommit": env["GITHUB_SHA"],
                          "signer": provenance["signer"], "issuer": provenance["issuer"]},
@@ -191,7 +219,7 @@ def register(env, *, root=Path("."), open_url=urllib.request.urlopen):
 
 if __name__ == '__main__':
     command = sys.argv[1]
-    if command in {"execute-start", "result"}:
+    if command in {"execute-start", "result", "verify"}:
         callback(os.environ, command)
     else:
-        {"validate": validate, "evidence": evidence, "register": register, "closure": validate_closure}[command](os.environ)
+        {"validate": validate, "evidence": evidence, "register": register, "closure": validate_closure, "unified-validate": unified_validate}[command](os.environ)

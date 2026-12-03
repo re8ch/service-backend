@@ -359,15 +359,19 @@ def release_admin_identity(header: str) -> bool:
 def release_dispatch_inputs(body):
     if (not isinstance(body, dict) or set(body) != {"repository", "workflow", "ref", "inputs"}
             or body["repository"] != "re8ch/service-backend"
-            or body["workflow"] != "main-domain-release.yml" or body["ref"] != "main"):
+            or body["workflow"] not in {"main-domain-release.yml", "unified-release.yml"} or body["ref"] != "main"):
         raise ValueError("invalid release dispatch authority")
     inputs = body["inputs"]
-    fields = {"contract", "execute", "mode", "reuse_digest", "reuse_source_commit",
+    unified = body["workflow"] == "unified-release.yml"
+    fields = {"contract", "execute", "reuse_digest", "reuse_source_commit",
               "transaction_id", "transaction_digest", "transaction_attempt_id"}
+    if not unified:
+        fields.add("mode")
     if (not isinstance(inputs, dict) or set(inputs) != fields
-            or inputs["execute"] is not True or inputs["mode"] != "publish"):
+            or inputs["execute"] is not True or (not unified and inputs["mode"] != "publish")):
         raise ValueError("invalid release dispatch inputs")
-    patterns = {"contract": r"contracts/releases/main-domain/[a-z0-9][a-z0-9-]*\.yaml",
+    patterns = {"contract": (r"contracts/releases/api-conformance-runner-projection\.yaml" if unified
+                              else r"contracts/releases/main-domain/[a-z0-9][a-z0-9-]*\.yaml"),
                 "reuse_digest": r"sha256:[0-9a-f]{64}", "reuse_source_commit": r"[0-9a-f]{40}",
                 "transaction_id": r"txn_[0-9a-f]{64}", "transaction_digest": r"sha256:[0-9a-f]{64}",
                 "transaction_attempt_id": r"attempt_[0-9a-f]{64}"}
@@ -396,11 +400,21 @@ def claim_release_dispatch(inputs, authorization):
     journal = call("GET")
     immutable = journal["inputs"]
     attempt = journal["attempts"][-1]
+    unified = inputs["contract"] == "contracts/releases/api-conformance-runner-projection.yaml"
+    expected_contract = ("contracts/releases/api-conformance-runner-projection.yaml" if unified
+                         else "contracts/releases/main-domain/" + immutable["releaseId"] + ".yaml")
+    if unified and (immutable["releaseId"] != "api-conformance-runner-projection"
+            or immutable["clusterRef"] != "re8ch" or immutable.get("namespace") != "api-conformance-runners"
+            or immutable["authority"] != "api-conformance"
+            or immutable["artifact"]["reference"].rsplit("@", 1)[0] != "oci://ghcr.io/re8ch/service-backend-release/api-conformance-runner-projection"
+            or immutable["artifact"]["signer"] != "https://github.com/re8ch/service-backend/.github/workflows/unified-release.yml@refs/heads/main"
+            or immutable["artifact"]["issuer"] != "https://token.actions.githubusercontent.com"):
+        raise ValueError("sandbox release authority differs")
     if (journal["transactionDigest"] != inputs["transaction_digest"]
             or journal["state"] != "AwaitingApproval" or attempt["id"] != inputs["transaction_attempt_id"]
             or immutable["artifact"]["reference"].rsplit("@", 1)[1] != inputs["reuse_digest"]
             or immutable["artifact"]["sourceCommit"] != inputs["reuse_source_commit"]
-            or "contracts/releases/main-domain/" + immutable["releaseId"] + ".yaml" != inputs["contract"]):
+            or expected_contract != inputs["contract"]):
         raise ValueError("journal reservation mismatch")
     claimed = call("POST", "/dispatch-claim", {
         "transactionDigest": inputs["transaction_digest"], "attemptId": inputs["transaction_attempt_id"]})
@@ -454,7 +468,7 @@ class WebhookHandler(BaseHTTPRequestHandler):
             return reply(400, {"error": "release_dispatch_invalid_request"})
         try:
             claim_release_dispatch(inputs, self.headers.get("Authorization", ""))
-            dispatch_github_workflow("re8ch/service-backend", "main-domain-release.yml", "main", inputs)
+            dispatch_github_workflow("re8ch/service-backend", body["workflow"], "main", inputs)
         except Exception:
             # A lost GitHub response may already have dispatched. Never retry here.
             return reply(503, {"error": "release_dispatch_outcome_unknown"})

@@ -125,28 +125,49 @@
           "maxLength": 512
         },
         "consumerExpectation": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "descriptorEpoch",
-            "schemaHash",
-            "tool"
-          ],
-          "properties": {
-            "descriptorEpoch": {
-              "type": "string",
-              "pattern": "^sha256:[0-9a-f]{64}$"
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "descriptorEpoch",
+                "schemaHash",
+                "tool"
+              ],
+              "properties": {
+                "descriptorEpoch": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                },
+                "schemaHash": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "tool": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                }
+              }
             },
-            "schemaHash": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{64}$"
-            },
-            "tool": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 512
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "schemaHash"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "release-projection"
+                },
+                "schemaHash": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
             }
-          }
+          ]
         }
       }
     },
@@ -478,66 +499,175 @@
           "maxLength": 512
         },
         "consumer": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "descriptorEpoch",
-            "schemaHash",
-            "tool",
-            "freshSession",
-            "consumerAcknowledged",
-            "invocationPassed",
-            "denialPassed",
-            "catalogComplete",
-            "sessionRef",
-            "invocationRef",
-            "denialRef"
-          ],
-          "properties": {
-            "descriptorEpoch": {
-              "type": "string",
-              "pattern": "^sha256:[0-9a-f]{64}$"
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "descriptorEpoch",
+                "schemaHash",
+                "tool",
+                "freshSession",
+                "consumerAcknowledged",
+                "invocationPassed",
+                "denialPassed",
+                "catalogComplete",
+                "sessionRef",
+                "invocationRef",
+                "denialRef"
+              ],
+              "properties": {
+                "descriptorEpoch": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                },
+                "schemaHash": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "tool": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                },
+                "freshSession": {
+                  "const": true
+                },
+                "consumerAcknowledged": {
+                  "const": true
+                },
+                "invocationPassed": {
+                  "const": true
+                },
+                "denialPassed": {
+                  "const": true
+                },
+                "catalogComplete": {
+                  "const": true
+                },
+                "sessionRef": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                },
+                "invocationRef": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                },
+                "denialRef": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                }
+              }
             },
-            "schemaHash": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{64}$"
-            },
-            "tool": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 512
-            },
-            "freshSession": {
-              "const": true
-            },
-            "consumerAcknowledged": {
-              "const": true
-            },
-            "invocationPassed": {
-              "const": true
-            },
-            "denialPassed": {
-              "const": true
-            },
-            "catalogComplete": {
-              "const": true
-            },
-            "sessionRef": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 512
-            },
-            "invocationRef": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 512
-            },
-            "denialRef": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 512
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "schemaHash",
+                "status",
+                "runUid",
+                "runCreatedAt",
+                "startedAt",
+                "observedAt",
+                "transactionDigest",
+                "attemptId",
+                "artifactDigest",
+                "payloadDigest",
+                "clusterBindingDigest",
+                "readbackPassed",
+                "invocationPassed",
+                "denialPassed",
+                "jobUid",
+                "sourceCommit"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "release-projection"
+                },
+                "schemaHash": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "status": {
+                  "const": "passed"
+                },
+                "runUid": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "runCreatedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "startedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "observedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "transactionDigest": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                },
+                "attemptId": {
+                  "type": "string",
+                  "pattern": "^attempt_[0-9a-f]{64}$"
+                },
+                "artifactDigest": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                },
+                "payloadDigest": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                },
+                "clusterBindingDigest": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                },
+                "readbackPassed": {
+                  "const": true
+                },
+                "invocationPassed": {
+                  "const": true
+                },
+                "denialPassed": {
+                  "const": true
+                },
+                "jobUid": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "sourceCommit": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{40}$"
+                }
+              }
             }
-          }
+          ]
+        }
+      }
+    },
+    "consumerVerification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "runRef"
+      ],
+      "properties": {
+        "state": {
+          "const": "Pending"
+        },
+        "runRef": {
+          "type": "string",
+          "pattern": "^apiconformance://api-conformance-system/release-projection-[0-9a-f]{32}/[0-9a-f-]{36}$"
         }
       }
     }
