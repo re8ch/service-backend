@@ -214,3 +214,12 @@ def test_real_api_resource_version_race_is_not_automatically_retried(local_execu
     assert handoff.classify(handoff.read_crd(executor))=='original'
     assert handoff.execute(executor,plan,initial.contract(handoff.PROFILE),tmp_path)['outcome']=='applied'
     assert len(executor.crd_writes)==3
+
+
+def test_module_rejects_contract_scope_before_any_api_call(tmp_path):
+    contract=initial.contract(handoff.PROFILE)
+    contract['spec']['target']['namespace']='unreviewed'
+    class NoCalls:
+        def command(self,*args,**kwargs):raise AssertionError('must reject before API')
+    plan={'ownershipHandoff':{'object':handoff.IDENTITY,'uid':'runtime-only','policyDigest':digest(canonical(handoff.policy()))}}
+    with pytest.raises(Exception):handoff.execute(NoCalls(),plan,contract,tmp_path)

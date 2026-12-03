@@ -207,6 +207,10 @@ def state_proof(value):
 
 def execute(executor,plan,contract,root):
     locked=policy();binding=plan['ownershipHandoff']
+    validate_schema(contract,'release-contract.schema.json')
+    if (contract['metadata']['name']!='platform-root-'+PROFILE or
+            contract['spec']['authorization'].get('ownershipHandoff')!={'policyPath':POLICY_PATH,'policyDigest':digest(canonical(locked))}):
+        raise ValueError('explicit fixed handoff contract is required')
     if binding['object']!=IDENTITY or binding['policyDigest']!=digest(canonical(locked)):
         raise ValueError('reviewed handoff policy differs')
     uid=binding['uid'];manager=contract['spec']['authorization']['fieldManager']
