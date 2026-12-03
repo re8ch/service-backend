@@ -187,7 +187,10 @@ def test_toolhive_mcp_workloads_match_capacity_and_node_local_policy():
     assert {item["name"]: item["replicas"] for item in publications} == {"re8ch-native": 1}
     native = publications[0]
     assert native["resourceUrl"] == "https://tools.service.re8ch.com/tenant-native/mcp"
-    assert native["workloads"] == [{"name": "re8ch-catalog-runtime-backend"}]
+    assert native["workloads"] == [
+        {"name": "re8ch-catalog-runtime-backend"},
+        {"name": "mobile-control-gateway-backend"},
+    ]
     toolhive = release["spec"]["values"]["toolhive"]
     assert toolhive["placement"]["nodeSelector"] == {
         "scheduling.re8ch.com/pool-service-core-r640": "true",

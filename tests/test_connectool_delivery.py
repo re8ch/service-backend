@@ -51,7 +51,10 @@ def test_flux_consumes_pinned_signed_public_oci_chart():
     assert native["replicas"] == 1
     assert native["allowSingleReplicaWhenCapacityLimited"] is True
     assert native["resourceUrl"] == "https://tools.service.re8ch.com/tenant-native/mcp"
-    assert native["workloads"] == [{"name": "re8ch-catalog-runtime-backend"}]
+    assert native["workloads"] == [
+        {"name": "re8ch-catalog-runtime-backend"},
+        {"name": "mobile-control-gateway-backend"},
+    ]
     assert native["outgoingAuth"]["default"] == {
         "type": "externalAuthConfigRef",
         "externalAuthConfigRef": {"name": "tenant-vmcp-backend-auth"},
