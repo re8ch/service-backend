@@ -46710,6 +46710,7 @@ rules:
   - create
   - update
   - patch
+  - delete
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -49237,6 +49238,15 @@ kind: ConfigMap
 metadata:
   name: api-conformance-code-c7m4gf45g6
   namespace: api-conformance-system
+---
+apiVersion: v1
+data:
+  policy.json: |
+    {"tenants":{"re8ch":["re8ch/mobile-device-remote-operations"]}}
+kind: ConfigMap
+metadata:
+  name: github-source-credential-policy
+  namespace: credential-broker
 ---
 apiVersion: v1
 data:
