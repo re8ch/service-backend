@@ -234,7 +234,7 @@ releases:
     namespace: null
   values:
     inlinePresent: true
-    inlineSha256: sha256:aa8dbaa3abca80cc9f42650cd67205ef84ba0c75bbfd873dce04f9e0dbaf1197
+    inlineSha256: sha256:d3c135591834e49fdf972452f7c7fc8864ac2d65b4356f67407409195d6f022a
     references: []
   lifecycle:
     install:
@@ -254,7 +254,7 @@ releases:
     dependsOn: []
   maxHistory: null
   serviceAccountName: null
-  declarationSha256: sha256:a6d6a5675eb4965e5b7b2078408db15114026f9140b3929a95e0afa6189728f5
+  declarationSha256: sha256:bf37eb2753598ff47e44322e6e576421e19637ab55b84405842348752c86951e
   occurrences:
   - file: platform/connectool/release.yaml
     document: 2
