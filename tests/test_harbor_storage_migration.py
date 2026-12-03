@@ -48,8 +48,45 @@ def test_local_primary_and_oss_backup_share_the_same_registry_prefix():
     backup_container = backup["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
     backup_env = {item["name"]: item["value"] for item in backup_container["env"]}
     assert backup_env["S3_ENDPOINT_URL"] == "https://oss-cn-hangzhou.aliyuncs.com"
+    assert backup_env["AWS_DEFAULT_REGION"] == "cn-hangzhou"
+    assert backup["spec"]["suspend"] is False
+    backup_pod = backup["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    backup_volumes = {item["name"]: item for item in backup_pod["volumes"]}
+    assert backup_volumes["harbor-registry-data"]["persistentVolumeClaim"] == {
+        "claimName": "harbor-registry-cephfs"
+    }
     migration = yaml.safe_load((HARBOR / "harbor-oss-to-local-migration.yaml").read_text())
     migration_script = migration["spec"]["template"]["spec"]["containers"][0]["command"][-1]
     assert 'prefix="${S3_PREFIX:-harbor-registry}"' in backup_script
     assert '"s3://${bucket}/${prefix}/registry"' in backup_script
     assert 'prefix="${S3_PREFIX:-harbor-registry}/registry"' in migration_script
+    assert "head-bucket" not in backup_script
+    assert "/source/config" not in backup_script
+
+
+def test_registry_runtime_uses_cephfs_and_renders_filesystem_config():
+    resources = [
+        item
+        for item in yaml.safe_load_all((HARBOR / "harbor-registry-app.yaml").read_text())
+        if item
+    ]
+    deployments = {
+        item["metadata"]["name"]: item
+        for item in resources
+        if item["kind"] == "Deployment"
+    }
+    for name in ("harbor-registry", "harbor-registryctl"):
+        pod = deployments[name]["spec"]["template"]["spec"]
+        volumes = {item["name"]: item for item in pod["volumes"]}
+        assert volumes["harbor-data"]["persistentVolumeClaim"] == {
+            "claimName": "harbor-registry-cephfs"
+        }
+        container = pod["containers"][0]
+        mounts = {item["name"]: item for item in container["volumeMounts"]}
+        assert mounts["harbor-data"] == {"name": "harbor-data", "mountPath": "/storage"}
+        assert mounts["effective-registry-config"]["mountPath"] == "/etc/registry"
+        init = pod["initContainers"][0]
+        script = init["command"][-1]
+        assert 'print "  filesystem:"' in script
+        assert 'print "    rootdirectory: /storage"' in script
+        assert "! grep -q '^  oss:$'" in script
