@@ -50,8 +50,13 @@ prove() {
     }
     args+=(--from-resolve "$denied")
   fi
-  oras cp --recursive "${args[@]}" "$image" --to-oci-layout "$work/$name:proof" >/dev/null
-  python3 "$script_dir/verify-image-evidence.py" layout "$work/$name" "$digest" > "$output"
+  # Ordinary OCI image copy already follows the index, platform manifests,
+  # configs and layers (including indexed BuildKit attestations). --recursive
+  # additionally traverses external referrers; those have independent transfer,
+  # discovery and signature proofs below and are not runtime image bytes.
+  oras cp "${args[@]}" "$image" --to-oci-layout "$work/$name:proof" >/dev/null
+  python3 "$script_dir/verify-image-evidence.py" layout "$work/$name" "$digest" > "$work/$name-proof.json"
+  jq '. + {proofScope:"image-and-indexed-attestations"}' "$work/$name-proof.json" > "$output"
   if [[ "$name" == source ]]; then
     jq '. + {harborDeniedForClient:true,harborFailureClass:"connection_refused"}' "$output" > "$work/source-proof.json"
     cp "$work/source-proof.json" "$output"

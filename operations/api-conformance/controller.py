@@ -325,6 +325,10 @@ def collect_runs(targets: dict[str, dict]) -> None:
         job = jobs.get(run["metadata"]["name"])
         if not job or not (job.get("status", {}).get("succeeded") or job.get("status", {}).get("failed")):
             continue
+        if run['spec'].get('mode') == 'probe':
+            from release_projection_controller import collect
+            collect(run, job, kube_request, patch_status)
+            continue
         text = pod_log(run["metadata"]["name"])
         try:
             report = project_report(json.loads(next(line for line in reversed(text.splitlines()) if line.startswith("{"))), run)
@@ -471,6 +475,16 @@ def reconcile() -> None:
     for run in active:
         phase = run.get("status", {}).get("phase", "Pending")
         if phase != "Pending" or run.get("spec", {}).get("trigger") != "manual":
+            continue
+        if run.get('spec', {}).get('mode') == 'probe':
+            if len(running) < 2:
+                from release_projection_controller import submit
+                try:
+                    submit(run, kube_request, patch_status)
+                except ValueError:
+                    patch_status('apiconformanceruns', run['metadata']['name'],
+                                 {'phase': 'Failed', 'finishedAt': timestamp(), 'reason': 'invalid_projection_probe'})
+                return
             continue
         target = targets.get(run.get("spec", {}).get("targetRef"))
         mode = run.get("spec", {}).get("mode")

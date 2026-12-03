@@ -35,6 +35,7 @@ CLOUD_JOBS = {
     ".github/workflows/tenant-go-release.yml": {"tenant-go-validate", "release", "finalize"},
     ".github/workflows/postgresql-provider-release.yml": {"validate", "release"},
     ".github/workflows/main-domain-release.yml": {"validate", "verify-reuse", "compile-sign", "execute"},
+    ".github/workflows/unified-release.yml": {"validate", "verify-reuse"},
     ".github/workflows/main-domain-reconcile.yml": {"select", "reconcile"},
     ".github/workflows/commerce-go-release.yml": {"release"},
     ".github/workflows/auth-gateway-image-release.yml": {"release"},
@@ -106,6 +107,10 @@ def tenant_cutover_gate(path: Path, job_name: str, document: dict, job: dict) ->
     dispatch = triggers.get('workflow_dispatch') if isinstance(triggers, dict) else None
     mode = ((dispatch or {}).get('inputs') or {}).get('mode') if isinstance(dispatch, dict) else None
     expected_condition = {
+        'catalog-probe': (
+            "github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' "
+            "&& inputs.mode == 'catalog-probe'"
+        ),
         'cutover': (
             "github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' "
             "&& inputs.mode == 'cutover'"

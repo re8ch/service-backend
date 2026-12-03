@@ -48,7 +48,9 @@ class ProtectedResumeDispatcher:
         release_id = inputs['releaseId']
         if not re.fullmatch(r'[a-z0-9]([-a-z0-9]*[a-z0-9])?', release_id):
             raise ValueError('invalid release identity')
-        relative = 'contracts/releases/main-domain/' + release_id + '.yaml'
+        relative = ('contracts/releases/api-conformance-runner-projection.yaml'
+                    if release_id == 'api-conformance-runner-projection'
+                    else 'contracts/releases/main-domain/' + release_id + '.yaml')
         path = self.root / relative
         if path.is_symlink() or not path.is_file():
             raise ValueError('reviewed release contract is unavailable')
@@ -64,13 +66,13 @@ class ProtectedResumeDispatcher:
                 or digest(canonical(contract)) != inputs['contractDigest']
                 or spec['target']['cluster'] != inputs['clusterRef']
                 or 'sha256:' + binding['bindingDigest'].removeprefix('sha256:') != inputs['clusterBindingDigest']
-                or spec['authorityDomain'] != inputs['authority']
+                or spec.get('authorityDomain', 'api-conformance' if release_id == 'api-conformance-runner-projection' else None) != inputs['authority']
                 or spec['inventory']['digest'] != digest(canonical(sorted(inputs['inventory'])))
                 or reference != expected_reference
                 or artifact['signer'] != provenance['signer']
                 or artifact['issuer'] != provenance['issuer']
                 or provenance['repository'] != 're8ch/service-backend'
-                or provenance['workflow'] != '.github/workflows/main-domain-release.yml'
+                or provenance['workflow'] != ('.github/workflows/unified-release.yml' if release_id == 'api-conformance-runner-projection' else '.github/workflows/main-domain-release.yml')
                 or provenance['ref'] != 'refs/heads/main'):
             raise ValueError('transaction no longer matches reviewed execution authority')
         reviewed_lock(self.root, inputs)
@@ -79,14 +81,17 @@ class ProtectedResumeDispatcher:
     def __call__(self, reservation):
         inputs = reservation['inputs']
         relative, provenance, artifact_digest = self.validate_inputs(inputs)
-        self.dispatcher.dispatch(provenance['repository'], provenance['workflow'], {
-            'contract': relative, 'execute': True, 'mode': 'publish',
+        dispatch_inputs = {
+            'contract': relative, 'execute': True,
             'reuse_digest': artifact_digest,
             'reuse_source_commit': inputs['artifact']['sourceCommit'],
             'transaction_id': 'txn_' + reservation['transactionDigest'].removeprefix('sha256:'),
             'transaction_digest': reservation['transactionDigest'],
             'transaction_attempt_id': reservation['attempt']['id'],
-        })
+        }
+        if provenance['workflow'] == '.github/workflows/main-domain-release.yml':
+            dispatch_inputs['mode'] = 'publish'
+        self.dispatcher.dispatch(provenance['repository'], provenance['workflow'], dispatch_inputs)
         return 'github-workflow-dispatch:' + reservation['attempt']['id']
 
 
@@ -146,10 +151,11 @@ def configured_api(service, repository_root, authorization=""):
 
 
 class WorkflowIntake:
-    def __init__(self, database, dispatcher, observer=None):
+    def __init__(self, database, dispatcher, observer=None, consumer=None):
         self.database = Path(database)
         self.dispatcher = dispatcher
         self.observer = observer
+        self.consumer = consumer
 
     def request(self, path, body, claims):
         import datetime as dt
@@ -164,7 +170,7 @@ class WorkflowIntake:
                 if not isinstance(body, dict) or set(body) != {'inputs'}:
                     raise ValueError('unsupported registration request')
                 _, provenance, _ = self.dispatcher.validate_inputs(body['inputs'])
-                require_environment(claims, provenance['environment'])
+                require_environment(claims, provenance['environment'], provenance.get('workflow'))
                 value = journal.create('admin', body['inputs'])
                 if value['state'] == 'Draft':
                     journal.advance('admin', value['transactionId'], 'Validated', run_ref)
@@ -179,7 +185,7 @@ class WorkflowIntake:
             tid = match[1]
             current = journal.get('admin', tid)
             _, provenance, _ = self.dispatcher.validate_inputs(current['inputs'])
-            require_environment(claims, provenance['environment'])
+            require_environment(claims, provenance['environment'], provenance.get('workflow'))
             if body.get('transactionDigest') != current['transactionDigest']:
                 raise ValueError('checkpoint digest mismatch')
             action = body.get('action')
@@ -218,9 +224,24 @@ class WorkflowIntake:
                 if not current['attempts'] or current['attempts'][-1].get('runRef') != run_ref:
                     raise ValueError('checkpoint belongs to another workflow run')
                 journal.result('admin', tid, body['attemptId'], body['outcome'], run_ref)
+            elif action == 'verify' and set(body) == {'action', 'transactionDigest'}:
+                if (current['inputs'].get('consumerExpectation', {}).get('kind') != 'release-projection'
+                        or self.consumer is None or not current['attempts']
+                        or current['attempts'][-1].get('runRef') != run_ref):
+                    raise ValueError('trusted real consumer adapter is unavailable or run differs')
+                proof = self.consumer(current)
+                if proof.get('pending') is True:
+                    with journal.edit('admin', tid) as value:
+                        value['consumerVerification'] = {'state': 'Pending', 'runRef': proof['runRef']}
+                    return 202, journal.status('admin', tid)
+                journal.verify('admin', tid, proof)
+                with journal.edit('admin', tid) as value:
+                    value.pop('consumerVerification', None)
             elif action == 'verify' and set(body) == {'action', 'transactionDigest', 'proof'}:
                 if not current['attempts'] or current['attempts'][-1].get('runRef') != run_ref:
                     raise ValueError('checkpoint belongs to another workflow run')
+                if current['inputs'].get('consumerExpectation', {}).get('kind') == 'release-projection':
+                    raise ValueError('client-supplied sandbox consumer proof is forbidden')
                 proof = dict(body['proof'], evidenceRef=run_ref)
                 journal.verify('admin', tid, proof)
             else:
@@ -238,7 +259,7 @@ def configured_intake(service, repository_root, authorization=""):
     if os.getenv('GITOPS_TRANSACTION_ROLE') == 'journal' and Path(database).parent.is_dir():
         Store(Path(database)).connection.close()
     validator = ProtectedResumeDispatcher(repository_root, None, metadata_binding)
-    return WorkflowIntake(database, validator, RuntimeObserver(authorization))
+    return WorkflowIntake(database, validator, RuntimeObserver(authorization), RuntimeConsumer(authorization))
 
 
 class DeliveryAppBroker:
@@ -291,4 +312,25 @@ class RuntimeObserver:
         with build_opener(ProxyHandler({}), NoRedirect()).open(req, timeout=45) as response:
             if response.status != 200:
                 raise ValueError('trusted runtime observation unavailable')
+            return json.loads(response.read(1024 * 1024))
+
+
+class RuntimeConsumer:
+    ORIGIN = RuntimeObserver.ORIGIN
+
+    def __init__(self, authorization):
+        self.authorization = authorization
+
+    def __call__(self, transaction):
+        from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
+        class NoRedirect(HTTPRedirectHandler):
+            def redirect_request(self, *args, **kwargs):
+                return None
+        req = urllib.request.Request(self.ORIGIN + '/v1/gitops/transaction-consumers', method='POST',
+            data=json.dumps({'inputs': transaction['inputs'], 'transactionDigest': transaction['transactionDigest'],
+                             'attempt': transaction['attempts'][-1]}).encode(),
+            headers={'Authorization': self.authorization, 'Content-Type': 'application/json'})
+        with build_opener(ProxyHandler({}), NoRedirect()).open(req, timeout=10) as response:
+            if response.status not in {200, 202}:
+                raise ValueError('trusted real consumer observation unavailable')
             return json.loads(response.read(1024 * 1024))
