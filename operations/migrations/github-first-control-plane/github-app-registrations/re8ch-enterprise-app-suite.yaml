@@ -38,6 +38,13 @@ spec:
     - pages
     - runners-and-runner-images
     - variables
+    branding:
+      avatarIdentity: agent-town-delivery
+      avatarAsset: assets/re8ch-enterprise-delivery.png
+      avatarSha256: c4640d1adfa60f67dad581c9ee48155151ae596aa88e819576dd7f666249ada5
+      avatarSource: enterprise-app-settings
+      accentColor: "#00E676"
+      botSignature: re8ch-enterprise-delivery[bot]
   - name: re8ch-enterprise-security
     displayName: Re8ch Enterprise Security
     appId: 5684183
@@ -67,6 +74,24 @@ spec:
     - organization-events
     - announcement-banners
     - members-read
+    branding:
+      avatarIdentity: agent-town-collaboration
+      avatarAsset: assets/re8ch-enterprise-collaboration.png
+      avatarSha256: 6c8c691c60dbabf7fcca7fcaadfc545b9a2c334b4a1a69f58c0de7e1ad68fe90
+      avatarSource: enterprise-app-settings
+      accentColor: "#1D76DB"
+      botSignature: re8ch-enterprise-collaboration[bot]
+    webhook:
+      enterpriseInstallation: disabled-by-github
+      organizationInstallation: enabled
+      endpoint: https://agent.re8ch.com/hooks/github
+      events: [issues, pull_request, discussion, discussion_comment, project_v2_item]
+      verification: hmac-sha256
+    nativeOperations:
+      issues: [create, read, update, comment]
+      pullRequests: [read, review, comment]
+      projectsV2: [read, update]
+      identityEnvelope: [agent-ref, task-ref, source-url]
   - name: re8ch-enterprise-developer-ai
     displayName: Re8ch Enterprise Developer AI
     appId: 5684190
