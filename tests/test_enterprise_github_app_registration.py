@@ -14,6 +14,7 @@ SUITE = REGISTRATION.with_name("re8ch-enterprise-app-suite.yaml")
 MATRIX = REGISTRATION.with_name("enterprise-organization-installation-matrix.yaml")
 BRANDING = REGISTRATION.with_name("re8ch-enterprise-app-branding.yaml")
 AGENT_IDENTITIES = REGISTRATION.with_name("agent-git-identity.yaml")
+IDENTITY_BOUNDARY = REGISTRATION.with_name("identity-read-only-boundary.yaml")
 
 
 def registration():
@@ -160,3 +161,19 @@ def test_every_centurion_has_a_non_human_git_and_mailbox_mapping():
     assert spec["commitIdentity"]["literalMailboxAddressInGitContract"] is False
     required = set(spec["commitIdentity"]["signing"]["identityEnvelope"]["requiredClaims"])
     assert {"agentRef", "gitEmailDigest", "commitSha", "appSlug", "installationId"} <= required
+
+
+def test_identity_app_is_enterprise_read_only_and_not_a_collaboration_actor():
+    spec = yaml.safe_load(IDENTITY_BOUNDARY.read_text())["spec"]
+    assert spec["desiredInstallation"]["targetType"] == "Enterprise"
+    assert spec["permissions"] == {
+        "enterprisePeople": "read",
+        "enterpriseScim": "read",
+        "enterpriseSso": "read",
+        "enterpriseVerifiableDomains": "read",
+    }
+    assert spec["execution"]["mutation"] == "prohibited"
+    assert spec["interaction"]["webhook"]["active"] is False
+    assert spec["interaction"]["routineIssueOrPullRequestActor"] is False
+    assert spec["evidence"]["organizationPlaceholder"]["effectivePermissions"] == {}
+    assert "enterprise-scim-write" in spec["denied"]
