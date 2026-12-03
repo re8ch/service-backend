@@ -912,6 +912,7 @@ def main() -> int:
     parser.add_argument("--observe-only", action="store_true",
                         help="validate, server-side dry-run, and snapshot readiness without applying")
     parser.add_argument("--apply-only", action="store_true", help="Execute SSA; observe runtime health in a separate read-only step")
+    parser.add_argument("--permission-preflight", action="store_true", help="Prove exact product permissions before mutation")
     args = parser.parse_args()
     if args.no_stage_apply and args.stage:
         parser.error("--no-stage-apply cannot be combined with --stage")
@@ -925,6 +926,9 @@ def main() -> int:
         selected_stages = set() if args.no_stage_apply else (set(args.stage) if args.stage else None)
         executor = Executor()
         executor.apply_only = args.apply_only
+        if args.permission_preflight:
+            from runtime_prerequisites import gate
+            executor.dependency_gate = gate(executor, lambda report: atomic_json(args.state_dir / "dependency-preflight.json", report))
         result = executor.reconcile(contract, operation, args.bundle, args.state_dir,
                                       stages=selected_stages, finalize=not args.partial,
                                       current_bundle_path=args.current_bundle,
