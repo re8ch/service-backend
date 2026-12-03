@@ -8,7 +8,7 @@ on:
     inputs:
       scope:
         type: choice
-        options: [nodes, flux, config, topology, recover]
+        options: [nodes, flux, config, topology, recover, diagnostics-e2e]
         default: nodes
 
 concurrency:
@@ -439,3 +439,66 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.reporter.outputs.token }}
         run: node operations/releases/cloud-view/observe.mjs
+
+  diagnostics-e2e:
+    name: Isolated diagnostic Robot experiment
+    if: github.event_name == 'workflow_dispatch' && inputs.scope == 'diagnostics-e2e' && github.actor == 'Woomou'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false}
+      - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415
+        with: {version: v1.33.1}
+      - run: python -m pip install 'PyYAML>=6.0.2' 'jsonschema>=4.23'
+      - name: Start isolated Kubernetes and generate an exact query
+        run: |
+          set -euo pipefail
+          umask 077
+          docker run -d --name diagnostics-e2e --privileged -p 127.0.0.1:16439:6443 rancher/k3s@sha256:331ec2db7e78a5ccc5da6a744003079045e0b0ecc35b7d1733b7185c5f48829e server --disable traefik --disable servicelb
+          for i in $(seq 1 90); do
+            if docker exec diagnostics-e2e kubectl get nodes >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker exec diagnostics-e2e cat /etc/rancher/k3s/k3s.yaml > "$RUNNER_TEMP/kubeconfig"
+          sed -i 's/127.0.0.1:6443/127.0.0.1:16439/' "$RUNNER_TEMP/kubeconfig"
+          export KUBECONFIG="$RUNNER_TEMP/kubeconfig"
+          kubectl config rename-context default diagnostics-local
+          kubectl create namespace diagnostics-test
+          kubectl create job fast-exit -n diagnostics-test --image=busybox:1.37 -- sh -c 'exit 1'
+          for i in $(seq 1 60); do
+            if kubectl get pods -n diagnostics-test -o json | python -c 'import json,sys; p=json.load(sys.stdin);sys.exit(not any(c.get("state",{}).get("terminated") for p in p["items"] for c in p.get("status",{}).get("containerStatuses",[])))'; then break; fi
+            sleep 2
+          done
+          kubectl get job fast-exit -n diagnostics-test -o json > "$RUNNER_TEMP/job.json"
+          python - <<'PY'
+          import json,os,uuid
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP']);job=json.loads((root/'job.json').read_text())
+          request=dict(schema='github-job-diagnostics/v1',requestId=str(uuid.uuid4()),repository=os.environ['GITHUB_REPOSITORY'],issue=4139,cluster='diagnostics-local',namespace='diagnostics-test',job='fast-exit',jobUid=job['metadata']['uid'])
+          (root/'request.json').write_text(json.dumps(request))
+          event=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text());event['issue']={'number':4139}
+          (root/'diagnostic-event.json').write_text(json.dumps(event))
+          PY
+      - id: robot
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
+        with:
+          app-id: ${{ vars.GITOPS_ENTERPRISE_MAINTENANCE_APP_ID }}
+          private-key: ${{ secrets.GITOPS_ENTERPRISE_MAINTENANCE_PRIVATE_KEY }}
+          owner: re8ch
+          repositories: service-backend
+          permission-issues: write
+          permission-organization-projects: write
+      - name: Execute real cluster read and Robot publication
+        env:
+          GH_TOKEN: ${{ steps.robot.outputs.token }}
+          DIAGNOSTICS_BINDINGS: '{"projectOwner":"re8ch","projectNumber":2,"targets":[{"cluster":"diagnostics-local","namespace":"diagnostics-test","context":"diagnostics-local"}]}'
+        run: |
+          export KUBECONFIG="$RUNNER_TEMP/kubeconfig"
+          export DIAGNOSTICS_REQUEST_FILE="$RUNNER_TEMP/request.json"
+          export GITHUB_EVENT_PATH="$RUNNER_TEMP/diagnostic-event.json"
+          python operations/releases/github_diagnostics_run.py
+      - name: Remove isolated cluster
+        if: always()
+        run: docker rm -f diagnostics-e2e >/dev/null 2>&1 || true
