@@ -383,7 +383,7 @@ class Handler(BaseHTTPRequestHandler):
             validator = ProtectedResumeDispatcher(WORKSPACE_ROOT, None, self.server.service.cluster_bindings().resolve)
             _, provenance, _ = validator.validate_inputs(inputs)
             if claims is not None:
-                require_environment(claims, provenance["environment"])
+                require_environment(claims, provenance["environment"], provenance.get("workflow"))
             from transaction_observer import observe
             report = observe(self.server.service, WORKSPACE_ROOT, inputs, reviewed_lock(WORKSPACE_ROOT, inputs))
             return self.reply(200, report)
@@ -391,6 +391,40 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, {"error": "invalid_transaction_observation"})
         except Exception:
             return self.reply(503, {"error": "transaction_observer_unavailable"})
+
+    def transaction_consumers(self):
+        try:
+            import sys
+            intent_path = str(WORKSPACE_ROOT / "operations/gitops-intent")
+            if intent_path not in sys.path:
+                sys.path.insert(0, intent_path)
+            from transaction_api import ProtectedResumeDispatcher, reviewed_lock, MAX_BODY
+            from transaction_oidc import verify, require_environment
+            claims = None
+            identity = authenticate(self.headers.get("Authorization", ""))
+            if identity is None or ADMIN_GROUP not in identity.groups or identity.subject == "service:toolhive":
+                try:
+                    claims = verify(self.headers.get("Authorization", ""))
+                except ValueError:
+                    return self.reply(401, {"error": "observation_authentication_required"})
+            size = int(self.headers.get("Content-Length", "0"))
+            if size <= 0 or size > MAX_BODY:
+                return self.reply(413, {"error": "invalid_transaction_body_size"})
+            body = json.loads(self.rfile.read(size))
+            if not isinstance(body, dict) or set(body) != {"inputs", "transactionDigest", "attempt"}:
+                raise ValueError("unsupported observation request")
+            inputs = body["inputs"]
+            validator = ProtectedResumeDispatcher(WORKSPACE_ROOT, None, self.server.service.cluster_bindings().resolve)
+            _, provenance, _ = validator.validate_inputs(inputs)
+            if claims is not None:
+                require_environment(claims, provenance["environment"], provenance.get("workflow"))
+            from transaction_consumer_runtime import collect
+            report = collect(self.server.service, inputs, body["transactionDigest"], body["attempt"])
+            return self.reply(202 if report.get("pending") else 200, report)
+        except ValueError:
+            return self.reply(400, {"error": "invalid_transaction_consumer"})
+        except Exception:
+            return self.reply(503, {"error": "transaction_consumer_unavailable"})
 
     def transaction_request(self):
         try:
@@ -482,6 +516,8 @@ class Handler(BaseHTTPRequestHandler):
 
     @observation.observed_http("cloud-platform")
     def do_POST(self) -> None:
+        if self.path == "/v1/gitops/transaction-consumers" and os.getenv("GITOPS_TRANSACTION_ROLE") != "journal":
+            return self.transaction_consumers()
         if self.path == "/v1/gitops/transaction-observations" and os.getenv("GITOPS_TRANSACTION_ROLE") != "journal":
             return self.transaction_observations()
         if os.getenv("GITOPS_TRANSACTION_ROLE") == "journal" and not self.path.startswith("/v1/gitops/transactions"):

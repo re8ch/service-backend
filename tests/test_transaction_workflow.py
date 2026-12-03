@@ -149,7 +149,8 @@ def test_checked_in_sandbox_bundle_normal_registration_carries_consumer_contract
     Store(database).connection.close()
     dispatcher=ProtectedResumeDispatcher(fixture,None,lambda _: {'bindingDigest':'e'*64})
     intake=WorkflowIntake(database,dispatcher)
-    claims={'run_id':'123','run_attempt':'1','actor':'fixture-operator','environment':'release-executor-operations-ui',
+    claims={'workflow_ref':'re8ch/service-backend/.github/workflows/main-domain-release.yml@refs/heads/main','run_id':'123','run_attempt':'1','actor':'fixture-operator','environment':'release-executor-operations-ui',
+            'workflow_ref':'re8ch/service-backend/.github/workflows/main-domain-release.yml@refs/heads/main',
             'sub':'repo:re8ch/service-backend:environment:release-executor-operations-ui'}
     received=[]
     def open_url(request,timeout):
@@ -188,3 +189,21 @@ def test_missing_or_mismatched_consumer_contract_blocks_registration(tmp_path):
         module.validate_closure(values,root)
     body.pop('consumerExpectation');config.write_text(json.dumps(body))
     with pytest.raises(ValueError):module.validate_closure(values,root)
+
+
+def test_verify_polls_same_attempt_only_after_pending_acknowledgement():
+    import io
+    calls=[];ticks=[0.0]
+    class Response(io.BytesIO):
+        def __init__(self,status,body):super().__init__(json.dumps(body).encode());self.status=status
+    def open_url(request,timeout):
+        assert timeout==15
+        calls.append(request)
+        if len(calls)==1:return Response(200,{'value':'fixture-oidc'})
+        return Response(202 if len(calls)==2 else 200,{'state':'Applied' if len(calls)==2 else 'ConsumerVerified'})
+    values={**env(),'ACTIONS_ID_TOKEN_REQUEST_URL':'https://token.actions.githubusercontent.com/request',
+            'ACTIONS_ID_TOKEN_REQUEST_TOKEN':'fixture-request-token'}
+    module.callback(values,'verify',open_url=open_url,clock=lambda:ticks[0],sleep=lambda seconds:ticks.__setitem__(0,ticks[0]+seconds))
+    assert len(calls)==3 and calls[1].data==calls[2].data
+    assert json.loads(calls[1].data)=={'action':'verify','transactionDigest':env()['TRANSACTION_DIGEST']}
+    assert ticks[0]==3

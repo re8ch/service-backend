@@ -20,6 +20,10 @@ from cluster_receipt import materialize as materialize_receipt, outbox_key
 
 def state_configmap_name(release_id: str) -> str:
     """Return a stable DNS label for a release's durable executor state."""
+    # The original sandbox authority predates the main-domain state naming.
+    # Preserve its exact reviewed Role resourceName; do not create a second state.
+    if release_id == "api-conformance-runner-projection":
+        return "re8ch-release-state-api-conformance-runner-projection"
     prefix = "ssa-state-"
     candidate = prefix + release_id
     if len(candidate) <= 63:

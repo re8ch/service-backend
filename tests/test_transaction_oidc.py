@@ -68,3 +68,13 @@ def test_oidc_rejects_alg_none_and_corrupt_signature(issuer):
     raw = token()
     with pytest.raises(ValueError):
         verify(raw[:-8] + 'aaaaaaaa', opener=opener, now=NOW)
+
+
+def test_unified_lane_is_explicit_and_cannot_claim_main_contract_environment(issuer):
+    token, opener = issuer
+    workflow = 're8ch/service-backend/.github/workflows/unified-release.yml@refs/heads/main'
+    claims = verify(token({'workflow_ref': workflow, 'environment': 'release-api-conformance',
+        'sub': 'repo:re8ch/service-backend:environment:release-api-conformance'}), opener=opener, now=NOW)
+    require_environment(claims, 'release-api-conformance', '.github/workflows/unified-release.yml')
+    with pytest.raises(ValueError, match='workflow identity'):
+        require_environment(claims, 'release-api-conformance', '.github/workflows/main-domain-release.yml')
