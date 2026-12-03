@@ -21,7 +21,7 @@ CLOUD_JOBS = {
     ".github/workflows/gitops-receipt-observation.yml": {"receipts", "observe"},
     ".github/workflows/gitops-maintenance-callback.yml": {"configure"},
     ".github/workflows/k6-contracts.yml": {"contracts"},
-    ".github/workflows/node-contract-observer.yml": {"flux", "diagnostics-e2e"},
+    ".github/workflows/node-contract-observer.yml": {"flux", "diagnostics-e2e", "diagnostics"},
     ".github/workflows/github-diagnostics.yml": {"query"},
     ".github/workflows/ci.yml": {
         "impact", "contract", "k6-contracts", "schema", "unit", "render",

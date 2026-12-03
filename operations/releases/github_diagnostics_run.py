@@ -44,6 +44,9 @@ def main():
         request = json.loads(Path(os.environ['DIAGNOSTICS_REQUEST_FILE']).read_text())
     else:
         comment = github(f"repos/{repo}/issues/comments/{int(event['comment']['id'])}")
+        source_issue = github(f"repos/{repo}/issues/{int(event['issue']['number'])}")
+        if 'pull_request' in source_issue or comment.get('issue_url') != source_issue['url']:
+            raise PermissionError('diagnostic source comment destination mismatch')
         prefix = '/re8ch-diagnostics '
         if not comment['body'].startswith(prefix):
             return
@@ -60,7 +63,7 @@ def main():
             raise PermissionError('diagnostic request denied')
     else:
         raise PermissionError('diagnostic requester denied')
-    if os.environ.get('GITHUB_EVENT_NAME') != 'workflow_dispatch':
+    if not os.environ.get('DIAGNOSTICS_REQUEST_FILE'):
         # Public comments carry opaque profile/request IDs, never tenant mappings.
         request = resolve_public_request(request, repo, event['issue']['number'], policy)
     bindings = {repo: {(p['cluster'], p['namespace']) for p in policy['targets']}}
@@ -74,7 +77,10 @@ def main():
         response = subprocess.run(['kubectl', '--context', context, *args, '--request-timeout=10s', '-o', 'json'],
                                   text=True, capture_output=True, timeout=15)
         if response.returncode:
-            raise RuntimeError('runtime diagnostic read unavailable')
+            category = 'authentication' if any(v in response.stderr.lower() for v in ('unauthorized', 'credentials', '401')) else 'forbidden' if 'forbidden' in response.stderr.lower() else 'tls' if 'x509' in response.stderr.lower() else 'unavailable'
+            error = RuntimeError('runtime diagnostic read unavailable')
+            error.category = category
+            raise error
         if len(response.stdout.encode()) > 1024 * 1024:
             raise RuntimeError('runtime diagnostic read exceeds bound')
         return json.loads(response.stdout)
@@ -92,12 +98,14 @@ def main():
     # request-only binding above as an observed deployment digest to the viewer.
     state = 'unavailable'
     report = {'requestId':request['requestId'],'status':state,'ingestion':'pending'}
+    stage = 'job-read'
     try:
         job = kube('get', 'job', request['job'], '-n', request['namespace'])
         if job['metadata']['uid'] != request['jobUid']:
             raise PermissionError('Job UID mismatch')
         key, = store.begin(operation, [job])
         store.observe(key, request['cluster'], request['jobUid'], job)
+        stage = 'pod-read'
         pods = kube('get', 'pods', '-n', request['namespace'], '-l', 'batch.kubernetes.io/controller-uid=' + request['jobUid'], '--chunk-size=100')
         if pods.get('metadata', {}).get('continue') or len(pods['items']) > 64:
             raise RuntimeError('Pod evidence exceeds bound')
@@ -108,6 +116,7 @@ def main():
             if events.get('metadata', {}).get('continue') or len(events['items']) > 100:
                 raise RuntimeError('Event evidence exceeds bound')
             return events['items']
+        stage = 'event-read'
         object_uids = [request['jobUid']] + [p['metadata']['uid'] for p in pods['items']]
         # These independent UID reads never serialize on the deployment path.
         with ThreadPoolExecutor(max_workers=4) as pool:
@@ -118,9 +127,13 @@ def main():
         for field in ('releaseDigest', 'releaseId', 'workflow'):
             report.pop(field, None)
         report['status'] = state = 'observed'
-    except Exception:
-        # Failures do not leak Kubernetes responses, commands or credentials.
-        report = {'requestId':request['requestId'],'status':'unavailable','ingestion':'pending'}
+    except Exception as error:
+        # Fixed classifications only, never raw responses or command strings.
+        report = {'requestId':request['requestId'],'status':'unavailable','ingestion':'pending',
+                  'failureStage':stage,'failureCategory':getattr(error,'category','projection-or-read-failed')}
+    report['requesterId'] = comment['user']['id']
+    report['sourceCommentId'] = event.get('comment', {}).get('id')
+    report['queryRunId'] = os.environ['GITHUB_RUN_ID']
     marker = 're8ch-diagnostics-' + request['requestId']
     title = marker
     body = 'Private diagnostic snapshot\n\n```json\n' + json.dumps(report, sort_keys=True, indent=2) + '\n```'
