@@ -14,6 +14,7 @@ concurrency:
   cancel-in-progress: false
 env:
   CLOUD_SSA_WRITER_PROTOCOL: ${{ vars.CLOUD_SSA_WRITER_PROTOCOL }}
+  CLOUD_SSA_WRITER_PROTOCOL: ${{ vars.CLOUD_SSA_WRITER_PROTOCOL }}
 jobs:
   bootstrap:
     if: github.ref == 'refs/heads/main'
@@ -142,6 +143,7 @@ jobs:
         OCI_DIGEST: '${{ steps.profile.outputs.digest }}'
         RELEASE_ID: '${{ steps.profile.outputs.release_id }}'
       run: |
+        cat > "$RUNNER_TEMP/shared-writer-body.sh" <<'RE8CH_WRITER_BODY'
         set -euo pipefail
         materialize_args=()
         case '${{ inputs.target }}' in
@@ -179,6 +181,8 @@ jobs:
             --operation "$RUNNER_TEMP/apply-operation.json" --bundle "$RUNNER_TEMP/release.bundle" --state-dir "$apply_root" \
             > "$RUNNER_TEMP/result.json"
         fi
+        RE8CH_WRITER_BODY
+        python operations/releases/shared_writer.py --contract "$CONTRACT" "$RUNNER_TEMP/shared-writer-body.sh"
     - name: Read back exact objects without credentials
       if: inputs.execute
       run: |

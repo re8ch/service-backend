@@ -11,6 +11,7 @@ concurrency: {group: auth-gateway-runtime-release, cancel-in-progress: false}
 
 env:
   CLOUD_SSA_WRITER_PROTOCOL: ${{ vars.CLOUD_SSA_WRITER_PROTOCOL }}
+  CLOUD_SSA_WRITER_PROTOCOL: ${{ vars.CLOUD_SSA_WRITER_PROTOCOL }}
 jobs:
   compile-sign:
     if: github.ref == 'refs/heads/main'
@@ -133,6 +134,7 @@ jobs:
           OCI_REFERENCE: '${{ needs.compile-sign.outputs.reference }}'
           OCI_DIGEST: '${{ needs.compile-sign.outputs.digest }}'
         run: |
+          cat > "$RUNNER_TEMP/shared-writer-body.sh" <<'RE8CH_WRITER_BODY'
           set -euo pipefail
           immutable="${OCI_REFERENCE#oci://}@${OCI_DIGEST}"
           cosign verify --certificate-identity \
@@ -161,6 +163,8 @@ jobs:
           import json,sys
           print(json.dumps({'deployment':'auth/re8ch-auth-gateway','image':sys.argv[1],'rollout':'available'},sort_keys=True))
           PY
+          RE8CH_WRITER_BODY
+          python operations/releases/shared_writer.py --contract "$CONTRACT" "$RUNNER_TEMP/shared-writer-body.sh"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with: {name: 'auth-gateway-runtime-result-${{ github.run_id }}', path: auth-gateway-runtime-result.json, retention-days: 30, if-no-files-found: warn}
