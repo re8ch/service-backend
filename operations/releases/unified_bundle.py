@@ -100,7 +100,10 @@ def normalize_documents(rendered: bytes, contract: dict) -> tuple[list[dict], li
         elif metadata.get("namespace") != namespace:
             raise ValueError(f"object must declare exact namespace {namespace}: {resource}/{name}")
         if raw["kind"] == "Secret":
-            raise ValueError(f"Secret payloads are forbidden in release bundles: {name}")
+            if raw.get("data") or raw.get("stringData"):
+                raise ValueError(f"Secret payloads are forbidden in release bundles: {name}")
+            if raw.get("type", "Opaque") != "Opaque":
+                raise ValueError(f"only empty Opaque Secret placeholders are allowed: {name}")
         assert_pinned_images(raw)
         identity = object_identity(raw)
         if identity in identities:

@@ -59,18 +59,27 @@ def test_bootstrap_profiles_are_exact_and_credential_safe():
     credential=docs('operations/releases/tenant-platform-bootstrap/pg-re8ch-credential-access/resources.yaml')
     for name, role_name in EXACT_PROFILES.items():
         exact=exact_profiles[name]
-        assert [(d['kind'],d['metadata']['name']) for d in exact] == [
+        expected = [
             ('ConfigMap',f'ssa-state-{role_name}'),
             ('Role',role_name),
             ('RoleBinding',role_name)]
-        assert exact[2]['roleRef']['name'] == role_name
-        assert exact[2]['subjects'] == [{
+        if name == 'doubao-auth-exact-access':
+            expected.insert(1, ('Secret', 'tenant-doubao-auth'))
+        assert [(d['kind'],d['metadata']['name']) for d in exact] == expected
+        role = next(item for item in exact if item['kind'] == 'Role')
+        binding = next(item for item in exact if item['kind'] == 'RoleBinding')
+        assert binding['roleRef']['name'] == role_name
+        assert binding['subjects'] == [{
             'apiGroup':'rbac.authorization.k8s.io', 'kind':'Group',
             'name':'re8ch:release-executor:agent-runtime'}]
-        assert any(rule['verbs']==['create'] for rule in exact[1]['rules'])
+        assert any(rule['verbs']==['create'] for rule in role['rules'])
         if name != 'doubao-auth-exact-access':
-            assert all('secrets' not in rule['resources'] for rule in exact[1]['rules'])
-        delete_rules=[rule for rule in exact[1]['rules'] if 'delete' in rule['verbs']]
+            assert all('secrets' not in rule['resources'] for rule in role['rules'])
+        else:
+            secret = next(item for item in exact if item['kind'] == 'Secret')
+            assert secret['type'] == 'Opaque'
+            assert 'data' not in secret and 'stringData' not in secret
+        delete_rules=[rule for rule in role['rules'] if 'delete' in rule['verbs']]
         if name == 'catalog-runtime-exact-access':
             assert delete_rules == [{
                 'apiGroups':[''], 'resources':['persistentvolumeclaims'],
@@ -225,8 +234,13 @@ def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
         assert len(bind)==1 and bind[0]['resources']==['roles'] and bind[0].get('resourceNames')
     all_rules=[rule for role in roles.values() for rule in role['rules']]
     assert all('impersonate' not in rule['verbs'] for rule in all_rules)
-    assert all('secrets' not in rule['resources'] for rule in all_rules)
     bootstrap=roles['github-tenant-platform-bootstrap']['rules']
+    secret_rules = [rule for rule in all_rules if 'secrets' in rule['resources']]
+    assert secret_rules == [
+        {'apiGroups':[''], 'resources':['secrets'],
+         'resourceNames':['tenant-doubao-auth'], 'verbs':['get','patch','update']},
+        {'apiGroups':[''], 'resources':['secrets'], 'verbs':['create']},
+    ]
     assert {'apiGroups':['gateway.networking.k8s.io'], 'resources':['httproutes'],
             'resourceNames':['tenant-plugin-mcp'], 'verbs':['get','patch']} in bootstrap
     assert {'apiGroups':['gateway.networking.k8s.io'], 'resources':['httproutes'],
@@ -255,7 +269,7 @@ def test_doubao_auth_executor_is_bounded_to_one_secret_and_its_state():
         {'apiGroups': [''], 'resources': ['configmaps'], 'verbs': ['create']},
         {'apiGroups': [''], 'resources': ['secrets'],
          'resourceNames': ['tenant-doubao-auth'],
-         'verbs': ['get', 'create', 'patch', 'update']},
+         'verbs': ['get', 'patch', 'update']},
     ]
     serialized = yaml.safe_dump(role)
     assert 'list' not in serialized and 'delete' not in serialized

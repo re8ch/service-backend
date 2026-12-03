@@ -25794,6 +25794,29 @@ spec:
   - Ingress
   - Egress
 ---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: identity-egress-agent-town
+  namespace: egress-fabric
+spec:
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: tenant-infrastructure
+      podSelector:
+        matchLabels:
+          app: agent-federation-controller
+    ports:
+    - port: 17893
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: identity-egress
+  policyTypes:
+  - Ingress
+---
 apiVersion: operator.victoriametrics.com/v1beta1
 kind: VMPodScrape
 metadata:
