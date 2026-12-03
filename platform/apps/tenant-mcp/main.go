@@ -145,6 +145,7 @@ func (s *server) registerTenantAccessStatusTool(ms *mcp.Server) {
 					status["reason"] = "no single active runtime tenant resolved"
 				}
 			}
+			appendCatalogSessionAcceptance(ctx, caller, status)
 			return nil, status, nil
 		})
 }

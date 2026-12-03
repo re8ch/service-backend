@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-var doubaoAuthDDL = []string{
+var doubaoAuthSQLiteDDL = []string{
 	`CREATE TABLE IF NOT EXISTS doubao_login_codes (
  token_hash TEXT PRIMARY KEY, app_id TEXT NOT NULL, open_id TEXT NOT NULL,
  subject TEXT NOT NULL, upstream_token TEXT NOT NULL, scope TEXT NOT NULL,
@@ -61,9 +61,13 @@ func configuredDoubaoAuth(db *runtimeDB) (*doubaoAuth, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, statement := range doubaoAuthDDL {
-		if _, err = db.Exec(statement); err != nil {
-			return nil, err
+	// Production PostgreSQL schema is owned by the reviewed tenant_runtime
+	// migration. SQLite keeps a local bootstrap exclusively for hermetic tests.
+	if !db.postgres() {
+		for _, statement := range doubaoAuthSQLiteDDL {
+			if _, err = db.Exec(statement); err != nil {
+				return nil, err
+			}
 		}
 	}
 	url := strings.TrimSpace(os.Getenv("DOUBAO_GET_OPENID_URL"))

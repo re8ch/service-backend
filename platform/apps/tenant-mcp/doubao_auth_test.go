@@ -49,6 +49,20 @@ func doubaoTestServer(t *testing.T) (*server, http.Handler) {
 	return s, s.handler()
 }
 
+func TestConfiguredDoubaoAuthDoesNotRunPostgresDDL(t *testing.T) {
+	t.Setenv("DOUBAO_APP_ID", "db_test")
+	t.Setenv("DOUBAO_APP_SECRET", "secret")
+	t.Setenv("DOUBAO_TOKEN_ENCRYPTION_KEY", base64.StdEncoding.EncodeToString([]byte("01234567890123456789012345678901")))
+
+	auth, err := configuredDoubaoAuth(&runtimeDB{dialect: "postgres"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if auth == nil || auth.appID != "db_test" {
+		t.Fatalf("unexpected auth configuration: %#v", auth)
+	}
+}
+
 func TestDoubaoTokenProtocolAndMCP(t *testing.T) {
 	_, handler := doubaoTestServer(t)
 	call := func(path, body string, headers map[string]string) *httptest.ResponseRecorder {
