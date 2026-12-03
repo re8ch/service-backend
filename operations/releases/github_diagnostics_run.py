@@ -6,6 +6,7 @@ import subprocess
 import sys
 import hashlib
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 
 from github_diagnostics import validate, resolve_public_request
 from job_evidence import EvidenceStore
@@ -102,11 +103,17 @@ def main():
             raise RuntimeError('Pod evidence exceeds bound')
         for pod in pods['items']:
             store.observe(key, request['cluster'], request['jobUid'], pod)
-        events = kube('get', 'events', '-n', request['namespace'], '--field-selector=involvedObject.uid=' + request['jobUid'], '--chunk-size=100')
-        if events.get('metadata', {}).get('continue') or len(events['items']) > 100:
-            raise RuntimeError('Event evidence exceeds bound')
-        for event_row in events['items']:
-            store.event(key, request['cluster'], event_row)
+        def object_events(uid):
+            events = kube('get', 'events', '-n', request['namespace'], '--field-selector=involvedObject.uid=' + uid, '--chunk-size=100')
+            if events.get('metadata', {}).get('continue') or len(events['items']) > 100:
+                raise RuntimeError('Event evidence exceeds bound')
+            return events['items']
+        object_uids = [request['jobUid']] + [p['metadata']['uid'] for p in pods['items']]
+        # These independent UID reads never serialize on the deployment path.
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for event_group in pool.map(object_events, object_uids):
+                for event_row in event_group:
+                    store.event(key, request['cluster'], event_row)
         report = store.read(key, subject='github-' + str(comment['user']['id']), tenant=None, operator=True)
         for field in ('releaseDigest', 'releaseId', 'workflow'):
             report.pop(field, None)
