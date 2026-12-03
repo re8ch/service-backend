@@ -1,4 +1,3 @@
-import json
 import subprocess
 import sys
 from pathlib import Path
@@ -8,7 +7,6 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SEED = ROOT / "operations/releases/platform-root-seed/agent-town-runtime-bootstrap.yaml"
-NETWORK_MODEL = ROOT / "operations/network/fabric/model.json"
 PINNED_AI_IMAGE = "registry.re8ch.com/image/re8ch-ai-operations@sha256:77cff2d86573d72b80051bc6aa46105f8763a99868e204a2a56a938517476625"
 sys.path.insert(0, str(ROOT / "operations/releases"))
 from unified_bundle import canonical, digest
@@ -90,17 +88,28 @@ def test_standard_network_policies_keep_controller_egress_bounded():
         for rule in controller["spec"]["egress"]
         for target in rule["to"] if "ipBlock" in target
     }
-    network_model = json.loads(NETWORK_MODEL.read_text())
-    egress_proxy = network_model["hostNetwork"]["controller"]["health"]["egressProxy"]
-    proxy_host = egress_proxy.removeprefix("http://").rsplit(":", 1)[0]
-    assert controller_cidrs == {"10.43.0.1/32", "10.43.0.10/32", f"{proxy_host}/32"}
+    assert controller_cidrs == {"10.43.0.1/32", "10.43.0.10/32"}
     assert "0.0.0.0/0" not in SEED.read_text()
     deployment = next(item for item in items if item["kind"] == "Deployment"
                       and item["metadata"]["name"] == "agent-federation-controller")
     env = {item["name"]: item.get("value")
            for item in deployment["spec"]["template"]["spec"]["containers"][0]["env"]}
-    assert env["HTTP_PROXY"] == env["HTTPS_PROXY"] == egress_proxy
+    assert env["HTTP_PROXY"] == env["HTTPS_PROXY"] == (
+        "http://identity-egress-gitops.egress-fabric.svc.cluster.local:17893"
+    )
     assert env["AGENT_FEDERATION_DISPATCH_CONCURRENCY"] == "8"
+    proxy_rule = next(
+        rule for rule in controller["spec"]["egress"]
+        if rule.get("ports") == [{"port": 17893, "protocol": "TCP"}]
+    )
+    assert proxy_rule["to"] == [{
+        "namespaceSelector": {"matchLabels": {
+            "kubernetes.io/metadata.name": "egress-fabric",
+        }},
+        "podSelector": {"matchLabels": {
+            "app.kubernetes.io/name": "identity-egress",
+        }},
+    }]
 
 
 def test_runtime_rbac_is_namespaced_and_minimal():
