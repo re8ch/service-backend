@@ -186,3 +186,18 @@ def test_missing_source_signature_requires_valid_original_before_signing():
         receipt.ensure_source_signature(PROFILE,DIGEST,REVISION,run=run)
     assert len(calls)==2 and all(c[:2]==['cosign','verify'] for c in calls)
     assert '--certificate-github-workflow-sha' not in calls[1]
+
+
+@pytest.mark.parametrize('ordering',[(1,2),(2,1),(1,1,2),(2,1,2,3),(3,2,1,1)])
+def test_receipt_choice_stable_under_shuffle_duplicates_and_later_attempts(tmp_path,ordering):
+    first=predicate(tmp_path)
+    def verify(attempts):
+        records=[]
+        for attempt in attempts:
+            value={**first,'runAttempt':attempt}
+            records.append(envelope(value))
+        def command(*_,**__):return SimpleNamespace(stdout=json.dumps(records))
+        return receipt.verify_completed_receipt(PROFILE,DIGEST,REVISION,RUN,command)
+    original=verify([1])
+    assert verify(ordering)==original
+    assert original['runAttempt']==1
