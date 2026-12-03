@@ -39,8 +39,11 @@ spec:
       || (request.userInfo.username == 'system:admin' && 'authentication.kubernetes.io/credential-id'
       in request.userInfo.extra && request.userInfo.extra['authentication.kubernetes.io/credential-id']
       == ['X509SHA256=9606ff2724c7cf23573d0cc9e678193571fa73b3a11c090ba442e458d28701f1']
-      && oldObject.metadata.annotations == {'delivery.re8ch.com/writer-protocol':'disabled'}
-      && object.metadata.annotations == {'delivery.re8ch.com/writer-protocol':'shared-v1'}
+      && oldObject.metadata.annotations['delivery.re8ch.com/writer-protocol'] == 'disabled'
+      && object.metadata.annotations['delivery.re8ch.com/writer-protocol'] == 'shared-v1'
+      && object.metadata.annotations.size() == oldObject.metadata.annotations.size()
+      && oldObject.metadata.annotations.all(k, k == 'delivery.re8ch.com/writer-protocol'
+      || (k in object.metadata.annotations && object.metadata.annotations[k] == oldObject.metadata.annotations[k]))
       && (!has(oldObject.spec.holderIdentity) || oldObject.spec.holderIdentity ==
       '') && (!has(object.spec.holderIdentity) || object.spec.holderIdentity == ''))
     message: only the exact reviewed owner may enable an empty disabled writer fence
@@ -50,8 +53,11 @@ spec:
       == '')) || (request.userInfo.username == 'system:admin' && 'authentication.kubernetes.io/credential-id'
       in request.userInfo.extra && request.userInfo.extra['authentication.kubernetes.io/credential-id']
       == ['X509SHA256=9606ff2724c7cf23573d0cc9e678193571fa73b3a11c090ba442e458d28701f1']
-      && oldObject.metadata.annotations == {'delivery.re8ch.com/writer-protocol':'disabled'}
-      && object.metadata.annotations == {'delivery.re8ch.com/writer-protocol':'shared-v1'}
+      && oldObject.metadata.annotations['delivery.re8ch.com/writer-protocol'] == 'disabled'
+      && object.metadata.annotations['delivery.re8ch.com/writer-protocol'] == 'shared-v1'
+      && object.metadata.annotations.size() == oldObject.metadata.annotations.size()
+      && oldObject.metadata.annotations.all(k, k == 'delivery.re8ch.com/writer-protocol'
+      || (k in object.metadata.annotations && object.metadata.annotations[k] == oldObject.metadata.annotations[k]))
       && (!has(oldObject.spec.holderIdentity) || oldObject.spec.holderIdentity ==
       '') && (!has(object.spec.holderIdentity) || object.spec.holderIdentity == ''))
     message: writer may claim an empty Lease or release only its own identity

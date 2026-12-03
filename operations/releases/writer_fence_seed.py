@@ -13,7 +13,7 @@ def declarations():
         're8ch:release-executor:ceph-infra', 're8ch:release-executor:ceph-runtime',
         're8ch:release-reconciler:data-storage', 're8ch:platform-bootstrap:tenant-infrastructure'})
     owner = "request.userInfo.username == 'system:admin' && 'authentication.kubernetes.io/credential-id' in request.userInfo.extra && request.userInfo.extra['authentication.kubernetes.io/credential-id'] == ['X509SHA256=9606ff2724c7cf23573d0cc9e678193571fa73b3a11c090ba442e458d28701f1']"
-    activation = ("(" + owner + f" && oldObject.metadata.annotations == {{'{PROTOCOL}':'disabled'}} && object.metadata.annotations == {{'{PROTOCOL}':'shared-v1'}}"
+    activation = ("(" + owner + f" && oldObject.metadata.annotations['{PROTOCOL}'] == 'disabled' && object.metadata.annotations['{PROTOCOL}'] == 'shared-v1' && object.metadata.annotations.size() == oldObject.metadata.annotations.size() && oldObject.metadata.annotations.all(k, k == '{PROTOCOL}' || (k in object.metadata.annotations && object.metadata.annotations[k] == oldObject.metadata.annotations[k]))"
                   + " && (!has(oldObject.spec.holderIdentity) || oldObject.spec.holderIdentity == '')"
                   + " && (!has(object.spec.holderIdentity) || object.spec.holderIdentity == ''))")
     name = 'bounded-cloud-ssa-writer'
