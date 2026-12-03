@@ -62,8 +62,9 @@ spec:
       state: unchanged-pending-canary
   webhook:
     active: false
-    endpoint: null
-    secret: null
+    endpoint: https://api.re8ch.com/hooks/agent-federation/github-app
+    secretRef: tenant-infrastructure/agent-federation-collaboration-webhook
+    intendedEvents: [issues, pull_request]
     activationRequires:
     - public-route-readback
     - hmac-secret-custody
