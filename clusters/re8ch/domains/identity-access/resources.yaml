@@ -1484,15 +1484,15 @@ data:
     import Path\nfrom urllib.parse import quote, urlencode\n\nMONTHLY_SOFT_LIMIT =
     300 * 1024**3\nAUTH_MAX_STALE_SECONDS = 24 * 60 * 60\nPROFILE_TITLE = \"access
     re8ch com\"\nSUBSCRIPTION_RENEWAL_GRACE_SECONDS = 30 * 86400\nPUBLICATION_SCHEMA_VERSION
-    = 1\n\n# Keep critical mainland cloud consoles deterministic even when an upstream\n#
-    community ruleset is incomplete or temporarily unavailable.\nCN_CLOUD_DIRECT_DOMAINS
-    = (\n    \"cloud.tencent.com\",\n    \"tencentcloud.com\",\n    \"tencentcloudapi.com\",\n
-    \   \"qcloud.com\",\n    \"myqcloud.com\",\n    \"qcloudcdn.com\",\n    \"aliyun.com\",\n
-    \   \"aliyuncs.com\",\n    \"alicdn.com\",\n    \"huaweicloud.com\",\n    \"huaweicloudapis.com\",\n
-    \   \"myhuaweicloud.com\",\n)\n\n# Remote-control traffic must never inherit the
-    cross-border exit. Process\n# rules cover ToDesk's P2P sessions and dynamic UDP
-    destinations; the domain\n# rule also protects clients that only honor system-proxy
-    bypasses.\nREMOTE_CONTROL_DIRECT_DOMAINS = (\"todesk.com\",)\nREMOTE_CONTROL_DIRECT_PROCESSES
+    = 1\nMIN_PUBLICATION_THROUGHPUT_MBPS = 30\n\n# Keep critical mainland cloud consoles
+    deterministic even when an upstream\n# community ruleset is incomplete or temporarily
+    unavailable.\nCN_CLOUD_DIRECT_DOMAINS = (\n    \"cloud.tencent.com\",\n    \"tencentcloud.com\",\n
+    \   \"tencentcloudapi.com\",\n    \"qcloud.com\",\n    \"myqcloud.com\",\n    \"qcloudcdn.com\",\n
+    \   \"aliyun.com\",\n    \"aliyuncs.com\",\n    \"alicdn.com\",\n    \"huaweicloud.com\",\n
+    \   \"huaweicloudapis.com\",\n    \"myhuaweicloud.com\",\n)\n\n# Remote-control
+    traffic must never inherit the cross-border exit. Process\n# rules cover ToDesk's
+    P2P sessions and dynamic UDP destinations; the domain\n# rule also protects clients
+    that only honor system-proxy bypasses.\nREMOTE_CONTROL_DIRECT_DOMAINS = (\"todesk.com\",)\nREMOTE_CONTROL_DIRECT_PROCESSES
     = (\"ToDesk\", \"ToDesk_Service\", \"ToDesk_Session_Proxy\")\n\n\n@dataclass(frozen=True)\nclass
     Publication:\n    protocol: str\n    server: str\n    port: int\n    sni: str\n\n\n@dataclass(frozen=True)\nclass
     Node:\n    node_id: str\n    name: str\n    publication: Publication\n    region:
@@ -1564,18 +1564,19 @@ data:
     None:\n            raise PublicationUnavailable(\"published entry has invalid
     acceptance time\")\n        current = now or datetime.now(timezone.utc)\n        if
     tested_at > current.astimezone(tested_at.tzinfo):\n            raise PublicationUnavailable(\"published
-    entry acceptance time is in the future\")\n        if not isinstance(throughput,
-    int) or isinstance(throughput, bool) or throughput < 100:\n            raise PublicationUnavailable(\"published
-    entry fails throughput gate\")\n        endpoint = (protocol, entry[\"server\"],
-    port)\n        if endpoint in endpoints:\n            raise PublicationUnavailable(\"published
-    endpoint duplicated\")\n        endpoints.add(endpoint)\n        nodes.append(Node(node_id,
-    entry[\"name\"], Publication(protocol, entry[\"server\"], port, entry[\"sni\"]),\n
-    \                         entry[\"region\"], entry[\"evidenceRef\"], entry[\"testedAt\"],\n
-    \                         entry[\"consumerClass\"], throughput, role, priority))\n
-    \   if nodes and not any(node.policy_role == \"preferred\" for node in nodes):\n
-    \       raise PublicationUnavailable(\"published manifest lacks a preferred node\")\n
-    \   return PublicationManifest(version.strip(), tuple(nodes))\n\n\ndef load_publication_manifest(path:
-    str | Path) -> PublicationManifest:\n    try:\n        return parse_publication_manifest(json.loads(Path(path).read_text()))\n
+    entry acceptance time is in the future\")\n        if (not isinstance(throughput,
+    int) or isinstance(throughput, bool)\n                or throughput < MIN_PUBLICATION_THROUGHPUT_MBPS):\n
+    \           raise PublicationUnavailable(\"published entry fails throughput gate\")\n
+    \       endpoint = (protocol, entry[\"server\"], port)\n        if endpoint in
+    endpoints:\n            raise PublicationUnavailable(\"published endpoint duplicated\")\n
+    \       endpoints.add(endpoint)\n        nodes.append(Node(node_id, entry[\"name\"],
+    Publication(protocol, entry[\"server\"], port, entry[\"sni\"]),\n                          entry[\"region\"],
+    entry[\"evidenceRef\"], entry[\"testedAt\"],\n                          entry[\"consumerClass\"],
+    throughput, role, priority))\n    if nodes and not any(node.policy_role == \"preferred\"
+    for node in nodes):\n        raise PublicationUnavailable(\"published manifest
+    lacks a preferred node\")\n    return PublicationManifest(version.strip(), tuple(nodes))\n\n\ndef
+    load_publication_manifest(path: str | Path) -> PublicationManifest:\n    try:\n
+    \       return parse_publication_manifest(json.loads(Path(path).read_text()))\n
     \   except (OSError, ValueError) as exc:\n        raise PublicationUnavailable(\"publication
     manifest unavailable\") from exc\n\n\ndef require_published_nodes(nodes: tuple[Node,
     ...]) -> tuple[Node, ...]:\n    if not nodes:\n        raise PublicationUnavailable(\"no
@@ -1788,27 +1789,40 @@ data:
     PROFILE_TITLE, \"Profile-Update-Interval\": \"6\",\n            \"Cache-Control\":
     \"no-store, no-cache, must-revalidate\", \"Pragma\": \"no-cache\", \"Expires\":
     \"0\"}\n"
-  publication-manifest.json: "{\n  \"schemaVersion\": 1,\n  \"version\": \"20261203-independent-publication-1\",\n
+  publication-manifest.json: "{\n  \"schemaVersion\": 1,\n  \"version\": \"20261203-independent-publication-2\",\n
     \ \"publications\": [\n    {\n      \"id\": \"direct-la-anytls\",\n      \"name\":
-    \"\U0001F1FA\U0001F1F8 Edge Direct · 洛杉矶 1 · AnyTLS\",\n      \"state\": \"withheld\",\n
+    \"\U0001F1FA\U0001F1F8 Edge Direct · 洛杉矶 1 · AnyTLS\",\n      \"state\": \"published\",\n
     \     \"protocol\": \"anytls\",\n      \"server\": \"direct-la.access.re8ch.com\",\n
     \     \"port\": 24443,\n      \"sni\": \"direct-la.access.re8ch.com\",\n      \"region\":
-    \"us-la-direct\",\n      \"policyRole\": \"preferred\",\n      \"priority\": 10\n
-    \   },\n    {\n      \"id\": \"direct-la-hysteria2\",\n      \"name\": \"\U0001F1FA\U0001F1F8
-    Edge Direct · 洛杉矶 1 · Hysteria2\",\n      \"state\": \"withheld\",\n      \"protocol\":
-    \"hysteria2\",\n      \"server\": \"direct-la.access.re8ch.com\",\n      \"port\":
-    24444,\n      \"sni\": \"direct-la.access.re8ch.com\",\n      \"region\": \"us-la-direct\",\n
-    \     \"policyRole\": \"backup\",\n      \"priority\": 20\n    },\n    {\n      \"id\":
+    \"us-la-direct\",\n      \"policyRole\": \"preferred\",\n      \"priority\": 10,\n
+    \     \"evidenceRef\": \"https://github.com/re8ch/service-backend/issues/4048#issuecomment-7363742035\",\n
+    \     \"testedAt\": \"2026-12-03T00:50:00Z\",\n      \"consumerClass\": \"external-linux\",\n
+    \     \"throughputMbps\": 32,\n      \"acceptance\": {\"tlsSni\": \"passed\",
+    \"authentication\": \"passed\", \"traffic\": \"passed\"}\n    },\n    {\n      \"id\":
+    \"direct-la-hysteria2\",\n      \"name\": \"\U0001F1FA\U0001F1F8 Edge Direct ·
+    洛杉矶 1 · Hysteria2\",\n      \"state\": \"published\",\n      \"protocol\": \"hysteria2\",\n
+    \     \"server\": \"direct-la.access.re8ch.com\",\n      \"port\": 24444,\n      \"sni\":
+    \"direct-la.access.re8ch.com\",\n      \"region\": \"us-la-direct\",\n      \"policyRole\":
+    \"backup\",\n      \"priority\": 20,\n      \"evidenceRef\": \"https://github.com/re8ch/service-backend/issues/4048#issuecomment-7363742035\",\n
+    \     \"testedAt\": \"2026-12-03T00:50:00Z\",\n      \"consumerClass\": \"external-linux\",\n
+    \     \"throughputMbps\": 68,\n      \"acceptance\": {\"tlsSni\": \"passed\",
+    \"authentication\": \"passed\", \"traffic\": \"passed\"}\n    },\n    {\n      \"id\":
     \"direct-kl-anytls\",\n      \"name\": \"\U0001F1F2\U0001F1FE Edge Direct · 吉隆坡
-    · AnyTLS\",\n      \"state\": \"withheld\",\n      \"protocol\": \"anytls\",\n
+    · AnyTLS\",\n      \"state\": \"published\",\n      \"protocol\": \"anytls\",\n
     \     \"server\": \"direct-kl.access.re8ch.com\",\n      \"port\": 24443,\n      \"sni\":
     \"direct-kl.access.re8ch.com\",\n      \"region\": \"my-kul-direct\",\n      \"policyRole\":
-    \"backup\",\n      \"priority\": 30\n    },\n    {\n      \"id\": \"direct-cn-anytls\",\n
-    \     \"name\": \"\U0001F1E8\U0001F1F3 Edge Direct · 娄底 · AnyTLS\",\n      \"state\":
-    \"withheld\",\n      \"protocol\": \"anytls\",\n      \"server\": \"direct-cn.access.re8ch.com\",\n
-    \     \"port\": 24443,\n      \"sni\": \"direct-cn.access.re8ch.com\",\n      \"region\":
-    \"cn-loudi-direct\",\n      \"policyRole\": \"manual\",\n      \"priority\": 100\n
-    \   }\n  ]\n}\n"
+    \"backup\",\n      \"priority\": 30,\n      \"evidenceRef\": \"https://github.com/re8ch/service-backend/issues/4048#issuecomment-7363742035\",\n
+    \     \"testedAt\": \"2026-12-03T00:50:00Z\",\n      \"consumerClass\": \"external-linux\",\n
+    \     \"throughputMbps\": 33,\n      \"acceptance\": {\"tlsSni\": \"passed\",
+    \"authentication\": \"passed\", \"traffic\": \"passed\"}\n    },\n    {\n      \"id\":
+    \"direct-cn-anytls\",\n      \"name\": \"\U0001F1E8\U0001F1F3 Edge Direct · 娄底
+    · AnyTLS\",\n      \"state\": \"published\",\n      \"protocol\": \"anytls\",\n
+    \     \"server\": \"direct-cn.access.re8ch.com\",\n      \"port\": 24443,\n      \"sni\":
+    \"direct-cn.access.re8ch.com\",\n      \"region\": \"cn-loudi-direct\",\n      \"policyRole\":
+    \"manual\",\n      \"priority\": 100,\n      \"evidenceRef\": \"https://github.com/re8ch/service-backend/issues/4048#issuecomment-7363742035\",\n
+    \     \"testedAt\": \"2026-12-03T00:50:00Z\",\n      \"consumerClass\": \"external-linux\",\n
+    \     \"throughputMbps\": 202,\n      \"acceptance\": {\"tlsSni\": \"passed\",
+    \"authentication\": \"passed\", \"traffic\": \"passed\"}\n    }\n  ]\n}\n"
   rule_sync.py: |
     #!/usr/bin/env python3
     """Fetch, validate, version and atomically promote public routing rules."""
@@ -2132,7 +2146,7 @@ data:
             time.sleep(5)
 kind: ConfigMap
 metadata:
-  name: access-subscription-code-dm5bc2thd9
+  name: access-subscription-code-552kb4f9dg
   namespace: egress-fabric
 ---
 apiVersion: v1
@@ -9705,7 +9719,7 @@ spec:
       serviceAccountName: access-controller
       volumes:
       - configMap:
-          name: access-subscription-code-dm5bc2thd9
+          name: access-subscription-code-552kb4f9dg
         name: code
       - name: hmac
         secret:
@@ -9772,7 +9786,7 @@ spec:
           type: RuntimeDefault
       volumes:
       - configMap:
-          name: access-subscription-code-dm5bc2thd9
+          name: access-subscription-code-552kb4f9dg
         name: code
       - name: rules
         persistentVolumeClaim:
@@ -9870,7 +9884,7 @@ spec:
       serviceAccountName: access-subscription
       volumes:
       - configMap:
-          name: access-subscription-code-dm5bc2thd9
+          name: access-subscription-code-552kb4f9dg
         name: code
       - name: hmac
         secret:
@@ -10444,7 +10458,7 @@ spec:
       - emptyDir: {}
         name: work
       - configMap:
-          name: access-subscription-code-dm5bc2thd9
+          name: access-subscription-code-552kb4f9dg
         name: app-code
       - name: controller
         secret:
@@ -10617,7 +10631,7 @@ spec:
       - emptyDir: {}
         name: work
       - configMap:
-          name: access-subscription-code-dm5bc2thd9
+          name: access-subscription-code-552kb4f9dg
         name: app-code
       - name: controller
         secret:

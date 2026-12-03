@@ -23,8 +23,10 @@ from core import issue_token, verify_token
 
 class LockedPublicationTests(unittest.TestCase):
     def test_cluster_runtime_cannot_change_subscription_candidates(self):
-        self.assertEqual(subscription_nodes(), ())
-        self.assertEqual(publication_manifest().version, "20261203-independent-publication-1")
+        self.assertEqual([node.node_id for node in subscription_nodes()], [
+            "direct-la-anytls", "direct-la-hysteria2", "direct-kl-anytls", "direct-cn-anytls"
+        ])
+        self.assertEqual(publication_manifest().version, "20261203-independent-publication-2")
 
     def test_portal_keeps_supported_import_guidance(self):
         self.assertIn("v2rayN 的 Mihomo 核心", PORTAL)
@@ -50,9 +52,11 @@ class LockedPublicationTests(unittest.TestCase):
         self.assertNotIn("netbird", OAUTH_AUTHORIZE_URL.lower())
         self.assertNotIn("access.re8ch.com", OAUTH_AUTHORIZE_URL.removeprefix("https://auth.re8ch.com"))
 
-    def test_status_fails_closed_without_accepted_publications(self):
-        with self.assertRaises(PublicationUnavailable):
-            published_status_nodes()
+    def test_status_reports_static_acceptance_without_claiming_runtime_health(self):
+        nodes = published_status_nodes()
+        self.assertEqual(len(nodes), 4)
+        self.assertTrue(all(node["accepted"] is True for node in nodes))
+        self.assertTrue(all(node["healthy"] is None for node in nodes))
 
     def test_stable_error_envelope_does_not_expose_exception_class(self):
         handler = object.__new__(Handler)

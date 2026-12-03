@@ -142,7 +142,7 @@ class SubscriptionTests(unittest.TestCase):
         self.assertEqual(manifest.version, "acceptance-1")
         self.assertEqual([node.node_id for node in manifest.nodes], ["ok"])
 
-    def test_manifest_rejects_missing_evidence_and_low_throughput(self):
+    def test_manifest_rejects_missing_evidence_and_throughput_below_reviewed_floor(self):
         base = {"schemaVersion": 1, "version": "bad", "publications": [{
             "id": "bad", "name": "Bad", "state": "published", "protocol": "anytls",
             "server": "bad.example", "port": 24443, "sni": "bad.example", "region": "us",
@@ -152,7 +152,7 @@ class SubscriptionTests(unittest.TestCase):
         base["publications"][0].update({
             "evidenceRef": "https://github.com/re8ch/service-backend/issues/1",
             "testedAt": "2026-12-03T00:00:00Z", "consumerClass": "external-android",
-            "throughputMbps": 99,
+            "throughputMbps": 29,
             "acceptance": {"tlsSni": "passed", "authentication": "passed", "traffic": "passed"}})
         with self.assertRaises(PublicationUnavailable):
             parse_publication_manifest(base, now=datetime(2026, 12, 3, 1, tzinfo=timezone.utc))

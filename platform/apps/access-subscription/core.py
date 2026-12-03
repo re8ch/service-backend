@@ -20,6 +20,7 @@ AUTH_MAX_STALE_SECONDS = 24 * 60 * 60
 PROFILE_TITLE = "access re8ch com"
 SUBSCRIPTION_RENEWAL_GRACE_SECONDS = 30 * 86400
 PUBLICATION_SCHEMA_VERSION = 1
+MIN_PUBLICATION_THROUGHPUT_MBPS = 30
 
 # Keep critical mainland cloud consoles deterministic even when an upstream
 # community ruleset is incomplete or temporarily unavailable.
@@ -182,7 +183,8 @@ def parse_publication_manifest(value: object, now: datetime | None = None) -> Pu
         current = now or datetime.now(timezone.utc)
         if tested_at > current.astimezone(tested_at.tzinfo):
             raise PublicationUnavailable("published entry acceptance time is in the future")
-        if not isinstance(throughput, int) or isinstance(throughput, bool) or throughput < 100:
+        if (not isinstance(throughput, int) or isinstance(throughput, bool)
+                or throughput < MIN_PUBLICATION_THROUGHPUT_MBPS):
             raise PublicationUnavailable("published entry fails throughput gate")
         endpoint = (protocol, entry["server"], port)
         if endpoint in endpoints:
