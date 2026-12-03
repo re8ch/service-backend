@@ -36,6 +36,8 @@ jobs:
       group: RE8CH Self-Hosted
       labels: re8ch-self-hosted-ephemeral
     timeout-minutes: 5
+    container:
+      image: python:3.13-bookworm@sha256:ee1a30c36c5cf43df939eb664489fb167e1bbe07cd884ea694054f6aff4dd9d9
     steps:
       - name: Mint bounded Collaboration App token
         id: app-token
