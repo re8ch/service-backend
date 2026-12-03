@@ -1,4 +1,5 @@
 from pathlib import Path
+import hashlib
 
 import yaml
 
@@ -11,6 +12,8 @@ REGISTRATION = (
 )
 SUITE = REGISTRATION.with_name("re8ch-enterprise-app-suite.yaml")
 MATRIX = REGISTRATION.with_name("enterprise-organization-installation-matrix.yaml")
+BRANDING = REGISTRATION.with_name("re8ch-enterprise-app-branding.yaml")
+AGENT_IDENTITIES = REGISTRATION.with_name("agent-git-identity.yaml")
 
 
 def registration():
@@ -106,10 +109,12 @@ def test_installation_matrix_covers_every_observed_enterprise_organization():
     spec = yaml.safe_load(MATRIX.read_text())["spec"]
     assert len(spec["organizations"]) == 25
     assert len(spec["apps"]) == 7
-    assert spec["rollout"]["privateKeys"] == "governance-key-in-github-secret"
+    assert spec["rollout"]["privateKeys"] == "governance-and-delivery-keys-in-github-secrets"
     assert spec["rollout"]["effectivePermissionReadback"] == "complete"
     assert spec["governanceInstallation"]["installationId"] == 180243962
     assert spec["governanceInstallation"]["tokenProbe"]["result"] == "http-201"
+    assert spec["deliveryInstallation"]["installationId"] == 188596145
+    assert spec["deliveryInstallation"]["tokenProbe"]["result"] == "http-201"
     assert set(spec["permissionReadback"]["configuredPermissionCounts"]) == set(
         spec["apps"]
     )
@@ -117,3 +122,41 @@ def test_installation_matrix_covers_every_observed_enterprise_organization():
     assert connector["verifiedOrganizationInstallation"]["organization"] == "re8ch"
     assert connector["verifiedOrganizationInstallation"]["installationId"] == 167331919
     assert "does not inherit" in connector["boundary"]
+
+
+def test_enterprise_app_branding_is_distinct_and_content_addressed():
+    spec = yaml.safe_load(BRANDING.read_text())["spec"]
+    apps = spec["apps"]
+    assert spec["owner"] == {"type": "enterprise", "slug": "re8ch"}
+    assert spec["shared"]["webhook"]["active"] is False
+    assert len(apps) == 7
+    assert len({app["badgeColor"] for app in apps}) == len(apps)
+    for app in apps:
+        avatar = BRANDING.parent / app["avatar"]
+        assert avatar.is_file()
+        assert hashlib.sha256(avatar.read_bytes()).hexdigest() == app["avatarSha256"]
+
+
+def test_agent_git_identity_separates_commit_and_transport_actors():
+    spec = yaml.safe_load(AGENT_IDENTITIES.read_text())["spec"]
+    model = spec["githubIdentityModel"]
+    assert model["githubSeat"] == "none"
+    assert model["machineUser"] == "prohibited"
+    assert model["pushAndApiActor"] == "re8ch-enterprise-delivery[bot]"
+    assert model["pushApp"]["owner"] == {"type": "enterprise", "slug": "re8ch"}
+    assert model["pushApp"]["installation"]["installationId"] == 188596145
+    assert model["emailAssociation"]["githubUserAssociation"] == "none"
+    assert model["botPresentation"]["perCommitSlug"] == "impossible"
+
+
+def test_every_centurion_has_a_non_human_git_and_mailbox_mapping():
+    spec = yaml.safe_load(AGENT_IDENTITIES.read_text())["spec"]
+    agents = spec["agents"]
+    assert len(agents) == 10
+    assert len({agent["agentRef"] for agent in agents}) == len(agents)
+    assert len({agent["gitName"] for agent in agents}) == len(agents)
+    assert all(agent["gitName"] != "Woomou" for agent in agents)
+    assert all(agent["mailboxRef"].startswith("tsi://re8ch-default/") for agent in agents)
+    assert spec["commitIdentity"]["literalMailboxAddressInGitContract"] is False
+    required = set(spec["commitIdentity"]["signing"]["identityEnvelope"]["requiredClaims"])
+    assert {"agentRef", "gitEmailDigest", "commitSha", "appSlug", "installationId"} <= required
