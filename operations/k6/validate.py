@@ -68,7 +68,12 @@ def validate_schedules(catalog, k8s_path, workflow_path):
     for cadence, job in actual.items():
         assert job["spec"]["schedule"] == catalog["cadences"][cadence]["internalCron"], "internal schedule drift"
         assert job["spec"]["concurrencyPolicy"] == "Forbid", "internal overlap is forbidden"
-        container = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
+        pod_spec = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+        terms = pod_spec["affinity"]["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"]
+        expressions = [expression for term in terms for expression in term["matchExpressions"]]
+        r640_exclusion = {"key": "kubernetes.io/hostname", "operator": "NotIn", "values": ["r640"]}
+        assert r640_exclusion in expressions, "internal probes must not churn R640 endpoints"
+        container = pod_spec["containers"][0]
         env = {item["name"]: item["value"] for item in container["env"]}
         assert env == {"PROBE_VANTAGE": "internal", "PROBE_CADENCE": cadence}, "internal selector drift"
     workflow = yaml.safe_load(repo_path(workflow_path).read_text())
