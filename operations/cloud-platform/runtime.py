@@ -36,6 +36,7 @@ OPEN_OAUTH_REF = re.compile(r"^credential://open-oauth/re8ch/([0-9a-f]{8}-[0-9a-
 LEDGER_POSTGREST_CREDENTIAL_REF = re.compile(
     r"^credential://postgres/ledger/ledger_pgrst/([0-9a-f]{20})$"
 )
+AGENT_FEDERATION_WEBHOOK_CREDENTIAL_REF = "credential://tenant-secret/re8ch/re8ch-default/agent-federation-webhook-source"
 HARBOR_CREDENTIAL_REF = re.compile(r"^credential://harbor/([a-z0-9](?:[-a-z0-9]*[a-z0-9])?)/([0-9a-f]{32})$")
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 HARBOR_OIDC_ISSUER = "https://db-rw.re8ch.com/auth/v1"
@@ -448,6 +449,53 @@ class CloudPlatform:
     def project_litellm_openoauth_credential(self, credential_ref: str, *, apply: bool = False,
                                              plan_hash: str = "") -> dict[str, Any]:
         return self.project_platform_openoauth_credential(credential_ref, "litellm", apply=apply, plan_hash=plan_hash)
+
+    def project_agent_federation_webhook_credential(self, credential_ref: str, *, apply: bool = False,
+                                                     plan_hash: str = "") -> dict[str, Any]:
+        """Project the fixed tenant-brokered HMAC into the Agent Federation receiver."""
+        if credential_ref != AGENT_FEDERATION_WEBHOOK_CREDENTIAL_REF:
+            raise OperationError("INVALID_CREDENTIAL_REFERENCE", "the fixed Agent Federation webhook credential is required")
+        plan = {
+            "credentialRef": credential_ref,
+            "source": "re8ch-default/agent-federation-webhook-source",
+            "target": "tenant-infrastructure/agent-federation-webhook",
+            "fieldManager": "re8ch-release/agent-federation-webhook-credential",
+        }
+        expected = hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        if apply and plan_hash != expected:
+            raise OperationError("PLAN_HASH_REQUIRED", "apply requires the exact preview planHash")
+        source_result = self._kubectl([
+            "get", "secret", "agent-federation-webhook-source", "--namespace", "re8ch-default", "-o", "json",
+        ])
+        if source_result["exitCode"]:
+            raise OperationError("CREDENTIAL_UNAVAILABLE", "brokered Agent Federation webhook credential is unavailable")
+        try:
+            source = json.loads(source_result["stdout"])
+            labels = source["metadata"]["labels"]
+            data = source["data"]
+            if (labels.get("tenancy.re8ch.com/managed-by") != "tenant-secret-broker" or
+                    labels.get("tenancy.re8ch.com/tenant") != "re8ch" or set(data) != {"secret"}):
+                raise ValueError
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise OperationError("CREDENTIAL_INVALID", "brokered Agent Federation webhook credential contract is invalid") from exc
+        result = {"applied": False, "planHash": expected, **plan}
+        if not apply:
+            return result
+        manifest = {
+            "apiVersion": "v1", "kind": "Secret", "type": "Opaque",
+            "metadata": {
+                "name": "agent-federation-webhook", "namespace": "tenant-infrastructure",
+                "annotations": {"credentials.re8ch.com/content-ref": credential_ref},
+            },
+            "data": {"secret": data["secret"]},
+        }
+        operation = self._kubectl([
+            "apply", "--server-side", "--field-manager=re8ch-release/agent-federation-webhook-credential",
+            "--namespace", "tenant-infrastructure", "-f", "-",
+        ], stdin=json.dumps(manifest))
+        if operation["exitCode"]:
+            raise OperationError("CREDENTIAL_PROJECTION_FAILED", "Agent Federation webhook credential projection failed")
+        return {**result, "applied": True, "operation": operation}
 
     def project_ledger_postgrest_credential(self, credential_ref: str, *, apply: bool = False,
                                              plan_hash: str = "") -> dict[str, Any]:
