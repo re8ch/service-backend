@@ -1,0 +1,41 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-release-transaction-journal-access
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: ai-operations
+  source:
+    renderer: kustomize
+    revision: sha256:f537f6b73b0675e0776d5c52377b3e6d48065ad519a5515fca97eb3eeda37edc
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/release-transaction-journal-bootstrap.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-release-transaction-journal-access
+    resources:
+    - rbac.authorization.k8s.io/Role
+    objectNames:
+    - main-tenant-runtime-ai-operations
+    requireExisting: true
+    allowClusterScoped: false
+    forceConflictObjects:
+    - rbac.authorization.k8s.io/Role/ai-operations/main-tenant-runtime-ai-operations
+  inventory:
+    digest: sha256:5c4badb67c44590c91ee45317560e44717fb402777974ce22c16d51ef4138b22
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 120
+    protectedKinds:
+    - Namespace
+    - Secret
+    deletionAllowlist: []
