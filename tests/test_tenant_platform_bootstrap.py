@@ -259,7 +259,8 @@ def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
             'verbs':['create']} in bootstrap
     assert next(rule for rule in bootstrap if rule['resources']==['roles'] and
                 rule.get('resourceNames'))['resourceNames'] == [
-                    *EXACT_PROFILES.values(), 'agent-runtime-domain-tenant-infrastructure']
+                    *EXACT_PROFILES.values(), 'agent-runtime-domain-tenant-infrastructure',
+                    'observability-chart-birfucate-metering-agent-federation']
     assert next(rule for rule in bootstrap if rule['resources']==['rolebindings'] and
                 rule.get('resourceNames'))['resourceNames'] == list(EXACT_PROFILES.values())
 
