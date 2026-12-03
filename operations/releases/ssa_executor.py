@@ -661,7 +661,7 @@ class Executor:
             return cached
         if verify_signature:
             self.verify_signature(operation)
-        if self.dependency_gate is not None:
+        if self.dependency_gate is not None and operation["action"] not in {"suspend", "resume", "reset"}:
             # Fresh prerequisite proof belongs inside the existing writer lock,
             # after immutable product verification and before any mutation.
             report = self.dependency_gate(contract, operation, objects)

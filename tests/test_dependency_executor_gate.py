@@ -70,3 +70,21 @@ def test_executor_rejects_stale_or_cross_target_ready_report(tmp_path, fault):
     with pytest.raises(executor.Rejected, match='dependency admission'):
         instance.reconcile(contract, operation, bundle, tmp_path / 'state')
     assert [call[0][0] for call in runner.calls] == ['cosign']
+
+
+@pytest.mark.parametrize('action', ['suspend', 'resume', 'reset'])
+def test_dependency_gate_does_not_block_existing_state_only_controls(tmp_path, action):
+    contract, operation, bundle = prepare(tmp_path)
+    runner = Runner()
+    instance = executor.Executor(runner=runner, now=lambda: NOW, sleeper=lambda _: None)
+    instance.reconcile(contract, operation, bundle, tmp_path / 'state')
+    contract, control, bundle = prepare(tmp_path, sequence=2, previous=operation['bundle']['digest'])
+    control['action'] = action
+
+    def blocked(*_):
+        pytest.fail('state-only control reached workload dependency admission')
+
+    instance.dependency_gate = blocked
+    start = len(runner.calls)
+    assert instance.reconcile(contract, control, bundle, tmp_path / 'state')['outcome'] == 'healthy'
+    assert [call[0][0] for call in runner.calls[start:]] == ['cosign']

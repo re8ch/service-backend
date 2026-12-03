@@ -113,7 +113,9 @@ the read-only proof adapter. Reviewed scope and selected-node digest must come
 from platform policy, not tenant request fields. The executor invokes this hook
 inside its existing writer lock after product signature verification and before
 dry-run/apply or accepted-state changes. Negative, misbound or expired reports
-cannot reach mutation. Its `last_report` is available for the caller's existing
+cannot reach workload mutation. Existing suspend/resume/reset controls do not
+reapply product objects and retain their own state authorization path; a stale
+workload prerequisite must not prevent suspension. Its `last_report` is available for the caller's existing
 operation evidence artifact. Completed idempotent operations reuse their result
 without another mutation. A new operation always performs fresh admission.
 
