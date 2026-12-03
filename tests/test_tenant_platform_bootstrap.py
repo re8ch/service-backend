@@ -224,6 +224,9 @@ def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
     assert "'catalog-runtime-dns-authority'" in validations
     assert "'tenant-service-api-gateway'" in validations
     assert "object.metadata.name == 'tenant-plugin-mcp'" in validations
+    assert "object.metadata.namespace == 're8ch-default'" in validations
+    assert "object.metadata.name == 'tenant-api-mailbox-adoption-read'" in validations
+    assert "centurion-zenith-mail" in validations
     assert 'agent-runtime-exact-tenant-api-manager' not in validations
     roles={d['metadata']['name']:d for d in items if d['kind']=='Role'}
     assert 'github-pg-re8ch-credential-bootstrap' in roles
