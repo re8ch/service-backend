@@ -651,6 +651,14 @@ func TestPublicTenantPluginRoutePublishesBoundedToolsAndExactOAuthResource(t *te
 	if len(names) == 0 || !names["tenant_access_status"] || !names["tenant_self_service_capabilities"] {
 		t.Fatalf("reviewed plugin tools are missing: %v", names)
 	}
+	if len(names) > 40 {
+		t.Fatalf("reviewed plugin tool catalog exceeds the client-safe bound: %d", len(names))
+	}
+	for name := range names {
+		if strings.HasPrefix(name, "grafana_") || strings.HasPrefix(name, "harbor_") {
+			t.Fatalf("provider-specific tool %s leaked into the reviewed plugin route", name)
+		}
+	}
 	for _, forbidden := range []string{"platform_kubectl_exec", "platform_kubernetes_resource_read", "reconcile_control_plane_authentication_config"} {
 		if names[forbidden] {
 			t.Fatalf("native aggregate tool %s leaked into the reviewed plugin route", forbidden)

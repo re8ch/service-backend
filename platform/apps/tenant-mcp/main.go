@@ -166,7 +166,7 @@ func (s *server) pluginMCP(id identity) *mcp.Server {
 	s.registerServiceTools(ms)
 	s.registerServiceInstanceInvocationTools(ms)
 	s.registerModelGatewayTools(ms)
-	s.registerHarborTools(ms, false)
+	s.registerHarborTools(ms, true)
 	s.registerGrafanaTools(ms)
 	s.registerDynamicSkillTools(ms)
 	s.registerResources(ms, id)
