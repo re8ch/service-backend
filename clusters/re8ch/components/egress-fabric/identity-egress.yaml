@@ -195,6 +195,10 @@ spec:
             matchLabels: {kubernetes.io/metadata.name: api-conformance-system}
           podSelector:
             matchLabels: {app.kubernetes.io/name: api-conformance-controller}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: tenant-infrastructure}
+          podSelector:
+            matchLabels: {app: agent-federation-controller}
       ports: [{port: 17893, protocol: TCP}]
   egress:
     - to:
