@@ -21,7 +21,7 @@ jobs:
   promote:
     if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
-    timeout-minutes: 30
+    timeout-minutes: 60
     environment: production
     permissions:
       contents: read
@@ -52,7 +52,8 @@ jobs:
           [[ "$desired" =~ ^sha256:[0-9a-f]{64}$ ]]
           test "$SOURCE_DIGEST" = "$desired"
           source="$SOURCE_REPOSITORY@$SOURCE_DIGEST"
-          docker buildx imagetools inspect "$source" >/dev/null
+          timeout --signal=TERM --kill-after=30s 2m \
+            docker buildx imagetools inspect "$source" >/dev/null
       - name: Authenticate isolated registries
         if: inputs.execute
         run: |
@@ -75,9 +76,41 @@ jobs:
         if: inputs.execute
         run: |
           set -euo pipefail
+          registry_run() {
+            local attempt
+            for attempt in 1 2 3; do
+              if timeout --signal=TERM --kill-after=30s 8m "$@"; then
+                return 0
+              else
+                status=$?
+              fi
+              echo "Registry operation failed (attempt ${attempt}/3, status ${status}): $*" >&2
+              [[ "$attempt" -lt 3 ]] && sleep "$((attempt * 5))"
+            done
+            return 1
+          }
+          registry_capture() {
+            local output="$1"
+            shift
+            local temporary="${output}.tmp"
+            local attempt status
+            for attempt in 1 2 3; do
+              : > "$temporary"
+              if timeout --signal=TERM --kill-after=30s 8m "$@" > "$temporary"; then
+                mv "$temporary" "$output"
+                return 0
+              else
+                status=$?
+              fi
+              echo "Registry capture failed (attempt ${attempt}/3, status ${status}): $*" >&2
+              [[ "$attempt" -lt 3 ]] && sleep "$((attempt * 5))"
+            done
+            rm -f "$temporary"
+            return 1
+          }
           source="$SOURCE_REPOSITORY@$SOURCE_DIGEST"
           staging="$TARGET_REPOSITORY:promotion-${GITHUB_RUN_ID}"
-          docker buildx imagetools inspect "$source" --raw > source-manifest.json
+          registry_capture source-manifest.json docker buildx imagetools inspect "$source" --raw
           expected_target_digest="$(jq -r '
             if has("manifests") then
               [.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64") | .digest]
@@ -89,11 +122,14 @@ jobs:
             [[ "$expected_target_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
             source_content="$SOURCE_REPOSITORY@$expected_target_digest"
           fi
-          docker buildx imagetools create --tag "$staging" "$source"
-          promoted_digest="$(docker buildx imagetools inspect "$staging" --format '{{json .Manifest.Digest}}' | tr -d '"')"
+          echo "Starting immutable cross-registry copy to the run-scoped staging tag."
+          registry_run docker buildx imagetools create --tag "$staging" "$source"
+          echo "Immutable cross-registry copy completed; verifying target identity."
+          registry_capture promoted-digest.json docker buildx imagetools inspect "$staging" --format '{{json .Manifest.Digest}}'
+          promoted_digest="$(tr -d '"\n' < promoted-digest.json)"
           [[ "$promoted_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           immutable="$TARGET_REPOSITORY@$promoted_digest"
-          docker buildx imagetools inspect "$immutable" --raw > target-manifest.json
+          registry_capture target-manifest.json docker buildx imagetools inspect "$immutable" --raw
           target_child_digest="$(jq -r '
             if has("manifests") then
               [.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64") | .digest]
@@ -105,8 +141,10 @@ jobs:
             [[ "$target_child_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
             target_content="$TARGET_REPOSITORY@$target_child_digest"
           fi
-          docker buildx imagetools inspect "$source_content" --raw | jq '{config:.config.digest,layers:[.layers[].digest]}' > source-content.json
-          docker buildx imagetools inspect "$target_content" --raw | jq '{config:.config.digest,layers:[.layers[].digest]}' > target-content.json
+          registry_capture source-content-raw.json docker buildx imagetools inspect "$source_content" --raw
+          registry_capture target-content-raw.json docker buildx imagetools inspect "$target_content" --raw
+          jq '{config:.config.digest,layers:[.layers[].digest]}' source-content-raw.json > source-content.json
+          jq '{config:.config.digest,layers:[.layers[].digest]}' target-content-raw.json > target-content.json
           diff -u source-content.json target-content.json
           jq -n --arg source "$source" --arg target "$immutable" --arg sourceDigest "$SOURCE_DIGEST" --arg targetDigest "$promoted_digest" \
             '{apiVersion:"delivery.re8ch.com/image-promotion/v1alpha1",source:$source,target:$target,sourceDigest:$sourceDigest,targetDigest:$targetDigest,identityProof:"exact-config-and-layer-digests",reusedExistingArtifact:true,rebuild:false}' \

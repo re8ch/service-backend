@@ -34,6 +34,10 @@ def test_tenant_mcp_promotion_reuses_one_verified_artifact():
     assert "TENANT_MCP_REGISTRY_PASSWORD" in workflow
     assert 'BUILDX_CONFIG="${HOME}/.docker/buildx"' in workflow
     assert "docker buildx inspect r640-mihomos" in workflow
+    assert "timeout --signal=TERM --kill-after=30s 8m" in workflow
+    assert "for attempt in 1 2 3" in workflow
+    assert "registry_capture source-manifest.json" in workflow
+    assert "rm -f \"$temporary\"" in workflow
     assert "GITOPS_ENTERPRISE_MAINTENANCE_APP_ID" in workflow
     assert "prepare_tenant_mcp_authority.py" in workflow
     assert "permission-actions: write" in workflow
