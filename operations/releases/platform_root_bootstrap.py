@@ -32,6 +32,8 @@ PROFILES = {
     'release-transaction-journal-access': ('release-transaction-journal-bootstrap.yaml', 'ai-operations'),
 }
 
+PUBLICATION_PROFILES = tuple(PROFILES) + ('initial-journal-install', 'initial-projection-consumer')
+
 
 def source(profile: str) -> list[dict]:
     if profile not in PROFILES:
@@ -81,6 +83,12 @@ def contract(profile: str) -> dict:
 
 
 def checked_contract(profile: str) -> tuple[Path, dict]:
+    if profile not in PROFILES:
+        from platform_root_initial import PROFILES as initial_profiles, contract as initial_contract, generate as initial_generate
+        if profile not in initial_profiles:
+            raise ValueError('unknown fixed publication profile')
+        initial_generate(check=True)
+        return ROOT / 'contracts/releases/platform-root' / (profile + '.yaml'), initial_contract(profile)
     path = ROOT / 'contracts/releases/platform-root' / (profile + '.yaml')
     value = yaml.safe_load(path.read_text())
     if value != contract(profile):
@@ -89,6 +97,9 @@ def checked_contract(profile: str) -> tuple[Path, dict]:
 
 
 def compile_profile(profile: str, output: Path) -> dict:
+    if profile not in PROFILES:
+        from platform_root_initial import compile_profile as initial_compile
+        return initial_compile(profile, output)
     _, value = checked_contract(profile)
     archive, metadata = compile_bundle(value, yaml.safe_dump_all(source(profile), sort_keys=False).encode())
     output.mkdir(parents=True, exist_ok=True)
@@ -99,6 +110,9 @@ def compile_profile(profile: str, output: Path) -> dict:
 
 
 def validate_bundle(profile: str, bundle: Path, metadata_path: Path) -> dict:
+    if profile not in PROFILES:
+        from platform_root_initial import validate_bundle as initial_validate
+        return initial_validate(profile, bundle, metadata_path)
     _, value = checked_contract(profile)
     manifest, objects = load_archive(bundle)
     if objects != source(profile) or manifest['contractDigest'] != digest(canonical(value)):
@@ -223,6 +237,8 @@ def trust_seed() -> list[dict]:
 
 
 def generate(check=False):
+    from platform_root_initial import generate as initial_generate
+    initial_generate(check)
     outputs = {ROOT / 'contracts/releases/platform-root' / (name + '.yaml'): contract(name) for name in PROFILES}
     outputs[ROOT / 'operations/releases/platform-root-trust.yaml'] = trust_seed()
     for path, value in outputs.items():
@@ -238,7 +254,7 @@ def generate(check=False):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('command', choices=['generate', 'check', 'compile', 'validate'])
-    parser.add_argument('--profile', choices=PROFILES)
+    parser.add_argument('--profile', choices=PUBLICATION_PROFILES)
     parser.add_argument('--output', type=Path)
     parser.add_argument('--bundle', type=Path)
     parser.add_argument('--metadata', type=Path)

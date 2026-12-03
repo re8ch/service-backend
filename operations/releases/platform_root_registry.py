@@ -8,12 +8,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from platform_root_bootstrap import PROFILES
+from platform_root_bootstrap import PUBLICATION_PROFILES
 from cluster_transport import NoRedirect
 
 
 def resolve(profile, payload, *, open_url=None):
-    if profile not in PROFILES or not re.fullmatch(r'sha256:[0-9a-f]{64}', payload):
+    if profile not in PUBLICATION_PROFILES or not re.fullmatch(r'sha256:[0-9a-f]{64}', payload):
         raise ValueError('invalid fixed profile or payload digest')
     open_url = open_url or urllib.request.build_opener(NoRedirect()).open
     repository = 're8ch/service-backend-release/platform-root-' + profile
@@ -43,7 +43,7 @@ def resolve(profile, payload, *, open_url=None):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('--profile', choices=PROFILES, required=True)
+    parser.add_argument('--profile', choices=PUBLICATION_PROFILES, required=True)
     parser.add_argument('--payload', required=True)
     args = parser.parse_args()
     print(resolve(args.profile, args.payload))

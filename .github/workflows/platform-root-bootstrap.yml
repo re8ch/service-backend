@@ -6,7 +6,7 @@ on:
         description: Reviewed fixed access profile
         required: true
         type: choice
-        options: [auth-gateway-runtime-access, identity-supabase-access, identity-pg-re8ch-access, tenant-platform-access, tenant-mailbox-access, tenant-toolhive-access, release-transaction-journal-access]
+        options: [auth-gateway-runtime-access, identity-supabase-access, identity-pg-re8ch-access, tenant-platform-access, tenant-mailbox-access, tenant-toolhive-access, release-transaction-journal-access, initial-journal-install, initial-projection-consumer]
       accepted_digest:
         description: Signed immutable OCI digest; leave empty to publish only
         type: string
@@ -44,6 +44,9 @@ jobs:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
         set -euo pipefail
+        case "$PROFILE" in
+          initial-*) test "$EXECUTE" = false ;;
+        esac
         python operations/releases/platform_root_bootstrap.py check
         reference="oci://ghcr.io/re8ch/service-backend-release/platform-root-$PROFILE"
         if [[ -z "$ACCEPTED_DIGEST" ]]; then
@@ -76,7 +79,7 @@ jobs:
         echo "digest=$digest" >> "$GITHUB_OUTPUT"
         echo "Fixed profile: $PROFILE; signed digest: $digest; execute: $EXECUTE" >> "$GITHUB_STEP_SUMMARY"
   bootstrap:
-    if: inputs.accepted_digest != ''
+    if: inputs.accepted_digest != '' && !startsWith(inputs.profile, 'initial-')
     needs: artifact
     runs-on: ubuntu-24.04
     timeout-minutes: 15
