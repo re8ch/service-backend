@@ -224,9 +224,9 @@ def test_open_oauth_release_has_exact_configmap_and_route_access():
     identity = next(item for item in ledger['sources'] if item['repository'] == 're8ch/identity-gitops')
     assert identity == {
         'repository': 're8ch/identity-gitops',
-        'revision': '35af58117fed3946d9827b8886329a85d8148632',
+        'revision': '3ccb0852ea0b0a56eac2d78579009548c12b4114',
         'path': 'operations/releases/domain-access.yaml',
-        'sha256': 'bdbd236e054b4bbe9af0fb341b84c7a8b4e5d1bdcebe7484d7c451d3d41eb801',
+        'sha256': '50e695d06188f1a1cf667e2e7a9650aaf05e6c2e4c02b764c64180397e77d62e',
     }
 
 
@@ -281,9 +281,9 @@ def test_supabase_identity_root_seed_is_exact_and_source_locked():
         'Role', 'supabase-identity', 'identity-access-domain-supabase-identity')
     assert role['metadata']['annotations'] == {
         'delivery.re8ch.com/source-repository': 're8ch/identity-gitops',
-        'delivery.re8ch.com/source-revision': 'b3e0ad8d0b7b7c975225d8caf186ebd4424f5811',
+        'delivery.re8ch.com/source-revision': '3ccb0852ea0b0a56eac2d78579009548c12b4114',
         'delivery.re8ch.com/source-path': 'operations/releases/domain-access.yaml',
-        'delivery.re8ch.com/source-sha256': 'b0a1e7fa20e212c438c36438e0146ebc4653ba59d1b5903f19462a1cda7dc1af',
+        'delivery.re8ch.com/source-sha256': '50e695d06188f1a1cf667e2e7a9650aaf05e6c2e4c02b764c64180397e77d62e',
     }
     grants = {(group, resource, name, tuple(rule['verbs']))
               for rule in role['rules'] if rule.get('resourceNames')
@@ -294,6 +294,8 @@ def test_supabase_identity_root_seed_is_exact_and_source_locked():
     assert ('batch', 'jobs', 'supabase-codex-session-presence-v1',
             ('get', 'patch', 'update')) in grants
     assert ('batch', 'jobs', 'supabase-agent-directory-v2',
+            ('get', 'patch', 'update')) in grants
+    assert ('batch', 'jobs', 'supabase-oauth-application-runtime-v2',
             ('get', 'patch', 'update')) in grants
     assert ('', 'configmaps', 'supabase-agent-town-presence-v1',
             ('get', 'patch', 'update')) in grants
@@ -306,6 +308,16 @@ def test_supabase_identity_root_seed_is_exact_and_source_locked():
         'httproutes', 'referencegrants', 'ingresses',
     }
     assert all(rule['verbs'] == ['create'] for rule in role['rules'] if not rule.get('resourceNames'))
+    job_rules = [rule for rule in role['rules'] if rule['resources'] == ['jobs']]
+    assert any(rule.get('resourceNames') == ['supabase-agent-directory-v2',
+                                             'supabase-agent-federation-channels-v1',
+                                             'supabase-agent-federation-dispatch-v1',
+                                             'supabase-agent-town-presence-v1',
+                                             'supabase-codex-session-presence-v1',
+                                             'supabase-oauth-application-runtime-v2']
+               and rule['verbs'] == ['get', 'patch', 'update'] for rule in job_rules)
+    assert any('resourceNames' not in rule and rule['verbs'] == ['create'] for rule in job_rules)
+    assert all('delete' not in rule['verbs'] for rule in role['rules'])
 
 
 def test_supabase_identity_runtime_role_bootstraps_only_federation_migrations():

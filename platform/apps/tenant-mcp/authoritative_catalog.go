@@ -13,7 +13,7 @@ import (
 
 func (s *server) authoritativeCatalog(ctx context.Context, tenant string) ([]mcpCatalogEntry, error) {
 	rows, err := s.catalogAuthority.QueryContext(ctx, `SELECT server_ref,owner_org_ref,slug,revision_ref,
-		activation_sequence,revision_definition,audience_org_ref,tool_name,input_schema,tool_definition
+		activation_sequence,revision_definition,audience_org_ref,tool_name,input_schema,tool_definition,definition_sha256,schema_sha256
 		FROM bifurcate.active_mcp_catalog WHERE audience_org_ref=$1
 		ORDER BY server_ref,activation_sequence,tool_name`, tenant)
 	if err != nil {
@@ -25,13 +25,14 @@ func (s *server) authoritativeCatalog(ctx context.Context, tenant string) ([]mcp
 	for rows.Next() {
 		var serverRef, owner, slug, revision, audience, toolName string
 		var sequence int64
+		var definitionSHA256, schemaSHA256 string
 		var definitionRaw, schemaRaw, toolRaw []byte
-		if err = rows.Scan(&serverRef, &owner, &slug, &revision, &sequence, &definitionRaw, &audience, &toolName, &schemaRaw, &toolRaw); err != nil {
+		if err = rows.Scan(&serverRef, &owner, &slug, &revision, &sequence, &definitionRaw, &audience, &toolName, &schemaRaw, &toolRaw, &definitionSHA256, &schemaSHA256); err != nil {
 			return nil, err
 		}
 		entry := byRevision[revision]
 		if entry == nil {
-			entry = &mcpCatalogEntry{Revision: revision, State: "active"}
+			entry = &mcpCatalogEntry{Revision: revision, State: "active", DefinitionSHA256: definitionSHA256, ActivationSequence: sequence}
 			if err = json.Unmarshal(definitionRaw, &entry.Definition); err != nil {
 				return nil, err
 			}
@@ -52,7 +53,7 @@ func (s *server) authoritativeCatalog(ctx context.Context, tenant string) ([]mcp
 		if err = json.Unmarshal(toolRaw, &toolDefinition); err != nil {
 			return nil, err
 		}
-		entry.Definition.Tools = append(entry.Definition.Tools, mcpCatalogTool{Name: toolName, UpstreamName: toolDefinition.UpstreamName, Description: toolDefinition.Description, InputSchema: schema, Annotations: toolDefinition.Annotations})
+		entry.Definition.Tools = append(entry.Definition.Tools, mcpCatalogTool{SourceSchemaSHA256: schemaSHA256, Name: toolName, UpstreamName: toolDefinition.UpstreamName, Description: toolDefinition.Description, InputSchema: schema, Annotations: toolDefinition.Annotations})
 	}
 	entries := make([]mcpCatalogEntry, 0, len(order))
 	for _, revision := range order {

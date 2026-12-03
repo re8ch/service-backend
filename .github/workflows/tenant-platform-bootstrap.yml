@@ -6,7 +6,7 @@ on:
         description: Exact tenant cutover bootstrap profile
         required: true
         type: choice
-        options: [seed-access, tenant-plugin-route, pg-re8ch-exact-access, pg-re8ch-credential-access, pg-re8ch-admin-credential-access, catalog-runtime-exact-access, tenant-service-api-exact-access, doubao-auth-exact-access, agent-domain-access, toolhive-domain-access, mailbox-adoption-read]
+        options: [seed-access, tenant-plugin-route, pg-re8ch-exact-access, pg-re8ch-credential-access, pg-re8ch-admin-credential-access, catalog-runtime-exact-access, tenant-service-api-exact-access, doubao-auth-exact-access, agent-domain-access, agent-federation-access, toolhive-domain-access, mailbox-adoption-read]
       execute: {description: Apply after the bounded server-side preview, default: false, type: boolean}
 permissions: {contents: read}
 concurrency:
@@ -40,7 +40,7 @@ jobs:
       run: |
         set -euo pipefail
         case '${{ inputs.target }}' in
-          seed-access|tenant-plugin-route|pg-re8ch-exact-access|pg-re8ch-credential-access|pg-re8ch-admin-credential-access|catalog-runtime-exact-access|tenant-service-api-exact-access|doubao-auth-exact-access|agent-domain-access|toolhive-domain-access|mailbox-adoption-read) ;;
+          seed-access|tenant-plugin-route|pg-re8ch-exact-access|pg-re8ch-credential-access|pg-re8ch-admin-credential-access|catalog-runtime-exact-access|tenant-service-api-exact-access|doubao-auth-exact-access|agent-domain-access|agent-federation-access|toolhive-domain-access|mailbox-adoption-read) ;;
           *) exit 1;;
         esac
         source_path="operations/releases/tenant-platform-bootstrap/${{ inputs.target }}"
@@ -123,6 +123,7 @@ jobs:
             tenant-service-api-exact-access) role=agent-runtime-exact-tenant-service-api-manager ;;
             doubao-auth-exact-access) role=agent-runtime-exact-doubao-auth ;;
             agent-domain-access) role=agent-runtime-domain-tenant-infrastructure ;;
+            agent-federation-access) role=observability-chart-birfucate-metering-agent-federation ;;
             *) exit 1 ;;
           esac
           test "$(kubectl auth can-i create configmaps -n "$ns")" = yes
@@ -152,6 +153,9 @@ jobs:
           agent-domain-access)
             materialize_args=(--action force-reconcile --force-object \
               rbac.authorization.k8s.io/Role/tenant-infrastructure/agent-runtime-domain-tenant-infrastructure) ;;
+          agent-federation-access)
+            materialize_args=(--action force-reconcile --force-object \
+              rbac.authorization.k8s.io/Role/tenant-infrastructure/observability-chart-birfucate-metering-agent-federation) ;;
           toolhive-domain-access)
             materialize_args=(--action force-reconcile --force-object \
               rbac.authorization.k8s.io/Role/toolhive-system/agent-runtime-domain-toolhive-system) ;;
@@ -205,6 +209,9 @@ jobs:
             kubectl get secret/tenant-doubao-auth -n "$ns" -o name ;;
           agent-domain-access)
             kubectl get role/agent-runtime-domain-tenant-infrastructure -n "$ns" -o name
+            exit 0 ;;
+          agent-federation-access)
+            kubectl get role/observability-chart-birfucate-metering-agent-federation -n "$ns" -o name
             exit 0 ;;
           toolhive-domain-access)
             kubectl get role/agent-runtime-domain-toolhive-system -n "$ns" -o name
