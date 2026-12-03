@@ -41,7 +41,7 @@ HARBOR_CREDENTIAL_REF = re.compile(r"^credential://harbor/([a-z0-9](?:[-a-z0-9]*
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 HARBOR_OIDC_ISSUER = "https://db-rw.re8ch.com/auth/v1"
 PG_RE8CH_EXECUTOR_ROLE_DIGEST = "bda0c24c08c00bb7cb3299edeae4df73560c12fd36182c1ff936ce0c04757551"
-SUPABASE_IDENTITY_EXECUTOR_ROLE_DIGEST = "1aab3879e3123a30a6654cb2945d70af2fba74f4519d046a939c2b3ffa792f40"
+SUPABASE_IDENTITY_EXECUTOR_ROLE_DIGEST = "ca84858e07129e3a011d027bf150a9f081399ab89b8fd19275691a61e235652c"
 REVIEWED_ROLE_TAKEOVERS = {
     PG_RE8CH_EXECUTOR_ROLE_DIGEST: (
         "supabase-pg-re8ch", "identity-access-domain-supabase-pg-re8ch",
@@ -63,6 +63,16 @@ def reviewed_role_takeover_policy(manifest: dict[str, Any], cluster_ref: str) ->
             metadata.get("namespace") != reviewed[0] or metadata.get("name") != reviewed[1]):
         return None
     return {"policy": reviewed[2], "manifestDigest": "sha256:" + digest}
+
+
+def kubernetes_resource_is(resource: str, expected: str) -> bool:
+    """Match one exact Kubernetes resource, with optional plural and API group."""
+    parts = resource.strip().lower().split(".", 1)
+    if parts[0] not in {expected, expected + "s"}:
+        return False
+    if len(parts) == 1:
+        return True
+    return expected == "role" and parts[1] == "rbac.authorization.k8s.io"
 
 
 class OperationError(RuntimeError):
@@ -352,7 +362,7 @@ class CloudPlatform:
             manifest = {**manifest, "metadata": {**metadata, "resourceVersion": resource_version}}
         if manifest is not None:
             manifest_kind = str(manifest.get("kind", "")).lower()
-            secret_resource = resource.lower().rstrip("s") == "secret" or manifest_kind == "secret"
+            secret_resource = kubernetes_resource_is(resource, "secret") or manifest_kind == "secret"
             secret_payload = secret_resource and any(key in manifest for key in {"data", "stringData"})
             if secret_payload or any(key in manifest for key in SECRET_KEYS - {"data", "stringData"}):
                 raise OperationError("SECRET_VALUE_FORBIDDEN", "use a Credential Broker content reference")
@@ -362,7 +372,7 @@ class CloudPlatform:
                 if dry_run:
                     argv.append("--dry-run=server")
                 reviewed_takeover = (reviewed_role_takeover_policy(manifest, self.cluster_ref)
-                                     if resource.lower().rstrip("s") == "role" and
+                                     if kubernetes_resource_is(resource, "role") and
                                      (manifest.get("metadata") or {}).get("namespace") == namespace else None)
                 if reviewed_takeover:
                     argv.append("--force-conflicts")

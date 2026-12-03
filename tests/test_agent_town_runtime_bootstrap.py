@@ -112,6 +112,21 @@ def test_standard_network_policies_keep_controller_egress_bounded():
     }]
 
 
+def test_observability_executor_has_exact_cilium_policy_authority():
+    items = documents(SEED)
+    role = next(item for item in items if item["kind"] == "Role"
+                and item["metadata"]["namespace"] == "tenant-infrastructure"
+                and item["metadata"]["name"] ==
+                "observability-chart-birfucate-metering-agent-federation")
+    rule = next(rule for rule in role["rules"] if rule["apiGroups"] == ["cilium.io"])
+    assert rule == {
+        "apiGroups": ["cilium.io"],
+        "resources": ["ciliumnetworkpolicies"],
+        "resourceNames": ["agent-federation-controller"],
+        "verbs": ["get", "patch", "update"],
+    }
+
+
 def test_runtime_rbac_is_namespaced_and_minimal():
     items = documents(SEED)
     roles = {(item["metadata"]["namespace"], item["metadata"]["name"]): item
@@ -141,4 +156,4 @@ def test_runtime_rbac_is_namespaced_and_minimal():
     serialized = SEED.read_text()
     assert "ClusterRole" not in serialized
     assert "delete" not in serialized
-    assert "cilium.io" not in serialized
+    assert serialized.count("cilium.io") == 1

@@ -190,7 +190,8 @@ def test_reviewed_pg_re8ch_role_takeover_rejects_near_matches(drift):
 
 
 @pytest.mark.parametrize("dry_run", [True, False])
-def test_reviewed_supabase_identity_role_takeover_is_exact(dry_run):
+@pytest.mark.parametrize("resource", ["role", "roles", "roles.rbac.authorization.k8s.io"])
+def test_reviewed_supabase_identity_role_takeover_is_exact(dry_run, resource):
     calls = []
 
     def run(argv, **kwargs):
@@ -199,20 +200,34 @@ def test_reviewed_supabase_identity_role_takeover_is_exact(dry_run):
 
     manifest = yaml.safe_load((ROOT / "operations/releases/platform-root-seed/identity-access-supabase-identity-executor-access.yaml").read_text())
     service = CloudPlatform(Inventory([NODE_FIXTURE]), OperationRunner(run), kubeconfig="x", ssh_config="y")
-    result = service.kube_resource("apply", "role", namespace="supabase-identity", manifest=manifest, dry_run=dry_run)
+    result = service.kube_resource("apply", resource, namespace="supabase-identity", manifest=manifest, dry_run=dry_run)
 
     argv = calls[0][0]
     assert ("--dry-run=server" in argv) is dry_run
     assert "--force-conflicts" in argv
     assert result["fieldOwnershipTakeover"] == {
         "policy": "root-seed/identity-access-supabase-identity-executor-access",
-        "manifestDigest": "sha256:1aab3879e3123a30a6654cb2945d70af2fba74f4519d046a939c2b3ffa792f40",
+        "manifestDigest": "sha256:ca84858e07129e3a011d027bf150a9f081399ab89b8fd19275691a61e235652c",
     }
 
     manifest["rules"][0]["verbs"].append("list")
     calls.clear()
-    result = service.kube_resource("apply", "role", namespace="supabase-identity", manifest=manifest, dry_run=True)
+    result = service.kube_resource("apply", resource, namespace="supabase-identity", manifest=manifest, dry_run=True)
     assert "--force-conflicts" not in calls[0][0]
+    assert "fieldOwnershipTakeover" not in result
+
+
+@pytest.mark.parametrize("resource", ["rolebinding", "rolesevil", "roles.other.example"])
+def test_reviewed_supabase_identity_role_takeover_rejects_resource_near_matches(resource):
+    calls = []
+    manifest = yaml.safe_load((ROOT / "operations/releases/platform-root-seed/identity-access-supabase-identity-executor-access.yaml").read_text())
+    service = CloudPlatform(Inventory([NODE_FIXTURE]),
+                            OperationRunner(lambda argv, **kwargs: calls.append(argv) or completed("applied")),
+                            kubeconfig="x", ssh_config="y")
+
+    result = service.kube_resource("apply", resource, namespace="supabase-identity", manifest=manifest, dry_run=True)
+
+    assert "--force-conflicts" not in calls[0]
     assert "fieldOwnershipTakeover" not in result
 
 

@@ -30,6 +30,7 @@ rules:
       - agent-runtime-exact-tenant-service-api-manager
       - agent-runtime-exact-doubao-auth
       - agent-runtime-domain-tenant-infrastructure
+      - observability-chart-birfucate-metering-agent-federation
     verbs: [get, patch, update, escalate, bind]
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [roles]
@@ -51,6 +52,13 @@ rules:
     verbs: [get, patch]
   - apiGroups: [gateway.networking.k8s.io]
     resources: [httproutes]
+    verbs: [create]
+  - apiGroups: [cilium.io]
+    resources: [ciliumnetworkpolicies]
+    resourceNames: [agent-federation-controller]
+    verbs: [get, patch, update]
+  - apiGroups: [cilium.io]
+    resources: [ciliumnetworkpolicies]
     verbs: [create]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
