@@ -17,6 +17,7 @@ AGENT_IDENTITIES = REGISTRATION.with_name("agent-git-identity.yaml")
 DEVELOPER_AI = REGISTRATION.with_name("developer-ai-boundary.yaml")
 COLLABORATION = REGISTRATION.with_name("re8ch-enterprise-collaboration.yaml")
 IDENTITY_BOUNDARY = REGISTRATION.with_name("identity-read-only-boundary.yaml")
+BILLING_BOUNDARY = REGISTRATION.with_name("billing-read-only-boundary.yaml")
 
 
 def registration():
@@ -246,3 +247,19 @@ def test_identity_app_is_enterprise_read_only_and_not_a_collaboration_actor():
     assert spec["interaction"]["routineIssueOrPullRequestActor"] is False
     assert spec["evidence"]["organizationPlaceholder"]["effectivePermissions"] == {}
     assert "enterprise-scim-write" in spec["denied"]
+
+
+def test_billing_app_reports_seats_and_usage_without_mutation():
+    spec = yaml.safe_load(BILLING_BOUNDARY.read_text())["spec"]
+    assert spec["desiredInstallation"]["targetType"] == "Enterprise"
+    assert spec["permissions"] == {
+        "enterpriseBilling": "read",
+        "enterpriseCopilotMetrics": "read",
+        "enterpriseCopilotUsage": "read",
+    }
+    assert spec["execution"]["mutation"] == "prohibited"
+    assert spec["execution"]["publication"] == "aggregate-only"
+    assert spec["interaction"]["webhook"]["active"] is False
+    assert spec["interaction"]["routineIssueOrPullRequestActor"] is False
+    assert "enterprise-license-policy-write" in spec["denied"]
+    assert "no-new-enterprise-seat-proof" in spec["evidenceProducts"]
