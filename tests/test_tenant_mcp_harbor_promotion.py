@@ -54,3 +54,10 @@ def test_authority_preparer_requires_one_reviewed_evidence_assignment():
     )
     with pytest.raises(RuntimeError, match="exactly one"):
         preparer.replace_assignment("tenant_mcp_image='a'\ntenant_mcp_image='b'\n", "tenant_mcp_image", "new")
+
+
+def test_authority_preparer_requests_only_the_bounded_tenant_mcp_release():
+    source = (ROOT / "operations/releases/prepare_tenant_mcp_authority.py").read_text()
+
+    assert 'TENANT_MCP_RELEASE = "observability-chart-birfucate-metering-tenant-infrastructure"' in source
+    assert '["python", str(generator), "--release", TENANT_MCP_RELEASE]' in source
