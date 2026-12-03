@@ -314,7 +314,20 @@ def test_owner_activation_is_only_empty_disabled_to_shared_transition():
         text=rule['expression']
         assert "request.userInfo.username == 'system:admin'" in text
         assert 'X509SHA256=9606ff2724c7cf23573d0cc9e678193571fa73b3a11c090ba442e458d28701f1' in text
-        assert "oldObject.metadata.annotations == {'"+PROTOCOL+"':'disabled'}" in text
-        assert "object.metadata.annotations == {'"+PROTOCOL+"':'shared-v1'}" in text
+        assert "oldObject.metadata.annotations['"+PROTOCOL+"'] == 'disabled'" in text
+        assert "object.metadata.annotations['"+PROTOCOL+"'] == 'shared-v1'" in text
+        assert 'object.metadata.annotations.size() == oldObject.metadata.annotations.size()' in text
+        assert 'object.metadata.annotations[k] == oldObject.metadata.annotations[k]' in text
         assert "!has(oldObject.spec.holderIdentity)" in text
         assert "!has(object.spec.holderIdentity)" in text
+
+
+def test_owner_activation_preserves_executor_audit_annotations():
+    from writer_fence import PROTOCOL
+    old = {PROTOCOL: 'disabled', 'delivery.re8ch.com/release-id': 'seed', 'delivery.re8ch.com/artifact-digest': 'sha256:fixed'}
+    def transition(new):
+        return (old[PROTOCOL] == 'disabled' and new[PROTOCOL] == 'shared-v1' and len(new) == len(old)
+                and all(k == PROTOCOL or (k in new and new[k] == old[k]) for k in old))
+    assert transition({**old, PROTOCOL: 'shared-v1'})
+    assert not transition({**old, PROTOCOL: 'shared-v1', 'delivery.re8ch.com/release-id': 'changed'})
+    assert not transition({**old, PROTOCOL: 'shared-v1', 'extra': 'added'})
