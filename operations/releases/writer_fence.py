@@ -7,7 +7,6 @@ import contextlib
 import contextvars
 import os
 import json
-import uuid
 
 NAMESPACE = 'tenant-infrastructure'
 NAME = 'bounded-cloud-ssa-writer'
@@ -20,7 +19,13 @@ def hold(command, *, holder=None):
     if HELD.get():
         yield HELD.get()
         return
-    holder = holder or ('cloud-ssa-' + uuid.uuid4().hex)
+    if holder is None:
+        review = {'apiVersion': 'authentication.k8s.io/v1', 'kind': 'SelfSubjectReview'}
+        identity = json.loads(command(['kubectl', 'create', '--raw',
+            '/apis/authentication.k8s.io/v1/selfsubjectreviews', '-f', '-'], json.dumps(review)).stdout)
+        holder = identity.get('status', {}).get('userInfo', {}).get('username')
+        if not holder or not holder.startswith('github-actions:'):
+            raise ValueError('writer requires the authenticated GitHub execution identity')
     argv = ['kubectl', '-n', NAMESPACE, 'get', 'lease.coordination.k8s.io', NAME, '-o', 'json']
     original = json.loads(command(argv).stdout)
     if original['metadata'].get('annotations', {}).get(PROTOCOL) != 'shared-v1':
