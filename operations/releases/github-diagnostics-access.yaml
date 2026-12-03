@@ -1,0 +1,29 @@
+# Reviewed deployment proposal: apply only through the bounded Cloud SSA path.
+# This read identity is separate from every delivery executor identity.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: github-job-diagnostics
+  namespace: supabase-identity
+rules:
+  - apiGroups: [batch]
+    resources: [jobs]
+    resourceNames: [supabase-oauth-application-runtime-v2]
+    verbs: [get]
+  - apiGroups: ['']
+    resources: [pods, events]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: github-job-diagnostics
+  namespace: supabase-identity
+subjects:
+  - kind: Group
+    apiGroup: rbac.authorization.k8s.io
+    name: re8ch:credential-contract:node-observer
+roleRef:
+  kind: Role
+  apiGroup: rbac.authorization.k8s.io
+  name: github-job-diagnostics

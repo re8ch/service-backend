@@ -591,6 +591,51 @@ def test_completed_job_does_not_require_observed_generation():
     assert executor.Executor(runner=Runner(live=live)).healthy(item) == (True, "job incomplete")
 
 
+@pytest.mark.parametrize("deny", [False, True])
+def test_job_evidence_is_created_before_admission_without_log_reads(tmp_path, deny):
+    value = contract(["batch/Job/demo/demo"])
+    value["spec"]["authorization"]["resources"] = ["batch/Job"]
+    documents = f"""apiVersion: batch/v1
+kind: Job
+metadata: {{name: demo, namespace: demo}}
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - {{name: demo, image: 'registry.example/demo@sha256:{'a' * 64}'}}
+""".encode()
+    archive, manifest = compile_bundle(value, documents)
+    bundle = tmp_path / "bundle.tar.gz"
+    bundle.write_bytes(archive)
+    operation = operation_for(value, archive, manifest, 1)
+    evidence = executor.EvidenceStore(tmp_path / "job-evidence" / "demo.sqlite", now=lambda: NOW.isoformat())
+    key = executor.evidence_id(operation["operationId"], "demo", "demo")
+    calls = []
+    def run(argv, **kwargs):
+        calls.append(argv)
+        if "--dry-run=server" in argv:
+            assert evidence.read(key, subject="test", tenant=None, operator=True)["admission"] == "pending"
+            if deny:
+                return subprocess.CompletedProcess(argv, 1, "", "forbidden: sensitive raw diagnostic")
+        return subprocess.CompletedProcess(argv, 0, "{}", "")
+    instance = executor.Executor(runner=run, now=lambda: NOW)
+    instance.apply_only = True
+    if deny:
+        with pytest.raises(executor.Rejected):
+            instance.reconcile(value, operation, bundle, tmp_path, verify_signature=False)
+    else:
+        assert instance.reconcile(value, operation, bundle, tmp_path, verify_signature=False)["outcome"] == "applied"
+    body = evidence.read(key, subject="test", tenant=None, operator=True)
+    assert body["admission"] == ("rejected" if deny else "accepted")
+    if deny:
+        assert body["admissionCategory"] == "forbidden" and body["runtime"] == "not-started"
+    else:
+        assert body["apply"] == "accepted" and body["ingestion"]["state"] == "pending"
+    assert "sensitive raw diagnostic" not in json.dumps(body)
+    assert all(argv[:2] == ["kubectl", "apply"] for argv in calls)
+
+
 def test_rollback_pull_keeps_oci_scheme(tmp_path):
     value, operation, bundle_path = prepare(tmp_path)
     archive = bundle_path.read_bytes()
