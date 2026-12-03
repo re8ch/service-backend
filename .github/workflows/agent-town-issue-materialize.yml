@@ -48,31 +48,41 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: service-backend
           permission-issues: write
-      - name: Check out trusted materializer
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: main
-          persist-credentials: false
-          filter: blob:none
-          sparse-checkout: operations/agent-orchestra/github_issue_materialize.py
-          sparse-checkout-cone-mode: false
       - name: Create idempotent App-owned Issue
         id: issue
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           TASK_REF: ${{ inputs.task_ref }}
           AGENT_REF: ${{ inputs.agent_ref }}
           TASK_TITLE: ${{ inputs.title }}
           TASK_BODY: ${{ inputs.body }}
           SOURCE_URL: ${{ inputs.source_url }}
-        run: >-
-          python operations/agent-orchestra/github_issue_materialize.py
-          --repository "$GITHUB_REPOSITORY"
-          --task-ref "$TASK_REF"
-          --agent-ref "$AGENT_REF"
-          --title "$TASK_TITLE"
-          --body "$TASK_BODY"
-          --source-url "$SOURCE_URL"
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const taskRef = process.env.TASK_REF;
+            const agentRef = process.env.AGENT_REF;
+            const title = process.env.TASK_TITLE.trim();
+            const body = process.env.TASK_BODY.trim();
+            const sourceUrl = process.env.SOURCE_URL;
+            if (!/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/.test(agentRef)) throw new Error("invalid agent reference");
+            if (!taskRef || taskRef.length > 160 || taskRef.includes("\n") || taskRef.includes("-->")) throw new Error("invalid task reference");
+            if (!title || title.length > 200) throw new Error("invalid title");
+            if (sourceUrl && !sourceUrl.startsWith("https://github.com/")) throw new Error("invalid source URL");
+            const marker = `<!-- agent-town-task-ref:${taskRef} -->`;
+            const q = `repo:${context.repo.owner}/${context.repo.repo} is:issue in:body "${marker}"`;
+            const found = await github.rest.search.issuesAndPullRequests({q, per_page: 1});
+            let issue = found.data.items.find(item => (item.body || "").includes(marker));
+            let created = false;
+            if (!issue) {
+              const signature = [marker, "", body, "", "---", `Agent: \`${agentRef}\``, `Task reference: \`${taskRef}\``, `Source: ${sourceUrl || "GitHub-native planner"}`, "Identity: `re8ch-enterprise-collaboration[bot]`"].join("\n");
+              const result = await github.rest.issues.create({...context.repo, title: `[${agentRef}] ${title}`, body: signature, labels: ["agent-town"]});
+              issue = result.data;
+              created = true;
+            }
+            core.setOutput("issue_url", issue.html_url);
+            core.setOutput("issue_number", issue.number);
+            core.setOutput("created", String(created));
       - name: Publish identity evidence
         env:
           ISSUE_URL: ${{ steps.issue.outputs.issue_url }}
