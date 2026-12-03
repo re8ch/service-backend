@@ -22215,6 +22215,7 @@ metadata:
 spec:
   defaults:
     endpoint-policy-update-timeout: 60s
+    hubble-event-queue-size: "32768"
   nodeSelector:
     matchLabels:
       kubernetes.io/hostname: r640

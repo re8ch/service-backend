@@ -22,11 +22,19 @@ resources:
   limits:
     cpu: "4"
 
+# Short-lived Jobs use a unique job-name label for every execution. That label
+# is not selected by the reviewed network policies, so keep it out of security
+# identities to avoid one identity and endpoint regeneration per Job run.
+labels: '!batch\.kubernetes\.io/job-name$ !job-name$'
+
 nodeSelector:
   kubernetes.io/os: linux
   re8ch.com/cilium-migrate: "true"
 
 envoy:
+  # This pre-v1.20.1 source lock predates the ADS policy-map lifetime fix.
+  # Keep per-resource xDS streams until the image lock is upgraded and soaked.
+  xdsMode: split
   nodeSelector:
     kubernetes.io/os: linux
     re8ch.com/cilium-migrate: "true"
@@ -117,9 +125,6 @@ operator:
 
 hubble:
   enabled: true
-  # This queue only absorbs short event bursts. It limits observability loss;
-  # it does not remediate endpoint, policy, or xDS churn.
-  eventQueueSize: "32768"
   relay:
     enabled: true
     replicas: 2

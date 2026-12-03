@@ -8,6 +8,9 @@ spec:
     matchLabels:
       kubernetes.io/hostname: r640
   defaults:
+    # Absorb short monitor-event bursts only on the affected high-cardinality
+    # node. This bounds Hubble loss but does not remediate policy/xDS churn.
+    hubble-event-queue-size: "32768"
     # R640 hosts enough endpoints that a policy batch can exceed the 10s
     # default. Repeated timeout rollbacks remove Envoy ingress policies and
     # cause intermittent HTTP 403 responses on otherwise healthy MCP routes.
