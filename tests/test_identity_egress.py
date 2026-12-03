@@ -55,6 +55,13 @@ def test_identity_egress_is_ha_digest_pinned_and_gates_google_discovery():
     assert gitops_service["spec"]["internalTrafficPolicy"] == "Cluster"
     assert "clusterIP" not in gitops_service["spec"]
     assert "trafficDistribution" not in gitops_service["spec"]
+    headless_service = next(
+        item for item in docs
+        if item["kind"] == "Service"
+        and item["metadata"]["name"] == "identity-egress-gitops-headless")
+    assert headless_service["spec"]["clusterIP"] == "None"
+    assert headless_service["spec"]["selector"] == {
+        "app.kubernetes.io/name": "identity-egress"}
     local_service = next(
         item for item in docs
         if item["kind"] == "Service" and item["metadata"]["name"] == "identity-egress-control-plane")
