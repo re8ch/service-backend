@@ -151,9 +151,10 @@ def main():
                     store.event(key, request['cluster'], event_row)
         stage = 'log-receipt'
         snapshot = store.read(key, subject='log-receipt', tenant=None, operator=True)
+        log_deadline = time.monotonic() + 90
         def attempt_receipt(item):
             uid, attempt = item
-            deadline = time.monotonic() + 90
+            deadline = log_deadline
             delay = 1
             while True:
                 result = receipt(log_get, request['namespace'], request['jobUid'], attempt['containers'],
