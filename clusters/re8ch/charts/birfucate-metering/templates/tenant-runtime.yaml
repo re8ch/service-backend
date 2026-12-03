@@ -219,6 +219,9 @@ spec:
             - {name: GITHUB_IDENTITY_PRIVATE_KEY, valueFrom: {secretKeyRef: {name: github-enterprise-identity-app, key: private-key, optional: true}}}
             - {name: GITHUB_BILLING_APP_ID, valueFrom: {secretKeyRef: {name: github-enterprise-billing-app, key: app-id, optional: true}}}
             - {name: GITHUB_BILLING_PRIVATE_KEY, valueFrom: {secretKeyRef: {name: github-enterprise-billing-app, key: private-key, optional: true}}}
+            - {name: GITHUB_SOURCE_APP_ID, valueFrom: {secretKeyRef: {name: github-source-app, key: app-id, optional: true}}}
+            - {name: GITHUB_SOURCE_PRIVATE_KEY, valueFrom: {secretKeyRef: {name: github-source-app, key: private-key, optional: true}}}
+            - {name: GITHUB_SOURCE_REPOSITORIES, value: "re8ch/mobile-device-remote-operations"}
             {{- end }}
             {{- if .Values.tenantPlatform.tenantAPI.enabled }}
             {{- if .Values.tenantPlatform.tenantAPI.platformSessionURL }}
@@ -385,7 +388,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata: {name: tenant-api-credential-read, namespace: credential-broker}
 rules:
-  - {apiGroups: [""], resources: [secrets], verbs: [get]}
+  - {apiGroups: [""], resources: [secrets], verbs: [get, create, delete]}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
