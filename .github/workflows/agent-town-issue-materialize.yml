@@ -1,0 +1,82 @@
+name: Agent Town native Issue materialization
+
+on:
+  workflow_dispatch:
+    inputs:
+      task_ref:
+        description: Immutable external planner task reference
+        required: true
+        type: string
+      agent_ref:
+        description: Agent Directory reference, for example centurion-quasar
+        required: true
+        type: string
+      title:
+        description: Issue outcome title
+        required: true
+        type: string
+      body:
+        description: Reviewed task body
+        required: true
+        type: string
+      source_url:
+        description: Optional GitHub source URL
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: agent-town-issue-${{ inputs.task_ref }}
+  cancel-in-progress: false
+
+jobs:
+  materialize:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Mint bounded Collaboration App token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        with:
+          app-id: ${{ vars.RE8CH_ENTERPRISE_COLLABORATION_APP_ID }}
+          private-key: ${{ secrets.RE8CH_ENTERPRISE_COLLABORATION_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: service-backend
+          permission-issues: write
+      - name: Check out trusted materializer
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Create idempotent App-owned Issue
+        id: issue
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TASK_REF: ${{ inputs.task_ref }}
+          AGENT_REF: ${{ inputs.agent_ref }}
+          TASK_TITLE: ${{ inputs.title }}
+          TASK_BODY: ${{ inputs.body }}
+          SOURCE_URL: ${{ inputs.source_url }}
+        run: >-
+          python operations/agent-orchestra/github_issue_materialize.py
+          --repository "$GITHUB_REPOSITORY"
+          --task-ref "$TASK_REF"
+          --agent-ref "$AGENT_REF"
+          --title "$TASK_TITLE"
+          --body "$TASK_BODY"
+          --source-url "$SOURCE_URL"
+      - name: Publish identity evidence
+        env:
+          ISSUE_URL: ${{ steps.issue.outputs.issue_url }}
+          CREATED: ${{ steps.issue.outputs.created }}
+          AGENT_REF: ${{ inputs.agent_ref }}
+        run: |
+          {
+            echo "## Agent Town GitHub-native intake"
+            echo
+            echo "- Issue: ${ISSUE_URL}"
+            echo "- Created: ${CREATED}"
+            echo "- Agent: \`${AGENT_REF}\`"
+            echo "- GitHub identity: \`re8ch-enterprise-collaboration[bot]\`"
+          } >> "$GITHUB_STEP_SUMMARY"
