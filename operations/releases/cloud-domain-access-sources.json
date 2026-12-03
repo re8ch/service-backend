@@ -20,9 +20,9 @@
     },
     {
       "repository": "siren-observer/observability-gitops",
-      "revision": "de4e7741b038c1a57dc111ffc7a4018618230bfb",
+      "revision": "4a0a1b727f65523878a124a216c6133891828709",
       "path": "operations/releases/chart-access.yaml",
-      "sha256": "53dd9d4d4382b1d26967a8b8ead86a80145557da24e7afd355f057b43d25871b"
+      "sha256": "93b97e93c9d5ec94537f63d2554c192dba16ed62a176eec43afa4b695448b433"
     },
     {
       "repository": "pillars-infra/network-gitops",

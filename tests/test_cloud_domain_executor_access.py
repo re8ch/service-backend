@@ -126,6 +126,33 @@ def test_qianwen_observability_access_is_exact_and_secret_free():
         'name': 're8ch:release-executor:observability-metering'}]
 
 
+def test_tenant_plugin_release_access_matches_reviewed_chart_cohort():
+    import json
+    docs = list(yaml.safe_load_all(PATH.read_text()))
+    role = next(d for d in docs if d['kind'] == 'Role' and
+                d['metadata']['name'] == 'observability-chart-birfucate-metering-tenant-infrastructure')
+    assert role['metadata']['namespace'] == 'tenant-infrastructure'
+    assert role['rules'] == [
+        {'apiGroups': ['apps'], 'resources': ['deployments'],
+         'resourceNames': ['tenant-api'], 'verbs': ['get', 'patch', 'update']},
+        {'apiGroups': [''], 'resources': ['configmaps'],
+         'resourceNames': ['ssa-state-observability-chart-birfucate-metering-ten-dff87672e0'],
+         'verbs': ['get', 'patch', 'update']},
+        {'apiGroups': ['gateway.networking.k8s.io'], 'resources': ['httproutes'],
+         'resourceNames': ['tenant-plugin-mcp'], 'verbs': ['get', 'patch', 'update']},
+    ]
+    ledger = json.loads((ROOT / 'operations/releases/cloud-domain-access-sources.json').read_text())
+    source = next(item for item in ledger['sources'] if
+                  item['repository'] == 'siren-observer/observability-gitops' and
+                  item['path'] == 'operations/releases/chart-access.yaml')
+    assert source == {
+        'repository': 'siren-observer/observability-gitops',
+        'revision': '4a0a1b727f65523878a124a216c6133891828709',
+        'path': 'operations/releases/chart-access.yaml',
+        'sha256': '93b97e93c9d5ec94537f63d2554c192dba16ed62a176eec43afa4b695448b433',
+    }
+
+
 def test_networking_topology_diagnostic_is_exact_read_only_platform_owned():
     import json
     path=ROOT/'clusters/re8ch/components/ops/github-actions-networking-topology-read.yaml'
