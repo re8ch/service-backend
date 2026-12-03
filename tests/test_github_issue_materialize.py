@@ -67,11 +67,11 @@ def test_workflow_mints_collaboration_app_token_without_github_token():
     job = workflow["jobs"]["materialize"]
     steps = job["steps"]
     token = next(step for step in steps if step.get("id") == "app-token")
-    checkout = next(step for step in steps if step.get("name") == "Check out trusted materializer")
+    issue = next(step for step in steps if step.get("id") == "issue")
     assert job["container"]["image"].startswith("python:3.13-bookworm@sha256:")
-    assert checkout["with"]["filter"] == "blob:none"
-    assert checkout["with"]["sparse-checkout"] == "operations/agent-orchestra/github_issue_materialize.py"
-    assert checkout["with"]["sparse-checkout-cone-mode"] is False
+    assert issue["uses"].startswith("actions/github-script@")
+    assert "actions/checkout@" not in raw
+    assert "search.issuesAndPullRequests" in issue["with"]["script"]
     assert "RE8CH_ENTERPRISE_COLLABORATION_APP_ID" in raw
     assert "RE8CH_ENTERPRISE_COLLABORATION_APP_PRIVATE_KEY" in raw
     assert token["with"]["permission-issues"] == "write"
