@@ -37,7 +37,9 @@ def validate_run(value, publisher_run):
             or value.get('head_repository', {}).get('id') != REPOSITORY_ID
             or value.get('head_branch') != 'main' or value.get('path') != WORKFLOW
             or value.get('event') != 'workflow_dispatch' or value.get('status') != 'completed'
-            or value.get('conclusion') != 'success' or type(value.get('run_attempt')) is not int
+            or value.get('conclusion') != 'success'
+            or value.get('display_title') not in {'platform-root-bootstrap / '+p for p in PROFILES}
+            or type(value.get('run_attempt')) is not int
             or value['run_attempt'] < 1 or not re.fullmatch(r'[0-9a-f]{40}', value.get('head_sha', ''))):
         raise ValueError('publisher must be the completed successful fixed main workflow run')
     return value
@@ -75,7 +77,7 @@ def completed_predicate(run, directory):
         raise ValueError('exact bounded publication.json artifact required')
     value = json.loads(files[0].read_text())
     expected = publication(value.get('profile'), value.get('artifactDigest'), run['head_sha'], str(run['id']), run['run_attempt'])
-    if value != expected:
+    if value != expected or run['display_title'] != 'platform-root-bootstrap / '+expected['profile']:
         raise ValueError('publication proof does not match completed run/source/profile/digest')
     return {**expected, 'status': 'completed', 'conclusion': 'success',
             'headRepositoryId': REPOSITORY_ID, 'receiptWorkflow': RECEIPT_WORKFLOW}

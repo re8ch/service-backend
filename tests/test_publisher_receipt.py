@@ -22,7 +22,7 @@ RUN='123'
 def run_record():
     return {'id':int(RUN),'repository':{'id':receipt.REPOSITORY_ID,'full_name':receipt.REPOSITORY},
             'head_repository':{'id':receipt.REPOSITORY_ID},'head_branch':'main','head_sha':REVISION,
-            'path':receipt.WORKFLOW,'event':'workflow_dispatch','status':'completed','conclusion':'success','run_attempt':1}
+            'display_title':'platform-root-bootstrap / '+PROFILE,'path':receipt.WORKFLOW,'event':'workflow_dispatch','status':'completed','conclusion':'success','run_attempt':1}
 
 
 def predicate(tmp_path):
@@ -33,6 +33,7 @@ def predicate(tmp_path):
 @pytest.mark.parametrize('field,value',[('id',124),('head_sha','c'*40),('head_branch','feature'),
     ('path','.github/workflows/other.yml'),('event','pull_request'),('status','in_progress'),
     ('conclusion','failure'),('conclusion','cancelled'),('run_attempt',0),
+    ('display_title','platform-root-bootstrap / auth-gateway-runtime-access'),
     ('repository',{'id':1,'full_name':receipt.REPOSITORY}),('head_repository',{'id':1})])
 def test_run_authority_and_completion_are_checked(field,value,tmp_path):
     actual=run_record();actual[field]=value
@@ -201,3 +202,22 @@ def test_receipt_choice_stable_under_shuffle_duplicates_and_later_attempts(tmp_p
     original=verify([1])
     assert verify(ordering)==original
     assert original['runAttempt']==1
+
+
+def test_run_title_profile_must_match_publication_even_for_other_allowed_initial(tmp_path):
+    predicate(tmp_path)
+    record=run_record();record['display_title']='platform-root-bootstrap / initial-journal-install'
+    with pytest.raises(ValueError,match='publication proof'):
+        receipt.completed_predicate(record,tmp_path)
+
+
+def test_auto_receipt_selects_only_exact_initial_titles():
+    import yaml
+    workflow=yaml.safe_load((ROOT/'.github/workflows/platform-root-publisher-receipt.yml').read_text())
+    gate=workflow['jobs']['attest']['if']
+    assert 'github.event.workflow_run.display_title' in gate
+    encoded=gate.split("fromJSON('",1)[1].split("')",1)[0]
+    assert json.loads(encoded)==['platform-root-bootstrap / '+p for p in receipt.PROFILES]
+    assert 'auth-gateway-runtime-access' not in encoded
+    producer=yaml.safe_load((ROOT/'.github/workflows/platform-root-bootstrap.yml').read_text())
+    assert producer['run-name']=='platform-root-bootstrap / ${{ inputs.profile }}'

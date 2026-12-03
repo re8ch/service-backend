@@ -1,4 +1,5 @@
 name: platform-root-bootstrap
+run-name: platform-root-bootstrap / ${{ inputs.profile }}
 on:
   workflow_dispatch:
     inputs:
