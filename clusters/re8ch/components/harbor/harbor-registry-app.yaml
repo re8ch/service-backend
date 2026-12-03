@@ -311,7 +311,7 @@ spec:
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: harbor-registry-cephfs-permissions-v2
+  name: harbor-registry-cephfs-permissions-v3
   namespace: harbor
 spec:
   backoffLimit: 2
@@ -339,13 +339,14 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
+              add: ["CHOWN", "FOWNER", "DAC_OVERRIDE"]
             seccompProfile:
               type: RuntimeDefault
           command:
             - /bin/sh
             - -ec
             - |
-              marker=/storage/.re8ch-registry-permissions-v2
+              marker=/storage/.re8ch-registry-permissions-v3
               if [ -f "$marker" ]; then
                 echo "harbor_repository_permissions already_repaired=true"
                 exit 0
