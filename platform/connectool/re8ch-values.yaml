@@ -79,6 +79,7 @@ toolhive:
       allowSingleReplicaWhenCapacityLimited: true
       workloads:
         - {name: re8ch-catalog-runtime-backend}
+        - {name: mobile-control-gateway-backend}
       outgoingAuth:
         source: inline
         default: {type: externalAuthConfigRef, externalAuthConfigRef: {name: tenant-vmcp-backend-auth}}

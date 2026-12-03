@@ -148,6 +148,10 @@ def test_bootstrap_profiles_are_exact_and_credential_safe():
     service_accounts=next(rule for rule in toolhive[0]['rules']
                           if rule['resources']==['serviceaccounts'])
     assert 're8ch-catalog-runtime-backend' in service_accounts['resourceNames']
+    assert 'mobile-control-gateway-backend' in service_accounts['resourceNames']
+    mcp_servers=next(rule for rule in toolhive[0]['rules']
+                     if rule['resources']==['mcpservers'])
+    assert 'mobile-control-gateway-backend' in mcp_servers['resourceNames']
     expected_verbs = ['get','create','patch','update','delete']
     assert service_accounts['verbs'] == expected_verbs
     assert all(rule['verbs'] == expected_verbs for rule in toolhive[0]['rules']

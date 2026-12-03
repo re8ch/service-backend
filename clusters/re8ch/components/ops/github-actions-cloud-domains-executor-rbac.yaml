@@ -1055,6 +1055,7 @@ rules:
   resources:
   - serviceaccounts
   resourceNames:
+  - mobile-control-gateway-backend
   - ops-mcp-public
   - plugin-advanced-fabrics
   - plugin-cilium
@@ -1187,6 +1188,7 @@ rules:
   resources:
   - mcpservers
   resourceNames:
+  - mobile-control-gateway-backend
   - re8ch-catalog-runtime-backend
   - stalwart-agent-tools-shadow
   - stalwart-agent-tools-shadow-v2

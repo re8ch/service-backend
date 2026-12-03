@@ -13,7 +13,10 @@ def test_dynamic_catalog_keeps_one_gitops_owned_toolhive_projection():
         item for item in release["spec"]["values"]["toolhive"]["publications"]
         if item["name"] == "re8ch-native"
     )
-    assert publication["workloads"] == [{"name": "re8ch-catalog-runtime-backend"}]
+    assert publication["workloads"] == [
+        {"name": "re8ch-catalog-runtime-backend"},
+        {"name": "mobile-control-gateway-backend"},
+    ]
     assert publication["operational"]["listChanged"]["disabledWorkloads"] == []
 
 

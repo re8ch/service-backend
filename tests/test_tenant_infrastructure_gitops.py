@@ -571,7 +571,10 @@ def test_connectool_has_one_native_re8ch_publication():
     tenant = publications[0]
     assert tenant["clientId"] == "2981225a-da08-5aaa-9e84-8fd151696113"
     assert tenant["resourceUrl"] == "https://tools.service.re8ch.com/tenant-native/mcp"
-    assert tenant["workloads"] == [{"name": "re8ch-catalog-runtime-backend"}]
+    assert tenant["workloads"] == [
+        {"name": "re8ch-catalog-runtime-backend"},
+        {"name": "mobile-control-gateway-backend"},
+    ]
     serialized = json.dumps(publications)
     for legacy in ("tenant-admin", "tenant-registry", "tenant-observability", "tenant-byoc", "tenant-artchais"):
         assert legacy not in serialized
@@ -585,6 +588,20 @@ def test_native_toolhive_instance_does_not_publish_a_second_public_route():
     backend = next(item for item in docs if item["kind"] == "MCPServerEntry" and item["metadata"]["name"] == "re8ch-catalog-runtime-backend")
     assert backend["spec"]["remoteUrl"] == "https://catalog-runtime.service.re8ch.com/mcp"
     assert backend["spec"]["externalAuthConfigRef"]["name"] == "tenant-vmcp-backend-auth"
+    mobile = next(item for item in docs if item["kind"] == "MCPServerEntry" and item["metadata"]["name"] == "mobile-control-gateway-backend")
+    assert mobile["spec"] == {
+        "groupRef": {"name": "tenant-public"},
+        "remoteUrl": "http://mobile-control-gateway.re8ch-default.svc.cluster.local:8080/mcp",
+        "transport": "streamable-http",
+        "externalAuthConfigRef": {"name": "tenant-vmcp-backend-auth"},
+    }
+    assert "5555" not in json.dumps(mobile)
+    assert "5037" not in json.dumps(mobile)
+    assert not any(
+        item["kind"] in {"HTTPRoute", "Ingress"}
+        and "mobile-control" in item["metadata"]["name"]
+        for item in docs
+    )
     auth = next(item for item in docs if item["kind"] == "MCPExternalAuthConfig" and item["metadata"]["name"] == "tenant-vmcp-backend-auth")
     assert auth["spec"]["tokenExchange"]["tokenUrl"] == "https://db-rw.re8ch.com/auth/v1/oauth/token"
 

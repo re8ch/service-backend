@@ -485,6 +485,15 @@ spec:
   transport: streamable-http
   externalAuthConfigRef: {name: tenant-vmcp-backend-auth}
 ---
+apiVersion: toolhive.stacklok.dev/v1beta1
+kind: MCPServerEntry
+metadata: {name: mobile-control-gateway-backend, namespace: toolhive-system}
+spec:
+  groupRef: {name: tenant-public}
+  remoteUrl: http://mobile-control-gateway.re8ch-default.svc.cluster.local:8080/mcp
+  transport: streamable-http
+  externalAuthConfigRef: {name: tenant-vmcp-backend-auth}
+---
 apiVersion: gateway.networking.k8s.io/v1beta1
 kind: ReferenceGrant
 metadata: {name: re8ch-native-public-route, namespace: toolhive-system}
