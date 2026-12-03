@@ -14,7 +14,10 @@ def verify(commit, contract_path, root=Path('.')):
     source=Path(contract['spec']['source']['path'])
     if source.is_absolute() or '..' in source.parts:raise ValueError('source path escapes repository')
     kustomization=yaml.safe_load((root/source/'kustomization.yaml').read_text())
-    if set(kustomization)-{'apiVersion','kind','resources'} or kustomization.get('resources')!=['resources.yaml']:
+    resources = kustomization.get('resources')
+    if (set(kustomization)-{'apiVersion','kind','resources'} or not isinstance(resources, list) or len(resources) != 1
+            or not isinstance(resources[0], str) or not re.fullmatch(r'[A-Za-z0-9_-]+\.ya?ml', resources[0])
+            or not (root/source/resources[0]).is_file()):
         raise ValueError('reuse requires a flat locked resource source without external rendering dependencies')
     checked_paths = [root/part for relative in (path, source) for part in (relative, *relative.parents)]
     if any(p.is_symlink() for p in checked_paths) or any(p.is_symlink() for p in (root/source).rglob('*')):

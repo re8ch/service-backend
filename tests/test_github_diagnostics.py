@@ -41,3 +41,27 @@ def test_public_queries_resolve_only_private_profile_and_never_accept_raw_target
     assert request==REQUEST
     with pytest.raises(ValueError):resolve_public_request(REQUEST,'org/repo',4139,policy)
     with pytest.raises(PermissionError):resolve_public_request({'profile':'unknown','requestId':REQUEST['requestId']},'org/repo',4139,policy)
+
+
+def test_issue_hook_has_no_cluster_identity_and_observer_uses_trusted_main():
+    import yaml
+    root=Path(__file__).resolve().parents[1]
+    hook=yaml.safe_load((root/'.github/workflows/github-diagnostics.yml').read_text())['jobs']['query']
+    assert 'id-token' not in hook.get('permissions', {})
+    assert 'environment' not in hook
+    assert 'DIAGNOSTICS_BINDINGS' not in json.dumps(hook)
+    observer=yaml.safe_load((root/'.github/workflows/node-contract-observer.yml').read_text())['jobs']['diagnostics']
+    assert observer['environment']=='cluster-observation'
+    assert "github.ref == 'refs/heads/main'" in observer['if']
+    assert observer['permissions']['id-token']=='write'
+
+
+def test_production_observer_carries_ca_without_tls_bypass():
+    import yaml
+    root=Path(__file__).resolve().parents[1]
+    observer=yaml.safe_load((root/'.github/workflows/node-contract-observer.yml').read_text())['jobs']['diagnostics']
+    query_step=next(s for s in observer['steps'] if 'DIAGNOSTIC_COMMENT' in s.get('env',{}))
+    assert query_step['env']['KUBE_API_CA_PEM']=='${{ secrets.KUBE_API_CA_PEM }}'
+    setup=(root/'operations/releases/github_diagnostics_kubeconfig.py').read_text()
+    assert 'certificate-authority-data' in setup
+    assert 'insecure-skip-tls-verify' not in setup

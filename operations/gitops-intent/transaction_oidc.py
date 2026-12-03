@@ -12,6 +12,7 @@ ISSUER = 'https://token.actions.githubusercontent.com'
 JWKS = ISSUER + '/.well-known/jwks'
 AUDIENCE = 'https://operate.tools.re8ch.com/v1/gitops/transactions'
 WORKFLOW = 're8ch/service-backend/.github/workflows/main-domain-release.yml@refs/heads/main'
+WORKFLOWS = {WORKFLOW, 're8ch/service-backend/.github/workflows/unified-release.yml@refs/heads/main'}
 
 
 def decode(value):
@@ -39,7 +40,7 @@ def verify(header, *, opener=urllib.request.urlopen, now=None):
         timestamp = (now or dt.datetime.now(dt.timezone.utc)).timestamp()
         if (claims.get('iss') != ISSUER or claims.get('aud') != AUDIENCE
                 or claims.get('repository') != 're8ch/service-backend'
-                or claims.get('workflow_ref') != WORKFLOW or claims.get('ref') != 'refs/heads/main'
+                or claims.get('workflow_ref') not in WORKFLOWS or claims.get('ref') != 'refs/heads/main'
                 or not re.fullmatch('[0-9a-f]{40}', claims.get('sha', ''))
                 or not str(claims.get('run_id', '')).isdigit()
                 or not str(claims.get('run_attempt', '')).isdigit()
@@ -53,7 +54,9 @@ def verify(header, *, opener=urllib.request.urlopen, now=None):
         raise ValueError('workflow identity verification failed') from None
 
 
-def require_environment(claims, environment):
+def require_environment(claims, environment, workflow=None):
+    if (workflow is not None and claims.get('workflow_ref') != 're8ch/service-backend/' + workflow + '@refs/heads/main'):
+        raise ValueError('workflow identity does not match reviewed contract')
     if (claims.get('environment') != environment
             or claims.get('sub') != 'repo:re8ch/service-backend:environment:' + environment):
         raise ValueError('workflow protected environment does not match reviewed contract')

@@ -191,3 +191,18 @@ def test_release_dispatch_claim_matches_durable_attempt(monkeypatch):
     else:
         raise AssertionError('unknown outcome was dispatched')
     assert len(requests)==1
+
+
+def test_unified_release_broker_is_exact_sandbox_only():
+    import pytest
+    inputs = {'contract':'contracts/releases/api-conformance-runner-projection.yaml','execute':True,
+              'reuse_digest':'sha256:'+'a'*64,'reuse_source_commit':'b'*40,
+              'transaction_id':'txn_'+'c'*64,'transaction_digest':'sha256:'+'c'*64,
+              'transaction_attempt_id':'attempt_'+'d'*64}
+    body = {'repository':'re8ch/service-backend','workflow':'unified-release.yml','ref':'main','inputs':inputs}
+    assert controller.release_dispatch_inputs(body)==inputs
+    for changed in [{**inputs,'mode':'publish'}, {**inputs,'rollback_drill':True},
+                    {**inputs,'contract':'contracts/releases/main-domain/main-identity.yaml'},
+                    {**inputs,'contract':'contracts/releases/other.yaml'}]:
+        with pytest.raises(ValueError):
+            controller.release_dispatch_inputs({**body,'inputs':changed})

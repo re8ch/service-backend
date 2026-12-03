@@ -29,7 +29,7 @@ def test_proxy_fixed_destination_and_no_auth_substitution(monkeypatch):
     path = '/v1/gitops/transactions/txn_'+'a'*64
     assert proxy.request('GET', path, {'Authorization': 'Bearer fixture', 'X-Tenant': 'other'}) == (200, {'state': 'Draft'})
     req, timeout = seen[0]
-    assert req.full_url == proxy.JOURNAL_ORIGIN+path and timeout == 20
+    assert req.full_url == proxy.JOURNAL_ORIGIN+path and timeout == 15
     assert req.get_header('Authorization') == 'Bearer fixture'
     assert req.get_header('X-tenant') is None
     assert proxy.request('GET', path+'/../../mcp', {})[0] == 404
