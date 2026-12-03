@@ -29,6 +29,7 @@ def test_tenant_mcp_promotion_reuses_one_verified_artifact():
     assert "docker build " not in workflow
     assert "docker buildx build" not in workflow
     assert "environment: production" in workflow
+    assert "NODE_USE_ENV_PROXY: '1'" in workflow
     assert "if: github.ref == 'refs/heads/main'" in workflow
     assert "TENANT_MCP_REGISTRY_USERNAME" in workflow
     assert "TENANT_MCP_REGISTRY_PASSWORD" in workflow

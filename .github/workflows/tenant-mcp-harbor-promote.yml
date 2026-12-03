@@ -29,6 +29,7 @@ jobs:
       packages: read
       attestations: read
     env:
+      NODE_USE_ENV_PROXY: '1'
       SOURCE_REPOSITORY: ghcr.io/re8ch/service-backend-tenant-mcp
       TARGET_REPOSITORY: registry.re8ch.com/image/re8ch-tenant-mcp
       SOURCE_DIGEST: ${{ inputs.source_digest }}
