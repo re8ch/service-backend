@@ -301,7 +301,13 @@ def test_mailbox_adoption_grant_is_exact_and_read_only():
     assert all(x['metadata']['namespace'] == 're8ch-default' for x in items)
     assert role['rules'] == [{'apiGroups': ['tenancy.re8ch.com'],
         'resources': ['tenantserviceinstances'],
-        'resourceNames': ['centurion-aurora-mail', 'centurion-eclipse-mail'], 'verbs': ['get']}]
+        'resourceNames': [
+            'centurion-aurora-mail', 'centurion-eclipse-mail',
+            'centurion-magnetar-mail', 'centurion-nebula-mail',
+            'centurion-pulsar-mail', 'centurion-quasar-mail',
+            'centurion-redshift-mail', 'centurion-solaris-mail',
+            'centurion-supernova-mail', 'centurion-zenith-mail'],
+        'verbs': ['get']}]
     assert binding['roleRef']['name'] == role['metadata']['name']
     assert binding['subjects'] == [{'apiGroup': '', 'kind': 'ServiceAccount',
         'name': 'tenant-api', 'namespace': 'tenant-infrastructure'}]
