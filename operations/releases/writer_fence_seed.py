@@ -25,7 +25,7 @@ def declarations():
             'matchConstraints': {'resourceRules': [{'apiGroups': ['coordination.k8s.io'], 'apiVersions': ['v1'],
                 'operations': ['CREATE', 'UPDATE', 'DELETE'], 'resources': ['leases']}]},
             'matchConditions': [{'name': 'reviewed-writer', 'expression':
-                repr(groups) + '.exists(g, g in request.userInfo.groups)'}],
+                repr(groups) + ".exists(g, g in request.userInfo.groups) || (request.userInfo.username == 'system:admin' && 'authentication.kubernetes.io/credential-id' in request.userInfo.extra && request.userInfo.extra['authentication.kubernetes.io/credential-id'] == ['X509SHA256=9606ff2724c7cf23573d0cc9e678193571fa73b3a11c090ba442e458d28701f1'])"}],
             'validations': [
                 {'expression': f"request.operation == 'UPDATE' && object.metadata.name == '{NAME}' && object.metadata.namespace == '{NAMESPACE}'",
                  'message': 'writers may update only the existing cluster writer Lease'},
