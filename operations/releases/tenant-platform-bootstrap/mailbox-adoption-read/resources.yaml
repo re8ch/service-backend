@@ -32,7 +32,6 @@ roleRef:
   kind: Role
   name: tenant-api-mailbox-adoption-read
 subjects:
-- apiGroup: ''
-  kind: ServiceAccount
+- kind: ServiceAccount
   name: tenant-api
   namespace: tenant-infrastructure
