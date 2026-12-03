@@ -1,0 +1,41 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-identity-supabase-access
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: supabase-identity
+  source:
+    renderer: kustomize
+    revision: sha256:4bf55054191bdd92e6e3bf0fddeea1b927bd2b7568d8885076b5bb5f5f15926c
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/identity-access-supabase-identity-executor-access.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-identity-supabase-access
+    resources:
+    - rbac.authorization.k8s.io/Role
+    objectNames:
+    - identity-access-domain-supabase-identity
+    requireExisting: true
+    allowClusterScoped: false
+    forceConflictObjects:
+    - rbac.authorization.k8s.io/Role/supabase-identity/identity-access-domain-supabase-identity
+  inventory:
+    digest: sha256:dbd6605221f348803c159396f69435260e1d72015605abf37802780971bca8b3
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 120
+    protectedKinds:
+    - Namespace
+    - Secret
+    deletionAllowlist: []

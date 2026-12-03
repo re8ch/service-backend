@@ -9,6 +9,8 @@ on:
 concurrency:
   group: unified-release-${{ inputs.contract }}
   cancel-in-progress: false
+env:
+  CLOUD_SSA_WRITER_PROTOCOL: ${{ vars.CLOUD_SSA_WRITER_PROTOCOL }}
 jobs:
   compile-sign:
     if: github.ref == 'refs/heads/main'

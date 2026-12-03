@@ -15,6 +15,8 @@ on:
 concurrency:
   group: main-domain-release-${{ inputs.contract }}
   cancel-in-progress: false
+env:
+  CLOUD_SSA_WRITER_PROTOCOL: ${{ vars.CLOUD_SSA_WRITER_PROTOCOL }}
 jobs:
   validate:
     if: github.ref == 'refs/heads/main'

@@ -12,6 +12,8 @@ permissions: {contents: read}
 concurrency:
   group: 'tenant-platform-bootstrap-${{ inputs.target }}'
   cancel-in-progress: false
+env:
+  CLOUD_SSA_WRITER_PROTOCOL: ${{ vars.CLOUD_SSA_WRITER_PROTOCOL }}
 jobs:
   bootstrap:
     if: github.ref == 'refs/heads/main'

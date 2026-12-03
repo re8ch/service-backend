@@ -1,0 +1,49 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-tenant-platform-access
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: tenant-infrastructure
+  source:
+    renderer: kustomize
+    revision: sha256:b9848d149ab4ebb039ce1c2ea31d7a8513998ad5ed78ccf92b54f3bb45d5074f
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/tenant-platform-bootstrap-access.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-tenant-platform-access
+    resources:
+    - core/ConfigMap
+    - rbac.authorization.k8s.io/ClusterRole
+    - rbac.authorization.k8s.io/ClusterRoleBinding
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - github-tenant-platform-bootstrap-seed-access
+    - main-tenant-runtime-platform-bootstrap-admission
+    - ssa-state-main-tenant-runtime-platform-bootstrap-admission
+    requireExisting: true
+    allowClusterScoped: true
+    forceConflictObjects:
+    - rbac.authorization.k8s.io/ClusterRole/_/main-tenant-runtime-platform-bootstrap-admission
+    - rbac.authorization.k8s.io/Role/tenant-infrastructure/github-tenant-platform-bootstrap-seed-access
+    - rbac.authorization.k8s.io/Role/tenant-infrastructure/main-tenant-runtime-platform-bootstrap-admission
+  inventory:
+    digest: sha256:bd94b340d8ea6fd3ea807b6e6b0481f13f4ba1123f444aac233400f633cabe59
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 120
+    protectedKinds:
+    - Namespace
+    - Secret
+    deletionAllowlist: []
