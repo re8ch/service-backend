@@ -14,6 +14,7 @@ SUITE = REGISTRATION.with_name("re8ch-enterprise-app-suite.yaml")
 MATRIX = REGISTRATION.with_name("enterprise-organization-installation-matrix.yaml")
 BRANDING = REGISTRATION.with_name("re8ch-enterprise-app-branding.yaml")
 AGENT_IDENTITIES = REGISTRATION.with_name("agent-git-identity.yaml")
+BILLING_BOUNDARY = REGISTRATION.with_name("billing-read-only-boundary.yaml")
 
 
 def registration():
@@ -160,3 +161,19 @@ def test_every_centurion_has_a_non_human_git_and_mailbox_mapping():
     assert spec["commitIdentity"]["literalMailboxAddressInGitContract"] is False
     required = set(spec["commitIdentity"]["signing"]["identityEnvelope"]["requiredClaims"])
     assert {"agentRef", "gitEmailDigest", "commitSha", "appSlug", "installationId"} <= required
+
+
+def test_billing_app_reports_seats_and_usage_without_mutation():
+    spec = yaml.safe_load(BILLING_BOUNDARY.read_text())["spec"]
+    assert spec["desiredInstallation"]["targetType"] == "Enterprise"
+    assert spec["permissions"] == {
+        "enterpriseBilling": "read",
+        "enterpriseCopilotMetrics": "read",
+        "enterpriseCopilotUsage": "read",
+    }
+    assert spec["execution"]["mutation"] == "prohibited"
+    assert spec["execution"]["publication"] == "aggregate-only"
+    assert spec["interaction"]["webhook"]["active"] is False
+    assert spec["interaction"]["routineIssueOrPullRequestActor"] is False
+    assert "enterprise-license-policy-write" in spec["denied"]
+    assert "no-new-enterprise-seat-proof" in spec["evidenceProducts"]
