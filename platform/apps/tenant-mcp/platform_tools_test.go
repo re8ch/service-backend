@@ -128,6 +128,34 @@ func TestPlatformFieldOwnershipTakeoverIsPinnedToReviewedRole(t *testing.T) {
 	}
 }
 
+func TestPlatformIdentityRoleTakeoverPolicyIsPublishedToWrapper(t *testing.T) {
+	reviewed, ok := platformReviewedRoleTakeovers[platformSupabaseIdentityExecutorRoleDigest]
+	if !ok || reviewed.namespace != "supabase-identity" || reviewed.name != "identity-access-domain-supabase-identity" || reviewed.policy != "root-seed/identity-access-supabase-identity-executor-access" {
+		t.Fatalf("identity takeover policy is not synchronized with native runtime: %#v", reviewed)
+	}
+}
+
+func TestNativePlatformCommandSucceededRequiresZeroExit(t *testing.T) {
+	cases := []struct {
+		name   string
+		result *mcp.CallToolResult
+		want   bool
+	}{
+		{"text success", &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: `{"exitCode":0}`}}}, true},
+		{"text conflict", &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: `{"exitCode":1}`}}}, false},
+		{"structured success", &mcp.CallToolResult{StructuredContent: map[string]any{"exitCode": float64(0)}}, true},
+		{"structured conflict", &mcp.CallToolResult{StructuredContent: map[string]any{"exitCode": float64(1)}}, false},
+		{"mcp failure", &mcp.CallToolResult{IsError: true}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := nativePlatformCommandSucceeded(tc.result); got != tc.want {
+				t.Fatalf("success=%v want=%v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestPlatformStalwartAdminRoutesOnlyBoundedOperations(t *testing.T) {
 	name, arguments, err := platformStalwartArguments(platformStalwartAdminInput{
 		Action: "read", Object: "Account", ID: "agent-one", Limit: 10,
@@ -201,6 +229,7 @@ func TestExplicitPlatformToolsAreIdentityScoped(t *testing.T) {
 	var nativeOperation string
 	var nativeApplyArguments map[string]any
 	var nativeApplyCalls int
+	var nativeApplyExitCode int
 	var nativeApplyHasOwnedFields bool
 	var kubectlCluster, kubectlBinding string
 	currentBinding := strings.Repeat("a", 64)
@@ -247,7 +276,7 @@ func TestExplicitPlatformToolsAreIdentityScoped(t *testing.T) {
 				nativeApplyArguments = input
 				nativeApplyHasOwnedFields = true
 			}
-			return nil, map[string]any{"operation": name, "arguments": input, "auditRef": "audit://kube/test"}, nil
+			return nil, map[string]any{"operation": name, "arguments": input, "exitCode": nativeApplyExitCode, "auditRef": "audit://kube/test"}, nil
 		})
 	}
 	mcp.AddTool(backend, &mcp.Tool{Name: "reconcile_control_plane_authentication_config"}, func(_ context.Context, _ *mcp.CallToolRequest, input controlPlaneAuthenticationInput) (*mcp.CallToolResult, any, error) {
@@ -452,6 +481,13 @@ func TestExplicitPlatformToolsAreIdentityScoped(t *testing.T) {
 	if reviewedApply["error"] != nil || reviewedApply["result"].(map[string]any)["isError"] == true || nativeApplyArguments["dryRun"] != false {
 		t.Fatalf("reviewed takeover apply did not consume its exact native plan: reply=%#v arguments=%#v", reviewedApply, nativeApplyArguments)
 	}
+	nativeApplyExitCode = 1
+	failedApply := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_apply", "arguments": map[string]any{"manifest": reviewedRole, "apply": true, "planHash": reviewedPlan}})
+	failedStatus := failedApply["result"].(map[string]any)["structuredContent"].(map[string]any)
+	if failedStatus["applied"] != false {
+		t.Fatalf("failed backend command was reported as applied: %#v", failedApply)
+	}
+	nativeApplyExitCode = 0
 	legacyRead := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "tenant_kubernetes_get", "arguments": map[string]any{"kind": "gateways.gateway.networking.k8s.io"}})
 	if legacyRead["error"] != nil || legacyRead["result"].(map[string]any)["isError"] == true || strings.Join(kubectlArgv, " ") != "get gateways.gateway.networking.k8s.io --all-namespaces --show-managed-fields=false -o json" {
 		t.Fatalf("existing Kubernetes read interface did not receive Meta scope: %#v; argv=%v", legacyRead, kubectlArgv)
