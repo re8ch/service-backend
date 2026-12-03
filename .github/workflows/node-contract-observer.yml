@@ -3,13 +3,18 @@ name: NodeContract observer
 on:
   schedule:
     - cron: "17 3 * * *"
+    - cron: "37 3 * * *"
     - cron: "2-57/5 * * * *"
   workflow_dispatch:
     inputs:
       scope:
         type: choice
-        options: [nodes, flux, config, topology, recover, diagnostics-e2e, diagnostics]
+        options: [nodes, flux, config, topology, recover, diagnostics-e2e, diagnostics, diagnostics-retention]
         default: nodes
+      retention_probe:
+        description: Verify Robot-owned diagnostic retention with a short-lived synthetic draft
+        type: boolean
+        default: false
       diagnostic_issue:
         description: Source Issue for an authorized opaque diagnostic query
         type: string
@@ -554,3 +559,28 @@ jobs:
           export GITHUB_EVENT_PATH="$RUNNER_TEMP/diagnostic-source.json"
           python operations/releases/github_diagnostics_kubeconfig.py
           python operations/releases/github_diagnostics_run.py
+
+  diagnostics-retention:
+    name: Expire private diagnostic evidence
+    if: github.ref == 'refs/heads/main' && (github.event.schedule == '37 3 * * *' || (github.event_name == 'workflow_dispatch' && inputs.scope == 'diagnostics-retention'))
+    runs-on: ubuntu-24.04
+    environment: cluster-observation
+    timeout-minutes: 5
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false}
+      - run: python -m pip install 'PyYAML>=6.0.2' 'jsonschema>=4.23'
+      - id: robot
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
+        with:
+          app-id: ${{ vars.GITOPS_ENTERPRISE_MAINTENANCE_APP_ID }}
+          private-key: ${{ secrets.GITOPS_ENTERPRISE_MAINTENANCE_PRIVATE_KEY }}
+          owner: re8ch
+          repositories: service-backend
+          permission-organization-projects: write
+      - run: python operations/releases/github_diagnostics_retention.py
+        env:
+          GH_TOKEN: ${{ steps.robot.outputs.token }}
+          DIAGNOSTICS_BINDINGS: ${{ secrets.DIAGNOSTICS_BINDINGS }}
+          DIAGNOSTICS_RETENTION_PROBE: ${{ inputs.retention_probe }}

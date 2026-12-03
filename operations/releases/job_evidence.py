@@ -200,6 +200,7 @@ class EvidenceStore:
                                        "restartCount": count(container.get("restartCount", 0)),
                                        "reason": reason(details.get("reason")), "exitCode": count(details.get("exitCode")),
                                        "imageDigest": image.group(0) if image else None,
+                                       "containerId": container.get("containerID") if re.fullmatch(r"(?:containerd|docker|cri-o)://[0-9a-f]{64}", container.get("containerID", "")) else None,
                                        "startedAt": event_time(details.get("startedAt")), "finishedAt": event_time(details.get("finishedAt"))})
                 if uid not in body["attempts"] and len(body["attempts"]) >= 64:
                     body["attemptsTruncated"] = True
@@ -230,9 +231,11 @@ class EvidenceStore:
             body["events"] = body["events"][-32:]
         self.update(key, change)
 
-    def ingest(self, key, state, *, pod_uid=None, raw=None, stream_ref=None):
+    def ingest(self, key, state, *, pod_uid=None, raw=None, stream_ref=None, category=None):
         if state not in STATES or state == "acknowledged" and not stream_ref:
             raise ValueError("invalid ingestion receipt")
+        if category is not None and category not in {"not-started", "no-searchable-records", "query-unavailable"}:
+            raise ValueError("invalid ingestion category")
         def change(body):
             if pod_uid is not None:
                 if pod_uid not in body["attempts"]:
@@ -240,6 +243,8 @@ class EvidenceStore:
                 if raw is not None:
                     body["attempts"][pod_uid]["logs"] = log_tail(raw)
                 body["attempts"][pod_uid]["ingestion"] = {"state": state, "streamRef": opaque(stream_ref) if stream_ref else None}
+                if category:
+                    body["attempts"][pod_uid]["ingestion"]["category"] = category
                 receipts = [a.get("ingestion", {"state": "pending"}) for a in body["attempts"].values()]
                 aggregate = "failed" if any(r["state"] == "failed" for r in receipts) else "pending" if any(r["state"] == "pending" for r in receipts) else "acknowledged"
                 body["ingestion"] = {"state": aggregate, "streamRef": None}
