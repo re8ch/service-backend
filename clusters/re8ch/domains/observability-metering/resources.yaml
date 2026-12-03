@@ -3730,7 +3730,7 @@ spec:
           enabled: false
           tokenEncryptionKey: token-encryption-key
         enabled: true
-        image: registry.re8ch.com/image/re8ch-tenant-mcp@sha256:ee3cb1bc01d4db03e109ffaa2cdf8945daeab73a537f00ad4f4847df19319857
+        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:ee9f29b7c4ecc6ef6b2b969b457a99cfd189b7ac86dc386eb0e814682bdc058c
         invocationTokens:
           credentialKey: TENANT_CLAIM_SERVICE_TOKEN
           credentialSecret: tenant-claim-internal-auth

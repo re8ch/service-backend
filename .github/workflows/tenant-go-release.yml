@@ -236,6 +236,7 @@ jobs:
           fi
           gh issue view "$issue" --repo "$GITHUB_REPOSITORY" >/dev/null
           echo "issue=$issue" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup-native-yaml
       - name: Check out current desired state
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -253,7 +254,8 @@ jobs:
             echo 'Source changed since this build; leave desired state unchanged.'
             exit 0
           fi
-          sed -i "s|^  image: .*|  image: $TENANT_MCP_IMAGE|" clusters/re8ch/tenant-mcp-image/image.yaml
+          python operations/releases/promote_tenant_mcp.py --image "$TENANT_MCP_IMAGE"
+          python operations/releases/compile_domain_bundles.py
           echo 'current=true' >> "$GITHUB_OUTPUT"
       - name: Open one GitHub-signed image PR
         if: steps.image.outputs.current == 'true'
@@ -265,7 +267,9 @@ jobs:
           base: main
           branch: codex/${{ steps.transaction.outputs.issue }}-tenant-mcp-image
           sign-commits: true
-          add-paths: clusters/re8ch/tenant-mcp-image/image.yaml
+          add-paths: |
+            platform/birfucate-metering/release.yaml
+            clusters/re8ch/domains/observability-metering/resources.yaml
           commit-message: 'chore(tenant-mcp): advance verified image reference'
           title: 'chore(tenant-mcp): advance verified image reference'
           body: |
@@ -273,7 +277,9 @@ jobs:
             Source: ${{ steps.source.outputs.sha }}
             GitHub attestation: ${{ steps.attest.outputs.attestation-url }}
             Build run: https://github.com/${{ github.repository }}/actions/runs/${{ steps.source.outputs.build_run }}
-            Flux syncs this reference to the active observability HelmRelease. No domain bundle is published.
+            The reviewed promotion updates the Cloud SSA source and its bounded
+            observability bundle. Runtime completion still requires Cloud SSA
+            apply/readback and a real tenant MCP consumer probe.
 
             Closes #${{ steps.transaction.outputs.issue }}
       - name: Request merge through repository rules

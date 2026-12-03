@@ -373,9 +373,9 @@ Build locally from the repository root with
 
 The `tenant-go-release` GitHub workflow validates PRs. On `main`, a GitHub-hosted
 runner publishes one amd64 GHCR image with provenance and SBOM, then attests its
-immutable digest. Its scoped promotion PR updates
-`clusters/re8ch/tenant-mcp-image/image.yaml`; the active observability
-bundle reads that ConfigMap as a required input.
+immutable digest. Its scoped promotion PR updates the tenant MCP image in
+`platform/birfucate-metering/release.yaml` and regenerates the bounded
+observability bundle consumed by the Cloud SSA executor.
 Verify the image digest, deployment readiness, tenant ToolHive canary, billing,
 and credential redemption through the runtime before calling the release
 complete. Rollback is a signed PR restoring the previous image digest.
