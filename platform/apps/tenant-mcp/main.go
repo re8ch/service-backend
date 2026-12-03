@@ -59,7 +59,7 @@ type submitInput struct {
 
 func (s *server) skillMCP(id identity) *mcp.Server {
 	ms := mcp.NewServer(&mcp.Implementation{Name: "re8ch-tenant", Version: "0.4.0"}, &mcp.ServerOptions{Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{ListChanged: true}, Resources: &mcp.ResourceCapabilities{}}})
-	ms.AddReceivingMiddleware(verifiedMCPSessionIdentity, s.diagnostics().middleware, agentPresenceObserver, mcpToolTelemetry.middleware)
+	ms.AddReceivingMiddleware(verifiedMCPSessionIdentity, catalogEpochMiddleware, s.diagnostics().middleware, agentPresenceObserver, mcpToolTelemetry.middleware)
 	s.registerTenantAccessStatusTool(ms)
 	s.registerOrganizationContextTools(ms)
 	if !id.Service && id.Subject != "" && id.Tenant == "" {
@@ -154,7 +154,7 @@ func (s *server) registerTenantAccessStatusTool(ms *mcp.Server) {
 // the official plugin publishes only organization-aware product entrypoints.
 func (s *server) pluginMCP(id identity) *mcp.Server {
 	ms := mcp.NewServer(&mcp.Implementation{Name: "re8ch-v3", Version: "1.0.3"}, &mcp.ServerOptions{Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{ListChanged: true}, Resources: &mcp.ResourceCapabilities{}}})
-	ms.AddReceivingMiddleware(verifiedMCPSessionIdentity, s.diagnostics().middleware, agentPresenceObserver, mcpToolTelemetry.middleware)
+	ms.AddReceivingMiddleware(verifiedMCPSessionIdentity, catalogEpochMiddleware, s.diagnostics().middleware, agentPresenceObserver, mcpToolTelemetry.middleware)
 	s.registerTenantAccessStatusTool(ms)
 	s.registerOrganizationContextTools(ms)
 	if !id.Service && id.Subject != "" && id.Tenant == "" {
@@ -196,7 +196,7 @@ func (s *server) registerSelfServiceCapabilitiesTool(ms *mcp.Server) {
 
 func (s *server) publicSelfServiceMCP(id identity) *mcp.Server {
 	ms := mcp.NewServer(&mcp.Implementation{Name: "re8ch-tenant-self-service", Version: "0.4.0"}, &mcp.ServerOptions{Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{ListChanged: true}}})
-	ms.AddReceivingMiddleware(verifiedMCPSessionIdentity, s.diagnostics().middleware, agentPresenceObserver, mcpToolTelemetry.middleware)
+	ms.AddReceivingMiddleware(verifiedMCPSessionIdentity, catalogEpochMiddleware, s.diagnostics().middleware, agentPresenceObserver, mcpToolTelemetry.middleware)
 	if id.Service || id.Subject == "" || id.Tenant == "" {
 		return ms
 	}

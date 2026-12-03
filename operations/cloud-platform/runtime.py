@@ -41,7 +41,7 @@ HARBOR_CREDENTIAL_REF = re.compile(r"^credential://harbor/([a-z0-9](?:[-a-z0-9]*
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 HARBOR_OIDC_ISSUER = "https://db-rw.re8ch.com/auth/v1"
 PG_RE8CH_EXECUTOR_ROLE_DIGEST = "bda0c24c08c00bb7cb3299edeae4df73560c12fd36182c1ff936ce0c04757551"
-SUPABASE_IDENTITY_EXECUTOR_ROLE_DIGEST = "1aab3879e3123a30a6654cb2945d70af2fba74f4519d046a939c2b3ffa792f40"
+SUPABASE_IDENTITY_EXECUTOR_ROLE_DIGEST = "ca84858e07129e3a011d027bf150a9f081399ab89b8fd19275691a61e235652c"
 REVIEWED_ROLE_TAKEOVERS = {
     PG_RE8CH_EXECUTOR_ROLE_DIGEST: (
         "supabase-pg-re8ch", "identity-access-domain-supabase-pg-re8ch",
