@@ -115,11 +115,15 @@ def test_migrated_repository_permissions_are_repaired_once():
         item
         for item in resources
         if item["kind"] == "Job"
-        and item["metadata"]["name"] == "harbor-registry-cephfs-permissions-v2"
+        and item["metadata"]["name"] == "harbor-registry-cephfs-permissions-v3"
     )
     pod = job["spec"]["template"]["spec"]
     container = pod["containers"][0]
     assert container["securityContext"]["runAsUser"] == 0
+    assert container["securityContext"]["capabilities"] == {
+        "drop": ["ALL"],
+        "add": ["CHOWN", "FOWNER", "DAC_OVERRIDE"],
+    }
     assert container["volumeMounts"] == [
         {"name": "registry-data", "mountPath": "/storage"}
     ]
@@ -127,7 +131,7 @@ def test_migrated_repository_permissions_are_repaired_once():
         "claimName": "harbor-registry-cephfs"
     }
     script = container["command"][-1]
-    assert ".re8ch-registry-permissions-v2" in script
+    assert ".re8ch-registry-permissions-v3" in script
     assert "find \"$root\" -type d" in script
     assert "chgrp 10000" in script
     assert "chmod g+rwx,g+s" in script
