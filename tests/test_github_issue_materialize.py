@@ -20,7 +20,7 @@ def test_materialize_creates_signed_issue(monkeypatch):
     def fake_request(path, token, method="GET", body=None):
         calls.append((path, token, method, body))
         if method == "GET":
-            return []
+            return {"items": []}
         return {"number": 42, "html_url": "https://github.com/re8ch/service-backend/issues/42"}
 
     monkeypatch.setattr(module, "request", fake_request)
@@ -37,10 +37,18 @@ def test_materialize_creates_signed_issue(monkeypatch):
 def test_materialize_reuses_exact_task_marker(monkeypatch):
     issue = {"number": 7, "html_url": "https://github.com/re8ch/service-backend/issues/7",
              "body": "<!-- agent-town-task-ref:planner:42 -->"}
-    monkeypatch.setattr(module, "request", lambda *args, **kwargs: [issue])
+    calls = []
+
+    def fake_request(path, *args, **kwargs):
+        calls.append(path)
+        return {"items": [issue]}
+
+    monkeypatch.setattr(module, "request", fake_request)
     result = module.materialize("re8ch/service-backend", "planner:42", "centurion-quasar",
                                 "Plan", "Body", "", "token")
     assert result == {"created": False, "number": 7, "url": issue["html_url"]}
+    assert calls[0].startswith("/search/issues?")
+    assert "per_page=1" in calls[0]
 
 
 def test_materialize_rejects_untrusted_identity():

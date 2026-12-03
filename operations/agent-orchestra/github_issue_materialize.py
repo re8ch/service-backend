@@ -43,15 +43,13 @@ def marker(task_ref: str) -> str:
 
 def find_issue(repository: str, task_ref: str, token: str) -> dict | None:
     expected = marker(task_ref)
-    for page in range(1, 11):
-        query = urllib.parse.urlencode({"state": "all", "per_page": 100, "page": page, "sort": "created", "direction": "desc"})
-        issues = request(f"/repos/{repository}/issues?{query}", token)
-        for issue in issues:
-            if "pull_request" not in issue and expected in str(issue.get("body") or ""):
-                return issue
-        if len(issues) < 100:
-            return None
-    raise RuntimeError("idempotency scan exceeded 1000 Issues")
+    search = f'repo:{repository} is:issue in:body "{expected}"'
+    query = urllib.parse.urlencode({"q": search, "per_page": 1})
+    result = request(f"/search/issues?{query}", token)
+    for issue in result.get("items", []):
+        if expected in str(issue.get("body") or ""):
+            return issue
+    return None
 
 
 def materialize(repository: str, task_ref: str, agent_ref: str, title: str, body: str, source_url: str, token: str) -> dict:
