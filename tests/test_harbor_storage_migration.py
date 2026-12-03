@@ -90,3 +90,10 @@ def test_registry_runtime_uses_cephfs_and_renders_filesystem_config():
         assert 'print "  filesystem:"' in script
         assert 'print "    rootdirectory: /storage"' in script
         assert "! grep -q '^  oss:$'" in script
+
+
+def test_storage_policy_allows_only_the_registry_cephfs_claim():
+    policy = (HARBOR / "harbor-r640-storage-policy.yaml").read_text()
+    assert "object.metadata.name in ['harbor-registry', 'harbor-registryctl']" in policy
+    assert "v.name == 'harbor-data'" in policy
+    assert "v.persistentVolumeClaim.claimName == 'harbor-registry-cephfs'" in policy

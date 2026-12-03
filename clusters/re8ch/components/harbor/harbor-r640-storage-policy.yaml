@@ -20,8 +20,12 @@ spec:
       message: Harbor deployments must be pinned to r640.
     - expression: >-
         !has(object.spec.template.spec.volumes) ||
-        object.spec.template.spec.volumes.all(v, !has(v.persistentVolumeClaim))
-      message: Harbor uses the R640 local DataStore, not Kubernetes PVCs.
+        object.spec.template.spec.volumes.all(v,
+          !has(v.persistentVolumeClaim) ||
+          (object.metadata.name in ['harbor-registry', 'harbor-registryctl'] &&
+           v.name == 'harbor-data' &&
+           v.persistentVolumeClaim.claimName == 'harbor-registry-cephfs'))
+      message: Only the reviewed Harbor registry data volume may use the staged CephFS claim.
     - expression: >-
         !has(object.spec.template.spec.volumes) ||
         object.spec.template.spec.volumes.all(v,
