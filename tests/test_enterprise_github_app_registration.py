@@ -14,6 +14,7 @@ SUITE = REGISTRATION.with_name("re8ch-enterprise-app-suite.yaml")
 MATRIX = REGISTRATION.with_name("enterprise-organization-installation-matrix.yaml")
 BRANDING = REGISTRATION.with_name("re8ch-enterprise-app-branding.yaml")
 AGENT_IDENTITIES = REGISTRATION.with_name("agent-git-identity.yaml")
+DEVELOPER_AI = REGISTRATION.with_name("developer-ai-boundary.yaml")
 COLLABORATION = REGISTRATION.with_name("re8ch-enterprise-collaboration.yaml")
 
 
@@ -204,3 +205,27 @@ def test_every_centurion_has_a_non_human_git_and_mailbox_mapping():
     assert spec["commitIdentity"]["literalMailboxAddressInGitContract"] is False
     required = set(spec["commitIdentity"]["signing"]["identityEnvelope"]["requiredClaims"])
     assert {"agentRef", "gitEmailDigest", "commitSha", "appSlug", "installationId"} <= required
+
+
+def test_developer_ai_is_a_selected_control_plane_not_a_delivery_actor():
+    spec = yaml.safe_load(DEVELOPER_AI.read_text())["spec"]
+    assert spec["desiredInstallation"] == {
+        "organization": "re8ch",
+        "repositorySelection": "selected",
+        "repositories": ["re8ch/service-backend"],
+        "rationale": (
+            "Agent Town, ARC and BYOK declarations live in the control-plane repository"
+        ),
+    }
+    assert spec["permissions"] == {
+        "metadata": "read",
+        "agentTasks": "write",
+        "agentVariables": "write",
+        "copilotAgentSettings": "write",
+    }
+    denied = set(spec["denied"])
+    assert {"contents-write", "workflows-write", "agent-secrets-write"} <= denied
+    assert spec["deliveryBoundary"]["gitAndPullRequestActor"] == (
+        "re8ch-enterprise-delivery"
+    )
+    assert spec["interaction"]["webhook"]["active"] is False
