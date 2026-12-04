@@ -182,3 +182,14 @@ uv run --no-project --with pyyaml --with jsonschema --with pytest \
 The recovery test asserts one signing stage across two attempts, and the
 concurrency test uses independent SQLite connections. These are local protocol
 measurements, not production deployment latency or cluster fencing evidence.
+
+Completed sandbox transactions accept `transaction resume` as a verified no-op only
+when the accepted artifact and owned projection still match. A consumer proof
+keeps its original timestamp and expires after 60 seconds. If a fresh probe is
+needed, the journal reserves one verification Run per idempotency key through
+the existing conformance controller; execution attempts and approvals stay fixed.
+`disposition: verification-pending` means verification is incomplete. Read
+`noopVerification.state`, `elapsedSeconds` and blockers in status; poll a known
+Pending request with the same key. OutcomeUnknown, drift or HTTP409 requires
+inspection and must not trigger an automatic new key or execution retry. Only
+`disposition: no-op` proves completion. Different keys are not coalesced.

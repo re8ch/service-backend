@@ -434,7 +434,8 @@ class Handler(BaseHTTPRequestHandler):
             if size <= 0 or size > MAX_BODY:
                 return self.reply(413, {"error": "invalid_transaction_body_size"})
             body = json.loads(self.rfile.read(size))
-            if not isinstance(body, dict) or set(body) != {"inputs", "transactionDigest", "attempt"}:
+            if not isinstance(body, dict) or set(body) not in ({"inputs", "transactionDigest", "attempt"},
+                                                           {"inputs", "transactionDigest", "attempt", "verification"}):
                 raise ValueError("unsupported observation request")
             inputs = body["inputs"]
             validator = ProtectedResumeDispatcher(WORKSPACE_ROOT, None, self.server.service.cluster_bindings().resolve)
@@ -442,7 +443,11 @@ class Handler(BaseHTTPRequestHandler):
             if claims is not None:
                 require_environment(claims, provenance["environment"], provenance.get("workflow"))
             from transaction_consumer_runtime import collect
-            report = collect(self.server.service, inputs, body["transactionDigest"], body["attempt"])
+            if "verification" in body:
+                report = collect(self.server.service, inputs, body["transactionDigest"], body["attempt"],
+                                 verification=body["verification"], repository_root=WORKSPACE_ROOT)
+            else:
+                report = collect(self.server.service, inputs, body["transactionDigest"], body["attempt"])
             return self.reply(202 if report.get("pending") else 200, report)
         except ValueError:
             return self.reply(400, {"error": "invalid_transaction_consumer"})

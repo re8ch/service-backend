@@ -597,6 +597,20 @@ validation_units:
     helpers: []
     tools: []
     reuse: candidate
+  tests/test_transaction_noop.py:
+    sources:
+    - operations/gitops-intent/transaction_noop.py
+    - operations/gitops-intent/transaction_api.py
+    - operations/cloud-platform/transaction_noop_readback.py
+    - operations/cloud-platform/transaction_consumer_runtime.py
+    - operations/cloud-platform/server.py
+    data:
+    - contracts/releases/api-conformance-runner-projection.yaml
+    - .github/workflows/cloud-platform-release.yml
+    - .github/workflows/crd-handoff-api.yml
+    helpers: [tests/test_transaction_consumer_runtime.py]
+    tools: [python, kubectl]
+    reuse: never
   tests/test_native_gitops_auth.py:
     sources:
     - operations/cloud-platform/native_gitops_auth.py
