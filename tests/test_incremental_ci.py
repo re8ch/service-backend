@@ -182,3 +182,13 @@ def test_fixture_and_parser_consumers_are_all_accounted_for():
                    and any(isinstance(t, ast.Name) and t.id == "TARGETS" for t in node.targets))
     catalog = impact.load_catalog()
     assert set(targets) <= set(catalog["focused_suites"]["native-yaml-contract"]["paths"])
+
+
+def test_conformance_controller_selects_orphan_and_mutation_safety_regressions():
+    plan = impact.select(["operations/api-conformance/controller.py"])
+    assert {
+        "tests/test_conformance_orphan_recovery.py",
+        "tests/test_conformance_uncertainty.py",
+        "tests/test_conformance_restart_lock.py",
+        "tests/test_conformance_delivery.py",
+    } <= set(plan["tests"])
