@@ -43,3 +43,5 @@ COPY contracts/releases/api-conformance-runner-projection.yaml /srv/service-back
 USER 65532:65532
 EXPOSE 19443
 ENTRYPOINT ["python", "/app/server.py"]
+
+COPY operations/cloud-platform/native_gitops_auth.py /app/native_gitops_auth.py

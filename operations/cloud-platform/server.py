@@ -141,13 +141,27 @@ def tool_list(identity: Identity) -> list[dict[str, Any]]:
 
 
 @observation.observed_phase("cloud.auth")
-def authenticate(header: str) -> Identity | None:
+def authenticate(header: str, *, native_gitops: bool = False) -> Identity | None:
     if not header.startswith("Bearer "):
         return None
     token = header.removeprefix("Bearer ")
+    if native_gitops:
+        from native_gitops_auth import ISSUER as NATIVE_ISSUER, claimed_issuer, verify as verify_native
+        try:
+            native = verify_native(token)
+            return Identity(native["sub"], tuple(native["groups"]))
+        except ValueError:
+            if claimed_issuer(token) == NATIVE_ISSUER:
+                return None  # Never downgrade a rejected native identity to another realm.
     if SERVICE_TOKEN and token == SERVICE_TOKEN:
         return Identity("service:toolhive", (ADMIN_GROUP,))
     try:
+        encoded = token.split(".")[1]
+        token_claims = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
+        audience = token_claims.get("aud", [])
+        audiences = {audience} if isinstance(audience, str) else set(audience)
+        if OAUTH_AUDIENCE not in audiences:
+            return None
         request = urllib.request.Request(
             DEX_USERINFO,
             headers={
@@ -158,12 +172,6 @@ def authenticate(header: str) -> Identity | None:
         )
         with urllib.request.urlopen(request, timeout=5) as response:
             claims = json.load(response)
-        encoded = token.split(".")[1]
-        token_claims = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
-        audience = token_claims.get("aud", [])
-        audiences = {audience} if isinstance(audience, str) else set(audience)
-        if OAUTH_AUDIENCE not in audiences:
-            return None
         return Identity(str(claims["sub"]), tuple(claims.get("groups", [])))
     except Exception:
         return None
@@ -382,7 +390,7 @@ class Handler(BaseHTTPRequestHandler):
             from transaction_api import ProtectedResumeDispatcher, reviewed_lock, MAX_BODY
             from transaction_oidc import verify, require_environment
             claims = None
-            identity = authenticate(self.headers.get("Authorization", ""))
+            identity = authenticate(self.headers.get("Authorization", ""), native_gitops=True)
             if identity is None or ADMIN_GROUP not in identity.groups or identity.subject == "service:toolhive":
                 try:
                     claims = verify(self.headers.get("Authorization", ""))
@@ -416,7 +424,7 @@ class Handler(BaseHTTPRequestHandler):
             from transaction_api import ProtectedResumeDispatcher, reviewed_lock, MAX_BODY
             from transaction_oidc import verify, require_environment
             claims = None
-            identity = authenticate(self.headers.get("Authorization", ""))
+            identity = authenticate(self.headers.get("Authorization", ""), native_gitops=True)
             if identity is None or ADMIN_GROUP not in identity.groups or identity.subject == "service:toolhive":
                 try:
                     claims = verify(self.headers.get("Authorization", ""))
@@ -474,7 +482,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(503, {"error": "transaction_store_unavailable"})
                 status, result = intake.request(self.path, body, claims)
                 return self.reply(status, result)
-            identity = authenticate(self.headers.get("Authorization", ""))
+            identity = authenticate(self.headers.get("Authorization", ""), native_gitops=True)
             if identity is None:
                 return self.reply(401, {"error": "unauthenticated"})
             # This host has no verified active-organization claim: Admin-only.
@@ -591,9 +599,30 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> None:
     observation.initialize("cloud-platform")
-    confidential_nodes = Path(os.getenv("NODE_INVENTORY_PATH", "/etc/re8ch-platform/infrastructure/compat-nodes.yaml"))
-    inventory = Inventory([confidential_nodes, ROOT / "inventory/devices.yaml", ROOT / "inventory/cloud-providers.yaml"])
-    service = CloudPlatform(inventory, OperationRunner(), kubeconfig=os.getenv("KUBECONFIG", "/etc/re8ch-platform/kubeconfig"), ssh_config=os.getenv("SSH_CONFIG", "/etc/re8ch-platform/ssh_config"))
+    service = None
+    if os.getenv("GITOPS_TRANSACTION_ROLE") == "journal":
+        # The durable journal has no node inventory, kubeconfig, SSH material or
+        # service-account token. Runtime reads stay behind the existing main API.
+        import sys
+        intent_path = str(WORKSPACE_ROOT / "operations/gitops-intent")
+        if intent_path not in sys.path:
+            sys.path.insert(0, intent_path)
+        from cloud_operations import Store
+        from release_transaction import Transactions
+        database = os.getenv("GITOPS_TRANSACTION_DATABASE", "")
+        if not database or not Path(database).is_absolute() or not Path(database).parent.is_dir():
+            raise RuntimeError("durable transaction journal storage is unavailable")
+        store = Store(Path(database))
+        try:
+            Transactions(store)  # Migrate the actual journal schema before readiness.
+        finally:
+            store.connection.close()
+        if not Path(database).is_file():
+            raise RuntimeError("durable transaction journal storage is unavailable")
+    else:
+        confidential_nodes = Path(os.getenv("NODE_INVENTORY_PATH", "/etc/re8ch-platform/infrastructure/compat-nodes.yaml"))
+        inventory = Inventory([confidential_nodes, ROOT / "inventory/devices.yaml", ROOT / "inventory/cloud-providers.yaml"])
+        service = CloudPlatform(inventory, OperationRunner(), kubeconfig=os.getenv("KUBECONFIG", "/etc/re8ch-platform/kubeconfig"), ssh_config=os.getenv("SSH_CONFIG", "/etc/re8ch-platform/ssh_config"))
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     server.service = service
     server.serve_forever()

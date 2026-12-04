@@ -652,3 +652,48 @@ validation_units:
     helpers: []
     tools: []
     reuse: candidate
+  tests/test_native_gitops_auth.py:
+    sources:
+    - operations/cloud-platform/native_gitops_auth.py
+    - operations/cloud-platform/server.py
+    - clusters/re8ch/components/ai-operations/agent_federation_controller.py
+    data:
+    - .github/workflows/tenant-release.yml
+    - clusters/re8ch/components/ai-operations/Dockerfile
+    helpers: []
+    tools: [python]
+    reuse: never
+  tests/test_gitops_login.py:
+    sources:
+    - operations/gitops-intent/login.py
+    - operations/gitops-intent/cloud_client.py
+    - operations/gitops-intent/gitops
+    - operations/cloud-platform/native_gitops_auth.py
+    data: []
+    helpers: []
+    tools: [python]
+    reuse: never
+  tests/test_gitops_native_identity_sql.py:
+    sources: [operations/cloud-platform/native_gitops_auth.py]
+    data: [tests/fixtures/native-gitops-auth/registration.yaml]
+    helpers: []
+    tools: [python]
+    reuse: never
+  tests/test_gitops_cloud_client.py:
+    sources:
+    - operations/gitops-intent/cloud_client.py
+    - operations/gitops-intent/gitops
+    data: []
+    helpers: []
+    tools: [python]
+    reuse: never
+  tests/test_journal_entrypoint.py:
+    sources:
+    - operations/cloud-platform/server.py
+    - operations/cloud-platform/native_gitops_auth.py
+    - operations/gitops-intent/cloud_operations.py
+    - operations/gitops-intent/release_transaction.py
+    data: [platform/cloud-platform/transaction-journal.yaml]
+    helpers: []
+    tools: [python]
+    reuse: never
