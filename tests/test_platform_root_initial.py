@@ -183,13 +183,24 @@ def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tm
     assert not writes
 
 
-def test_controller_seed_reuses_main_snapshot_exact_code_and_crd():
-    import yaml
+def test_controller_seed_retains_reviewed_historical_code_and_crd():
+    from unified_bundle import canonical, digest
     selected = initial.objects('initial-projection-controller')
-    snapshot = {initial.object_identity(d):d for d in yaml.safe_load_all((ROOT/'clusters/re8ch/domains/agent-runtime/resources.yaml').read_text()) if d}
+    # First-install/handoff inputs are immutable reviewed history. These hashes
+    # were checked against the exact b6e89e55ee557f8d089c710d8116f63de5dd0a7f
+    # snapshot named by the seed, and remain usable in shallow CI checkouts.
+    # Runtime upgrades must not rewrite that history to follow mutable main.
+    snapshot = {
+        'apiextensions.k8s.io/CustomResourceDefinition/_/apiconformanceruns.conformance.re8ch.com':
+            'sha256:2f0842721c85b7d7f6dda2e7bd7f64ef4c3be7ade1cb18a06d38c407a6a2c51a',
+        'core/ConfigMap/api-conformance-system/api-conformance-code-c7m4gf45g6':
+            'sha256:7141638a1b74a69300196b72f178c96e3e74b3c87326d8ce10ccf8ef173b28b9',
+    }
+    observed = {}
     for desired in selected:
         if desired['kind']=='CustomResourceDefinition' or (desired['kind']=='ConfigMap' and 'data' in desired):
-            assert snapshot[initial.object_identity(desired)] == desired
+            observed[initial.object_identity(desired)] = digest(canonical(desired))
+    assert observed == snapshot
     role = next(d for d in selected if d['kind']=='Role')
     assert all(not {'create','delete','*'}.intersection(rule['verbs']) for rule in role['rules'])
     contract = initial.contract('initial-projection-controller')

@@ -250,6 +250,10 @@ domains:
       - tests/test_k6_contracts.py
       - tests/test_k6_summary.py
       - tests/test_api_conformance_system.py
+      - tests/test_conformance_orphan_recovery.py
+      - tests/test_conformance_uncertainty.py
+      - tests/test_conformance_restart_lock.py
+      - tests/test_conformance_delivery.py
 
   tenant-runtime:
     theme: habitats

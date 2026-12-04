@@ -32,6 +32,8 @@ RESULT_BINDINGS = json.loads(os.getenv("RESULT_REPOSITORY_BINDINGS", "{}"))
 HOST_IDENTITY_EGRESS_IPS = set(json.loads(os.getenv("HOST_IDENTITY_EGRESS_IPS", "[]")))
 APP_PERMISSIONS = {"actions": "write", "checks": "write", "contents": "read", "issues": "write", "metadata": "read"}
 DISCOVERY_PATHS = ("/openapi.json", "/swagger.json", "/openapi.yaml")
+MAX_JOB_DEADLINE_SECONDS = 930
+ORPHAN_GRACE_SECONDS = 600
 _last_discovery = 0.0
 
 
@@ -143,9 +145,12 @@ def list_resource(plural: str):
     return kube_request("GET", f"/apis/{GROUP}/{VERSION}/namespaces/{NAMESPACE}/{plural}").get("items", [])
 
 
-def patch_status(plural: str, name: str, status: dict):
+def patch_status(plural: str, name: str, status: dict, *, resource_version: str | None = None):
+    body = {"status": status}
+    if resource_version is not None:
+        body["metadata"] = {"resourceVersion": resource_version}
     return kube_request("PATCH", f"/apis/{GROUP}/{VERSION}/namespaces/{NAMESPACE}/{plural}/{name}/status",
-                        {"status": status}, "application/merge-patch+json")
+                        body, "application/merge-patch+json")
 
 
 def due(status: dict, key: str, seconds: int) -> bool:
@@ -201,7 +206,7 @@ def create_run(target: dict, mode: str, trigger: str, run_name: str | None = Non
         "apiVersion": "batch/v1", "kind": "Job",
         "metadata": {"name": run_name, "namespace": RUNNER_NAMESPACE,
                      "labels": {"app.kubernetes.io/name": "api-conformance-runner", "conformance.re8ch.com/run": run_name}},
-        "spec": {"suspend": True, "backoffLimit": 0, "activeDeadlineSeconds": min(930, int(target["spec"].get("limits", {}).get("timeoutSeconds", 600)) + 60),
+        "spec": {"suspend": True, "backoffLimit": 0, "activeDeadlineSeconds": min(MAX_JOB_DEADLINE_SECONDS, int(target["spec"].get("limits", {}).get("timeoutSeconds", 600)) + 60),
                  "ttlSecondsAfterFinished": 604800,
                  "template": {"metadata": {"labels": {"app.kubernetes.io/name": "api-conformance-runner", "conformance.re8ch.com/run": run_name}},
                               "spec": {"automountServiceAccountToken": False, "restartPolicy": "Never",
@@ -316,57 +321,181 @@ def publish(target: dict, report: dict, streak: int) -> None:
                   {"state": "closed", "state_reason": "completed", "body": "Recovered after three consecutive passing runs."})
 
 
+def complete_job_lists() -> dict[str, dict[str, dict]]:
+    """An incomplete or failed read is never evidence that an old Job vanished."""
+    result = {}
+    for namespace in dict.fromkeys((RUNNER_NAMESPACE, NAMESPACE)):
+        jobs, continuation, seen = {}, "", set()
+        while True:
+            path = f"/apis/batch/v1/namespaces/{namespace}/jobs"
+            if continuation:
+                path += "?" + urllib.parse.urlencode({"continue": continuation})
+            page = kube_request("GET", path)
+            if not isinstance(page, dict) or not isinstance(page.get("items"), list):
+                raise ContractError("incomplete Job list")
+            metadata = page.get("metadata", {})
+            if not isinstance(metadata, dict):
+                raise ContractError("invalid Job list metadata")
+            for job in page["items"]:
+                meta = job.get("metadata", {}) if isinstance(job, dict) else {}
+                name = meta.get("name")
+                if not isinstance(name, str) or not name or meta.get("namespace", namespace) != namespace:
+                    raise ContractError("invalid namespaced Job list")
+                jobs[name] = job
+            continuation = metadata.get("continue", "")
+            if not isinstance(continuation, str):
+                raise ContractError("invalid Job list cursor")
+            if not continuation:
+                if metadata.get("remainingItemCount", 0):
+                    raise ContractError("incomplete Job list pagination")
+                break
+            if continuation in seen or len(seen) >= 100:
+                raise ContractError("incomplete Job list pagination")
+            seen.add(continuation)
+        result[namespace] = jobs
+    return result
+
+
+def orphan_deadline_elapsed(run: dict) -> bool:
+    values = [run.get("metadata", {}).get("creationTimestamp")]
+    status = run.get("status", {})
+    if "startedAt" in status:
+        values.append(status["startedAt"])
+    dates = []
+    for value in values:
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                return False
+            dates.append(parsed)
+        except (AttributeError, TypeError, ValueError):
+            return False
+    return (now() - max(dates)).total_seconds() > MAX_JOB_DEADLINE_SECONDS + ORPHAN_GRACE_SECONDS
+
+
+def current_publication(run: dict, target: dict | None) -> bool:
+    if not target:
+        return False
+    try:
+        publication_target(run)
+        return run["spec"]["publication"] == authority(target)
+    except (ContractError, KeyError, TypeError):
+        return False
+
+
+def persist_mutation_block(run: dict, target: dict | None, reason: str) -> None:
+    if run.get("status", {}).get("mutationBlockedReason") == "unknown_requires_review":
+        reason = "unknown_requires_review"
+    status = {"mutationBlockedReason": reason}
+    status["mutationBlocked"] = True
+    # Persist on the Run first, without releasing its slot. If a later target
+    # patch fails, the next reconciliation restores the block before scheduling.
+    if any(run.get("status", {}).get(key) != value for key, value in status.items()):
+        patch_status("apiconformanceruns", run["metadata"]["name"], status)
+        run.setdefault("status", {}).update(status)
+    target_status = dict(status)
+    if target and target.get("status", {}).get("mutationBlockedReason") == "unknown_requires_review":
+        target_status["mutationBlockedReason"] = "unknown_requires_review"
+    if target and any(target.get("status", {}).get(key) != value for key, value in target_status.items()):
+        updated = patch_status("apiconformancetargets", target["metadata"]["name"], target_status)
+        target.setdefault("status", {}).update(target_status)
+        if isinstance(updated, dict) and updated.get("metadata", {}).get("resourceVersion"):
+            target["metadata"]["resourceVersion"] = updated["metadata"]["resourceVersion"]
+
+
+def finish_run(run: dict, report: dict, target: dict | None, *, orphan: bool = False) -> None:
+    mode = run["spec"]["mode"]
+    unknown_mutation = mode == "mutation" and run.get("status", {}).get("mutationBlockedReason") == "unknown_requires_review"
+    if unknown_mutation:
+        # A late Job/report cannot silently discharge a durable unknown-write
+        # review block, even if its cleanup field claims success.
+        report = failed_report(run)
+    if mode == "mutation" and report.get("status") != "passed":
+        persist_mutation_block(run, target, "unknown_requires_review" if orphan else "mutation_run_failed_requires_review")
+    target_version = target.get("metadata", {}).get("resourceVersion") if target else None
+    matches = current_publication(run, target) and isinstance(target_version, str) and bool(target_version)
+    previous = int(target.get("status", {}).get("consecutivePasses", 0)) if matches and report.get("status") == "passed" else 0
+    streak = previous + 1 if matches and report.get("status") == "passed" else 0
+    if target and target.get("status", {}).get("mutationBlocked"):
+        # A passing read cannot close the rolling unknown-mutation regression.
+        streak = 0
+    completion = {"phase": "Succeeded" if report.get("status") == "passed" else "Failed",
+                  "finishedAt": timestamp(), "result": report}
+    if unknown_mutation:
+        completion.update(reason="mutation_unknown_requires_review", executionState="unknown")
+    if orphan:
+        completion.update(reason="orphan_job_missing", executionState="unknown")
+    if os.getenv("RESULT_DELIVERY_MODE", "dispatch") == "oidc":
+        try:
+            repository = publication_target(run)["spec"]["repository"]
+            completion["delivery"] = delivery_record(run, report, RESULT_BINDINGS.get(repository), timestamp(now() + timedelta(hours=1)))
+        except Exception:
+            completion["publication"] = "blocked"
+    patch_status("apiconformanceruns", run["metadata"]["name"], completion)
+    publication = {}
+    try:
+        if completion.get("publication") == "blocked":
+            raise ContractError("delivery initialization blocked")
+        # Historical results always retain their own immutable v1 authority.
+        publish(publication_target(run), report, streak)
+        publication["publication"] = "published"
+    except Exception as exc:
+        publication.update(publication="blocked", publicationReason=type(exc).__name__)
+    patch_status("apiconformanceruns", run["metadata"]["name"], publication)
+    if matches:
+        status = {"consecutivePasses": streak, "lastResult": report.get("status"),
+                  "lastRunRef": run["metadata"]["name"], **publication}
+        # An orphan is an unknown execution, not a newly executed conformance
+        # check. Do not postpone a reviewed replacement read by its schedule.
+        if not orphan:
+            status["lastReadAt" if mode == "read" else "lastMutationAt"] = timestamp()
+        # A target may change while its historical result is being published.
+        # Kubernetes must reject this update if that observation is stale.
+        updated = patch_status("apiconformancetargets", target["metadata"]["name"], status, resource_version=target_version)
+        target.setdefault("status", {}).update(status)
+        if isinstance(updated, dict) and updated.get("metadata", {}).get("resourceVersion"):
+            target["metadata"]["resourceVersion"] = updated["metadata"]["resourceVersion"]
+
+
 def collect_runs(targets: dict[str, dict]) -> None:
-    jobs = {item["metadata"]["name"]: item for item in kube_request("GET", f"/apis/batch/v1/namespaces/{RUNNER_NAMESPACE}/jobs").get("items", [])}
-    for run in list_resource("apiconformanceruns"):
+    jobs = complete_job_lists()
+    runs = list_resource("apiconformanceruns")
+    for run in runs:
+        if run.get("spec", {}).get("mode") == "mutation" and run.get("status", {}).get("mutationBlocked"):
+            persist_mutation_block(run, targets.get(run["spec"]["targetRef"]),
+                                   run["status"].get("mutationBlockedReason", "unknown_requires_review"))
+    for run in runs:
         phase = run.get("status", {}).get("phase", "Pending")
         if phase not in {"Starting", "Running", "Pending"} or (phase == "Pending" and run["spec"].get("trigger") == "manual"):
             continue
-        job = jobs.get(run["metadata"]["name"])
-        if not job or not (job.get("status", {}).get("succeeded") or job.get("status", {}).get("failed")):
+        name = run["metadata"]["name"]
+        job_ref = run.get("status", {}).get("jobRef", name)
+        if not isinstance(job_ref, str) or not re.fullmatch(r"[a-z0-9]([-a-z0-9.]*[a-z0-9])?", job_ref):
             continue
-        if run['spec'].get('mode') == 'probe':
+        job = jobs[RUNNER_NAMESPACE].get(job_ref)
+        if not job:
+            # Older Jobs may have lived in the controller namespace. A known
+            # Job there, including an active one, is not an orphan observation.
+            if any(job_ref in items or name in items for items in jobs.values()) or not orphan_deadline_elapsed(run):
+                continue
+            if run["spec"].get("mode") == "probe":
+                patch_status("apiconformanceruns", name, {"phase": "Failed", "finishedAt": timestamp(),
+                             "reason": "orphan_job_missing", "executionState": "unknown"})
+            else:
+                finish_run(run, failed_report(run), targets.get(run["spec"]["targetRef"]), orphan=True)
+            continue
+        if not (job.get("status", {}).get("succeeded") or job.get("status", {}).get("failed")):
+            continue
+        if run["spec"].get("mode") == "probe":
             from release_projection_controller import collect
             collect(run, job, kube_request, patch_status)
             continue
-        text = pod_log(run["metadata"]["name"])
+        text = pod_log(name)
         try:
             report = project_report(json.loads(next(line for line in reversed(text.splitlines()) if line.startswith("{"))), run)
         except Exception:
             report = failed_report(run)
-        target = targets.get(run["spec"]["targetRef"])
-        previous = int(target.get("status", {}).get("consecutivePasses", 0)) if target else 0
-        streak = previous + 1 if report.get("status") == "passed" else 0
-        completion = {"phase": "Succeeded" if report.get("status") == "passed" else "Failed",
-                      "finishedAt": timestamp(), "result": report}
-        if os.getenv("RESULT_DELIVERY_MODE", "dispatch") == "oidc":
-            try:
-                repository = publication_target(run)["spec"]["repository"]
-                completion["delivery"] = delivery_record(run, report, RESULT_BINDINGS.get(repository), timestamp(now() + timedelta(hours=1)))
-            except Exception:
-                completion["publication"] = "blocked"
-        patch_status("apiconformanceruns", run["metadata"]["name"], completion)
-        if target:
-            mode = run["spec"]["mode"]
-            status = {**target.get("status", {}), "consecutivePasses": streak, "lastResult": report.get("status"),
-                      "lastRunRef": run["metadata"]["name"], "lastReadAt" if mode == "read" else "lastMutationAt": timestamp()}
-            # Missing/truncated logs, timeout, a lost write response or failed
-            # compensation all require review. Cleanup success alone does not
-            # prove that an unknown write was reversed.
-            if mode == "mutation" and report.get("status") != "passed":
-                status["mutationBlocked"] = True
-                status["mutationBlockedReason"] = "mutation_run_failed_requires_review"
-            try:
-                if completion.get("publication") == "blocked":
-                    raise ContractError("delivery initialization blocked")
-                publish(publication_target(run), report, streak)
-                status["publication"] = "published"
-                patch_status("apiconformanceruns", run["metadata"]["name"], {"publication": "published"})
-            except Exception as exc:
-                status["publication"] = "blocked"
-                status["publicationReason"] = type(exc).__name__
-                patch_status("apiconformanceruns", run["metadata"]["name"], {"publication": "blocked", "publicationReason": type(exc).__name__})
-            patch_status("apiconformancetargets", target["metadata"]["name"], status)
+        finish_run(run, report, targets.get(run["spec"]["targetRef"]))
 
 
 def discovery_sources() -> list[dict]:

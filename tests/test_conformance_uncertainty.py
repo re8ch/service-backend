@@ -54,13 +54,20 @@ def test_uncertain_run_keeps_sanitized_compensation_result(monkeypatch, capsys, 
 def test_failed_mutation_blocks_even_if_cleanup_reports_success(monkeypatch, log):
     controller = module("controller", monkeypatch)
     run = {"metadata": {"name": "run"}, "spec": {"targetRef": "target", "mode": "mutation"}, "status": {"phase": "Running"}}
-    target = {"metadata": {"name": "target"}, "spec": {}}
+    target = {"metadata": {"name": "target", "resourceVersion": "1"}, "spec": {
+        "repository": "fixture/service", "commit": "a" * 40, "branch": "main",
+        "imageDigest": "sha256:" + "b" * 64, "schema": {"sha256": "c" * 64},
+        "github": {"installationId": "1"}}, "status": {"consecutivePasses": 9}}
+    run["spec"].update(commit=target["spec"]["commit"], imageDigest=target["spec"]["imageDigest"],
+                       publication=controller.authority(target))
     monkeypatch.setattr(controller, "kube_request", lambda *a: {"items": [{"metadata": {"name": "run"}, "status": {"failed": 1}}]})
     monkeypatch.setattr(controller, "list_resource", lambda *a: [run])
     monkeypatch.setattr(controller, "pod_log", lambda *a: log)
     monkeypatch.setattr(controller, "publish", lambda *a: None)
     statuses = []
-    monkeypatch.setattr(controller, "patch_status", lambda resource, name, status: statuses.append((resource, status)))
+    monkeypatch.setattr(controller, "patch_status", lambda resource, name, status, **kwargs: statuses.append((resource, status)))
     controller.collect_runs({"target": target})
-    assert statuses[-1][1]["mutationBlocked"] is True
-    assert statuses[-1][1]["consecutivePasses"] == 0
+    assert target["status"]["mutationBlocked"] is True
+    assert target["status"]["consecutivePasses"] == 0
+    assert target["status"]["lastResult"] == "failed"
+    assert any(plural == "apiconformanceruns" and status.get("mutationBlocked") for plural, status in statuses)
