@@ -67,6 +67,9 @@ existing Secret; no credential values belong in Git or operation evidence.
 
 The existing GitOps context intake schedule also checks every 8iops repository,
 including product-prd, product-assets, archived repositories and closed Issues.
+The navigation job uses the existing Enterprise Governance App, whose installation
+already covers 8iops repositories and whose static-governance grants include the
+required settings operations. The existing Maintenance intake remains unchanged.
 The installation preflight requires all-repository coverage so future repositories
 cannot be silently excluded. The token is short-lived and bounded to 8iops;
 Contents read, Issues write, organization Projects write and Administration write
