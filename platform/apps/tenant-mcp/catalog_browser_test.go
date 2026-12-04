@@ -33,6 +33,7 @@ func TestCatalogBrowserHarness(t *testing.T) {
 	ms := mcp.NewServer(&mcp.Implementation{Name: "local-catalog", Version: "1"}, nil)
 	ms.AddReceivingMiddleware(catalogEpochMiddleware)
 	s.registerTenantAccessStatusTool(ms)
+	s.registerCatalogSessionProbe(ms)
 	s.catalogServers = &activeMCPServers{entries: map[string]*activeMCPServer{"local": {server: ms, identity: id, requests: 1}}}
 
 	probeServer := mcp.NewServer(&mcp.Implementation{Name: "local-session-probe", Version: "1"}, nil)
