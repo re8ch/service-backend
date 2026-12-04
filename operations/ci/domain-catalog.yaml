@@ -630,3 +630,13 @@ validation_units:
     helpers: []
     tools: [python]
     reuse: never
+  tests/test_journal_entrypoint.py:
+    sources:
+    - operations/cloud-platform/server.py
+    - operations/cloud-platform/native_gitops_auth.py
+    - operations/gitops-intent/cloud_operations.py
+    - operations/gitops-intent/release_transaction.py
+    data: [platform/cloud-platform/transaction-journal.yaml]
+    helpers: []
+    tools: [python]
+    reuse: never

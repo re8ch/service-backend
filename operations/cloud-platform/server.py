@@ -599,9 +599,30 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> None:
     observation.initialize("cloud-platform")
-    confidential_nodes = Path(os.getenv("NODE_INVENTORY_PATH", "/etc/re8ch-platform/infrastructure/compat-nodes.yaml"))
-    inventory = Inventory([confidential_nodes, ROOT / "inventory/devices.yaml", ROOT / "inventory/cloud-providers.yaml"])
-    service = CloudPlatform(inventory, OperationRunner(), kubeconfig=os.getenv("KUBECONFIG", "/etc/re8ch-platform/kubeconfig"), ssh_config=os.getenv("SSH_CONFIG", "/etc/re8ch-platform/ssh_config"))
+    service = None
+    if os.getenv("GITOPS_TRANSACTION_ROLE") == "journal":
+        # The durable journal has no node inventory, kubeconfig, SSH material or
+        # service-account token. Runtime reads stay behind the existing main API.
+        import sys
+        intent_path = str(WORKSPACE_ROOT / "operations/gitops-intent")
+        if intent_path not in sys.path:
+            sys.path.insert(0, intent_path)
+        from cloud_operations import Store
+        from release_transaction import Transactions
+        database = os.getenv("GITOPS_TRANSACTION_DATABASE", "")
+        if not database or not Path(database).is_absolute() or not Path(database).parent.is_dir():
+            raise RuntimeError("durable transaction journal storage is unavailable")
+        store = Store(Path(database))
+        try:
+            Transactions(store)  # Migrate the actual journal schema before readiness.
+        finally:
+            store.connection.close()
+        if not Path(database).is_file():
+            raise RuntimeError("durable transaction journal storage is unavailable")
+    else:
+        confidential_nodes = Path(os.getenv("NODE_INVENTORY_PATH", "/etc/re8ch-platform/infrastructure/compat-nodes.yaml"))
+        inventory = Inventory([confidential_nodes, ROOT / "inventory/devices.yaml", ROOT / "inventory/cloud-providers.yaml"])
+        service = CloudPlatform(inventory, OperationRunner(), kubeconfig=os.getenv("KUBECONFIG", "/etc/re8ch-platform/kubeconfig"), ssh_config=os.getenv("SSH_CONFIG", "/etc/re8ch-platform/ssh_config"))
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     server.service = service
     server.serve_forever()
