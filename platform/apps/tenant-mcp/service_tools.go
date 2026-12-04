@@ -101,6 +101,16 @@ func providerBindings(instances []any, tenant, ref string) []map[string]any {
 			}
 			continue
 		}
+		if serviceClass == oauthInstanceClass {
+			binding, client, err := oauthInstanceBinding(tenant, resourceRef, instance)
+			if err == nil && (ref == "" || ref == resourceRef) {
+				bindings = append(bindings, map[string]any{"bindingRef": binding, "resourceRef": resourceRef,
+					"bindingType": "oauth:client-reference", "clientRef": client, "serviceClass": serviceClass,
+					"source": "provider-status", "state": "Ready", "revocable": false,
+					"revokeWith": "service_instance_suspend", "credentialMaterialReturned": false})
+			}
+			continue
+		}
 		if serviceClass == "integration.github.enterprise-governance.v1" {
 			accessRef := asString(object(status["access"]), "accessRef")
 			if tenant == "admin" && asString(spec, "tenantRef") == tenant && name == "github-enterprise-governance" && uid != "" &&
