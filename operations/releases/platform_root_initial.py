@@ -30,6 +30,9 @@ PROFILES = {
     'initial-broker-network': ('broker-network-bootstrap.yaml', 'tenant-infrastructure'),
     'initial-projection-controller': ('release-projection-controller-bootstrap.yaml', 'api-conformance-system'),
 }
+from initial_root_trust import PROFILES as ROOT_TRUST_PROFILES
+PROFILES.update(ROOT_TRUST_PROFILES)
+
 REGISTRY = 'oci://ghcr.io/re8ch/service-backend-release/platform-root-'
 WORKFLOW = '.github/workflows/platform-root-bootstrap.yml'
 OWNER_CREDENTIAL = 'X509SHA256=9606ff2724c7cf23573d0cc9e678193571fa73b3a11c090ba442e458d28701f1'
@@ -61,6 +64,13 @@ def objects(profile):
     if profile not in PROFILES:
         raise ValueError('unknown fixed initial profile')
     filename, namespace = PROFILES[profile]
+    if profile in ROOT_TRUST_PROFILES:
+        from initial_root_trust import objects as trust_objects
+        docs = trust_objects(profile)
+        state = {'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {
+            'namespace': namespace, 'name': state_configmap_name('platform-root-' + profile),
+            'labels': {'delivery.re8ch.com/state': 'accepted', 'delivery.re8ch.com/authority-domain': 'platform-root'}}}
+        return sorted(docs + [state], key=object_identity)
     docs = [d for d in yaml.safe_load_all((ROOT/'operations/releases/platform-root-seed'/filename).read_text()) if d]
     if profile=='initial-conformance-crd-handoff':
         docs=[d for d in docs if d['kind']=='CustomResourceDefinition' and d['metadata']['name']=='apiconformanceruns.conformance.re8ch.com']
@@ -96,7 +106,7 @@ def contract(profile):
     result={'apiVersion':'delivery.re8ch.com/v1alpha1','kind':'ReleaseContract','metadata':{'name':name},'spec':{
         'authorityDomain':'platform-root','target':{'cluster':'re8ch','namespace':PROFILES[profile][1]},
         'source':{'renderer':'kustomize','revision':digest(canonical(docs)),'repository':'re8ch/service-backend',
-                  'path':'operations/releases/platform-root-seed/'+PROFILES[profile][0]},
+                  'path':('operations/releases/platform-root-trust.yaml' if profile in ROOT_TRUST_PROFILES else 'operations/releases/platform-root-seed/'+PROFILES[profile][0])},
         'provenance':{'repository':'re8ch/service-backend','workflow':WORKFLOW,'ref':'refs/heads/main',
             'environment':'release-executor-platform-root','audience':'https://kube-api.re8ch.com/release-executor-platform-root',
             'signer':'https://github.com/re8ch/service-backend/'+WORKFLOW+'@refs/heads/main',
@@ -104,11 +114,19 @@ def contract(profile):
         'authorization':{'fieldManager':('re8ch-release/main-tenant-runtime-ai-operations' if profile=='initial-journal-install'
                                          else 're8ch-release/platform-root-'+profile),
             'resources':sorted({object_identity(d).split('/')[0]+'/'+d['kind'] for d in docs}),
-            'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile=='initial-projection-controller','requireExisting':False,
-            'forceConflictObjects':[object_identity(d) for d in docs if d['kind']=='Role' or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY)]},
+            'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile=='initial-projection-controller' or profile=='initial-root-trust-cluster','requireExisting':False,
+            'forceConflictObjects':[object_identity(d) for d in docs if d['kind']=='Role' or (profile in ROOT_TRUST_PROFILES and d['kind']=='ClusterRole') or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY)]},
         'inventory':{'digest':digest(canonical([object_identity(d) for d in docs]))},
         'lifecycle':{'prune':False,'healthTimeoutSeconds':300,'protectedKinds':['Namespace','Secret','PersistentVolumeClaim'],
                      'deletionAllowlist':[]}}}
+    if profile in ROOT_TRUST_PROFILES:
+        kinds = {d['kind'] for d in docs}
+        ordered = [(['PersistentVolumeClaim','ConfigMap','ServiceAccount','Lease'], 'storage-class'),
+                   (['Role','ClusterRole'], 'cluster-rbac'), (['RoleBinding','ClusterRoleBinding'], 'custom-resources'),
+                   (['NetworkPolicy','Service','Deployment'], 'runtime'),
+                   (['ValidatingAdmissionPolicy'], 'crd-schema'), (['ValidatingAdmissionPolicyBinding'], 'health-acceptance')]
+        result['spec']['lifecycle']['stages'] = [{'name': name, 'kinds': [kind for kind in group if kind in kinds]}
+                                                for group, name in ordered if kinds.intersection(group)]
     if profile=='initial-conformance-crd-handoff':
         from crd_ownership_handoff import policy, NEW_MANAGER, POLICY_PATH
         locked=policy()
@@ -122,14 +140,16 @@ def contract(profile):
 def generate(check=False):
     from compile_broker_network_seed import generate as broker_generate
     broker_generate(check)
-    for profile in PROFILES:
-        path=ROOT/'contracts/releases/platform-root'/(profile+'.yaml')
-        expected=yaml.safe_dump(contract(profile),sort_keys=False)
-        if check:
-            if not path.is_file() or path.read_text()!=expected:
-                raise ValueError('fixed initial contract drift')
-        else:
-            path.parent.mkdir(parents=True,exist_ok=True);path.write_text(expected)
+    from initial_root_trust import generation_snapshot
+    with generation_snapshot():
+        for profile in PROFILES:
+            path=ROOT/'contracts/releases/platform-root'/(profile+'.yaml')
+            expected=yaml.safe_dump(contract(profile),sort_keys=False)
+            if check:
+                if not path.is_file() or path.read_text()!=expected:
+                    raise ValueError('fixed initial contract drift')
+            else:
+                path.parent.mkdir(parents=True,exist_ok=True);path.write_text(expected)
 
 
 def compile_profile(profile, output):
@@ -178,7 +198,7 @@ def owner_target(executor):
 
 def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor):
     if (profile not in PROFILES or not re.fullmatch('sha256:[0-9a-f]{64}',oci_digest)
-            or approval_ref!='issue://re8ch/service-backend/4140'
+            or approval_ref != ('issue://re8ch/service-backend/3712' if profile in ROOT_TRUST_PROFILES else 'issue://re8ch/service-backend/4140')
             or not re.fullmatch(r'audit://[A-Za-z0-9/_:-]+',ownership_ref)):
         raise ValueError('fixed initial profile, digest, owner approval and audited ownership reference required')
     value=validate_bundle(profile,artifact/'release.bundle',artifact/'bundle-metadata.json')
@@ -203,6 +223,9 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
           'contractDigest':digest(canonical(value)),'runtimeWriter':'bounded-cloud-ssa',
           'publisherRunAttempt':completion['runAttempt'],'publisherReceiptDigest':completion['receiptPredicateDigest'],
           'executionIdentity':'audited-native-owner','ownershipMode':'owner-reviewed-initial-establishment','publisherIdentity':value['spec']['provenance']['signer']}
+    if profile == 'initial-root-trust-cluster':
+        from initial_root_trust import verify_prerequisites
+        body['rootTrustPrerequisites'] = verify_prerequisites(executor)
     if existing:
         body['existingObjects']=existing
     if profile=='initial-conformance-crd-handoff':
@@ -234,12 +257,33 @@ def readback(executor, profile):
         if desired['kind']=='CustomResourceDefinition':
             if [(v['name'],v.get('schema')) for v in live['spec']['versions']] != [(v['name'],v.get('schema')) for v in desired['spec']['versions']]:
                 raise ValueError('initial CRD schema differs')
-        if desired['kind'] in {'Role','RoleBinding'}:
+        if desired['kind'] in {'Role','RoleBinding','ClusterRole','ClusterRoleBinding'}:
             for field in ['rules','subjects','roleRef']:
                 if live.get(field) != desired.get(field):
                     raise ValueError('fixed initial RBAC authority differs')
-            if any(k.startswith('rbac.authorization.kubernetes.io/aggregate-to-') for k in live['metadata'].get('labels', {})):
+            if live.get('aggregationRule'):
                 raise ValueError('initial RBAC aggregation is forbidden')
+            if any(k.startswith(('rbac.authorization.kubernetes.io/aggregate-to-', 'rbac.authorization.k8s.io/aggregate-to-')) for k in live['metadata'].get('labels', {})):
+                raise ValueError('initial RBAC aggregation is forbidden')
+        if desired['kind'] in {'ValidatingAdmissionPolicy','ValidatingAdmissionPolicyBinding'}:
+            def normalized(spec):
+                result=json.loads(json.dumps(spec))
+                constraints=result.get('matchConstraints')
+                if constraints is not None:
+                    constraints.setdefault('matchPolicy','Equivalent')
+                    constraints.setdefault('namespaceSelector',{})
+                    constraints.setdefault('objectSelector',{})
+                    for group in ('resourceRules','excludeResourceRules'):
+                        for rule in constraints.get(group,[]):
+                            rule.setdefault('scope','*')
+                return result
+            if normalized(live['spec']) != normalized(desired['spec']):
+                raise ValueError('initial trust admission boundary differs')
+        if desired['kind']=='Lease':
+            from writer_fence import PROTOCOL
+            if (live['metadata'].get('annotations',{}).get(PROTOCOL) != 'disabled'
+                    or live.get('spec',{}).get('holderIdentity')):
+                raise ValueError('initial trust must leave an empty disabled writer fence')
         identities.append({'object':object_identity(desired),'uid':live['metadata']['uid']})
     return identities
 

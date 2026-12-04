@@ -1,0 +1,65 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-root-trust-tenant-infrastructure
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: tenant-infrastructure
+  source:
+    renderer: kustomize
+    revision: sha256:b215500d5e6c925ad12d319095fd5740c50ceec6dcf5822f49ef419d835f8c88
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-trust.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-root-trust-tenant-infrastructure
+    resources:
+    - coordination.k8s.io/Lease
+    - core/ConfigMap
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - bounded-cloud-ssa-writer
+    - github-platform-root-bootstrap
+    - github-tenant-platform-bootstrap-seed-access
+    - main-tenant-runtime-platform-bootstrap-admission
+    - ssa-state-main-tenant-runtime-platform-bootstrap-admission
+    - ssa-state-platform-root-initial-root-trust-tenant-in-b91d425e2e
+    - ssa-state-platform-root-tenant-platform-access
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects:
+    - rbac.authorization.k8s.io/Role/tenant-infrastructure/bounded-cloud-ssa-writer
+    - rbac.authorization.k8s.io/Role/tenant-infrastructure/github-platform-root-bootstrap
+    - rbac.authorization.k8s.io/Role/tenant-infrastructure/github-tenant-platform-bootstrap-seed-access
+    - rbac.authorization.k8s.io/Role/tenant-infrastructure/main-tenant-runtime-platform-bootstrap-admission
+  inventory:
+    digest: sha256:24b760742d4f3732766fcf1377c8c05f29d9a7938870aceffc01e4bee4499439
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
+    stages:
+    - name: storage-class
+      kinds:
+      - ConfigMap
+      - Lease
+    - name: cluster-rbac
+      kinds:
+      - Role
+    - name: custom-resources
+      kinds:
+      - RoleBinding

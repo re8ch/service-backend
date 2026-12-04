@@ -1,0 +1,57 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-root-trust-api-conformance-runners
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: api-conformance-runners
+  source:
+    renderer: kustomize
+    revision: sha256:831adab44962d1f3e7d2561f6458254881e2d4b8823b4a712d5d895d276b31a8
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-trust.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-root-trust-api-conformance-runners
+    resources:
+    - core/ConfigMap
+    - core/ServiceAccount
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - release-projection-consumer
+    - ssa-state-platform-root-initial-root-trust-api-confo-481495c41d
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects:
+    - rbac.authorization.k8s.io/Role/api-conformance-runners/release-projection-consumer
+  inventory:
+    digest: sha256:b2924fc9cd06049da67114c63c7399ac107ad443a055481608ab9f781df793b9
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
+    stages:
+    - name: storage-class
+      kinds:
+      - ConfigMap
+      - ServiceAccount
+    - name: cluster-rbac
+      kinds:
+      - Role
+    - name: custom-resources
+      kinds:
+      - RoleBinding

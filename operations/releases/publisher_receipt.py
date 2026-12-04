@@ -19,6 +19,8 @@ ISSUER = 'https://token.actions.githubusercontent.com'
 TYPE = 'https://re8ch.com/attestations/platform-root-publisher-result/v1'
 PROFILES = ('initial-journal-install', 'initial-projection-consumer',
             'initial-projection-controller', 'initial-broker-network', 'initial-conformance-crd-handoff')
+from initial_root_trust import PROFILES as INITIAL_ROOT_TRUST_PROFILES
+PROFILES += tuple(INITIAL_ROOT_TRUST_PROFILES)
 REGISTRY = 'ghcr.io/re8ch/service-backend-release/platform-root-'
 
 
