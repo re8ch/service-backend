@@ -291,10 +291,12 @@ def publish(target: dict, report: dict, streak: int) -> None:
     commit = http_json(f"https://api.github.com/repos/{repository}/commits/{sha}", token)
     if commit.get("sha") != sha:
         raise ContractError("repository commit mismatch")
-    conclusion = "success" if report.get("status") == "passed" else "failure"
+    conclusion = "neutral" if report.get("status") == "passed" else "failure"
+    receipt = hashlib.sha256(report["runId"].encode()).hexdigest()[:24]
     if os.getenv("RESULT_DELIVERY_MODE", "dispatch") != "oidc":
         http_json(f"https://api.github.com/repos/{repository}/check-runs", token, "POST", {
-            "name": f"re8ch/schemathesis/{name}", "head_sha": sha, "status": "completed", "conclusion": conclusion,
+            "name": f"re8ch/schemathesis/{name[:32]}/history/{receipt}", "external_id": report["runId"],
+            "head_sha": sha, "status": "completed", "conclusion": conclusion,
             "output": {"title": f"Schemathesis {conclusion}", "summary": json.dumps(report, indent=2)[:60000]},
         })
     if os.getenv("RESULT_DELIVERY_MODE", "dispatch") == "oidc":
@@ -304,6 +306,10 @@ def publish(target: dict, report: dict, streak: int) -> None:
         inputs = {"report": encoded, "run_id": report["runId"]}
     http_json(f"https://api.github.com/repos/{repository}/actions/workflows/re8ch-schemathesis-result.yml/dispatches", token, "POST",
               {"ref": target["spec"].get("branch", "main"), "inputs": inputs})
+    if report.get("status") == "passed":
+        # A historical v1 result lacks a complete execution-policy identity.
+        # It must not recover the current target's shared regression issue.
+        return
     marker = f"[Schemathesis] regression: {name}"
     issues = http_json(f"https://api.github.com/repos/{repository}/issues?state=all&per_page=100", token)
     issue = next((item for item in issues if item.get("title") == marker and "pull_request" not in item), None)
@@ -316,9 +322,6 @@ def publish(target: dict, report: dict, streak: int) -> None:
             http_json(f"https://api.github.com/repos/{repository}/issues/{issue['number']}", token, "PATCH", {"state": "open", "body": body})
         else:
             http_json(f"https://api.github.com/repos/{repository}/issues", token, "POST", {"title": marker, "body": body})
-    elif issue and issue.get("state") == "open" and streak >= 3:
-        http_json(f"https://api.github.com/repos/{repository}/issues/{issue['number']}", token, "PATCH",
-                  {"state": "closed", "state_reason": "completed", "body": "Recovered after three consecutive passing runs."})
 
 
 def complete_job_lists() -> dict[str, dict[str, dict]]:
@@ -399,8 +402,19 @@ def persist_mutation_block(run: dict, target: dict | None, reason: str) -> None:
     if target and any(target.get("status", {}).get(key) != value for key, value in target_status.items()):
         updated = patch_status("apiconformancetargets", target["metadata"]["name"], target_status)
         target.setdefault("status", {}).update(target_status)
-        if isinstance(updated, dict) and updated.get("metadata", {}).get("resourceVersion"):
-            target["metadata"]["resourceVersion"] = updated["metadata"]["resourceVersion"]
+        observed = dict(updated) if isinstance(updated, dict) else {}
+        metadata = observed.get("metadata", {})
+        if (isinstance(metadata, dict) and metadata.get("name") == target["metadata"]["name"] and
+                isinstance(metadata.get("resourceVersion"), str) and metadata["resourceVersion"] and
+                isinstance(observed.get("spec"), dict) and isinstance(observed.get("status"), dict) and
+                all(observed["status"].get(key) == value for key, value in target_status.items())):
+            # This non-CAS write may have observed a concurrent spec change.
+            # Never pair its fresh resourceVersion with our stale authority.
+            target.clear()
+            target.update(observed)
+        else:
+            # A partial acknowledgement cannot authorize a later acceptance CAS.
+            target["metadata"].pop("resourceVersion", None)
 
 
 def finish_run(run: dict, report: dict, target: dict | None, *, orphan: bool = False) -> None:

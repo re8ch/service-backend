@@ -98,6 +98,7 @@ def fixture(monkeypatch):
     api = API(c)
     monkeypatch.setattr(c, "kube_request", api)
     publications = []
+    c.real_publish = c.publish
     monkeypatch.setattr(c, "publish", lambda *args: publications.append(copy.deepcopy(args)))
     return c, api, publications
 
@@ -395,3 +396,92 @@ def test_passing_read_cannot_close_review_blocked_mutation_regression(fixture, m
     assert api.runs["run"]["status"]["phase"] == "Succeeded"
     assert t["status"]["mutationBlocked"] is True and t["status"]["consecutivePasses"] == 0
     assert published[0][2] == 0
+
+
+@pytest.mark.parametrize("complete_response", [True, False])
+def test_mutation_block_ack_cannot_pair_new_rv_with_stale_authority(fixture, monkeypatch, complete_response):
+    c, api, published = fixture
+    historical = target()
+    api.targets["target"] = copy.deepcopy(historical)
+    cached = copy.deepcopy(historical)
+    blocked = run(c, historical, name="unknown-write", phase="Failed", mode="mutation")
+    blocked["status"].update(mutationBlocked=True, mutationBlockedReason="unknown_requires_review")
+    reader = run(c, historical, name="read", phase="Running")
+    api.runs.update({"unknown-write": blocked, "read": reader})
+    api.jobs[c.RUNNER_NAMESPACE]["read"] = {"metadata": {"name": "read"}, "status": {"succeeded": 1}}
+    report = c.failed_report(reader); report.update(status="passed", exitCode=0)
+    report["counts"].update(generated=1, operationsTotal=1, operationsSelected=1, operationsTested=1)
+    report["lifecycle"] = dict.fromkeys(report["lifecycle"], "passed")
+    monkeypatch.setattr(c, "pod_log", lambda name: json.dumps(report))
+    changed = False
+
+    def concurrent_api(method, path, body=None, content_type=None):
+        nonlocal changed
+        block_write = (method == "PATCH" and "/apiconformancetargets/" in path and
+                       body.get("status", {}).get("mutationBlocked") is True)
+        if block_write and not changed:
+            changed = True
+            actual = api.targets["target"]
+            actual["spec"]["commit"] = "d" * 40
+            actual["metadata"]["resourceVersion"] = "2"
+            actual["status"].update(lastResult="failed", consecutivePasses=0)
+        response = api(method, path, body, content_type)
+        if block_write and not complete_response:
+            return {"metadata": {"resourceVersion": response["metadata"]["resourceVersion"]}}
+        return response
+
+    monkeypatch.setattr(c, "kube_request", concurrent_api)
+    c.collect_runs({"target": cached})
+    actual = api.targets["target"]
+    assert changed
+    assert actual["spec"]["commit"] == "d" * 40
+    assert actual["status"]["mutationBlockedReason"] == "unknown_requires_review"
+    assert actual["status"]["lastResult"] == "failed"
+    assert actual["status"]["consecutivePasses"] == 0
+    assert actual["status"]["lastReadAt"] == OLD.isoformat()
+    assert api.runs["read"]["status"]["phase"] == "Succeeded"
+    assert published[0][0]["spec"]["commit"] == "a" * 40 and published[0][2] == 0
+    if complete_response:
+        assert cached["spec"] == actual["spec"]
+        assert cached["metadata"]["resourceVersion"] == actual["metadata"]["resourceVersion"]
+    else:
+        assert "resourceVersion" not in cached["metadata"]
+
+
+@pytest.mark.parametrize("concurrent_change", [False, True])
+def test_historical_passing_publication_is_not_current_gate_or_issue_recovery(fixture, monkeypatch, concurrent_change):
+    c, api, _ = fixture
+    original = target(); api.targets["target"] = original
+    r = run(c, original, phase="Running"); api.runs["run"] = r
+    api.jobs[c.RUNNER_NAMESPACE]["run"] = {"metadata": {"name": "run"}, "status": {"succeeded": 1}}
+    report = c.failed_report(r); report.update(status="passed", exitCode=0)
+    report["counts"].update(generated=1, operationsTotal=1, operationsSelected=1, operationsTested=1)
+    report["lifecycle"] = dict.fromkeys(report["lifecycle"], "passed")
+    monkeypatch.setattr(c, "pod_log", lambda name: json.dumps(report))
+    monkeypatch.setattr(c, "publish", c.real_publish)
+    monkeypatch.setattr(c, "installation_token", lambda *args: "fixture")
+    calls = []
+
+    def github(url, token, method="GET", body=None):
+        calls.append((url, method, copy.deepcopy(body)))
+        if "/commits/" in url: return {"sha": "a" * 40}
+        if url.endswith("/check-runs") and concurrent_change:
+            original["spec"]["baseUrl"] += "/changed-policy"
+            original["metadata"]["resourceVersion"] = "2"
+            original["status"].update(lastResult="failed", consecutivePasses=0)
+        if "/issues?" in url:
+            return [{"number": 7, "title": "[Schemathesis] regression: target", "state": "open"}]
+        return {}
+
+    monkeypatch.setattr(c, "http_json", github)
+    if concurrent_change:
+        with pytest.raises(urllib.error.HTTPError) as error: c.collect_runs(api.targets)
+        assert error.value.code == 409
+        assert original["status"]["lastResult"] == "failed"
+    else:
+        c.collect_runs(api.targets)
+    check = next(body for url, method, body in calls if url.endswith("/check-runs"))
+    assert check["name"] != "re8ch/schemathesis/target"
+    assert "/history/" in check["name"] and check["external_id"] == "run"
+    assert check["conclusion"] == "neutral"
+    assert not any(method == "PATCH" and body.get("state") == "closed" for _, method, body in calls)

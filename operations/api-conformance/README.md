@@ -95,3 +95,10 @@ dedicated canary credential plus reviewed cleanup/reversal fixture must be
 provisioned before a target may be enabled. Merely changing `suspend` is not
 enough for either mutation target: validation still rejects generated writes
 until `allowGeneratedMutations` and a cleanup contract are reviewed together.
+
+Historical v1 checks are run-qualified advisory records. Passing records are
+neutral, not the fixed current-target success check; receipt publication does
+not close a shared regression issue. Automatic recovery requires the separate
+execution-policy-bound acceptance protocol and a successful current-target CAS.
+The OIDC result workflow must preserve the same historical/advisory semantics;
+its consumer upgrade and pinned workflow revision are coordinated separately.

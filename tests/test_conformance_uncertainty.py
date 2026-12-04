@@ -65,7 +65,16 @@ def test_failed_mutation_blocks_even_if_cleanup_reports_success(monkeypatch, log
     monkeypatch.setattr(controller, "pod_log", lambda *a: log)
     monkeypatch.setattr(controller, "publish", lambda *a: None)
     statuses = []
-    monkeypatch.setattr(controller, "patch_status", lambda resource, name, status, **kwargs: statuses.append((resource, status)))
+    def patch_status(resource, name, status, **kwargs):
+        statuses.append((resource, status))
+        if resource == "apiconformancetargets":
+            if kwargs.get("resource_version"):
+                assert kwargs["resource_version"] == target["metadata"]["resourceVersion"]
+            observed = json.loads(json.dumps(target))
+            observed["status"].update(status)
+            observed["metadata"]["resourceVersion"] = str(int(target["metadata"]["resourceVersion"]) + 1)
+            return observed
+    monkeypatch.setattr(controller, "patch_status", patch_status)
     controller.collect_runs({"target": target})
     assert target["status"]["mutationBlocked"] is True
     assert target["status"]["consecutivePasses"] == 0
