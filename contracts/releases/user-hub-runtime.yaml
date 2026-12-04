@@ -45,3 +45,16 @@ spec:
     - StorageClass
     - Secret
     deletionAllowlist: []
+    healthChecks:
+    - apiVersion: apps/v1
+      kind: Deployment
+      namespace: auth
+      name: re8ch-user-center
+      jsonPointer: /status/updatedReplicas
+      equals: 2
+    - apiVersion: apps/v1
+      kind: Deployment
+      namespace: auth
+      name: re8ch-user-center
+      jsonPointer: /status/replicas
+      equals: 2

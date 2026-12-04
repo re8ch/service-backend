@@ -128,3 +128,21 @@ def test_legacy_git_image_cannot_be_rendered_when_new_payload_attestation_is_abs
     def rejected(_):raise ValueError('legacy image has no reviewed 47c payload/config attestation')
     monkeypatch.setattr(materialize,'verify',rejected)
     with pytest.raises(ValueError,match='legacy image'):materialize.render()
+
+
+@pytest.mark.parametrize('updated,total,available,observed,expected', [
+    (0,2,2,7,False), (2,3,2,7,False), (2,2,1,7,False),
+    (2,2,2,6,False), (2,2,2,7,True),
+])
+def test_checkpoint_health_requires_complete_new_rollout(updated,total,available,observed,expected):
+    from ssa_executor import Executor
+    contract=yaml.safe_load((ROOT/'contracts/releases/user-hub-runtime.yaml').read_text())
+    deployment=yaml.safe_load(materialize.SOURCE.read_text())
+    assert deployment['spec']['replicas']==2
+    live=copy.deepcopy(deployment)
+    live['metadata']['generation']=7
+    live['status']={'updatedReplicas':updated,'replicas':total,
+                    'availableReplicas':available,'observedGeneration':observed}
+    executor=Executor()
+    executor.command=lambda _:SimpleNamespace(stdout=json.dumps(live))
+    assert executor.healthy(deployment,contract['spec']['lifecycle']['healthChecks'])[0] is expected
