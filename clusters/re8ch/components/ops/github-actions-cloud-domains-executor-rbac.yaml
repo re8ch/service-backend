@@ -2575,6 +2575,7 @@ rules:
   resourceNames:
   - supabase-agent-federation-channels-v1
   - supabase-agent-federation-dispatch-v1
+  - supabase-oauth-client-gitops-cli-v1
   verbs:
   - get
   - patch
@@ -2593,6 +2594,7 @@ rules:
   - supabase-identity-privacy-v1
   - supabase-multi-organization-memberships-v1
   - supabase-oauth-application-runtime-v2
+  - supabase-oauth-client-gitops-cli-v1
   - supabase-oauth-client-tenant-mcp-v1
   - supabase-oauth-client-toolhive-v1
   - supabase-oauth-clients-access-subscription-v1
