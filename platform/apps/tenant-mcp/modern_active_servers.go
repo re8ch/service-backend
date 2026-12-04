@@ -6,6 +6,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"net/http"
 	"sync"
+	"time"
 )
 
 type activeMCPServerKey struct{}
@@ -66,10 +67,16 @@ func (a *activeMCPServers) handler(next http.Handler, factory func(*http.Request
 }
 
 func (a *activeMCPServers) refreshCatalog(s *server, tenant string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return a.refreshCatalogMatching(ctx, s, func(current string) bool { return tenant == "*" || current == tenant })
+}
+
+func (a *activeMCPServers) refreshCatalogMatching(ctx context.Context, s *server, matches func(string) bool) bool {
 	a.mu.Lock()
 	var entries []*activeMCPServer
 	for _, entry := range a.entries {
-		if tenant == "*" || entry.identity.Tenant == tenant {
+		if matches(entry.identity.Tenant) {
 			entries = append(entries, entry)
 		}
 	}
@@ -84,7 +91,7 @@ func (a *activeMCPServers) refreshCatalog(s *server, tenant string) bool {
 	for _, entry := range entries {
 		view, ok := byTenant[entry.identity.Tenant]
 		if !ok {
-			view.entries, view.err = s.projectionEntries(context.Background(), entry.identity.Tenant)
+			view.entries, view.err = s.projectionEntries(ctx, entry.identity.Tenant)
 			byTenant[entry.identity.Tenant] = view
 			if view.err == nil {
 				keys[entry.identity.Tenant] = s.projectionRefreshKey(view.entries)
