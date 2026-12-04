@@ -453,3 +453,65 @@ def test_compiler_overlay_cli_rejects_wrong_action_and_missing_receipt(tmp_path,
         '--bundle',str(tmp_path/'release.bundle'),'--canonical',str(tmp_path/'canonical.yaml')]
     result=subprocess.run([sys.executable,str(helper),*argv],capture_output=True,text=True)
     assert result.returncode!=0 and not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize('actual,requested',[(True,False),(False,True),(True,True),(0,False),(False,0),('false',False),(False,'false'),(None,False)])
+def test_host_network_default_is_exact_false_only(actual,requested):
+    v=synthetic();d=desired(v)
+    v['spec']['template']['spec']['hostNetwork']=actual
+    d['spec']['template']['spec']['hostNetwork']=requested
+    class Reader:
+        def command(self,*args,**kwargs):return subprocess.CompletedProcess([],0,json.dumps(v),'')
+    with pytest.raises(ValueError,match='non-host-network'):h.prepare(Reader(),d,'b'*40,'sha256:'+'c'*64)
+
+
+@pytest.mark.parametrize('other_path',['pod-boolean','container-boolean'])
+def test_host_network_default_does_not_normalize_other_absent_false(other_path):
+    v=synthetic();d=desired(v);d['spec']['template']['spec']['hostNetwork']=False
+    if other_path=='pod-boolean':d['spec']['template']['spec']['automountServiceAccountToken']=False
+    else:h.container(d)['stdin']=False
+    class Reader:
+        def command(self,*args,**kwargs):return subprocess.CompletedProcess([],0,json.dumps(v),'')
+    with pytest.raises(ValueError,match='beyond the image'):h.prepare(Reader(),d,'b'*40,'sha256:'+'c'*64)
+
+
+def test_real_api_host_network_omitted_false_keeps_raw_hash_and_image_only_effect(real,tmp_path):
+    e=real;before=h.read(e)
+    assert 'hostNetwork' not in before['spec']['template']['spec']
+    d=desired(fixture_object());d['spec']['template']['spec']['hostNetwork']=False
+    p=h.prepare(e,d,'b'*40,'sha256:'+'c'*64)
+    assert p['beforeHash']==h.stable(before)
+    assert h.execute(e,p,d,tmp_path,origin())['outcome']=='released'
+    e.apply([d],h.NEW,dry_run=True);e.apply([d],h.NEW,dry_run=False)
+    after=h.read(e)
+    assert 'hostNetwork' not in after['spec']['template']['spec']
+    spec=copy.deepcopy(after['spec']);h.container({'spec':spec})['image']=h.policy()['oldImage']
+    assert spec==before['spec']
+
+
+def test_gateway_env_expansion_dependencies_do_not_depend_on_declared_order():
+    import re
+    import yaml
+    path=ROOT/'clusters/re8ch/components/auth/deployments/re8ch-auth-gateway.yaml'
+    env=yaml.safe_load(path.read_text())['spec']['template']['spec']['containers'][0]['env']
+    names=[x['name'] for x in env]
+    pattern=re.compile(r'(?<!\$)\$\(([A-Za-z_][A-Za-z0-9_]*)\)')
+    references={x['name']:pattern.findall(x.get('value','')) for x in env if pattern.search(x.get('value',''))}
+    assert references=={'MGR_RPC_RO_BASE_URL':['AUTH_POSTGREST_SERVICE_HOST','AUTH_POSTGREST_SERVICE_PORT_HTTP'],
+                        'MGR_RPC_RW_BASE_URL':['AUTH_POSTGREST_SERVICE_HOST','AUTH_POSTGREST_SERVICE_PORT_HTTP']}
+    assert sum(map(len,references.values()))==4
+    assert not set(names).intersection(dep for refs in references.values() for dep in refs)
+    # Kubelet v1.36.4 builds Service/EnvFrom mappings before evaluating Env.
+    # Neither referenced name is assigned by this list, so both variable values
+    # are independent of declaration position for any unchanged external map.
+    # https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/kubelet/kubelet_pods.go#L704-L788
+    def evaluate(items,external):
+        current={};result={}
+        for item in items:
+            if 'value' not in item:continue
+            value=pattern.sub(lambda m:current.get(m[1],external.get(m[1],m[0])),item['value'])
+            current[item['name']]=value
+            if item['name'] in references:result[item['name']]=value
+        return result
+    for external in ({},{'AUTH_POSTGREST_SERVICE_HOST':'synthetic-service','AUTH_POSTGREST_SERVICE_PORT_HTTP':'3000'}):
+        assert evaluate(env,external)==evaluate(list(reversed(env)),external)

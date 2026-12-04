@@ -206,7 +206,18 @@ def prepare(executor, desired, source_revision, bundle_digest):
     p = policy(); v = read(executor)
     candidate = copy.deepcopy(desired)
     container(candidate)['image'] = p['oldImage']
-    require(declared_equal(v['spec'], candidate['spec']) and
+    # PodSpec.hostNetwork has an API default of false and its JSON encoding
+    # omits false. Interpret only that exact default in the comparison copy;
+    # retain original live bytes for hashing, field ownership and dry-run proof.
+    observed = copy.deepcopy(v)
+    actual_pod = observed['spec']['template']['spec']
+    desired_pod = candidate['spec']['template']['spec']
+    require(type(actual_pod.get('hostNetwork', False)) is bool and actual_pod.get('hostNetwork', False) is False and
+            type(desired_pod.get('hostNetwork', False)) is bool and desired_pod.get('hostNetwork', False) is False,
+            'retirement requires non-host-network PodSpec boolean false')
+    if 'hostNetwork' in desired_pod and 'hostNetwork' not in actual_pod:
+        actual_pod['hostNetwork'] = False
+    require(declared_equal(observed['spec'], candidate['spec']) and
             declared_equal(v['metadata'], {k:x for k,x in candidate['metadata'].items() if k not in {'uid','resourceVersion'}}),
             'signed desired changes values beyond the image')
     fs = entries(v)
