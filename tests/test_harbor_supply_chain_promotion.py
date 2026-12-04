@@ -7,6 +7,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "operations/releases/prepare_supply_chain_authority.py"
+SUPPLY_CHAIN = ROOT / "platform/birfucate-metering/supply-chain.yaml"
 
 
 def test_source_lock_is_immutable_and_reviewed():
@@ -16,6 +17,21 @@ def test_source_lock_is_immutable_and_reviewed():
     assert len(spec["sourceRevision"]) == 40
     assert spec["signer"].endswith("@refs/tags/v0.1.3")
     assert spec["issuer"] == "https://token.actions.githubusercontent.com"
+
+
+def test_temporary_worker_release_uses_the_reviewed_source_digest():
+    source = yaml.safe_load((ROOT / "operations/releases/harbor-supply-chain-worker-image.yaml").read_text())["spec"]
+    documents = list(yaml.safe_load_all(SUPPLY_CHAIN.read_text()))
+    deployment = next(document for document in documents if document.get("kind") == "Deployment")
+    worker = next(container for container in deployment["spec"]["template"]["spec"]["containers"] if container["name"] == "worker")
+
+    assert worker["image"] == source["source"]
+    assert worker["image"].startswith("ghcr.io/re8ch/harbor-supply-chain-worker@sha256:")
+    assert deployment["metadata"]["annotations"] == {
+        "delivery.re8ch.com/image-source": "operations/releases/harbor-supply-chain-worker-image.yaml",
+        "delivery.re8ch.com/temporary-registry-exception": "issue-4226",
+        "delivery.re8ch.com/removal-condition": "issue-4213-ready",
+    }
 
 
 def test_prepare_rejects_unreviewed_image():
