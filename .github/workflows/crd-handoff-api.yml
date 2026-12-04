@@ -9,6 +9,10 @@ on:
       - tests/test_transaction_noop.py
       - operations/releases/identity_cli_access.py
       - tests/test_identity_cli_access.py
+      - tests/test_user_hub_access.py
+      - tests/test_user_hub_checkpoint.py
+      - operations/releases/user_hub_checkpoint.py
+      - operations/releases/platform-root-seed/user-hub-runtime-access.yaml
       - operations/releases/platform-root-seed/identity-access-supabase-identity-executor-access.yaml
       - operations/releases/crd_ownership_handoff.py
       - operations/releases/platform_root_initial.py
@@ -49,7 +53,7 @@ jobs:
         run: |
           set -euo pipefail
           test -f "$HANDOFF_TEST_KUBECONFIG"
-          python -m pytest -q tests/test_crd_ownership_handoff.py tests/test_identity_cli_access.py tests/test_transaction_noop.py -rs
+          python -m pytest -q tests/test_crd_ownership_handoff.py tests/test_identity_cli_access.py tests/test_user_hub_access.py tests/test_user_hub_checkpoint.py tests/test_transaction_noop.py -rs
       - name: Remove only this local test cluster
         if: always()
         run: if [[ -x "$RUNNER_TEMP/kind" ]]; then "$RUNNER_TEMP/kind" delete cluster --name codex-4140-handoff; fi
