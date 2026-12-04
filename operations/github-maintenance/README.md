@@ -82,7 +82,9 @@ use Maintenance, while repository settings writes use Governance.
 The reconciler adds a repository default (Product Development for PRD/Assets,
 Others elsewhere) only when an Issue has no visible Project, preserves
 existing classification, links each same-owner Project to the relevant repository,
-and reads back every change. It never changes visibility, invites collaborators,
+and reads back every change.
+Post-write reads retry for at most 23 seconds to tolerate GitHub replication lag;
+mutations are not repeated, and persistent inconsistency still fails. It never changes visibility, invites collaborators,
 unarchives repositories or writes README content. Cross-owner Projects require a
 reviewed README link; missing links and inaccessible connections fail the check.
 Product identity, rationale, roadmap, ledger and the accumulated asset register
