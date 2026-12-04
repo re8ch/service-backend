@@ -1,10 +1,10 @@
 apiVersion: delivery.re8ch.com/v1alpha1
 kind: DomainRelease
 module: platform/cloud-platform
-codename: delta-umber
+codename: tundra-umber
 bundle:
   url: oci://registry.re8ch.com/gitops-controlplane/platform-cloud-platform
-  digest: sha256:1ed5ec6e35c803dbf49187c1909b94147f59f33b19b8deb3038e07afe1809ea9
+  digest: sha256:2bb40154a3cf85713b1dbe920de54610a3148997243410d5214b6d3074a034e6
   signature: github-attestation
   identity: https://github.com/re8ch/service-backend/.github/workflows/domain-oci-release.yml@refs/heads/main
   issuer: https://token.actions.githubusercontent.com

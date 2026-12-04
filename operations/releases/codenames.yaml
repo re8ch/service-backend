@@ -690,6 +690,14 @@ modules:
       quarantined: missing-or-invalid-signature
     - codename: delta-umber
       digest: sha256:1ed5ec6e35c803dbf49187c1909b94147f59f33b19b8deb3038e07afe1809ea9
+    - codename: grove-umber
+      digest: sha256:35dc55142fc8f4f97d21e8ebf10f6acd20331fd8bbb1a7e347919beb4ddffd44
+      quarantined: missing-or-invalid-signature
+    - codename: reef-umber
+      digest: sha256:7a311c12464bb8dc13719a5e65b402ef5e8578b29e8332cc160cf1990520635e
+      quarantined: missing-or-invalid-signature
+    - codename: tundra-umber
+      digest: sha256:2bb40154a3cf85713b1dbe920de54610a3148997243410d5214b6d3074a034e6
   platform/advanced-fabric:
     releases:
     - codename: bora
