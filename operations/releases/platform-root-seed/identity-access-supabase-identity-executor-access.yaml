@@ -5,9 +5,9 @@ metadata:
   namespace: supabase-identity
   annotations:
     delivery.re8ch.com/source-repository: re8ch/identity-gitops
-    delivery.re8ch.com/source-revision: 3ccb0852ea0b0a56eac2d78579009548c12b4114
+    delivery.re8ch.com/source-revision: ff73e7247ccd1262c7de7f78200b6432b432c265
     delivery.re8ch.com/source-path: operations/releases/domain-access.yaml
-    delivery.re8ch.com/source-sha256: 50e695d06188f1a1cf667e2e7a9650aaf05e6c2e4c02b764c64180397e77d62e
+    delivery.re8ch.com/source-sha256: 362de95e60cf8fba807149aefa9c3b92c923a8a15802e17c935fcf7f4b2e0d37
 rules:
 - apiGroups:
   - apps
@@ -40,6 +40,7 @@ rules:
   - supabase-agent-town-presence-v1
   - supabase-codex-session-presence-v1
   - supabase-oauth-application-runtime-v2
+  - supabase-oauth-client-gitops-cli-v1
   verbs:
   - get
   - patch
@@ -67,6 +68,7 @@ rules:
   - supabase-identity-privacy-v1
   - supabase-multi-organization-memberships-v1
   - supabase-oauth-application-runtime-v2
+  - supabase-oauth-client-gitops-cli-v1
   - supabase-oauth-client-tenant-mcp-v1
   - supabase-oauth-client-toolhive-v1
   - supabase-oauth-clients-access-subscription-v1
