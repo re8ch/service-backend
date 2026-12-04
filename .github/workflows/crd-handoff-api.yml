@@ -14,6 +14,10 @@ on:
       - operations/releases/user_hub_checkpoint.py
       - operations/releases/platform-root-seed/user-hub-runtime-access.yaml
       - operations/releases/platform-root-seed/identity-access-supabase-identity-executor-access.yaml
+      - operations/releases/auth_gateway_custody_handoff.py
+      - operations/releases/auth-gateway-custody-handoff-policy.json
+      - tests/test_auth_gateway_custody_handoff.py
+      - .github/workflows/auth-gateway-runtime-release.yml
       - operations/releases/crd_ownership_handoff.py
       - operations/releases/platform_root_initial.py
       - operations/releases/platform-root-seed/conformance-crd-handoff-*
@@ -53,7 +57,8 @@ jobs:
         run: |
           set -euo pipefail
           test -f "$HANDOFF_TEST_KUBECONFIG"
-          python -m pytest -q tests/test_crd_ownership_handoff.py tests/test_identity_cli_access.py tests/test_user_hub_access.py tests/test_user_hub_checkpoint.py tests/test_transaction_noop.py -rs
+          export AUTH_HANDOFF_TEST_KUBECONFIG="$HANDOFF_TEST_KUBECONFIG"
+          python -m pytest -q tests/test_auth_gateway_custody_handoff.py tests/test_crd_ownership_handoff.py tests/test_identity_cli_access.py tests/test_user_hub_access.py tests/test_user_hub_checkpoint.py tests/test_transaction_noop.py -rs
       - name: Remove only this local test cluster
         if: always()
         run: if [[ -x "$RUNNER_TEMP/kind" ]]; then "$RUNNER_TEMP/kind" delete cluster --name codex-4140-handoff; fi

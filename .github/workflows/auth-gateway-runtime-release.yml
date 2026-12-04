@@ -11,6 +11,10 @@ on:
         description: Explicitly take over only the existing User Hub Deployment for this signed digest
         type: boolean
         default: false
+      retire_custody_image_intent:
+        description: Explicit one-time non-force custody image ownership retirement under issue 4317
+        type: boolean
+        default: false
       execute:
         description: Execute the exact reviewed Auth Gateway release
         type: boolean
@@ -39,8 +43,10 @@ jobs:
         env:
           TARGET: ${{ inputs.target || 'gateway' }}
           ADOPT_ONCE: ${{ inputs.adopt_once }}
+          RETIRE_CUSTODY_IMAGE_INTENT: ${{ inputs.retire_custody_image_intent }}
         run: |
           set -euo pipefail
+          if [[ "$RETIRE_CUSTODY_IMAGE_INTENT" == true && "$TARGET" != gateway ]]; then exit 1; fi
           case "$TARGET" in
             gateway)
               if [[ "$ADOPT_ONCE" == true ]]; then exit 1; fi
@@ -202,6 +208,7 @@ jobs:
           DEPLOYMENT: ${{ needs.select.outputs.deployment }}
           CONTAINER: ${{ needs.select.outputs.container }}
           STATE_CONFIGMAP: ${{ needs.select.outputs.state }}
+          RETIRE_CUSTODY_IMAGE_INTENT: ${{ inputs.retire_custody_image_intent }}
           ADOPT_ONCE: ${{ inputs.adopt_once }}
           OCI_REFERENCE: '${{ needs.compile-sign.outputs.reference }}'
           OCI_DIGEST: '${{ needs.compile-sign.outputs.digest }}'
@@ -219,6 +226,27 @@ jobs:
           kubectl get configmap "$STATE_CONFIGMAP" -n auth -o json > "$RUNNER_TEMP/state-cm.json"
           python operations/releases/operation_materialize.py hydrate --configmap "$RUNNER_TEMP/state-cm.json" \
             --state-dir "$root" --release-id "$RELEASE_ID"
+          if [[ "$RETIRE_CUSTODY_IMAGE_INTENT" == true ]]; then
+            test "$TARGET" = gateway
+            curl --fail --silent --show-error --max-time 30 \
+              https://api.github.com/repos/re8ch/service-backend/issues/comments/7302566853 \
+              -o "$RUNNER_TEMP/custody-origin-record.json"
+            python operations/releases/auth_gateway_custody_handoff.py --objects "$RUNNER_TEMP/objects.json" \
+              --source-revision "$GITHUB_SHA" --bundle-digest "$OCI_DIGEST" --state-dir "$root" --origin-record "$RUNNER_TEMP/custody-origin-record.json" --execute
+            # The helper is fail-closed. Unknown/rejected handoff stops this body;
+            # normal signed reconcile cannot run after an uncertain retirement.
+          fi
+          if [[ "$TARGET" == gateway ]]; then
+            python operations/releases/auth_gateway_custody_handoff.py --objects "$RUNNER_TEMP/objects.json" \
+              --source-revision "$GITHUB_SHA" --bundle-digest "$OCI_DIGEST" --state-dir "$root" --check-normal-release
+          fi
+          if [[ "$TARGET" == gateway ]]; then
+            # Handoff updates this same journal. Refresh its CAS baseline and
+            # hydrate the confirmed accepted state before creating the operation.
+            kubectl get configmap "$STATE_CONFIGMAP" -n auth -o json > "$RUNNER_TEMP/state-cm.json"
+            python operations/releases/operation_materialize.py hydrate --configmap "$RUNNER_TEMP/state-cm.json" \
+              --state-dir "$root" --release-id "$RELEASE_ID"
+          fi
           force_args=()
           if [[ "$ADOPT_ONCE" == true ]]; then
             test "$TARGET" = user-hub

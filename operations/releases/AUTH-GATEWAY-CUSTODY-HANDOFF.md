@@ -1,0 +1,52 @@
+# Auth Gateway custody image intent retirement
+
+The fixed profile retires only the historical one-shot Apply image intent on
+`auth/re8ch-auth-gateway`. It uses the existing Auth Gateway runtime workflow,
+protected Environment, exact Deployment/ConfigMap RBAC and shared SSA executor.
+It does not retire `kubectl-patch` Update fields or claim old writers cannot
+exist. A future non-force old image write conflicts with the active release owner.
+
+`retire_custody_image_intent` defaults to false and is valid only for the gateway
+on reviewed main. The normal signed bundle must preserve the reviewed current
+callback/proxy values and custody references. Every other declared spec value
+must already match; existing release-owned fields cannot disappear from intent.
+Declared associative-list entries must retain their live relative order; the
+share payload also preserves the live container order. The profile first shares the unchanged current image while preserving the new
+manager's complete prior intent. It then submits the old manager's exact unchanged
+custody intent with only image omitted. Normal signed reconciliation changes the
+image under the release manager afterwards; the old manager never writes a new
+image. No force, managedFields patch, new role or alternate delivery path exists.
+
+The source review confirms `originRecordAndRetirementReviewed: true` for this
+exact retirement, based on the fixed official issue record, independently verified
+live Apply fieldset/image/custody references, and the explicit review in issue 4317.
+The original native stdout/receipt has not been recovered. This approval does not
+claim that no future old writer can exist, and it authorizes only the old image
+intent retirement through this bounded workflow. The workflow fetches the fixed
+original GitHub record and checks its exact body hash. A dispatch flag alone
+cannot replace the signed source policy. Missing or changed evidence fails closed.
+
+The plan binds policy/source/bundle, target UID, non-target values and other
+owners. Every ownership apply reads the actual server dry-run object first and checks
+UID, complete non-target values, other owners and the expected ownership state
+before permitting the live effect. It uses UID/RV preconditions without refresh/retry. Before each
+ownership change, the existing release ConfigMap durably records its pending
+stage, request hash and `result_unknown`; it preserves all unrelated accepted
+state and prior manager intent. A lost response is recovered only when readback
+proves the exact expected stage and unchanged values/owners. Otherwise the
+workflow stops before normal deployment. Later default releases also check the
+persisted barrier and cannot skip an unresolved handoff. Released records need a
+complete fixed identity, matching target UID and actual retired image ownership;
+future normal image releases do not need to match the original retired bundle. Unknown progress is never erased or
+blindly resubmitted. Replaced targets/journals, changed plans, unknown fieldsets,
+third image owners and changed environment references require review.
+
+Because handoff writes the existing release journal, the gateway workflow reads
+a fresh ConfigMap and hydrates its confirmed state after the barrier and before
+creating the normal release operation. The final state patch uses this fresh RV;
+a concurrent later edit still conflicts and is never blindly retried.
+
+The preparation/readback output contains hashes and image/target metadata, not
+credentials or the full Deployment. Secret values are never read. The helper
+only reports ownership released; normal executor state, image rollout and actual
+consumer regression remain mandatory before claiming runtime completion.
