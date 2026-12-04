@@ -6,7 +6,7 @@ on:
         description: Reviewed merged service-backend commit
         required: true
         type: string
-permissions: {contents: read, id-token: write}
+permissions: {contents: read, packages: write, id-token: write}
 concurrency: {group: conformance-runner-release, cancel-in-progress: false}
 jobs:
   release:
@@ -18,11 +18,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with: {fetch-depth: 0, persist-credentials: false}
       - name: Require merged source
+        id: source
         env: {SOURCE_REVISION: '${{ inputs.revision }}'}
         run: |
           [[ "$SOURCE_REVISION" =~ ^[a-f0-9]{40}$ ]]
           git merge-base --is-ancestor "$SOURCE_REVISION" origin/main
           git checkout --detach "$SOURCE_REVISION"
+          [[ "$(git rev-parse HEAD)" == "$SOURCE_REVISION" ]]
+          echo "revision=$SOURCE_REVISION" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
         with:
           # Registry health is green, but parallel layer uploads stalled beyond
@@ -32,9 +35,9 @@ jobs:
               maxRegistryConcurrency = 1
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
         with:
-          registry: registry.re8ch.com
-          username: ${{ secrets.HARBOR_USERNAME }}
-          password: ${{ secrets.HARBOR_PASSWORD }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
         id: build
         with:
@@ -42,11 +45,11 @@ jobs:
           file: operations/api-conformance/Dockerfile.runner
           platforms: linux/amd64
           push: true
-          tags: registry.re8ch.com/functions-shared/api-conformance-runner:${{ inputs.revision }}
+          tags: ghcr.io/re8ch/service-backend-conformance-runner:${{ steps.source.outputs.revision }}
           provenance: mode=max
           sbom: true
       - name: Verify runner version and scan before signing
-        env: {IMAGE: 'registry.re8ch.com/functions-shared/api-conformance-runner@${{ steps.build.outputs.digest }}'}
+        env: {IMAGE: 'ghcr.io/re8ch/service-backend-conformance-runner@${{ steps.build.outputs.digest }}'}
         run: |
           docker run --rm --entrypoint python "$IMAGE" -c 'from importlib.metadata import version; assert version("schemathesis") == "4.29.1"'
           docker run --rm --volume "$HOME/.docker:/root/.docker:ro" \
@@ -57,12 +60,46 @@ jobs:
           install-dir: ${{ runner.temp }}/cosign-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
       - name: Sign and verify immutable digest
         env:
-          IMAGE: registry.re8ch.com/functions-shared/api-conformance-runner@${{ steps.build.outputs.digest }}
+          IMAGE: ghcr.io/re8ch/service-backend-conformance-runner@${{ steps.build.outputs.digest }}
           IDENTITY: https://github.com/re8ch/service-backend/.github/workflows/conformance-runner-release.yml@refs/heads/main
         run: |
           cosign sign --yes "$IMAGE"
           cosign verify --certificate-identity "$IDENTITY" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$IMAGE"
           printf '%s\n' "$IMAGE" > conformance-runner.image
           printf '%s\n' "$IMAGE" >> "$GITHUB_STEP_SUMMARY"
+      - name: Record verified immutable build receipt
+        env:
+          SOURCE_REVISION: ${{ steps.source.outputs.revision }}
+          IMAGE: ghcr.io/re8ch/service-backend-conformance-runner@${{ steps.build.outputs.digest }}
+        run: |
+          python - <<'PY'
+          import json, os, re, subprocess
+          from pathlib import Path
+          source = os.environ['SOURCE_REVISION']
+          workflow = os.environ['GITHUB_SHA']
+          image = os.environ['IMAGE']
+          assert re.fullmatch(r'[a-f0-9]{40}', source)
+          assert re.fullmatch(r'[a-f0-9]{40}', workflow)
+          assert subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip() == source
+          assert re.fullmatch(r'ghcr\.io/re8ch/service-backend-conformance-runner@sha256:[a-f0-9]{64}', image)
+          assert os.environ['GITHUB_REPOSITORY'] == 're8ch/service-backend'
+          assert os.environ['GITHUB_REF'] == 'refs/heads/main'
+          assert os.environ['GITHUB_RUN_ID'].isdigit() and os.environ['GITHUB_RUN_ATTEMPT'].isdigit()
+          receipt = {
+              'apiVersion': 'delivery.re8ch.com/conformance-runner-build/v1alpha1',
+              'image': image, 'sourceRevision': source, 'buildWorkflowRevision': workflow,
+              'buildRun': f"https://github.com/re8ch/service-backend/actions/runs/{os.environ['GITHUB_RUN_ID']}/attempts/{os.environ['GITHUB_RUN_ATTEMPT']}",
+              'signerWorkflow': 'https://github.com/re8ch/service-backend/.github/workflows/conformance-runner-release.yml@refs/heads/main',
+              'issuer': 'https://token.actions.githubusercontent.com',
+              'schemathesisVersion': '4.29.1', 'vulnerabilityGate': 'HIGH,CRITICAL',
+              'signatureVerified': True, 'runtimeUpdated': False, 'harborPromoted': False,
+          }
+          Path('conformance-runner-build.json').write_text(json.dumps(receipt, sort_keys=True) + '\n')
+          PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with: {name: 'conformance-runner-${{ inputs.revision }}', path: conformance-runner.image, if-no-files-found: error}
+        with:
+          name: conformance-runner-${{ steps.source.outputs.revision }}
+          path: |
+            conformance-runner.image
+            conformance-runner-build.json
+          if-no-files-found: error
