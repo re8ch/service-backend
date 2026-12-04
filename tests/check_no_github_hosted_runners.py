@@ -66,6 +66,13 @@ CLOUD_JOBS = {
 
 
 def reviewed_cloud_job(path: Path, job_name: str, job: dict) -> bool:
+    if (path == Path('.github/workflows/tenant-mcp-harbor-promote.yml')
+            and job_name == 'promote'
+            and job.get('if') == "github.ref == 'refs/heads/main'"
+            and job.get('environment') == 'production'
+            and job.get('permissions') == {'contents':'read','id-token':'write','packages':'read','attestations':'read'}
+            and job.get('runs-on') == "${{ inputs.publisher == 'cloud' && 'ubuntu-24.04' || fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"r640\",\"untrusted-build\"]') }}"):
+        return True
     if (path == Path('.github/workflows/cloud-platform-release.yml')
             and job_name == 'release'
             and job.get('runs-on') == "${{ inputs.publisher == 'r640' && fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"r640\",\"untrusted-build\"]') || 'ubuntu-24.04' }}"):

@@ -64,3 +64,42 @@ def test_authority_preparer_requests_only_the_bounded_tenant_mcp_release():
 
     assert 'TENANT_MCP_RELEASE = "observability-chart-birfucate-metering-tenant-infrastructure"' in source
     assert '["python", str(generator), "--release", TENANT_MCP_RELEASE]' in source
+
+
+def test_copy_only_mode_never_invokes_legacy_delivery_authority():
+    import yaml
+
+    workflow = yaml.safe_load((ROOT / '.github/workflows/tenant-mcp-harbor-promote.yml').read_text())
+    job = workflow['jobs']['promote']
+    assert "ubuntu-24.04" in job['runs-on']
+    steps = job['steps']
+    guarded = []
+    for step in steps:
+        if ('observability' in step.get('name', '').lower()
+                or 'delivery authority' in step.get('name', '').lower()
+                or 'Cloud SSA' in step.get('name', '')):
+            assert '!inputs.copy_only' in step['if']
+            guarded.append(step['name'])
+    assert len(guarded) == 5
+    copy = next(s for s in steps if s.get('name') == 'Copy the existing manifest without rebuilding')
+    assert copy['if'] == 'inputs.execute'
+    evidence = next(s for s in steps if s.get('uses', '').startswith('actions/upload-artifact@'))
+    assert evidence['if'] == 'inputs.execute'
+
+
+def test_cloud_copy_runner_exception_is_production_and_read_scoped():
+    import copy
+    import yaml
+
+    path = ROOT / 'tests/check_no_github_hosted_runners.py'
+    spec = importlib.util.spec_from_file_location('runner_policy', path)
+    policy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(policy)
+    workflow_path = Path('.github/workflows/tenant-mcp-harbor-promote.yml')
+    job = yaml.safe_load((ROOT / workflow_path).read_text())['jobs']['promote']
+    assert policy.reviewed_cloud_job(workflow_path, 'promote', job)
+    for field, value in [('environment', 'unreviewed'), ('if', 'true'), ('runs-on', 'ubuntu-latest'), ('permissions', {'packages':'write'})]:
+        changed = copy.deepcopy(job)
+        changed[field] = value
+        assert not policy.reviewed_cloud_job(workflow_path, 'promote', changed)
+    assert not policy.reviewed_cloud_job(workflow_path, 'unreviewed-job', job)
