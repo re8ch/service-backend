@@ -393,7 +393,7 @@ func (s *server) githubSourceCredential(ctx context.Context, id identity, in git
 	result["auditRef"] = "operation://" + id.Tenant + "/" + operationID
 	resultJSON, _ := canonicalJSON(result)
 	planJSON, _ := canonicalJSON(plan)
-	_, err = tx.Exec(`INSERT INTO operations VALUES(?,?,?,?,?,?,?,?,?,?)`, operationID, id.Tenant,
+	_, err = tx.Exec(`INSERT INTO operations(operation_id,tenant_ref,resource_ref,action,idempotency_key,request_hash,before_json,after_json,result_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, operationID, id.Tenant,
 		asString(result, "credentialRef"), "github_source_credential_"+in.Action, in.IdempotencyKey, requestHash,
 		nil, string(planJSON), string(resultJSON), stamp())
 	if err == nil {
