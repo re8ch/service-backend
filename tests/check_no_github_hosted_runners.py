@@ -2,6 +2,7 @@
 """Permit reviewed cloud delivery jobs and Linux build workers."""
 
 from pathlib import Path
+import re
 
 import yaml
 
@@ -122,6 +123,36 @@ def isolated_private_docs(path: Path, job_name: str, document: dict, job: dict) 
     )
 
 
+def isolated_operation_journal(path: Path, job_name: str, document: dict, job: dict) -> bool:
+    """One read-only CI job against a disposable, locally published database."""
+    triggers = document.get('on', document.get(True))
+    services = job.get('services') or {}
+    postgres = services.get('postgres') or {}
+    steps = job.get('steps') or []
+    dsn = 'postgres://postgres@127.0.0.1:${{ job.services.postgres.ports[5432] }}/journal_test?sslmode=disable'
+    return (
+        path == Path('.github/workflows/tenant-operation-journal.yml')
+        and job_name == 'postgres-journal'
+        and isinstance(triggers, dict) and set(triggers) == {'pull_request', 'push'}
+        and triggers.get('push', {}).get('branches') == ['main']
+        and document.get('permissions') == {'contents': 'read'}
+        and job.get('permissions') == {'contents': 'read'}
+        and job.get('runs-on') == 'ubuntu-24.04'
+        and job.get('timeout-minutes') == 10
+        and 'environment' not in document and 'environment' not in job
+        and 'env' not in document and 'env' not in job
+        and 'if' not in job
+        and set(services) == {'postgres'}
+        and set(postgres) <= {'image', 'env', 'ports', 'options'}
+        and postgres.get('image') == 'postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73'
+        and postgres.get('env') == {'POSTGRES_DB': 'journal_test', 'POSTGRES_HOST_AUTH_METHOD': 'trust'}
+        and postgres.get('ports') == ['5432/tcp']
+        and len(steps) == 3
+        and steps[-1].get('env') == {'OPERATION_JOURNAL_TEST_DSN': dsn}
+        and re.search(r'\bsecrets\s*(?:\.|\[)', yaml.safe_dump(document), re.IGNORECASE) is None
+    )
+
+
 def tenant_cutover_gate(path: Path, job_name: str, document: dict, job: dict) -> bool:
     """Keep short-lived cutover tokens off persistent untrusted runners."""
     triggers = document.get('on', document.get(True))
@@ -221,6 +252,7 @@ def main() -> None:
                 if ("self-hosted" not in runner_labels
                         and not isolated_private_docs(path, job_name, document, job)
                         and not tenant_cutover_gate(path, job_name, document, job)
+                        and not isolated_operation_journal(path, job_name, document, job)
                         and not arc_scale_set_smoke(path, job_name, document, job)
                         and not reviewed_cloud_job(path, job_name, job)):
                     failures.append(
