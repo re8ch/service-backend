@@ -16,6 +16,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -680,23 +681,6 @@ class Executor:
             return cached
         if verify_signature:
             self.verify_signature(operation)
-        if self.dependency_gate is not None and operation["action"] not in {"suspend", "resume", "reset"}:
-            # Fresh prerequisite proof belongs inside the existing writer lock,
-            # after immutable product verification and before any mutation.
-            report = self.dependency_gate(contract, operation, objects)
-            if not isinstance(report, dict):
-                raise Rejected("release dependency admission failed")
-            scope, target = report.get("scope", {}), contract["spec"]["target"]
-            checked = report.get("checkedAt")
-            if (report.get("ready") is not True
-                    or report.get("productDigest") != operation["bundle"]["digest"]
-                    or report.get("attemptId") != operation["operationId"]
-                    or not isinstance(scope, dict) or scope.get("cluster") != target["cluster"]
-                    or scope.get("namespace") != target["namespace"]
-                    or (target.get("clusterBindingDigest") and scope.get("clusterBindingDigest") !=
-                        "sha256:" + target["clusterBindingDigest"])
-                    or type(checked) not in (int, float) or not 0 <= self.now().timestamp() - checked <= 60):
-                raise Rejected("release dependency admission failed")
         previous = store.state()
         if operation["action"] == "rollback":
             self.validate_explicit_rollback(
@@ -748,6 +732,24 @@ class Executor:
                 raise Rejected(f"unknown bundle stages: {sorted(unknown)}")
             stages = [stage for stage in stages if stage["name"] in selected_stages]
         selected_objects = [by_identity[identity] for stage in stages for identity in stage["inventory"]]
+        selected_ids = {object_identity(item) for item in selected_objects}
+        if self.dependency_gate is not None and operation["action"] not in {"suspend", "resume", "reset"}:
+            # Fresh prerequisite proof belongs inside the existing writer lock,
+            # after immutable product verification and before any mutation.
+            report = self.dependency_gate(contract, operation, [item for item in objects if object_identity(item) in selected_ids])
+            if not isinstance(report, dict):
+                raise Rejected("release dependency admission failed")
+            scope, target = report.get("scope", {}), contract["spec"]["target"]
+            checked = report.get("checkedAt")
+            if (report.get("ready") is not True
+                    or report.get("productDigest") != operation["bundle"]["digest"]
+                    or report.get("attemptId") != operation["operationId"]
+                    or not isinstance(scope, dict) or scope.get("cluster") != target["cluster"]
+                    or scope.get("namespace") != target["namespace"]
+                    or (target.get("clusterBindingDigest") and scope.get("clusterBindingDigest") !=
+                        "sha256:" + target["clusterBindingDigest"])
+                    or type(checked) not in (int, float) or not 0 <= self.now().timestamp() - checked <= 60):
+                raise Rejected("release dependency admission failed")
         self._job_evidence = None
         self._job_evidence_keys = {}
         if any(item["kind"] == "Job" for item in selected_objects):
@@ -943,7 +945,7 @@ def main() -> int:
     parser.add_argument("--observe-only", action="store_true",
                         help="validate, server-side dry-run, and snapshot readiness without applying")
     parser.add_argument("--apply-only", action="store_true", help="Execute SSA; observe runtime health in a separate read-only step")
-    parser.add_argument("--permission-preflight", action="store_true", help="Prove exact product permissions before mutation")
+    parser.add_argument("--permission-preflight", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.no_stage_apply and args.stage:
         parser.error("--no-stage-apply cannot be combined with --stage")
@@ -957,9 +959,14 @@ def main() -> int:
         selected_stages = set() if args.no_stage_apply else (set(args.stage) if args.stage else None)
         executor = Executor()
         executor.apply_only = args.apply_only
-        if args.permission_preflight:
-            from runtime_prerequisites import gate
-            executor.dependency_gate = gate(executor, lambda report: atomic_json(args.state_dir / "dependency-preflight.json", report))
+        from runtime_prerequisites import gate
+        def preserve_preflight(report):
+            atomic_json(args.state_dir / "dependency-preflight.json", report)
+            # Keep the result JSON on stdout; all workflow callers retain stderr.
+            summary = {key: report[key] for key in
+                       ("ready", "checkedObjects", "checkedPermissions", "durationMs", "failures")}
+            print("Permission preflight: " + json.dumps(summary, sort_keys=True), file=sys.stderr)
+        executor.dependency_gate = gate(executor, preserve_preflight)
         result = executor.reconcile(contract, operation, args.bundle, args.state_dir,
                                       stages=selected_stages, finalize=not args.partial,
                                       current_bundle_path=args.current_bundle,
@@ -970,7 +977,8 @@ def main() -> int:
         print(json.dumps(result, sort_keys=True))
         return 1
     print(json.dumps(result, sort_keys=True))
-    return 1 if result.get("outcome") == "failed" else 0
+    return 1 if (result.get("outcome") == "failed" or
+                 (args.observe_only and result.get("outcome") != "healthy")) else 0
 
 
 if __name__ == "__main__":

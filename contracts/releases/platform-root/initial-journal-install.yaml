@@ -9,7 +9,7 @@ spec:
     namespace: ai-operations
   source:
     renderer: kustomize
-    revision: sha256:d1e2fd51e03d476db1a38021da67190528cf8bc2e5439f914a42c1b9e522b53c
+    revision: sha256:a010d4d9204708c91adbb0126b1b99d5bbdbebcc809f2ea4ece9503f3c9f4177
     repository: re8ch/service-backend
     path: operations/releases/platform-root-seed/release-transaction-journal-bootstrap.yaml
   provenance:

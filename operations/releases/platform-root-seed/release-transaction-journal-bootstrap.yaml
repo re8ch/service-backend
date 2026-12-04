@@ -34,7 +34,7 @@ spec:
           value: re8ch-cloud-platform-tool
         - name: HYPOTHESIS_STORAGE_DIRECTORY
           value: /tmp/hypothesis
-        image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:1def48240918b4c699a5e9aa065b9f06d48e67abc6a09dc5480876545d3395b7
+        image: registry.re8ch.com/functions-shared/re8ch-cloud-platform@sha256:6f69ea82d698e50461fccde6cd0ab8ca979bf7be0bd6c3c42995a33062347835
         livenessProbe:
           httpGet:
             path: /healthz
