@@ -207,6 +207,11 @@ def test_configured_journal_http_resume_runs_real_main_adapter_and_polls_once(tm
     from cloud_operations import Store
     from release_transaction import Transactions
     import transaction_api
+    # Model a slow suite without sleeping: collection was two minutes ago,
+    # while the controller creates its verification Run at execution time.
+    collected_at=dt.datetime.now(dt.timezone.utc)-dt.timedelta(seconds=120)
+    monkeypatch.setattr(sys.modules[ConsumerService.__module__],'NOW',collected_at)
+    monkeypatch.setattr(sys.modules[__name__],'NOW',collected_at)
     tx,service=transaction();db=tmp_path/'journal.sqlite'
     store=Store(db);journal=Transactions(store,now=lambda:NOW)
     value=journal.create('admin',tx['inputs']);tid=value['transactionId'];dg=value['transactionDigest']
@@ -257,6 +262,8 @@ def test_configured_journal_http_resume_runs_real_main_adapter_and_polls_once(tm
         service.run['status']['phase']='Succeeded'
         status,done=request(body)
         assert status==200 and done['disposition']=='no-op' and done['attempts']==before
+        minted=dt.datetime.fromisoformat(service.run['status']['releaseProjectionProof']['observedAt'])
+        assert (minted-collected_at).total_seconds()>=120
         assert request()[1]['attempts']==before
         assert len([a for a,b in service.calls if a[0]=='create'])==1
         assert all(a[0] in {'get','create'} for a,b in service.calls)
