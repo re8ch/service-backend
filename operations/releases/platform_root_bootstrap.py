@@ -32,7 +32,9 @@ PROFILES = {
     'release-transaction-journal-access': ('release-transaction-journal-bootstrap.yaml', 'ai-operations'),
 }
 
-PUBLICATION_PROFILES = tuple(PROFILES) + ('initial-journal-install', 'initial-projection-consumer','initial-projection-controller','initial-broker-network','initial-conformance-crd-handoff')
+from initial_root_trust import PROFILES as INITIAL_ROOT_TRUST_PROFILES
+
+PUBLICATION_PROFILES = tuple(INITIAL_ROOT_TRUST_PROFILES) + tuple(PROFILES) + ('initial-journal-install', 'initial-projection-consumer','initial-projection-controller','initial-broker-network','initial-conformance-crd-handoff')
 
 
 def source(profile: str) -> list[dict]:
