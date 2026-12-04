@@ -661,7 +661,8 @@ def test_stalwart_account_upsert_then_updates_native_disk_quota(monkeypatch, acc
     }
 
 
-def test_cubesandbox_reconcile_creates_and_reads_back_real_provider_session(monkeypatch):
+@pytest.mark.parametrize("prior_phase", [None, "Failed", "Suspended"])
+def test_cubesandbox_reconcile_creates_and_reads_back_real_provider_session(monkeypatch, prior_phase):
     class CubeKube(FakeKube):
         def get(self, plural, name, namespace=None, api=None):
             if plural in {"services", "endpoints"}:
@@ -672,6 +673,8 @@ def test_cubesandbox_reconcile_creates_and_reads_back_real_provider_session(monk
                   "cpu": 4, "memory": 8192, "storageGiB": 20, "ttlSeconds": 3600,
                   "networkClass": "restricted", "retentionClass": "checkpoint"}
     value = instance("sandbox.runtime.v1", parameters, "artifact-retained")
+    if prior_phase:
+        value["status"] = {"phase": prior_phase, "access": {"providerSandboxId": "sb-real-123", "providerState": "unknown", "consumable": False}}
     kube = CubeKube("sandbox.runtime.v1")
     class Cube:
         def ensure(self, actual):
@@ -685,6 +688,8 @@ def test_cubesandbox_reconcile_creates_and_reads_back_real_provider_session(monk
     assert kube.status["access"]["runtimeRef"] == "runtime://cubesandbox/cube-trial/v0.6.0"
     assert kube.status["access"]["providerSandboxId"] == "sb-real-123"
     assert kube.status["access"]["providerState"] == "running"
+    assert kube.status["access"]["consumable"] is True
+    assert kube.status["observedAt"]
     assert "placement" not in kube.status["access"]
     assert kube.status["access"]["publicIngress"] is False
     assert kube.status["access"]["credentialMaterialReturned"] is False
@@ -1411,3 +1416,42 @@ def test_grafana_reconcile_rejects_raw_datasource(monkeypatch):
         assert "scope" in str(exc)
     else:
         raise AssertionError("raw datasource must be denied")
+
+
+@pytest.mark.parametrize("lifecycle,phase,method", [("Suspended", "Suspended", "pause"), ("Deleting", "Deleted", "delete")])
+def test_sandbox_lifecycle_invalidates_access_but_keeps_cleanup_identity(monkeypatch, lifecycle, phase, method):
+    parameters = {"imageDigest": "image", "ttlSeconds": 3600}
+    value = instance("sandbox.runtime.v1", parameters, "artifact-retained")
+    value["spec"]["lifecycle"] = lifecycle
+    value["status"] = {"phase": "Ready", "access": {"providerSandboxId": "sb-retained", "providerState": "running", "accessRef": "capability://old"}}
+    calls = []
+    class Cube:
+        def pause(self, sandbox_id): calls.append(("pause", sandbox_id))
+        def delete(self, sandbox_id): calls.append(("delete", sandbox_id))
+    monkeypatch.setattr(provider.control, "provider_service_spec", lambda *_args: parameters)
+    kube = FakeKube("sandbox.runtime.v1")
+    provider.reconcile_instance(kube, value, cubesandbox_factory=lambda _kube: Cube())
+    assert calls == [(method, "sb-retained")]
+    assert kube.status["phase"] == phase
+    assert kube.status["access"]["providerSandboxId"] == "sb-retained"
+    assert kube.status["access"]["providerState"] == "unknown"
+    assert kube.status["access"]["accessRef"] is None
+    assert kube.status["access"]["consumable"] is False
+    assert kube.status["observedAt"]
+
+
+def test_sandbox_failed_observation_invalidates_access(monkeypatch):
+    value = instance("sandbox.runtime.v1", {}, "artifact-retained")
+    value["status"] = {"phase": "Ready", "access": {"providerSandboxId": "sb-retained", "providerState": "running", "accessRef": "capability://old"}}
+    kube = FakeKube("sandbox.runtime.v1")
+    kube.instances = [value]
+    def fail(*_args): raise RuntimeError("CubeSandbox is not running")
+    monkeypatch.setattr(provider, "reconcile_instance", fail)
+    provider.run_once(kube)
+    assert kube.status["phase"] == "Failed"
+    assert kube.status["access"]["providerSandboxId"] == "sb-retained"
+    assert kube.status["access"]["providerState"] == "unknown"
+    assert kube.status["access"]["accessRef"] is None
+    assert kube.status["access"]["consumable"] is False
+    # Failure does not mutate the old input snapshot or lose recovery identity.
+    assert value["status"]["access"]["providerState"] == "running"

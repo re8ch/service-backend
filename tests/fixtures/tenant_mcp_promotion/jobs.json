@@ -1,0 +1,49 @@
+[
+  {
+    "total_count": 3,
+    "jobs": [
+      {
+        "id": 145202869847,
+        "name": "tenant-go-validate",
+        "run_id": 47377616748,
+        "run_attempt": 1,
+        "head_sha": "6b832b03c9017f8492a9b27b3e6b60fbfc562831",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": []
+      },
+      {
+        "id": 145204687131,
+        "name": "release",
+        "run_id": 47377616748,
+        "run_attempt": 1,
+        "head_sha": "6b832b03c9017f8492a9b27b3e6b60fbfc562831",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Run ./operations/mcp-conformance/release-tenant-infrastructure.sh",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 145205498336,
+        "name": "finalize",
+        "run_id": 47377616748,
+        "run_attempt": 1,
+        "head_sha": "6b832b03c9017f8492a9b27b3e6b60fbfc562831",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Attest immutable GHCR image",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      }
+    ]
+  }
+]
