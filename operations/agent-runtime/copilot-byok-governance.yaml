@@ -1,0 +1,41 @@
+apiVersion: operations.re8ch.com/v1alpha1
+kind: CopilotByokGovernance
+metadata:
+  name: agent-federation-default
+spec:
+  businessAlias: agent-federation-default
+  gateway:
+    endpoint: https://litellm.service.re8ch.com/v1
+    configRef: clusters/re8ch/components/llm-gateway/litellm.yaml
+    primaryModelGroup: agent-federation-primary
+    fallbackModelGroups: [agent-federation-fallback]
+    credentialRefs:
+      - secret://llm-gateway/litellm-provider-credentials/DEEPSEEK_API_KEY
+      - secret://llm-gateway/litellm-provider-credentials/KIMI_API_KEY
+  github:
+    environment: copilot-byok
+    virtualKeySecret: COPILOT_PROVIDER_API_KEY
+    requiredModelAllowlist: [agent-federation-default]
+    providerCredentialsAllowed: false
+  arc:
+    runnerGroup: RE8CH Self-Hosted
+    runnerLabel: re8ch-self-hosted-ephemeral
+    lifecycle: single-job
+    minRunners: 0
+    maxRunners: 16
+    consumers:
+      - workflow: .github/workflows/copilot-byok-arc-smoke.yml
+        timeoutMinutes: 10
+        concurrencyGroup: copilot-byok-arc-smoke
+        purpose: bounded inference smoke
+      - workflow: .github/workflows/agent-federation-task.yml
+        timeoutMinutes: 20
+        concurrencyGroup: agent-federation-${task_ref}
+        purpose: read-only federation analysis
+  acceptanceEvidence:
+    - litellm readiness succeeds
+    - business alias completion succeeds
+    - primary failure reaches the fallback deployment
+    - Copilot BYOK ARC smoke returns RE8CH_BYOK_OK
+    - Agent Federation uploads a non-empty report
+    - GitHub run and deployment identifiers are recorded on the Issue

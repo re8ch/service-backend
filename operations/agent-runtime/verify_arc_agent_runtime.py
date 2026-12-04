@@ -10,6 +10,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 COMPONENT = ROOT / "clusters/re8ch/components/arc-agent-runtime"
 BYOK_SMOKE = ROOT / ".github/workflows/copilot-byok-arc-smoke.yml"
+FEDERATION_TASK = ROOT / ".github/workflows/agent-federation-task.yml"
+LITELLM = ROOT / "clusters/re8ch/components/llm-gateway/litellm.yaml"
+GOVERNANCE = ROOT / "operations/agent-runtime/copilot-byok-governance.yaml"
 
 
 def require(condition: bool, message: str) -> None:
@@ -19,6 +22,14 @@ def require(condition: bool, message: str) -> None:
 
 def load(name: str):
     return yaml.safe_load((COMPONENT / name).read_text())
+
+
+def load_litellm_config():
+    documents = list(yaml.safe_load_all(LITELLM.read_text()))
+    config_map = next(document for document in documents
+                      if document and document.get("kind") == "ConfigMap"
+                      and document["metadata"]["name"] == "litellm-config")
+    return yaml.safe_load(config_map["data"]["config.yaml"])
 
 
 def main() -> None:
@@ -141,6 +152,48 @@ def main() -> None:
             "BYOK jobs must receive only the scoped provider key")
     require("--secret-env-vars=COPILOT_PROVIDER_API_KEY" in byok_smoke,
             "Copilot CLI must redact the provider key from output")
+
+    alias = "agent-federation-default"
+    for workflow in (BYOK_SMOKE, FEDERATION_TASK):
+        workflow_text = workflow.read_text()
+        require(workflow_text.count(f"COPILOT_PROVIDER_MODEL_ID: {alias}") == 1,
+                f"{workflow.name} must request the stable business alias")
+        require(workflow_text.count(f"COPILOT_PROVIDER_WIRE_MODEL: {alias}") == 1,
+                f"{workflow.name} wire model must use the stable business alias")
+        require(workflow_text.count(f"COPILOT_MODEL: {alias}") == 1,
+                f"{workflow.name} Copilot model must use the stable business alias")
+        require("deepseek" not in workflow_text.lower()
+                and "kimi" not in workflow_text.lower()
+                and "openai/" not in workflow_text.lower(),
+                f"{workflow.name} must not select a provider")
+        require("cancel-in-progress: false" in workflow_text,
+                f"{workflow.name} must preserve an in-flight bounded run")
+
+    litellm = load_litellm_config()
+    model_list = litellm["model_list"]
+    model_groups = {item["model_name"] for item in model_list}
+    require({"agent-federation-primary", "agent-federation-fallback"} <= model_groups,
+            "LiteLLM must own the primary and fallback provider deployments")
+    router = litellm["router_settings"]
+    require(router["model_group_alias"] == {alias: "agent-federation-primary"},
+            "business alias must resolve inside LiteLLM")
+    require(router["fallbacks"] == [{"agent-federation-primary":
+                                     ["agent-federation-fallback"]}],
+            "LiteLLM must own the ordered cross-provider fallback")
+    require(router["allowed_fails"] == 1 and router["cooldown_time"] >= 300,
+            "provider failures must open a bounded cooldown circuit")
+    require(router["max_fallbacks"] == 1,
+            "fallback attempts must remain bounded")
+
+    governance = yaml.safe_load(GOVERNANCE.read_text())["spec"]
+    require(governance["businessAlias"] == alias,
+            "governance inventory must name the stable business alias")
+    require(governance["github"]["providerCredentialsAllowed"] is False,
+            "GitHub jobs must never receive provider credentials")
+    require(governance["github"]["requiredModelAllowlist"] == [alias],
+            "virtual-key policy must allow only the business alias")
+    require(len(governance["arc"]["consumers"]) == 2,
+            "every Copilot BYOK ARC consumer must be inventoried")
 
     text = "\n".join(path.read_text() for path in COMPONENT.glob("*.yaml"))
     # Keep the scanner patterns constructed so this guard does not itself look
