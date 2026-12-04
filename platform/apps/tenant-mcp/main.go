@@ -148,6 +148,9 @@ func (s *server) registerTenantAccessStatusTool(ms *mcp.Server) {
 					status["reason"] = "no single active runtime tenant resolved"
 				}
 			}
+			if caller.Token != "" {
+				status["nativeAuthCompatibility"] = describeNativeAuthCompatibility(caller.Token)
+			}
 			appendCatalogSessionAcceptance(ctx, caller, status)
 			return nil, status, nil
 		})
