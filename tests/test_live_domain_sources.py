@@ -92,6 +92,15 @@ def test_promotion_keeps_source_auth_verification_and_reconciliation_specs(tmp_p
     assert before == after
 
 
+def test_promotion_reuses_one_traceable_pull_request():
+    spec = importlib.util.spec_from_file_location("promotion_singleton", ROOT / "operations/releases/promote.py")
+    promotion = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(promotion)
+    assert promotion.BRANCH == "codex/promote-domain-current"
+    assert promotion.TITLE == "chore(gitops): promote attested domain OCI digests"
+    assert f"Closes #{promotion.FACTOR_ISSUE}" in promotion.BODY
+
+
 def test_local_chart_edits_select_only_their_deployable_owner():
     spec = importlib.util.spec_from_file_location("chart_impact_guard", ROOT / "operations/ci/impact.py")
     impact = importlib.util.module_from_spec(spec)

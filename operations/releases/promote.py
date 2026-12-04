@@ -7,6 +7,7 @@ import importlib.util
 import json
 import os
 import urllib.request
+import urllib.error
 from pathlib import Path
 import yaml
 import copy
@@ -14,11 +15,20 @@ import re
 
 ROOT = Path(__file__).resolve().parents[2]
 REPO = "re8ch/service-backend"
+BRANCH = "codex/promote-domain-current"
+TITLE = "chore(gitops): promote attested domain OCI digests"
+FACTOR_ISSUE = 3198
+BODY = f"""Immutable Harbor OCI bundles received GitHub native attestations before this promotion job was allowed to run. This PR changes only active module digest locks and append-only codename history. CI and branch protections remain mandatory.
+
+<!-- transaction-factor:domain-oci-promotion:re8ch/service-backend -->
+Closes #{FACTOR_ISSUE}
+"""
 
 
-def api(path, body=None):
+def api(path, body=None, method=None):
     request = urllib.request.Request("https://api.github.com/" + path,
         data=None if body is None else json.dumps(body).encode(),
+        method=method,
         headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"], "Content-Type": "application/json",
                  "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(request, timeout=60) as response:
@@ -30,6 +40,23 @@ def graphql(query, variables):
     if result.get("errors"):
         raise RuntimeError("GitHub rejected signed promotion mutation: " + json.dumps(result["errors"]))
     return result["data"]
+
+
+def reset_promotion_branch(head):
+    ref = "repos/" + REPO + "/git/refs/heads/" + BRANCH
+    try:
+        api(ref, {"sha": head, "force": True}, method="PATCH")
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
+        api("repos/" + REPO + "/git/refs", {"ref": "refs/heads/" + BRANCH, "sha": head})
+
+
+def promotion_pull_request():
+    pulls = api("repos/" + REPO + "/pulls?state=open&base=main&head=re8ch:" + BRANCH)
+    if len(pulls) > 1:
+        raise RuntimeError("multiple open PRs use the singleton domain promotion branch")
+    return pulls[0] if pulls else None
 
 
 def changes(directory):
@@ -101,18 +128,22 @@ def main():
     head = api("repos/" + REPO + "/git/ref/heads/main")["object"]["sha"]
     if head != os.environ["GITHUB_SHA"]:
         raise RuntimeError("main advanced since publication; refusing stale automatic promotion")
-    branch = "codex/promote-domain-" + os.environ["GITHUB_RUN_ID"]
-    api("repos/" + REPO + "/git/refs", {"ref": "refs/heads/" + branch, "sha": head})
+    reset_promotion_branch(head)
     query = "mutation($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{oid}}}"
-    result = graphql(query, {"input": {"branch": {"repositoryNameWithOwner": REPO, "branchName": branch},
+    result = graphql(query, {"input": {"branch": {"repositoryNameWithOwner": REPO, "branchName": BRANCH},
         "expectedHeadOid": head, "message": {"headline": "chore(gitops): promote attested domain digests"},
         "fileChanges": {"additions": [{"path": path, "contents": base64.b64encode(content.encode()).decode()} for path, content in additions]}}})
     commit = result["createCommitOnBranch"]["commit"]["oid"]
     verification = api("repos/" + REPO + "/commits/" + commit)["commit"]["verification"]
     if not verification["verified"]:
         raise RuntimeError("GitHub App commit signature was not verified; refusing promotion")
-    pr = api("repos/" + REPO + "/pulls", {"title": "chore(gitops): promote attested domain OCI digests",
-        "head": branch, "base": "main", "body": "Immutable Harbor OCI bundles received GitHub native attestations before this promotion job was allowed to run. This PR changes only active module digest locks and append-only codename history. CI and branch protections remain mandatory."})
+    pr = promotion_pull_request()
+    if pr:
+        pr = api("repos/" + REPO + "/pulls/" + str(pr["number"]),
+                 {"title": TITLE, "body": BODY}, method="PATCH")
+    else:
+        pr = api("repos/" + REPO + "/pulls", {"title": TITLE,
+            "head": BRANCH, "base": "main", "body": BODY})
     graphql("mutation($input:EnablePullRequestAutoMergeInput!){enablePullRequestAutoMerge(input:$input){pullRequest{number}}}",
             {"input": {"pullRequestId": pr["node_id"], "mergeMethod": "SQUASH"}})
     print("Automatic promotion PR: " + pr["html_url"])
