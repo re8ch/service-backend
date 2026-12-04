@@ -1,0 +1,161 @@
+# Exact registration fixture from re8ch/identity-gitops PR166 / f4078853a8aa770ebddb34c2432f85cc3387908e.
+# Runtime authority remains identity-gitops; this file is never a Kustomize input.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: supabase-oauth-client-gitops-cli-v1
+  namespace: supabase-identity
+data:
+  auth-owner.sql: |
+    begin;
+    insert into auth.oauth_clients
+      (id,client_secret_hash,registration_type,client_type,token_endpoint_auth_method,
+       redirect_uris,grant_types,client_name,client_uri)
+    values ('2892bd14-c8f5-5c34-8eff-dddc446e55f5','','manual','public','none',
+     'http://127.0.0.1:43821/callback/gitops','authorization_code','RE8CH GitOps CLI','https://operate.tools.re8ch.com')
+    on conflict (id) do nothing;
+    do $$ begin
+     if not exists(select 1 from auth.oauth_clients where id='2892bd14-c8f5-5c34-8eff-dddc446e55f5'
+      and client_secret_hash='' and client_type='public' and token_endpoint_auth_method='none'
+      and redirect_uris='http://127.0.0.1:43821/callback/gitops' and grant_types='authorization_code'
+      and registration_type='manual' and client_name='RE8CH GitOps CLI'
+      and client_uri='https://operate.tools.re8ch.com' and deleted_at is null) then raise exception 'GitOps client binding differs; reviewed migration required';end if;
+    end $$;
+
+    -- The standard audience is preserved for the native GoTrue userinfo and existing
+    -- PostgREST verification paths. Only this dedicated client gains the fixed
+    -- signed resource/type binding; no role or organization entitlement is minted.
+    create or replace function auth.gitops_cli_access_token_hook(event jsonb)
+    returns jsonb language plpgsql stable security definer
+    set search_path=pg_catalog,pg_temp as $$
+    declare output jsonb:=event; claims jsonb;
+    begin
+     if to_regprocedure('auth.cimd_access_token_hook(jsonb)') is not null then
+      execute 'select auth.cimd_access_token_hook($1)' into output using event;
+     end if;
+     claims:=output->'claims';
+     if claims->>'client_id'='2892bd14-c8f5-5c34-8eff-dddc446e55f5' then
+      if coalesce(claims->'aud' in ('"authenticated"'::jsonb,'["authenticated"]'::jsonb),false) is not true
+       or claims->>'role' is distinct from 'authenticated' or claims->>'session_id' is null then
+       raise exception 'native GitOps access-token contract rejected';
+      end if;
+      claims:=claims||jsonb_build_object('resource_audience','https://operate.tools.re8ch.com/v1/gitops',
+       'token_use','access','exp',least((claims->>'exp')::bigint,(claims->>'iat')::bigint+300));
+     end if;
+     return jsonb_build_object('claims',claims);
+    end $$;
+    alter function auth.gitops_cli_access_token_hook(jsonb) owner to supabase_auth_admin;
+    revoke all on function auth.gitops_cli_access_token_hook(jsonb) from public,anon,authenticated,service_role;
+    grant execute on function auth.gitops_cli_access_token_hook(jsonb) to supabase_auth_admin;
+
+    create or replace function auth.gitops_cli_session_active()
+    returns boolean language sql stable security definer
+    set search_path=pg_catalog,pg_temp as $$
+     select auth.platform_session_active() and exists(select 1 from auth.sessions s
+      where s.id=(nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'session_id')::uuid
+       and s.user_id=(nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid
+       and s.oauth_client_id='2892bd14-c8f5-5c34-8eff-dddc446e55f5'::uuid)
+    $$;
+    alter function auth.gitops_cli_session_active() owner to supabase_auth_admin;
+    revoke all on function auth.gitops_cli_session_active() from public,anon,authenticated,service_role;
+    grant execute on function auth.gitops_cli_session_active() to supabase_admin;
+    commit;
+  admin-owner.sql: |
+    begin;
+    create or replace function api.gitops_cli_identity()
+    returns jsonb language plpgsql stable security definer
+    set search_path=pg_catalog,pg_temp as $$
+    declare c jsonb:=nullif(current_setting('request.jwt.claims',true),'')::jsonb; u uuid:=api.current_user_id();
+    begin
+     if u is null or c->>'sub'<>u::text or c->>'iss' is distinct from 'https://db-rw.re8ch.com/auth/v1'
+      or c->>'client_id' is distinct from '2892bd14-c8f5-5c34-8eff-dddc446e55f5'
+      or coalesce(c->'aud' in ('"authenticated"'::jsonb,'["authenticated"]'::jsonb),false) is not true
+      or c->>'resource_audience' is distinct from 'https://operate.tools.re8ch.com/v1/gitops'
+      or c->>'token_use' is distinct from 'access' or c->>'role' is distinct from 'authenticated'
+      or c->'is_anonymous' is distinct from 'false'::jsonb or c->>'session_id' is null
+      or (c->>'exp')::numeric<=extract(epoch from now())
+      or not coalesce((c->>'exp')::numeric-(c->>'iat')::numeric between 1 and 300,false)
+      or not auth.gitops_cli_session_active() then
+      raise exception 'native GitOps session required' using errcode='28000';
+     end if;
+     return jsonb_build_object('subject',u,'sessionId',c->>'session_id','issuer',c->>'iss',
+      'clientId',c->>'client_id','resource',c->>'resource_audience','tokenUse','access',
+      'platformAdmin',core.is_platform_admin(u));
+    end $$;
+    alter function api.gitops_cli_identity() owner to supabase_admin;
+    revoke all on function api.gitops_cli_identity() from public,anon,service_role;
+    grant execute on function api.gitops_cli_identity() to authenticated;
+    notify pgrst,'reload schema';
+    commit;
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: supabase-oauth-client-gitops-cli-v1
+  namespace: supabase-identity
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 604800
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      tolerations:
+      - key: dedicated
+        operator: Equal
+        value: pg-re8ch
+        effect: NoSchedule
+      containers:
+      - name: identity-owner
+        image: docker.io/library/postgres@sha256:7c688148e5e156d0e86df7ba8ae5a05a2386aaec1e2ad8e6d11bdf10504b1fb7
+        command: &id001
+        - /bin/sh
+        - -ceu
+        args:
+        - psql -X -v ON_ERROR_STOP=1 -f /sql/admin-owner.sql
+        env:
+        - name: PGHOST
+          value: pg-re8ch-primary.pigsty-external.svc.cluster.local
+        - name: PGDATABASE
+          value: re8ch_identity
+        - name: PGUSER
+          valueFrom:
+            secretKeyRef:
+              name: supabase-identity-secrets
+              key: POSTGRES_USER_READ_WRITE
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: supabase-identity-secrets
+              key: POSTGRES_PASSWORD
+        volumeMounts: &id002
+        - name: sql
+          mountPath: /sql
+          readOnly: true
+        resources: &id003
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            cpu: 250m
+            memory: 128Mi
+      volumes:
+      - name: sql
+        configMap:
+          name: supabase-oauth-client-gitops-cli-v1
+      initContainers:
+      - name: auth-owner
+        image: docker.io/library/postgres@sha256:7c688148e5e156d0e86df7ba8ae5a05a2386aaec1e2ad8e6d11bdf10504b1fb7
+        command: *id001
+        args:
+        - psql -X -v ON_ERROR_STOP=1 "$GOTRUE_DB_DATABASE_URL" -f /sql/auth-owner.sql
+        env:
+        - name: GOTRUE_DB_DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: supabase-identity-secrets
+              key: GOTRUE_DB_DATABASE_URL
+        volumeMounts: *id002
+        resources: *id003
