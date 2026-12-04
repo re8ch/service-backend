@@ -11,6 +11,7 @@ import logging
 import os
 import re
 import ssl
+import sys
 import threading
 import time
 import urllib.error
@@ -338,6 +339,17 @@ def release_admin_identity(header: str) -> bool:
     if not header.startswith("Bearer ") or len(header) > 16384:
         return False
     token = header.removeprefix("Bearer ")
+    try:
+        try:
+            from native_gitops_auth import ISSUER as NATIVE_ISSUER, claimed_issuer, verify as verify_native
+        except ImportError:
+            sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "operations/cloud-platform"))
+            from native_gitops_auth import ISSUER as NATIVE_ISSUER, claimed_issuer, verify as verify_native
+        verify_native(token)
+        return True
+    except ValueError:
+        if claimed_issuer(token) == NATIVE_ISSUER:
+            return False  # No cross-realm fallback for a rejected native token.
     try:
         encoded = token.split(".")[1]
         token_claims = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))

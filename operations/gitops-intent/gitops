@@ -3,6 +3,10 @@ set -eu
 
 command=${1:-}
 case "$command" in
+  login)
+    shift
+    exec python3 "$(dirname "$0")/login.py" "$@"
+    ;;
   plan)
     shift
     exec python3 "$(dirname "$0")/plan.py" "$@"
@@ -11,7 +15,7 @@ case "$command" in
     exec python3 "$(dirname "$0")/cloud_client.py" "$@"
     ;;
   *)
-    echo "usage: gitops plan|apply|status|rollback|transaction ..." >&2
+    echo "usage: gitops login|plan|apply|status|rollback|transaction ..." >&2
     exit 2
     ;;
 esac
