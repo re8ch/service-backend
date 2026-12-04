@@ -16,6 +16,13 @@ import (
 )
 
 const catalogAcceptanceResource = "https://catalog-runtime.service.re8ch.com/mcp"
+const toolHiveCanaryResource = "https://tools.service.re8ch.com/tenant-native/toolhive-canary/mcp"
+
+type catalogReleaseProbeReceipt struct {
+	catalogSessionProbeReceipt
+	ToolHiveCanary      *catalogSessionProbeReceipt `json:"toolHiveCanary,omitempty"`
+	ToolHiveCanaryError string                      `json:"toolHiveCanaryError,omitempty"`
+}
 
 type catalogSessionProbeReceipt struct {
 	Resource                   string `json:"resource"`
@@ -34,7 +41,17 @@ func (s *server) registerCatalogSessionProbe(ms *mcp.Server) {
 			return nil, nil, errors.New("an authenticated organization user session is required")
 		}
 		result, err := probeCatalogSession(ctx, id, catalogAcceptanceResource, http.DefaultTransport)
-		return nil, result, err
+		if err != nil {
+			return nil, result, err
+		}
+		receipt := catalogReleaseProbeReceipt{catalogSessionProbeReceipt: result}
+		canary, canaryErr := probeCatalogSession(ctx, id, toolHiveCanaryResource, http.DefaultTransport)
+		if canaryErr != nil {
+			receipt.ToolHiveCanaryError = canaryErr.Error()
+		} else {
+			receipt.ToolHiveCanary = &canary
+		}
+		return nil, receipt, nil
 	})
 }
 
@@ -64,7 +81,16 @@ func probeCatalogSession(ctx context.Context, id identity, endpoint string, base
 	hash := sha256.Sum256(raw)
 	receipt.ToolsSHA256 = hex.EncodeToString(hash[:])
 	receipt.ToolCount = len(names)
-	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "tenant_access_status", Arguments: map[string]any{}})
+	statusTool, adminTool := "tenant_access_status", "platform_database_governance_inventory"
+	if endpoint == toolHiveCanaryResource {
+		// Accept only the exact fixed workload prefix, never an arbitrary suffix match.
+		statusTool = catalogProbeToolName(names, statusTool)
+		adminTool = catalogProbeToolName(names, adminTool)
+		if statusTool == "" || adminTool == "" {
+			return receipt, errors.New("ToolHive required organization verification tools are missing")
+		}
+	}
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: statusTool, Arguments: map[string]any{}})
 	if err != nil || result.IsError {
 		return receipt, errors.New("Catalog read-only invocation failed")
 	}
@@ -84,13 +110,24 @@ func probeCatalogSession(ctx context.Context, id identity, endpoint string, base
 	receipt.AuthenticatedInvocation = true
 	receipt.OrganizationVerified = true
 	if expected != "admin" {
-		denied, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "platform_database_governance_inventory", Arguments: map[string]any{}})
+		denied, err := session.CallTool(ctx, &mcp.CallToolParams{Name: adminTool, Arguments: map[string]any{}})
 		if err != nil || !catalogAdminDenied(denied) {
 			return receipt, errors.New("Catalog Admin denial was not verified")
 		}
 		receipt.AdminInvocationDenied = true
 	}
 	return receipt, nil
+}
+
+func catalogProbeToolName(names []string, name string) string {
+	for _, candidate := range []string{name, "re8ch-catalog-runtime-backend_" + name} {
+		for _, published := range names {
+			if published == candidate {
+				return candidate
+			}
+		}
+	}
+	return ""
 }
 
 func catalogAdminDenied(result *mcp.CallToolResult) bool {
