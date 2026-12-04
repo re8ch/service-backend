@@ -80,12 +80,14 @@ def test_shared_ci_change_fails_safe_to_full():
         assert len(plan["domains"]) == len(impact.load_catalog()["domains"])
 
 
-def test_domain_workflow_change_does_not_expand_to_every_domain():
-    plan = impact.select([".github/workflows/tenant-go-release.yml"])
-    assert plan["domains"] == []
-    assert not plan["full"]
-    assert not plan["run"]
-    assert plan["risky_unknown"] == []
+def test_tenant_workflow_change_selects_its_domain_without_expanding_to_every_domain():
+    for path in (".github/workflows/tenant-go-release.yml", ".github/workflows/tenant-provider-contracts.yml"):
+        plan = impact.select([path])
+        assert plan["domains"] == ["tenant-runtime"]
+        assert not plan["full"]
+        assert plan["run"]
+        assert plan["jobs"]["tenant-select"]
+        assert plan["risky_unknown"] == []
 
 
 def test_tenant_mcp_change_selects_tenant_runtime():
