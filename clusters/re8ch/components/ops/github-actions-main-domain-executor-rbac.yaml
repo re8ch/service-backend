@@ -1216,6 +1216,7 @@ rules:
   resources:
   - namespaces
   resourceNames:
+  - music-control
   - studio-toolkit
   verbs:
   - get
@@ -1232,6 +1233,90 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
   name: main-operations-ui-cluster-bootstrap
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:operations-ui
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-state-main-operations-ui-comfy-agent
+  namespace: comfy-agent
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: Merge
+  labels:
+    delivery.re8ch.com/state: accepted
+    delivery.re8ch.com/cohort: main-domain
+    delivery.re8ch.com/authority-domain: operations-ui
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: main-operations-ui-comfy-agent
+  namespace: comfy-agent
+  labels:
+    delivery.re8ch.com/rbac-profile: operations-ui
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - comfyui-agent-r640
+  - comfyui-amd
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - comfyui-agent
+  - ssa-state-main-operations-ui-comfy-agent
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - services
+  resourceNames:
+  - comfyui-agent
+  - comfyui-amd
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - httproutes
+  resourceNames:
+  - agent-rendering
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: main-operations-ui-comfy-agent
+  namespace: comfy-agent
+  labels:
+    delivery.re8ch.com/rbac-profile: operations-ui
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: main-operations-ui-comfy-agent
 subjects:
 - apiGroup: rbac.authorization.k8s.io
   kind: Group
@@ -1502,6 +1587,109 @@ subjects:
 apiVersion: v1
 kind: ConfigMap
 metadata:
+  name: ssa-state-main-operations-ui-music-control
+  namespace: music-control
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: Merge
+  labels:
+    delivery.re8ch.com/state: accepted
+    delivery.re8ch.com/cohort: main-domain
+    delivery.re8ch.com/authority-domain: operations-ui
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: main-operations-ui-music-control
+  namespace: music-control
+  labels:
+    delivery.re8ch.com/rbac-profile: operations-ui
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - music-control
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-main-operations-ui-music-control
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - persistentvolumeclaims
+  resourceNames:
+  - music-control-data
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - services
+  resourceNames:
+  - music-control
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - httproutes
+  resourceNames:
+  - music-control
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - networkpolicies
+  resourceNames:
+  - music-control
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: main-operations-ui-music-control
+  namespace: music-control
+  labels:
+    delivery.re8ch.com/rbac-profile: operations-ui
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: main-operations-ui-music-control
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:operations-ui
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
   name: ssa-state-main-operations-ui-studio-toolkit
   namespace: studio-toolkit
   annotations:
@@ -1688,6 +1876,7 @@ rules:
   - deployments
   resourceNames:
   - re8ch-cloud-platform
+  - re8ch-release-journal
   - re8ch-ssh-broker
   verbs:
   - get
@@ -1709,9 +1898,20 @@ rules:
 - apiGroups:
   - ''
   resources:
+  - persistentvolumeclaims
+  resourceNames:
+  - re8ch-release-journal
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
   - serviceaccounts
   resourceNames:
   - re8ch-cloud-platform
+  - re8ch-release-journal
   verbs:
   - get
   - patch
@@ -1723,6 +1923,7 @@ rules:
   - services
   resourceNames:
   - re8ch-cloud-platform
+  - re8ch-release-journal
   - re8ch-ssh-broker
   verbs:
   - get
@@ -1735,6 +1936,17 @@ rules:
   - httproutes
   resourceNames:
   - re8ch-cloud-platform-admin
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - networkpolicies
+  resourceNames:
+  - re8ch-release-journal
   verbs:
   - get
   - patch

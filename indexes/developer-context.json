@@ -816,7 +816,7 @@
       "id": "garageband-mcp-site",
       "kind": "module",
       "projectType": "web",
-      "repository": "https://github.com/re8ch/garageband-mcp-site.git"
+      "repository": "https://github.com/garageband-mcp/garageband-mcp-site.git"
     },
     {
       "authority": false,

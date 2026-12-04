@@ -763,6 +763,37 @@ class FakeKube:
         self.status = status
 
 
+def test_agent_rendering_reconcile_publishes_only_oauth_endpoint_refs():
+    class RenderingKube(FakeKube):
+        def get(self, plural, name, namespace=None, api=None):
+            if plural == "services":
+                assert (name, namespace, api) == ("comfyui-agent", "comfy-agent", "api/v1")
+                return {"spec": {"clusterIP": "10.43.0.20"}}
+            return super().get(plural, name, namespace, api)
+
+        def patch_status(self, plural, name, status, namespace):
+            assert plural == "tenantserviceinstances" and namespace == "re8ch-default"
+            self.status = status
+
+    kube = RenderingKube("application.agent-rendering.v1")
+    value = {
+        "metadata": {"name": "agent-rendering", "namespace": "re8ch-default", "uid": "rendering-uid",
+                     "generation": 1, "labels": {"tenancy.re8ch.com/tenant": "re8ch"}},
+        "spec": {"tenantRef": "re8ch", "serviceClass": "application.agent-rendering.v1",
+                 "plan": "managed-access", "lifecycle": "Requested", "parameters": {}},
+        "status": {},
+    }
+    provider.reconcile_instance(kube, value)
+    assert kube.status["phase"] == "Ready"
+    assert kube.status["access"] == {
+        "endpointRef": "https://api.re8ch.com/rendering",
+        "authentication": "oauth",
+        "runtimeRef": "service://comfy-agent/comfyui-agent",
+        "capabilitiesRef": "https://api.re8ch.com/rendering/v1/capabilities",
+    }
+    assert not any(word in json.dumps(kube.status).lower() for word in ("client-secret", "bearer", "password"))
+
+
 class FakeHarbor:
     def __init__(self):
         self.project = None

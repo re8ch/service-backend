@@ -887,7 +887,7 @@ HARBOR_TENANT_TOOLS = [
     {"name": "harbor_tag_create", "description": "Preview or create a tag on an existing tenant artifact.", "inputSchema": schema({"credential_ref": {"type": "string"}, "repository": {"type": "string"}, "reference": {"type": "string"}, "tag": {"type": "string"}, "apply": {"type": "boolean"}}, ["credential_ref", "repository", "reference", "tag"])},
     {"name": "harbor_tag_delete", "description": "Preview or delete one explicitly selected tenant artifact tag.", "inputSchema": schema({"credential_ref": {"type": "string"}, "repository": {"type": "string"}, "reference": {"type": "string"}, "tag": {"type": "string"}, "apply": {"type": "boolean"}}, ["credential_ref", "repository", "reference", "tag"])},
     {"name": "harbor_audit_log_list", "description": "Read the authenticated tenant project's sanitized Harbor audit events.", "inputSchema": schema({"credential_ref": {"type": "string"}}, ["credential_ref"])},
-    {"name": "harbor_build_start", "description": "Start an isolated BuildKit build with mandatory SBOM and provenance attestations, optional signing and Harbor scan.", "inputSchema": schema({"credential_ref": {"type": "string"}, "context": {"type": "string"}, "revision": {"type": "string"}, "dockerfile": {"type": "string"}, "repository": {"type": "string"}, "tag": {"type": "string"}, "platforms": {"type": "array", "items": {"type": "string", "enum": ["linux/amd64", "linux/arm64"]}, "maxItems": 2}, "build_args": {"type": "object", "additionalProperties": {"type": "string"}}, "sign": {"type": "boolean"}, "scan": {"type": "boolean"}, "idempotency_key": {"type": "string"}, "apply": {"type": "boolean"}}, ["credential_ref", "context", "repository", "tag", "idempotency_key"])},
+    {"name": "harbor_build_start", "description": "Start an isolated BuildKit build with mandatory SBOM and provenance attestations, optional signing and Harbor scan.", "inputSchema": schema({"credential_ref": {"type": "string"}, "source_credential_ref": {"type": "string", "description": "Optional opaque repository-bound GitHub source authorization; raw tokens are forbidden"}, "context": {"type": "string"}, "revision": {"type": "string"}, "dockerfile": {"type": "string"}, "repository": {"type": "string"}, "tag": {"type": "string"}, "platforms": {"type": "array", "items": {"type": "string", "enum": ["linux/amd64", "linux/arm64"]}, "maxItems": 2}, "build_args": {"type": "object", "additionalProperties": {"type": "string"}}, "sign": {"type": "boolean"}, "scan": {"type": "boolean"}, "idempotency_key": {"type": "string"}, "apply": {"type": "boolean"}}, ["credential_ref", "context", "repository", "tag", "idempotency_key"])},
     {"name": "harbor_build_get", "description": "Read one tenant build, attestation, signature and scan operation summary.", "inputSchema": schema({"operation_id": {"type": "string"}}, ["operation_id"])},
     {"name": "harbor_build_list", "description": "List the authenticated tenant's supply-chain operations.", "inputSchema": schema({})},
     {"name": "harbor_build_cancel", "description": "Preview or cancel one authenticated tenant build.", "inputSchema": schema({"operation_id": {"type": "string"}, "apply": {"type": "boolean"}}, ["operation_id"])},
@@ -907,7 +907,7 @@ TENANT_INFRA_TOOLS = [
     {"name": "service_instance_suspend", "description": "Suspend a tenant service instance without deleting retained data.", "inputSchema": schema({"resource_ref": {"type": "string"}, "idempotency_key": {"type": "string"}}, ["resource_ref", "idempotency_key"])},
     {"name": "service_instance_resume", "description": "Resume a suspended tenant service instance.", "inputSchema": schema({"resource_ref": {"type": "string"}, "idempotency_key": {"type": "string"}}, ["resource_ref", "idempotency_key"])},
     {"name": "service_instance_delete", "description": "Soft-delete a tenant service instance and retain recoverable data for the controller retention period.", "inputSchema": schema({"resource_ref": {"type": "string"}, "idempotency_key": {"type": "string"}}, ["resource_ref", "idempotency_key"])},
-    {"name": "service_binding_create", "description": "Create an opaque tenant binding; credential material is never returned.", "inputSchema": schema({"resource_ref": {"type": "string"}, "binding_type": {"type": "string"}, "parameters": {"type": "object"}}, ["resource_ref", "binding_type"])},
+    {"name": "service_binding_create", "description": "Create an opaque tenant binding; credential material is never returned. Harbor kubernetes:image-pull-secret bindings require namespace and secretName parameters.", "inputSchema": schema({"resource_ref": {"type": "string"}, "binding_type": {"type": "string"}, "parameters": {"type": "object"}}, ["resource_ref", "binding_type"])},
     {"name": "service_binding_list", "description": "List bindings owned by the authenticated tenant.", "inputSchema": schema({"resource_ref": {"type": "string"}})},
     {"name": "service_binding_revoke", "description": "Revoke a tenant binding and its opaque credential reference.", "inputSchema": schema({"binding_ref": {"type": "string"}}, ["binding_ref"])},
     {"name": "usage_summary_get", "description": "Return unpriced usage totals for the authenticated tenant.", "inputSchema": schema({"resource_ref": {"type": "string"}})},
@@ -1151,13 +1151,22 @@ def require_tenant_service_class(service_class: str) -> None:
         raise PermissionError("service class is not published")
 
 
-LIVE_SERVICE_CLASSES = {"network.among-clusters.v1", "database.postgresql.shared.v1", "registry.harbor.v1", "registry.oci.harbor.v1", "observability.grafana.v1", "observability.stack.v1", "integration.mcp.managed.v1", "integration.mcp.byoc.v1", "application.ledger.v1", "integration.github.enterprise-governance.v1", "infrastructure.ssh-broker.v1", "ai.model-gateway.v1", "collaboration.stalwart.v1", "sandbox.runtime.v1"}
+LIVE_SERVICE_CLASSES = {"network.among-clusters.v1", "database.postgresql.shared.v1", "registry.harbor.v1", "registry.oci.harbor.v1", "observability.grafana.v1", "observability.stack.v1", "integration.mcp.managed.v1", "integration.mcp.byoc.v1", "application.ledger.v1", "application.agent-rendering.v1", "integration.github.enterprise-governance.v1", "infrastructure.ssh-broker.v1", "ai.model-gateway.v1", "collaboration.stalwart.v1", "sandbox.runtime.v1"}
 
 
 def no_live_service_provisioner(service_class: str) -> None:
     if service_class in {"storage.volume.v1", "compute.workload.v1"}:
         raise ServiceError("service class has no live service-instance provisioner; use tenant_claim_plan and tenant_claim_create for this capability")
     raise ServiceError("service class has no live provisioner; discover currently executable operations with tenant_self_service_capabilities")
+
+
+def normalized_service_spec(value: dict[str, Any]) -> dict[str, Any]:
+    spec = dict(value)
+    if "plan" in spec:
+        if "planRef" in spec and spec["planRef"] != spec["plan"]:
+            raise ValueError("plan and planRef must match")
+        spec["planRef"] = spec.pop("plan")
+    return spec
 
 
 def legacy_intent_only(item: dict[str, Any]) -> dict[str, Any]:
@@ -2629,21 +2638,23 @@ def call_tool(name: str, args: dict[str, Any], identity: dict[str, Any]) -> Any:
                     services = [item for item in services if item["serviceClass"] != "network.among-clusters.v1"]
             return {"tenantRef": tenant, "services": services, "pricingIncluded": False}
         if name == "service_instance_plan":
-            require_published_tenant_grant(identity, args["spec"].get("serviceClass", ""))
-            if args["spec"].get("serviceClass") in LIVE_SERVICE_CLASSES:
+            request_spec = normalized_service_spec(args["spec"])
+            require_published_tenant_grant(identity, request_spec.get("serviceClass", ""))
+            if request_spec.get("serviceClass") in LIVE_SERVICE_CLASSES:
                 if authenticated_tenant_operator(identity) != tenant:
                     raise PermissionError("tenant context changed during authorization")
-                return tenant_control_request("/v1/services/plan", tenant, {"name": args["name"], "spec": args["spec"]})
-            require_tenant_service_class(args["spec"].get("serviceClass", ""))
-            no_live_service_provisioner(args["spec"]["serviceClass"])
+                return tenant_control_request("/v1/services/plan", tenant, {"name": args["name"], "spec": request_spec})
+            require_tenant_service_class(request_spec.get("serviceClass", ""))
+            no_live_service_provisioner(request_spec["serviceClass"])
         if name == "service_instance_create":
-            require_published_tenant_grant(identity, args["spec"].get("serviceClass", ""))
-            if args["spec"].get("serviceClass") in LIVE_SERVICE_CLASSES:
+            request_spec = normalized_service_spec(args["spec"])
+            require_published_tenant_grant(identity, request_spec.get("serviceClass", ""))
+            if request_spec.get("serviceClass") in LIVE_SERVICE_CLASSES:
                 if authenticated_tenant_operator(identity) != tenant:
                     raise PermissionError("tenant context changed during authorization")
-                return tenant_control_request("/v1/services", tenant, {"name": args["name"], "spec": args["spec"], "idempotencyKey": args["idempotency_key"]})
-            require_tenant_service_class(args["spec"].get("serviceClass", ""))
-            no_live_service_provisioner(args["spec"]["serviceClass"])
+                return tenant_control_request("/v1/services", tenant, {"name": args["name"], "spec": request_spec, "idempotencyKey": args["idempotency_key"]})
+            require_tenant_service_class(request_spec.get("serviceClass", ""))
+            no_live_service_provisioner(request_spec["serviceClass"])
         if name == "service_instance_get":
             if args["resource_ref"].startswith(f"service://{tenant}/"):
                 candidate = args["resource_ref"].rsplit("/", 1)[-1]
@@ -2673,7 +2684,60 @@ def call_tool(name: str, args: dict[str, Any], identity: dict[str, Any]) -> Any:
             current = store.get(tenant, args["resource_ref"])
             no_live_service_provisioner(current["service_class"])
         if name == "service_binding_create":
-            current = store.get(tenant, args["resource_ref"])
+            resource_ref = args["resource_ref"]
+            if resource_ref.startswith(f"service://{tenant}/"):
+                candidate = resource_ref.rsplit("/", 1)[-1]
+                try:
+                    controlled = tenant_control_request("/v1/services/" + urllib.parse.quote(candidate, safe=""), tenant)
+                except ValueError:
+                    controlled = None
+                spec, status, meta = ((controlled or {}).get(key) or {} for key in ("spec", "status", "metadata"))
+                if spec.get("serviceClass") == "registry.harbor.v1":
+                    if authenticated_tenant_operator(identity) != tenant:
+                        raise PermissionError("tenant context changed during authorization")
+                    if args["binding_type"] != "kubernetes:image-pull-secret":
+                        raise PermissionError("Harbor provider supports only the published Kubernetes pull-secret binding")
+                    parameters = args.get("parameters") or {}
+                    if set(parameters) != {"namespace", "secretName"}:
+                        raise PermissionError("Harbor pull-secret binding requires namespace and secretName")
+                    namespace = valid_kubernetes_name(str(parameters["namespace"]))
+                    secret_name = valid_kubernetes_name(str(parameters["secretName"]))
+                    owned = tenant_control_request("/v1/namespaces", tenant).get("items", [])
+                    ready = set()
+                    for item in owned:
+                        namespace_spec = item.get("spec", {})
+                        if (namespace_spec.get("tenantRef") != tenant
+                                or namespace_spec.get("operation") != "EnsurePresent"
+                                or item.get("status", {}).get("phase") != "Ready"):
+                            continue
+                        expires_at = namespace_spec.get("expiresAt")
+                        if expires_at:
+                            try:
+                                if datetime.fromisoformat(expires_at.replace("Z", "+00:00")) <= datetime.now(timezone.utc):
+                                    continue
+                            except (TypeError, ValueError):
+                                continue
+                        ready.add(namespace_spec.get("namespaceName"))
+                    if namespace not in ready:
+                        raise PermissionError("namespace is not a Ready namespace owned by the authenticated tenant")
+                    credential_ref = (status.get("access") or {}).get("robotCredentialRef")
+                    if (status.get("phase") != "Ready" or not isinstance(credential_ref, str)
+                            or not credential_ref.startswith(f"credential://harbor/{tenant}/")):
+                        raise PermissionError("Ready tenant Harbor robot credential is required")
+                    projected = credential_store().inject_dockerconfig(
+                        credential_ref, tenant, namespace, secret_name,
+                        urllib.parse.urlparse(HARBOR_URL).netloc,
+                    )
+                    uid = str(meta.get("uid") or candidate)
+                    binding_id = hashlib.sha256(f"{uid}/{namespace}/{secret_name}".encode()).hexdigest()[:32]
+                    return {"bindingRef": f"binding://{tenant}/provider/{binding_id}",
+                            "resourceRef": resource_ref, "bindingType": args["binding_type"],
+                            "namespace": projected["namespace"], "secretName": projected["secret"],
+                            "state": "Ready", "source": "credential-broker",
+                            "credentialMaterialReturned": False}
+                if controlled and spec.get("serviceClass") in LIVE_SERVICE_CLASSES:
+                    no_live_service_provisioner(spec["serviceClass"])
+            current = store.get(tenant, resource_ref)
             no_live_service_provisioner(current["service_class"])
         if name == "service_binding_list":
             return {"tenantRef": tenant, "bindings": service_bindings(tenant, args.get("resource_ref"))}

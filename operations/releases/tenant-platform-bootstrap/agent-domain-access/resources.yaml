@@ -30,7 +30,7 @@ rules:
   verbs: [get, patch, update]
 - apiGroups: [gateway.networking.k8s.io]
   resources: [httproutes]
-  resourceNames: [tenant-billing-auth-center, tenant-billing-read, tenant-credential-redemption, tenant-native-mcp, tenant-self-service-capabilities]
+  resourceNames: [tenant-billing-auth-center, tenant-billing-read, tenant-credential-redemption, tenant-native-mcp, tenant-plugin-mcp, tenant-self-service-capabilities]
   verbs: [get, patch, update]
 - apiGroups: [networking.k8s.io]
   resources: [networkpolicies]

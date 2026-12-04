@@ -20,6 +20,7 @@ ALLOWED = {
     ("gateway.networking.k8s.io/v1", "HTTPRoute", "tenant-billing-read"),
     ("gateway.networking.k8s.io/v1", "HTTPRoute", "tenant-credential-redemption"),
     ("gateway.networking.k8s.io/v1", "HTTPRoute", "tenant-native-mcp"),
+    ("gateway.networking.k8s.io/v1", "HTTPRoute", "tenant-plugin-mcp"),
     ("gateway.networking.k8s.io/v1", "HTTPRoute", "tenant-self-service-capabilities"),
     ("networking.k8s.io/v1", "NetworkPolicy", "admin-api"),
     ("networking.k8s.io/v1", "NetworkPolicy", "postgresql-provider"),

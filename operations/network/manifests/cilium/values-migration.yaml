@@ -13,11 +13,28 @@ image:
   useDigest: true
   pullPolicy: IfNotPresent
 
+# The agent is a node-critical datapath process. Reserve enough CPU for steady
+# endpoint reconciliation and leave bounded burst headroom for policy/xDS
+# updates instead of running it as BestEffort.
+resources:
+  requests:
+    cpu: 500m
+  limits:
+    cpu: "4"
+
+# Short-lived Jobs use a unique job-name label for every execution. That label
+# is not selected by the reviewed network policies, so keep it out of security
+# identities to avoid one identity and endpoint regeneration per Job run.
+labels: '!batch\.kubernetes\.io/job-name$ !job-name$'
+
 nodeSelector:
   kubernetes.io/os: linux
   re8ch.com/cilium-migrate: "true"
 
 envoy:
+  # This pre-v1.20.1 source lock predates the ADS policy-map lifetime fix.
+  # Keep per-resource xDS streams until the image lock is upgraded and soaked.
+  xdsMode: split
   nodeSelector:
     kubernetes.io/os: linux
     re8ch.com/cilium-migrate: "true"

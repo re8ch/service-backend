@@ -29,11 +29,12 @@ var mcpServiceBinding = regexp.MustCompile(`^binding://[A-Za-z0-9._:/-]{1,450}$`
 var standardMCPPrefixes = map[string]bool{"postgresql": true, "registry": true, "observability": true}
 
 type mcpCatalogTool struct {
-	Name         string               `json:"name"`
-	UpstreamName string               `json:"upstreamName,omitempty"`
-	Description  string               `json:"description,omitempty"`
-	InputSchema  map[string]any       `json:"inputSchema,omitempty"`
-	Annotations  *mcp.ToolAnnotations `json:"annotations,omitempty"`
+	SourceSchemaSHA256 string               `json:"sourceSchemaSha256,omitempty"`
+	Name               string               `json:"name"`
+	UpstreamName       string               `json:"upstreamName,omitempty"`
+	Description        string               `json:"description,omitempty"`
+	InputSchema        map[string]any       `json:"inputSchema,omitempty"`
+	Annotations        *mcp.ToolAnnotations `json:"annotations,omitempty"`
 }
 
 type mcpCatalogDefinition struct {
@@ -60,9 +61,11 @@ type mcpCatalogCommand struct {
 }
 
 type mcpCatalogEntry struct {
-	Revision   string               `json:"revision"`
-	State      string               `json:"state"`
-	Definition mcpCatalogDefinition `json:"definition"`
+	DefinitionSHA256   string               `json:"definitionSha256,omitempty"`
+	ActivationSequence int64                `json:"activationSequence,omitempty"`
+	Revision           string               `json:"revision"`
+	State              string               `json:"state"`
+	Definition         mcpCatalogDefinition `json:"definition"`
 }
 
 type mcpCatalogEvent struct {

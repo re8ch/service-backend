@@ -8,6 +8,18 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
+EXPECTED_SITE_IDS = {
+    "aesthete",
+    "anycam",
+    "anysiteonearth",
+    "compocv",
+    "ledger",
+    "phonaid",
+    "pillars-cloud",
+    "re8ch",
+    "siren",
+    "strata-silica",
+}
 
 
 def load_module(name, path):
@@ -27,6 +39,14 @@ def catalog():
 
 def test_public_site_catalog_is_valid():
     validator.validate(catalog())
+
+
+def test_public_site_catalog_contains_the_complete_dual_region_portfolio():
+    sites = catalog()["spec"]["sites"]
+    assert {site["id"] for site in sites} == EXPECTED_SITE_IDS
+    assert all({deployment["region"] for deployment in site["deployments"]} == {"global", "china"}
+               for site in sites)
+    assert sum(len(site["deployments"]) for site in sites) == 20
 
 
 def test_primary_hostname_must_be_declared():
@@ -76,14 +96,22 @@ def test_headlamp_snapshot_is_current():
     }
     compocv = next(site for site in payload["sites"] if site["id"] == "compocv")
     assert {item["id"]: item["status"] for item in compocv["deployments"]} == {
+        "global": "declared-but-missing",
+        "china": "healthy",
+    }
+    aesthete = next(site for site in payload["sites"] if site["id"] == "aesthete")
+    assert {item["id"]: item["status"] for item in aesthete["deployments"]} == {
+        "global": "declared-but-missing",
         "china": "healthy",
     }
 
 
 def test_quality_matrix_contains_all_catalog_deployments():
-    rows = quality.matrix(catalog()["spec"])
-    assert {(row["site"], row["deployment"]) for row in rows} == {
-        ("compocv", "china"),
-        ("re8ch", "global"),
-        ("re8ch", "china"),
+    spec = catalog()["spec"]
+    rows = quality.matrix(spec)
+    expected = {
+        (site["id"], deployment["id"])
+        for site in spec["sites"]
+        for deployment in site["deployments"]
     }
+    assert {(row["site"], row["deployment"]) for row in rows} == expected

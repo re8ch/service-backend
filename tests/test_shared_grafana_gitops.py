@@ -26,11 +26,20 @@ class SharedGrafanaGitOpsTests(unittest.TestCase):
         self.assertIn('{"name":"RE8CH Platform","group":"re8ch:k8s-admins","role":"Admin"}', manifest)
         self.assertNotIn("GF_AUTH_GENERIC_OAUTH_ORG_MAPPING", manifest)
 
+    def test_reviewed_identity_admin_is_reconciled_as_grafana_server_admin(self):
+        manifest = (ROOT / "platform/observability/production/grafana.yaml").read_text()
+        self.assertIn('"serverAdmins":["harry@re8ch.com"]', manifest)
+        self.assertIn('/users/lookup?loginOrEmail=', manifest)
+        self.assertIn('/admin/users/%d/permissions', manifest)
+        self.assertIn('{"isGrafanaAdmin": True}', manifest)
+        self.assertIn("GF_AUTH_GENERIC_OAUTH_SKIP_ORG_ROLE_SYNC", manifest)
+
     def test_web_login_uses_pg_identity_without_overwriting_service_instance_roles(self):
         manifest = (ROOT / "platform/observability/production/grafana.yaml").read_text()
         self.assertIn("name: GF_AUTH_GENERIC_OAUTH_NAME, value: RE8CH User Hub", manifest)
         self.assertIn("name: grafana-pg-identity-oauth, key: client-id", manifest)
         self.assertIn("name: grafana-pg-identity-oauth, key: client-secret", manifest)
+        self.assertIn("GF_AUTH_GENERIC_OAUTH_AUTH_STYLE, value: InHeader", manifest)
         self.assertIn("https://db-rw.re8ch.com/auth/v1/oauth/authorize", manifest)
         self.assertIn("https://db-rw.re8ch.com/auth/v1/oauth/token", manifest)
         self.assertIn("https://db-rw.re8ch.com/auth/v1/oauth/userinfo", manifest)

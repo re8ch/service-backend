@@ -45,6 +45,7 @@ var githubGovernanceCapabilities = map[string]string{
 	"developer-ai":  "GITHUB_DEVELOPER_AI",
 	"identity":      "GITHUB_IDENTITY",
 	"billing":       "GITHUB_BILLING",
+	"source-read":   "GITHUB_SOURCE",
 }
 
 var githubGovernanceName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}$`)

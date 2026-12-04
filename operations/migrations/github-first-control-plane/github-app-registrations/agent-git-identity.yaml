@@ -1,0 +1,68 @@
+apiVersion: coordination.re8ch.com/agent-git-identity/v1alpha1
+kind: AgentGitIdentityDirectory
+metadata:
+  name: centurion-agent-town
+spec:
+  tenantRef: re8ch
+  githubIdentityModel:
+    authorAndCommitter: agent-stalwart-metadata
+    pushAndApiActor: re8ch-enterprise-delivery[bot]
+    pushApp:
+      owner: {type: enterprise, slug: re8ch}
+      slug: re8ch-enterprise-delivery
+      appId: 5684175
+      installation: {targetType: Organization, target: re8ch, installationId: 188596145}
+      credentialRef: secret-broker://github-app/re8ch-enterprise-delivery/private-key
+      tokenTtl: one-hour
+    pullRequestActor: re8ch-enterprise-delivery[bot]
+    githubSeat: none
+    machineUser: prohibited
+    emailAssociation:
+      githubUserAssociation: none
+      rule: Stalwart mailbox metadata MUST NOT be described as a GitHub account.
+    botPresentation:
+      sharedAppSlug: immutable-per-app
+      perCommitSlug: impossible
+      perAgentBotAlternative:
+        supported: true
+        model: one-enterprise-owned-app-per-agent
+        default: rejected-until-shared-app-proven-insufficient
+        cost: app-registration-key-installation-branding-and-rotation-per-agent
+  commitIdentity:
+    gitConfigScope: task-worktree-only
+    authorAndCommitterMustMatch: true
+    forbidNames: [Woomou]
+    emailSource: exact-ready-stalwart-mailbox-readback
+    literalMailboxAddressInGitContract: false
+    signing:
+      commitSignature: workload-key-or-certificate
+      githubVerifiedBadge: not-an-acceptance-criterion-without-a-github-user-key-binding
+      identityEnvelope:
+        format: in-toto-dsse
+        predicateType: https://re8ch.com/attestations/agent-git-identity/v1
+        requiredClaims: [agentRef, mailboxRef, gitName, gitEmailDigest, commitSha, appSlug, installationId, issue, pullRequest]
+        signer: approved-workload-signing-broker
+      verificationCheck: Re8ch Agent Commit Identity
+  quotas:
+    maxConcurrentTaskWorktreesPerAgent: 1
+    maxOpenPullRequestsPerAgent: 2
+    installationTokenMintRatePerAgentPerHour: 12
+    attestationsPerCommit: 1
+  agents:
+  - {agentRef: centurion-aurora, gitName: "Re8ch Agent Aurora", gitEmail: "aurora@re8ch.com", mailboxRef: "tsi://re8ch-default/centurion-aurora-mail", role: coordinator, emailEvidence: "platform/apps/tenant-mcp/agent_session_custody_test.go"}
+  - {agentRef: centurion-pulsar, gitName: "Re8ch Agent Pulsar", mailboxRef: "tsi://re8ch-default/centurion-pulsar-mail", role: research}
+  - {agentRef: centurion-quasar, gitName: "Re8ch Agent Quasar", mailboxRef: "tsi://re8ch-default/centurion-quasar-mail", role: planning}
+  - {agentRef: centurion-nebula, gitName: "Re8ch Agent Nebula", mailboxRef: "tsi://re8ch-default/centurion-nebula-mail", role: implementation}
+  - {agentRef: centurion-magnetar, gitName: "Re8ch Agent Magnetar", mailboxRef: "tsi://re8ch-default/centurion-magnetar-mail", role: review}
+  - {agentRef: centurion-supernova, gitName: "Re8ch Agent Supernova", mailboxRef: "tsi://re8ch-default/centurion-supernova-mail", role: testing}
+  - {agentRef: centurion-eclipse, gitName: "Re8ch Agent Eclipse", mailboxRef: "tsi://re8ch-default/centurion-eclipse-mail", role: security}
+  - {agentRef: centurion-redshift, gitName: "Re8ch Agent Redshift", mailboxRef: "tsi://re8ch-default/centurion-redshift-mail", role: release}
+  - {agentRef: centurion-solaris, gitName: "Re8ch Agent Solaris", mailboxRef: "tsi://re8ch-default/centurion-solaris-mail", role: operations}
+  - {agentRef: centurion-zenith, gitName: "Re8ch Agent Zenith", mailboxRef: "tsi://re8ch-default/centurion-zenith-mail", role: reporting}
+  acceptance:
+    - mailbox-owner-and-address-read-back-from-ready-provider-instance
+    - worktree-git-name-and-email-match-agent-entry
+    - author-and-committer-are-not-a-human-user
+    - push-and-pr-actor-is-re8ch-enterprise-delivery-bot
+    - identity-envelope-check-passes
+    - enterprise-seat-count-unchanged

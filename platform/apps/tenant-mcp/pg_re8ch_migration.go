@@ -141,7 +141,7 @@ func isTenantRuntimeBootstrap(name string, digest any) bool {
 func (s *server) pgRe8chAdminMCP() *mcp.Server {
 	ms := mcp.NewServer(&mcp.Implementation{Name: "re8ch-pg-re8ch-admin", Version: "0.1.0"},
 		&mcp.ServerOptions{Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}}})
-	ms.AddReceivingMiddleware(verifiedMCPSessionIdentity, s.diagnostics().middleware, mcpToolTelemetry.middleware)
+	ms.AddReceivingMiddleware(verifiedMCPSessionIdentity, catalogEpochMiddleware, s.diagnostics().middleware, mcpToolTelemetry.middleware)
 
 	mcp.AddTool(ms, &mcp.Tool{
 		Name:        "pg_re8ch_migration_preview",

@@ -1,0 +1,382 @@
+{
+  "apiVersion": "brand.re8ch.com/v1alpha1",
+  "kind": "PublicBrandPortfolio",
+  "metadata": {
+    "source": "inventory/public-sites.yaml",
+    "sourceApiVersion": "delivery.re8ch.com/v1alpha1",
+    "sourceName": "public-sites",
+    "catalogSha256": "38a61af4db74ce51af3c5dd64705984fae4e7c0c244fe101590ef8b881ca9fb5"
+  },
+  "brands": [
+    {
+      "id": "aesthete",
+      "displayName": "Aesthete",
+      "position": 0,
+      "owner": "aesthete-robotics/aesthete",
+      "repository": "https://github.com/aesthete-robotics/aesthete.git",
+      "lifecycle": {
+        "state": "active",
+        "source": "default"
+      },
+      "visibility": {
+        "products": true,
+        "footer": true
+      },
+      "locales": {
+        "values": [],
+        "source": "unavailable"
+      },
+      "deployments": [
+        {
+          "id": "china",
+          "region": "china",
+          "primaryUrl": "https://cn.aesthete.re8ch.com",
+          "hostnames": [
+            "cn.aesthete.re8ch.com"
+          ]
+        },
+        {
+          "id": "global",
+          "region": "global",
+          "primaryUrl": "https://aesthete.re8ch.com",
+          "hostnames": [
+            "aesthete.re8ch.com"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "compocv",
+      "displayName": "CompoCV",
+      "position": 1,
+      "owner": "compocv/compocv",
+      "repository": "https://github.com/compocv/compocv.git",
+      "lifecycle": {
+        "state": "active",
+        "source": "default"
+      },
+      "visibility": {
+        "products": true,
+        "footer": true
+      },
+      "locales": {
+        "values": [],
+        "source": "unavailable"
+      },
+      "deployments": [
+        {
+          "id": "china",
+          "region": "china",
+          "primaryUrl": "https://cn.compocv.re8ch.com",
+          "hostnames": [
+            "cn.compocv.re8ch.com"
+          ]
+        },
+        {
+          "id": "global",
+          "region": "global",
+          "primaryUrl": "https://compocv.re8ch.com",
+          "hostnames": [
+            "compocv.re8ch.com"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "anycam",
+      "displayName": "Anycam",
+      "position": 2,
+      "owner": "anycam-app/anycam-website",
+      "repository": "https://github.com/anycam-app/anycam-website.git",
+      "lifecycle": {
+        "state": "active",
+        "source": "default"
+      },
+      "visibility": {
+        "products": true,
+        "footer": true
+      },
+      "locales": {
+        "values": [],
+        "source": "unavailable"
+      },
+      "deployments": [
+        {
+          "id": "china",
+          "region": "china",
+          "primaryUrl": "https://cn.anycam.re8ch.com",
+          "hostnames": [
+            "cn.anycam.re8ch.com"
+          ]
+        },
+        {
+          "id": "global",
+          "region": "global",
+          "primaryUrl": "https://anycam.re8ch.com",
+          "hostnames": [
+            "anycam.re8ch.com"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "anysiteonearth",
+      "displayName": "Any Site on Earth",
+      "position": 3,
+      "owner": "anysiteonearth/anysiteonearth-website",
+      "repository": "https://github.com/anysiteonearth/anysiteonearth-website.git",
+      "lifecycle": {
+        "state": "active",
+        "source": "default"
+      },
+      "visibility": {
+        "products": true,
+        "footer": true
+      },
+      "locales": {
+        "values": [],
+        "source": "unavailable"
+      },
+      "deployments": [
+        {
+          "id": "china",
+          "region": "china",
+          "primaryUrl": "https://cn.anysiteonearth.re8ch.com",
+          "hostnames": [
+            "cn.anysiteonearth.re8ch.com"
+          ]
+        },
+        {
+          "id": "global",
+          "region": "global",
+          "primaryUrl": "https://anysiteonearth.re8ch.com",
+          "hostnames": [
+            "anysiteonearth.re8ch.com"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ledger",
+      "displayName": "Ledger",
+      "position": 4,
+      "owner": "lizhang-ledger/ledger-website",
+      "repository": "https://github.com/lizhang-ledger/ledger-website.git",
+      "lifecycle": {
+        "state": "active",
+        "source": "default"
+      },
+      "visibility": {
+        "products": true,
+        "footer": true
+      },
+      "locales": {
+        "values": [],
+        "source": "unavailable"
+      },
+      "deployments": [
+        {
+          "id": "china",
+          "region": "china",
+          "primaryUrl": "https://cn.ledger.re8ch.com",
+          "hostnames": [
+            "cn.ledger.re8ch.com"
+          ]
+        },
+        {
+          "id": "global",
+          "region": "global",
+          "primaryUrl": "https://ledger.re8ch.com",
+          "hostnames": [
+            "ledger.re8ch.com"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "phonaid",
+      "displayName": "Phonaid",
+      "position": 5,
+      "owner": "phonaid/phonaid-website",
+      "repository": "https://github.com/phonaid/phonaid-website.git",
+      "lifecycle": {
+        "state": "active",
+        "source": "default"
+      },
+      "visibility": {
+        "products": true,
+        "footer": true
+      },
+      "locales": {
+        "values": [],
+        "source": "unavailable"
+      },
+      "deployments": [
+        {
+          "id": "china",
+          "region": "china",
+          "primaryUrl": "https://cn.phonaid.re8ch.com",
+          "hostnames": [
+            "cn.phonaid.re8ch.com"
+          ]
+        },
+        {
+          "id": "global",
+          "region": "global",
+          "primaryUrl": "https://phonaid.com",
+          "hostnames": [
+            "phonaid.com"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pillars-cloud",
+      "displayName": "Pillars Cloud",
+      "position": 6,
+      "owner": "pillars-infra/cluster-website",
+      "repository": "https://github.com/pillars-infra/cluster-website.git",
+      "lifecycle": {
+        "state": "active",
+        "source": "default"
+      },
+      "visibility": {
+        "products": true,
+        "footer": true
+      },
+      "locales": {
+        "values": [],
+        "source": "unavailable"
+      },
+      "deployments": [
+        {
+          "id": "china",
+          "region": "china",
+          "primaryUrl": "https://cn.cluster.re8ch.com",
+          "hostnames": [
+            "cn.cluster.re8ch.com"
+          ]
+        },
+        {
+          "id": "global",
+          "region": "global",
+          "primaryUrl": "https://cluster.re8ch.com",
+          "hostnames": [
+            "cluster.re8ch.com"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "siren",
+      "displayName": "Siren",
+      "position": 7,
+      "owner": "siren-observer/observable-website",
+      "repository": "https://github.com/siren-observer/observable-website.git",
+      "lifecycle": {
+        "state": "active",
+        "source": "default"
+      },
+      "visibility": {
+        "products": true,
+        "footer": true
+      },
+      "locales": {
+        "values": [],
+        "source": "unavailable"
+      },
+      "deployments": [
+        {
+          "id": "china",
+          "region": "china",
+          "primaryUrl": "https://cn.observable.re8ch.com",
+          "hostnames": [
+            "cn.observable.re8ch.com"
+          ]
+        },
+        {
+          "id": "global",
+          "region": "global",
+          "primaryUrl": "https://observable.re8ch.com",
+          "hostnames": [
+            "observable.re8ch.com"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "strata-silica",
+      "displayName": "Strata Silica",
+      "position": 8,
+      "owner": "strata-silica/image-website",
+      "repository": "https://github.com/strata-silica/image-website.git",
+      "lifecycle": {
+        "state": "active",
+        "source": "default"
+      },
+      "visibility": {
+        "products": true,
+        "footer": true
+      },
+      "locales": {
+        "values": [],
+        "source": "unavailable"
+      },
+      "deployments": [
+        {
+          "id": "china",
+          "region": "china",
+          "primaryUrl": "https://cn.image.re8ch.com",
+          "hostnames": [
+            "cn.image.re8ch.com"
+          ]
+        },
+        {
+          "id": "global",
+          "region": "global",
+          "primaryUrl": "https://image.re8ch.com",
+          "hostnames": [
+            "image.re8ch.com"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "re8ch",
+      "displayName": "RE8CH",
+      "position": 9,
+      "owner": "biziops/re8ch-corporate-site",
+      "repository": "https://github.com/biziops/re8ch-corporate-site.git",
+      "lifecycle": {
+        "state": "active",
+        "source": "default"
+      },
+      "visibility": {
+        "products": true,
+        "footer": true
+      },
+      "locales": {
+        "values": [],
+        "source": "unavailable"
+      },
+      "deployments": [
+        {
+          "id": "china",
+          "region": "china",
+          "primaryUrl": "https://www.re8ch.com",
+          "hostnames": [
+            "www.re8ch.com"
+          ]
+        },
+        {
+          "id": "global",
+          "region": "global",
+          "primaryUrl": "https://re8ch.com",
+          "hostnames": [
+            "re8ch.com"
+          ]
+        }
+      ]
+    }
+  ]
+}

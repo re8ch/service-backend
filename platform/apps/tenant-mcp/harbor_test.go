@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -57,5 +58,32 @@ func TestHarborPathAndSecretRedaction(t *testing.T) {
 	}
 	if object(items[0])["secret"] != "[REDACTED]" {
 		t.Fatal("Harbor secret was not redacted")
+	}
+}
+
+func TestPrivateSourceCredentialIsTenantAndRepositoryBound(t *testing.T) {
+	args := map[string]any{"credential_ref": "credential://harbor/acme/" + strings.Repeat("a", 32), "source_credential_ref": "credential://github-source/acme/" + strings.Repeat("b", 32), "context": "https://github.com/re8ch/private-app.git", "repository": "app", "tag": "v1", "idempotency_key": "private-build-1"}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		if payload["sourceCredentialRef"] != args["source_credential_ref"] {
+			t.Fatalf("opaque source credential was not projected: %v", payload)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"operationId": "op-private", "state": "Pending"})
+	}))
+	defer server.Close()
+	t.Setenv("HARBOR_SUPPLY_CHAIN_URL", server.URL)
+	t.Setenv("HARBOR_SUPPLY_CHAIN_TOKEN", "test-token")
+	if _, err := startBuild(context.Background(), "acme", "acme", args); err != nil {
+		t.Fatal(err)
+	}
+	args["source_credential_ref"] = "credential://github-source/other/" + strings.Repeat("b", 32)
+	if _, err := startBuild(context.Background(), "acme", "acme", args); err == nil {
+		t.Fatal("foreign source credential was accepted")
+	}
+	args["source_credential_ref"] = "credential://github-source/acme/" + strings.Repeat("b", 32)
+	args["context"] = "https://example.test/private.git"
+	if _, err := startBuild(context.Background(), "acme", "acme", args); err == nil {
+		t.Fatal("source credential was sent to an unapproved host")
 	}
 }

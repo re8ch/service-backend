@@ -29,6 +29,7 @@ AUTONOMOUS = {"networking", "identity-access", "agent-runtime", "observability-m
 DEFERRED_SSA: set[str] = set()
 OUTPUT = ROOT / "operations/releases/main-domain-ssa"
 CONTRACTS = ROOT / "contracts/releases/main-domain"
+PRESERVED_CONTRACTS = {"main-tenant-runtime-platform-bootstrap-admission.yaml"}
 LEGACY = ROOT / "clusters/re8ch/domains/main-legacy"
 RBAC = ROOT / "clusters/re8ch/components/ops/github-actions-main-domain-executor-rbac.yaml"
 AUTHORITY = ROOT / "operations/releases/static-domain-authority.yaml"
@@ -272,6 +273,7 @@ def compile_outputs() -> dict[Path, str]:
             "main-operations-ui-headlamp": "apps/Deployment/headlamp/headlamp",
             "main-tenant-runtime-ai-operations": "apps/Deployment/ai-operations/re8ch-cloud-platform",
             "main-tenant-runtime-scheduling-system": "apps/Deployment/scheduling-system/penrose-controller",
+            "main-operations-ui-comfy-agent": "apps/Deployment/comfy-agent/comfyui-amd",
         }
         if name in reviewed_takeovers:
             contract["spec"]["authorization"]["forceConflictObjects"] = [reviewed_takeovers[name]]
@@ -281,6 +283,13 @@ def compile_outputs() -> dict[Path, str]:
             if name == "main-tenant-runtime-ai-operations":
                 contract["spec"]["authorization"]["forceConflictObjects"].append(
                     "core/ConfigMap/ai-operations/cloud-cluster-bindings")
+            if name == "main-operations-ui-comfy-agent":
+                contract["spec"]["authorization"]["forceConflictObjects"].extend([
+                    "apps/Deployment/comfy-agent/comfyui-agent-r640",
+                    "core/ConfigMap/comfy-agent/comfyui-agent",
+                    "core/Service/comfy-agent/comfyui-agent",
+                    "core/Service/comfy-agent/comfyui-amd",
+                ])
         if cluster:
             # Cluster bootstrap remains update-only by default. The sole creation
             # exception is Namespace/gitops-system: Kubernetes cannot constrain a
@@ -291,12 +300,20 @@ def compile_outputs() -> dict[Path, str]:
                 and any(item["kind"] == "Namespace" and item["metadata"]["name"] == "gitops-system"
                         for item in items)
             )
+        if name == "main-tenant-runtime-ai-operations":
+            # The journal PVC and first-install objects are seeded by reviewed
+            # platform ownership (#3712), never self-created by the publisher.
+            contract["spec"]["authorization"]["requireExisting"] = True
         files[CONTRACTS / f"{name}.yaml"] = yaml.safe_dump(contract, sort_keys=False)
         state_name = state_configmap_name(name)
         retirement_items = [{"apiVersion": ref["apiVersion"], "kind": ref["kind"],
                              "metadata": {"name": ref["name"], "namespace": ref["namespace"]}}
                             for ref in retirement_refs]
         namespaced_rules = role_rules([] if cluster else items + retirement_items, state_name, allow_delete=prune)
+        if name == "main-tenant-runtime-ai-operations":
+            for rule in namespaced_rules:
+                if rule["resources"] == ["persistentvolumeclaims"]:
+                    rule["verbs"] = ["get", "patch", "update"]
         if name in retired:
             for rule in namespaced_rules:
                 rule["verbs"] = ["get"]
@@ -357,6 +374,20 @@ def compile_outputs() -> dict[Path, str]:
     return files
 
 
+def write_outputs(expected: dict[Path, str]) -> None:
+    preserved = {
+        path: path.read_text()
+        for name in PRESERVED_CONTRACTS
+        if (path := CONTRACTS / name).is_file()
+    }
+    for directory in (OUTPUT, CONTRACTS, LEGACY):
+        if directory.exists():
+            shutil.rmtree(directory)
+    for path, content in (preserved | expected).items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
@@ -368,12 +399,7 @@ def main() -> int:
         if stale:
             raise SystemExit("stale main-domain SSA outputs:\n" + "\n".join(stale))
         return 0
-    for directory in (OUTPUT, CONTRACTS, LEGACY):
-        if directory.exists():
-            shutil.rmtree(directory)
-    for path, content in expected.items():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content)
+    write_outputs(expected)
     return 0
 
 

@@ -801,6 +801,7 @@ rules:
   resourceNames:
   - cloud-receipt-intake
   - re8ch-cloud-platform
+  - re8ch-release-journal
   - re8ch-ssh-broker
   - stagehand-service
   resources:
@@ -1128,6 +1129,30 @@ rules:
   - ssa-state-networking-native-codex-platform
   resources:
   - configmaps
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: github-actions-release-observer
+  namespace: comfy-agent
+rules:
+- apiGroups:
+  - ""
+  resourceNames:
+  - ssa-state-main-operations-ui-comfy-agent
+  resources:
+  - configmaps
+  verbs:
+  - get
+- apiGroups:
+  - apps
+  resourceNames:
+  - comfyui-agent-r640
+  - comfyui-amd
+  resources:
+  - deployments
   verbs:
   - get
 ---
@@ -1688,6 +1713,29 @@ rules:
   - apps
   resourceNames:
   - mcp-registry
+  resources:
+  - deployments
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: github-actions-release-observer
+  namespace: music-control
+rules:
+- apiGroups:
+  - ""
+  resourceNames:
+  - ssa-state-main-operations-ui-music-control
+  resources:
+  - configmaps
+  verbs:
+  - get
+- apiGroups:
+  - apps
+  resourceNames:
+  - music-control
   resources:
   - deployments
   verbs:
@@ -2812,6 +2860,20 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: github-actions-release-observer
+  namespace: comfy-agent
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: github-actions-release-observer
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:credential-contract:node-observer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: github-actions-release-observer
   namespace: cosyvoice
 roleRef:
   apiGroup: rbac.authorization.k8s.io
@@ -3124,6 +3186,20 @@ kind: RoleBinding
 metadata:
   name: github-actions-release-observer
   namespace: mcp-registry
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: github-actions-release-observer
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:credential-contract:node-observer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: github-actions-release-observer
+  namespace: music-control
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -19529,6 +19605,23 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
+  labels:
+    app.kubernetes.io/name: identity-egress
+  name: identity-egress-gitops-headless
+  namespace: egress-fabric
+spec:
+  clusterIP: None
+  ports:
+  - name: proxy
+    port: 17893
+    protocol: TCP
+    targetPort: proxy
+  selector:
+    app.kubernetes.io/name: identity-egress
+---
+apiVersion: v1
+kind: Service
+metadata:
   name: mihomo-egress
   namespace: egress-fabric
 spec:
@@ -22123,6 +22216,7 @@ metadata:
 spec:
   defaults:
     endpoint-policy-update-timeout: 60s
+    hubble-event-queue-size: "32768"
   nodeSelector:
     matchLabels:
       kubernetes.io/hostname: r640
@@ -25718,6 +25812,29 @@ spec:
   policyTypes:
   - Ingress
   - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: identity-egress-agent-town
+  namespace: egress-fabric
+spec:
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: tenant-infrastructure
+      podSelector:
+        matchLabels:
+          app: agent-federation-controller
+    ports:
+    - port: 17893
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: identity-egress
+  policyTypes:
+  - Ingress
 ---
 apiVersion: operator.victoriametrics.com/v1beta1
 kind: VMPodScrape

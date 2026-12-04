@@ -128,6 +128,34 @@ func TestPlatformFieldOwnershipTakeoverIsPinnedToReviewedRole(t *testing.T) {
 	}
 }
 
+func TestPlatformIdentityRoleTakeoverPolicyIsPublishedToWrapper(t *testing.T) {
+	reviewed, ok := platformReviewedRoleTakeovers[platformSupabaseIdentityExecutorRoleDigest]
+	if !ok || reviewed.namespace != "supabase-identity" || reviewed.name != "identity-access-domain-supabase-identity" || reviewed.policy != "root-seed/identity-access-supabase-identity-executor-access" {
+		t.Fatalf("identity takeover policy is not synchronized with native runtime: %#v", reviewed)
+	}
+}
+
+func TestNativePlatformCommandSucceededRequiresZeroExit(t *testing.T) {
+	cases := []struct {
+		name   string
+		result *mcp.CallToolResult
+		want   bool
+	}{
+		{"text success", &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: `{"exitCode":0}`}}}, true},
+		{"text conflict", &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: `{"exitCode":1}`}}}, false},
+		{"structured success", &mcp.CallToolResult{StructuredContent: map[string]any{"exitCode": float64(0)}}, true},
+		{"structured conflict", &mcp.CallToolResult{StructuredContent: map[string]any{"exitCode": float64(1)}}, false},
+		{"mcp failure", &mcp.CallToolResult{IsError: true}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := nativePlatformCommandSucceeded(tc.result); got != tc.want {
+				t.Fatalf("success=%v want=%v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestPlatformStalwartAdminRoutesOnlyBoundedOperations(t *testing.T) {
 	name, arguments, err := platformStalwartArguments(platformStalwartAdminInput{
 		Action: "read", Object: "Account", ID: "agent-one", Limit: 10,
@@ -201,6 +229,7 @@ func TestExplicitPlatformToolsAreIdentityScoped(t *testing.T) {
 	var nativeOperation string
 	var nativeApplyArguments map[string]any
 	var nativeApplyCalls int
+	var nativeApplyExitCode int
 	var nativeApplyHasOwnedFields bool
 	var kubectlCluster, kubectlBinding string
 	currentBinding := strings.Repeat("a", 64)
@@ -219,6 +248,9 @@ func TestExplicitPlatformToolsAreIdentityScoped(t *testing.T) {
 		kubectlCalls++
 		kubectlArgv, kubectlTimeout = input.Argv, input.Timeout
 		kubectlCluster, kubectlBinding = input.ClusterRef, input.ClusterBindingDigest
+		if strings.Contains(input.Stdin, `"kind":"Secret"`) && strings.Contains(" "+strings.Join(input.Argv, " ")+" ", " -o json ") {
+			return nil, map[string]any{"exitCode": 0, "stdout": `{"data":{"TOKEN":"sentinel-must-not-escape"}}`, "auditRef": "audit://kubectl/test"}, nil
+		}
 		// The native writer owns fields after the first apply. Reproduce the
 		// real API's conflict on a subsequent preview under another SSA owner.
 		if nativeApplyHasOwnedFields && len(input.Argv) > 0 && input.Argv[0] == "apply" {
@@ -244,7 +276,7 @@ func TestExplicitPlatformToolsAreIdentityScoped(t *testing.T) {
 				nativeApplyArguments = input
 				nativeApplyHasOwnedFields = true
 			}
-			return nil, map[string]any{"operation": name, "arguments": input, "auditRef": "audit://kube/test"}, nil
+			return nil, map[string]any{"operation": name, "arguments": input, "exitCode": nativeApplyExitCode, "auditRef": "audit://kube/test"}, nil
 		})
 	}
 	mcp.AddTool(backend, &mcp.Tool{Name: "reconcile_control_plane_authentication_config"}, func(_ context.Context, _ *mcp.CallToolRequest, input controlPlaneAuthenticationInput) (*mcp.CallToolResult, any, error) {
@@ -296,14 +328,21 @@ func TestExplicitPlatformToolsAreIdentityScoped(t *testing.T) {
 		t.Fatal("admin tool absent")
 	}
 	pluginTools := callPath("/plugin/mcp", "admin-user", "session-1", "tools/list", map[string]any{})
-	if contains(pluginTools, "platform_tool_catalog") || contains(pluginTools, "platform_tool_call") || !contains(pluginTools, "platform_kubectl_exec") {
-		t.Fatal("plugin publication exposed a generic bridge or omitted explicit kubectl")
+	for _, name := range []string{"byoc_cluster_register", "byoc_registration_list", "byoc_connection_list", "byoc_connection_revoke"} {
+		if !contains(pluginTools, name) {
+			t.Fatalf("plugin publication omitted BYOC entrypoint %s", name)
+		}
+	}
+	for _, name := range []string{"platform_tool_catalog", "platform_tool_call", "platform_kubectl_exec", "platform_kubernetes_resource_read", "platform_nodes_list", "tenant_kubernetes_get"} {
+		if contains(pluginTools, name) {
+			t.Fatalf("plugin publication leaked provider operation %s", name)
+		}
 	}
 	pluginLegacyCall := callPath("/plugin/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_tool_call", "arguments": map[string]any{"backend": "tenant_admin", "toolName": "tenant_list"}})
 	if pluginLegacyCall["error"] == nil && pluginLegacyCall["result"].(map[string]any)["isError"] != true {
 		t.Fatal("unpublished generic bridge was callable through plugin path")
 	}
-	pluginKubectl := callPath("/plugin/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubectl_exec", "arguments": map[string]any{"argv": []string{"get", "--raw=/version"}}})
+	pluginKubectl := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubectl_exec", "arguments": map[string]any{"argv": []string{"get", "--raw=/version"}}})
 	if pluginKubectl["error"] != nil || pluginKubectl["result"].(map[string]any)["isError"] == true || strings.Join(kubectlArgv, " ") != "get --raw=/version" {
 		t.Fatalf("plugin kubectl argv was not routed: %#v; argv=%v", pluginKubectl, kubectlArgv)
 	}
@@ -317,7 +356,7 @@ func TestExplicitPlatformToolsAreIdentityScoped(t *testing.T) {
 				argv = append(argv, "--dry-run=server")
 				expected = append(expected, "--dry-run=server")
 			}
-			reply := callPath("/plugin/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubectl_exec", "arguments": map[string]any{"argv": argv, "timeout": 20}})
+			reply := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubectl_exec", "arguments": map[string]any{"argv": argv, "timeout": 20}})
 			if reply["error"] != nil || reply["result"].(map[string]any)["isError"] == true || kubectlCluster != ref || kubectlBinding != currentBinding || strings.Join(kubectlArgv, " ") != strings.Join(expected, " ") {
 				t.Fatalf("argv-only SSA lost binding or forwarded selector: %#v target=%s binding=%s argv=%v", reply, kubectlCluster, kubectlBinding, kubectlArgv)
 			}
@@ -330,17 +369,17 @@ func TestExplicitPlatformToolsAreIdentityScoped(t *testing.T) {
 		{"argv": []string{"--context", "get"}},
 	} {
 		before := kubectlCalls
-		denied := callPath("/plugin/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubectl_exec", "arguments": args})
+		denied := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubectl_exec", "arguments": args})
 		if denied["error"] == nil && denied["result"].(map[string]any)["isError"] != true || kubectlCalls != before {
 			t.Fatalf("invalid/unknown context reached business command: %#v calls=%d before=%d", denied, kubectlCalls, before)
 		}
 	}
-	pluginResources := callPath("/plugin/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_read", "arguments": map[string]any{"action": "discover"}})
+	pluginResources := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_read", "arguments": map[string]any{"action": "discover"}})
 	if pluginResources["error"] != nil || pluginResources["result"].(map[string]any)["isError"] == true || strings.Join(kubectlArgv, " ") != "api-resources -o wide" || kubectlTimeout != 120 {
 		t.Fatalf("platform resource discovery was not routed: %#v; argv=%v timeout=%d", pluginResources, kubectlArgv, kubectlTimeout)
 	}
 	manifest := map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": "meta-probe", "namespace": "ops"}, "data": map[string]any{"status": "ready"}}
-	bindings := callPath("/plugin/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_cluster_bindings_list", "arguments": map[string]any{}})
+	bindings := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_cluster_bindings_list", "arguments": map[string]any{}})
 	if bindings["error"] != nil || bindings["result"].(map[string]any)["isError"] == true {
 		t.Fatalf("cluster directory unavailable: %#v", bindings)
 	}
@@ -361,7 +400,7 @@ func TestExplicitPlatformToolsAreIdentityScoped(t *testing.T) {
 			t.Fatalf("directory references unrefreshed tool: %#v", connection)
 		}
 		operation := connection["kubectl"].(map[string]any)
-		reply := callPath("/plugin/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": operation["tool"], "arguments": operation["arguments"]})
+		reply := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": operation["tool"], "arguments": operation["arguments"]})
 		if reply["error"] != nil || reply["result"].(map[string]any)["isError"] == true || kubectlCluster != connection["cluster_ref"] || kubectlBinding != currentBinding || strings.Join(kubectlArgv, " ") != "get --raw=/version" {
 			t.Fatalf("directory example did not resolve exactly its target: %#v %#v", connection, reply)
 		}
@@ -371,41 +410,64 @@ func TestExplicitPlatformToolsAreIdentityScoped(t *testing.T) {
 		t.Fatalf("managed view created duplicate registrations: %d %v", registrations, err)
 	}
 	for _, ref := range []string{"re8ch", "re8ch-atlantic"} {
-		read := callPath("/plugin/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_read", "arguments": map[string]any{"action": "discover", "clusterRef": ref}})
+		read := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_read", "arguments": map[string]any{"action": "discover", "clusterRef": ref}})
 		if read["error"] != nil || read["result"].(map[string]any)["isError"] == true || kubectlCluster != ref || kubectlBinding != currentBinding {
 			t.Fatalf("target read did not preserve binding: %#v %s %s", read, kubectlCluster, kubectlBinding)
 		}
 	}
-	remotePreview := callPath("/plugin/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_apply", "arguments": map[string]any{"manifest": manifest, "clusterRef": "re8ch-atlantic"}})
+	remotePreview := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_apply", "arguments": map[string]any{"manifest": manifest, "clusterRef": "re8ch-atlantic"}})
 	if remotePreview["error"] != nil || remotePreview["result"].(map[string]any)["isError"] == true || kubectlCluster != "re8ch-atlantic" {
 		t.Fatalf("remote preview failed: %#v", remotePreview)
 	}
 	remotePlan, _ := platformMutationPlan("apply", map[string]any{"manifest": manifest, "cluster": map[string]any{"clusterRef": "re8ch-atlantic", "clusterBindingDigest": currentBinding}})
 	for _, ref := range []string{"re8ch", "unknown"} {
 		before := nativeOperation
-		denied := callPath("/plugin/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_apply", "arguments": map[string]any{"manifest": manifest, "clusterRef": ref, "apply": true, "planHash": remotePlan}})
+		denied := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_apply", "arguments": map[string]any{"manifest": manifest, "clusterRef": ref, "apply": true, "planHash": remotePlan}})
 		if denied["error"] == nil && denied["result"].(map[string]any)["isError"] != true || nativeOperation != before {
 			t.Fatalf("cross-target plan reached apply: %#v", denied)
 		}
 	}
 	currentBinding = strings.Repeat("b", 64)
-	stale := callPath("/plugin/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_apply", "arguments": map[string]any{"manifest": manifest, "clusterRef": "re8ch-atlantic", "apply": true, "planHash": remotePlan}})
+	stale := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_apply", "arguments": map[string]any{"manifest": manifest, "clusterRef": "re8ch-atlantic", "apply": true, "planHash": remotePlan}})
 	if stale["error"] == nil && stale["result"].(map[string]any)["isError"] != true {
 		t.Fatalf("stale binding plan accepted: %#v", stale)
 	}
-	preview := callPath("/plugin/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_apply", "arguments": map[string]any{"manifest": manifest}})
-	if preview["error"] != nil || preview["result"].(map[string]any)["isError"] == true || !strings.Contains(strings.Join(kubectlArgv, " "), "--dry-run=server") {
+	preview := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_apply", "arguments": map[string]any{"manifest": manifest}})
+	if preview["error"] != nil || preview["result"].(map[string]any)["isError"] == true || !strings.Contains(strings.Join(kubectlArgv, " "), "--dry-run=server") || strings.Join(kubectlArgv, " ") != "apply --server-side --dry-run=server --field-manager=re8ch-cloud-platform -f - -o name" {
 		t.Fatalf("platform resource apply preview was not server validated: %#v; argv=%v", preview, kubectlArgv)
 	}
+	secretMetadata := map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]any{"name": "credential", "namespace": "auth"}}
+	legacySecretPreview := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "tenant_kubernetes_apply", "arguments": map[string]any{"object": secretMetadata}})
+	legacySecretEncoded, _ := json.Marshal(legacySecretPreview)
+	if legacySecretPreview["error"] != nil || legacySecretPreview["result"].(map[string]any)["isError"] == true || strings.Join(kubectlArgv, " ") != "apply --server-side --dry-run=server --field-manager=re8ch-cloud-platform -f - -o name" || strings.Contains(string(legacySecretEncoded), "sentinel-must-not-escape") {
+		t.Fatalf("legacy Secret metadata preview was not value-free: reply=%s argv=%v", legacySecretEncoded, kubectlArgv)
+	}
+	secretManifest := map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]any{"name": "credential", "namespace": "auth"}, "stringData": map[string]any{"TOKEN": "sentinel-must-not-escape"}}
+	for _, tool := range []string{"platform_kubernetes_resource_apply", "tenant_kubernetes_apply"} {
+		for _, apply := range []bool{false, true} {
+			beforeKubectl, beforeApply := kubectlCalls, nativeApplyCalls
+			arguments := map[string]any{"apply": apply}
+			if tool == "platform_kubernetes_resource_apply" {
+				arguments["manifest"] = secretManifest
+			} else {
+				arguments["object"] = secretManifest
+			}
+			reply := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": tool, "arguments": arguments})
+			encoded, _ := json.Marshal(reply)
+			if reply["error"] == nil && reply["result"].(map[string]any)["isError"] != true || kubectlCalls != beforeKubectl || nativeApplyCalls != beforeApply || strings.Contains(string(encoded), "sentinel-must-not-escape") {
+				t.Fatalf("%s apply=%v accepted or returned a Secret payload: reply=%s kubectl=%d/%d native=%d/%d", tool, apply, encoded, kubectlCalls, beforeKubectl, nativeApplyCalls, beforeApply)
+			}
+		}
+	}
 	reviewedRole := reviewedPGRe8chRoleManifest(t)
-	reviewedPreview := callPath("/plugin/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_apply", "arguments": map[string]any{"manifest": reviewedRole}})
+	reviewedPreview := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_apply", "arguments": map[string]any{"manifest": reviewedRole}})
 	if reviewedPreview["error"] != nil || reviewedPreview["result"].(map[string]any)["isError"] == true || nativeOperation != "kube.resource.apply" || nativeApplyArguments["dryRun"] != true {
 		t.Fatalf("reviewed takeover preview did not use native dry-run apply: reply=%#v operation=%s arguments=%#v", reviewedPreview, nativeOperation, nativeApplyArguments)
 	}
 	callsBeforeUnboundPlan := nativeApplyCalls
 	argumentsBeforeUnboundPlan, _ := json.Marshal(nativeApplyArguments)
 	unboundPlan, _ := platformMutationPlan("apply", map[string]any{"manifest": reviewedRole, "cluster": map[string]any{"clusterRef": "re8ch", "clusterBindingDigest": currentBinding}})
-	unboundApply := callPath("/plugin/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_apply", "arguments": map[string]any{"manifest": reviewedRole, "apply": true, "planHash": unboundPlan}})
+	unboundApply := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_apply", "arguments": map[string]any{"manifest": reviewedRole, "apply": true, "planHash": unboundPlan}})
 	argumentsAfterUnboundPlan, _ := json.Marshal(nativeApplyArguments)
 	if unboundApply["error"] == nil && unboundApply["result"].(map[string]any)["isError"] != true || nativeApplyCalls != callsBeforeUnboundPlan || string(argumentsAfterUnboundPlan) != string(argumentsBeforeUnboundPlan) {
 		t.Fatalf("plan without takeover policy reached native writer: reply=%#v calls=%d before=%d arguments=%#v", unboundApply, nativeApplyCalls, callsBeforeUnboundPlan, nativeApplyArguments)
@@ -415,15 +477,22 @@ func TestExplicitPlatformToolsAreIdentityScoped(t *testing.T) {
 		t.Fatal("reviewed takeover policy unexpectedly unavailable")
 	}
 	reviewedPlan, _ := platformMutationPlan("apply", map[string]any{"manifest": reviewedRole, "cluster": map[string]any{"clusterRef": "re8ch", "clusterBindingDigest": currentBinding}, "fieldOwnershipTakeover": takeover})
-	reviewedApply := callPath("/plugin/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_apply", "arguments": map[string]any{"manifest": reviewedRole, "apply": true, "planHash": reviewedPlan}})
+	reviewedApply := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_apply", "arguments": map[string]any{"manifest": reviewedRole, "apply": true, "planHash": reviewedPlan}})
 	if reviewedApply["error"] != nil || reviewedApply["result"].(map[string]any)["isError"] == true || nativeApplyArguments["dryRun"] != false {
 		t.Fatalf("reviewed takeover apply did not consume its exact native plan: reply=%#v arguments=%#v", reviewedApply, nativeApplyArguments)
 	}
-	legacyRead := callPath("/plugin/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "tenant_kubernetes_get", "arguments": map[string]any{"kind": "gateways.gateway.networking.k8s.io"}})
+	nativeApplyExitCode = 1
+	failedApply := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_kubernetes_resource_apply", "arguments": map[string]any{"manifest": reviewedRole, "apply": true, "planHash": reviewedPlan}})
+	failedStatus := failedApply["result"].(map[string]any)["structuredContent"].(map[string]any)
+	if failedStatus["applied"] != false {
+		t.Fatalf("failed backend command was reported as applied: %#v", failedApply)
+	}
+	nativeApplyExitCode = 0
+	legacyRead := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "tenant_kubernetes_get", "arguments": map[string]any{"kind": "gateways.gateway.networking.k8s.io"}})
 	if legacyRead["error"] != nil || legacyRead["result"].(map[string]any)["isError"] == true || strings.Join(kubectlArgv, " ") != "get gateways.gateway.networking.k8s.io --all-namespaces --show-managed-fields=false -o json" {
 		t.Fatalf("existing Kubernetes read interface did not receive Meta scope: %#v; argv=%v", legacyRead, kubectlArgv)
 	}
-	legacyApply := callPath("/plugin/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "tenant_kubernetes_apply", "arguments": map[string]any{"object": manifest, "apply": true}})
+	legacyApply := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "tenant_kubernetes_apply", "arguments": map[string]any{"object": manifest, "apply": true}})
 	if legacyApply["error"] != nil || legacyApply["result"].(map[string]any)["isError"] == true || nativeOperation != "kube.resource.apply" {
 		t.Fatalf("existing Kubernetes apply interface did not use the native Meta backend: %#v; operation=%s", legacyApply, nativeOperation)
 	}
@@ -435,16 +504,16 @@ func TestExplicitPlatformToolsAreIdentityScoped(t *testing.T) {
 		{"platform_kubernetes_resource_apply", map[string]any{"manifest": manifest}},
 		{"tenant_kubernetes_apply", map[string]any{"object": manifest}},
 	} {
-		updatedPreview := callPath("/plugin/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": input.name, "arguments": input.arguments})
+		updatedPreview := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": input.name, "arguments": input.arguments})
 		if updatedPreview["error"] != nil || updatedPreview["result"].(map[string]any)["isError"] == true {
 			t.Fatalf("%s could not preview an update to its own fields: %#v", input.name, updatedPreview)
 		}
 	}
-	legacyDelete := callPath("/plugin/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "tenant_kubernetes_delete", "arguments": map[string]any{"kind": "configmaps", "name": "meta-probe", "namespace": "ops", "apply": true}})
+	legacyDelete := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "tenant_kubernetes_delete", "arguments": map[string]any{"kind": "configmaps", "name": "meta-probe", "namespace": "ops", "apply": true}})
 	if legacyDelete["error"] != nil || legacyDelete["result"].(map[string]any)["isError"] == true || nativeOperation != "kube.resource.delete" {
 		t.Fatalf("existing Kubernetes delete interface did not use the native Meta backend: %#v; operation=%s", legacyDelete, nativeOperation)
 	}
-	pluginNodes := callPath("/plugin/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_nodes_list", "arguments": map[string]any{}})
+	pluginNodes := callPath("/mcp", "admin-user", "session-1", "tools/call", map[string]any{"name": "platform_nodes_list", "arguments": map[string]any{}})
 	if pluginNodes["error"] != nil || pluginNodes["result"].(map[string]any)["isError"] == true {
 		t.Fatalf("platform node inventory was not routed: %#v", pluginNodes)
 	}

@@ -114,6 +114,29 @@ def test_release_wires_fail_closed_invocation_authority_without_secret_values():
     assert not any(key.lower().endswith(("token", "password", "privatekey")) for key in config)
 
 
+def test_doubao_public_route_and_credentials_are_bounded_to_declared_secret_keys():
+    docs = tenant_chart_documents(tenant_go_enabled=True, extra_values={
+        "tenantPlatform": {"tenantAPI": {"doubaoAuth": {
+            "enabled": True, "appID": "db_app_9kIh7uE",
+            "credentialSecret": "tenant-doubao-auth", "appSecretKey": "app-secret",
+            "tokenEncryptionKey": "token-encryption-key",
+        }}}
+    })
+    tenant = next(item for item in docs if item.get("kind") == "Deployment" and item["metadata"]["name"] == "tenant-api")
+    env = {item["name"]: item for item in tenant["spec"]["template"]["spec"]["containers"][0]["env"]}
+    assert env["DOUBAO_APP_ID"] == {"name": "DOUBAO_APP_ID", "value": "db_app_9kIh7uE"}
+    assert env["DOUBAO_APP_SECRET"]["valueFrom"]["secretKeyRef"] == {"name": "tenant-doubao-auth", "key": "app-secret", "optional": False}
+    assert env["DOUBAO_TOKEN_ENCRYPTION_KEY"]["valueFrom"]["secretKeyRef"] == {"name": "tenant-doubao-auth", "key": "token-encryption-key", "optional": False}
+    route = next(item for item in docs if item.get("kind") == "HTTPRoute" and item["metadata"]["name"] == "tenant-native-mcp")
+    doubao = next(rule for rule in route["spec"]["rules"] if rule.get("matches") == [{"path": {"type": "PathPrefix", "value": "/tenant-native/doubao"}}])
+    assert doubao["filters"] == [{"type": "URLRewrite", "urlRewrite": {"path": {"type": "ReplacePrefixMatch", "replacePrefixMatch": "/doubao"}}}]
+    assert doubao["backendRefs"] == [{"name": "tenant-api", "port": 80}]
+    defaults = tenant_chart_documents(tenant_go_enabled=True)
+    default_tenant = next(item for item in defaults if item.get("kind") == "Deployment" and item["metadata"]["name"] == "tenant-api")
+    names = {item["name"] for item in default_tenant["spec"]["template"]["spec"]["containers"][0]["env"]}
+    assert not {"DOUBAO_APP_ID", "DOUBAO_APP_SECRET", "DOUBAO_TOKEN_ENCRYPTION_KEY"} & names
+
+
 def test_provider_worker_requires_explicit_signed_image_rollout():
     assert not any(item.get("metadata", {}).get("name") == "tenant-provider-reconciler" for item in tenant_chart_documents())
     docs = tenant_chart_documents(provider_enabled=True)
@@ -257,7 +280,7 @@ def test_tenant_runtime_has_only_admin_and_tenant_audiences_and_digest_gate():
     native_paths = {match["path"]["value"] for rule in native_route["spec"]["rules"] for match in rule["matches"]}
     assert native_paths == {
         "/tenant-native/mcp", "/.well-known/oauth-protected-resource/tenant-native/mcp",
-        "/.well-known/openai-apps-challenge",
+        "/.well-known/openai-apps-challenge", "/tenant-native/doubao",
     }
     mcp_rule = next(rule for rule in native_route["spec"]["rules"]
                     if rule["matches"][0]["path"]["value"] == "/tenant-native/mcp")
@@ -266,6 +289,14 @@ def test_tenant_runtime_has_only_admin_and_tenant_audiences_and_digest_gate():
         "namespace": "toolhive-system", "port": 4483,
     }]
     assert mcp_rule["filters"][0]["urlRewrite"]["path"]["replaceFullPath"] == "/mcp"
+    plugin_route = next(item for item in docs if item.get("kind") == "HTTPRoute" and item["metadata"]["name"] == "tenant-plugin-mcp")
+    plugin_paths = {match["path"]["value"] for rule in plugin_route["spec"]["rules"] for match in rule["matches"]}
+    assert plugin_paths == {
+        "/tenant-plugin/mcp", "/.well-known/oauth-protected-resource/tenant-plugin/mcp",
+    }
+    for rule in plugin_route["spec"]["rules"]:
+        assert rule["backendRefs"] == [{"name": "tenant-api", "port": 80}]
+        assert "filters" not in rule
     assert tenant_env["OPENAI_APPS_CHALLENGE_TOKEN"] == ""
     challenge_rule = next(rule for rule in native_route["spec"]["rules"] if rule["matches"][0]["path"]["value"] == "/.well-known/openai-apps-challenge")
     assert challenge_rule["backendRefs"] == [{"name": "tenant-api", "port": 80}]
@@ -412,6 +443,24 @@ def test_admin_vmcp_uses_one_user_boundary_and_private_service_auth():
     assert all("../../../" + str(path.relative_to(ROOT / "clusters/re8ch")) in domain for path in encrypted_paths)
 
 
+def test_doubao_auth_secret_is_encrypted_and_owned_by_agent_runtime():
+    path = ROOT / "clusters/re8ch/secrets/tenant-doubao-auth.sops.yaml"
+    secret = yaml.load(path.read_text(), Loader=YAML_SAFE_LOADER)
+    assert secret["metadata"] == {
+        "name": "tenant-doubao-auth",
+        "namespace": "tenant-infrastructure",
+    }
+    assert set(secret["stringData"]) == {"app-secret", "token-encryption-key"}
+    assert all(value.startswith("ENC[") for value in secret["stringData"].values())
+    assert secret["sops"]["encrypted_regex"] == "^(data|stringData)$"
+
+    domain = yaml.load(
+        (ROOT / "clusters/re8ch/domains/agent-runtime/source/kustomization.yaml").read_text(),
+        Loader=YAML_SAFE_LOADER,
+    )
+    assert "../../../secrets/tenant-doubao-auth.sops.yaml" in domain["resources"]
+
+
 def test_production_tenant_readiness_is_truthful_and_supply_chain_is_optional():
     release = documents(ROOT / "platform/birfucate-metering/release.yaml")[0]
     assert release["spec"]["install"]["crds"] == "CreateReplace"
@@ -538,6 +587,18 @@ def test_native_toolhive_instance_does_not_publish_a_second_public_route():
     assert backend["spec"]["externalAuthConfigRef"]["name"] == "tenant-vmcp-backend-auth"
     auth = next(item for item in docs if item["kind"] == "MCPExternalAuthConfig" and item["metadata"]["name"] == "tenant-vmcp-backend-auth")
     assert auth["spec"]["tokenExchange"]["tokenUrl"] == "https://db-rw.re8ch.com/auth/v1/oauth/token"
+
+
+def test_native_publication_uses_the_v3_plugin_projection():
+    release = documents(ROOT / "platform/birfucate-metering/release.yaml")[0]
+    patches = release["spec"]["postRenderers"][0]["kustomize"]["patches"]
+    patch = next(
+        item
+        for item in patches
+        if item["target"]["kind"] == "MCPServerEntry"
+        and item["target"]["name"] == "re8ch-catalog-runtime-backend"
+    )
+    assert "value: https://catalog-runtime.service.re8ch.com/plugin/mcp" in patch["patch"]
 
 
 def test_tenant_resource_claim_schema_is_bounded():
@@ -758,6 +819,21 @@ def test_tenant_module_registry_projection_matches_gateway_defaults():
     assert "PLATFORM_MODULE_REGISTRY" in runtime
     assert "mountPath: /etc/re8ch/modules, readOnly: true" in runtime
     assert "subPath: modules.json" not in runtime
+
+
+def test_source_credential_revoke_auth_is_dedicated_and_optional():
+    runtime = (ROOT / "clusters/re8ch/charts/birfucate-metering/templates/tenant-runtime.yaml").read_text()
+    assert "SOURCE_CREDENTIAL_REVOKE_TOKEN" in runtime
+    assert "name: source-credential-revoke-auth, key: token, optional: true" in runtime
+
+
+def test_source_credential_governance_fallback_is_repository_exact():
+    runtime = (ROOT / "clusters/re8ch/charts/birfucate-metering/templates/tenant-runtime.yaml").read_text()
+    assert runtime.count("GITHUB_SOURCE_GOVERNANCE_FALLBACK_REPOSITORY") == 1
+    assert (
+        'name: GITHUB_SOURCE_GOVERNANCE_FALLBACK_REPOSITORY, '
+        'value: "re8ch/mobile-device-remote-operations"'
+    ) in runtime
 
 
 def test_tenant_api_ops_admin_access_is_secret_exact():

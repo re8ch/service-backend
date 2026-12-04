@@ -1,0 +1,76 @@
+name: Agent Federation task
+run-name: Agent Federation ${{ inputs.run_ref }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_ref: {description: Federation child run reference, required: true, type: string}
+      task_ref: {description: Federation bulletin task reference, required: true, type: string}
+      agent_ref: {description: Parent AgentTown identity, required: true, type: string}
+      source_url: {description: Reviewed GitHub source URL, required: true, type: string}
+      task_title: {description: Task title, required: true, type: string}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-federation-${{ inputs.task_ref }}
+  cancel-in-progress: false
+
+jobs:
+  analyze:
+    runs-on:
+      group: RE8CH Self-Hosted
+      labels: re8ch-self-hosted-ephemeral
+    environment: copilot-byok
+    timeout-minutes: 20
+    container:
+      image: node:22-bookworm-slim@sha256:d20a7b8b4184bf74fe77499b5460a3d69e582bc733d50287e40c3fe791764851
+    env:
+      COPILOT_PROVIDER_API_KEY: ${{ secrets.COPILOT_PROVIDER_API_KEY }}
+      COPILOT_PROVIDER_BASE_URL: https://litellm.service.re8ch.com/v1
+      COPILOT_PROVIDER_TYPE: openai
+      COPILOT_PROVIDER_WIRE_API: completions
+      COPILOT_PROVIDER_MODEL_ID: agent-federation-default
+      COPILOT_PROVIDER_WIRE_MODEL: agent-federation-default
+      COPILOT_PROVIDER_MAX_PROMPT_TOKENS: "120000"
+      COPILOT_PROVIDER_MAX_OUTPUT_TOKENS: "8192"
+      COPILOT_MODEL: agent-federation-default
+      COPILOT_OFFLINE: "true"
+      COPILOT_AUTO_UPDATE: "false"
+      SSL_CERT_FILE: /tmp/node-root-certificates.pem
+      FEDERATION_RUN_REF: ${{ inputs.run_ref }}
+      FEDERATION_TASK_REF: ${{ inputs.task_ref }}
+      FEDERATION_AGENT_REF: ${{ inputs.agent_ref }}
+      FEDERATION_SOURCE_URL: ${{ inputs.source_url }}
+      FEDERATION_TASK_TITLE: ${{ inputs.task_title }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {persist-credentials: false}
+
+      - name: Install pinned Copilot CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e 'require("fs").writeFileSync(process.env.SSL_CERT_FILE, require("tls").rootCertificates.join("\n"))'
+          npm install --global @github/copilot@1.0.116 --ignore-scripts=false --no-audit --no-fund
+          test "$(copilot --version | head -n1)" = "GitHub Copilot CLI 1.0.116."
+
+      - name: Analyze maintenance task
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${COPILOT_PROVIDER_API_KEY:-}"
+          prompt="You are the read-only maintenance child of ${FEDERATION_AGENT_REF}. Inspect the checked-out repository for the task '${FEDERATION_TASK_TITLE}' at ${FEDERATION_SOURCE_URL}. Produce a concise Markdown report with evidence, risks, and an ordered implementation or remediation plan. Do not modify files, open pull requests, post comments, or reveal environment variables. End with one of: RESULT: READY, RESULT: BLOCKED, or RESULT: NO_ACTION. Task reference: ${FEDERATION_TASK_REF}. Run reference: ${FEDERATION_RUN_REF}."
+          copilot --prompt "$prompt" --silent --no-auto-update --no-ask-user \
+            --secret-env-vars=COPILOT_PROVIDER_API_KEY > agent-report.md
+          test -s agent-report.md
+          sed -n '1,240p' agent-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload bounded task report
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: agent-report-${{ github.run_id }}
+          path: agent-report.md
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,47 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-projection-controller
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: api-conformance-system
+  source:
+    renderer: kustomize
+    revision: sha256:dac5c742d11cf32ce3ca9ede559501d154839aaeeb04ead093b9d9f273c7c04f
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/release-projection-controller-bootstrap.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-projection-controller
+    resources:
+    - apiextensions.k8s.io/CustomResourceDefinition
+    - core/ConfigMap
+    - rbac.authorization.k8s.io/Role
+    objectNames:
+    - agent-runtime-domain-api-conformance-system
+    - api-conformance-code-c7m4gf45g6
+    - apiconformanceruns.conformance.re8ch.com
+    - ssa-state-platform-root-initial-projection-controller
+    allowClusterScoped: true
+    requireExisting: false
+    forceConflictObjects:
+    - rbac.authorization.k8s.io/Role/api-conformance-system/agent-runtime-domain-api-conformance-system
+  inventory:
+    digest: sha256:8f4568037c3f4fd830c4a9549f7affe5ce0980d90ede1c513e8b86ded96a2e23
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

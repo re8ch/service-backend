@@ -1,0 +1,597 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://re8ch.com/schemas/job-evidence.schema.json",
+  "title": "Private retained Job evidence",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "job-evidence/v1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "operationId": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_.:-]{1,128}$"
+    },
+    "releaseId": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_.:-]{1,128}$"
+    },
+    "correlationId": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_.:-]{1,128}$"
+    },
+    "releaseDigest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "cluster": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_.:-]{1,128}$"
+    },
+    "namespace": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_.:-]{1,128}$"
+    },
+    "kind": {
+      "const": "Job"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_.:-]{1,128}$"
+    },
+    "createdAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "expiresAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "workflow": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "workflow": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "commit": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "runId": {
+          "type": "string",
+          "maxLength": 1024
+        }
+      },
+      "required": [
+        "repository",
+        "workflow",
+        "commit",
+        "runId"
+      ]
+    },
+    "admission": {
+      "enum": [
+        "pending",
+        "accepted",
+        "rejected",
+        "unknown"
+      ]
+    },
+    "apply": {
+      "enum": [
+        "pending",
+        "accepted",
+        "rejected",
+        "unknown"
+      ]
+    },
+    "runtime": {
+      "enum": [
+        "pending",
+        "not-started",
+        "observed"
+      ]
+    },
+    "jobUid": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_.:-]{1,128}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "attempts": {
+      "type": "object",
+      "maxProperties": 64,
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-zA-Z0-9_.:-]{1,128}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "podUid": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.:-]{1,128}$"
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 64
+          },
+          "containers": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_.:-]{1,128}$"
+                },
+                "state": {
+                  "enum": [
+                    "terminated",
+                    "waiting",
+                    "running",
+                    "unknown"
+                  ]
+                },
+                "restartCount": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 2147483647
+                },
+                "reason": {
+                  "enum": [
+                    "BackoffLimitExceeded",
+                    "Completed",
+                    "ContainerCannotRun",
+                    "CrashLoopBackOff",
+                    "CreateContainerConfigError",
+                    "CreateContainerError",
+                    "Created",
+                    "DeadlineExceeded",
+                    "ErrImagePull",
+                    "Error",
+                    "Evicted",
+                    "FailedAttachVolume",
+                    "FailedCreate",
+                    "FailedMount",
+                    "FailedScheduling",
+                    "Forbidden",
+                    "ImagePullBackOff",
+                    "InvalidImageName",
+                    "Killing",
+                    "OOMKilled",
+                    "Preempted",
+                    "Pulled",
+                    "Pulling",
+                    "Scheduled",
+                    "Started",
+                    "SuccessfulCreate",
+                    "SuccessfulDelete",
+                    "Other"
+                  ]
+                },
+                "exitCode": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 2147483647
+                },
+                "imageDigest": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                },
+                "startedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "finishedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "containerId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^(containerd|docker|cri-o)://[0-9a-f]{64}$"
+                }
+              },
+              "required": [
+                "name",
+                "state",
+                "restartCount",
+                "reason",
+                "exitCode",
+                "imageDigest",
+                "startedAt",
+                "finishedAt"
+              ]
+            }
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "logs": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "tail": {
+                "type": "array",
+                "maxItems": 256,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "diagnosticCode": {
+                      "enum": [
+                        "completed",
+                        "configuration-invalid",
+                        "dependency-unavailable",
+                        "input-missing",
+                        "migration-failed",
+                        "permission-denied"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "diagnosticCode"
+                  ]
+                }
+              },
+              "inputBytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 2147483647
+              },
+              "limitBytes": {
+                "const": 4096
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "suppressedLines": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 2147483647
+              },
+              "redactionPolicy": {
+                "const": "structured-diagnostic-codes/v1"
+              }
+            },
+            "required": [
+              "tail",
+              "inputBytes",
+              "limitBytes",
+              "truncated",
+              "suppressedLines",
+              "redactionPolicy"
+            ]
+          },
+          "ingestion": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "state": {
+                "enum": [
+                  "pending",
+                  "acknowledged",
+                  "failed"
+                ]
+              },
+              "streamRef": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_.:-]{1,128}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "category": {
+                "enum": [
+                  "not-started",
+                  "no-searchable-records",
+                  "query-unavailable"
+                ]
+              }
+            },
+            "required": [
+              "state",
+              "streamRef"
+            ]
+          }
+        },
+        "required": [
+          "podUid",
+          "attempt",
+          "containers",
+          "deleted"
+        ]
+      }
+    },
+    "events": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "uid": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.:-]{1,128}$"
+          },
+          "objectUid": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.:-]{1,128}$"
+          },
+          "reason": {
+            "enum": [
+              "BackoffLimitExceeded",
+              "Completed",
+              "ContainerCannotRun",
+              "CrashLoopBackOff",
+              "CreateContainerConfigError",
+              "CreateContainerError",
+              "Created",
+              "DeadlineExceeded",
+              "ErrImagePull",
+              "Error",
+              "Evicted",
+              "FailedAttachVolume",
+              "FailedCreate",
+              "FailedMount",
+              "FailedScheduling",
+              "Forbidden",
+              "ImagePullBackOff",
+              "InvalidImageName",
+              "Killing",
+              "OOMKilled",
+              "Preempted",
+              "Pulled",
+              "Pulling",
+              "Scheduled",
+              "Started",
+              "SuccessfulCreate",
+              "SuccessfulDelete",
+              "Other"
+            ]
+          }
+        },
+        "required": [
+          "uid",
+          "objectUid",
+          "reason"
+        ]
+      }
+    },
+    "ingestion": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "enum": [
+            "pending",
+            "acknowledged",
+            "failed"
+          ]
+        },
+        "streamRef": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "category": {
+          "const": "not-started"
+        }
+      },
+      "required": [
+        "state",
+        "streamRef"
+      ]
+    },
+    "retentionDays": {
+      "const": 14
+    },
+    "redactionPolicy": {
+      "const": "structured-diagnostic-codes/v1"
+    },
+    "admissionCategory": {
+      "enum": [
+        "forbidden",
+        "conflict",
+        "invalid",
+        "not-found",
+        "timeout",
+        "rejected"
+      ]
+    },
+    "applyCategory": {
+      "enum": [
+        "forbidden",
+        "conflict",
+        "invalid",
+        "not-found",
+        "timeout",
+        "rejected"
+      ]
+    },
+    "attemptsTruncated": {
+      "type": "boolean"
+    },
+    "eventsTruncated": {
+      "type": "boolean"
+    },
+    "snapshotTruncated": {
+      "type": "boolean"
+    },
+    "retryDecision": {
+      "enum": [
+        "exhausted",
+        "runtime-owned"
+      ]
+    },
+    "job": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "failed": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "succeeded": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "conditions": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": [
+                  "Complete",
+                  "Failed",
+                  "FailureTarget",
+                  "SuccessCriteriaMet",
+                  "Other"
+                ]
+              },
+              "reason": {
+                "enum": [
+                  "BackoffLimitExceeded",
+                  "Completed",
+                  "ContainerCannotRun",
+                  "CrashLoopBackOff",
+                  "CreateContainerConfigError",
+                  "CreateContainerError",
+                  "Created",
+                  "DeadlineExceeded",
+                  "ErrImagePull",
+                  "Error",
+                  "Evicted",
+                  "FailedAttachVolume",
+                  "FailedCreate",
+                  "FailedMount",
+                  "FailedScheduling",
+                  "Forbidden",
+                  "ImagePullBackOff",
+                  "InvalidImageName",
+                  "Killing",
+                  "OOMKilled",
+                  "Preempted",
+                  "Pulled",
+                  "Pulling",
+                  "Scheduled",
+                  "Started",
+                  "SuccessfulCreate",
+                  "SuccessfulDelete",
+                  "Other"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "reason"
+            ]
+          }
+        },
+        "deleted": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "failed",
+        "succeeded",
+        "conditions",
+        "deleted"
+      ]
+    }
+  },
+  "required": [
+    "schema",
+    "id",
+    "operationId",
+    "releaseId",
+    "correlationId",
+    "releaseDigest",
+    "cluster",
+    "namespace",
+    "kind",
+    "name",
+    "createdAt",
+    "expiresAt",
+    "workflow",
+    "admission",
+    "apply",
+    "runtime",
+    "jobUid",
+    "attempts",
+    "events",
+    "ingestion",
+    "retentionDays",
+    "redactionPolicy"
+  ]
+}

@@ -23,10 +23,11 @@ def test_build_contract_forces_attestations_and_tenant_target():
     def opener(request, timeout):
         captured.update(json.loads(request.data)); return Response({"operationId": "build-1"})
     client = supply.SupplyChainClient("https://worker.example", "service-token", opener)
-    result = client.start_build("canary", "canary", {"context": "https://git.example/a.git", "revision": "abc", "dockerfile": "Dockerfile", "repository": "demo", "tag": "v1", "credential_ref": "credential://harbor/canary/" + "a" * 32}, "idem-1")
+    result = client.start_build("canary", "canary", {"context": "https://git.example/a.git", "revision": "abc", "dockerfile": "Dockerfile", "repository": "demo", "tag": "v1", "credential_ref": "credential://harbor/canary/" + "a" * 32, "source_credential_ref": "credential://github-source/canary/" + "b" * 32}, "idem-1")
     assert result["operationId"] == "build-1"
     assert captured["target"] == "canary/demo:v1"
     assert captured["attestations"] == {"sbom": True, "provenance": "mode=max"}
+    assert captured["sourceCredentialRef"] == "credential://github-source/canary/" + "b" * 32
 
 
 @pytest.mark.parametrize("context,dockerfile", [("file:///tmp/a", "Dockerfile"), ("https://git/a", "../Dockerfile")])

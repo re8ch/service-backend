@@ -1,0 +1,66 @@
+apiVersion: coordination.re8ch.com/github-app-boundary/v1alpha1
+kind: GitHubAppBoundary
+metadata:
+  name: re8ch-enterprise-identity
+  issue: https://github.com/re8ch/service-backend/issues/4143
+spec:
+  owner: {type: enterprise, slug: re8ch}
+  app: {slug: re8ch-enterprise-identity, appId: 5684192}
+  purpose: enterprise-identity-drift-and-attestation
+  evidence:
+    observedAt: "2026-12-04"
+    registrationPermissions: 11-enterprise-write-permissions
+    enterpriseInstallation: not-installed
+    organizationPlaceholder:
+      organization: 8iops
+      installationId: 182335037
+      repositorySelection: selected
+      effectivePermissions: {}
+    disposition: registered-but-not-effective
+  desiredInstallation:
+    targetType: Enterprise
+    enterprise: re8ch
+    repositorySelection: not-applicable
+  permissions:
+    enterprisePeople: read
+    enterpriseScim: read
+    enterpriseSso: read
+    enterpriseVerifiableDomains: read
+  evidenceProducts:
+  - identity-drift-check
+  - scim-and-sso-attestation
+  - verifiable-domain-attestation
+  - agent-directory-mailbox-installation-envelope
+  denied:
+  - enterprise-people-write
+  - enterprise-scim-write
+  - enterprise-sso-write
+  - enterprise-credentials-write
+  - enterprise-ip-allow-list-write
+  - enterprise-two-factor-policy-write
+  - enterprise-verifiable-domains-write
+  - personal-access-token-policy-write
+  - organization-or-repository-administration
+  - contents-pull-requests-issues
+  - delete-operations
+  interaction:
+    oauthOnInstall: false
+    deviceFlow: false
+    webhook: {active: false, url: null}
+    routineIssueOrPullRequestActor: false
+    exceptionRoutingApp: re8ch-enterprise-collaboration
+  execution:
+    trigger: protected-workflow-dispatch
+    output: check-and-dsse-attestation
+    secrets: approved-environment-or-broker
+    mutation: prohibited
+  mutationPlan:
+    requiresSerialChrome: true
+    steps:
+    - change the four declared Enterprise permissions from write to read
+    - remove all other Enterprise write permissions
+    - install the App for Enterprise re8ch
+    - remove the ineffective 8iops organization placeholder installation
+    - read back the Enterprise installation and effective permissions
+    keyGate: create or rotate a private key only after separate explicit confirmation
+    webhookGate: remain disabled

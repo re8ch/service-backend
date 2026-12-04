@@ -60,6 +60,7 @@ type server struct {
 	platformAdminMu       sync.Mutex
 	platformAdminSessions map[string]platformAdminDecision
 	platformAdminOrder    []string
+	doubao                *doubaoAuth
 }
 
 func open(path string) (*server, error) {
@@ -347,7 +348,16 @@ func (s *server) search(r request) (any, error) {
 		}
 		out = append(out, match.value)
 	}
-	return map[string]any{"tenantRef": r.Tenant, "matches": out}, nil
+	result := map[string]any{
+		"tenantRef":      r.Tenant,
+		"matches":        out,
+		"matchFields":    []string{"name", "description"},
+		"searchedScopes": []string{"active-organization", "platform-wide", "authenticated-personal"},
+	}
+	if len(out) == 0 {
+		result["emptyReason"] = "no_published_matching_workflow"
+	}
+	return result, nil
 }
 
 func (s *server) load(r request) (any, error) {
