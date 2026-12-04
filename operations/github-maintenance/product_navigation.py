@@ -45,6 +45,20 @@ class GitHub:
         return response["data"]
 
 
+
+def readback(load, accepted, message, delays=(1, 2, 4, 8, 8)):
+    """Retry reads only: GitHub settings and Project connections can lag writes."""
+    value = load()
+    for delay in delays:
+        if accepted(value):
+            return value
+        time.sleep(delay)
+        value = load()
+    if not accepted(value):
+        raise RuntimeError(message)
+    return value
+
+
 def pages(load):
     cursor = None
     seen = set()
@@ -184,9 +198,9 @@ def reconcile(client, policy, apply=False, settings_client=None):
                 if apply and not repo["isArchived"]:
                     client.graphql(ADD, project=policy.get("repositoryDefaults", {}).get(
                         repo["nameWithOwner"], policy["fallbackProjectId"]), issue=issue["id"])
-                    projects = issue_projects(client, issue, refresh=True)
-                    if not projects:
-                        raise RuntimeError("Issue membership readback failed")
+                    projects = readback(
+                        lambda: issue_projects(client, issue, refresh=True),
+                        bool, "Issue membership readback failed")
                     report["memberships_added"] += 1
                 else:
                     report["gaps"].append({"repository": repo["nameWithOwner"],
@@ -213,8 +227,10 @@ def reconcile(client, policy, apply=False, settings_client=None):
         if disabled:
             if apply:
                 (settings_client or client).call(f"repos/{repo['nameWithOwner']}", "PATCH", {"has_projects": True})
-                if not client.call(f"repos/{repo['nameWithOwner']}")["has_projects"]:
-                    raise RuntimeError("Repository Projects setting readback failed")
+                readback(
+                    lambda: client.call(f"repos/{repo['nameWithOwner']}"),
+                    lambda value: value["has_projects"],
+                    "Repository Projects setting readback failed")
                 report["projects_enabled"] += 1
             else:
                 report["gaps"].append({"repository": repo["nameWithOwner"], "kind": "projects-disabled"})
@@ -226,9 +242,10 @@ def reconcile(client, policy, apply=False, settings_client=None):
                 report["gaps"].append({"repository": repo["nameWithOwner"], "kind": "repository-project",
                                        "project": expected[project_id]["url"]})
         if apply and missing:
-            actual = {p["id"] for p in repository_projects(client, repo)}
-            if set(expected) - actual:
-                raise RuntimeError("Repository Project links readback failed")
+            readback(
+                lambda: {p["id"] for p in repository_projects(client, repo)},
+                lambda actual: not (set(expected) - actual),
+                "Repository Project links readback failed")
     report["product_documents"] = check_product_documents(client, policy)
     return report
 

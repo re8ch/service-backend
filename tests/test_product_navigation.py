@@ -62,6 +62,7 @@ class Fake:
 
 @pytest.fixture(autouse=True)
 def documents(monkeypatch):
+    monkeypatch.setattr(nav.time, "sleep", lambda _delay: None)
     monkeypatch.setattr(nav, "check_product_documents", lambda *_: {"identity": "checked"})
 
 
@@ -210,3 +211,46 @@ def test_repository_settings_use_separate_authority():
     nav.reconcile(fake, POLICY, apply=True, settings_client=settings)
     assert settings.calls == ["PATCH"]
     assert not any(query == "setting" for query, _ in fake.writes)
+
+
+def test_readback_tolerates_replication_delay_without_repeating_mutation():
+    responses = iter([False, False, True])
+    reads = []
+    def load():
+        reads.append(True)
+        return next(responses)
+    assert nav.readback(load, bool, "stale", delays=(0, 0))
+    assert len(reads) == 3
+
+
+def test_readback_remains_bounded_when_state_never_converges():
+    reads = []
+    def load():
+        reads.append(True)
+        return False
+    with pytest.raises(RuntimeError, match="never converged"):
+        nav.readback(load, bool, "never converged", delays=(0, 0))
+    assert len(reads) == 3
+
+
+def test_realistic_settings_replication_delay_keeps_separate_writer_and_succeeds():
+    fake = Fake(enabled=False)
+    original = fake.call
+    reads = []
+    def stale(path, method="GET", data=None):
+        if method == "GET":
+            reads.append(True)
+            if len(reads) < 3:
+                return {"has_projects": False}
+        return original(path, method, data)
+    fake.call = stale
+    class Settings:
+        calls = 0
+        def call(self, path, method="GET", data=None):
+            self.calls += 1
+            fake.repo["hasProjectsEnabled"] = True
+    settings = Settings()
+    result = nav.reconcile(fake, POLICY, apply=True, settings_client=settings)
+    assert result["projects_enabled"] == 1
+    assert settings.calls == 1
+    assert len(reads) == 3
