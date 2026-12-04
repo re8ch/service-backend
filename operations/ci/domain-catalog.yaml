@@ -43,6 +43,11 @@ always_tests:
 # deployable Kustomize root. Keeping these mappings explicit lets CI run their
 # contract tests without treating the path as an unknown, repository-wide risk.
 focused_suites:
+  authentication-cel:
+    paths:
+    - operations/authentication-cel/**
+    tests:
+    - tests/test_dex_dual_issuer_control_plane.py
   user-hub-runtime:
     paths:
     - operations/releases/prepare_user_hub.py
