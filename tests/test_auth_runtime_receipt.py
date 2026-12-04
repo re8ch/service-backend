@@ -82,3 +82,10 @@ CONTRACT=unused
     assert run.returncode == 1
     assert json.loads((tmp_path / 'result.json').read_text()) == {'outcome': 'failed'}
     assert not (tmp_path / 'false-success').exists()
+
+
+def test_gateway_uses_cas_state_patch_for_first_failure():
+    workflow = yaml.safe_load((ROOT / '.github/workflows/auth-gateway-runtime-release.yml').read_text())
+    writer = next(s['run'] for s in workflow['jobs']['execute']['steps'] if s.get('name') == 'Verify signed bundle, reconcile and read back rollout')
+    assert 'operation_materialize.py persist ' not in writer
+    assert 'operation_materialize.py state-patch --configmap "$RUNNER_TEMP/state-cm.json"' in writer

@@ -243,8 +243,9 @@ jobs:
           else
             python operations/releases/ssa_executor.py --contract "$CONTRACT" --operation "$RUNNER_TEMP/operation.json" \
               --bundle "$RUNNER_TEMP/pulled/release.bundle" --state-dir "$root" > "$RUNNER_TEMP/result.json" || executor_status=$?
-            python operations/releases/operation_materialize.py persist --state-dir "$root" --release-id "$RELEASE_ID" \
-              --result "$RUNNER_TEMP/result.json" --output "$RUNNER_TEMP/state-patch.json"
+            python operations/releases/operation_materialize.py state-patch --configmap "$RUNNER_TEMP/state-cm.json" \
+              --state-dir "$root" --release-id "$RELEASE_ID" --result "$RUNNER_TEMP/result.json" \
+              --output "$RUNNER_TEMP/state-patch.json"
           fi
           if [[ -s "$RUNNER_TEMP/state-patch.json" ]]; then
             if [[ "$TARGET" == user-hub ]]; then
