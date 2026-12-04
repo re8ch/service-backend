@@ -16,6 +16,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -958,7 +959,13 @@ def main() -> int:
         executor = Executor()
         executor.apply_only = args.apply_only
         from runtime_prerequisites import gate
-        executor.dependency_gate = gate(executor, lambda report: atomic_json(args.state_dir / "dependency-preflight.json", report))
+        def preserve_preflight(report):
+            atomic_json(args.state_dir / "dependency-preflight.json", report)
+            # Keep the result JSON on stdout; all workflow callers retain stderr.
+            summary = {key: report[key] for key in
+                       ("ready", "checkedObjects", "checkedPermissions", "durationMs", "failures")}
+            print("Permission preflight: " + json.dumps(summary, sort_keys=True), file=sys.stderr)
+        executor.dependency_gate = gate(executor, preserve_preflight)
         result = executor.reconcile(contract, operation, args.bundle, args.state_dir,
                                       stages=selected_stages, finalize=not args.partial,
                                       current_bundle_path=args.current_bundle,
@@ -969,7 +976,8 @@ def main() -> int:
         print(json.dumps(result, sort_keys=True))
         return 1
     print(json.dumps(result, sort_keys=True))
-    return 1 if result.get("outcome") == "failed" else 0
+    return 1 if (result.get("outcome") == "failed" or
+                 (args.observe_only and result.get("outcome") != "healthy")) else 0
 
 
 if __name__ == "__main__":

@@ -88,3 +88,20 @@ def test_dependency_gate_does_not_block_existing_state_only_controls(tmp_path, a
     start = len(runner.calls)
     assert instance.reconcile(contract, control, bundle, tmp_path / 'state')['outcome'] == 'healthy'
     assert [call[0][0] for call in runner.calls[start:]] == ['cosign']
+
+
+@pytest.mark.parametrize('outcome,expected', [('healthy', 0), ('degraded', 1), ('failed', 1)])
+def test_cli_preview_cannot_report_success_for_rejected_dry_run(tmp_path, monkeypatch, capsys, outcome, expected):
+    import json
+    from types import SimpleNamespace
+    contract, operation, bundle = prepare(tmp_path)
+    contract_path = tmp_path / 'contract.json'
+    operation_path = tmp_path / 'operation.json'
+    contract_path.write_text(json.dumps(contract))
+    operation_path.write_text(json.dumps(operation))
+    instance = SimpleNamespace(reconcile=lambda *args, **kwargs: {'outcome': outcome})
+    monkeypatch.setattr(executor, 'Executor', lambda: instance)
+    monkeypatch.setattr('sys.argv', ['ssa_executor.py', '--observe-only', '--contract', str(contract_path),
+        '--operation', str(operation_path), '--bundle', str(bundle), '--state-dir', str(tmp_path / 'state')])
+    assert executor.main() == expected
+    assert json.loads(capsys.readouterr().out)['outcome'] == outcome
