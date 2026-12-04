@@ -148,7 +148,16 @@ def arc_scale_set_smoke(path: Path, job_name: str, document: dict, job: dict) ->
         path == Path('.github/workflows/copilot-byok-arc-smoke.yml')
         and job_name == 'byok-model'
         and isinstance(triggers, dict)
-        and set(triggers) == {'pull_request', 'workflow_dispatch'}
+        and set(triggers) == {'push', 'workflow_dispatch'}
+        and triggers.get('push') == {
+            'branches': ['main'],
+            'paths': [
+                '.github/workflows/copilot-byok-arc-smoke.yml',
+                'clusters/re8ch/components/llm-gateway/litellm.yaml',
+                'clusters/re8ch/components/arc-agent-runtime/**',
+                'operations/agent-runtime/**',
+            ],
+        }
         and job.get('environment') == 'copilot-byok'
     )
     federation_task = (

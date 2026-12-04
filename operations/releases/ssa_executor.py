@@ -213,10 +213,11 @@ class Store:
 
 class Executor:
     def __init__(self, runner: Runner = subprocess.run, now: Callable[[], dt.datetime] = utc_now,
-                 sleeper: Callable[[float], None] = time.sleep):
+                 sleeper: Callable[[float], None] = time.sleep, dependency_gate: Callable | None = None):
         self.runner = runner
         self.now = now
         self.sleeper = sleeper
+        self.dependency_gate = dependency_gate
         self.apply_only = False
         self._kube_token: str | None = None
         self._kube_token_refresh_at = 0.0
@@ -679,6 +680,23 @@ class Executor:
             return cached
         if verify_signature:
             self.verify_signature(operation)
+        if self.dependency_gate is not None and operation["action"] not in {"suspend", "resume", "reset"}:
+            # Fresh prerequisite proof belongs inside the existing writer lock,
+            # after immutable product verification and before any mutation.
+            report = self.dependency_gate(contract, operation, objects)
+            if not isinstance(report, dict):
+                raise Rejected("release dependency admission failed")
+            scope, target = report.get("scope", {}), contract["spec"]["target"]
+            checked = report.get("checkedAt")
+            if (report.get("ready") is not True
+                    or report.get("productDigest") != operation["bundle"]["digest"]
+                    or report.get("attemptId") != operation["operationId"]
+                    or not isinstance(scope, dict) or scope.get("cluster") != target["cluster"]
+                    or scope.get("namespace") != target["namespace"]
+                    or (target.get("clusterBindingDigest") and scope.get("clusterBindingDigest") !=
+                        "sha256:" + target["clusterBindingDigest"])
+                    or type(checked) not in (int, float) or not 0 <= self.now().timestamp() - checked <= 60):
+                raise Rejected("release dependency admission failed")
         previous = store.state()
         if operation["action"] == "rollback":
             self.validate_explicit_rollback(
@@ -925,6 +943,7 @@ def main() -> int:
     parser.add_argument("--observe-only", action="store_true",
                         help="validate, server-side dry-run, and snapshot readiness without applying")
     parser.add_argument("--apply-only", action="store_true", help="Execute SSA; observe runtime health in a separate read-only step")
+    parser.add_argument("--permission-preflight", action="store_true", help="Prove exact product permissions before mutation")
     args = parser.parse_args()
     if args.no_stage_apply and args.stage:
         parser.error("--no-stage-apply cannot be combined with --stage")
@@ -938,6 +957,9 @@ def main() -> int:
         selected_stages = set() if args.no_stage_apply else (set(args.stage) if args.stage else None)
         executor = Executor()
         executor.apply_only = args.apply_only
+        if args.permission_preflight:
+            from runtime_prerequisites import gate
+            executor.dependency_gate = gate(executor, lambda report: atomic_json(args.state_dir / "dependency-preflight.json", report))
         result = executor.reconcile(contract, operation, args.bundle, args.state_dir,
                                       stages=selected_stages, finalize=not args.partial,
                                       current_bundle_path=args.current_bundle,
