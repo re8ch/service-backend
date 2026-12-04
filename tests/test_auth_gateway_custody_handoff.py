@@ -284,6 +284,16 @@ def test_real_handoff_then_normal_reconcile_and_state_cas(real,tmp_path,monkeypa
     import operation_materialize as m
     from unified_bundle import compile_bundle
     e=real;p,d=plan(e);release='auth-gateway-runtime';state_root=tmp_path/'executor'
+    import materialize_auth_gateway_handoff as overlay
+    canonical=copy.deepcopy(d)
+    for item in h.container(canonical)['env']:
+        if item['name']=='NO_PROXY':item['value']+=overlay.DNS_HOSTS
+    materialized,transition=overlay.materialize([canonical],target='gateway',retire=True)
+    assert materialized==[d]
+    d=materialized[0]
+    contract_path=ROOT/'contracts/releases/auth-gateway-runtime.yaml'
+    contract=yaml.safe_load(contract_path.read_text());archive,metadata=compile_bundle(contract,json.dumps(d).encode())
+    overlay.verify_receipt({**transition,'payloadDigest':h.digest(archive)},archive,[canonical])
     original=json.loads(e.command(['kubectl','get','configmap',h.JOURNAL,'-n','auth','-o','json']).stdout)
     # Synthetic initial state has no accepted release yet, exactly the first-install case.
     e.command(['kubectl','patch','configmap',h.JOURNAL,'-n','auth','--type=merge','-p','{"data":{"accepted-state.json":null}}'])
@@ -295,8 +305,6 @@ def test_real_handoff_then_normal_reconcile_and_state_cas(real,tmp_path,monkeypa
     assert fresh['metadata']['resourceVersion']!=original['metadata']['resourceVersion']
     fresh_path=tmp_path/'fresh-cm.json';fresh_path.write_text(json.dumps(fresh))
     m.hydrate(fresh_path,state_root,release)
-    contract_path=ROOT/'contracts/releases/auth-gateway-runtime.yaml'
-    contract=yaml.safe_load(contract_path.read_text());archive,metadata=compile_bundle(contract,json.dumps(d).encode())
     bundle=tmp_path/'release.bundle';bundle.write_bytes(archive)
     meta_path=tmp_path/'metadata.json';meta_path.write_text(json.dumps({**metadata,'payloadDigest':h.digest(archive)}))
     for k,value in {'GITHUB_REPOSITORY':'re8ch/service-backend','GITHUB_REF':'refs/heads/main','GITHUB_SHA':'b'*40,'GITHUB_RUN_ID':'123'}.items():monkeypatch.setenv(k,value)
@@ -359,3 +367,89 @@ def test_real_api_reversed_signed_env_is_rejected_without_effect(real):
     e=real;before=h.read(e);d=desired(before);h.container(d)['env'].reverse()
     with pytest.raises(ValueError,match='beyond the image'):h.prepare(e,d,'b'*40,'sha256:'+'c'*64)
     assert not e.writes and h.stable(h.read(e))==h.stable(before)
+
+
+def canonical_overlay_input():
+    import materialize_auth_gateway_handoff as overlay
+    d=desired(fixture_object())
+    for item in h.container(d)['env']:
+        if item['name']=='NO_PROXY':item['value']+=overlay.DNS_HOSTS
+    return [d]
+
+
+@pytest.mark.parametrize('fault',['not-explicit','user-hub','other-object','proxy-extra','callback-drift','custody-drift','duplicate-proxy'])
+def test_compiler_overlay_rejects_unreviewed_scope_or_canonical_drift(fault):
+    import materialize_auth_gateway_handoff as overlay
+    docs=canonical_overlay_input();target='gateway';retire=True
+    env=h.container(docs[0])['env']
+    if fault=='not-explicit':retire=False
+    elif fault=='user-hub':target='user-hub'
+    elif fault=='other-object':docs[0]['metadata']['name']='other'
+    elif fault=='proxy-extra':next(x for x in env if x['name']=='NO_PROXY')['value']+=',unreviewed.invalid'
+    elif fault=='callback-drift':next(x for x in env if x['name']=='AUTH_OIDC_STALWART_WEBUI_REDIRECT_URIS')['value']='changed'
+    elif fault=='custody-drift':next(x for x in env if x['name']=='AGENT_SESSION_CUSTODY_URL')['value']='changed'
+    else:env.append(copy.deepcopy(next(x for x in env if x['name']=='NO_PROXY')))
+    with pytest.raises(ValueError):overlay.materialize(docs,target=target,retire=retire)
+
+
+def test_compiler_overlay_changes_only_reviewed_proxy_value_and_binds_signed_payload():
+    import materialize_auth_gateway_handoff as overlay
+    from unified_bundle import compile_bundle
+    import yaml
+    canonical=canonical_overlay_input();rendered,receipt=overlay.materialize(canonical,target='gateway',retire=True)
+    assert rendered==[desired(fixture_object())]
+    assert canonical!=rendered
+    contract=yaml.safe_load((ROOT/'contracts/releases/auth-gateway-runtime.yaml').read_text())
+    archive,metadata=compile_bundle(contract,json.dumps(rendered[0]).encode())
+    before=copy.deepcopy(metadata)
+    full={**receipt,'payloadDigest':h.digest(archive)}
+    assert overlay.verify_receipt(full,archive,canonical)==full
+    assert metadata==before
+    with pytest.raises(ValueError):overlay.verify_receipt({**full,'unreviewed':'extra'},archive,canonical)
+    for field in ['canonicalInputSha256','transitionalOutputSha256','policySha256','payloadDigest']:
+        bad={**full,field:'sha256:'+'0'*64}
+        with pytest.raises(ValueError):overlay.verify_receipt(bad,archive,canonical)
+    other=copy.deepcopy(canonical);other[0]['spec']['replicas']=99
+    with pytest.raises(ValueError):overlay.verify_receipt(full,archive,other)
+    canonical_archive,_=compile_bundle(contract,json.dumps(canonical[0]).encode())
+    with pytest.raises(ValueError):overlay.verify_receipt(full,canonical_archive,canonical)
+
+
+def test_transition_receipt_is_signed_with_bundle_and_verified_before_handoff():
+    text=(ROOT/'.github/workflows/auth-gateway-runtime-release.yml').read_text()
+    render=text.index('materialize_auth_gateway_handoff.py render')
+    compile=text.index('python operations/releases/unified_bundle.py')
+    finalize=text.index('materialize_auth_gateway_handoff.py finalize-receipt')
+    copy_receipt=text.index('cp "$RUNNER_TEMP/custody-transition-receipt.json" "$RUNNER_TEMP/oci/"')
+    sign=text.index('cosign sign --yes "$immutable"')
+    verify=text.index('materialize_auth_gateway_handoff.py verify-receipt')
+    handoff=text.index('auth_gateway_custody_handoff.py --objects')
+    assert render<compile<finalize<copy_receipt<sign<verify<handoff
+
+
+def test_real_compiler_cli_overlay_receipt_keeps_generic_metadata_bytes(tmp_path):
+    import yaml
+    canonical=tmp_path/'canonical.yaml';canonical.write_text(yaml.safe_dump_all(canonical_overlay_input()))
+    rendered=tmp_path/'rendered.yaml';receipt=tmp_path/'custody-transition-receipt.json'
+    helper=ROOT/'operations/releases/materialize_auth_gateway_handoff.py'
+    subprocess.run([sys.executable,str(helper),'render','--target','gateway','--retire','--input',str(canonical),
+                    '--output',str(rendered),'--receipt',str(receipt)],check=True,capture_output=True)
+    bundle=tmp_path/'release.bundle'
+    compiled=subprocess.run([sys.executable,str(ROOT/'operations/releases/unified_bundle.py'),
+        '--contract',str(ROOT/'contracts/releases/auth-gateway-runtime.yaml'),'--rendered',str(rendered),
+        '--output',str(bundle)],check=True,capture_output=True)
+    metadata=tmp_path/'bundle-metadata.json';metadata.write_bytes(compiled.stdout)
+    subprocess.run([sys.executable,str(helper),'finalize-receipt','--metadata',str(metadata),'--bundle',str(bundle),
+                    '--receipt',str(receipt)],check=True,capture_output=True)
+    assert metadata.read_bytes()==compiled.stdout
+    subprocess.run([sys.executable,str(helper),'verify-receipt','--receipt',str(receipt),'--bundle',str(bundle),
+                    '--canonical',str(canonical)],check=True,capture_output=True)
+
+
+@pytest.mark.parametrize('fault',['unknown-action','missing-receipt'])
+def test_compiler_overlay_cli_rejects_wrong_action_and_missing_receipt(tmp_path,fault):
+    helper=ROOT/'operations/releases/materialize_auth_gateway_handoff.py'
+    argv=['unreviewed-action'] if fault=='unknown-action' else ['verify-receipt','--receipt',str(tmp_path/'missing-receipt.json'),
+        '--bundle',str(tmp_path/'release.bundle'),'--canonical',str(tmp_path/'canonical.yaml')]
+    result=subprocess.run([sys.executable,str(helper),*argv],capture_output=True,text=True)
+    assert result.returncode!=0 and not list(tmp_path.iterdir())

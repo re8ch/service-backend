@@ -14,6 +14,7 @@ on:
       - operations/releases/user_hub_checkpoint.py
       - operations/releases/platform-root-seed/user-hub-runtime-access.yaml
       - operations/releases/platform-root-seed/identity-access-supabase-identity-executor-access.yaml
+      - operations/releases/materialize_auth_gateway_handoff.py
       - operations/releases/auth_gateway_custody_handoff.py
       - operations/releases/auth-gateway-custody-handoff-policy.json
       - tests/test_auth_gateway_custody_handoff.py

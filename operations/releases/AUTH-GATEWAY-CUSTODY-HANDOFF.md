@@ -7,8 +7,11 @@ It does not retire `kubectl-patch` Update fields or claim old writers cannot
 exist. A future non-force old image write conflicts with the active release owner.
 
 `retire_custody_image_intent` defaults to false and is valid only for the gateway
-on reviewed main. The normal signed bundle must preserve the reviewed current
-callback/proxy values and custody references. Every other declared spec value
+on reviewed main. For this explicit retirement, the signed transitional bundle produced by the
+reviewed pre-signing overlay must preserve current callback/proxy values and
+custody references. Default canonical compilation keeps the reviewed database
+DNS hosts and is outside this same-value retirement; its runtime migration is
+tracked separately in #4321. Every other declared spec value
 must already match; existing release-owned fields cannot disappear from intent.
 Declared associative-list entries must retain their live relative order; the
 share payload also preserves the live container order. The profile first shares the unchanged current image while preserving the new
@@ -50,3 +53,22 @@ The preparation/readback output contains hashes and image/target metadata, not
 credentials or the full Deployment. Secret values are never read. The helper
 only reports ownership released; normal executor state, image rollout and actual
 consumer regression remain mandatory before claiming runtime completion.
+
+
+Canonical DNS intent retains both reviewed database hosts in NO_PROXY. This
+image-only retirement does not silently deliver that Update-owned value change.
+Only explicit gateway retirement compiles a transitional bundle: canonical input
+must equal the policy runtime NO_PROXY plus exactly the two reviewed database
+hosts, while callbacks and custody references must already equal policy. The
+compiler changes only NO_PROXY back to its existing value, preserving list order
+and every other declaration. Default compilation remains canonical.
+
+The separate `custody-transition-receipt.json` records canonical and transitional
+object hashes, exact compiled payload digest, policy hash and the outstanding
+DNS migration [#4321](https://github.com/re8ch/service-backend/issues/4321). It is
+included beside the bundle before the existing OCI signature. Generic bundle
+metadata and its schema remain unchanged. After signature verification, the
+retirement path validates this receipt against the immutable bundle and current
+reviewed canonical source before any ownership step. It never patches signed
+objects after compilation. Successful image-only retirement does not establish
+that canonical DNS bypass hardening is active; #4321 owns that separate migration.
