@@ -51,6 +51,7 @@ focused_suites:
   user-hub-runtime:
     paths:
     - operations/releases/materialize_auth_gateway_handoff.py
+    - operations/releases/auth_gateway_rollout_readback.py
     - operations/releases/auth_gateway_custody_handoff.py
     - operations/releases/auth-gateway-custody-handoff-policy.json
     - operations/releases/prepare_user_hub.py
@@ -75,6 +76,7 @@ focused_suites:
     - tests/test_user_hub_runtime.py
     - tests/test_user_hub_access.py
     - tests/test_user_hub_checkpoint.py
+    - tests/test_auth_gateway_rollout_readback.py
     - tests/test_auth_gateway_custody_handoff.py
     - tests/test_auth_gateway_runtime_release.py
     - tests/test_identity_cli_access.py
