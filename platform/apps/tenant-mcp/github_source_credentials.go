@@ -241,8 +241,9 @@ func githubSourceSecret(ctx context.Context, tenant string, in githubSourceInput
 	metadata := object(secret["metadata"])
 	labels, annotations := object(metadata["labels"]), object(metadata["annotations"])
 	if asString(labels, "credentials.re8ch.com/provider") != "github-source" || asString(labels, "credentials.re8ch.com/tenant") != tenant ||
+		asString(labels, "credentials.re8ch.com/type") != "installation-token" || asString(labels, "credentials.re8ch.com/purpose") != in.Purpose ||
 		asString(annotations, "credentials.re8ch.com/repository") != in.Repository || asString(annotations, "credentials.re8ch.com/revision") != in.Revision ||
-		asString(annotations, "credentials.re8ch.com/purpose") != in.Purpose {
+		asString(annotations, "credentials.re8ch.com/purpose") != in.Purpose || asString(annotations, "credentials.re8ch.com/revocation-state") != "active" {
 		return nil, "", errors.New("source credential ownership or source plan mismatch")
 	}
 	permissions := strings.Split(asString(annotations, "credentials.re8ch.com/granted-permissions"), ",")
