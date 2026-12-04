@@ -72,3 +72,22 @@ retirement path validates this receipt against the immutable bundle and current
 reviewed canonical source before any ownership step. It never patches signed
 objects after compilation. Successful image-only retirement does not establish
 that canonical DNS bypass hardening is active; #4321 owns that separate migration.
+
+The first production preflight exposed two representation differences: the 101
+source-declared environment entries had a different relative order from the
+observed Deployment, and the API omitted PodSpec.hostNetwork when false. The
+source now preserves the observed relative order without changing any EnvVar
+value/reference. All four expansion tokens belong to the two manager RPC
+variables and reference names not assigned by the Env list; reordering is
+equivalent whether the unchanged external mapping supplies them or leaves them
+unresolved. This does not establish the presence or value of Service/EnvFrom
+inputs, which are not read for this proof.
+
+Canonical hostNetwork remains explicitly false. Only preparation's comparison
+copy interprets the fixed PodSpec.hostNetwork omission as false; true and
+non-boolean values are rejected, and no other path receives default treatment.
+The raw live hash, owners, UID/RV and server dry-run checks remain unchanged.
+The failed preflight did not reach the profile execution function; subsequent
+bounded readback observed the prior image/Ready state and no handoff journal.
+That observation corroborates the rejection but is not a claim to recover all
+historical effects. Runtime evidence and the retry remain tracked in #4317.
