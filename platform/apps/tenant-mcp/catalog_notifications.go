@@ -61,6 +61,9 @@ func (s *server) openCatalogNotifications(ctx context.Context) (*pgx.Conn, error
 			return errors.New("Catalog listener requires PostgreSQL")
 		}
 		config = driver.Conn().Config()
+		// A connected pgx config holds the original connection's notification
+		// buffer callback. The dedicated listener must install its own buffer.
+		config.OnNotification = nil
 		return nil
 	})
 	pooled.Close()
@@ -106,7 +109,7 @@ func (s *server) consumeCatalogStream(ctx context.Context, stream catalogNotific
 			}
 			return err
 		}
-		if notification.Channel == catalogNotificationChannel {
+		if notification != nil && notification.Channel == catalogNotificationChannel {
 			s.refreshCatalogSignal(ctx, notification.Payload)
 		}
 	}

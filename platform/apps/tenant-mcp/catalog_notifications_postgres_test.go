@@ -48,6 +48,7 @@ func TestCatalogPostgresCommitToExistingSession(t *testing.T) {
 	})
 	backend := httptest.NewTLSServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return upstream }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}))
 	defer backend.Close()
+	endpoint := backend.URL + "/mcp"
 	previous := http.DefaultTransport
 	http.DefaultTransport = backend.Client().Transport
 	defer func() { http.DefaultTransport = previous }()
@@ -61,7 +62,7 @@ func TestCatalogPostgresCommitToExistingSession(t *testing.T) {
 	for i := range replicas {
 		s := catalogFixture(t)
 		s.catalogAuthority = db
-		s.modules = &platformRegistry{entries: map[string]*platformModule{"supabase": {backend: platformBackend{URL: backend.URL, AuthMode: "none"}}}}
+		s.modules = &platformRegistry{entries: map[string]*platformModule{"supabase": {backend: platformBackend{URL: endpoint, AuthMode: "none"}}}}
 		s.modulesOnce.Do(func() {})
 		ms := mcp.NewServer(&mcp.Implementation{Name: "old-session", Version: "1"}, &mcp.ServerOptions{Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{ListChanged: true}}})
 		ms.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
@@ -99,9 +100,9 @@ func TestCatalogPostgresCommitToExistingSession(t *testing.T) {
 		registration := fmt.Sprintf("mcpreg_%032x", n+100)
 		submission := strings.ReplaceAll(fixture["submission"], fixture["REVISION"], revision)
 		submission = strings.ReplaceAll(submission, "'revisionNumber',1", fmt.Sprintf("'revisionNumber',%d", n))
-		submission = strings.ReplaceAll(submission, "https://mcp.supabase.com/mcp", backend.URL)
+		submission = strings.ReplaceAll(submission, "https://mcp.supabase.com/mcp", endpoint)
 		exec(fmt.Sprintf("select * from bifurcate_api.submit_mcp_server_revision('org_one','%s',%s)", fixture["REQUESTOR"], submission))
-		exec(fmt.Sprintf("select * from bifurcate_api.request_mcp_catalog_registration('%s','org_one','%s','%s','%s','create-catalog','%s','oauthcl_abcdefghijklmnop')", registration, fixture["SERVER"], revision, fixture["REQUESTOR"], fixture["DIGEST"]))
+		exec(fmt.Sprintf("select * from bifurcate_api.request_mcp_catalog_registration('%s','org_one','%s','%s','%s','create-catalog-%d','%s','oauthcl_abcdefghijklmnop')", registration, fixture["SERVER"], revision, fixture["REQUESTOR"], n, fixture["DIGEST"]))
 		for _, step := range [][3]string{{"requested", "validated", fixture["REQUESTOR"]}, {"validated", "approved", fixture["REVIEWER"]}, {"approved", "published", fixture["REVIEWER"]}} {
 			exec(fmt.Sprintf("select * from bifurcate_api.transition_mcp_catalog_registration('%s','%s','%s','%s',null)", registration, step[0], step[1], step[2]))
 		}
@@ -129,6 +130,10 @@ func TestCatalogPostgresCommitToExistingSession(t *testing.T) {
 			called, err := r.client.CallTool(ctx, &mcp.CallToolParams{Name: "supabase_list_tables", Arguments: map[string]any{}})
 			if err != nil || called.IsError {
 				t.Fatalf("real upstream call failed: %v %v", called, err)
+			}
+			payload, err := json.Marshal(called)
+			if err != nil || !strings.Contains(string(payload), "actual-tls-invocation") {
+				t.Fatalf("missing upstream result: %s %v", payload, err)
 			}
 		}
 		timings = append(timings, time.Since(started))
