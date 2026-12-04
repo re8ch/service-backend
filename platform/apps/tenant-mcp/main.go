@@ -81,6 +81,9 @@ func (s *server) skillMCP(id identity) *mcp.Server {
 	s.registerKubernetesTools(ms)
 	s.registerSecretTools(ms)
 	s.registerExposureTools(ms)
+	if !id.Service && id.Tenant == "re8ch" && id.Role == "admin" {
+		s.registerGitHubSourceCredentialTool(ms)
+	}
 	if !id.Service && id.Tenant == artcTenant() {
 		s.registerArtcTools(ms)
 	}
@@ -144,6 +147,9 @@ func (s *server) registerTenantAccessStatusTool(ms *mcp.Server) {
 				} else {
 					status["reason"] = "no single active runtime tenant resolved"
 				}
+			}
+			if caller.Token != "" {
+				status["nativeAuthCompatibility"] = describeNativeAuthCompatibility(caller.Token)
 			}
 			appendCatalogSessionAcceptance(ctx, caller, status)
 			return nil, status, nil
@@ -337,6 +343,33 @@ func containsMCPMethod(value any, method string) bool {
 	return false
 }
 
+func isMCPDiscoveryMethod(r *http.Request) bool {
+	if r.Method != http.MethodPost || r.Body == nil {
+		return false
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return false
+	}
+	_ = r.Body.Close()
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	var request any
+	if json.Unmarshal(body, &request) != nil {
+		return false
+	}
+	rpc, ok := request.(map[string]any)
+	if !ok {
+		return false
+	}
+	method, _ := rpc["method"].(string)
+	switch method {
+	case "initialize", "notifications/initialized", "tools/list":
+		return true
+	default:
+		return false
+	}
+}
+
 func rewriteReviewDemoToolNames(value any) bool {
 	return rewriteToolNames(value, nil)
 }
@@ -494,6 +527,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /self-service/capabilities", s.selfServiceCapabilitiesHTTP)
 	mux.HandleFunc("POST /internal/usage-events", s.receiveUsageHTTP)
 	mux.HandleFunc("POST /internal/agent-session-custody", s.agentSessionCustodyHTTP)
+	mux.HandleFunc("POST /internal/source-credentials/revoke", s.githubSourceRevokeHTTP)
 	mux.HandleFunc("POST /v1/collaboration/resolve", s.collaborationBrokerResolveHTTP)
 	mux.Handle("GET /internal/mcp/catalog", s.diagnostics().http(http.HandlerFunc(s.mcpCatalogHTTP)))
 	mux.HandleFunc("GET /internal/mcp/catalog/events", s.mcpCatalogEventsHTTP)
@@ -579,6 +613,20 @@ func (s *server) handler() http.Handler {
 	mux.Handle("/self-service/mcp", s.diagnostics().http(http.HandlerFunc(mcpEndpoint)))
 	mux.Handle("/pg-re8ch/mcp", s.diagnostics().http(http.HandlerFunc(mcpEndpoint)))
 	mux.Handle("/doubao/mcp", s.diagnostics().http(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		if err := rewriteReviewDemoToolCall(r); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"})
+			return
+		}
+		// Doubao's version builder discovers the declared tool schemas before a
+		// user exists or can complete login. Schema discovery is public metadata;
+		// every tools/call request still follows the verified X-DB token path.
+		if r.Header.Get("X-DB-OPENID") == "" && r.Header.Get("X-DB-ACCESS-TOKEN") == "" && isMCPDiscoveryMethod(r) {
+			r = r.WithContext(context.WithValue(r.Context(), pluginPublicationKey{}, true))
+			handler := mcpRequestHandler(r, mcpHandler, modernHandler, statefulMCPHandler)
+			handler.ServeHTTP(w, r)
+			return
+		}
 		id, err := s.authenticateDoubaoMCP(r)
 		if err != nil {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_token"})

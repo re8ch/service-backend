@@ -15,7 +15,8 @@ fields are suppressed. This deliberately does not provide arbitrary text logs.
 
 `deliver` is an asynchronous worker primitive, not invoked from SSA. A sender
 must acknowledge the exact snapshot digest as searchable. Delivery failure is
-retryable and never copies exception bodies. No production sender is wired yet.
+retryable and never copies exception bodies. The GitHub query adapter uses the existing native VictoriaLogs collector for
+searchable container-stream receipts; it does not send or replay workload logs.
 Per-attempt log ingestion has separate pending/acknowledged/failed state.
 
 The existing `state-patch`/`hydrate` path checkpoints evidence in the private
@@ -25,7 +26,11 @@ omitted envelopes counted. The older `persist` workflow path is not integrated.
 Expiry is 14 days. Reads reject expired evidence; `prune` deletes local expired
 rows and records deletion audit entries. Checkpoint generation excludes expired
 entries; physical ConfigMap removal requires the next state persistence run.
-There is no scheduled retention sweeper in this change.
+The GitHub observer schedules a daily Robot-only private Project sweeper. It
+erases expired draft bodies, verifies erasure, then deletes Project membership.
+The native VictoriaLogs retention policy independently removes 14-day log and
+watch records. Release checkpoints remain bounded and exclude expired entries
+on their next canonical state persistence; no second cluster writer is added.
 
 Authenticated hosts must derive subject, operator permission and namespace owner
 bindings from trusted authorization. Unknown ownership is operator-only. Tenant
@@ -33,11 +38,20 @@ reads omit workflow, cluster and release identity; successful and denied reads
 are audited locally. These primitives are not yet a published Monitoring tool.
 Never upload the database or checkpoints to public Actions artifacts or Issues.
 
-Before rollout, integrate the existing observability owner with Job/Pod watch
-input, retained storage, exact-digest searchable receipts, authenticated Monitoring
-reads and audit export. Verify short-lived Jobs against deletion/TTL, read-after-
-write, image failures and admission denial through that actual path. No live
-capture guarantee or browser acceptance is claimed by the local adapter tests.
+The observability authority extends its existing OpenTelemetry collector with
+namespace-bounded Pod/Job watches and a fail-closed field allowlist. The native
+VLAgent retains its existing file-tail/checkpoint/queue path. Watch snapshots
+contain UID/owner/container bindings and selected status fields, never specs,
+messages or annotations. They remain queryable after workload deletion.
+
+The diagnostic adapter matches namespace, controller Job UID and every observed
+container ID against searchable native records. HTTP success or another Pod's
+stream never acknowledges ingestion. Queries project only stream/binding fields,
+not `_msg`. New records may be pending until collector flush; the worker retries
+asynchronously for at most 90 seconds and publishes failed on deadline. Waiting
+containers without an ID become not-started failures after the observation window;
+query failures are explicit. No network wait is added to release SSA or admission.
+A request UUID identifies an immutable snapshot; use another UUID for another read.
 
 Measure incremental local overhead by timing `begin` plus two `ssa` calls over
 at least 100 fresh operation IDs with `time.perf_counter_ns`, reporting median

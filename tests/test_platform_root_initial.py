@@ -19,7 +19,7 @@ def test_fixed_initial_profile_roundtrip(profile, tmp_path):
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is (profile=='initial-projection-controller')
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-projection-controller','initial-conformance-crd-handoff'})
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -113,24 +113,35 @@ def test_cli_creates_fixed_pull_output_before_transport(monkeypatch, tmp_path, c
     assert json.loads(capsys.readouterr().out)['outcome'] == 'planned'
 
 
-@pytest.mark.parametrize('profile', ['initial-projection-consumer','initial-projection-controller'])
-@pytest.mark.parametrize('mutation', [None, 'blocked', 'suspended', 'payloadDigest', 'inventoryDigest', 'clusterRef', 'releaseId', 'acceptedDigest', 'bundleReference'])
+@pytest.mark.parametrize('profile', ['initial-projection-consumer','initial-projection-controller','initial-broker-network'])
+@pytest.mark.parametrize('mutation', [None, 'blocked', 'suspended', 'payloadDigest', 'inventoryDigest', 'clusterRef', 'releaseId', 'acceptedDigest', 'bundleReference','brokerUID','brokerBinding'])
 def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tmp_path, mutation, profile):
+    if mutation in {'brokerUID','brokerBinding'} and profile!='initial-broker-network':
+        pytest.skip('broker-specific durable identity')
     from unified_bundle import object_identity
     artifact = tmp_path/'artifact'
     initial.compile_profile(profile, artifact)
     live, writes = {}, []
+    if profile=='initial-broker-network':
+        policy=copy.deepcopy(next(d for d in initial.objects(profile) if d['kind']=='NetworkPolicy'))
+        policy['metadata'].update(uid='fixed-uid',resourceVersion='1')
+        live[object_identity(policy)]=policy
     class Fake(initial.Executor):
         def command(self, argv, stdin=None, timeout=60):
             if argv[1] == 'get':
                 kind, name = argv[2:4]
-                found = next((value for value in live.values() if value['kind'].lower() == kind.lower() and value['metadata']['name'] == name), None)
+                found = next((value for value in live.values() if value['kind'].lower() == kind.split('.')[0].lower() and value['metadata']['name'] == name), None)
                 if found is None and '--ignore-not-found' in argv:
                     return SimpleNamespace(stdout='')
                 assert found is not None, argv
+                if any(arg.startswith('jsonpath=') for arg in argv):
+                    return SimpleNamespace(stdout=found['metadata']['uid']+' '+found['metadata']['resourceVersion'],returncode=0)
                 return SimpleNamespace(stdout=json.dumps(found), returncode=0)
             if argv[1] == 'apply':
                 desired = json.loads(stdin)
+                if desired['kind']=='NetworkPolicy':
+                    assert desired['metadata']['uid']=='fixed-uid' and desired['metadata']['resourceVersion']=='1'
+                    assert '--force-conflicts' in argv
                 if '--dry-run=server' not in argv:
                     desired['metadata'].update(uid='fixed-uid',resourceVersion='1')
                     live[object_identity(desired)] = desired
@@ -155,13 +166,18 @@ def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tm
     assert state['acceptedDigest'] == state['appliedDigest'] == args[1]
     writes.clear()
     if mutation:
-        state[mutation] = True if mutation in {'blocked','suspended'} else ('sha256:'+'b'*64 if mutation.endswith('Digest') else 'different')
+        if mutation=='brokerUID':
+            live[initial.BROKER_POLICY]['metadata']['uid']='replacement-uid'
+        elif mutation=='brokerBinding':
+            next(v for v in live.values() if v['kind']=='ConfigMap')['data']['initial-existing-objects.json']='{}'
+        else:
+            state[mutation] = True if mutation in {'blocked','suspended'} else ('sha256:'+'b'*64 if mutation.endswith('Digest') else 'different')
         next(v for v in live.values() if v['kind']=='ConfigMap' and 'accepted-state.json' in v.get('data',{}))['data']['accepted-state.json'] = json.dumps(state)
         with pytest.raises(Exception):
-            initial.execute(*args,executor=executor)
+            initial.execute(*args,executor=Fake())
         assert not writes
         return
-    second = initial.execute(*args,executor=executor)
+    second = initial.execute(*args,executor=Fake())
     assert second['outcome'] == 'no-op'
     assert second['consumerVerified'] is False and second['runtimeHealthVerified'] is False
     assert not writes
@@ -180,3 +196,107 @@ def test_controller_seed_reuses_main_snapshot_exact_code_and_crd():
     assert contract['spec']['authorization']['allowClusterScoped'] is True
     assert contract['spec']['authorization']['forceConflictObjects'] == ['rbac.authorization.k8s.io/Role/api-conformance-system/agent-runtime-domain-api-conformance-system']
     assert [d['metadata']['name'] for d in selected if not d['metadata'].get('namespace')] == ['apiconformanceruns.conformance.re8ch.com']
+
+
+def test_broker_profile_has_only_exact_policy_and_own_state():
+    import compile_broker_network_seed as seed
+    import yaml
+    seed.generate(check=True)
+    docs=initial.objects('initial-broker-network')
+    assert {initial.object_identity(d) for d in docs}=={
+        initial.BROKER_POLICY,'core/ConfigMap/tenant-infrastructure/ssa-state-platform-root-initial-broker-network'}
+    assert next(d for d in docs if d['kind']=='NetworkPolicy')==yaml.safe_load(seed.compile_seed())
+    value=initial.contract('initial-broker-network')['spec']
+    assert value['target']=={'cluster':'re8ch','namespace':'tenant-infrastructure'}
+    assert value['authorization']['forceConflictObjects']==[initial.BROKER_POLICY]
+    assert value['authorization']['resources']==['core/ConfigMap','networking.k8s.io/NetworkPolicy']
+    assert not value['authorization']['allowClusterScoped'] and not value['lifecycle']['prune']
+    for profile in ['initial-journal-install','initial-projection-consumer','initial-projection-controller']:
+        assert initial.BROKER_POLICY not in {initial.object_identity(d) for d in initial.objects(profile)}
+
+
+@pytest.mark.parametrize('condition',['missing','replaced'])
+def test_broker_existing_object_guard_rejects_before_any_apply(condition):
+    writes=[]
+    class Fake(initial.Executor):
+        def command(self,argv,stdin=None,timeout=60):
+            if argv[1]=='get':
+                if condition=='missing':
+                    raise ValueError('NotFound')
+                return SimpleNamespace(stdout='replacement-uid 2',returncode=0)
+            writes.append(argv)
+            raise AssertionError('mutation must not execute')
+    executor=Fake();executor.initial_profile='initial-broker-network';executor.broker_policy_uid='original-uid'
+    with pytest.raises(Exception,match='missing or replaced'):
+        executor.apply(initial.objects('initial-broker-network'),'fixed-manager',dry_run=False,force_objects={initial.BROKER_POLICY})
+    assert not writes
+
+
+def test_broker_prepare_binds_existing_uid_to_plan_hash(monkeypatch,tmp_path):
+    import publisher_receipt
+    monkeypatch.setattr(publisher_receipt,'verify_completed_receipt',lambda *args:{'runAttempt':1,'receiptPredicateDigest':'sha256:'+'c'*64})
+    profile='initial-broker-network';initial.compile_profile(profile,tmp_path)
+    monkeypatch.setattr(initial,'owner_target',lambda *_:{'clusterRef':'re8ch','apiServiceUID':'reviewed'})
+    current=['original-uid']
+    class Fake(initial.Executor):
+        def command(self,argv,stdin=None,timeout=60):
+            if argv[0]=='cosign':
+                return SimpleNamespace(stdout=json.dumps([{'critical':{'identity':{'docker-reference':(initial.REGISTRY+profile).removeprefix('oci://')},'image':{'docker-manifest-digest':'sha256:'+'a'*64}}}]))
+            assert argv[1]=='get'
+            return SimpleNamespace(stdout=current[0]+' 1',returncode=0)
+    args=(profile,'sha256:'+'a'*64,'a'*40,'1','issue://re8ch/service-backend/4140','audit://window',tmp_path)
+    first=initial.prepare(*args,Fake())
+    current[0]='replacement-uid'
+    second=initial.prepare(*args,Fake())
+    assert first['planHash']!=second['planHash']
+    assert first['existingObjects']==[{'object':initial.BROKER_POLICY,'uid':'original-uid'}]
+
+
+def test_broker_inventory_rejects_cross_namespace(monkeypatch,tmp_path):
+    import yaml
+    source=tmp_path/'operations/releases/platform-root-seed';source.mkdir(parents=True)
+    policy=copy.deepcopy(next(d for d in initial.objects('initial-broker-network') if d['kind']=='NetworkPolicy'))
+    policy['metadata']['namespace']='ai-operations'
+    (source/'broker-network-bootstrap.yaml').write_text(yaml.safe_dump_all([policy]))
+    monkeypatch.setattr(initial,'ROOT',tmp_path)
+    with pytest.raises(ValueError,match='inventory differs'):
+        initial.objects('initial-broker-network')
+
+
+def test_broker_replaced_after_apply_cannot_pass_readback():
+    docs=initial.objects('initial-broker-network')
+    class Fake:
+        broker_policy_uid='original-uid'
+        def command(self,argv):
+            value=copy.deepcopy(next(d for d in docs if d['kind']==argv[2]))
+            value['metadata']['uid']='replacement-uid' if value['kind']=='NetworkPolicy' else 'state-uid'
+            return SimpleNamespace(stdout=json.dumps(value))
+    with pytest.raises(ValueError,match='replaced'):
+        initial.readback(Fake(),'initial-broker-network')
+
+
+def test_prepare_requires_completed_proof_after_artifact_signature(monkeypatch,tmp_path):
+    import publisher_receipt
+    profile='initial-projection-consumer';initial.compile_profile(profile,tmp_path)
+    order=[]
+    class Fake:
+        def command(self,argv,**kwargs):
+            assert argv[:2]==['cosign','verify'];order.append('artifact-signature')
+            return SimpleNamespace(stdout=json.dumps([{'critical':{'identity':{'docker-reference':(initial.REGISTRY+profile).removeprefix('oci://')},'image':{'docker-manifest-digest':'sha256:'+'a'*64}}}]))
+    def completed(*args):
+        assert order==['artifact-signature'];order.append('completed-proof')
+        return {'runAttempt':2,'receiptPredicateDigest':'sha256:'+'c'*64}
+    monkeypatch.setattr(publisher_receipt,'verify_completed_receipt',completed)
+    monkeypatch.setattr(initial,'owner_target',lambda *_:{'clusterRef':'re8ch'})
+    plan=initial.prepare(profile,'sha256:'+'a'*64,'a'*40,'1','issue://re8ch/service-backend/4140','audit://window',tmp_path,Fake())
+    assert order==['artifact-signature','completed-proof']
+    assert plan['publisherRunAttempt']==2 and plan['publisherReceiptDigest']=='sha256:'+'c'*64
+    def reject(*args):raise ValueError('no completed signed proof')
+    monkeypatch.setattr(publisher_receipt,'verify_completed_receipt',reject)
+    with pytest.raises(ValueError,match='completed signed proof'):
+        initial.prepare(profile,'sha256:'+'a'*64,'a'*40,'1','issue://re8ch/service-backend/4140','audit://window',tmp_path,Fake())
+
+
+def test_native_source_verification_has_no_anonymous_api_fallback():
+    source=(ROOT/'operations/releases/platform_root_initial.py').read_text()
+    assert 'api.github.com' not in source and 'urllib.request' not in source

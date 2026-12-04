@@ -53,10 +53,13 @@ func toolAnnotations(name string) *mcp.ToolAnnotations {
 	case "tenant_claim_update", "service_instance_update", "tenant_kubernetes_apply", "artc_kubernetes_apply", "artc_kubernetes_admin", "platform_kubernetes_resource_apply", "platform_postgres_admin_sql", "platform_kubectl_exec", "platform_node_ssh_exec", "harbor_build_start", "runtime_image_build", "github_governance":
 		// Can replace existing state and execute tenant-selected workloads/commands.
 		destructive, openWorld = true, true
+	case "runtime_source_credential":
+		// Mints or revokes a purpose-bound external authorization and its broker projection.
+		destructive, openWorld = true, true
 	case "reconcile_control_plane_authentication_config":
 		// Replaces two fixed control-plane resources from a verified Git revision.
 		destructive = true
-	case "platform_litellm_openoauth_credential_project", "platform_service_openoauth_credential_project", "platform_agent_federation_webhook_credential_project", "platform_harbor_openoauth_reconcile", "platform_harbor_openoauth_identity_migrate", "platform_ledger_postgrest_credential_rotate":
+	case "platform_litellm_openoauth_credential_project", "platform_service_openoauth_credential_project", "platform_agent_federation_webhook_credential_project", "platform_agent_federation_collaboration_webhook_credential_project", "platform_harbor_openoauth_reconcile", "platform_harbor_openoauth_identity_migrate", "platform_ledger_postgrest_credential_rotate":
 		// Replaces only fixed platform credentials or authentication state from reviewed inputs.
 		destructive = true
 	case "pg_re8ch_migration_apply":

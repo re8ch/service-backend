@@ -13,6 +13,8 @@ ROOTS = (
 )
 
 CLOUD_JOBS = {
+    ".github/workflows/crd-handoff-api.yml": {"api-semantics"},
+    ".github/workflows/platform-root-publisher-receipt.yml": {"attest"},
     ".github/workflows/platform-root-bootstrap.yml": {"artifact", "bootstrap"},
     ".github/workflows/headlamp-public-edge-check.yml": {"model-and-build"},
     ".github/workflows/main-unit-baseline.yml": {"unit"},
@@ -22,7 +24,7 @@ CLOUD_JOBS = {
     ".github/workflows/gitops-receipt-observation.yml": {"receipts", "observe"},
     ".github/workflows/gitops-maintenance-callback.yml": {"configure"},
     ".github/workflows/k6-contracts.yml": {"contracts"},
-    ".github/workflows/node-contract-observer.yml": {"flux", "diagnostics-e2e", "diagnostics"},
+    ".github/workflows/node-contract-observer.yml": {"flux", "diagnostics-e2e", "diagnostics", "diagnostics-retention"},
     ".github/workflows/github-diagnostics.yml": {"query"},
     ".github/workflows/ci.yml": {
         "impact", "contract", "k6-contracts", "schema", "unit", "render",
@@ -146,7 +148,16 @@ def arc_scale_set_smoke(path: Path, job_name: str, document: dict, job: dict) ->
         path == Path('.github/workflows/copilot-byok-arc-smoke.yml')
         and job_name == 'byok-model'
         and isinstance(triggers, dict)
-        and set(triggers) == {'pull_request', 'workflow_dispatch'}
+        and set(triggers) == {'push', 'workflow_dispatch'}
+        and triggers.get('push') == {
+            'branches': ['main'],
+            'paths': [
+                '.github/workflows/copilot-byok-arc-smoke.yml',
+                'clusters/re8ch/components/llm-gateway/litellm.yaml',
+                'clusters/re8ch/components/arc-agent-runtime/**',
+                'operations/agent-runtime/**',
+            ],
+        }
         and job.get('environment') == 'copilot-byok'
     )
     federation_task = (

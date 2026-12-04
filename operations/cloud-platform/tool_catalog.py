@@ -12,6 +12,8 @@ TOOLS = {
     "credentials.grafana-openoauth.project": "project_platform_openoauth_credential",
     "credentials.ledger-postgrest.project": "project_ledger_postgrest_credential",
     "credentials.agent-federation-webhook.project": "project_agent_federation_webhook_credential",
+    "credentials.agent-federation-collaboration-webhook.project": "project_agent_federation_collaboration_webhook_credential",
+    "platform-root.access.apply": "apply_platform_root_access",
     "harbor.openoauth.reconcile": "reconcile_harbor_openoauth",
     "mihomos.controllers.list": "mihomos_capabilities.controllers",
     "mihomos.controller.version": "mihomos_capabilities.controller_version",

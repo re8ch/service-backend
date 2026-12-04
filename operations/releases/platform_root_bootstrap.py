@@ -32,7 +32,7 @@ PROFILES = {
     'release-transaction-journal-access': ('release-transaction-journal-bootstrap.yaml', 'ai-operations'),
 }
 
-PUBLICATION_PROFILES = tuple(PROFILES) + ('initial-journal-install', 'initial-projection-consumer','initial-projection-controller')
+PUBLICATION_PROFILES = tuple(PROFILES) + ('initial-journal-install', 'initial-projection-consumer','initial-projection-controller','initial-broker-network','initial-conformance-crd-handoff')
 
 
 def source(profile: str) -> list[dict]:

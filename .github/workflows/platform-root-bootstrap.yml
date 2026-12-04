@@ -1,4 +1,5 @@
 name: platform-root-bootstrap
+run-name: platform-root-bootstrap / ${{ inputs.profile }}
 on:
   workflow_dispatch:
     inputs:
@@ -6,7 +7,7 @@ on:
         description: Reviewed fixed access profile
         required: true
         type: choice
-        options: [auth-gateway-runtime-access, identity-supabase-access, identity-pg-re8ch-access, tenant-platform-access, tenant-mailbox-access, tenant-toolhive-access, release-transaction-journal-access, initial-journal-install, initial-projection-consumer, initial-projection-controller]
+        options: [auth-gateway-runtime-access, identity-supabase-access, identity-pg-re8ch-access, tenant-platform-access, tenant-mailbox-access, tenant-toolhive-access, release-transaction-journal-access, initial-journal-install, initial-projection-consumer, initial-projection-controller, initial-broker-network, initial-conformance-crd-handoff]
       accepted_digest:
         description: Signed immutable OCI digest; leave empty to publish only
         type: string
@@ -71,13 +72,35 @@ jobs:
         else
           [[ "$ACCEPTED_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
           digest="$ACCEPTED_DIGEST"
+          if [[ "$PROFILE" == initial-* ]]; then
+            install -d "$RUNNER_TEMP/accepted"
+            gitops artifact pull "$reference@$digest" --output "$RUNNER_TEMP/accepted"
+            python operations/releases/platform_root_bootstrap.py validate --profile "$PROFILE" \
+              --bundle "$RUNNER_TEMP/accepted/release.bundle" --metadata "$RUNNER_TEMP/accepted/bundle-metadata.json"
+          fi
         fi
         [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-        cosign verify --certificate-identity \
-          'https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main' \
-          --certificate-oidc-issuer https://token.actions.githubusercontent.com "${reference#oci://}@$digest" >/dev/null
+        if [[ "$PROFILE" == initial-* ]]; then
+          python operations/releases/publisher_receipt.py ensure-signature --profile "$PROFILE" \
+            --digest "$digest" --revision "$GITHUB_SHA"
+          install -d "$RUNNER_TEMP/publication"
+          python operations/releases/publisher_receipt.py publication --profile "$PROFILE" \
+            --digest "$digest" --revision "$GITHUB_SHA" --run "$GITHUB_RUN_ID" \
+            --attempt "$GITHUB_RUN_ATTEMPT" --output "$RUNNER_TEMP/publication/publication.json"
+        else
+          cosign verify --certificate-identity \
+            'https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main' \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com "${reference#oci://}@$digest" >/dev/null
+        fi
         echo "digest=$digest" >> "$GITHUB_OUTPUT"
         echo "Fixed profile: $PROFILE; signed digest: $digest; execute: $EXECUTE" >> "$GITHUB_STEP_SUMMARY"
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: startsWith(inputs.profile, 'initial-')
+      with:
+        name: platform-root-publication-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/publication/publication.json
+        retention-days: 90
+        if-no-files-found: error
   bootstrap:
     if: inputs.accepted_digest != '' && !startsWith(inputs.profile, 'initial-')
     needs: artifact

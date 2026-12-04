@@ -31,12 +31,19 @@ SECRET_KEYS = {"data", "stringData", "token", "password", "privateKey", "clientS
 READ_ONLY_KUBE_VERBS = {"get", "list", "watch", "logs", "events", "auth-can-i"}
 AUTH_CONFIG_PATH = "clusters/re8ch/components/ops/dex-dual-issuer-authentication.yaml"
 AUTH_RECONCILER_PATH = "clusters/re8ch/components/ops/authentication-config-reconciler.yaml"
+PLATFORM_ROOT_PROFILES = {
+    "release-transaction-journal-access": {
+        "path": "operations/releases/platform-root-seed/release-transaction-journal-bootstrap.yaml",
+        "objects": {("Role", "ai-operations", "main-tenant-runtime-ai-operations")},
+    },
+}
 COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
 OPEN_OAUTH_REF = re.compile(r"^credential://open-oauth/re8ch/([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$")
 LEDGER_POSTGREST_CREDENTIAL_REF = re.compile(
     r"^credential://postgres/ledger/ledger_pgrst/([0-9a-f]{20})$"
 )
 AGENT_FEDERATION_WEBHOOK_CREDENTIAL_REF = "credential://tenant-secret/re8ch/re8ch-default/agent-federation-webhook-source"
+AGENT_FEDERATION_COLLABORATION_WEBHOOK_CREDENTIAL_REF = "credential://tenant-secret/re8ch/re8ch-default/agent-federation-collaboration-webhook-source"
 HARBOR_CREDENTIAL_REF = re.compile(r"^credential://harbor/([a-z0-9](?:[-a-z0-9]*[a-z0-9])?)/([0-9a-f]{32})$")
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 HARBOR_OIDC_ISSUER = "https://db-rw.re8ch.com/auth/v1"
@@ -313,6 +320,64 @@ class CloudPlatform:
             result["apiLive"] = live_operation["exitCode"] == 0 and live_operation["stdout"].strip() == "ok"
         return result
 
+    def apply_platform_root_access(self, profile: str, digest: str, *, apply: bool = False,
+                                   plan_hash: str = "") -> dict[str, Any]:
+        """Apply one immutable, reviewed access profile with exact ownership takeover."""
+        policy = PLATFORM_ROOT_PROFILES.get(profile)
+        if policy is None or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest or ""):
+            raise OperationError("INVALID_ARGUMENT", "a fixed platform-root profile and immutable digest are required")
+        api = os.getenv("SERVICE_BACKEND_GITHUB_API", "https://api.github.com/repos/re8ch/service-backend").rstrip("/")
+        raw = os.getenv("SERVICE_BACKEND_RAW_BASE", "https://raw.githubusercontent.com/re8ch/service-backend").rstrip("/")
+        head = self._github_read(f"{api}/commits/main", json_body=True, limit=262_144)
+        verification = ((head.get("commit") or {}).get("verification") or {}) if isinstance(head, dict) else {}
+        revision = head.get("sha") if isinstance(head, dict) else None
+        if not COMMIT_SHA.fullmatch(revision or "") or verification.get("verified") is not True:
+            raise OperationError("UNREVIEWED_REVISION", "service-backend main must have a verified head")
+        source = self._github_read(f"{raw}/{revision}/{policy['path']}")
+        try:
+            documents = [item for item in yaml.safe_load_all(source) if item]
+        except yaml.YAMLError as exc:
+            raise OperationError("GIT_AUTHORITY_INVALID", "platform-root profile YAML is invalid") from exc
+        allowed = policy["objects"]
+        objects = [item for item in documents if (
+            item.get("kind"), (item.get("metadata") or {}).get("namespace"),
+            (item.get("metadata") or {}).get("name"),
+        ) in allowed]
+        identities = {(item["kind"], item["metadata"]["namespace"], item["metadata"]["name"]) for item in objects}
+        if identities != allowed or len(objects) != len(allowed):
+            raise OperationError("GIT_AUTHORITY_INVALID", "platform-root profile inventory differs from the fixed policy")
+        # Match the reviewed ReleaseContract source revision produced by
+        # unified_bundle.canonical without importing the delivery runtime.
+        canonical = json.dumps(objects, sort_keys=True, separators=(",", ":")) + "\n"
+        observed_digest = "sha256:" + hashlib.sha256(canonical.encode()).hexdigest()
+        if digest != observed_digest:
+            raise OperationError("DIGEST_MISMATCH", "immutable digest differs from the reviewed main profile")
+        plan = {"profile": profile, "digest": digest, "revision": revision,
+                "objects": [f"{kind}/{namespace}/{name}" for kind, namespace, name in sorted(identities)]}
+        expected = hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        if apply and plan_hash != expected:
+            raise OperationError("PLAN_HASH_REQUIRED", "apply requires the exact preview planHash")
+        manifest = yaml.safe_dump_all(objects, sort_keys=False)
+        argv = ["apply", "--server-side", "--field-manager=re8ch-cloud-platform-platform-root",
+                "--force-conflicts", "-f", "-", "-o", "name"]
+        if not apply:
+            argv.insert(1, "--dry-run=server")
+        operation = self._kubectl(argv, stdin=manifest)
+        if operation["exitCode"]:
+            raise OperationError("PLATFORM_ROOT_ACCESS_FAILED", "bounded platform-root access apply failed", retryable=True)
+        result = {**plan, "planHash": expected, "applied": apply,
+                  "operationId": operation["operationId"], "auditRef": operation["auditRef"]}
+        if apply:
+            readback = self._kubectl(["get", "role", "main-tenant-runtime-ai-operations",
+                                      "--namespace", "ai-operations", "-o", "json"])
+            if readback["exitCode"]:
+                raise OperationError("PLATFORM_ROOT_READBACK_FAILED", "bounded platform-root readback failed")
+            live = self._json_stdout(readback)
+            if live.get("rules") != objects[0].get("rules"):
+                raise OperationError("PLATFORM_ROOT_READBACK_FAILED", "bounded platform-root readback differs")
+            result["readbackVerified"] = True
+        return result
+
     def kube_simple(self, resource: str, *, namespace: str | None = None, name: str | None = None,
                     labels: str | None = None, fields: str | None = None) -> dict[str, Any]:
         if resource not in {"nodes", "namespaces", "pods", "deployments", "services", "endpoints", "secrets"}:
@@ -463,19 +528,37 @@ class CloudPlatform:
     def project_agent_federation_webhook_credential(self, credential_ref: str, *, apply: bool = False,
                                                      plan_hash: str = "") -> dict[str, Any]:
         """Project the fixed tenant-brokered HMAC into the Agent Federation receiver."""
-        if credential_ref != AGENT_FEDERATION_WEBHOOK_CREDENTIAL_REF:
+        return self._project_agent_federation_webhook_credential(
+            credential_ref, AGENT_FEDERATION_WEBHOOK_CREDENTIAL_REF,
+            "agent-federation-webhook-source", "agent-federation-webhook",
+            "agent-federation-webhook-credential", apply=apply, plan_hash=plan_hash,
+        )
+
+    def project_agent_federation_collaboration_webhook_credential(
+            self, credential_ref: str, *, apply: bool = False, plan_hash: str = "") -> dict[str, Any]:
+        """Project the fixed tenant-brokered HMAC into the Collaboration App receiver."""
+        return self._project_agent_federation_webhook_credential(
+            credential_ref, AGENT_FEDERATION_COLLABORATION_WEBHOOK_CREDENTIAL_REF,
+            "agent-federation-collaboration-webhook-source", "agent-federation-collaboration-webhook",
+            "agent-federation-collaboration-webhook-credential", apply=apply, plan_hash=plan_hash,
+        )
+
+    def _project_agent_federation_webhook_credential(
+            self, credential_ref: str, expected_ref: str, source_name: str, target_name: str,
+            field_manager: str, *, apply: bool, plan_hash: str) -> dict[str, Any]:
+        if credential_ref != expected_ref:
             raise OperationError("INVALID_CREDENTIAL_REFERENCE", "the fixed Agent Federation webhook credential is required")
         plan = {
             "credentialRef": credential_ref,
-            "source": "re8ch-default/agent-federation-webhook-source",
-            "target": "tenant-infrastructure/agent-federation-webhook",
-            "fieldManager": "re8ch-release/agent-federation-webhook-credential",
+            "source": f"re8ch-default/{source_name}",
+            "target": f"tenant-infrastructure/{target_name}",
+            "fieldManager": f"re8ch-release/{field_manager}",
         }
         expected = hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         if apply and plan_hash != expected:
             raise OperationError("PLAN_HASH_REQUIRED", "apply requires the exact preview planHash")
         source_result = self._kubectl([
-            "get", "secret", "agent-federation-webhook-source", "--namespace", "re8ch-default", "-o", "json",
+            "get", "secret", source_name, "--namespace", "re8ch-default", "-o", "json",
         ])
         if source_result["exitCode"]:
             raise OperationError("CREDENTIAL_UNAVAILABLE", "brokered Agent Federation webhook credential is unavailable")
@@ -494,13 +577,13 @@ class CloudPlatform:
         manifest = {
             "apiVersion": "v1", "kind": "Secret", "type": "Opaque",
             "metadata": {
-                "name": "agent-federation-webhook", "namespace": "tenant-infrastructure",
+                "name": target_name, "namespace": "tenant-infrastructure",
                 "annotations": {"credentials.re8ch.com/content-ref": credential_ref},
             },
             "data": {"secret": data["secret"]},
         }
         operation = self._kubectl([
-            "apply", "--server-side", "--field-manager=re8ch-release/agent-federation-webhook-credential",
+            "apply", "--server-side", f"--field-manager=re8ch-release/{field_manager}",
             "--namespace", "tenant-infrastructure", "-f", "-",
         ], stdin=json.dumps(manifest))
         if operation["exitCode"]:

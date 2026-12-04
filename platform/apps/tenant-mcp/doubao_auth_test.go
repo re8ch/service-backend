@@ -76,6 +76,18 @@ func TestDoubaoTokenProtocolAndMCP(t *testing.T) {
 		handler.ServeHTTP(response, req)
 		return response
 	}
+	initialize := call("/doubao/mcp", `{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"doubao-builder","version":"1"}}}`, map[string]string{"Accept": "application/json, text/event-stream"})
+	if initialize.Code != http.StatusOK {
+		t.Fatalf("anonymous initialize failed: %d %s", initialize.Code, initialize.Body.String())
+	}
+	discovery := call("/doubao/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`, map[string]string{"Accept": "application/json, text/event-stream"})
+	if discovery.Code != http.StatusOK || !strings.Contains(discovery.Body.String(), "tenant_organization_context_list") {
+		t.Fatalf("anonymous discovery failed: %d %s", discovery.Code, discovery.Body.String())
+	}
+	deniedCall := call("/doubao/mcp", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"tenant_organization_context_list","arguments":{}}}`, nil)
+	if deniedCall.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous tool call was accepted: %d %s", deniedCall.Code, deniedCall.Body.String())
+	}
 	login := call("/doubao/auth/login", `{"app_id":"db_test","login_code":"doubao-code"}`, map[string]string{"Authorization": "Bearer " + fixtureToken()})
 	if login.Code != 200 {
 		t.Fatalf("login failed: %d %s", login.Code, login.Body.String())
