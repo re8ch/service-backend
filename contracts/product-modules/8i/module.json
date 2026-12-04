@@ -1,0 +1,131 @@
+{
+  "apiVersion": "modules.re8ch.com/v1alpha1",
+  "kind": "ProductModuleContract",
+  "metadata": {
+    "name": "8i",
+    "productOrganization": "8iops",
+    "company": "Reachieve LLC"
+  },
+  "spec": {
+    "maturity": "contract-only",
+    "producer": "8iops/agent-gitops",
+    "referenceHost": "re8ch/service-backend",
+    "coreComponents": [
+      "tool-runtime",
+      "catalog",
+      "product-api"
+    ],
+    "coreCapabilities": [
+      "identity.oidc",
+      "secrets.references",
+      "storage.rwo",
+      "network.cluster-dns",
+      "network.http-entry",
+      "delivery.verified-ssa"
+    ],
+    "features": {
+      "model-gateway": [
+        "database.postgresql"
+      ],
+      "sandbox": [
+        "storage.rwx",
+        "object-store.s3",
+        "sandbox.approved-node-pool"
+      ],
+      "collaboration": [
+        "collaboration.provider"
+      ],
+      "git-workspaces": [
+        "git.identity-broker"
+      ],
+      "voice": [
+        "compute.qualified-platform"
+      ],
+      "database-tools": [
+        "database.scoped-access"
+      ],
+      "api-conformance": [
+        "execution.isolated-runner"
+      ]
+    },
+    "ownership": {
+      "product": [
+        "module deployments and application configuration",
+        "MCPServer and VirtualMCPServer intent",
+        "application routes under host-granted parents"
+      ],
+      "host": [
+        "cluster identity and execution trust",
+        "namespaces and RBAC",
+        "shared CRDs and bootstrap",
+        "identity and credential custody",
+        "storage and retained data",
+        "cluster networking and observability",
+        "shared tenant and admin control plane"
+      ],
+      "controllerGenerated": [
+        "ToolHive child Deployments and StatefulSets",
+        "operator-created runtime objects"
+      ],
+      "reservedHostObjects": [
+        "tenant-api",
+        "admin-api",
+        "tenant-control-controller",
+        "tenant-provider-reconciler",
+        "postgresql-provider"
+      ],
+      "forbiddenRuntimeKinds": [
+        "Namespace",
+        "CustomResourceDefinition",
+        "ClusterRole",
+        "ClusterRoleBinding",
+        "Role",
+        "RoleBinding",
+        "ServiceAccount",
+        "Secret",
+        "PersistentVolume",
+        "PersistentVolumeClaim",
+        "StorageClass",
+        "Gateway",
+        "GatewayClass"
+      ]
+    },
+    "acceptedStateKey": [
+      "moduleId",
+      "clusterIdentityDigest",
+      "installationId"
+    ],
+    "lifecycle": {
+      "install": [
+        "verify-host-capabilities-and-artifact",
+        "host-bootstrap-and-data-allocation",
+        "product-install",
+        "host-registration",
+        "verify-user-task",
+        "activate"
+      ],
+      "upgrade": [
+        "verify-compatibility-and-backup",
+        "review-field-handoff",
+        "apply-locked-release",
+        "readback-and-user-task",
+        "accept"
+      ],
+      "uninstall": [
+        "revoke-exposure-and-grants",
+        "stop-product-runtime",
+        "retain-data-and-shared-bootstrap",
+        "explicit-later-data-disposition"
+      ],
+      "retainPersistentData": true
+    },
+    "qualificationGates": [
+      "portable renderer implemented",
+      "no production host facts in module base",
+      "field ownership handoff reviewed",
+      "install on an independent compatible cluster",
+      "upgrade and uninstall preserve data",
+      "real user task and authorization verified"
+    ]
+  }
+}

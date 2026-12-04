@@ -75,7 +75,7 @@ def test_controller_github_egress_uses_local_proxy_and_excludes_kubernetes_api()
     assert proxy["spec"]["internalTrafficPolicy"] == "Local"
     policy = next(d for d in docs if d["kind"] == "CiliumNetworkPolicy"
                   and d["metadata"]["name"] == "api-conformance-controller")
-    assert {"toEntities": ["host"], "toPorts": [{"ports": [{"port": "17893", "protocol": "TCP"}]}]} in policy["spec"]["egress"]
+    assert {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "egress-fabric", "k8s:app.kubernetes.io/name": "identity-egress"}}], "toPorts": [{"ports": [{"port": "17893", "protocol": "TCP"}]}]} in policy["spec"]["egress"]
 
 
 def test_all_dns_rules_select_actual_cluster_resolver():
@@ -91,3 +91,12 @@ def test_all_dns_rules_select_actual_cluster_resolver():
     source = (ROOT / "controller.py").read_text()
     assert '"k8s:app.kubernetes.io/name": "advanced-fabric-doh"' in source
     assert '"k8s:k8s-app": "kube-dns"' not in source
+
+
+def test_identity_public_target_uses_declared_auth_gateway_image():
+    targets = {item["metadata"]["name"]: item["spec"] for item in
+               yaml.safe_load_all((ROOT / "public-acceptance.yaml").read_text())}
+    deployment = yaml.safe_load((ROOT.parents[1] / "clusters/re8ch/components/auth/deployments/re8ch-auth-gateway.yaml").read_text())
+    gateway = next(container for container in deployment["spec"]["template"]["spec"]["containers"]
+                   if container["name"] == "gateway")
+    assert targets["identity-public-denial-contract"]["imageDigest"] == gateway["image"].split("@", 1)[1]

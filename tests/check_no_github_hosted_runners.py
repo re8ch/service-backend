@@ -67,11 +67,26 @@ CLOUD_JOBS = {
 
 
 def reviewed_cloud_job(path: Path, job_name: str, job: dict) -> bool:
+    if path == Path('.github/workflows/auth-gateway-runtime-release.yml') and job_name == 'verify-accepted':
+        return (job.get('runs-on') == 'ubuntu-24.04' and job.get('environment') == 'release-executor-auth-gateway'
+                and job.get('permissions') == {'contents':'read','id-token':'write','packages':'read'}
+                and job.get('needs') == 'select' and job.get('timeout-minutes') == 10
+                and job.get('if') == "inputs.verify_accepted && github.ref == 'refs/heads/main'")
+    if path == Path('.github/workflows/tenant-image-source-inspect.yml'):
+        read_only = job.get('permissions') == {'contents': 'read'}
+        hosted = job.get('runs-on') == 'ubuntu-24.04'
+        if job_name == 'validate':
+            return hosted and read_only and 'environment' not in job
+        if job_name == 'inspect':
+            return (hosted and read_only and job.get('environment') == 'production'
+                    and job.get('needs') == 'validate'
+                    and job.get('if') == "github.event_name == 'workflow_dispatch' && github.repository == 're8ch/service-backend' && github.ref == 'refs/heads/main'")
+        return False
     if (path == Path('.github/workflows/tenant-mcp-harbor-promote.yml')
             and job_name == 'promote'
             and job.get('if') == "github.ref == 'refs/heads/main'"
             and job.get('environment') == 'production'
-            and job.get('permissions') == {'contents':'read','id-token':'write','packages':'read','attestations':'read'}
+            and job.get('permissions') == {'contents':'read','id-token':'write','packages':'read','attestations':'read','actions':'read'}
             and job.get('runs-on') == "${{ inputs.publisher == 'cloud' && 'ubuntu-24.04' || fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"r640\",\"untrusted-build\"]') }}"):
         return True
     if (path == Path('.github/workflows/cloud-platform-release.yml')

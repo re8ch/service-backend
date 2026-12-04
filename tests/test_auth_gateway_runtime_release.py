@@ -48,4 +48,5 @@ def test_auth_gateway_runtime_workflow_proves_bounded_denials():
         assert denied in workflow
     assert "platform_kubernetes_resource_apply" not in workflow
     assert 'release=auth-gateway-runtime; deployment=re8ch-auth-gateway; container=gateway' in workflow
-    assert 'kubectl rollout status deployment/"$DEPLOYMENT"' in workflow
+    assert 'auth_gateway_rollout_readback.py written' in workflow
+    assert 'kubectl rollout status' not in workflow
