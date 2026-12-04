@@ -46,8 +46,8 @@ spec:
   serviceRef: identity.re8ch.v2
   github: {installationId: "171153917"}
   repository: re8ch/cloud-functions
-  commit: c0e35d1227da357a10377a06499bf2cd0094a621
-  imageDigest: sha256:c4b9de531def406436da13b22ba44ca74b69023668320490ffaeb1cf23218747
+  commit: 7036d6c546ee28281ed956dd9c649f3972e7ea1c
+  imageDigest: sha256:459e5c72a9163514ad85c226cd84f61614a155712b1c5c94bf3ed8a1a97f8138
   branch: master
   baseUrl: https://api.re8ch.com/auth
   suspend: false
