@@ -184,6 +184,16 @@ def test_fixture_and_parser_consumers_are_all_accounted_for():
     assert set(targets) <= set(catalog["focused_suites"]["native-yaml-contract"]["paths"])
 
 
+def test_conformance_controller_selects_orphan_and_mutation_safety_regressions():
+    plan = impact.select(["operations/api-conformance/controller.py"])
+    assert {
+        "tests/test_conformance_orphan_recovery.py",
+        "tests/test_conformance_uncertainty.py",
+        "tests/test_conformance_restart_lock.py",
+        "tests/test_conformance_delivery.py",
+    } <= set(plan["tests"])
+
+
 def test_tenant_promotion_selects_verified_source_and_copy_regressions():
     for path in [".github/workflows/tenant-mcp-harbor-promote.yml", "operations/releases/verify_tenant_mcp_promotion.py"]:
         plan = impact.select([path])
