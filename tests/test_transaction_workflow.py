@@ -223,6 +223,9 @@ def test_reuse_registration_preserves_source_within_original_execute_gate_and_ou
     start=next(s for s in steps if s.get('name','').startswith('Bind protected'))
     writer=next(s for s in steps if s.get('name','').startswith('Pull signed digest'))
     assert steps.index(pull)<steps.index(recover)<steps.index(start)<steps.index(writer)
+    assert pull['if']=="inputs.transaction_id == ''"
+    reserved_pull=next(s for s in steps if s.get('name','').startswith('Verify and pull the exact immutable bundle for'))
+    assert reserved_pull['if']=="inputs.transaction_id != ''" and steps.index(start)<steps.index(reserved_pull)<steps.index(writer)
     assert 'artifact pull' in pull['run'] and '--certificate-github-workflow-sha' in pull['run']
     assert pull['run'].index('install -d')<pull['run'].index('gitops artifact pull')
     assert 'gitops artifact pull "${OCI_REFERENCE}@${OCI_DIGEST}"' not in writer['run']
