@@ -22,6 +22,8 @@ import (
 
 const githubSourcePurpose = "runtime-image-build"
 
+const githubSourceGovernanceFallbackRepository = "re8ch/mobile-device-remote-operations"
+
 var (
 	githubSourceAPI  = "https://api.github.com"
 	githubSourceHTTP = &http.Client{Timeout: 20 * time.Second}
@@ -147,7 +149,11 @@ func githubSourceMint(ctx context.Context, tenant, repository string, ttl int) (
 	if !githubSourceAllowed(tenant, repository) {
 		return nil, errors.New("repository is not authorized for this tenant")
 	}
-	jwt, err := githubGovernanceJWT("source-read")
+	capability, appID, err := githubSourceApp(tenant, repository)
+	if err != nil {
+		return nil, err
+	}
+	jwt, err := githubGovernanceJWT(capability)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +161,6 @@ func githubSourceMint(ctx context.Context, tenant, repository string, ttl int) (
 	if err != nil || status/100 != 2 {
 		return nil, fmt.Errorf("GitHub source installation lookup failed with HTTP %d", status)
 	}
-	appID := strings.TrimSpace(os.Getenv("GITHUB_SOURCE_APP_ID"))
 	installationID := int64(intValue(installation["id"]))
 	if installationID <= 0 || strconv.FormatInt(int64(intValue(installation["app_id"])), 10) != appID {
 		return nil, errors.New("GitHub source installation does not match the configured App")
@@ -192,6 +197,26 @@ func githubSourceMint(ctx context.Context, tenant, repository string, ttl int) (
 	}
 	return map[string]any{"token": token, "expiresAt": expires, "tokenExpiresAt": tokenExpires,
 		"installationRef": fmt.Sprintf("github-installation://%s/%d", appID, installationID), "grantedPermissions": granted}, nil
+}
+
+func githubSourceApp(tenant, repository string) (string, string, error) {
+	sourceAppID := strings.TrimSpace(os.Getenv("GITHUB_SOURCE_APP_ID"))
+	sourcePrivateKey := strings.TrimSpace(os.Getenv("GITHUB_SOURCE_PRIVATE_KEY"))
+	if sourceAppID != "" || sourcePrivateKey != "" {
+		if sourceAppID == "" || sourcePrivateKey == "" {
+			return "", "", errors.New("GitHub source credential is not configured")
+		}
+		return "source-read", sourceAppID, nil
+	}
+	fallback := strings.TrimSpace(os.Getenv("GITHUB_SOURCE_GOVERNANCE_FALLBACK_REPOSITORY"))
+	if tenant != "re8ch" || repository != githubSourceGovernanceFallbackRepository || fallback != githubSourceGovernanceFallbackRepository {
+		return "", "", errors.New("GitHub source credential is not configured")
+	}
+	appID := strings.TrimSpace(os.Getenv("GITHUB_GOVERNANCE_APP_ID"))
+	if appID == "" || strings.TrimSpace(os.Getenv("GITHUB_GOVERNANCE_PRIVATE_KEY")) == "" {
+		return "", "", errors.New("GitHub source credential is not configured")
+	}
+	return "governance", appID, nil
 }
 
 func githubSourceStore(ctx context.Context, tenant string, in githubSourceInput, minted map[string]any) (string, error) {
