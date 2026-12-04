@@ -58,6 +58,10 @@ class LiveService(ConsumerService):
             return {'exitCode':0,'stdout':json.dumps(value)}
         result=super().kubectl_exec(argv,stdin,timeout)
         if self.run and self.run.get('status',{}).get('releaseProjectionProof'):
+            if argv[0]=='create' and getattr(self,'clock',None):
+                created=self.clock().isoformat()
+                self.run['metadata']['creationTimestamp']=created
+                self.run['status']['releaseProjectionProof'].update(runCreatedAt=created,startedAt=created,observedAt=created)
             self.run['status']['releaseProjectionProof']['schemaHash']=self.inputs['consumerExpectation']['schemaHash']
             result['stdout']=json.dumps(self.run)
         return result
@@ -216,6 +220,9 @@ def test_configured_journal_http_resume_runs_real_main_adapter_and_polls_once(tm
     with journal.edit('admin',tid) as value:value['verification']['observedAt']=(NOW-dt.timedelta(minutes=5)).isoformat()
     before=journal.status('admin',tid)['attempts'];store.connection.close()
     service.run=None;service.calls=[]
+    # Controller evidence is minted when this Run is created, not when pytest
+    # collected the module (the complete suite can take longer than 60 seconds).
+    service.clock=lambda:dt.datetime.now(dt.timezone.utc)
     saved_exec=service.kubectl_exec
     def pending_exec(argv,stdin=None,timeout=None):
         result=saved_exec(argv,stdin,timeout)
