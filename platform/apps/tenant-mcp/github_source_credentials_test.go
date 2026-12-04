@@ -134,6 +134,81 @@ func TestGitHubSourceMintIsRepositoryAndPermissionBound(t *testing.T) {
 	}
 }
 
+func TestGitHubSourceMintUsesBoundedGovernanceFallback(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	oldNow, oldAPI, oldHTTP := githubSourceNow, githubSourceAPI, githubSourceHTTP
+	t.Cleanup(func() { githubSourceNow, githubSourceAPI, githubSourceHTTP = oldNow, oldAPI, oldHTTP })
+	githubSourceNow = func() time.Time { return now }
+	t.Setenv("GITHUB_SOURCE_REPOSITORIES", githubSourceGovernanceFallbackRepository)
+	t.Setenv("GITHUB_SOURCE_APP_ID", "")
+	t.Setenv("GITHUB_SOURCE_PRIVATE_KEY", "")
+	t.Setenv("GITHUB_SOURCE_GOVERNANCE_FALLBACK_REPOSITORY", githubSourceGovernanceFallbackRepository)
+	t.Setenv("GITHUB_GOVERNANCE_APP_ID", "84")
+	t.Setenv("GITHUB_GOVERNANCE_PRIVATE_KEY", githubSourceTestKey(t))
+	apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/installation") {
+			_, _ = io.WriteString(w, `{"id":29,"app_id":84}`)
+			return
+		}
+		var body map[string]any
+		if r.URL.Path != "/app/installations/29/access_tokens" || r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&body) != nil {
+			t.Fatalf("unexpected fallback token request: %s %s", r.Method, r.URL.Path)
+		}
+		encoded, _ := json.Marshal(body)
+		if string(encoded) != `{"permissions":{"contents":"read"},"repositories":["mobile-device-remote-operations"]}` {
+			t.Fatalf("unbounded fallback token request: %s", encoded)
+		}
+		_, _ = io.WriteString(w, `{"token":"fixture-secret","expires_at":"2026-12-04T13:00:00Z","permissions":{"contents":"read","metadata":"read"}}`)
+	}))
+	defer apiServer.Close()
+	githubSourceAPI, githubSourceHTTP = apiServer.URL, apiServer.Client()
+	minted, err := githubSourceMint(context.Background(), "re8ch", githubSourceGovernanceFallbackRepository, 600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if minted["expiresAt"].(time.Time) != now.Add(10*time.Minute) || asString(minted, "installationRef") != "github-installation://84/29" {
+		t.Fatalf("incorrect governance fallback authorization: %v", minted)
+	}
+}
+
+func TestGitHubSourceGovernanceFallbackIsExactAndFailClosed(t *testing.T) {
+	t.Setenv("GITHUB_SOURCE_APP_ID", "")
+	t.Setenv("GITHUB_SOURCE_PRIVATE_KEY", "")
+	t.Setenv("GITHUB_GOVERNANCE_APP_ID", "84")
+	t.Setenv("GITHUB_GOVERNANCE_PRIVATE_KEY", githubSourceTestKey(t))
+	for name, test := range map[string][3]string{
+		"wrong tenant":     {"other", githubSourceGovernanceFallbackRepository, githubSourceGovernanceFallbackRepository},
+		"wrong repository": {"re8ch", "re8ch/other", githubSourceGovernanceFallbackRepository},
+		"flag absent":      {"re8ch", githubSourceGovernanceFallbackRepository, ""},
+		"flag widened":     {"re8ch", githubSourceGovernanceFallbackRepository, "re8ch/other"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("GITHUB_SOURCE_GOVERNANCE_FALLBACK_REPOSITORY", test[2])
+			if _, _, err := githubSourceApp(test[0], test[1]); err == nil {
+				t.Fatal("unsafe governance fallback accepted")
+			}
+		})
+	}
+}
+
+func TestGitHubSourcePartialDedicatedConfigurationFailsClosed(t *testing.T) {
+	t.Setenv("GITHUB_SOURCE_GOVERNANCE_FALLBACK_REPOSITORY", githubSourceGovernanceFallbackRepository)
+	t.Setenv("GITHUB_GOVERNANCE_APP_ID", "84")
+	t.Setenv("GITHUB_GOVERNANCE_PRIVATE_KEY", githubSourceTestKey(t))
+	for name, test := range map[string][2]string{
+		"missing private key": {"41", ""},
+		"missing app id":      {"", githubSourceTestKey(t)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("GITHUB_SOURCE_APP_ID", test[0])
+			t.Setenv("GITHUB_SOURCE_PRIVATE_KEY", test[1])
+			if _, _, err := githubSourceApp("re8ch", githubSourceGovernanceFallbackRepository); err == nil {
+				t.Fatal("partial dedicated source App configuration fell back to governance App")
+			}
+		})
+	}
+}
+
 func TestGitHubSourceCredentialStoresTokenButReturnsOnlyOpaqueRef(t *testing.T) {
 	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 	oldNow, oldAPI, oldHTTP, oldKube := githubSourceNow, githubSourceAPI, githubSourceHTTP, githubSourceKube

@@ -827,6 +827,15 @@ def test_source_credential_revoke_auth_is_dedicated_and_optional():
     assert "name: source-credential-revoke-auth, key: token, optional: true" in runtime
 
 
+def test_source_credential_governance_fallback_is_repository_exact():
+    runtime = (ROOT / "clusters/re8ch/charts/birfucate-metering/templates/tenant-runtime.yaml").read_text()
+    assert runtime.count("GITHUB_SOURCE_GOVERNANCE_FALLBACK_REPOSITORY") == 1
+    assert (
+        'name: GITHUB_SOURCE_GOVERNANCE_FALLBACK_REPOSITORY, '
+        'value: "re8ch/mobile-device-remote-operations"'
+    ) in runtime
+
+
 def test_tenant_api_ops_admin_access_is_secret_exact():
     chart = ROOT / "clusters/re8ch/charts/birfucate-metering"
     rendered = subprocess.check_output([
