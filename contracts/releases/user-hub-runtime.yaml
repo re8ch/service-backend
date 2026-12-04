@@ -1,0 +1,47 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: user-hub-runtime
+spec:
+  authorityDomain: identity-access
+  target:
+    cluster: re8ch
+    namespace: auth
+  source:
+    renderer: kustomize
+    revision: github-main-reviewed
+    repository: re8ch/service-backend
+    path: operations/releases/user-hub/runtime
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/auth-gateway-runtime-release.yml
+    ref: refs/heads/main
+    environment: release-executor-auth-gateway
+    audience: https://kube-api.re8ch.com/release-executor-auth-gateway
+    signer: https://github.com/re8ch/service-backend/.github/workflows/auth-gateway-runtime-release.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/user-hub-runtime
+    resources:
+    - apps/Deployment
+    - core/ConfigMap
+    objectNames:
+    - re8ch-user-center
+    - ssa-state-user-hub-runtime
+    allowClusterScoped: false
+    requireExisting: true
+    forceConflictObjects:
+    - apps/Deployment/auth/re8ch-user-center
+  inventory:
+    digest: sha256:9f744d1923bf8f5dec9afd8cd1f710311087f3257ba748050a82518a98557931
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - CustomResourceDefinition
+    - PersistentVolume
+    - PersistentVolumeClaim
+    - StorageClass
+    - Secret
+    deletionAllowlist: []
