@@ -62,3 +62,42 @@ The Admin API credential kubeconfig is runtime credential material. Its in-clust
 server must use `https://kubernetes.default.svc:443`; provisioners must not pin it
 to a node that can leave the control plane. Credentials and CA remain in the
 existing Secret; no credential values belong in Git or operation evidence.
+
+## 8iops product navigation
+
+The existing GitOps context intake schedule also checks every 8iops repository,
+including product-prd, product-assets, archived repositories and closed Issues.
+The navigation job uses two existing identities. Maintenance requests Contents
+write, Issues write and organization Projects write for native repository linking
+and classification; a live Contents-read-only probe was rejected by GitHub.
+The code has no repository-content mutation operation. A separate Governance token
+requests Administration write only for restoring the Projects setting.
+Both installation scopes must cover all current and future 8iops repositories;
+no App permission definition is expanded. The existing fleet intake is unchanged.
+The installation preflight requires all-repository coverage so future repositories
+cannot be silently excluded. The token is short-lived and bounded to 8iops;
+The role-specific tokens are never interchangeable; content and Project linking
+use Maintenance, while repository settings writes use Governance.
+
+The reconciler adds a repository default (Product Development for PRD/Assets,
+Others elsewhere) only when an Issue has no visible Project, preserves
+existing classification, links each same-owner Project to the relevant repository,
+and reads back every change.
+Post-write reads retry for at most 23 seconds to tolerate GitHub replication lag;
+mutations are not repeated, and persistent inconsistency still fails. It never changes visibility, invites collaborators,
+unarchives repositories or writes README content. Cross-owner Projects require a
+reviewed README link; missing links and inaccessible connections fail the check.
+Product identity, rationale, roadmap, ledger and the accumulated asset register
+are checked from their owning private repositories.
+
+The schedule is every 15 minutes, not a synchronous webhook guarantee; Actions
+schedules may be delayed. Run the existing workflow manually for immediate
+readback. GitHub has no organization-wide Projects event trigger for Actions.
+Do not claim a 15-minute SLA.
+
+Only counts and verdicts leave this job; private product content and detailed
+repository/Issue mappings are not uploaded to public Actions artifacts. A change
+to main is not runtime acceptance: dispatch the workflow and verify the
+installation preflight, reconciliation and post-write evidence.
+
+Policy: `8iops-product-navigation.json`.

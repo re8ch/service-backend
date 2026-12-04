@@ -4,16 +4,16 @@ metadata:
   name: public-sites
 spec:
   sharedShell:
-    release: 20261202-d55b88f
+    release: 20261204-c4a4ebd
     origins:
       global: https://brand-assets.re8ch.com
       china: https://zh-brand-assets.re8ch.com
     components:
       navigator:
-        path: dist/navigator/20261202-d55b88f
+        path: dist/navigator/20261204-c4a4ebd
         files: [re8ch-navigator.js, re8ch-navigator.css]
       footer:
-        path: dist/footer/20261202-d55b88f
+        path: dist/footer/20261204-c4a4ebd
         files: [re8ch-footer.js, re8ch-footer.css]
   allocationPolicy:
     originIsolation: site-deployment
