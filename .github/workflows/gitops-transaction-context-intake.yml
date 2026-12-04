@@ -52,3 +52,48 @@ jobs:
           --project-owner '${{ matrix.owner }}'
           --project-number '${{ matrix.project }}'
           --scan
+
+  product-navigation:
+    name: 8iops product navigation
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out reviewed policy
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Verify installation covers future repositories
+        env:
+          APP_ID: ${{ vars.GITOPS_ENTERPRISE_MAINTENANCE_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.GITOPS_ENTERPRISE_MAINTENANCE_PRIVATE_KEY }}
+        run: python operations/github-maintenance/check_product_installation.py
+      - name: Mint organization-scoped navigation token
+        id: app
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        env:
+          NODE_USE_ENV_PROXY: '1'
+        with:
+          app-id: ${{ vars.GITOPS_ENTERPRISE_MAINTENANCE_APP_ID }}
+          private-key: ${{ secrets.GITOPS_ENTERPRISE_MAINTENANCE_PRIVATE_KEY }}
+          owner: 8iops
+          permission-contents: read
+          permission-issues: write
+          permission-organization-projects: write
+          permission-administration: write
+      - name: Reconcile and read back product navigation
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: >-
+          python operations/github-maintenance/product_navigation.py
+          --policy operations/github-maintenance/8iops-product-navigation.json
+          --apply --output "$RUNNER_TEMP/product-navigation/report.json"
+      - name: Retain navigation evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: 8iops-product-navigation
+          path: ${{ runner.temp }}/product-navigation/report.json
+          if-no-files-found: warn
+          retention-days: 14
