@@ -11,6 +11,14 @@ rules:
   resourceNames:
   - centurion-aurora-mail
   - centurion-eclipse-mail
+  - centurion-magnetar-mail
+  - centurion-nebula-mail
+  - centurion-pulsar-mail
+  - centurion-quasar-mail
+  - centurion-redshift-mail
+  - centurion-solaris-mail
+  - centurion-supernova-mail
+  - centurion-zenith-mail
   verbs:
   - get
 ---
@@ -24,7 +32,6 @@ roleRef:
   kind: Role
   name: tenant-api-mailbox-adoption-read
 subjects:
-- apiGroup: ''
-  kind: ServiceAccount
+- kind: ServiceAccount
   name: tenant-api
   namespace: tenant-infrastructure

@@ -20,12 +20,14 @@ func toolAnnotations(name string) *mcp.ToolAnnotations {
 		"grafana_query", "grafana_analyze", "grafana_indicators", "grafana_correlate",
 		"monitoring_catalog", "monitoring_query", "monitoring_analyze", "tenant_kubernetes_get", "artc_kubernetes_read",
 		"platform_cluster_bindings_list", "platform_kubernetes_resource_read", "platform_nodes_list", "platform_nodes_get", "platform_nodes_reachability", "ssh_broker_targets_list",
-		"platform_database_governance_inventory", "platform_observability_status", "platform_stalwart_status", "pg_re8ch_migration_preview":
+		"tenant_catalog_session_probe", "platform_database_governance_inventory", "platform_observability_status", "platform_stalwart_status", "pg_re8ch_migration_preview":
 		readOnly = true
 	case "tenant_secret_metadata_list", "tenant_exposure_list", "tenant_exposure_get":
 		readOnly = true
-	case "byoc_cluster_register", "tenant_namespace_create", "service_binding_create", "tenant_human_access_issue", "harbor_artifact_scan_start", "harbor_tag_create", "oauth_application_register_litellm", "oauth_application_register_platform_service":
+	case "byoc_cluster_register", "tenant_namespace_create", "service_binding_create", "tenant_human_access_issue", "harbor_artifact_scan_start", "harbor_tag_create", "oauth_application_register", "oauth_application_register_litellm", "oauth_application_register_platform_service":
 		// Additive operations against the configured tenant platform.
+	case "agent_session_describe":
+		// Updates only this caller-owned temporary Agent's public coarse status.
 	case "collaboration_connection", "calendar_respond", "stalwart_mail_send", "stalwart_calendar_respond", "service_instance_invoke":
 		destructive, openWorld = true, true
 	case "oauth_application_lifecycle_set":
@@ -51,10 +53,13 @@ func toolAnnotations(name string) *mcp.ToolAnnotations {
 	case "tenant_claim_update", "service_instance_update", "tenant_kubernetes_apply", "artc_kubernetes_apply", "artc_kubernetes_admin", "platform_kubernetes_resource_apply", "platform_postgres_admin_sql", "platform_kubectl_exec", "platform_node_ssh_exec", "harbor_build_start", "runtime_image_build", "github_governance":
 		// Can replace existing state and execute tenant-selected workloads/commands.
 		destructive, openWorld = true, true
+	case "runtime_source_credential":
+		// Mints or revokes a purpose-bound external authorization and its broker projection.
+		destructive, openWorld = true, true
 	case "reconcile_control_plane_authentication_config":
 		// Replaces two fixed control-plane resources from a verified Git revision.
 		destructive = true
-	case "platform_litellm_openoauth_credential_project", "platform_service_openoauth_credential_project", "platform_harbor_openoauth_reconcile", "platform_harbor_openoauth_identity_migrate":
+	case "platform_litellm_openoauth_credential_project", "platform_service_openoauth_credential_project", "platform_agent_federation_webhook_credential_project", "platform_agent_federation_collaboration_webhook_credential_project", "platform_harbor_openoauth_reconcile", "platform_harbor_openoauth_identity_migrate", "platform_ledger_postgrest_credential_rotate":
 		// Replaces only fixed platform credentials or authentication state from reviewed inputs.
 		destructive = true
 	case "pg_re8ch_migration_apply":

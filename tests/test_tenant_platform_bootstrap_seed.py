@@ -70,12 +70,12 @@ def test_admission_allows_only_the_exact_seed_access_rbac_shape():
         "object.metadata.name=='github-tenant-platform-bootstrap'&&"
         f"object.roleRef=={cel_literal(binding['roleRef'])}&&"
         f"object.subjects=={cel_literal(binding['subjects'])})"
-    ) in validations[2]
+    ) in validations[3]
     assert (
         "(object.metadata.namespace=='tenant-infrastructure'&&"
         "object.metadata.name=='github-tenant-platform-bootstrap'&&"
         f"object.rules=={cel_literal(role['rules'])})"
-    ) in validations[3]
+    ) in validations[4]
 
 
 def test_root_prerequisite_is_exact_and_non_mutating_outside_seed():
@@ -90,6 +90,8 @@ def test_root_prerequisite_is_exact_and_non_mutating_outside_seed():
         ("RoleBinding", "tenant-infrastructure", "github-tenant-platform-bootstrap-seed-access"),
         ("Role", "toolhive-system", "github-tenant-platform-bootstrap-toolhive-access"),
         ("RoleBinding", "toolhive-system", "github-tenant-platform-bootstrap-toolhive-access"),
+        ("Role", "re8ch-default", "github-tenant-platform-bootstrap-mailbox-adoption-access"),
+        ("RoleBinding", "re8ch-default", "github-tenant-platform-bootstrap-mailbox-adoption-access"),
     }
     roles = {(item["kind"], item["metadata"]["name"]): item
              for item in items if item["kind"] in {"Role", "ClusterRole"}}
@@ -111,6 +113,18 @@ def test_root_prerequisite_is_exact_and_non_mutating_outside_seed():
          "resourceNames": ["agent-runtime-domain-toolhive-system"],
          "verbs": ["get", "patch", "update", "escalate", "bind"]},
     ]
+    assert roles[("Role", "github-tenant-platform-bootstrap-mailbox-adoption-access")]["rules"] == [
+        {"apiGroups": ["rbac.authorization.k8s.io"], "resources": ["roles"],
+         "resourceNames": ["tenant-api-mailbox-adoption-read"],
+         "verbs": ["get", "patch", "update", "escalate", "bind"]},
+        {"apiGroups": ["rbac.authorization.k8s.io"], "resources": ["roles"],
+         "verbs": ["create"]},
+        {"apiGroups": ["rbac.authorization.k8s.io"], "resources": ["rolebindings"],
+         "resourceNames": ["tenant-api-mailbox-adoption-read"],
+         "verbs": ["get", "patch", "update"]},
+        {"apiGroups": ["rbac.authorization.k8s.io"], "resources": ["rolebindings"],
+         "verbs": ["create"]},
+    ]
     cluster_role = next(item for item in items if item["kind"] == "ClusterRole")
     assert cluster_role["rules"] == [{
         "apiGroups": ["admissionregistration.k8s.io"],
@@ -119,8 +133,9 @@ def test_root_prerequisite_is_exact_and_non_mutating_outside_seed():
         "verbs": ["get", "patch", "update"],
     }]
     serialized = ROOT_SEED.read_text()
-    for forbidden in ("secrets", "deployments", "delete", "create", "'*'", '"*"'):
+    for forbidden in ("secrets", "deployments", "delete", "'*'", '"*"'):
         assert forbidden not in serialized
+    assert serialized.count("verbs: [create]") == 2
 
 
 def test_signed_release_contracts_compile_exact_inventory():
@@ -174,7 +189,7 @@ def test_workflow_fails_closed_before_seed_apply():
     ):
         assert check in main_workflow
     bootstrap_workflow = (ROOT / ".github/workflows/tenant-platform-bootstrap.yml").read_text()
-    assert "seed-access|pg-re8ch-exact-access" in bootstrap_workflow
+    assert "seed-access|tenant-plugin-route|pg-re8ch-exact-access" in bootstrap_workflow
     seed_preflight = bootstrap_workflow.split(
         "if [[ '${{ inputs.target }}' == seed-access ]]", 1
     )[1].split("elif [[ '${{ inputs.target }}' == toolhive-domain-access ]]", 1)[0]

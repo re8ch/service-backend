@@ -647,6 +647,31 @@ def pg_execute_simple(sock, sql, max_rows=100):
             return {"columns": columns, "rows": rows, "rowCount": len(rows), "truncated": truncated, "command": command, "notices": notices}
 
 
+def pg_execute_parameterized(sock, sql, parameters):
+    """Execute one fixed extended-protocol statement without interpolating values."""
+    pg_send_message(sock, b"P", b"\x00" + sql.encode("utf-8") + b"\x00" + struct.pack("!H", 0))
+    bind = b"\x00\x00" + struct.pack("!H", 0) + struct.pack("!H", len(parameters))
+    for value in parameters:
+        encoded = str(value).encode("utf-8")
+        bind += struct.pack("!i", len(encoded)) + encoded
+    bind += struct.pack("!H", 0)
+    pg_send_message(sock, b"B", bind)
+    pg_send_message(sock, b"E", b"\x00" + struct.pack("!I", 0))
+    pg_send_message(sock, b"S")
+    error = None
+    command = ""
+    while True:
+        msg_type, payload = pg_read_message(sock)
+        if msg_type == b"E":
+            error = pg_protocol_error(payload)
+        elif msg_type == b"C":
+            command = payload.rstrip(b"\x00").decode("utf-8", errors="replace")
+        elif msg_type == b"Z":
+            if error is not None:
+                raise error
+            return {"command": command, "parameterCount": len(parameters)}
+
+
 READONLY_SQL_RE = re.compile(r"^\s*(select|with|show|explain|values)\b", re.IGNORECASE | re.DOTALL)
 
 
@@ -806,8 +831,12 @@ def postgres_admin_sql(args=None):
             return {"status": "executed", "database": database, "readOnly": True,
                     "planHash": plan_hash, "columns": result["columns"], "rows": result["rows"],
                     "rowCount": result["rowCount"], "truncated": result["truncated"]}
-        if database == "re8ch_billing":
-            pg_execute_simple(sock, "SET ROLE re8ch_billing_migrator", max_rows=1)
+        write_role = {
+            "ledger": "ledger_migrator",
+            "re8ch_billing": "re8ch_billing_migrator",
+        }.get(database)
+        if write_role:
+            pg_execute_simple(sock, "SET ROLE %s" % write_role, max_rows=1)
         script = "BEGIN;\n%s\nCOMMIT;" % sql if transactional else sql
         result = pg_execute_simple(sock, script, max_rows=0)
         return {"status": "executed", "database": database, "readOnly": False,
@@ -837,6 +866,289 @@ def postgres_admin_sql(args=None):
                 sock.close()
             except Exception:
                 pass
+
+
+LEDGER_POSTGREST_CREDENTIAL_REF_PREFIX = "credential://postgres/ledger/ledger_pgrst/"
+
+
+def _supabase_admin_password():
+    doc = kube_request("GET", "/api/v1/namespaces/supabase-pg-re8ch/secrets/supabase-pg-re8ch-secrets")
+    encoded = (doc.get("data") or {}).get("POSTGRES_PASSWORD")
+    if not encoded:
+        raise RuntimeError("Supabase PostgreSQL credential is unavailable")
+    return base64.b64decode(encoded, validate=True).decode("utf-8")
+
+
+LEDGER_POSTGREST_INVARIANT_SQL = """
+SELECT
+  current_database() AS database,
+  current_user AS executor,
+  pg_is_in_recovery()::text AS is_in_recovery,
+  COALESCE((SELECT rolcanlogin::text FROM pg_roles WHERE rolname = 'ledger_pgrst'), 'missing') AS login,
+  COALESCE((SELECT rolsuper::text FROM pg_roles WHERE rolname = 'ledger_pgrst'), 'missing') AS superuser,
+  COALESCE((SELECT rolcreatedb::text FROM pg_roles WHERE rolname = 'ledger_pgrst'), 'missing') AS createdb,
+  COALESCE((SELECT rolcreaterole::text FROM pg_roles WHERE rolname = 'ledger_pgrst'), 'missing') AS createrole,
+  COALESCE((SELECT rolreplication::text FROM pg_roles WHERE rolname = 'ledger_pgrst'), 'missing') AS replication,
+  COALESCE((SELECT rolbypassrls::text FROM pg_roles WHERE rolname = 'ledger_pgrst'), 'missing') AS bypassrls,
+  has_database_privilege('ledger_pgrst', 'ledger', 'CONNECT')::text AS database_connect,
+  pg_has_role('ledger_pgrst', 'ledger_app_ro', 'MEMBER')::text AS app_ro_member,
+  pg_has_role('ledger_pgrst', 'ledger_app_rw', 'MEMBER')::text AS app_rw_member,
+  pg_has_role('ledger_pgrst', 'web_anon', 'MEMBER')::text AS web_anon_member,
+  has_schema_privilege('ledger_pgrst', 'api', 'USAGE')::text AS api_usage,
+  has_schema_privilege('ledger_pgrst', 'public', 'USAGE')::text AS public_usage,
+  COALESCE(has_function_privilege('ledger_pgrst', to_regprocedure('api.list_my_ledgers()'), 'EXECUTE'), false)::text AS list_my_ledgers_execute,
+  (SELECT count(*)::text FROM pg_stat_activity WHERE usename = 'ledger_pgrst' AND datname = 'ledger') AS ledger_sessions,
+  (SELECT count(*)::text FROM pg_stat_activity WHERE usename = 'ledger_pgrst' AND datname IS DISTINCT FROM 'ledger') AS other_database_sessions
+""".strip()
+
+
+def _validate_ledger_postgrest_invariants(observed):
+    if observed.get("rowCount") != 1:
+        raise RuntimeError("Ledger recovery preflight returned an unexpected result")
+    facts = dict(zip(observed["columns"], observed["rows"][0]))
+    required = {
+        "database": "ledger", "executor": "supabase_admin", "is_in_recovery": "false",
+        "login": "true", "superuser": "false", "createdb": "false", "createrole": "false",
+        "replication": "false", "bypassrls": "false", "database_connect": "true",
+        "app_ro_member": "true", "app_rw_member": "true", "web_anon_member": "true",
+        "api_usage": "true", "public_usage": "true", "list_my_ledgers_execute": "true",
+        "other_database_sessions": "0",
+    }
+    mismatches = sorted(key for key, value in required.items() if facts.get(key) != value)
+    if mismatches:
+        raise RuntimeError("Ledger recovery preflight rejected fixed invariants: %s" % ", ".join(mismatches))
+    return {
+        "status": "passed", "database": "ledger", "executor": "supabase_admin",
+        "route": "writeService", "topology": "patroni-primary-single-instance",
+        "inRecovery": False, "role": "ledger_pgrst",
+        "rolePrivileges": {"login": True, "superuser": False, "createDatabase": False,
+                           "createRole": False, "replication": False, "bypassRLS": False},
+        "databaseConnect": True,
+        "writeExecutor": "supabase_admin-exact-operation",
+        "requiredMemberships": ["ledger_app_ro", "ledger_app_rw", "web_anon"],
+        "requiredSchemas": ["api", "public"], "requiredRPCs": ["api.list_my_ledgers()"],
+        "ledgerSessions": int(facts.get("ledger_sessions") or 0),
+        "otherDatabaseSessions": 0, "credentialMaterialReturned": False,
+    }
+
+
+def ledger_postgrest_recovery_preflight(admin_password):
+    """Prove the fixed Ledger role and primary topology without reading password hashes."""
+    sock = None
+    try:
+        sock = pg_connect(PG_SERVICE_ROUTES["writeService"]["host"],
+                          PG_SERVICE_ROUTES["writeService"]["port"],
+                          "ledger", "supabase_admin", admin_password, timeout=30)
+        pg_execute_simple(sock, "SET statement_timeout = '30s'", max_rows=1)
+        pg_execute_simple(sock, "SET default_transaction_read_only = on", max_rows=1)
+        observed = pg_execute_simple(sock, LEDGER_POSTGREST_INVARIANT_SQL, max_rows=1)
+        return _validate_ledger_postgrest_invariants(observed)
+    finally:
+        if sock is not None:
+            try:
+                pg_send_message(sock, b"X", b"")
+                sock.close()
+            except Exception:
+                pass
+
+
+def verify_ledger_postgrest_login(password):
+    """Authenticate a fresh direct session with the brokered credential."""
+    sock = None
+    try:
+        sock = pg_connect(PG_SERVICE_ROUTES["writeService"]["host"],
+                          PG_SERVICE_ROUTES["writeService"]["port"],
+                          "ledger", "ledger_pgrst", password, timeout=15)
+        pg_execute_simple(sock, "SET statement_timeout = '10s'", max_rows=1)
+        observed = pg_execute_simple(
+            sock, "SELECT current_database() AS database, current_user AS role", max_rows=1)
+    finally:
+        if sock is not None:
+            try:
+                pg_send_message(sock, b"X", b"")
+                sock.close()
+            except Exception:
+                pass
+    if observed.get("rows") != [["ledger", "ledger_pgrst"]]:
+        raise RuntimeError("fresh Ledger PostgREST database login returned an unexpected identity")
+    return {"status": "verified", "database": "ledger", "role": "ledger_pgrst",
+            "route": "writeService", "credentialMaterialReturned": False}
+
+
+def rotate_ledger_postgrest_credential(args=None):
+    """Rotate only ledger_pgrst and stage the opaque material in Credential Broker."""
+    args = args or {}
+    approval_id = args.get("approvalId") or ""
+    inventory_hash = args.get("inventoryHash") or ""
+    idempotency_key = args.get("idempotencyKey") or ""
+    if set(args) - {"approvalId", "inventoryHash", "idempotencyKey", "apply", "planHash"}:
+        raise ValueError("target, role, connection and credential overrides are forbidden")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9:/._#-]{3,127}", approval_id):
+        raise ValueError("rotation requires a reviewed approvalId")
+    if not re.fullmatch(r"[0-9a-f]{64}", inventory_hash):
+        raise ValueError("rotation requires the current governance inventoryHash")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9:/._#-]{7,127}", idempotency_key):
+        raise ValueError("rotation requires an idempotencyKey")
+    plan = {
+        "operation": "rotate_ledger_postgrest_credential",
+        "database": "ledger",
+        "role": "ledger_pgrst",
+        "brokerNamespace": "credential-broker",
+        "projectionTarget": "domain-ex/postgrest-ledger-api.service",
+        "approvalId": approval_id,
+        "inventoryHash": inventory_hash,
+        "idempotencyKey": idempotency_key,
+    }
+    plan_hash = hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    operation_id = hashlib.sha256(idempotency_key.encode()).hexdigest()[:20]
+    credential_ref = LEDGER_POSTGREST_CREDENTIAL_REF_PREFIX + operation_id
+    admin_password = _supabase_admin_password()
+    preflight = ledger_postgrest_recovery_preflight(admin_password)
+    result = {
+        "status": "planned",
+        "planHash": plan_hash,
+        "credentialRef": credential_ref,
+        "credentialMaterialReturned": False,
+        "database": "ledger",
+        "role": "ledger_pgrst",
+        "projectionTarget": "domain-ex/postgrest-ledger-api.service",
+        "approvalId": approval_id,
+        "inventoryHash": inventory_hash,
+        "idempotencyKey": idempotency_key,
+        "preflight": preflight,
+        "transaction": {
+            "scope": "cluster role ledger_pgrst, guarded from database ledger",
+            "writeExecutor": "supabase_admin-exact-operation",
+            "leastPrivilege": "fixed database, role, helper and statement; no arbitrary SQL and no new CREATEROLE grants",
+            "advisoryLock": "re8ch:ledger:postgrest-credential",
+            "rollback": "ALTER ROLE and NOTIFY roll back together on transaction failure",
+            "schemaCacheReload": "NOTIFY is commit-delivered; fixed unit restart remains authoritative when PostgREST has no database session",
+            "existingSessions": "credential rotation does not invalidate existing sessions; no broad pg_terminate_backend is performed",
+        },
+    }
+    if not bool(args.get("apply", False)):
+        return result
+    if args.get("planHash") != plan_hash:
+        raise PermissionError("apply requires the matching planHash from a prior plan")
+
+    secret_name = "ledger-postgrest-" + operation_id
+    secret_path = "/api/v1/namespaces/credential-broker/secrets/" + secret_name
+    password = None
+    state = None
+    try:
+        existing = kube_request("GET", secret_path)
+        labels = (existing.get("metadata") or {}).get("labels") or {}
+        data = existing.get("data") or {}
+        expected_labels = {
+            "credentials.re8ch.com/provider": "postgresql",
+            "credentials.re8ch.com/database": "ledger",
+            "credentials.re8ch.com/role": "ledger_pgrst",
+            "credentials.re8ch.com/projection": "domain-ex-postgrest-ledger-api",
+        }
+        if any(labels.get(key) != value for key, value in expected_labels.items()) or set(data) != {"password"}:
+            raise RuntimeError("existing brokered Ledger credential contract differs")
+        state = labels.get("credentials.re8ch.com/state")
+        password = base64.b64decode(data["password"], validate=True).decode("utf-8")
+        annotations = (existing.get("metadata") or {}).get("annotations") or {}
+        if annotations.get("credentials.re8ch.com/approval-id") != approval_id or annotations.get(
+                "credentials.re8ch.com/idempotency-key") != idempotency_key or annotations.get(
+                "credentials.re8ch.com/plan-hash") != plan_hash or annotations.get(
+                "credentials.re8ch.com/inventory-hash") != inventory_hash:
+            raise RuntimeError("existing brokered Ledger credential request binding differs")
+        if state == "database-updated":
+            login_verification = verify_ledger_postgrest_login(password)
+            return {**result, "status": "database-updated", "idempotentReplay": True,
+                    "projectionRequired": True, "freshLogin": login_verification}
+        if state != "pending":
+            raise RuntimeError("existing brokered Ledger credential has invalid state")
+    except KubeError as exc:
+        if exc.status != 404:
+            raise
+        password = secrets.token_urlsafe(48)
+        manifest = {
+            "apiVersion": "v1", "kind": "Secret", "type": "Opaque",
+            "metadata": {
+                "name": secret_name, "namespace": "credential-broker",
+                "annotations": {
+                    "credentials.re8ch.com/approval-id": approval_id,
+                    "credentials.re8ch.com/idempotency-key": idempotency_key,
+                    "credentials.re8ch.com/plan-hash": plan_hash,
+                    "credentials.re8ch.com/inventory-hash": inventory_hash,
+                },
+                "labels": {
+                    "credentials.re8ch.com/provider": "postgresql",
+                    "credentials.re8ch.com/database": "ledger",
+                    "credentials.re8ch.com/role": "ledger_pgrst",
+                    "credentials.re8ch.com/projection": "domain-ex-postgrest-ledger-api",
+                    "credentials.re8ch.com/state": "pending",
+                },
+            },
+            "data": {"password": base64.b64encode(password.encode()).decode("ascii")},
+        }
+        kube_request("POST", "/api/v1/namespaces/credential-broker/secrets", manifest)
+
+    sock = None
+    try:
+        sock = pg_connect(PG_SERVICE_ROUTES["writeService"]["host"],
+                          PG_SERVICE_ROUTES["writeService"]["port"],
+                          "ledger", "supabase_admin", admin_password, timeout=30)
+        pg_execute_simple(sock, "BEGIN", max_rows=0)
+        pg_execute_simple(sock, "SET LOCAL statement_timeout = '30s'", max_rows=0)
+        pg_execute_simple(sock, "SET LOCAL lock_timeout = '5s'", max_rows=0)
+        pg_execute_simple(sock, "SET LOCAL search_path = pg_catalog", max_rows=0)
+        # These are deliberately separate protocol messages. Sending them in the
+        # same Simple Query as ALTER ROLE can log the whole password-bearing batch
+        # before PostgreSQL has applied the local logging policy.
+        pg_execute_simple(sock, "SET LOCAL log_statement = 'none'", max_rows=0)
+        pg_execute_simple(sock, "SET LOCAL log_min_error_statement = 'panic'", max_rows=0)
+        pg_execute_simple(sock, "SET LOCAL log_parameter_max_length = 0", max_rows=0)
+        pg_execute_simple(sock, "SET LOCAL log_parameter_max_length_on_error = 0", max_rows=0)
+        pg_execute_simple(
+            sock,
+            "SELECT pg_advisory_xact_lock(hashtextextended('re8ch:ledger:postgrest-credential', 0))",
+            max_rows=1,
+        )
+        guarded = pg_execute_simple(sock, LEDGER_POSTGREST_INVARIANT_SQL, max_rows=1)
+        _validate_ledger_postgrest_invariants(guarded)
+        helper_sql = """CREATE OR REPLACE FUNCTION pg_temp.re8ch_rotate_ledger_pgrst_password(p_password text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+SET log_statement = 'none'
+SET log_min_error_statement = 'panic'
+AS $helper$
+BEGIN
+  EXECUTE format('ALTER ROLE ledger_pgrst LOGIN PASSWORD %L', p_password);
+EXCEPTION WHEN OTHERS THEN
+  RAISE EXCEPTION 'fixed Ledger credential rotation failed' USING ERRCODE = SQLSTATE;
+END
+$helper$"""
+        pg_execute_simple(sock, helper_sql, max_rows=0)
+        pg_execute_parameterized(
+            sock, "SELECT pg_temp.re8ch_rotate_ledger_pgrst_password($1::text)", [password])
+        pg_execute_simple(sock, "NOTIFY pgrst, 'reload schema'", max_rows=0)
+        pg_execute_simple(sock, "COMMIT", max_rows=0)
+    except Exception:
+        if sock is not None:
+            try:
+                pg_execute_simple(sock, "ROLLBACK", max_rows=0)
+            except Exception:
+                # Closing the connection below is the final rollback boundary if
+                # the PostgreSQL protocol stream was already in an error state.
+                pass
+        raise
+    finally:
+        if sock is not None:
+            try:
+                pg_send_message(sock, b"X", b"")
+                sock.close()
+            except Exception:
+                pass
+    login_verification = verify_ledger_postgrest_login(password)
+    kube_request("PATCH", secret_path,
+                 {"metadata": {"labels": {"credentials.re8ch.com/state": "database-updated"}}},
+                 content_type="application/merge-patch+json")
+    return {**result, "status": "database-updated", "idempotentReplay": state == "pending",
+            "projectionRequired": True, "freshLogin": login_verification}
 
 
 def repair_re8ch_billing_ownership(args=None):
@@ -4440,7 +4752,7 @@ ADMIN_TOOL_NAMES = {
     "get_tenancy_admin_workflow", "generate_pg_tenant_database_plan",
     "ensure_tenant_database_secrets", "ensure_tenant_database_bundle", "ensure_tenant_access",
     "ensure_harbor_tenant", "get_tenant_secret_refs", "set_tool_publication_stage",
-    "postgres_admin_sql", "repair_re8ch_billing_ownership",
+    "postgres_admin_sql", "rotate_ledger_postgrest_credential", "repair_re8ch_billing_ownership",
 }
 
 
@@ -4498,6 +4810,7 @@ def mcp_tools(include_admin=False):
             {"name": "ensure_tenant_database_secrets", "description": "Admin: create or repair the standard per-database PostgreSQL credential Secret in a tenant namespace. Provide passwords or set generatePasswords=true.", "inputSchema": schema({"namespace": {"type": "string"}, "tenant": {"type": "string"}, "database": {"type": "string"}, "passwords": {"type": "object"}, "generatePasswords": {"type": "boolean", "default": False}, "readHost": {"type": "string"}}, ["namespace", "database"])},
             {"name": "ensure_tenant_database_bundle", "description": "Admin: produce the Pigsty database plan and, when credentials are provided/generated, write the standard database Secret and CloudBeaver access expectations.", "inputSchema": schema({"namespace": {"type": "string"}, "tenant": {"type": "string"}, "database": {"type": "string"}, "schema": {"type": "string", "default": "app"}, "passwords": {"type": "object"}, "generatePasswords": {"type": "boolean", "default": False}, "grantCreateRole": {"type": "boolean", "default": False}, "readHost": {"type": "string"}}, ["namespace", "database"])},
             {"name": "postgres_admin_sql", "description": "Platform admin only: run bounded SQL on Pigsty through the fixed supabase_admin identity held by the Supabase Secret. Read queries execute immediately; writes require the current inventoryHash, reviewed approvalId and idempotencyKey, return a planHash first, then require apply=true with that exact hash. No password or arbitrary host input. Retain the plan/output as migration evidence.", "inputSchema": schema({"database": {"type": "string"}, "sql": {"type": "string"}, "readOnly": {"type": "boolean", "default": True}, "transactional": {"type": "boolean", "default": True}, "approvalId": {"type": "string"}, "inventoryHash": {"type": "string"}, "idempotencyKey": {"type": "string"}, "apply": {"type": "boolean", "default": False}, "planHash": {"type": "string"}, "maxRows": {"type": "integer", "default": 100}, "timeoutSeconds": {"type": "integer", "default": 30}}, ["database", "sql"])},
+            {"name": "rotate_ledger_postgrest_credential", "description": "Platform admin only: plan or rotate the fixed ledger/ledger_pgrst login and stage the opaque credential at database-updated for the separate domain-ex projection/restart/verify chain. This tool never marks the recovery ready and never returns secret material.", "inputSchema": schema({"approvalId": {"type": "string"}, "inventoryHash": {"type": "string"}, "idempotencyKey": {"type": "string"}, "apply": {"type": "boolean", "default": False}, "planHash": {"type": "string"}}, ["approvalId", "inventoryHash", "idempotencyKey"])},
             {"name": "repair_re8ch_billing_ownership", "description": "Platform admin only: plan or apply the fixed one-time re8ch_billing owner/migrator repair. The SQL and target schemas are compiled into the tool; arbitrary SQL and credentials are not accepted.", "inputSchema": schema({"approvalId": {"type": "string"}, "apply": {"type": "boolean", "default": False}, "planHash": {"type": "string"}}, ["approvalId"])},
             {"name": "ensure_tenant_access", "description": "Admin: create namespace, tenant roles, OIDC group RoleBinding, robot ServiceAccount token, and cluster read-only bindings.", "inputSchema": schema({"namespace": {"type": "string"}, "group": {"type": "string"}, "serviceAccount": {"type": "string"}, "createNamespace": {"type": "boolean", "default": True}}, ["namespace"])},
             {"name": "create_dex_user", "description": "Admin: create a Dex static user and optionally grant namespace operator access. Requires passwordHash, not plaintext password. Can also reconcile the matching Harbor tenant when ensureHarbor=true.", "inputSchema": schema({"email": {"type": "string"}, "username": {"type": "string"}, "userID": {"type": "string"}, "passwordHash": {"type": "string"}, "namespace": {"type": "string"}, "group": {"type": "string"}, "groups": {"type": "array", "items": {"type": "string"}}, "createNamespace": {"type": "boolean", "default": True}, "updateExisting": {"type": "boolean", "default": False}, "ensureHarbor": {"type": "boolean", "default": False}, "harborPassword": {"type": "string"}, "rotateHarborRobot": {"type": "boolean", "default": False}}, ["email", "passwordHash"])},
@@ -4524,9 +4837,9 @@ def mcp_tools(include_admin=False):
         "restart_ceph_osd_1",
         "k8s_api_proxy",
         "postgres_sql_proxy",
-        "postgres_admin_sql", "repair_re8ch_billing_ownership",
+        "postgres_admin_sql", "rotate_ledger_postgrest_credential", "repair_re8ch_billing_ownership",
     }
-    destructive_tools = {"set_tool_publication_stage", "scale_managed_platform_deployment", "k8s_api_proxy", "postgres_sql_proxy", "postgres_admin_sql", "repair_re8ch_billing_ownership"}
+    destructive_tools = {"set_tool_publication_stage", "scale_managed_platform_deployment", "k8s_api_proxy", "postgres_sql_proxy", "postgres_admin_sql", "rotate_ledger_postgrest_credential", "repair_re8ch_billing_ownership"}
     for tool in tools:
         name = tool["name"]
         tool["annotations"] = {
@@ -4642,6 +4955,10 @@ def call_tool(name, args, admin=False):
         if not admin:
             raise PermissionError("admin token required for tool: postgres_admin_sql")
         return postgres_admin_sql(args)
+    if name == "rotate_ledger_postgrest_credential":
+        if not admin:
+            raise PermissionError("admin token required for tool: rotate_ledger_postgrest_credential")
+        return rotate_ledger_postgrest_credential(args)
     if name == "repair_re8ch_billing_ownership":
         if not admin:
             raise PermissionError("admin token required for tool: repair_re8ch_billing_ownership")

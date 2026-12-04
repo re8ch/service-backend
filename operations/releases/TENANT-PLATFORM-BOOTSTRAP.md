@@ -4,7 +4,10 @@
 bundle, then delegates both preview and execution to `ssa_executor.py`. Its
 exact profiles include:
 
-- `mailbox-adoption-read`: only `get` on the two existing Aurora/Eclipse mailbox
+- `tenant-plugin-route`: creates only the reviewed
+  `HTTPRoute/tenant-infrastructure/tenant-plugin-mcp` before the steady-state
+  `requireExisting` domain contracts adopt it;
+- `mailbox-adoption-read`: only `get` on the ten existing Centurion mailbox
   TenantServiceInstances in `re8ch-default`, for the `tenant-api` ServiceAccount;
 
 - `pg-re8ch-exact-access`: the exact release state ConfigMap and the exact
@@ -89,3 +92,24 @@ must not be followed by a second build for the same revision and build
 configuration. Then publish the selected pg-re8ch, Catalog or tenant-service
 exact release through its own bounded Cloud SSA workflow; bootstrap success is
 not runtime acceptance.
+
+## Agent Town runtime seed
+
+`platform-root-seed/agent-town-runtime-bootstrap.yaml` is the fixed, reviewed
+first-install inventory for the Agent Federation controller and persistent Agent
+Town supervisor. It contains the seven runtime objects, the two release state
+ConfigMaps, their four exact observability release Role/RoleBinding projections,
+and four namespaced controller dispatch Role/RoleBindings. It contains no Secret
+payload and grants no cluster-scoped authority.
+
+The controller's standard NetworkPolicy permits GitHub traffic only through the
+reviewed host proxy `10.181.22.128:17891`; the remaining egress is exact cluster
+API, DNS, and Supabase REST traffic. Standard NetworkPolicy cannot reproduce
+Cilium DNS/FQDN L7 enforcement, so the controller additionally fixes the proxy,
+GitHub API origin, redirect rejection, and repository allowlist in its runtime
+contract. The supervisor has only DNS and Supabase REST egress.
+
+This artifact is not self-installing. A platform owner must reconcile and read
+back its exact inventory through the future bounded platform-root dispatcher
+before either `requireExisting` observability release is dispatched. Direct
+`kubectl`, Flux, and product-publisher self-seeding remain out of contract.

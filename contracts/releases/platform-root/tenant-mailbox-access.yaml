@@ -1,0 +1,42 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-tenant-mailbox-access
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: re8ch-default
+  source:
+    renderer: kustomize
+    revision: sha256:128d69d04ebf710925a7c8929eda865f5b48622fb29f6873d52edbaaa4209fa5
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/tenant-platform-bootstrap-access.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-tenant-mailbox-access
+    resources:
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - github-tenant-platform-bootstrap-mailbox-adoption-access
+    requireExisting: true
+    allowClusterScoped: false
+    forceConflictObjects:
+    - rbac.authorization.k8s.io/Role/re8ch-default/github-tenant-platform-bootstrap-mailbox-adoption-access
+  inventory:
+    digest: sha256:e85c41f4b82976ca1ae90b6e1f568dfb6a4cd3a4e9568c29b22739ee27e3da2d
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 120
+    protectedKinds:
+    - Namespace
+    - Secret
+    deletionAllowlist: []

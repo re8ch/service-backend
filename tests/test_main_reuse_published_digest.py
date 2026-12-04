@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import shutil
+import shlex
 import pytest
 import yaml
 from test_ssa_release_executor import prepare, rendered, executor, NOW, canonical, digest, compile_bundle
@@ -14,28 +15,33 @@ ROOT=Path(__file__).resolve().parents[1]
 @pytest.mark.parametrize('selected', ['sha256:'+'a'*64, 'https://other.example/release@sha256:'+'a'*64, 'sha256:abc', '$(touch injected)'])
 def test_reuse_shell_uses_fixed_reference_and_never_builds_or_signs(tmp_path,selected):
     jobs=yaml.safe_load((ROOT/'.github/workflows/main-domain-release.yml').read_text())['jobs']
-    job=jobs['compile-sign']; assert "inputs.mode != 'reconcile'" in job['if']
-    step=next(s for s in job['steps'] if s.get('id')=='publish')
+    job=jobs['verify-reuse']
+    assert "inputs.reuse_digest != ''" in job['if']
+    assert 'environment' not in job
+    assert job['permissions']=={'contents':'read','packages':'read'}
+    assert "inputs.reuse_digest == ''" in jobs['compile-sign']['if']
+    assert jobs['execute']['environment']=='${{ needs.validate.outputs.environment }}'
+    step=next(s for s in job['steps'] if s.get('id')=='verify')
     source=next(ROOT.glob('contracts/releases/main-domain/*cluster-bootstrap.yaml')); contract=yaml.safe_load(source.read_text());spec=contract['spec']
     (tmp_path/'operations/releases').mkdir(parents=True);shutil.copyfile(ROOT/'operations/releases/verify_reuse_source.py',tmp_path/'operations/releases/verify_reuse_source.py')
     shutil.copytree(ROOT/spec['source']['path'],tmp_path/spec['source']['path'])
     (tmp_path/'contracts/releases/main-domain').mkdir(parents=True);(tmp_path/'contracts/releases/main-domain/current.yaml').write_text(source.read_text())
-    script='if ! type readarray >/dev/null 2>&1; then readarray() { fields=(); while IFS= read -r line; do fields+=("$line"); done; }; fi\n'+step['run']
-    for key,value in {'audience':spec['provenance']['audience'],'environment':spec['provenance']['environment'],'domain':spec['authorityDomain'],'signer':spec['provenance']['signer']}.items():
-        script=script.replace('${{ needs.validate.outputs.'+key+' }}',value)
-    bins=tmp_path/'bin';bins.mkdir();(bins/'python').symlink_to(sys.executable)
-    for name in ['kubectl','flux','cosign','git']:
+    script=step['run']
+    bins=tmp_path/'bin';bins.mkdir()
+    (bins/'python').write_text('#!/bin/sh\nexec '+shlex.quote(sys.executable)+' "$@"\n');(bins/'python').chmod(0o755)
+    for name in ['kubectl','flux','gitops','cosign','git']:
         p=bins/name;p.write_text('#!/bin/sh\nprintf "%s\\n" "'+name+' $*" >> "$CALLS"\n'+('exit 0\n' if name in {'cosign','git'} else 'exit 73\n'));p.chmod(0o755)
     calls=tmp_path/'calls'; output=tmp_path/'output'
-    result=subprocess.run(['bash','-c',script],cwd=tmp_path,capture_output=True,text=True,env={**os.environ,'PATH':str(bins)+os.pathsep+os.environ['PATH'],'CONTRACT':'contracts/releases/main-domain/current.yaml','REUSE_DIGEST':selected,'REUSE_SOURCE_COMMIT':'b'*40,'RUNNER_TEMP':str(tmp_path),'GITHUB_OUTPUT':str(output),'CALLS':str(calls)})
+    result=subprocess.run(['bash','-c',script],cwd=tmp_path,capture_output=True,text=True,env={**os.environ,'PATH':str(bins)+os.pathsep+os.environ['PATH'],'CONTRACT':'contracts/releases/main-domain/current.yaml','RELEASE_ID':contract['metadata']['name'],'SIGNER':spec['provenance']['signer'],'REUSE_DIGEST':selected,'REUSE_SOURCE_COMMIT':'b'*40,'RUNNER_TEMP':str(tmp_path),'GITHUB_OUTPUT':str(output),'CALLS':str(calls)})
     if selected=='sha256:'+'a'*64:
         assert result.returncode==0,result.stderr
         reference=f"ghcr.io/{spec['provenance']['repository']}-release/{contract['metadata']['name']}"
         assert 'cosign verify ' in calls.read_text()
         assert '--certificate-github-workflow-sha '+'b'*40 in calls.read_text()
         assert reference+'@'+selected in calls.read_text()
-        assert ' sign ' not in calls.read_text() and 'kubectl' not in calls.read_text() and 'flux ' not in calls.read_text()
+        assert ' sign ' not in calls.read_text() and 'kubectl' not in calls.read_text() and 'flux ' not in calls.read_text() and 'gitops ' not in calls.read_text()
         assert f'digest={selected}' in output.read_text()
+        assert f'reference=oci://{reference}' in output.read_text()
     else:
         assert result.returncode!=0 and not calls.exists() and not output.exists()
     assert not (tmp_path/'injected').exists()

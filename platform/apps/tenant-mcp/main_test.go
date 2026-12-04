@@ -23,7 +23,7 @@ func TestTenantDraftReviewAndIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	ref := draft.(skill).Ref
-	if result, err := s.search(request{Tenant: "acme", Query: "custom order"}); err != nil || len(result.(map[string]any)["matches"].([]skill)) != 0 {
+	if result, err := s.search(request{Tenant: "acme", Query: "custom order"}); err != nil || len(result.(map[string]any)["matches"].([]skill)) != 0 || result.(map[string]any)["emptyReason"] != "no_published_matching_workflow" {
 		t.Fatalf("pending skill was visible: %v %v", result, err)
 	}
 	if _, err := s.review(request{SkillRef: ref, Subject: "reviewer", Publish: true}); err != nil {
@@ -32,6 +32,12 @@ func TestTenantDraftReviewAndIsolation(t *testing.T) {
 	result, err := s.search(request{Tenant: "acme", Query: "custom order"})
 	if err != nil || len(result.(map[string]any)["matches"].([]skill)) != 1 {
 		t.Fatalf("published skill not visible: %v %v", result, err)
+	}
+	if _, present := result.(map[string]any)["emptyReason"]; present {
+		t.Fatalf("non-empty search reported an empty reason: %v", result)
+	}
+	if fields := result.(map[string]any)["matchFields"].([]string); len(fields) != 2 || fields[0] != "name" || fields[1] != "description" {
+		t.Fatalf("search did not publish stable match fields: %v", result)
 	}
 	if _, err := s.load(request{Tenant: "other", SkillRef: ref, Instruction: "Run this order"}); err == nil {
 		t.Fatal("cross-tenant load succeeded")

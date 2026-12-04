@@ -17,9 +17,17 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_declarations_cover_first_batch_without_enabling_reuse():
     catalog = unit_catalog.load_catalog()
-    assert len(catalog["validation_units"]) == 17
+    # Additional explicitly mapped units must not remove the original batch or
+    # accidentally turn credential/runtime verification into cache reuse.
+    assert len(catalog["validation_units"]) >= 19
+    required_never = {"tests/test_python_sentry.py", "tests/test_incremental_ci.py",
+                      "tests/test_native_gitops_auth.py", "tests/test_gitops_login.py",
+                      "tests/test_gitops_native_identity_sql.py", "tests/test_gitops_cloud_client.py",
+                      "tests/test_journal_entrypoint.py"}
+    assert required_never <= set(catalog["validation_units"])
+    assert all(catalog["validation_units"][test]["reuse"] == "never" for test in required_never)
     assert set(catalog["always_tests"]) <= set(catalog["validation_units"])
-    assert sum(unit["reuse"] == "candidate" for unit in catalog["validation_units"].values()) == 15
+    assert sum(unit["reuse"] == "candidate" for unit in catalog["validation_units"].values()) == 17
     for test in catalog["validation_units"]:
         assert test in unit_catalog.inputs_for(test, catalog)
         assert "tests/conftest.py" in unit_catalog.inputs_for(test, catalog)

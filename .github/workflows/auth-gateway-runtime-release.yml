@@ -2,23 +2,73 @@ name: auth-gateway-runtime-release
 on:
   workflow_dispatch:
     inputs:
+      target:
+        description: Fixed reviewed identity runtime
+        type: choice
+        options: [gateway, user-hub]
+        default: gateway
+      adopt_once:
+        description: Explicitly take over only the existing User Hub Deployment for this signed digest
+        type: boolean
+        default: false
       execute:
         description: Execute the exact reviewed Auth Gateway release
         type: boolean
         default: false
 permissions: {contents: read}
-concurrency: {group: auth-gateway-runtime-release, cancel-in-progress: false}
+concurrency:
+  group: ${{ inputs.target == 'user-hub' && 'user-hub-runtime-release' || 'auth-gateway-runtime-release' }}
+  cancel-in-progress: false
 
+env:
+  CLOUD_SSA_WRITER_PROTOCOL: ${{ vars.CLOUD_SSA_WRITER_PROTOCOL }}
 jobs:
+  select:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      target: ${{ steps.select.outputs.target }}
+      contract: ${{ steps.select.outputs.contract }}
+      reference: ${{ steps.select.outputs.reference }}
+      release: ${{ steps.select.outputs.release }}
+      deployment: ${{ steps.select.outputs.deployment }}
+      container: ${{ steps.select.outputs.container }}
+      state: ${{ steps.select.outputs.state }}
+    steps:
+      - id: select
+        env:
+          TARGET: ${{ inputs.target || 'gateway' }}
+          ADOPT_ONCE: ${{ inputs.adopt_once }}
+        run: |
+          set -euo pipefail
+          case "$TARGET" in
+            gateway)
+              if [[ "$ADOPT_ONCE" == true ]]; then exit 1; fi
+              release=auth-gateway-runtime; deployment=re8ch-auth-gateway; container=gateway ;;
+            user-hub)
+              release=user-hub-runtime; deployment=re8ch-user-center; container=web ;;
+            *) exit 1 ;;
+          esac
+          {
+            echo "target=$TARGET"
+            echo "contract=contracts/releases/$release.yaml"
+            echo "reference=oci://ghcr.io/re8ch/service-backend-release/$release"
+            echo "release=$release"
+            echo "deployment=$deployment"
+            echo "container=$container"
+            echo "state=ssa-state-$release"
+          } >> "$GITHUB_OUTPUT"
   compile-sign:
+    needs: select
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    environment: release-executor-auth-gateway
+    environment: ${{ needs.select.outputs.target == 'user-hub' && 'production' || 'release-executor-auth-gateway' }}
     permissions: {contents: read, id-token: write, packages: write}
     outputs:
       digest: ${{ steps.publish.outputs.digest }}
       reference: ${{ steps.publish.outputs.reference }}
+      contract: ${{ needs.select.outputs.contract }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415 # v4
@@ -37,14 +87,31 @@ jobs:
           username: '${{ github.actor }}'
           password: '${{ secrets.GITHUB_TOKEN }}'
       - run: python -m pip install --disable-pip-version-check 'PyYAML>=6.0.2' 'jsonschema>=4.23'
+      - name: Authenticate only the dedicated User Hub image binding
+        if: needs.select.outputs.target == 'user-hub'
+        env:
+          USER_HUB_REGISTRY_USERNAME: ${{ secrets.USER_HUB_REGISTRY_USERNAME }}
+          USER_HUB_REGISTRY_PASSWORD: ${{ secrets.USER_HUB_REGISTRY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$USER_HUB_REGISTRY_USERNAME" && test -n "$USER_HUB_REGISTRY_PASSWORD"
+          printf '%s' "$USER_HUB_REGISTRY_PASSWORD" | docker login registry.re8ch.com \
+            --username "$USER_HUB_REGISTRY_USERNAME" --password-stdin
       - id: publish
         name: Verify product image and publish signed release bundle
         env:
-          CONTRACT: contracts/releases/auth-gateway-runtime.yaml
+          CONTRACT: ${{ needs.select.outputs.contract }}
+          RELEASE_ID: ${{ needs.select.outputs.release }}
+          TARGET: ${{ needs.select.outputs.target }}
+          OCI_REFERENCE: ${{ needs.select.outputs.reference }}
           IMAGE_SIGNER: https://github.com/re8ch/service-backend/.github/workflows/auth-gateway-release.yml@refs/heads/main
         run: |
           set -euo pipefail
           source_path="$(python -c 'import sys,yaml; print(yaml.safe_load(open(sys.argv[1]))["spec"]["source"]["path"])' "$CONTRACT")"
+          if [[ "$TARGET" == user-hub ]]; then
+            python operations/releases/materialize_user_hub.py --output "$RUNNER_TEMP/rendered.yaml"
+            image="$(python -c 'import sys,yaml;print(yaml.safe_load_all(open(sys.argv[1])).__next__()["spec"]["template"]["spec"]["containers"][0]["image"])' "$RUNNER_TEMP/rendered.yaml")"
+          else
           kubectl kustomize "$source_path" > "$RUNNER_TEMP/rendered.yaml"
           image="$(python - "$RUNNER_TEMP/rendered.yaml" <<'PY'
           import sys,yaml
@@ -58,14 +125,15 @@ jobs:
           [[ "$image" == ghcr.io/re8ch/service-backend-auth-gateway@sha256:* ]]
           cosign verify --certificate-identity "$IMAGE_SIGNER" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com "$image" >/dev/null
+          fi
           python operations/releases/unified_bundle.py --contract "$CONTRACT" --rendered "$RUNNER_TEMP/rendered.yaml" \
             --output "$RUNNER_TEMP/release.bundle" > "$RUNNER_TEMP/bundle-metadata.json"
           install -d "$RUNNER_TEMP/oci"
           cp "$RUNNER_TEMP/release.bundle" "$RUNNER_TEMP/bundle-metadata.json" "$RUNNER_TEMP/oci/"
-          reference=oci://ghcr.io/re8ch/service-backend-release/auth-gateway-runtime
+          reference="$OCI_REFERENCE"
           flux push artifact "${reference}:run-${GITHUB_RUN_ID}" --path "$RUNNER_TEMP/oci" --reproducible \
             --source "https://github.com/${GITHUB_REPOSITORY}" --revision "main@sha1:${GITHUB_SHA}" \
-            --annotations delivery.re8ch.com/release-id=auth-gateway-runtime --output json > "$RUNNER_TEMP/oci-result.json"
+            --annotations "delivery.re8ch.com/release-id=$RELEASE_ID" --output json > "$RUNNER_TEMP/oci-result.json"
           digest="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["digest"])' "$RUNNER_TEMP/oci-result.json")"
           immutable="${reference#oci://}@${digest}"
           cosign sign --yes "$immutable"
@@ -83,7 +151,7 @@ jobs:
 
   execute:
     if: inputs.execute && github.ref == 'refs/heads/main'
-    needs: compile-sign
+    needs: [select, compile-sign]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release-executor-auth-gateway
@@ -116,8 +184,8 @@ jobs:
           kubectl config --kubeconfig "$kubeconfig" set-context release-executor --cluster=re8ch-main --user=release-executor
           kubectl config --kubeconfig "$kubeconfig" use-context release-executor
           export KUBECONFIG="$kubeconfig"
-          test "$(kubectl auth can-i patch deployment/re8ch-auth-gateway -n auth)" = yes
-          test "$(kubectl auth can-i patch configmap/ssa-state-auth-gateway-runtime -n auth)" = yes
+          test "$(kubectl auth can-i patch deployment/${{ needs.select.outputs.deployment }} -n auth)" = yes
+          test "$(kubectl auth can-i patch configmap/${{ needs.select.outputs.state }} -n auth)" = yes
           for denied in 'get secrets -n auth' 'patch service/re8ch-auth-gateway -n auth' \
             'patch deployment/auth-postgrest -n auth' 'delete deployment/re8ch-auth-gateway -n auth' \
             'get pods/log -n auth' 'create serviceaccounts/token -n auth' 'impersonate users'; do
@@ -127,37 +195,89 @@ jobs:
           echo "KUBECONFIG=$kubeconfig" >> "$GITHUB_ENV"
       - name: Verify signed bundle, reconcile and read back rollout
         env:
-          CONTRACT: contracts/releases/auth-gateway-runtime.yaml
+          CONTRACT: ${{ needs.select.outputs.contract }}
+          TARGET: ${{ needs.select.outputs.target }}
+          RELEASE_ID: ${{ needs.select.outputs.release }}
+          DEPLOYMENT: ${{ needs.select.outputs.deployment }}
+          CONTAINER: ${{ needs.select.outputs.container }}
+          STATE_CONFIGMAP: ${{ needs.select.outputs.state }}
+          ADOPT_ONCE: ${{ inputs.adopt_once }}
           OCI_REFERENCE: '${{ needs.compile-sign.outputs.reference }}'
           OCI_DIGEST: '${{ needs.compile-sign.outputs.digest }}'
         run: |
+          cat > "$RUNNER_TEMP/shared-writer-body.sh" <<'RE8CH_WRITER_BODY'
           set -euo pipefail
           immutable="${OCI_REFERENCE#oci://}@${OCI_DIGEST}"
           cosign verify --certificate-identity \
             https://github.com/re8ch/service-backend/.github/workflows/auth-gateway-runtime-release.yml@refs/heads/main \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com "$immutable" >/dev/null
           root="$RUNNER_TEMP/executor-state"
-          install -d "$RUNNER_TEMP/pulled" "$root/state" "$root/results/auth-gateway-runtime"
+          install -d "$RUNNER_TEMP/pulled" "$root/state" "$root/results/$RELEASE_ID"
           flux pull artifact "${OCI_REFERENCE}@${OCI_DIGEST}" --output "$RUNNER_TEMP/pulled"
           tar -xOzf "$RUNNER_TEMP/pulled/release.bundle" objects.json > "$RUNNER_TEMP/objects.json"
-          kubectl get configmap ssa-state-auth-gateway-runtime -n auth -o json > "$RUNNER_TEMP/state-cm.json"
+          kubectl get configmap "$STATE_CONFIGMAP" -n auth -o json > "$RUNNER_TEMP/state-cm.json"
           python operations/releases/operation_materialize.py hydrate --configmap "$RUNNER_TEMP/state-cm.json" \
-            --state-dir "$root" --release-id auth-gateway-runtime
+            --state-dir "$root" --release-id "$RELEASE_ID"
+          force_args=()
+          if [[ "$ADOPT_ONCE" == true ]]; then
+            test "$TARGET" = user-hub
+            force_args=(--action force-reconcile --force-object apps/Deployment/auth/re8ch-user-center --approval-ref issue://re8ch/service-backend/3797)
+          fi
           python operations/releases/operation_materialize.py request --contract "$CONTRACT" \
             --metadata "$RUNNER_TEMP/pulled/bundle-metadata.json" --state-dir "$root" \
-            --reference "$OCI_REFERENCE" --digest "$OCI_DIGEST" --output "$RUNNER_TEMP/operation.json"
-          python operations/releases/ssa_executor.py --contract "$CONTRACT" --operation "$RUNNER_TEMP/operation.json" \
-            --bundle "$RUNNER_TEMP/pulled/release.bundle" --state-dir "$root" > "$RUNNER_TEMP/result.json"
-          python operations/releases/operation_materialize.py persist --state-dir "$root" --release-id auth-gateway-runtime \
-            --result "$RUNNER_TEMP/result.json" --output "$RUNNER_TEMP/state-patch.json"
-          kubectl patch configmap ssa-state-auth-gateway-runtime -n auth --type merge --patch-file "$RUNNER_TEMP/state-patch.json"
-          kubectl rollout status deployment/re8ch-auth-gateway -n auth --timeout=300s
+            --reference "$OCI_REFERENCE" --digest "$OCI_DIGEST" --output "$RUNNER_TEMP/operation.json" "${force_args[@]}"
+          executor_status=0
+          if [[ "$TARGET" == user-hub ]]; then
+            python operations/releases/user_hub_checkpoint.py begin --configmap "$RUNNER_TEMP/state-cm.json" \
+              --operation "$RUNNER_TEMP/operation.json" --attempt "$GITHUB_RUN_ATTEMPT" --output "$RUNNER_TEMP/inflight-patch.json"
+            kubectl patch configmap "$STATE_CONFIGMAP" -n auth --type merge --patch-file "$RUNNER_TEMP/inflight-patch.json" \
+              -o json > "$RUNNER_TEMP/checkpoint-state-cm.json"
+            python operations/releases/user_hub_checkpoint.py confirm --configmap "$RUNNER_TEMP/state-cm.json" \
+              --confirmed "$RUNNER_TEMP/checkpoint-state-cm.json" --operation "$RUNNER_TEMP/operation.json" --attempt "$GITHUB_RUN_ATTEMPT"
+            python operations/releases/ssa_executor.py --permission-preflight --contract "$CONTRACT" --operation "$RUNNER_TEMP/operation.json" \
+              --bundle "$RUNNER_TEMP/pulled/release.bundle" --state-dir "$root" > "$RUNNER_TEMP/result.json" || executor_status=$?
+            python operations/releases/user_hub_checkpoint.py finish --configmap "$RUNNER_TEMP/checkpoint-state-cm.json" \
+              --operation "$RUNNER_TEMP/operation.json" --attempt "$GITHUB_RUN_ATTEMPT" --state-dir "$root" \
+              --result "$RUNNER_TEMP/result.json" --output "$RUNNER_TEMP/state-patch.json"
+          else
+            python operations/releases/ssa_executor.py --contract "$CONTRACT" --operation "$RUNNER_TEMP/operation.json" \
+              --bundle "$RUNNER_TEMP/pulled/release.bundle" --state-dir "$root" > "$RUNNER_TEMP/result.json"
+            python operations/releases/operation_materialize.py persist --state-dir "$root" --release-id "$RELEASE_ID" \
+              --result "$RUNNER_TEMP/result.json" --output "$RUNNER_TEMP/state-patch.json"
+          fi
+          if [[ -s "$RUNNER_TEMP/state-patch.json" ]]; then
+            if [[ "$TARGET" == user-hub ]]; then
+              kubectl patch configmap "$STATE_CONFIGMAP" -n auth --type merge --patch-file "$RUNNER_TEMP/state-patch.json" \
+                -o json > "$RUNNER_TEMP/persisted-state-cm.json"
+              python operations/releases/user_hub_checkpoint.py confirm-finished --configmap "$RUNNER_TEMP/checkpoint-state-cm.json" \
+                --patch "$RUNNER_TEMP/state-patch.json" --confirmed "$RUNNER_TEMP/persisted-state-cm.json" \
+                --operation "$RUNNER_TEMP/operation.json" --attempt "$GITHUB_RUN_ATTEMPT"
+            else
+              kubectl patch configmap "$STATE_CONFIGMAP" -n auth --type merge --patch-file "$RUNNER_TEMP/state-patch.json"
+            fi
+          fi
+          if (( executor_status != 0 )); then exit "$executor_status"; fi
+          if [[ "$TARGET" == gateway ]]; then kubectl rollout status deployment/"$DEPLOYMENT" -n auth --timeout=300s; fi
           expected="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))[0]["spec"]["template"]["spec"]["containers"][0]["image"])' "$RUNNER_TEMP/objects.json")"
-          actual="$(kubectl get deployment re8ch-auth-gateway -n auth -o jsonpath='{.spec.template.spec.containers[?(@.name=="gateway")].image}')"
+          actual="$(kubectl get deployment "$DEPLOYMENT" -n auth -o "jsonpath={.spec.template.spec.containers[?(@.name==\"$CONTAINER\")].image}")"
           test "$actual" = "$expected"
-          python - "$actual" <<'PY' > auth-gateway-runtime-result.json
+          python - "$actual" "$DEPLOYMENT" <<'PY' > auth-gateway-runtime-result.json
           import json,sys
-          print(json.dumps({'deployment':'auth/re8ch-auth-gateway','image':sys.argv[1],'rollout':'available'},sort_keys=True))
+          print(json.dumps({'deployment':'auth/'+sys.argv[2],'image':sys.argv[1],'rollout':'available'},sort_keys=True))
+          PY
+          RE8CH_WRITER_BODY
+          python operations/releases/shared_writer.py --contract "$CONTRACT" "$RUNNER_TEMP/shared-writer-body.sh"
+      - name: Verify the actual public User Hub outside the cluster writer fence
+        if: needs.select.outputs.target == 'user-hub'
+        run: |
+          set -euo pipefail
+          python operations/releases/verify_user_hub_public.py
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          path=Path('auth-gateway-runtime-result.json')
+          value=json.loads(path.read_text());value['publicVerified']=True
+          path.write_text(json.dumps(value,sort_keys=True)+'\n')
           PY
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()

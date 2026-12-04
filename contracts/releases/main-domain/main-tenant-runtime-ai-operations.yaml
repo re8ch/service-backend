@@ -25,21 +25,25 @@ spec:
     resources:
     - apps/Deployment
     - core/ConfigMap
+    - core/PersistentVolumeClaim
     - core/Service
     - core/ServiceAccount
     - gateway.networking.k8s.io/HTTPRoute
+    - networking.k8s.io/NetworkPolicy
     - policy/PodDisruptionBudget
     objectNames:
     - cloud-cluster-bindings
     - re8ch-cloud-platform
     - re8ch-cloud-platform-admin
+    - re8ch-release-journal
     - re8ch-ssh-broker
     allowClusterScoped: false
     forceConflictObjects:
     - apps/Deployment/ai-operations/re8ch-cloud-platform
     - core/ConfigMap/ai-operations/cloud-cluster-bindings
+    requireExisting: true
   inventory:
-    digest: sha256:63c03e9a5d56f8841033f6dcc6a5155404106ff2ac9226984f01eb4371ccf7b4
+    digest: sha256:47e6f599de5e1b5500d25a63312e3bf589dfda51860985c74be9834f8e8db280
   lifecycle:
     prune: true
     healthTimeoutSeconds: 300
@@ -51,11 +55,15 @@ spec:
     - StorageClass
     deletionAllowlist:
     - apps/Deployment/ai-operations/re8ch-cloud-platform
+    - apps/Deployment/ai-operations/re8ch-release-journal
     - apps/Deployment/ai-operations/re8ch-ssh-broker
     - core/ConfigMap/ai-operations/cloud-cluster-bindings
     - core/Service/ai-operations/re8ch-cloud-platform
+    - core/Service/ai-operations/re8ch-release-journal
     - core/Service/ai-operations/re8ch-ssh-broker
     - core/ServiceAccount/ai-operations/re8ch-cloud-platform
+    - core/ServiceAccount/ai-operations/re8ch-release-journal
     - gateway.networking.k8s.io/HTTPRoute/ai-operations/re8ch-cloud-platform-admin
+    - networking.k8s.io/NetworkPolicy/ai-operations/re8ch-release-journal
     - policy/PodDisruptionBudget/ai-operations/re8ch-cloud-platform
     - policy/PodDisruptionBudget/ai-operations/re8ch-ssh-broker

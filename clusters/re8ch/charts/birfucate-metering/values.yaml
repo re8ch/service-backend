@@ -32,6 +32,12 @@ tenantPlatform:
     organizationsURL: ""
     usersURL: ""
     openAIAppsChallengeToken: ""
+    doubaoAuth:
+      enabled: false
+      appID: ""
+      credentialSecret: tenant-doubao-auth
+      appSecretKey: app-secret
+      tokenEncryptionKey: token-encryption-key
     invocationTokens:
       # The binding authority resolves owner Org and provider audience before
       # signing. tenant-mcp never receives the signing key.
@@ -83,7 +89,7 @@ tenantPlatform:
       # Admin is a Meta tenant: these entries authorize access to existing
       # system authorities and never create admin-prefixed resource copies.
       systemAccess:
-        - {id: system-postgresql, role: admin, resourceRefs: [re8ch_identity, re8ch_billing], operations: [read, plan, apply]}
+        - {id: system-postgresql, role: admin, resourceRefs: [ledger, re8ch_identity, re8ch_billing], operations: [read, plan, apply]}
         - {id: system-observability, role: admin, resourceRefs: [grafana, metrics, logs, traces, alerts], operations: [status, plan, apply]}
         - {id: system-mail, role: admin, resourceRefs: [stalwart, mailbox-provisioner], operations: [status, plan, apply]}
     - name: artchais

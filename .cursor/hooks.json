@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [{"command": "operations/codex-session-presence/codex_presence_hook.py", "timeout": 5, "failClosed": false}],
+    "beforeSubmitPrompt": [{"command": "operations/codex-session-presence/codex_presence_hook.py", "timeout": 5, "failClosed": false}],
+    "preToolUse": [{"command": "operations/codex-session-presence/codex_presence_hook.py", "timeout": 5, "failClosed": false}],
+    "postToolUse": [{"command": "operations/codex-session-presence/codex_presence_hook.py", "timeout": 5, "failClosed": false}],
+    "postToolUseFailure": [{"command": "operations/codex-session-presence/codex_presence_hook.py", "timeout": 5, "failClosed": false}],
+    "afterAgentResponse": [{"command": "operations/codex-session-presence/codex_presence_hook.py", "timeout": 5, "failClosed": false}],
+    "stop": [{"command": "operations/codex-session-presence/codex_presence_hook.py", "timeout": 5, "failClosed": false}],
+    "sessionEnd": [{"command": "operations/codex-session-presence/codex_presence_hook.py", "timeout": 5, "failClosed": false}]
+  }
+}

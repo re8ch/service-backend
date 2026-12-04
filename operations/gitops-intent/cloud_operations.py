@@ -247,6 +247,9 @@ class Coordinator:
         self.store, self.dispatcher = store, dispatcher
         self.now = now or (lambda: dt.datetime.now(dt.timezone.utc))
         self.rollback_key = rollback_key
+        # Shares the existing durable coordinator connection; no new service or writer.
+        from release_transaction import Transactions
+        self.transactions = Transactions(store, self.now)
 
     def register_plan(self, request: dict, *, rendered: bytes | None = None) -> dict:
         plan = build_plan(request, rendered=rendered)

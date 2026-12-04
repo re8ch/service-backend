@@ -1,0 +1,23 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata: {name: tenant-platform-bootstrap-doubao-auth-exact-access}
+spec:
+  authorityDomain: platform-bootstrap
+  target: {cluster: re8ch, namespace: tenant-infrastructure}
+  source: {renderer: kustomize, revision: github-main-reviewed, repository: re8ch/service-backend, path: operations/releases/tenant-platform-bootstrap/doubao-auth-exact-access}
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/tenant-platform-bootstrap.yml
+    ref: refs/heads/main
+    environment: platform-bootstrap-tenant-infrastructure
+    audience: https://kube-api.re8ch.com/release-executor-tenant-runtime
+    signer: https://github.com/re8ch/service-backend/.github/workflows/tenant-platform-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/doubao-auth-exact-bootstrap
+    resources: [core/ConfigMap, core/Secret, rbac.authorization.k8s.io/Role, rbac.authorization.k8s.io/RoleBinding]
+    objectNames: [ssa-state-agent-runtime-exact-doubao-auth, tenant-doubao-auth, agent-runtime-exact-doubao-auth]
+    allowClusterScoped: false
+    requireExisting: false
+  inventory: {digest: sha256:d40088388f6b0a35d5bb2cbe078be6356b4709b784f71a701d67415cdb2f0e21}
+  lifecycle: {prune: false, healthTimeoutSeconds: 120, protectedKinds: [Namespace, CustomResourceDefinition, PersistentVolume, PersistentVolumeClaim, StorageClass], deletionAllowlist: []}

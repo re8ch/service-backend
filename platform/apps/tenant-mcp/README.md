@@ -104,7 +104,12 @@ Dynamic skills are reviewed workflow text for the current Agent to interpret
 with its existing tools. They do not execute arbitrary code or add new
 privileges. `dynamic_skill_search` returns published matches for the current
 tenant and platform-wide skills; `dynamic_skill_load` returns a selected
-workflow. Tenant operators can submit a draft with `dynamic_skill_submit`.
+workflow. Static ToolHive tools and self-service capabilities are not dynamic
+Skill records and do not populate search results. A successful empty search
+returns `emptyReason: no_published_matching_workflow`, the searched visibility
+scopes, and the `name` and `description` match fields without revealing Pending,
+Revoked, cross-organization, or other-user records. Tenant operators can submit
+a draft with `dynamic_skill_submit`.
 Drafts remain invisible until an admin reviews them.
 Set `visibility: personal` when submitting a workflow that should follow one
 GoTrue user across computers. The server binds it to the authenticated subject;
@@ -118,9 +123,12 @@ The Python `admin-api` publishes four management tools while the Go tenant API
 is enabled: `dynamic_skill_pending`, `dynamic_skill_publish`,
 `dynamic_skill_review`, and `dynamic_skill_revoke`. They call the Go service's
 separate port 19450, which requires the admin backend token and is reachable
-only from `admin-api` under the chart NetworkPolicy. Skills are stored in
-`dynamic-skills.db` on the existing tenant state volume. A new published
-version revokes the previous version of the same name and tenant.
+only from `admin-api` under the chart NetworkPolicy. Production Skills are
+stored in PostgreSQL table `tenant_runtime.dynamic_skills` through
+`MCP_CATALOG_DATABASE_URL`. SQLite is limited to hermetic tests and the
+separately invoked offline import path; it is never a production fallback. A
+new published version revokes the previous version of the same name, tenant,
+and visibility owner.
 
 ## Build and rollout
 
@@ -131,7 +139,76 @@ bearer to the read-only identity PostgREST endpoint; the RPC applies wallet
 authorization using `auth.uid()`. Results are Credits units, not currency or
 unpriced usage totals.
 
-The Re8ch plugin's public `/tenant-native/mcp` route maps to `/plugin/mcp`.
+The public `/tenant-native/mcp` route remains the ToolHive native aggregate.
+Reviewed marketplace plugins use `/tenant-plugin/mcp`, which is served by the
+tenant API's bounded `/plugin/mcp` publication surface.
+
+`tools/list` returns `re8ch.com/catalog` result metadata with a descriptor
+digest of the returned page, pagination completeness and reconnect guidance.
+Each descriptor includes `re8ch.com/input-schema-sha256`. This covers static
+platform tools, including OpenOAuth, independently of dynamic Catalog revisions.
+It describes this runtime's response; `consumerAcknowledged: false` explicitly
+does not assert that ToolHive or an already-open plugin refreshed its snapshot.
+
+Dynamic descriptors additionally expose their projection epoch, immutable
+revision, activation sequence and source definition/schema digests. The source
+schema digest is distinct from the SHA-256 of Go's serialized input schema.
+Refresh reads once per active tenant and skips unchanged projection epochs.
+Clients should re-list on `tools/list_changed`, or reconnect if they retain a
+snapshot. SDK tool updates are not a transaction across an entire catalog.
+Before dynamic dispatch, the runtime rechecks the authenticated principal and
+current active revision, endpoint, binding reference and tool definition.
+`CATALOG_STALE` requires rediscovery; `CATALOG_IDENTITY_CHANGED` requires a new
+authenticated session for the current organization. Authority failures deny
+invocation while discovery retains its last valid projection. This gate depends
+on the authority removing revoked revisions from its active view; it does not
+replace installation/binding authorization or an outbound OAuth session broker.
+
+### Doubao standalone authentication adapter
+
+The optional `/doubao/mcp` publication is a protocol adapter over the same
+tenant MCP and active-organization authority. It does not create another tool
+catalog or tenant database. Doubao calls it with `X-DB-OPENID` and
+`X-DB-ACCESS-TOKEN`; the adapter validates their persisted binding, restores
+the encrypted Re8ch login grant, and then runs the ordinary Supabase and
+tenant-control checks. Missing, expired, revoked, mismatched, or unresolvable
+credentials fail with HTTP 401.
+
+The platform callbacks are `/doubao/auth/fetch-token`, `/doubao/auth/refresh-token`, and
+`/doubao/auth/delete-userinfo`. The preceding `/doubao/auth/login` exchange
+requires an already authenticated Re8ch bearer
+and exchanges the host's one-time `login_code` only with Doubao's official
+OpenID endpoint. The application secret and the 32-byte, base64-encoded
+`DOUBAO_TOKEN_ENCRYPTION_KEY` are runtime secrets; neither has a Git value.
+Setting `DOUBAO_APP_ID`, `DOUBAO_APP_SECRET`, and that encryption key enables
+the adapter atomically. Partial configuration fails startup, and the OpenID
+endpoint must use HTTPS.
+
+Login codes and MCP tokens are random values whose SHA-256 digests are stored
+in the PostgreSQL runtime authority. The upstream Re8ch bearer is AES-GCM
+encrypted at rest. Login-code consumption and refresh-token rotation are
+transactional. Refresh invalidates both the prior refresh token and its paired
+access token before the replacement pair is committed. `delete-userinfo`
+records `request_id` idempotently and deletes
+only host-provided profile fields; the adapter currently stores none, so it
+does not revoke tokens, delete a Page session, or unlink the Re8ch account.
+
+This server core does not implement the standalone application's login page or
+an OAuth callback UI. That thin client must obtain the Re8ch login session,
+call `/tenant-native/doubao/auth/login`, pass only the returned developer login
+code to `postLoginResult`, and never store an MCP token. The PublicEdge route
+rewrites `/tenant-native/doubao/*` to the internal `/doubao/*` handlers.
+
+The chart records the public AppID and the exact runtime Secret object/key names
+under `tenantPlatform.tenantAPI.doubaoAuth`; it never declares Secret data. The
+approved secret broker must provision `app-secret` and a base64-encoded 32-byte
+`token-encryption-key` in `tenant-doubao-auth`. Keep `doubaoAuth.enabled=false`
+until both the reviewed thin client and those runtime keys exist. Enabling it
+projects only those two keys into tenant-api and fails closed if either is
+missing. Run `operations/tenant-provider-acceptance/doubao_route.py` after
+delivery to prove the public route reaches the adapter without using or printing
+credentials. Ordinary Re8ch MCP publications remain unaffected while disabled.
+
 Platform-administration operations are published as explicit tools with
 reviewable input schemas. Tenant-owned service instances additionally expose
 the stable `service_instance_capabilities` and `service_instance_invoke`
@@ -318,8 +395,10 @@ Build locally from the repository root with
 The `tenant-go-release` GitHub workflow validates PRs. On `main`, a GitHub-hosted
 runner publishes one amd64 GHCR image with provenance and SBOM, then attests its
 immutable digest. Its scoped promotion PR updates
-`clusters/re8ch/tenant-mcp-image/image.yaml`; the active observability
-bundle reads that ConfigMap as a required input.
+`operations/releases/tenant-mcp-image.yaml`; the active observability
+authority then copies the exact manifest to Harbor, opens a signed desired-state
+PR in `siren-observer/observability-gitops`, and invokes that repository's
+bounded Cloud SSA release. The lock is build evidence, not a cluster resource.
 Verify the image digest, deployment readiness, tenant ToolHive canary, billing,
 and credential redemption through the runtime before calling the release
 complete. Rollback is a signed PR restoring the previous image digest.

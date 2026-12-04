@@ -736,8 +736,10 @@ data:
     from pathlib import Path
     from urllib.parse import parse_qs, quote, urlencode, urlparse
 
-    from core import (DEFAULT_NODES, Node, SUBSCRIPTION_RENEWAL_GRACE_SECONDS, authorization, canonical_subject, clash_meta_import_url, issue_token, mihomo_config, proxy_password,
-                      public_node, published_nodes, shadowrocket_config, shadowrocket_import_url, SHADOWROCKET_PROFILE_REVISION, subscription_body,
+    from core import (Node, PublicationManifest, PublicationUnavailable, SUBSCRIPTION_RENEWAL_GRACE_SECONDS,
+                      authorization, canonical_subject, clash_meta_import_url, issue_token,
+                      load_publication_manifest, mihomo_config, proxy_password, public_node,
+                      published_nodes, require_published_nodes, shadowrocket_config, shadowrocket_import_url, subscription_body,
                       subscription_headers, v2box_subscription_body, v2box_subscription_import_url, verify_token)
 
     NAMESPACE = os.getenv("POD_NAMESPACE", "egress-fabric")
@@ -745,6 +747,7 @@ data:
     AUTH_NAME = os.getenv("AUTH_CONFIGMAP", "access-members-cache")
     USAGE_NAME = os.getenv("USAGE_CONFIGMAP", "access-device-usage")
     RULES_ROOT = Path(os.getenv("RULES_ROOT", "/rules"))
+    PUBLICATION_MANIFEST_PATH = Path(os.getenv("PUBLICATION_MANIFEST_PATH", "/app/publication-manifest.json"))
     BASE_URL = os.getenv("PUBLIC_BASE_URL", "https://sub.access.re8ch.com").rstrip("/")
     HMAC_SECRET = Path(os.getenv("HMAC_SECRET_PATH", "/secrets/hmac-key")).read_bytes().strip()
     IDENTITY_ALIASES = json.loads(os.getenv("IDENTITY_ALIASES_JSON", "{}"))
@@ -759,7 +762,7 @@ data:
 
     PORTAL = """<!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>
     <title>access re8ch com</title><style>:root{color-scheme:dark}*{box-sizing:border-box}body{font:16px system-ui;margin:0;background:#101114;color:#eee}main{max-width:920px;margin:auto;padding:32px 20px}button,input,a.cta{font:inherit;padding:11px 16px;border-radius:9px;border:1px solid #3b414b}button{cursor:pointer}input{min-width:280px}a{color:#9ee6a8}.cta{display:inline-block;text-decoration:none;font-weight:650}.primary{background:#83dfa0;color:#102016;border-color:#83dfa0}.secondary{background:#292d35;color:#eee}.danger{color:#ff9c9c}article{background:#1d1f24;padding:20px;margin:14px 0;border-radius:14px}.choice-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}.choice{background:#17191e;border:1px solid #353a44;border-radius:12px;padding:18px}.recommended{border-color:#72d993}.badge{display:inline-block;background:#244a31;color:#a8f0bd;padding:3px 8px;border-radius:99px;font-size:13px;font-weight:700}.muted{color:#aaa}.warning{color:#ffd28a}.row{display:flex;gap:8px;flex-wrap:wrap}.steps{padding-left:22px;line-height:1.65}code.url{display:block;margin-top:10px;padding:10px;background:#0f1114;border-radius:8px;overflow-wrap:anywhere;color:#9ee6a8}@media(max-width:700px){.choice-grid{grid-template-columns:1fr}main{padding:20px 12px}}</style>
-    <main><h1>access re8ch com</h1><p>Mihomo/Shadowrocket 完整配置：洛杉矶 1 AnyTLS/Hysteria2、吉隆坡 AnyTLS、娄底 AnyTLS 四个当前发布节点；失去独立传输资格的入口会从新配置撤回 · 每月 300 GB 软提醒</p><p id=a></p><form id=f><input id=n maxlength=64 placeholder='设备名称，例如 iPhone'><button>创建设备</button></form><div id=new></div><div id=o></div><p class=muted>设备地址只显示一次；支持 V2Box 节点订阅以及 Shadowrocket 完整配置。</p></main>
+    <main><h1>access re8ch com</h1><p>Mihomo/Shadowrocket 完整配置仅包含独立设备验收后写入锁定发布清单的节点；集群运行时状态不会动态改写订阅 · 每月 300 GB 软提醒</p><p id=a></p><form id=f><input id=n maxlength=64 placeholder='设备名称，例如 iPhone'><button>创建设备</button></form><div id=new></div><div id=o></div><p class=muted>设备地址只显示一次；支持 V2Box 节点订阅以及 Shadowrocket 完整配置。</p></main>
     <script>const o=document.querySelector('#o'),a=document.querySelector('#a'),nn=document.querySelector('#new');function esc(s){let d=document.createElement('div');d.textContent=s;return d.innerHTML}function size(n){return (n/1073741824).toFixed(2)+' GB'}function when(n){return n?new Date(n*1000).toLocaleString():'尚无'}async function load(){let r=await fetch('/api/me'),j=await r.json();if(!r.ok){a.textContent=j.error||'未授权';return}a.textContent='账号：'+j.account+(j.admin?' · 管理员':'');o.innerHTML=(j.devices||[]).map(x=>`<article><b>${esc(x.name)}</b> · ${x.enabled?'启用':'已撤销'}<br><span class=muted>${x.activeConnections||0} 个连接 · 本月 ${size((x.upload||0)+(x.download||0))} · 最后在线 ${when(x.lastSeenAt)}</span><div class=row><button onclick="rotate('${x.id}')">轮换并生成新配置</button><button class=secondary onclick="revoke('${x.id}')">撤销设备</button></div></article>`).join('')||'<article>还没有设备。输入设备名称并创建，页面会生成一次性导入地址。</article>'}async function revoke(id){await fetch('/api/devices/'+id,{method:'DELETE'});load()}async function rotate(id){let r=await fetch('/api/devices/'+id+'/rotate',{method:'POST'}),j=await r.json();show(j)}function show(j){if(!j.subscriptionURL)return alert(j.error||'创建失败');nn.innerHTML=`<article><h2>选择导入方式</h2><div class=choice-grid><section class="choice recommended"><span class=badge>V2Box</span><h3>V2Box 节点订阅</h3><p>直接创建可自动更新的设备专属订阅，包含当前已验证的节点；流量信息和到期时间会随订阅返回。</p><div class=row><a class="cta primary" href="${esc(j.v2boxImportURL)}">一键导入 V2Box</a><a class="cta secondary" href="${esc(j.v2boxURL)}">打开订阅配置</a></div><h4>手动导入</h4><ol class=steps><li>进入 V2Box → <b>Configs</b> → <b>+</b> → <b>Add Subscription</b>。</li><li>名称填写 <code>access re8ch com</code>，URL 粘贴下方地址并保存。</li></ol><code class=url>${esc(j.v2boxURL)}</code></section><section class=choice><h3>Shadowrocket 完整配置</h3><p>包含节点、策略组、OpenAI/Google 分流规则和安全 DNS。</p><div class=row><a class="cta secondary" href="${esc(j.shadowrocketImportURL)}">一键安装</a><a class="cta secondary" href="${esc(j.shadowrocketURL)}" download="re8ch-shadowrocket.conf">下载 .conf</a></div><hr><h3>Mihomo 完整配置</h3><p>供 Clash Meta、Mihomo 和兼容客户端使用。</p><div class=row><a class="cta secondary" href="${esc(j.clashMetaImportURL)}">一键导入 ClashX Meta</a><a class="cta secondary" href="${esc(j.mihomoURL)}">打开 Mihomo YAML</a></div></section></div></article>`}f.onsubmit=async e=>{e.preventDefault();let r=await fetch('/api/devices',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:n.value||'device'})}),j=await r.json();show(j);load()};load()</script></html>"""
 
     PORTAL = PORTAL.replace(
@@ -768,6 +771,11 @@ data:
     ).replace(
         '<a class="cta secondary" href="${esc(j.shadowrocketURL)}" download="re8ch-shadowrocket.conf">下载 .conf</a></div><hr><h3>Mihomo 完整配置</h3>',
         '<a class="cta secondary" href="${esc(j.shadowrocketURL)}" download="re8ch-shadowrocket.conf">下载 .conf</a></div><h4>macOS 稳定导入</h4><ol class=steps><li>复制下方完整配置地址。</li><li>进入 Shadowrocket → <b>配置</b> → <b>+</b> → <b>从 URL 下载</b>。</li><li>粘贴地址并下载，点击 <code>shadowrocket.conf</code> → <b>使用配置</b>。以后在配置页选择<b>更新</b>，不要在首页创建节点订阅。</li></ol><code class=url>${esc(j.shadowrocketURL)}</code><hr><h3>Mihomo 完整配置</h3>',
+    )
+
+    PORTAL = PORTAL.replace(
+        '<section class="choice recommended">',
+        '<section class="choice recommended" style="${j.v2boxURL?\'\':\'display:none\'}">',
     )
 
     PORTAL = PORTAL.replace(
@@ -792,8 +800,12 @@ data:
             return json.load(response) if response.length != 0 else {}
 
 
+    def publication_manifest() -> PublicationManifest:
+        return load_publication_manifest(PUBLICATION_MANIFEST_PATH)
+
+
     def subscription_nodes() -> tuple[Node, ...]:
-        return DEFAULT_NODES
+        return publication_manifest().nodes
 
 
     def configmap(name: str) -> tuple[dict, dict]:
@@ -888,7 +900,21 @@ data:
 
 
     def published_status_nodes() -> list[dict]:
-        return [public_node(node) for node in published_nodes(subscription_nodes())]
+        return [public_node(node) for node in require_published_nodes(published_nodes(subscription_nodes()))]
+
+
+    def subscription_links(root: str, manifest: PublicationManifest) -> dict[str, str]:
+        shadowrocket_url = root + f"/shadowrocket.conf?v={quote(manifest.version, safe='')}"
+        mihomo_url = root + "/mihomo.yaml"
+        links = {"subscriptionURL": root, "mihomoURL": mihomo_url,
+                 "clashMetaImportURL": clash_meta_import_url(mihomo_url),
+                 "shadowrocketURL": shadowrocket_url,
+                 "shadowrocketImportURL": shadowrocket_import_url(shadowrocket_url)}
+        if any(node.protocol == "hysteria2" for node in manifest.nodes):
+            v2box_url = root + "/v2box.txt"
+            links.update({"v2boxURL": v2box_url,
+                          "v2boxImportURL": v2box_subscription_import_url(v2box_url)})
+        return links
 
 
     def read_cookie(headers, name: str) -> str:
@@ -1036,6 +1062,9 @@ data:
         def json(self, status: int, value: object) -> None:
             self.send(status, (json.dumps(value, separators=(",", ":"), ensure_ascii=False) + "\n").encode(), "application/json")
 
+        def error(self, status: int, code: str, message: str) -> None:
+            self.json(status, {"code": code, "error": message})
+
         def body(self) -> dict:
             length = min(int(self.headers.get("Content-Length", "0")), 65536)
             return json.loads(self.rfile.read(length) or b"{}")
@@ -1094,17 +1123,16 @@ data:
                     return
                 if path.startswith("/s/"):
                     token, payload, record, suffix = checked_subscription(self.path)
-                    now = int(time.time())
-                    update_devices(lambda devices: devices[payload["jti"]].update({"lastSubscriptionAt": now}))
                     password = proxy_password(HMAC_SECRET, payload["jti"])
-                    nodes = subscription_nodes()
+                    manifest = publication_manifest()
+                    nodes = manifest.nodes
                     stats = usage_state().get(payload["jti"], {})
                     headers = subscription_headers(int(stats.get("upload", 0)), int(stats.get("download", 0)))
                     if suffix == "/mihomo.yaml":
                         return self.send(200, mihomo_config(password, token, BASE_URL, nodes), "text/yaml; charset=utf-8", headers)
                     if suffix == "/shadowrocket.conf":
                         headers["Content-Disposition"] = 'attachment; filename="shadowrocket.conf"'
-                        return self.send(200, shadowrocket_config(password, token, BASE_URL, nodes), "text/plain; charset=utf-8", headers)
+                        return self.send(200, shadowrocket_config(password, token, BASE_URL, nodes, manifest.version), "text/plain; charset=utf-8", headers)
                     if suffix == "/v2box.txt":
                         headers["Content-Disposition"] = 'attachment; filename="re8ch-v2box.txt"'
                         return self.send(200, v2box_subscription_body(password, nodes), "text/plain; charset=utf-8", headers)
@@ -1151,10 +1179,12 @@ data:
                 self.json(503, {"error": "rule snapshot unavailable"})
             except (PermissionError, ValueError) as exc:
                 self.json(401, {"error": str(exc)})
+            except PublicationUnavailable as exc:
+                self.error(503, "PUBLICATION_UNAVAILABLE", str(exc))
             except RuntimeError as exc:
-                self.json(503, {"error": str(exc)})
-            except Exception as exc:
-                self.json(503, {"error": type(exc).__name__})
+                self.error(503, "SERVICE_UNAVAILABLE", str(exc))
+            except Exception:
+                self.error(503, "SERVICE_UNAVAILABLE", "service temporarily unavailable")
 
         def do_POST(self) -> None:
             try:
@@ -1165,6 +1195,8 @@ data:
                 path = self.path.split("?", 1)[0]
                 if path != "/api/devices" and not (path.startswith("/api/devices/") and path.endswith("/rotate")):
                     return self.json(404, {"error": "not found"})
+                manifest = publication_manifest()
+                require_published_nodes(manifest.nodes)
                 body = self.body()
                 old_id = path.removeprefix("/api/devices/").removesuffix("/rotate").strip("/") if path.endswith("/rotate") else ""
                 current = devices_state().get(old_id) if old_id else None
@@ -1182,19 +1214,15 @@ data:
                                                  "expiresAt": payload["exp"], "tokenHash": hashlib.sha256(token.encode()).hexdigest()}
                 update_devices(mutate)
                 root = f"{BASE_URL}/s/{token}"
-                shadowrocket_url = root + f"/shadowrocket.conf?v={SHADOWROCKET_PROFILE_REVISION}"
-                v2box_url = root + "/v2box.txt"
-                mihomo_url = root + "/mihomo.yaml"
-                return self.json(201, {"id": payload["jti"], "subscriptionURL": root, "mihomoURL": root + "/mihomo.yaml",
-                                       "clashMetaImportURL": clash_meta_import_url(mihomo_url),
-                                       "shadowrocketURL": shadowrocket_url,
-                                       "shadowrocketImportURL": shadowrocket_import_url(shadowrocket_url),
-                                       "v2boxURL": v2box_url,
-                                       "v2boxImportURL": v2box_subscription_import_url(v2box_url)})
+                return self.json(201, {"id": payload["jti"], **subscription_links(root, manifest)})
             except (PermissionError, ValueError) as exc:
                 self.json(400, {"error": str(exc)})
-            except Exception as exc:
-                self.json(503, {"error": type(exc).__name__})
+            except PublicationUnavailable as exc:
+                self.error(503, "PUBLICATION_UNAVAILABLE", str(exc))
+            except RuntimeError as exc:
+                self.error(503, "STATE_CONFLICT", str(exc))
+            except Exception:
+                self.error(503, "SERVICE_UNAVAILABLE", "service temporarily unavailable")
 
         def do_DELETE(self) -> None:
             try:
@@ -1218,8 +1246,10 @@ data:
                 self.send(204, b"", "application/json")
             except PermissionError as exc:
                 self.json(404, {"error": str(exc)})
-            except Exception as exc:
-                self.json(503, {"error": type(exc).__name__})
+            except RuntimeError as exc:
+                self.error(503, "STATE_CONFLICT", str(exc))
+            except Exception:
+                self.error(503, "SERVICE_UNAVAILABLE", "service temporarily unavailable")
 
         def log_message(self, _format: str, *_args: object) -> None:
             return
@@ -1449,136 +1479,142 @@ data:
             time.sleep(max(1, 60 - (time.monotonic() - started)))
   core.py: "\"\"\"Pure helpers for the RE8CH personal access control plane.\"\"\"\n\nfrom
     __future__ import annotations\n\nimport base64\nimport hashlib\nimport hmac\nimport
-    json\nimport secrets\nimport time\nfrom dataclasses import asdict, dataclass\nfrom
-    datetime import datetime, timezone\nfrom urllib.parse import quote, urlencode\n\nMONTHLY_SOFT_LIMIT
-    = 300 * 1024**3\nAUTH_MAX_STALE_SECONDS = 24 * 60 * 60\nPROFILE_TITLE = \"access
-    re8ch com\"\nSHADOWROCKET_PROFILE_REVISION = \"20261202-transport-qualified-4\"\nSUBSCRIPTION_RENEWAL_GRACE_SECONDS
-    = 30 * 86400\n\n# Client subscriptions are reviewed desired state, not a projection
-    of either\n# Kubernetes cluster. Runtime observations may block a release, but
-    must never\n# add or remove endpoints from an already reviewed publication revision.\nLOCKED_PUBLICATION_IDS
-    = frozenset({\n    \"direct-la-anytls\",\n    \"direct-la-hysteria2\",\n    \"direct-la2-anytls\",\n
-    \   \"direct-de-anytls\",\n    \"direct-kl-anytls\",\n    \"direct-cn-anytls\",\n})\n\n#
-    Publication intent and transport qualification are separate contracts.  The\n#
-    locked set is stable across cluster discovery, while this set is advanced\n# only
-    after an independent probe reaches the declared public listener.  A\n# declared
-    EndpointSlice or Ready control-plane object is not qualification.\nTRANSPORT_QUALIFIED_PUBLICATION_IDS
-    = frozenset({\n    \"direct-la-anytls\",\n    \"direct-la-hysteria2\",\n    \"direct-kl-anytls\",\n
-    \   \"direct-cn-anytls\",\n})\n\n# Keep critical mainland cloud consoles deterministic
-    even when an upstream\n# community ruleset is incomplete or temporarily unavailable.\nCN_CLOUD_DIRECT_DOMAINS
-    = (\n    \"cloud.tencent.com\",\n    \"tencentcloud.com\",\n    \"tencentcloudapi.com\",\n
-    \   \"qcloud.com\",\n    \"myqcloud.com\",\n    \"qcloudcdn.com\",\n    \"aliyun.com\",\n
-    \   \"aliyuncs.com\",\n    \"alicdn.com\",\n    \"huaweicloud.com\",\n    \"huaweicloudapis.com\",\n
-    \   \"myhuaweicloud.com\",\n)\n\n# Remote-control traffic must never inherit the
-    cross-border exit. Process\n# rules cover ToDesk's P2P sessions and dynamic UDP
-    destinations; the domain\n# rule also protects clients that only honor system-proxy
-    bypasses.\nREMOTE_CONTROL_DIRECT_DOMAINS = (\"todesk.com\",)\nREMOTE_CONTROL_DIRECT_PROCESSES
+    ipaddress\nimport json\nimport re\nimport secrets\nimport time\nfrom dataclasses
+    import asdict, dataclass\nfrom datetime import datetime, timezone\nfrom pathlib
+    import Path\nfrom urllib.parse import quote, urlencode\n\nMONTHLY_SOFT_LIMIT =
+    300 * 1024**3\nAUTH_MAX_STALE_SECONDS = 24 * 60 * 60\nPROFILE_TITLE = \"access
+    re8ch com\"\nSUBSCRIPTION_RENEWAL_GRACE_SECONDS = 30 * 86400\nPUBLICATION_SCHEMA_VERSION
+    = 1\nMIN_PUBLICATION_THROUGHPUT_MBPS = 30\n\n# Keep critical mainland cloud consoles
+    deterministic even when an upstream\n# community ruleset is incomplete or temporarily
+    unavailable.\nCN_CLOUD_DIRECT_DOMAINS = (\n    \"cloud.tencent.com\",\n    \"tencentcloud.com\",\n
+    \   \"tencentcloudapi.com\",\n    \"qcloud.com\",\n    \"myqcloud.com\",\n    \"qcloudcdn.com\",\n
+    \   \"aliyun.com\",\n    \"aliyuncs.com\",\n    \"alicdn.com\",\n    \"huaweicloud.com\",\n
+    \   \"huaweicloudapis.com\",\n    \"myhuaweicloud.com\",\n)\n\n# Remote-control
+    traffic must never inherit the cross-border exit. Process\n# rules cover ToDesk's
+    P2P sessions and dynamic UDP destinations; the domain\n# rule also protects clients
+    that only honor system-proxy bypasses.\nREMOTE_CONTROL_DIRECT_DOMAINS = (\"todesk.com\",)\nREMOTE_CONTROL_DIRECT_PROCESSES
     = (\"ToDesk\", \"ToDesk_Service\", \"ToDesk_Session_Proxy\")\n\n\n@dataclass(frozen=True)\nclass
     Publication:\n    protocol: str\n    server: str\n    port: int\n    sni: str\n\n\n@dataclass(frozen=True)\nclass
-    RuntimeTarget:\n    service: str\n    listener: str\n    region: str\n    qualified_mbps:
-    int\n    healthy: bool = True\n\n\n@dataclass(frozen=True)\nclass Node:\n    node_id:
-    str\n    name: str\n    publication: Publication\n    runtime: RuntimeTarget\n\n
-    \   @property\n    def protocol(self) -> str:\n        return self.publication.protocol\n\n
-    \   @property\n    def server(self) -> str:\n        return self.publication.server\n\n
-    \   @property\n    def port(self) -> int:\n        return self.publication.port\n\n\nDEFAULT_NODES
-    = (\n    Node(\"auto\", \"♻️ Auto · Smart Select\", Publication(\"anytls\", \"access.re8ch.com\",
-    443, \"access.re8ch.com\"), RuntimeTarget(\"personal-access-auto\", \"access-anytls\",
-    \"auto\", 100)),\n    Node(\"us-ca\", \"\U0001F1FA\U0001F1F8 US · California ·
-    AnyTLS\", Publication(\"anytls\", \"us-ca.access.re8ch.com\", 443, \"us-ca.access.re8ch.com\"),
-    RuntimeTarget(\"personal-access-us-ca\", \"access-anytls\", \"us-ca\", 100)),\n
-    \   Node(\"backup\", \"\U0001F6DF Backup · Hysteria2\", Publication(\"hysteria2\",
-    \"backup.access.re8ch.com\", 443, \"backup.access.re8ch.com\"), RuntimeTarget(\"personal-access-hysteria2\",
-    \"access-hysteria2\", \"auto\", 100, healthy=False)),\n    # The first three entries
-    above are immutable compatibility publications.\n    # New topology-aware publications
-    use distinct IDs and DNS names so an\n    # existing Shadowrocket profile can
-    refresh without losing a selected node.\n    Node(\"route-auto-anytls\", \"♻️
-    RouteOS · Auto 决策 · AnyTLS\", Publication(\"anytls\", \"access.re8ch.com\", 443,
-    \"access.re8ch.com\"), RuntimeTarget(\"personal-access-auto\", \"access-anytls\",
-    \"routeos-auto\", 100)),\n    Node(\"route-auto-hysteria2\", \"♻️ RouteOS · Auto
-    决策 · Hysteria2\", Publication(\"hysteria2\", \"backup.access.re8ch.com\", 443,
-    \"backup.access.re8ch.com\"), RuntimeTarget(\"personal-access-hysteria2\", \"access-hysteria2\",
-    \"routeos-auto\", 100, healthy=False)),\n    Node(\"route-la-anytls\", \"\U0001F1FA\U0001F1F8
-    RouteOS · 洛杉矶 · AnyTLS\", Publication(\"anytls\", \"route-la.access.re8ch.com\",
-    443, \"route-la.access.re8ch.com\"), RuntimeTarget(\"personal-access-us-la\",
-    \"access-anytls\", \"us-la\", 100)),\n    Node(\"route-la-hysteria2\", \"\U0001F1FA\U0001F1F8
-    RouteOS · 洛杉矶 · Hysteria2\", Publication(\"hysteria2\", \"route-la.access.re8ch.com\",
-    4443, \"route-la.access.re8ch.com\"), RuntimeTarget(\"personal-access-us-la\",
-    \"access-hysteria2\", \"us-la\", 100, healthy=False)),\n    Node(\"route-kl-anytls\",
-    \"\U0001F1F2\U0001F1FE RouteOS · 吉隆坡 · AnyTLS\", Publication(\"anytls\", \"my-kul.access.re8ch.com\",
-    443, \"my-kul.access.re8ch.com\"), RuntimeTarget(\"personal-access-my-kul\", \"access-anytls\",
-    \"my-kul\", 100, healthy=False)),\n    Node(\"route-kl-hysteria2\", \"\U0001F1F2\U0001F1FE
-    RouteOS · 吉隆坡 · Hysteria2\", Publication(\"hysteria2\", \"route-kl.access.re8ch.com\",
-    4444, \"route-kl.access.re8ch.com\"), RuntimeTarget(\"personal-access-my-kul\",
-    \"access-hysteria2\", \"my-kul\", 100, healthy=False)),\n    Node(\"direct-la-anytls\",
-    \"\U0001F1FA\U0001F1F8 Edge Direct · 洛杉矶 1 · AnyTLS\", Publication(\"anytls\",
-    \"direct-la.access.re8ch.com\", 24443, \"direct-la.access.re8ch.com\"), RuntimeTarget(\"personal-access-us-la\",
-    \"access-anytls\", \"us-la-direct\", 100)),\n    Node(\"direct-la-hysteria2\",
-    \"\U0001F1FA\U0001F1F8 Edge Direct · 洛杉矶 1 · Hysteria2\", Publication(\"hysteria2\",
-    \"direct-la.access.re8ch.com\", 24444, \"direct-la.access.re8ch.com\"), RuntimeTarget(\"personal-access-us-la\",
-    \"access-hysteria2\", \"us-la-direct\", 100)),\n    Node(\"direct-la2-anytls\",
-    \"\U0001F1FA\U0001F1F8 Edge Direct · 洛杉矶 2 · AnyTLS\", Publication(\"anytls\",
-    \"179.253.231.159\", 24443, \"access.re8ch.com\"), RuntimeTarget(\"edge-access-anytls\",
-    \"edge-access-anytls\", \"us-ca\", 1000)),\n    Node(\"direct-de-anytls\", \"\U0001F1E9\U0001F1EA
-    Edge Direct · 德国 Falkenstein · AnyTLS\", Publication(\"anytls\", \"2.28.106.230\",
-    24443, \"access.re8ch.com\"), RuntimeTarget(\"edge-access-anytls\", \"edge-access-anytls\",
-    \"de-fsn\", 400)),\n    Node(\"direct-ca-hysteria2\", \"\U0001F1FA\U0001F1F8 Edge
-    Direct · 洛杉矶 2 · Hysteria2\", Publication(\"hysteria2\", \"direct-ca.access.re8ch.com\",
-    24444, \"direct-ca.access.re8ch.com\"), RuntimeTarget(\"personal-access-us-ca\",
-    \"access-hysteria2\", \"us-ca-direct\", 100)),\n    Node(\"direct-kl-anytls\",
-    \"\U0001F1F2\U0001F1FE Edge Direct · 吉隆坡 · AnyTLS\", Publication(\"anytls\", \"direct-kl.access.re8ch.com\",
-    24443, \"direct-kl.access.re8ch.com\"), RuntimeTarget(\"personal-access-my-kul\",
-    \"access-anytls\", \"my-kul-direct\", 100)),\n    Node(\"direct-kl-hysteria2\",
-    \"\U0001F1F2\U0001F1FE Edge Direct · 吉隆坡 · Hysteria2\", Publication(\"hysteria2\",
-    \"direct-kl.access.re8ch.com\", 24444, \"direct-kl.access.re8ch.com\"), RuntimeTarget(\"personal-access-my-kul\",
-    \"access-hysteria2\", \"my-kul-direct\", 100)),\n    Node(\"direct-cn-anytls\",
-    \"\U0001F1E8\U0001F1F3 Edge Direct · 娄底 · AnyTLS\", Publication(\"anytls\", \"direct-cn.access.re8ch.com\",
-    24443, \"direct-cn.access.re8ch.com\"), RuntimeTarget(\"personal-access-cn-loudi\",
-    \"access-anytls\", \"cn-loudi-direct\", 100)),\n    Node(\"direct-cn-hysteria2\",
-    \"\U0001F1E8\U0001F1F3 Edge Direct · 娄底 · Hysteria2\", Publication(\"hysteria2\",
-    \"direct-cn.access.re8ch.com\", 24444, \"direct-cn.access.re8ch.com\"), RuntimeTarget(\"personal-access-cn-loudi\",
-    \"access-hysteria2\", \"cn-loudi-direct\", 100)),\n    Node(\"relay-kl-cn-anytls\",
-    \"\U0001F1F2\U0001F1FE→\U0001F1E8\U0001F1F3 吉隆坡中转 · 娄底出口 · AnyTLS\", Publication(\"anytls\",
-    \"direct-kl.access.re8ch.com\", 25443, \"direct-kl.access.re8ch.com\"), RuntimeTarget(\"personal-access-my-kul\",
-    \"access-anytls-loudi-relay\", \"my-kul-cn-loudi-relay\", 100)),\n)\n\nSERVICE_RULESETS
-    = (\n    (\"ai\", \"\U0001F916 AI\"), (\"google\", \"\U0001F50E Google / YouTube\"),
-    (\"telegram\", \"✈️ Telegram\"),\n    (\"streaming\", \"\U0001F3AC Streaming\"),
-    (\"social\", \"\U0001F4AC Social\"), (\"developer\", \"\U0001F9D1‍\U0001F4BB Developer\"),\n
+    Node:\n    node_id: str\n    name: str\n    publication: Publication\n    region:
+    str\n    evidence_ref: str\n    tested_at: str\n    consumer_class: str\n    qualified_mbps:
+    int\n    policy_role: str\n    priority: int\n\n    @property\n    def protocol(self)
+    -> str:\n        return self.publication.protocol\n\n    @property\n    def server(self)
+    -> str:\n        return self.publication.server\n\n    @property\n    def port(self)
+    -> int:\n        return self.publication.port\n\n\n@dataclass(frozen=True)\nclass
+    PublicationManifest:\n    version: str\n    nodes: tuple[Node, ...]\n\n\nclass
+    PublicationUnavailable(RuntimeError):\n    pass\n\n\nID_PATTERN = re.compile(r\"^[a-z0-9][a-z0-9-]{0,62}$\")\nHOST_PATTERN
+    = re.compile(r\"^(?=.{1,253}\\.?$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,63}\\.?$\")\nEVIDENCE_PATTERN
+    = re.compile(\n    r\"^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[1-9][0-9]*(?:#issuecomment-[1-9][0-9]*)?$\"\n)\nCONSUMER_CLASSES
+    = frozenset({\"external-android\", \"external-ios\", \"external-linux\", \"external-windows\"})\nPOLICY_ROLES
+    = frozenset({\"preferred\", \"backup\", \"manual\"})\n\n\ndef _safe_text(value:
+    object, maximum: int, *, allow_comma: bool = True) -> bool:\n    return (isinstance(value,
+    str) and 0 < len(value) <= maximum and value == value.strip()\n            and
+    not any(ord(char) < 32 or ord(char) == 127 for char in value)\n            and
+    (allow_comma or \",\" not in value))\n\n\ndef _safe_name(value: object) -> bool:\n
+    \   return _safe_text(value, 80, allow_comma=False) and not any(char in \"=[]\"
+    for char in value)\n\n\ndef _public_server(value: object) -> bool:\n    if not
+    _safe_text(value, 253):\n        return False\n    try:\n        return ipaddress.ip_address(value).is_global\n
+    \   except ValueError:\n        return bool(HOST_PATTERN.fullmatch(value))\n\n\ndef
+    _tls_name(value: object) -> bool:\n    return _safe_text(value, 253) and bool(HOST_PATTERN.fullmatch(value))\n\n\ndef
+    parse_publication_manifest(value: object, now: datetime | None = None) -> PublicationManifest:\n
+    \   if not isinstance(value, dict) or set(value) != {\"schemaVersion\", \"version\",
+    \"publications\"}:\n        raise PublicationUnavailable(\"publication manifest
+    invalid\")\n    if (not isinstance(value[\"schemaVersion\"], int) or isinstance(value[\"schemaVersion\"],
+    bool)\n            or value[\"schemaVersion\"] != PUBLICATION_SCHEMA_VERSION):\n
+    \       raise PublicationUnavailable(\"publication manifest schema unsupported\")\n
+    \   version = value[\"version\"]\n    entries = value[\"publications\"]\n    if
+    not _safe_text(version, 64, allow_comma=False) or not isinstance(entries, list):\n
+    \       raise PublicationUnavailable(\"publication manifest invalid\")\n    nodes,
+    ids, endpoints = [], set(), set()\n    required = {\"id\", \"name\", \"state\",
+    \"protocol\", \"server\", \"port\", \"sni\", \"region\",\n                \"policyRole\",
+    \"priority\"}\n    evidence = {\"evidenceRef\", \"testedAt\", \"consumerClass\",
+    \"throughputMbps\", \"acceptance\"}\n    for entry in entries:\n        if not
+    isinstance(entry, dict) or not required.issubset(entry) or set(entry) - required
+    - evidence:\n            raise PublicationUnavailable(\"publication entry invalid\")\n
+    \       if not isinstance(entry[\"state\"], str) or entry[\"state\"] not in {\"published\",
+    \"withheld\"}:\n            raise PublicationUnavailable(\"publication state invalid\")\n
+    \       node_id = entry[\"id\"]\n        protocol = entry[\"protocol\"]\n        port
+    = entry[\"port\"]\n        if (not _safe_text(node_id, 63) or not ID_PATTERN.fullmatch(node_id)\n
+    \               or not _safe_name(entry[\"name\"])\n                or not _public_server(entry[\"server\"])
+    or not _tls_name(entry[\"sni\"])\n                or not _safe_text(entry[\"region\"],
+    63) or not ID_PATTERN.fullmatch(entry[\"region\"])):\n            raise PublicationUnavailable(\"publication
+    entry invalid\")\n        if (node_id in ids or not isinstance(protocol, str)
+    or protocol not in {\"anytls\", \"hysteria2\"}\n                or not isinstance(port,
+    int) or isinstance(port, bool) or not 1 <= port <= 65535):\n            raise
+    PublicationUnavailable(\"publication entry invalid\")\n        ids.add(node_id)\n
+    \       role, priority = entry[\"policyRole\"], entry[\"priority\"]\n        if
+    (not isinstance(role, str) or role not in POLICY_ROLES or not isinstance(priority,
+    int)\n                or isinstance(priority, bool) or not 0 <= priority <= 1000):\n
+    \           raise PublicationUnavailable(\"publication policy invalid\")\n        if
+    entry[\"state\"] == \"withheld\":\n            continue\n        if not evidence.issubset(entry):\n
+    \           raise PublicationUnavailable(\"published entry lacks acceptance evidence\")\n
+    \       evidence_strings = (entry[\"evidenceRef\"], entry[\"testedAt\"], entry[\"consumerClass\"])\n
+    \       throughput = entry[\"throughputMbps\"]\n        if not all(isinstance(item,
+    str) and item.strip() for item in evidence_strings):\n            raise PublicationUnavailable(\"published
+    entry lacks acceptance evidence\")\n        if (not EVIDENCE_PATTERN.fullmatch(entry[\"evidenceRef\"])\n
+    \               or not isinstance(entry[\"consumerClass\"], str)\n                or
+    entry[\"consumerClass\"] not in CONSUMER_CLASSES):\n            raise PublicationUnavailable(\"published
+    entry has invalid acceptance evidence\")\n        acceptance = entry[\"acceptance\"]\n
+    \       if (not isinstance(acceptance, dict)\n                or set(acceptance)
+    != {\"tlsSni\", \"authentication\", \"traffic\"}\n                or any(acceptance[field]
+    != \"passed\" for field in acceptance)):\n            raise PublicationUnavailable(\"published
+    entry has incomplete acceptance\")\n        try:\n            tested_at = datetime.fromisoformat(entry[\"testedAt\"].replace(\"Z\",
+    \"+00:00\"))\n        except ValueError as exc:\n            raise PublicationUnavailable(\"published
+    entry has invalid acceptance time\") from exc\n        if tested_at.tzinfo is
+    None:\n            raise PublicationUnavailable(\"published entry has invalid
+    acceptance time\")\n        current = now or datetime.now(timezone.utc)\n        if
+    tested_at > current.astimezone(tested_at.tzinfo):\n            raise PublicationUnavailable(\"published
+    entry acceptance time is in the future\")\n        if (not isinstance(throughput,
+    int) or isinstance(throughput, bool)\n                or throughput < MIN_PUBLICATION_THROUGHPUT_MBPS):\n
+    \           raise PublicationUnavailable(\"published entry fails throughput gate\")\n
+    \       endpoint = (protocol, entry[\"server\"], port)\n        if endpoint in
+    endpoints:\n            raise PublicationUnavailable(\"published endpoint duplicated\")\n
+    \       endpoints.add(endpoint)\n        nodes.append(Node(node_id, entry[\"name\"],
+    Publication(protocol, entry[\"server\"], port, entry[\"sni\"]),\n                          entry[\"region\"],
+    entry[\"evidenceRef\"], entry[\"testedAt\"],\n                          entry[\"consumerClass\"],
+    throughput, role, priority))\n    if nodes and not any(node.policy_role == \"preferred\"
+    for node in nodes):\n        raise PublicationUnavailable(\"published manifest
+    lacks a preferred node\")\n    return PublicationManifest(version.strip(), tuple(nodes))\n\n\ndef
+    load_publication_manifest(path: str | Path) -> PublicationManifest:\n    try:\n
+    \       return parse_publication_manifest(json.loads(Path(path).read_text()))\n
+    \   except (OSError, ValueError) as exc:\n        raise PublicationUnavailable(\"publication
+    manifest unavailable\") from exc\n\n\ndef require_published_nodes(nodes: tuple[Node,
+    ...]) -> tuple[Node, ...]:\n    if not nodes:\n        raise PublicationUnavailable(\"no
+    accepted publications\")\n    return nodes\n\nSERVICE_RULESETS = (\n    (\"ai\",
+    \"\U0001F916 AI\"), (\"google\", \"\U0001F50E Google / YouTube\"), (\"telegram\",
+    \"✈️ Telegram\"),\n    (\"streaming\", \"\U0001F3AC Streaming\"), (\"social\",
+    \"\U0001F4AC Social\"), (\"developer\", \"\U0001F9D1‍\U0001F4BB Developer\"),\n
     \   (\"cloud\", \"☁️ Cloud Storage\"), (\"speedtest\", \"\U0001F4F6 Speed Test\"),\n
     \   (\"apple\", \"\U0001F34E Apple\"), (\"microsoft\", \"\U0001FA9F Microsoft\"),
-    (\"games\", \"\U0001F3AE Games\"),\n)\n\n\ndef publication_enabled(node: Node)
-    -> bool:\n    return node.node_id in LOCKED_PUBLICATION_IDS\n\n\ndef publication_qualified(node:
-    Node) -> bool:\n    return (\n        publication_enabled(node)\n        and node.node_id
-    in TRANSPORT_QUALIFIED_PUBLICATION_IDS\n        and node.runtime.healthy\n        and
-    node.runtime.qualified_mbps >= 100\n    )\n\n\ndef published_nodes(nodes: tuple[Node,
-    ...] = DEFAULT_NODES) -> tuple[Node, ...]:\n    published, endpoints = [], set()\n
-    \   for node in nodes:\n        if not publication_qualified(node):\n            continue\n
-    \       endpoint = (node.protocol, node.server, node.port)\n        if endpoint
-    in endpoints:\n            continue\n        endpoints.add(endpoint)\n        published.append(node)\n
-    \   return tuple(published)\n\n\ndef priority_nodes(active: tuple[Node, ...])
-    -> tuple[tuple[Node, ...], tuple[Node, ...]]:\n    \"\"\"Prefer both LA hosts,
-    retaining Hysteria2 on the first host as a spare.\"\"\"\n    by_id = {node.node_id:
-    node for node in active}\n    # direct-la is the qualified overseas-la host until
-    its new EdgeAccess\n    # listener is enabled. Do not drop it when overseas-la-2
-    is discovered.\n    la_one = by_id.get(\"edge-access-overseas-la\") or by_id.get(\"direct-la-anytls\")\n
-    \   la_two = by_id.get(\"direct-la2-anytls\") or by_id.get(\"edge-access-overseas-la-2\")\n
-    \   preferred = tuple(node for node in (\n        la_one, la_two, by_id.get(\"direct-la-hysteria2\"))
-    if node)\n    backup = tuple(node for node in active if node.node_id in {\"direct-de-anytls\",
-    \"edge-access-overseas-flk\"})\n    return preferred, backup\n\n\ndef public_node(node:
-    Node) -> dict:\n    # Runtime Service/listener names are control-plane details.
-    \ Status clients\n    # receive only publication data plus non-sensitive qualification
-    signals.\n    enabled = publication_enabled(node)\n    qualified = publication_qualified(node)\n
-    \   return {\n        \"id\": node.node_id,\n        \"name\": node.name,\n        **asdict(node.publication),\n
-    \       \"region\": node.runtime.region,\n        \"healthy\": qualified,\n        \"qualifiedMbps\":
-    node.runtime.qualified_mbps,\n        \"qualified\": qualified,\n    }\n\n\ndef
-    canonical_subject(user: str | None, email: str | None, aliases: dict[str, str])
-    -> str:\n    normalized_aliases = {str(key).strip().casefold(): str(value).strip()
-    for key, value in aliases.items()}\n    for candidate in (email, user):\n        value
-    = str(candidate or \"\").strip()\n        if value and value.casefold() in normalized_aliases:\n
-    \           return normalized_aliases[value.casefold()]\n    subject = str(user
-    or email or \"\").strip()\n    if not subject:\n        raise ValueError(\"Dex
-    identity required\")\n    return subject.casefold()\n\n\ndef authorization(cache:
-    dict, subject: str, now: int | None = None) -> dict:\n    current = int(time.time()
-    if now is None else now)\n    last_success = int(cache.get(\"lastSuccess\", 0)
-    or 0)\n    if not last_success or current - last_success > AUTH_MAX_STALE_SECONDS:\n
+    (\"games\", \"\U0001F3AE Games\"),\n)\n\n\ndef published_nodes(nodes: tuple[Node,
+    ...]) -> tuple[Node, ...]:\n    published, endpoints = [], set()\n    for node
+    in nodes:\n        endpoint = (node.protocol, node.server, node.port)\n        if
+    endpoint in endpoints:\n            continue\n        endpoints.add(endpoint)\n
+    \       published.append(node)\n    return tuple(published)\n\n\ndef priority_nodes(active:
+    tuple[Node, ...]) -> tuple[tuple[Node, ...], tuple[Node, ...]]:\n    ordered =
+    sorted(active, key=lambda node: (node.priority, node.node_id))\n    preferred
+    = tuple(node for node in ordered if node.policy_role == \"preferred\")\n    backup
+    = tuple(node for node in ordered if node.policy_role == \"backup\")\n    if active
+    and not preferred:\n        raise PublicationUnavailable(\"published manifest
+    lacks a preferred node\")\n    return preferred, backup\n\n\ndef public_node(node:
+    Node) -> dict:\n    return {\n        \"id\": node.node_id,\n        \"name\":
+    node.name,\n        **asdict(node.publication),\n        \"region\": node.region,\n
+    \       \"publicationState\": \"published\",\n        \"accepted\": True,\n        \"healthy\":
+    None,\n        \"policyRole\": node.policy_role,\n        \"priority\": node.priority,\n
+    \       \"acceptanceEvidence\": {\"ref\": node.evidence_ref, \"testedAt\": node.tested_at,\n
+    \                              \"consumerClass\": node.consumer_class, \"tlsSni\":
+    \"passed\",\n                               \"authentication\": \"passed\", \"traffic\":
+    \"passed\",\n                               \"throughputMbps\": node.qualified_mbps},\n
+    \   }\n\n\ndef canonical_subject(user: str | None, email: str | None, aliases:
+    dict[str, str]) -> str:\n    normalized_aliases = {str(key).strip().casefold():
+    str(value).strip() for key, value in aliases.items()}\n    for candidate in (email,
+    user):\n        value = str(candidate or \"\").strip()\n        if value and value.casefold()
+    in normalized_aliases:\n            return normalized_aliases[value.casefold()]\n
+    \   subject = str(user or email or \"\").strip()\n    if not subject:\n        raise
+    ValueError(\"Dex identity required\")\n    return subject.casefold()\n\n\ndef
+    authorization(cache: dict, subject: str, now: int | None = None) -> dict:\n    current
+    = int(time.time() if now is None else now)\n    last_success = int(cache.get(\"lastSuccess\",
+    0) or 0)\n    if not last_success or current - last_success > AUTH_MAX_STALE_SECONDS:\n
     \       raise PermissionError(\"authorization cache stale\")\n    member = cache.get(\"members\",
     {}).get(subject)\n    if not member or not member.get(\"authorized\"):\n        raise
     PermissionError(\"GitHub repository access required\")\n    return member\n\n\ndef
@@ -1606,20 +1642,21 @@ data:
     == \"anytls\":\n        return f\"anytls://{password}@{node.server}:{node.port}/?{query}#{label}\"\n
     \   if node.protocol == \"hysteria2\":\n        return f\"hysteria2://{password}@{node.server}:{node.port}/?{query}#{label}\"\n
     \   raise ValueError(f\"unsupported protocol: {node.protocol}\")\n\n\ndef subscription_body(password:
-    str, nodes: tuple[Node, ...] = DEFAULT_NODES) -> bytes:\n    raw = \"\\n\".join(node_uri(node,
-    password) for node in published_nodes(nodes)) + \"\\n\"\n    return base64.b64encode(raw.encode())\n\n\ndef
-    v2box_subscription_body(password: str, nodes: tuple[Node, ...] = DEFAULT_NODES)
-    -> bytes:\n    \"\"\"Return only protocols V2Box can import from this service.\"\"\"\n
-    \   compatible = tuple(node for node in published_nodes(nodes) if node.protocol
-    == \"hysteria2\")\n    raw = \"\\n\".join(node_uri(node, password) for node in
-    compatible) + \"\\n\"\n    return base64.b64encode(raw.encode())\n\n\ndef mihomo_proxy(node:
-    Node, password: str) -> list[str]:\n    p = node.publication\n    credential_field
-    = \"password\"\n    return [f\"  - name: {json.dumps(node.name, ensure_ascii=False)}\",
-    f\"    type: {p.protocol}\",\n            f\"    server: {p.server}\", f\"    port:
-    {p.port}\", f\"    {credential_field}: {json.dumps(password)}\",\n            f\"
-    \   sni: {p.sni}\", \"    skip-cert-verify: false\", \"    udp: true\"]\n\n\ndef
-    mihomo_config(password: str, token: str, base_url: str, nodes: tuple[Node, ...]
-    = DEFAULT_NODES) -> bytes:\n    active = published_nodes(nodes)\n    names = [json.dumps(node.name,
+    str, nodes: tuple[Node, ...]) -> bytes:\n    raw = \"\\n\".join(node_uri(node,
+    password) for node in require_published_nodes(published_nodes(nodes))) + \"\\n\"\n
+    \   return base64.b64encode(raw.encode())\n\n\ndef v2box_subscription_body(password:
+    str, nodes: tuple[Node, ...]) -> bytes:\n    \"\"\"Return only protocols V2Box
+    can import from this service.\"\"\"\n    compatible = require_published_nodes(tuple(node
+    for node in published_nodes(nodes) if node.protocol == \"hysteria2\"))\n    raw
+    = \"\\n\".join(node_uri(node, password) for node in compatible) + \"\\n\"\n    return
+    base64.b64encode(raw.encode())\n\n\ndef mihomo_proxy(node: Node, password: str)
+    -> list[str]:\n    p = node.publication\n    credential_field = \"password\"\n
+    \   return [f\"  - name: {json.dumps(node.name, ensure_ascii=False)}\", f\"    type:
+    {p.protocol}\",\n            f\"    server: {p.server}\", f\"    port: {p.port}\",
+    f\"    {credential_field}: {json.dumps(password)}\",\n            f\"    sni:
+    {p.sni}\", \"    skip-cert-verify: false\", \"    udp: true\"]\n\n\ndef mihomo_config(password:
+    str, token: str, base_url: str, nodes: tuple[Node, ...]) -> bytes:\n    active
+    = require_published_nodes(published_nodes(nodes))\n    names = [json.dumps(node.name,
     ensure_ascii=False) for node in active]\n    preferred, backup = priority_nodes(active)\n
     \   preferred_names = [json.dumps(node.name, ensure_ascii=False) for node in preferred]\n
     \   backup_names = [json.dumps(node.name, ensure_ascii=False) for node in backup]\n
@@ -1687,22 +1724,22 @@ data:
     udp=1\"\n    if publication.protocol == \"hysteria2\":\n        return f\"{common},
     auth={password}, peer={publication.sni}, udp=1\"\n    raise ValueError(f\"unsupported
     Shadowrocket protocol: {publication.protocol}\")\n\n\ndef shadowrocket_config(password:
-    str, token: str, base_url: str,\n                        nodes: tuple[Node, ...]
-    = DEFAULT_NODES) -> bytes:\n    active = published_nodes(nodes)\n    names = [node.name
-    for node in active]\n    preferred, backup = priority_nodes(active)\n    preferred_names
-    = [node.name for node in preferred]\n    backup_names = [node.name for node in
-    backup]\n    config_url = f\"{base_url}/s/{token}/shadowrocket.conf?v={SHADOWROCKET_PROFILE_REVISION}\"\n
-    \   lines = [\"[General]\", \"bypass-system = true\", \"ipv6 = false\", \"prefer-ipv6
-    = false\",\n             \"skip-proxy = 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12,
-    127.0.0.0/8, localhost, *.local, todesk.com, *.todesk.com\",\n             \"tun-excluded-routes
-    = 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16,
-    224.0.0.0/4\",\n             \"dns-server = https://1.1.1.1/dns-query, https://dns.google/dns-query\",\n
-    \            \"fallback-dns-server = https://dns.alidns.com/dns-query, https://doh.pub/dns-query\",\n
-    \            \"dns-direct-system = false\", \"dns-fallback-system = false\",\n
-    \            \"icmp-auto-reply = true\", \"private-ip-answer = false\",\n             f\"update-url
-    = {config_url}\",\n             \"udp-policy-not-supported-behaviour = REJECT\",
-    \"\", \"[Proxy]\"]\n    lines.extend(shadowrocket_proxy(node, password) for node
-    in active)\n    lines.extend([\"\", \"[Proxy Group]\",\n                  f\"PROXY
+    str, token: str, base_url: str, nodes: tuple[Node, ...],\n                        profile_revision:
+    str) -> bytes:\n    active = require_published_nodes(published_nodes(nodes))\n
+    \   names = [node.name for node in active]\n    preferred, backup = priority_nodes(active)\n
+    \   preferred_names = [node.name for node in preferred]\n    backup_names = [node.name
+    for node in backup]\n    config_url = f\"{base_url}/s/{token}/shadowrocket.conf?v={quote(profile_revision,
+    safe='')}\"\n    lines = [\"[General]\", \"bypass-system = true\", \"ipv6 = false\",
+    \"prefer-ipv6 = false\",\n             \"skip-proxy = 192.168.0.0/16, 10.0.0.0/8,
+    172.16.0.0/12, 127.0.0.0/8, localhost, *.local, todesk.com, *.todesk.com\",\n
+    \            \"tun-excluded-routes = 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16,
+    172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4\",\n             \"dns-server = https://1.1.1.1/dns-query,
+    https://dns.google/dns-query\",\n             \"fallback-dns-server = https://dns.alidns.com/dns-query,
+    https://doh.pub/dns-query\",\n             \"dns-direct-system = false\", \"dns-fallback-system
+    = false\",\n             \"icmp-auto-reply = true\", \"private-ip-answer = false\",\n
+    \            f\"update-url = {config_url}\",\n             \"udp-policy-not-supported-behaviour
+    = REJECT\", \"\", \"[Proxy]\"]\n    lines.extend(shadowrocket_proxy(node, password)
+    for node in active)\n    lines.extend([\"\", \"[Proxy Group]\",\n                  f\"PROXY
     = select, AUTO, CODEX-STABLE, {', '.join(names)}, DIRECT\",\n                  \"CODEX-STABLE
     = select, AUTO\",\n                  f\"AUTO = fallback, LA-PREFERRED, {', '.join(backup_names
     + ['DIRECT'])}, interval=600, timeout=5, url=https://www.gstatic.com/generate_204\",\n
@@ -1752,6 +1789,40 @@ data:
     PROFILE_TITLE, \"Profile-Update-Interval\": \"6\",\n            \"Cache-Control\":
     \"no-store, no-cache, must-revalidate\", \"Pragma\": \"no-cache\", \"Expires\":
     \"0\"}\n"
+  publication-manifest.json: "{\n  \"schemaVersion\": 1,\n  \"version\": \"20261203-independent-publication-2\",\n
+    \ \"publications\": [\n    {\n      \"id\": \"direct-la-anytls\",\n      \"name\":
+    \"\U0001F1FA\U0001F1F8 Edge Direct · 洛杉矶 1 · AnyTLS\",\n      \"state\": \"published\",\n
+    \     \"protocol\": \"anytls\",\n      \"server\": \"direct-la.access.re8ch.com\",\n
+    \     \"port\": 24443,\n      \"sni\": \"direct-la.access.re8ch.com\",\n      \"region\":
+    \"us-la-direct\",\n      \"policyRole\": \"preferred\",\n      \"priority\": 10,\n
+    \     \"evidenceRef\": \"https://github.com/re8ch/service-backend/issues/4048#issuecomment-7363742035\",\n
+    \     \"testedAt\": \"2026-12-03T00:50:00Z\",\n      \"consumerClass\": \"external-linux\",\n
+    \     \"throughputMbps\": 32,\n      \"acceptance\": {\"tlsSni\": \"passed\",
+    \"authentication\": \"passed\", \"traffic\": \"passed\"}\n    },\n    {\n      \"id\":
+    \"direct-la-hysteria2\",\n      \"name\": \"\U0001F1FA\U0001F1F8 Edge Direct ·
+    洛杉矶 1 · Hysteria2\",\n      \"state\": \"published\",\n      \"protocol\": \"hysteria2\",\n
+    \     \"server\": \"direct-la.access.re8ch.com\",\n      \"port\": 24444,\n      \"sni\":
+    \"direct-la.access.re8ch.com\",\n      \"region\": \"us-la-direct\",\n      \"policyRole\":
+    \"backup\",\n      \"priority\": 20,\n      \"evidenceRef\": \"https://github.com/re8ch/service-backend/issues/4048#issuecomment-7363742035\",\n
+    \     \"testedAt\": \"2026-12-03T00:50:00Z\",\n      \"consumerClass\": \"external-linux\",\n
+    \     \"throughputMbps\": 68,\n      \"acceptance\": {\"tlsSni\": \"passed\",
+    \"authentication\": \"passed\", \"traffic\": \"passed\"}\n    },\n    {\n      \"id\":
+    \"direct-kl-anytls\",\n      \"name\": \"\U0001F1F2\U0001F1FE Edge Direct · 吉隆坡
+    · AnyTLS\",\n      \"state\": \"published\",\n      \"protocol\": \"anytls\",\n
+    \     \"server\": \"direct-kl.access.re8ch.com\",\n      \"port\": 24443,\n      \"sni\":
+    \"direct-kl.access.re8ch.com\",\n      \"region\": \"my-kul-direct\",\n      \"policyRole\":
+    \"backup\",\n      \"priority\": 30,\n      \"evidenceRef\": \"https://github.com/re8ch/service-backend/issues/4048#issuecomment-7363742035\",\n
+    \     \"testedAt\": \"2026-12-03T00:50:00Z\",\n      \"consumerClass\": \"external-linux\",\n
+    \     \"throughputMbps\": 33,\n      \"acceptance\": {\"tlsSni\": \"passed\",
+    \"authentication\": \"passed\", \"traffic\": \"passed\"}\n    },\n    {\n      \"id\":
+    \"direct-cn-anytls\",\n      \"name\": \"\U0001F1E8\U0001F1F3 Edge Direct · 娄底
+    · AnyTLS\",\n      \"state\": \"published\",\n      \"protocol\": \"anytls\",\n
+    \     \"server\": \"direct-cn.access.re8ch.com\",\n      \"port\": 24443,\n      \"sni\":
+    \"direct-cn.access.re8ch.com\",\n      \"region\": \"cn-loudi-direct\",\n      \"policyRole\":
+    \"manual\",\n      \"priority\": 100,\n      \"evidenceRef\": \"https://github.com/re8ch/service-backend/issues/4048#issuecomment-7363742035\",\n
+    \     \"testedAt\": \"2026-12-03T00:50:00Z\",\n      \"consumerClass\": \"external-linux\",\n
+    \     \"throughputMbps\": 202,\n      \"acceptance\": {\"tlsSni\": \"passed\",
+    \"authentication\": \"passed\", \"traffic\": \"passed\"}\n    }\n  ]\n}\n"
   rule_sync.py: |
     #!/usr/bin/env python3
     """Fetch, validate, version and atomically promote public routing rules."""
@@ -2075,17 +2146,16 @@ data:
             time.sleep(5)
 kind: ConfigMap
 metadata:
-  name: access-subscription-code-26tdc7hkk5
+  name: access-subscription-code-552kb4f9dg
   namespace: egress-fabric
 ---
 apiVersion: v1
 data:
   config.yaml: |
+    # A direct publication endpoint must use the hosting node's own egress.
     allow-lan: false
     mode: rule
     log-level: warning
-    proxies:
-      - {name: NODE-SMART-EGRESS, type: socks5, server: 127.0.0.1, port: 17891, udp: true}
     listeners:
       - name: edge-access-anytls
         type: anytls
@@ -2096,8 +2166,8 @@ data:
         certificate: /etc/mihomo/tls/tls.crt
         private-key:
           /etc/mihomo/tls/tls.key
-        proxy: NODE-SMART-EGRESS
-    rules: ["MATCH,NODE-SMART-EGRESS"]
+        proxy: DIRECT
+    rules: ["MATCH,DIRECT"]
 kind: ConfigMap
 metadata:
   name: edge-access-anytls
@@ -2106,13 +2176,12 @@ metadata:
 apiVersion: v1
 data:
   config.yaml: |
+    # A direct publication endpoint must use the hosting node's own egress.
     allow-lan: false
     mode: rule
     log-level: warning
     external-controller: 127.0.0.1:9090
     secret: __CONTROLLER_SECRET__
-    proxies:
-      - {name: NODE-SMART-EGRESS, type: socks5, server: identity-egress.egress-fabric.svc.cluster.local, port: 17893, udp: true}
     listeners:
       - name: access-anytls
         type: anytls
@@ -2123,7 +2192,7 @@ data:
         certificate: /etc/mihomo/tls/tls.crt
         private-key:
           /etc/mihomo/tls/tls.key
-        proxy: NODE-SMART-EGRESS
+        proxy: DIRECT
       - name: access-hysteria2
         type: hysteria2
         listen: 0.0.0.0
@@ -2135,8 +2204,8 @@ data:
         certificate: /etc/mihomo/tls/tls.crt
         private-key:
           /etc/mihomo/tls/tls.key
-        proxy: NODE-SMART-EGRESS
-    rules: ["MATCH,NODE-SMART-EGRESS"]
+        proxy: DIRECT
+    rules: ["MATCH,DIRECT"]
 kind: ConfigMap
 metadata:
   name: personal-access-mihomo
@@ -3421,6 +3490,100 @@ metadata:
 ---
 apiVersion: v1
 data:
+  migration.sql: |
+    -- Source: re8ch/cloud-functions@fe166fdec07665eb88a1a2fe2ae474946ff9e7fe
+    begin transaction isolation level serializable;
+    set local role re8ch_billing_migrator;
+    insert into billing.services(service_ref,owner_tenant_ref,service_kind,name,description,
+      endpoint_ref,pricing_mode,lifecycle,provider_healthy,created_by)
+    values('platform/application.ledger.v1','admin','platform','Ledger',
+      'Managed access to the retained RE8CH Ledger application.',
+      'https://cn.ledger.re8ch.com','metered','published',true,null)
+    on conflict(service_ref) do update set
+      name=excluded.name,description=excluded.description,endpoint_ref=excluded.endpoint_ref,
+      pricing_mode=excluded.pricing_mode,lifecycle=excluded.lifecycle,
+      provider_healthy=excluded.provider_healthy,updated_at=now();
+    insert into billing.service_resources(service_ref,provider_kind,provider_ref,resource_class,healthy,verified_at)
+    values('platform/application.ledger.v1','bifurcate',
+      'bifurcate://re8ch/application-ledger','application.ledger.v1',true,now())
+    on conflict(provider_kind,provider_ref) do update set
+      service_ref=excluded.service_ref,resource_class=excluded.resource_class,
+      healthy=excluded.healthy,verified_at=excluded.verified_at;
+    insert into billing.services(service_ref,owner_tenant_ref,service_kind,name,description,
+      endpoint_ref,pricing_mode,lifecycle,provider_healthy,created_by)
+    values('platform/application.agent-rendering.v1','admin','platform','Agent Rendering',
+      'Managed OAuth access to the retained RE8CH GPU rendering runtime.',
+      'https://api.re8ch.com/rendering','metered','published',true,null)
+    on conflict(service_ref) do update set
+      name=excluded.name,description=excluded.description,endpoint_ref=excluded.endpoint_ref,
+      pricing_mode=excluded.pricing_mode,lifecycle=excluded.lifecycle,
+      provider_healthy=excluded.provider_healthy,updated_at=now();
+    insert into billing.service_resources(service_ref,provider_kind,provider_ref,resource_class,healthy,verified_at)
+    values('platform/application.agent-rendering.v1','bifurcate',
+      'bifurcate://re8ch/application-agent-rendering','application.agent-rendering.v1',true,now())
+    on conflict(provider_kind,provider_ref) do update set
+      service_ref=excluded.service_ref,resource_class=excluded.resource_class,
+      healthy=excluded.healthy,verified_at=excluded.verified_at;
+    do $$
+    declare v_price uuid;
+    begin
+      select id into v_price from billing.price_versions
+      where service_ref='platform/application.ledger.v1' and source_ref='catalog:ledger:v1';
+      if v_price is null then
+        insert into billing.price_versions(service_ref,currency,fixed_amount_minor,source_ref)
+        values('platform/application.ledger.v1','CNY',null,'catalog:ledger:v1') returning id into v_price;
+        insert into billing.price_components(price_version_id,meter_code,display_unit,bundle_quantity,amount_minor)
+        values(v_price,'instance_runtime','instance-hour',3600,1);
+      end if;
+    end $$;
+    do $$
+    declare v_price uuid;
+    begin
+      select id into v_price from billing.price_versions
+      where service_ref='platform/application.agent-rendering.v1' and source_ref='catalog:agent-rendering:v1';
+      if v_price is null then
+        insert into billing.price_versions(service_ref,currency,fixed_amount_minor,source_ref)
+        values('platform/application.agent-rendering.v1','CNY',null,'catalog:agent-rendering:v1') returning id into v_price;
+        insert into billing.price_components(price_version_id,meter_code,display_unit,bundle_quantity,amount_minor)
+        values
+          (v_price,'gpu_time','GPU-second',1,1),
+          (v_price,'render_jobs','render-job',1,1),
+          (v_price,'artifact_bytes','GiB',1073741824,1);
+      end if;
+    end $$;
+    create or replace function commerce_api.service_catalog_list() returns jsonb
+    language sql stable security definer set search_path=billing,pg_catalog,pg_temp as $$
+      with current_prices as (
+        select distinct on (service_ref) * from billing.price_versions
+        where effective_at<=now() order by service_ref,effective_at desc
+      )
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'service_ref',s.service_ref,'owner_tenant_ref',s.owner_tenant_ref,'name',s.name,
+        'description',s.description,'endpoint_ref',s.endpoint_ref,'pricing_mode',s.pricing_mode,
+        'price_version_id',p.id,'currency',p.currency,'amount_minor',p.fixed_amount_minor,
+        'meters',coalesce((select jsonb_agg(jsonb_build_object(
+          'meter_code',c.meter_code,'display_unit',c.display_unit,
+          'bundle_quantity',c.bundle_quantity,'amount_minor',c.amount_minor)
+          order by c.meter_code) from billing.price_components c where c.price_version_id=p.id),'[]'::jsonb),
+        'effective_at',p.effective_at) order by s.service_ref),'[]'::jsonb)
+      from billing.services s join current_prices p on p.service_ref=s.service_ref
+      where s.lifecycle='published' and s.provider_healthy
+        and (p.fixed_amount_minor is not null or exists(
+          select 1 from billing.price_components c where c.price_version_id=p.id))
+    $$;
+    revoke all on function commerce_api.service_catalog_list() from public;
+    grant execute on function commerce_api.service_catalog_list() to billing_commerce_runtime;
+    grant execute on function billing.ensure_omni_account(uuid), billing.omni_balance(uuid)
+      to re8ch_billing_owner;
+    notify pgrst, 'reload schema';
+    commit;
+kind: ConfigMap
+metadata:
+  name: supabase-billing-application-services-v2
+  namespace: supabase-billing
+---
+apiVersion: v1
+data:
   ADDITIONAL_REDIRECT_URLS: ""
   API_EXTERNAL_URL: https://billing-supabase.re8ch.com
   DISABLE_SIGNUP: "true"
@@ -3663,66 +3826,510 @@ metadata:
 apiVersion: v1
 data:
   migration.sql: |
-    -- Source: re8ch/cloud-functions@fe166fdec07665eb88a1a2fe2ae474946ff9e7fe
-    begin transaction isolation level serializable;
-    set local role re8ch_billing_migrator;
-    insert into billing.services(service_ref,owner_tenant_ref,service_kind,name,description,
-      endpoint_ref,pricing_mode,lifecycle,provider_healthy,created_by)
-    values('platform/application.ledger.v1','admin','platform','Ledger',
-      'Managed access to the retained RE8CH Ledger application.',
-      'https://cn.ledger.re8ch.com','metered','published',true,null)
-    on conflict(service_ref) do update set
-      name=excluded.name,description=excluded.description,endpoint_ref=excluded.endpoint_ref,
-      pricing_mode=excluded.pricing_mode,lifecycle=excluded.lifecycle,
-      provider_healthy=excluded.provider_healthy,updated_at=now();
-    insert into billing.service_resources(service_ref,provider_kind,provider_ref,resource_class,healthy,verified_at)
-    values('platform/application.ledger.v1','bifurcate',
-      'bifurcate://re8ch/application-ledger','application.ledger.v1',true,now())
-    on conflict(provider_kind,provider_ref) do update set
-      service_ref=excluded.service_ref,resource_class=excluded.resource_class,
-      healthy=excluded.healthy,verified_at=excluded.verified_at;
-    do $$
-    declare v_price uuid;
-    begin
-      select id into v_price from billing.price_versions
-      where service_ref='platform/application.ledger.v1' and source_ref='catalog:ledger:v1';
-      if v_price is null then
-        insert into billing.price_versions(service_ref,currency,fixed_amount_minor,source_ref)
-        values('platform/application.ledger.v1','CNY',null,'catalog:ledger:v1') returning id into v_price;
-        insert into billing.price_components(price_version_id,meter_code,display_unit,bundle_quantity,amount_minor)
-        values(v_price,'instance_runtime','instance-hour',3600,1);
-      end if;
-    end $$;
-    create or replace function commerce_api.service_catalog_list() returns jsonb
-    language sql stable security definer set search_path=billing,pg_catalog,pg_temp as $$
-      with current_prices as (
-        select distinct on (service_ref) * from billing.price_versions
-        where effective_at<=now() order by service_ref,effective_at desc
-      )
-      select coalesce(jsonb_agg(jsonb_build_object(
-        'service_ref',s.service_ref,'owner_tenant_ref',s.owner_tenant_ref,'name',s.name,
-        'description',s.description,'endpoint_ref',s.endpoint_ref,'pricing_mode',s.pricing_mode,
-        'price_version_id',p.id,'currency',p.currency,'amount_minor',p.fixed_amount_minor,
-        'meters',coalesce((select jsonb_agg(jsonb_build_object(
-          'meter_code',c.meter_code,'display_unit',c.display_unit,
-          'bundle_quantity',c.bundle_quantity,'amount_minor',c.amount_minor)
-          order by c.meter_code) from billing.price_components c where c.price_version_id=p.id),'[]'::jsonb),
-        'effective_at',p.effective_at) order by s.service_ref),'[]'::jsonb)
-      from billing.services s join current_prices p on p.service_ref=s.service_ref
-      where s.lifecycle='published' and s.provider_healthy
-        and (p.fixed_amount_minor is not null or exists(
-          select 1 from billing.price_components c where c.price_version_id=p.id))
+    begin;
+
+    create table if not exists core.agent_channels (
+      channel_ref text primary key check (channel_ref ~ '^[a-z0-9][a-z0-9-]{2,62}$'),
+      tenant_ref text not null references core.organizations(tenant_ref),
+      display_name text not null check (length(display_name) between 1 and 120),
+      source_kind text not null check (source_kind in ('github-enterprise', 'operations', 'security', 'release')),
+      source_ref text,
+      enabled boolean not null default true,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(),
+      unique (tenant_ref, channel_ref)
+    );
+
+    create table if not exists core.agent_channel_tasks (
+      task_ref text primary key check (task_ref ~ '^[a-z0-9][a-z0-9:/._-]{7,159}$'),
+      tenant_ref text not null references core.organizations(tenant_ref),
+      channel_ref text not null references core.agent_channels(channel_ref),
+      source_kind text not null check (source_kind in ('github-enterprise', 'manual', 'monitoring')),
+      source_repo text check (source_repo is null or source_repo ~ '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'),
+      source_number bigint check (source_number is null or source_number > 0),
+      source_url text check (source_url is null or source_url ~ '^https://github.com/[^/]+/[^/]+/(issues|pull)/[0-9]+$'),
+      title text not null check (length(title) between 1 and 240),
+      summary text not null default '' check (length(summary) <= 4000),
+      priority text not null default 'normal' check (priority in ('low', 'normal', 'high', 'urgent')),
+      labels jsonb not null default '[]'::jsonb check (jsonb_typeof(labels) = 'array'),
+      state text not null default 'open'
+        check (state in ('open', 'claimed', 'in_progress', 'blocked', 'completed', 'cancelled')),
+      claimed_by text references core.agent_identities(agent_ref),
+      claim_expires_at timestamptz,
+      claim_revision bigint not null default 0 check (claim_revision >= 0),
+      source_updated_at timestamptz not null,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(),
+      completed_at timestamptz,
+      unique (tenant_ref, source_kind, source_repo, source_number),
+      check ((state in ('claimed', 'in_progress', 'blocked')) = (claimed_by is not null)),
+      check ((claimed_by is null) = (claim_expires_at is null))
+    );
+
+    create table if not exists core.agent_channel_events (
+      channel_ref text not null references core.agent_channels(channel_ref) on delete cascade,
+      event_id text not null check (length(event_id) between 8 and 160),
+      payload jsonb not null,
+      created_at timestamptz not null default now(),
+      primary key (channel_ref, event_id)
+    );
+
+    create table if not exists core.agent_task_events (
+      task_ref text not null references core.agent_channel_tasks(task_ref) on delete cascade,
+      event_id text not null check (length(event_id) between 8 and 160),
+      agent_ref text references core.agent_identities(agent_ref),
+      action text not null,
+      payload jsonb not null default '{}'::jsonb,
+      created_at timestamptz not null default now(),
+      primary key (task_ref, event_id)
+    );
+
+    create table if not exists core.agent_child_runs (
+      run_ref text primary key check (run_ref ~ '^[a-z0-9][a-z0-9:/._-]{7,159}$'),
+      tenant_ref text not null references core.organizations(tenant_ref),
+      task_ref text not null references core.agent_channel_tasks(task_ref) on delete cascade,
+      parent_agent_ref text not null references core.agent_identities(agent_ref),
+      child_agent_ref text references core.agent_identities(agent_ref),
+      executor_kind text not null
+        check (executor_kind in ('arc-copilot', 'cube-sandbox', 'open-sandbox', 'interactive-agent')),
+      external_ref text check (external_ref is null or length(external_ref) between 1 and 512),
+      state text not null default 'queued'
+        check (state in ('queued', 'running', 'paused', 'succeeded', 'failed', 'cancelled', 'expired')),
+      revision bigint not null default 0 check (revision >= 0),
+      evidence_refs jsonb not null default '[]'::jsonb check (jsonb_typeof(evidence_refs) = 'array'),
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(),
+      finished_at timestamptz
+    );
+
+    create table if not exists core.agent_child_run_events (
+      run_ref text not null references core.agent_child_runs(run_ref) on delete cascade,
+      event_id text not null check (length(event_id) between 8 and 160),
+      payload jsonb not null,
+      created_at timestamptz not null default now(),
+      primary key (run_ref, event_id)
+    );
+
+    create index if not exists agent_channel_tasks_available_idx
+      on core.agent_channel_tasks(tenant_ref, channel_ref, priority, source_updated_at desc)
+      where state = 'open';
+    create index if not exists agent_channel_tasks_claim_idx
+      on core.agent_channel_tasks(claimed_by, claim_expires_at) where claimed_by is not null;
+    create index if not exists agent_child_runs_parent_idx
+      on core.agent_child_runs(parent_agent_ref, state, updated_at desc);
+
+    alter table core.agent_channels owner to supabase_admin;
+    alter table core.agent_channel_tasks owner to supabase_admin;
+    alter table core.agent_channel_events owner to supabase_admin;
+    alter table core.agent_task_events owner to supabase_admin;
+    alter table core.agent_child_runs owner to supabase_admin;
+    alter table core.agent_child_run_events owner to supabase_admin;
+    alter table core.agent_channels enable row level security;
+    alter table core.agent_channel_tasks enable row level security;
+    alter table core.agent_channel_events enable row level security;
+    alter table core.agent_task_events enable row level security;
+    alter table core.agent_child_runs enable row level security;
+    alter table core.agent_child_run_events enable row level security;
+    revoke all on core.agent_channels, core.agent_channel_tasks, core.agent_channel_events,
+      core.agent_task_events, core.agent_child_runs, core.agent_child_run_events
+      from public, anon, authenticated, service_role;
+
+    create or replace function api.my_agent_bulletin(p_channel_ref text default null)
+    returns table(
+      channel_ref text, channel_name text, task_ref text, source_kind text,
+      source_repo text, source_number bigint, source_url text, title text, summary text,
+      priority text, labels jsonb, state text, claimed_by text, claim_expires_at timestamptz,
+      claim_revision bigint, source_updated_at timestamptz, updated_at timestamptz)
+    language sql stable security definer set search_path = pg_catalog, pg_temp as $$
+      select c.channel_ref, c.display_name, t.task_ref, t.source_kind,
+        t.source_repo, t.source_number, t.source_url, t.title, t.summary,
+        t.priority, t.labels, t.state, t.claimed_by, t.claim_expires_at,
+        t.claim_revision, t.source_updated_at, t.updated_at
+      from core.agent_channels c join core.agent_channel_tasks t using (channel_ref)
+      where c.enabled and (p_channel_ref is null or c.channel_ref = p_channel_ref)
+        and core.can_access_tenant_resources(api.current_user_id(), c.tenant_ref)
+      order by case t.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end,
+        t.source_updated_at desc
     $$;
-    revoke all on function commerce_api.service_catalog_list() from public;
-    grant execute on function commerce_api.service_catalog_list() to billing_commerce_runtime;
-    grant execute on function billing.ensure_omni_account(uuid), billing.omni_balance(uuid)
-      to re8ch_billing_owner;
+    alter function api.my_agent_bulletin(text) owner to supabase_admin;
+    revoke all on function api.my_agent_bulletin(text) from public, anon, service_role;
+    grant execute on function api.my_agent_bulletin(text) to authenticated;
+
+    create or replace function api.agent_bulletin_for_agent(p_agent_ref text, p_channel_ref text default null)
+    returns setof jsonb language plpgsql stable security definer set search_path = pg_catalog, pg_temp as $$
+    declare v_tenant text;
+    begin
+      select tenant_ref into v_tenant from core.agent_identities where agent_ref = p_agent_ref;
+      if not found then raise exception 'agent identity is not registered' using errcode = '23503'; end if;
+      return query select jsonb_build_object(
+        'channelRef', c.channel_ref, 'taskRef', t.task_ref, 'sourceKind', t.source_kind,
+        'sourceRepo', t.source_repo, 'sourceNumber', t.source_number, 'sourceUrl', t.source_url,
+        'title', t.title, 'summary', t.summary, 'priority', t.priority, 'labels', t.labels,
+        'state', t.state, 'claimedBy', t.claimed_by, 'claimExpiresAt', t.claim_expires_at,
+        'claimRevision', t.claim_revision, 'sourceUpdatedAt', t.source_updated_at)
+      from core.agent_channels c join core.agent_channel_tasks t using (channel_ref)
+      where c.tenant_ref = v_tenant and c.enabled
+        and (p_channel_ref is null or c.channel_ref = p_channel_ref)
+        and (t.state = 'open' or t.claimed_by = p_agent_ref
+          or (t.state in ('claimed', 'in_progress', 'blocked') and t.claim_expires_at <= now()))
+      order by case t.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end,
+        t.source_updated_at desc;
+    end $$;
+    alter function api.agent_bulletin_for_agent(text,text) owner to supabase_admin;
+    revoke all on function api.agent_bulletin_for_agent(text,text) from public, anon, authenticated;
+    grant execute on function api.agent_bulletin_for_agent(text,text) to service_role;
+
+    create or replace function api.publish_agent_channel_task(
+      p_channel_ref text, p_event_id text, p_task_ref text, p_source_kind text,
+      p_source_repo text, p_source_number bigint, p_source_url text,
+      p_title text, p_summary text, p_priority text, p_labels jsonb, p_source_updated_at timestamptz)
+    returns jsonb language plpgsql volatile security definer set search_path = pg_catalog, pg_temp as $$
+    declare v_tenant text; v_payload jsonb; v_existing jsonb; v_task core.agent_channel_tasks%rowtype;
+    begin
+      select tenant_ref into v_tenant from core.agent_channels
+        where channel_ref = p_channel_ref and enabled for update;
+      if not found then raise exception 'channel is unavailable' using errcode = '23503'; end if;
+      if p_source_kind not in ('github-enterprise', 'manual', 'monitoring')
+        or p_priority not in ('low', 'normal', 'high', 'urgent')
+        or jsonb_typeof(coalesce(p_labels, '[]'::jsonb)) <> 'array'
+        or length(coalesce(p_title, '')) not between 1 and 240
+        or length(coalesce(p_summary, '')) > 4000 then
+        raise exception 'invalid bulletin task' using errcode = '22023';
+      end if;
+      if p_source_kind = 'github-enterprise' and
+        (p_source_repo !~ '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' or p_source_number <= 0
+          or p_source_url !~ '^https://github.com/[^/]+/[^/]+/(issues|pull)/[0-9]+$') then
+        raise exception 'invalid GitHub Enterprise source' using errcode = '22023';
+      end if;
+      v_payload := jsonb_build_object('taskRef', p_task_ref, 'sourceKind', p_source_kind,
+        'sourceRepo', p_source_repo, 'sourceNumber', p_source_number, 'sourceUrl', p_source_url,
+        'title', p_title, 'summary', coalesce(p_summary, ''), 'priority', p_priority,
+        'labels', coalesce(p_labels, '[]'::jsonb), 'sourceUpdatedAt', p_source_updated_at);
+      select payload into v_existing from core.agent_channel_events
+        where channel_ref = p_channel_ref and event_id = p_event_id;
+      if found and v_existing <> v_payload then
+        raise exception 'channel event is already bound to different content' using errcode = '23505';
+      elsif not found then
+        insert into core.agent_channel_events(channel_ref, event_id, payload)
+          values (p_channel_ref, p_event_id, v_payload);
+      end if;
+      insert into core.agent_channel_tasks(task_ref, tenant_ref, channel_ref, source_kind,
+        source_repo, source_number, source_url, title, summary, priority, labels, source_updated_at)
+      values (p_task_ref, v_tenant, p_channel_ref, p_source_kind, p_source_repo, p_source_number,
+        p_source_url, p_title, coalesce(p_summary, ''), p_priority,
+        coalesce(p_labels, '[]'::jsonb), p_source_updated_at)
+      on conflict (task_ref) do update set source_url = excluded.source_url,
+        title = excluded.title, summary = excluded.summary, priority = excluded.priority,
+        labels = excluded.labels, source_updated_at = excluded.source_updated_at, updated_at = now()
+      where core.agent_channel_tasks.tenant_ref = excluded.tenant_ref
+        and core.agent_channel_tasks.channel_ref = excluded.channel_ref
+        and core.agent_channel_tasks.source_kind = excluded.source_kind
+        and core.agent_channel_tasks.source_repo is not distinct from excluded.source_repo
+        and core.agent_channel_tasks.source_number is not distinct from excluded.source_number
+        and core.agent_channel_tasks.source_updated_at <= excluded.source_updated_at
+      returning * into v_task;
+      if not found then select * into v_task from core.agent_channel_tasks where task_ref = p_task_ref; end if;
+      return jsonb_build_object('taskRef', v_task.task_ref, 'state', v_task.state,
+        'claimRevision', v_task.claim_revision, 'sourceUpdatedAt', v_task.source_updated_at);
+    end $$;
+    alter function api.publish_agent_channel_task(text,text,text,text,text,bigint,text,text,text,text,jsonb,timestamptz) owner to supabase_admin;
+    revoke all on function api.publish_agent_channel_task(text,text,text,text,text,bigint,text,text,text,text,jsonb,timestamptz) from public, anon, authenticated;
+    grant execute on function api.publish_agent_channel_task(text,text,text,text,text,bigint,text,text,text,text,jsonb,timestamptz) to service_role;
+
+    create or replace function api.claim_agent_channel_task(
+      p_agent_ref text, p_task_ref text, p_event_id text, p_lease_seconds integer default 900)
+    returns jsonb language plpgsql volatile security definer set search_path = pg_catalog, pg_temp as $$
+    declare v_agent_tenant text; v_task core.agent_channel_tasks%rowtype; v_payload jsonb; v_existing jsonb;
+    begin
+      if p_lease_seconds not between 60 and 3600 then
+        raise exception 'claim lease must be between 60 and 3600 seconds' using errcode = '22023';
+      end if;
+      select tenant_ref into v_agent_tenant from core.agent_identities where agent_ref = p_agent_ref;
+      if not found then raise exception 'agent identity is not registered' using errcode = '23503'; end if;
+      select * into v_task from core.agent_channel_tasks where task_ref = p_task_ref for update;
+      if not found or v_task.tenant_ref <> v_agent_tenant then
+        raise exception 'task is unavailable to this agent' using errcode = '42501';
+      end if;
+      v_payload := jsonb_build_object('action', 'claim', 'agentRef', p_agent_ref,
+        'leaseSeconds', p_lease_seconds);
+      select payload into v_existing from core.agent_task_events where task_ref = p_task_ref and event_id = p_event_id;
+      if found then
+        if v_existing <> v_payload then raise exception 'task event is already bound to different content' using errcode = '23505'; end if;
+        return jsonb_build_object('taskRef', v_task.task_ref, 'state', v_task.state,
+          'claimedBy', v_task.claimed_by, 'claimExpiresAt', v_task.claim_expires_at,
+          'claimRevision', v_task.claim_revision);
+      end if;
+      if v_task.state in ('completed', 'cancelled') then raise exception 'task is terminal' using errcode = '23505'; end if;
+      if v_task.claimed_by is not null and v_task.claimed_by <> p_agent_ref
+        and v_task.claim_expires_at > now() then
+        raise exception 'task is claimed by another agent' using errcode = '55P03';
+      end if;
+      update core.agent_channel_tasks set state = 'claimed', claimed_by = p_agent_ref,
+        claim_expires_at = now() + make_interval(secs => p_lease_seconds),
+        claim_revision = claim_revision + 1, updated_at = now()
+      where task_ref = p_task_ref returning * into v_task;
+      insert into core.agent_task_events(task_ref, event_id, agent_ref, action, payload)
+        values (p_task_ref, p_event_id, p_agent_ref, 'claim', v_payload);
+      return jsonb_build_object('taskRef', v_task.task_ref, 'state', v_task.state,
+        'claimedBy', v_task.claimed_by, 'claimExpiresAt', v_task.claim_expires_at,
+        'claimRevision', v_task.claim_revision);
+    end $$;
+    alter function api.claim_agent_channel_task(text,text,text,integer) owner to supabase_admin;
+    revoke all on function api.claim_agent_channel_task(text,text,text,integer) from public, anon, authenticated;
+    grant execute on function api.claim_agent_channel_task(text,text,text,integer) to service_role;
+
+    create or replace function api.transition_agent_channel_task(
+      p_agent_ref text, p_task_ref text, p_event_id text, p_action text,
+      p_expected_revision bigint, p_evidence_refs jsonb default '[]'::jsonb)
+    returns jsonb language plpgsql volatile security definer set search_path = pg_catalog, pg_temp as $$
+    declare v_task core.agent_channel_tasks%rowtype; v_payload jsonb; v_existing jsonb; v_next text;
+    begin
+      if p_action not in ('start', 'renew', 'release', 'block', 'complete')
+        or jsonb_typeof(coalesce(p_evidence_refs, '[]'::jsonb)) <> 'array' then
+        raise exception 'invalid task transition' using errcode = '22023';
+      end if;
+      select * into v_task from core.agent_channel_tasks where task_ref = p_task_ref for update;
+      if not found or v_task.claimed_by is distinct from p_agent_ref
+        or v_task.claim_expires_at <= now() then
+        raise exception 'agent does not hold this task' using errcode = '42501';
+      end if;
+      v_payload := jsonb_build_object('action', p_action, 'expectedRevision', p_expected_revision,
+        'evidenceRefs', coalesce(p_evidence_refs, '[]'::jsonb));
+      select payload into v_existing from core.agent_task_events where task_ref = p_task_ref and event_id = p_event_id;
+      if found then
+        if v_existing <> v_payload then raise exception 'task event is already bound to different content' using errcode = '23505'; end if;
+        return jsonb_build_object('taskRef', v_task.task_ref, 'state', v_task.state, 'claimRevision', v_task.claim_revision);
+      end if;
+      if v_task.claim_revision <> p_expected_revision then raise exception 'task revision changed' using errcode = '40001'; end if;
+      v_next := case p_action when 'start' then 'in_progress' when 'renew' then v_task.state
+        when 'release' then 'open' when 'block' then 'blocked' when 'complete' then 'completed' end;
+      update core.agent_channel_tasks set state = v_next,
+        claimed_by = case when p_action in ('release', 'complete') then null else claimed_by end,
+        claim_expires_at = case when p_action in ('release', 'complete') then null else now() + interval '15 minutes' end,
+        completed_at = case when p_action = 'complete' then now() else completed_at end,
+        claim_revision = claim_revision + 1, updated_at = now()
+      where task_ref = p_task_ref returning * into v_task;
+      insert into core.agent_task_events(task_ref, event_id, agent_ref, action, payload)
+        values (p_task_ref, p_event_id, p_agent_ref, p_action, v_payload);
+      return jsonb_build_object('taskRef', v_task.task_ref, 'state', v_task.state,
+        'claimRevision', v_task.claim_revision, 'evidenceRefs', coalesce(p_evidence_refs, '[]'::jsonb));
+    end $$;
+    alter function api.transition_agent_channel_task(text,text,text,text,bigint,jsonb) owner to supabase_admin;
+    revoke all on function api.transition_agent_channel_task(text,text,text,text,bigint,jsonb) from public, anon, authenticated;
+    grant execute on function api.transition_agent_channel_task(text,text,text,text,bigint,jsonb) to service_role;
+
+    create or replace function api.register_agent_child_run(
+      p_parent_agent_ref text, p_task_ref text, p_run_ref text, p_event_id text,
+      p_executor_kind text, p_child_agent_ref text default null, p_external_ref text default null)
+    returns jsonb language plpgsql volatile security definer set search_path = pg_catalog, pg_temp as $$
+    declare v_task core.agent_channel_tasks%rowtype; v_parent_tenant text; v_child_tenant text;
+      v_payload jsonb; v_existing jsonb; v_run core.agent_child_runs%rowtype;
+    begin
+      if p_executor_kind not in ('arc-copilot', 'cube-sandbox', 'open-sandbox', 'interactive-agent') then
+        raise exception 'invalid child executor' using errcode = '22023';
+      end if;
+      select tenant_ref into v_parent_tenant from core.agent_identities where agent_ref = p_parent_agent_ref;
+      select * into v_task from core.agent_channel_tasks where task_ref = p_task_ref for update;
+      if v_parent_tenant is null or not found or v_task.tenant_ref <> v_parent_tenant
+        or v_task.claimed_by is distinct from p_parent_agent_ref
+        or v_task.claim_expires_at <= now() then
+        raise exception 'parent agent does not hold this task' using errcode = '42501';
+      end if;
+      if p_child_agent_ref is not null then
+        select tenant_ref into v_child_tenant from core.agent_identities where agent_ref = p_child_agent_ref;
+        if v_child_tenant is distinct from v_parent_tenant then raise exception 'child agent tenant mismatch' using errcode = '42501'; end if;
+      end if;
+      v_payload := jsonb_build_object('runRef', p_run_ref, 'executorKind', p_executor_kind,
+        'childAgentRef', p_child_agent_ref, 'externalRef', p_external_ref);
+      select payload into v_existing from core.agent_child_run_events where run_ref = p_run_ref and event_id = p_event_id;
+      if found and v_existing <> v_payload then raise exception 'child-run event is already bound to different content' using errcode = '23505'; end if;
+      insert into core.agent_child_runs(run_ref, tenant_ref, task_ref, parent_agent_ref,
+        child_agent_ref, executor_kind, external_ref)
+      values (p_run_ref, v_parent_tenant, p_task_ref, p_parent_agent_ref,
+        p_child_agent_ref, p_executor_kind, p_external_ref) on conflict (run_ref) do nothing;
+      insert into core.agent_child_run_events(run_ref, event_id, payload)
+        values (p_run_ref, p_event_id, v_payload) on conflict (run_ref, event_id) do nothing;
+      select * into v_run from core.agent_child_runs where run_ref = p_run_ref;
+      if v_run.task_ref <> p_task_ref or v_run.parent_agent_ref <> p_parent_agent_ref
+        or v_run.executor_kind <> p_executor_kind then
+        raise exception 'child run is already bound to different content' using errcode = '23505';
+      end if;
+      return jsonb_build_object('runRef', v_run.run_ref, 'state', v_run.state,
+        'executorKind', v_run.executor_kind, 'revision', v_run.revision);
+    end $$;
+    alter function api.register_agent_child_run(text,text,text,text,text,text,text) owner to supabase_admin;
+    revoke all on function api.register_agent_child_run(text,text,text,text,text,text,text) from public, anon, authenticated;
+    grant execute on function api.register_agent_child_run(text,text,text,text,text,text,text) to service_role;
+
+    create or replace function api.transition_agent_child_run(
+      p_parent_agent_ref text, p_run_ref text, p_event_id text, p_state text,
+      p_expected_revision bigint, p_evidence_refs jsonb default '[]'::jsonb)
+    returns jsonb language plpgsql volatile security definer set search_path = pg_catalog, pg_temp as $$
+    declare v_run core.agent_child_runs%rowtype; v_payload jsonb; v_existing jsonb;
+    begin
+      if p_state not in ('running', 'paused', 'succeeded', 'failed', 'cancelled', 'expired')
+        or jsonb_typeof(coalesce(p_evidence_refs, '[]'::jsonb)) <> 'array' then
+        raise exception 'invalid child-run transition' using errcode = '22023';
+      end if;
+      select * into v_run from core.agent_child_runs where run_ref = p_run_ref for update;
+      if not found or v_run.parent_agent_ref <> p_parent_agent_ref then
+        raise exception 'child run is unavailable to this agent' using errcode = '42501';
+      end if;
+      v_payload := jsonb_build_object('state', p_state, 'expectedRevision', p_expected_revision,
+        'evidenceRefs', coalesce(p_evidence_refs, '[]'::jsonb));
+      select payload into v_existing from core.agent_child_run_events where run_ref = p_run_ref and event_id = p_event_id;
+      if found then
+        if v_existing <> v_payload then raise exception 'child-run event is already bound to different content' using errcode = '23505'; end if;
+        return jsonb_build_object('runRef', v_run.run_ref, 'state', v_run.state, 'revision', v_run.revision);
+      end if;
+      if v_run.revision <> p_expected_revision then raise exception 'child-run revision changed' using errcode = '40001'; end if;
+      update core.agent_child_runs set state = p_state, revision = revision + 1,
+        evidence_refs = coalesce(p_evidence_refs, '[]'::jsonb), updated_at = now(),
+        finished_at = case when p_state in ('succeeded', 'failed', 'cancelled', 'expired') then now() else null end
+      where run_ref = p_run_ref returning * into v_run;
+      insert into core.agent_child_run_events(run_ref, event_id, payload) values (p_run_ref, p_event_id, v_payload);
+      return jsonb_build_object('runRef', v_run.run_ref, 'state', v_run.state,
+        'revision', v_run.revision, 'evidenceRefs', v_run.evidence_refs);
+    end $$;
+    alter function api.transition_agent_child_run(text,text,text,text,bigint,jsonb) owner to supabase_admin;
+    revoke all on function api.transition_agent_child_run(text,text,text,text,bigint,jsonb) from public, anon, authenticated;
+    grant execute on function api.transition_agent_child_run(text,text,text,text,bigint,jsonb) to service_role;
+
+    insert into core.agent_channels(channel_ref, tenant_ref, display_name, source_kind, source_ref)
+    values ('re8ch-github-enterprise', 're8ch', 'RE8CH GitHub Enterprise', 'github-enterprise', 'github://re8ch')
+    on conflict (channel_ref) do update set display_name = excluded.display_name,
+      source_kind = excluded.source_kind, source_ref = excluded.source_ref,
+      enabled = true, updated_at = now();
     notify pgrst, 'reload schema';
     commit;
 kind: ConfigMap
 metadata:
-  name: supabase-billing-ledger-service-v1
-  namespace: supabase-billing
+  name: supabase-agent-federation-channels-v1
+  namespace: supabase-identity
+---
+apiVersion: v1
+data:
+  migration.sql: |
+    begin;
+
+    alter table core.agent_child_runs
+      add column if not exists dispatch_owner text,
+      add column if not exists dispatch_token text,
+      add column if not exists dispatch_expires_at timestamptz,
+      add column if not exists dispatch_attempt bigint not null default 0;
+    create index if not exists agent_child_runs_dispatch_idx
+      on core.agent_child_runs(state, dispatch_expires_at, created_at)
+      where state in ('queued', 'running');
+
+    create or replace function api.claim_agent_child_dispatch(
+      p_dispatcher_ref text, p_limit integer default 4, p_lease_seconds integer default 120)
+    returns setof jsonb language plpgsql volatile security definer
+      set search_path = pg_catalog, pg_temp as $$
+    declare v_run record; v_token text;
+    begin
+      if p_dispatcher_ref !~ '^[a-z0-9][a-z0-9._:-]{2,127}$'
+        or p_limit not between 1 and 16 or p_lease_seconds not between 30 and 600 then
+        raise exception 'invalid dispatcher claim' using errcode = '22023';
+      end if;
+      for v_run in
+        select r.run_ref
+        from core.agent_child_runs r
+        where r.state in ('queued', 'running')
+          and (r.dispatch_expires_at is null or r.dispatch_expires_at <= now())
+        order by r.created_at
+        for update skip locked limit p_limit
+      loop
+        v_token := md5(random()::text || clock_timestamp()::text || v_run.run_ref);
+        update core.agent_child_runs r set
+          dispatch_owner = p_dispatcher_ref, dispatch_token = v_token,
+          dispatch_expires_at = now() + make_interval(secs => p_lease_seconds),
+          dispatch_attempt = dispatch_attempt + 1, updated_at = now()
+        where r.run_ref = v_run.run_ref;
+        return query
+          select jsonb_build_object(
+            'runRef', r.run_ref, 'taskRef', r.task_ref,
+            'parentAgentRef', r.parent_agent_ref, 'childAgentRef', r.child_agent_ref,
+            'executorKind', r.executor_kind, 'state', r.state,
+            'externalRef', r.external_ref, 'revision', r.revision,
+            'dispatchToken', r.dispatch_token, 'dispatchAttempt', r.dispatch_attempt,
+            'sourceRepo', t.source_repo, 'sourceNumber', t.source_number,
+            'sourceUrl', t.source_url, 'title', t.title, 'summary', t.summary,
+            'labels', t.labels, 'priority', t.priority)
+          from core.agent_child_runs r
+          join core.agent_channel_tasks t on t.task_ref = r.task_ref
+          where r.run_ref = v_run.run_ref;
+      end loop;
+    end $$;
+    alter function api.claim_agent_child_dispatch(text,integer,integer) owner to supabase_admin;
+    revoke all on function api.claim_agent_child_dispatch(text,integer,integer) from public, anon, authenticated;
+    grant execute on function api.claim_agent_child_dispatch(text,integer,integer) to service_role;
+
+    create or replace function api.update_agent_child_dispatch(
+      p_dispatcher_ref text, p_run_ref text, p_dispatch_token text,
+      p_state text, p_external_ref text default null,
+      p_evidence_refs jsonb default '[]'::jsonb)
+    returns jsonb language plpgsql volatile security definer
+      set search_path = pg_catalog, pg_temp as $$
+    declare v_run core.agent_child_runs%rowtype;
+    begin
+      if p_state not in ('queued', 'running', 'succeeded', 'failed', 'cancelled', 'expired')
+        or jsonb_typeof(coalesce(p_evidence_refs, '[]'::jsonb)) <> 'array'
+        or (p_external_ref is not null and length(p_external_ref) not between 1 and 512) then
+        raise exception 'invalid dispatch update' using errcode = '22023';
+      end if;
+      select * into v_run from core.agent_child_runs where run_ref = p_run_ref for update;
+      if not found or v_run.dispatch_owner is distinct from p_dispatcher_ref
+        or v_run.dispatch_token is distinct from p_dispatch_token
+        or v_run.dispatch_expires_at <= now() then
+        raise exception 'dispatcher does not hold this run' using errcode = '42501';
+      end if;
+      update core.agent_child_runs set
+        state = p_state, external_ref = coalesce(p_external_ref, external_ref),
+        evidence_refs = coalesce(p_evidence_refs, '[]'::jsonb),
+        revision = revision + 1, updated_at = now(),
+        finished_at = case when p_state in ('succeeded','failed','cancelled','expired') then now() else null end,
+        dispatch_owner = null, dispatch_token = null, dispatch_expires_at = null
+      where run_ref = p_run_ref returning * into v_run;
+      insert into core.agent_child_run_events(run_ref, event_id, payload)
+      values (p_run_ref, 'dispatch-' || v_run.revision::text || '-' || left(p_dispatch_token, 12),
+        jsonb_build_object('state', p_state, 'externalRef', p_external_ref,
+          'dispatcherRef', p_dispatcher_ref, 'evidenceRefs', coalesce(p_evidence_refs, '[]'::jsonb)))
+      on conflict (run_ref, event_id) do nothing;
+      return jsonb_build_object('runRef', v_run.run_ref, 'state', v_run.state,
+        'revision', v_run.revision, 'externalRef', v_run.external_ref);
+    end $$;
+    alter function api.update_agent_child_dispatch(text,text,text,text,text,jsonb) owner to supabase_admin;
+    revoke all on function api.update_agent_child_dispatch(text,text,text,text,text,jsonb) from public, anon, authenticated;
+    grant execute on function api.update_agent_child_dispatch(text,text,text,text,text,jsonb) to service_role;
+
+    create or replace function api.agent_child_runs_for_agent(
+      p_agent_ref text, p_task_ref text default null)
+    returns setof jsonb language plpgsql stable security definer
+      set search_path = pg_catalog, pg_temp as $$
+    declare v_tenant text;
+    begin
+      select tenant_ref into v_tenant from core.agent_identities where agent_ref = p_agent_ref;
+      if not found then raise exception 'agent identity is not registered' using errcode = '23503'; end if;
+      return query select jsonb_build_object(
+        'runRef', r.run_ref, 'taskRef', r.task_ref, 'state', r.state,
+        'executorKind', r.executor_kind, 'childAgentRef', r.child_agent_ref,
+        'externalRef', r.external_ref, 'revision', r.revision,
+        'evidenceRefs', r.evidence_refs, 'createdAt', r.created_at, 'updatedAt', r.updated_at)
+      from core.agent_child_runs r
+      where r.tenant_ref = v_tenant and r.parent_agent_ref = p_agent_ref
+        and (p_task_ref is null or r.task_ref = p_task_ref)
+      order by r.created_at desc limit 100;
+    end $$;
+    alter function api.agent_child_runs_for_agent(text,text) owner to supabase_admin;
+    revoke all on function api.agent_child_runs_for_agent(text,text) from public, anon, authenticated;
+    grant execute on function api.agent_child_runs_for_agent(text,text) to service_role;
+
+    notify pgrst, 'reload schema';
+    commit;
+kind: ConfigMap
+metadata:
+  name: supabase-agent-federation-dispatch-v1
+  namespace: supabase-identity
 ---
 apiVersion: v1
 data:
@@ -4270,6 +4877,200 @@ data:
   migration.sql: |
     begin;
 
+    create table if not exists core.ephemeral_agent_sessions (
+      agent_ref text primary key references core.agent_identities(agent_ref) on delete cascade,
+      tenant_ref text not null references core.organizations(tenant_ref),
+      owner_user_id uuid not null references auth.users(id) on delete cascade,
+      session_key text not null check (session_key ~ '^[a-f0-9]{32}$'),
+      expires_at timestamptz not null,
+      last_seen_at timestamptz not null default now(),
+      created_at timestamptz not null default now(),
+      unique (owner_user_id, session_key),
+      unique (tenant_ref, agent_ref)
+    );
+    alter table core.ephemeral_agent_sessions owner to supabase_admin;
+    alter table core.ephemeral_agent_sessions enable row level security;
+    revoke all on core.ephemeral_agent_sessions from public, anon, authenticated, service_role;
+
+    create or replace function api.upsert_my_codex_session_agent(
+      p_session_ref text,
+      p_display_name text default 'Local Codex',
+      p_reported_state text default 'working',
+      p_activity_category text default 'implementation',
+      p_observed_at timestamptz default now())
+    returns jsonb language plpgsql volatile security definer set search_path = pg_catalog, pg_temp as $$
+    declare
+      v_user uuid := api.current_user_id();
+      v_tenant text;
+      v_agent_ref text;
+      v_event_id text;
+      v_session_key text;
+    begin
+      if v_user is null then raise exception 'authentication required' using errcode = '28000'; end if;
+      if length(coalesce(p_session_ref, '')) not between 8 and 160 then
+        raise exception 'session reference must contain 8 through 160 characters' using errcode = '22023';
+      end if;
+      if length(coalesce(p_display_name, '')) not between 1 and 80 then
+        raise exception 'display name must contain 1 through 80 characters' using errcode = '22023';
+      end if;
+      if p_reported_state not in ('idle', 'working', 'waiting', 'degraded', 'offline') then
+        raise exception 'invalid reported state' using errcode = '22023';
+      end if;
+      if p_activity_category not in ('none', 'coordination', 'research', 'planning', 'implementation',
+          'review', 'testing', 'security', 'release', 'operations', 'reporting', 'waiting_approval') then
+        raise exception 'invalid activity category' using errcode = '22023';
+      end if;
+      if p_observed_at > now() + interval '2 minutes' then
+        raise exception 'heartbeat timestamp is in the future' using errcode = '22023';
+      end if;
+
+      select a.tenant_ref into v_tenant
+      from core.user_active_organizations a
+      join core.organization_members m on m.user_id = a.user_id and m.tenant_ref = a.tenant_ref
+      join core.organizations o on o.tenant_ref = a.tenant_ref
+      where a.user_id = v_user and m.status = 'active' and o.status = 'active';
+      if v_tenant is null then raise exception 'active organization required' using errcode = '42501'; end if;
+
+      v_session_key := md5(v_user::text || ':' || p_session_ref);
+      v_agent_ref := 'codex-' || substr(v_session_key, 1, 24);
+      v_event_id := 'codex-' || substr(md5(p_session_ref || ':' || p_observed_at::text || ':' || p_reported_state), 1, 32);
+
+      delete from core.agent_identities i using core.ephemeral_agent_sessions s
+      where i.agent_ref = s.agent_ref and s.owner_user_id = v_user
+        and s.expires_at < now() - interval '24 hours';
+
+      insert into core.agent_identities(agent_ref, tenant_ref, display_name, role_title, public_enabled)
+      values (v_agent_ref, v_tenant, p_display_name, 'Local Codex session', true)
+      on conflict (agent_ref) do update set display_name = excluded.display_name, updated_at = now()
+      where core.agent_identities.tenant_ref = excluded.tenant_ref;
+
+      insert into core.ephemeral_agent_sessions(agent_ref, tenant_ref, owner_user_id, session_key,
+        expires_at, last_seen_at)
+      values (v_agent_ref, v_tenant, v_user, v_session_key, p_observed_at + interval '10 minutes', p_observed_at)
+      on conflict (owner_user_id, session_key) do update set
+        expires_at = excluded.expires_at, last_seen_at = excluded.last_seen_at
+      where core.ephemeral_agent_sessions.agent_ref = excluded.agent_ref
+        and core.ephemeral_agent_sessions.tenant_ref = excluded.tenant_ref;
+      if not found then raise exception 'session identity ownership mismatch' using errcode = '42501'; end if;
+
+      insert into core.agent_presence(agent_ref) values (v_agent_ref) on conflict (agent_ref) do nothing;
+      perform api.record_agent_heartbeat(v_agent_ref, v_event_id, p_reported_state,
+        p_activity_category, 'running', p_observed_at, null, null);
+      return (select to_jsonb(x) from api.public_agent_presence() x where x.agent_ref = v_agent_ref);
+    end $$;
+    alter function api.upsert_my_codex_session_agent(text,text,text,text,timestamptz) owner to supabase_admin;
+    revoke all on function api.upsert_my_codex_session_agent(text,text,text,text,timestamptz)
+      from public, anon, service_role;
+    grant execute on function api.upsert_my_codex_session_agent(text,text,text,text,timestamptz)
+      to authenticated;
+
+    create or replace function api.end_my_codex_session_agent(p_session_ref text)
+    returns jsonb language plpgsql volatile security definer set search_path = pg_catalog, pg_temp as $$
+    declare v_user uuid := api.current_user_id(); v_agent_ref text; v_event_id text; v_session_key text;
+    begin
+      if v_user is null then raise exception 'authentication required' using errcode = '28000'; end if;
+      v_session_key := md5(v_user::text || ':' || p_session_ref);
+      select s.agent_ref into v_agent_ref from core.ephemeral_agent_sessions s
+      where s.owner_user_id = v_user and s.session_key = v_session_key for update;
+      if v_agent_ref is null then return jsonb_build_object('ended', false); end if;
+      v_event_id := 'codex-end-' || substr(md5(p_session_ref || ':' || now()::text), 1, 28);
+      perform api.record_agent_heartbeat(v_agent_ref, v_event_id, 'offline', 'none', 'paused', now(), null, null);
+      delete from core.agent_identities where agent_ref = v_agent_ref;
+      return jsonb_build_object('ended', true, 'agentRef', v_agent_ref);
+    end $$;
+    alter function api.end_my_codex_session_agent(text) owner to supabase_admin;
+    revoke all on function api.end_my_codex_session_agent(text) from public, anon, service_role;
+    grant execute on function api.end_my_codex_session_agent(text) to authenticated;
+
+    create or replace function api.prune_expired_codex_session_agents()
+    returns integer language plpgsql volatile security definer set search_path = pg_catalog, pg_temp as $$
+    declare v_count integer;
+    begin
+      if api.current_user_id() is null then
+        raise exception 'authentication required' using errcode = '28000';
+      end if;
+      delete from core.agent_identities i using core.ephemeral_agent_sessions s
+      where i.agent_ref = s.agent_ref and s.expires_at <= now();
+      get diagnostics v_count = row_count;
+      return v_count;
+    end $$;
+    alter function api.prune_expired_codex_session_agents() owner to supabase_admin;
+    revoke all on function api.prune_expired_codex_session_agents() from public, anon, service_role;
+    grant execute on function api.prune_expired_codex_session_agents() to authenticated;
+
+    notify pgrst, 'reload schema';
+    commit;
+kind: ConfigMap
+metadata:
+  name: supabase-codex-session-presence-v1
+  namespace: supabase-identity
+---
+apiVersion: v1
+data:
+  migration.sql: |
+    -- Source: re8ch/cloud-functions@fe166fdec07665eb88a1a2fe2ae474946ff9e7fe
+    begin;
+    create table if not exists core.service_classes (
+      service_class text primary key check (service_class ~ '^[a-z][a-z0-9.-]{2,127}$'),
+      display_name text not null check (length(btrim(display_name)) between 1 and 120),
+      description text not null default '' check (length(description) <= 2000),
+      adapter text not null check (adapter ~ '^[a-z][a-z0-9-]{2,127}$'),
+      plans jsonb not null check (jsonb_typeof(plans) = 'array'),
+      binding_types jsonb not null check (jsonb_typeof(binding_types) = 'array'),
+      lifecycle text not null check (lifecycle in ('published','paused','retired')),
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now()
+    );
+    alter table core.service_classes owner to supabase_admin;
+    alter table core.service_classes enable row level security;
+    revoke all on core.service_classes from public, anon, authenticated;
+    do $$ begin
+      if exists(select 1 from pg_roles where rolname='service_role') then
+        execute 'revoke all on core.service_classes from service_role';
+      end if;
+    end $$;
+    insert into core.service_classes(service_class,display_name,description,adapter,plans,binding_types,lifecycle)
+    values('application.ledger.v1','Ledger',
+      'Access to the retained RE8CH Ledger runtime without transferring runtime or data ownership.',
+      'existing-ledger-access','["managed-access"]','["endpoint:oauth"]','published')
+    on conflict(service_class) do update set
+      display_name=excluded.display_name,description=excluded.description,adapter=excluded.adapter,
+      plans=excluded.plans,binding_types=excluded.binding_types,lifecycle=excluded.lifecycle,updated_at=now();
+    insert into core.service_classes(service_class,display_name,description,adapter,plans,binding_types,lifecycle)
+    values('application.agent-rendering.v1','Agent Rendering',
+      'OAuth-authorized access to the retained RE8CH GPU rendering runtime without transferring runtime, model or node ownership.',
+      'existing-agent-rendering-access','["managed-access"]','["endpoint:oauth","runtime:gpu-rendering"]','published')
+    on conflict(service_class) do update set
+      display_name=excluded.display_name,description=excluded.description,adapter=excluded.adapter,
+      plans=excluded.plans,binding_types=excluded.binding_types,lifecycle=excluded.lifecycle,updated_at=now();
+    create or replace function public.tenant_service_catalog()
+    returns jsonb language sql stable security definer set search_path=pg_catalog,pg_temp as $$
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'serviceClass',service_class,'displayName',display_name,'description',description,
+        'adapter',adapter,'plans',plans,'bindingTypes',binding_types)
+        order by service_class),'[]'::jsonb)
+      from core.service_classes where lifecycle='published'
+    $$;
+    alter function public.tenant_service_catalog() owner to supabase_admin;
+    revoke all on function public.tenant_service_catalog() from public, anon;
+    grant execute on function public.tenant_service_catalog() to authenticated;
+    do $$ begin
+      if exists(select 1 from pg_roles where rolname='service_role') then
+        execute 'grant execute on function public.tenant_service_catalog() to service_role';
+      end if;
+    end $$;
+    notify pgrst, 'reload schema';
+    commit;
+kind: ConfigMap
+metadata:
+  name: supabase-identity-application-services-v2
+  namespace: supabase-identity
+---
+apiVersion: v1
+data:
+  migration.sql: |
+    begin;
+
     -- The public OAuth broker still uses legacy session IDs. Resolve those IDs
     -- through the migration's immutable link and read current organization rows.
     -- External provider observations may expire; organization membership does not.
@@ -4525,60 +5326,6 @@ data:
 kind: ConfigMap
 metadata:
   name: supabase-identity-kong-config
-  namespace: supabase-identity
----
-apiVersion: v1
-data:
-  migration.sql: |
-    -- Source: re8ch/cloud-functions@fe166fdec07665eb88a1a2fe2ae474946ff9e7fe
-    begin;
-    create table if not exists core.service_classes (
-      service_class text primary key check (service_class ~ '^[a-z][a-z0-9.-]{2,127}$'),
-      display_name text not null check (length(btrim(display_name)) between 1 and 120),
-      description text not null default '' check (length(description) <= 2000),
-      adapter text not null check (adapter ~ '^[a-z][a-z0-9-]{2,127}$'),
-      plans jsonb not null check (jsonb_typeof(plans) = 'array'),
-      binding_types jsonb not null check (jsonb_typeof(binding_types) = 'array'),
-      lifecycle text not null check (lifecycle in ('published','paused','retired')),
-      created_at timestamptz not null default now(),
-      updated_at timestamptz not null default now()
-    );
-    alter table core.service_classes owner to supabase_admin;
-    alter table core.service_classes enable row level security;
-    revoke all on core.service_classes from public, anon, authenticated;
-    do $$ begin
-      if exists(select 1 from pg_roles where rolname='service_role') then
-        execute 'revoke all on core.service_classes from service_role';
-      end if;
-    end $$;
-    insert into core.service_classes(service_class,display_name,description,adapter,plans,binding_types,lifecycle)
-    values('application.ledger.v1','Ledger',
-      'Access to the retained RE8CH Ledger runtime without transferring runtime or data ownership.',
-      'existing-ledger-access','["managed-access"]','["endpoint:oauth"]','published')
-    on conflict(service_class) do update set
-      display_name=excluded.display_name,description=excluded.description,adapter=excluded.adapter,
-      plans=excluded.plans,binding_types=excluded.binding_types,lifecycle=excluded.lifecycle,updated_at=now();
-    create or replace function public.tenant_service_catalog()
-    returns jsonb language sql stable security definer set search_path=pg_catalog,pg_temp as $$
-      select coalesce(jsonb_agg(jsonb_build_object(
-        'serviceClass',service_class,'displayName',display_name,'description',description,
-        'adapter',adapter,'plans',plans,'bindingTypes',binding_types)
-        order by service_class),'[]'::jsonb)
-      from core.service_classes where lifecycle='published'
-    $$;
-    alter function public.tenant_service_catalog() owner to supabase_admin;
-    revoke all on function public.tenant_service_catalog() from public, anon;
-    grant execute on function public.tenant_service_catalog() to authenticated;
-    do $$ begin
-      if exists(select 1 from pg_roles where rolname='service_role') then
-        execute 'grant execute on function public.tenant_service_catalog() to service_role';
-      end if;
-    end $$;
-    notify pgrst, 'reload schema';
-    commit;
-kind: ConfigMap
-metadata:
-  name: supabase-identity-ledger-service-v1
   namespace: supabase-identity
 ---
 apiVersion: v1
@@ -4855,12 +5602,11 @@ data:
       where a.user_id = p_user and m.status = 'active' and o.status = 'active'
         and u.deleted_at is null and m.role in ('owner', 'admin', 'member')
     $$;
-    alter function core.active_oauth_org(uuid) owner to supabase_admin;
+    alter function core.active_oauth_org(uuid) owner to supabase_auth_admin;
     revoke all on function core.active_oauth_org(uuid) from public, anon, authenticated, service_role;
     grant usage on schema api to supabase_auth_admin;
     grant execute on function api.current_user_id() to supabase_auth_admin;
     grant usage on schema core to supabase_auth_admin;
-    grant execute on function core.active_oauth_org(uuid) to supabase_auth_admin;
 
     create or replace function core.can_manage_oauth_application(
       p_user uuid, p_application uuid
@@ -4879,16 +5625,17 @@ data:
             or (m.role = 'member' and app.created_by_user_id = p_user))
       )
     $$;
-    alter function core.can_manage_oauth_application(uuid, uuid) owner to supabase_admin;
+    alter function core.can_manage_oauth_application(uuid, uuid) owner to supabase_auth_admin;
     revoke all on function core.can_manage_oauth_application(uuid, uuid) from public, anon, authenticated, service_role;
-    grant execute on function core.can_manage_oauth_application(uuid, uuid) to supabase_auth_admin;
 
+    drop function if exists api.create_oauth_application(text,jsonb,text,text,text);
     create or replace function api.create_oauth_application(
       p_name text,
       p_redirect_uris jsonb,
       p_operation_key text,
       p_client_uri text default null,
-      p_client_type text default 'public'
+      p_client_type text default 'public',
+      p_token_endpoint_auth_method text default null
     ) returns jsonb
     language plpgsql volatile security definer set search_path = pg_catalog, pg_temp as $$
     declare
@@ -4908,6 +5655,12 @@ data:
       if nullif(btrim(p_name), '') is null or length(p_name) > 120 then raise exception 'application name must contain 1 to 120 characters'; end if;
       if nullif(btrim(p_operation_key), '') is null or length(p_operation_key) > 200 then raise exception 'operation key is required'; end if;
       if p_client_type not in ('public', 'confidential') then raise exception 'client type must be public or confidential'; end if;
+      if coalesce(p_token_endpoint_auth_method,
+          case when p_client_type = 'public' then 'none' else 'client_secret_basic' end)
+          not in (case when p_client_type = 'public' then 'none' else 'client_secret_basic' end,
+                  case when p_client_type = 'public' then 'none' else 'client_secret_post' end) then
+        raise exception 'token endpoint authentication method is incompatible with client type';
+      end if;
       if not core.oauth_redirect_uris_valid(p_redirect_uris) then raise exception 'redirect URIs must be unique exact HTTPS URLs'; end if;
       if p_client_uri is not null and (p_client_uri !~ '^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[^#[:space:]]*)?$' or p_client_uri ~ '[*]') then
         raise exception 'client URI must be an exact HTTPS URL';
@@ -4917,7 +5670,9 @@ data:
         'name', btrim(p_name),
         'redirectUris', (select jsonb_agg(value order by value) from jsonb_array_elements_text(p_redirect_uris)),
         'clientUri', p_client_uri,
-        'clientType', p_client_type
+        'clientType', p_client_type,
+        'tokenEndpointAuthMethod', coalesce(p_token_endpoint_auth_method,
+          case when p_client_type = 'public' then 'none' else 'client_secret_basic' end)
       )::text, 'UTF8'), 'sha256'), 'hex') into v_request_hash;
 
       perform pg_advisory_xact_lock(hashtextextended('oauth-app:' || v_org || ':' || p_operation_key, 0));
@@ -4939,7 +5694,7 @@ data:
       v_id := gen_random_uuid();
       if p_client_type = 'confidential' then
         v_secret := rtrim(translate(encode(public.gen_random_bytes(32), 'base64'), '+/', '-_'), '=');
-        v_hash := public.crypt(v_secret, public.gen_salt('bf', 12));
+        v_hash := rtrim(translate(encode(public.digest(convert_to(v_secret, 'UTF8'), 'sha256'), 'base64'), '+/', '-_'), '=');
       else
         v_hash := '';
       end if;
@@ -4952,7 +5707,8 @@ data:
         client_name, client_uri
       ) values (
         v_id, v_hash, 'dynamic', p_client_type,
-        case when p_client_type = 'public' then 'none' else 'client_secret_basic' end,
+        coalesce(p_token_endpoint_auth_method,
+          case when p_client_type = 'public' then 'none' else 'client_secret_basic' end),
         v_redirects, 'authorization_code,refresh_token', btrim(p_name), p_client_uri
       );
       insert into core.oauth_applications(
@@ -5027,7 +5783,9 @@ data:
           'idempotentReplay', true, 'clientSecretIssued', false);
       end if;
       v_secret := rtrim(translate(encode(public.gen_random_bytes(32), 'base64'), '+/', '-_'), '=');
-      update auth.oauth_clients set client_secret_hash = public.crypt(v_secret, public.gen_salt('bf', 12)), updated_at = now()
+      update auth.oauth_clients set client_secret_hash =
+        rtrim(translate(encode(public.digest(convert_to(v_secret, 'UTF8'), 'sha256'), 'base64'), '+/', '-_'), '='),
+        updated_at = now()
         where id = p_application_id and deleted_at is null;
       insert into core.oauth_application_secret_rotations(application_id, operation_key, requested_by_user_id)
         values (p_application_id, p_operation_key, v_user);
@@ -5035,16 +5793,26 @@ data:
         'idempotentReplay', false, 'clientSecretIssued', true, 'clientSecret', v_secret);
     end $$;
 
-    alter function api.create_oauth_application(text,jsonb,text,text,text) owner to supabase_auth_admin;
+    update auth.oauth_clients c
+      set token_endpoint_auth_method = 'client_secret_post', updated_at = now()
+      from core.oauth_applications a
+      where a.id = c.id
+        and a.owner_org_ref = 're8ch'
+        and a.name = 'RE8CH Harbor'
+        and a.client_uri = 'https://registry.re8ch.com'
+        and c.client_type = 'confidential'
+        and c.token_endpoint_auth_method <> 'client_secret_post';
+
+    alter function api.create_oauth_application(text,jsonb,text,text,text,text) owner to supabase_auth_admin;
     alter function api.my_oauth_applications() owner to supabase_auth_admin;
     alter function api.set_oauth_application_lifecycle(uuid,text) owner to supabase_auth_admin;
     alter function api.rotate_oauth_application_secret(uuid,text) owner to supabase_auth_admin;
-    revoke all on function api.create_oauth_application(text,jsonb,text,text,text) from public, anon, service_role;
+    revoke all on function api.create_oauth_application(text,jsonb,text,text,text,text) from public, anon, service_role;
     revoke all on function api.my_oauth_applications() from public, anon, service_role;
     revoke all on function api.set_oauth_application_lifecycle(uuid,text) from public, anon, service_role;
     revoke all on function api.rotate_oauth_application_secret(uuid,text) from public, anon, service_role;
     grant usage on schema api to authenticated;
-    grant execute on function api.create_oauth_application(text,jsonb,text,text,text) to authenticated;
+    grant execute on function api.create_oauth_application(text,jsonb,text,text,text,text) to authenticated;
     grant execute on function api.my_oauth_applications() to authenticated;
     grant execute on function api.set_oauth_application_lifecycle(uuid,text) to authenticated;
     grant execute on function api.rotate_oauth_application_secret(uuid,text) to authenticated;
@@ -5052,7 +5820,7 @@ data:
     commit;
 kind: ConfigMap
 metadata:
-  name: supabase-oauth-application-runtime-v1
+  name: supabase-oauth-application-runtime-v2
   namespace: supabase-identity
 ---
 apiVersion: v1
@@ -8947,7 +9715,7 @@ spec:
       serviceAccountName: access-controller
       volumes:
       - configMap:
-          name: access-subscription-code-26tdc7hkk5
+          name: access-subscription-code-552kb4f9dg
         name: code
       - name: hmac
         secret:
@@ -9014,7 +9782,7 @@ spec:
           type: RuntimeDefault
       volumes:
       - configMap:
-          name: access-subscription-code-26tdc7hkk5
+          name: access-subscription-code-552kb4f9dg
         name: code
       - name: rules
         persistentVolumeClaim:
@@ -9112,7 +9880,7 @@ spec:
       serviceAccountName: access-subscription
       volumes:
       - configMap:
-          name: access-subscription-code-26tdc7hkk5
+          name: access-subscription-code-552kb4f9dg
         name: code
       - name: hmac
         secret:
@@ -9686,7 +10454,7 @@ spec:
       - emptyDir: {}
         name: work
       - configMap:
-          name: access-subscription-code-26tdc7hkk5
+          name: access-subscription-code-552kb4f9dg
         name: app-code
       - name: controller
         secret:
@@ -9859,7 +10627,7 @@ spec:
       - emptyDir: {}
         name: work
       - configMap:
-          name: access-subscription-code-26tdc7hkk5
+          name: access-subscription-code-552kb4f9dg
         name: app-code
       - name: controller
         secret:
@@ -15504,6 +16272,108 @@ spec:
 apiVersion: batch/v1
 kind: Job
 metadata:
+  name: supabase-agent-federation-channels-v1
+  namespace: supabase-identity
+spec:
+  backoffLimit: 4
+  template:
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - args:
+        - psql -X -v ON_ERROR_STOP=1 -f /sql/migration.sql
+        command:
+        - /bin/sh
+        - -ceu
+        env:
+        - name: PGHOST
+          value: pg-re8ch-primary.pigsty-external.svc.cluster.local
+        - name: PGDATABASE
+          value: re8ch_identity
+        - name: PGUSER
+          valueFrom:
+            secretKeyRef:
+              key: POSTGRES_USER_READ_WRITE
+              name: supabase-identity-secrets
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: POSTGRES_PASSWORD
+              name: supabase-identity-secrets
+        image: docker.io/library/postgres@sha256:7c688148e5e156d0e86df7ba8ae5a05a2386aaec1e2ad8e6d11bdf10504b1fb7
+        name: migrate
+        resources:
+          limits:
+            cpu: 250m
+            memory: 128Mi
+          requests:
+            cpu: 10m
+            memory: 32Mi
+        volumeMounts:
+        - mountPath: /sql
+          name: sql
+          readOnly: true
+      restartPolicy: Never
+      volumes:
+      - configMap:
+          name: supabase-agent-federation-channels-v1
+        name: sql
+  ttlSecondsAfterFinished: 604800
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: supabase-agent-federation-dispatch-v1
+  namespace: supabase-identity
+spec:
+  backoffLimit: 4
+  template:
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - args:
+        - psql -X -v ON_ERROR_STOP=1 -f /sql/migration.sql
+        command:
+        - /bin/sh
+        - -ceu
+        env:
+        - name: PGHOST
+          value: pg-re8ch-primary.pigsty-external.svc.cluster.local
+        - name: PGDATABASE
+          value: re8ch_identity
+        - name: PGUSER
+          valueFrom:
+            secretKeyRef:
+              key: POSTGRES_USER_READ_WRITE
+              name: supabase-identity-secrets
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: POSTGRES_PASSWORD
+              name: supabase-identity-secrets
+        image: docker.io/library/postgres@sha256:7c688148e5e156d0e86df7ba8ae5a05a2386aaec1e2ad8e6d11bdf10504b1fb7
+        name: migrate
+        resources:
+          limits:
+            cpu: 250m
+            memory: 128Mi
+          requests:
+            cpu: 10m
+            memory: 32Mi
+        volumeMounts:
+        - mountPath: /sql
+          name: sql
+          readOnly: true
+      restartPolicy: Never
+      volumes:
+      - configMap:
+          name: supabase-agent-federation-dispatch-v1
+        name: sql
+  ttlSecondsAfterFinished: 604800
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
   annotations:
     delivery.re8ch.com/source-ref: https://github.com/re8ch/cloud-functions/commit/2d3275a892b4c413aa16f3941e556e2687b7e5da
     delivery.re8ch.com/sql-sha256: a602916cdaab46ceb1cde7836193e856b09179975e7f34d512374d021d9acf67
@@ -15738,7 +16608,7 @@ spec:
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: supabase-identity-broker-groups-v2
+  name: supabase-codex-session-presence-v1
   namespace: supabase-identity
 spec:
   backoffLimit: 4
@@ -15766,7 +16636,7 @@ spec:
             secretKeyRef:
               key: POSTGRES_PASSWORD
               name: supabase-identity-secrets
-        image: postgres:16.9-alpine
+        image: docker.io/library/postgres@sha256:7c688148e5e156d0e86df7ba8ae5a05a2386aaec1e2ad8e6d11bdf10504b1fb7
         name: migrate
         resources:
           limits:
@@ -15779,24 +16649,17 @@ spec:
         - mountPath: /sql
           name: sql
           readOnly: true
-      nodeSelector:
-        kubernetes.io/hostname: r640
       restartPolicy: Never
-      tolerations:
-      - effect: NoSchedule
-        key: dedicated
-        operator: Equal
-        value: pg-re8ch
       volumes:
       - configMap:
-          name: supabase-identity-broker-groups-v2
+          name: supabase-codex-session-presence-v1
         name: sql
   ttlSecondsAfterFinished: 604800
 ---
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: supabase-identity-ledger-service-v1
+  name: supabase-identity-application-services-v2
   namespace: supabase-identity
 spec:
   backoffLimit: 4
@@ -15859,7 +16722,65 @@ spec:
         value: pg-re8ch
       volumes:
       - configMap:
-          name: supabase-identity-ledger-service-v1
+          name: supabase-identity-application-services-v2
+        name: sql
+  ttlSecondsAfterFinished: 604800
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: supabase-identity-broker-groups-v2
+  namespace: supabase-identity
+spec:
+  backoffLimit: 4
+  template:
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - args:
+        - psql -X -v ON_ERROR_STOP=1 -f /sql/migration.sql
+        command:
+        - /bin/sh
+        - -ceu
+        env:
+        - name: PGHOST
+          value: pg-re8ch-primary.pigsty-external.svc.cluster.local
+        - name: PGDATABASE
+          value: re8ch_identity
+        - name: PGUSER
+          valueFrom:
+            secretKeyRef:
+              key: POSTGRES_USER_READ_WRITE
+              name: supabase-identity-secrets
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: POSTGRES_PASSWORD
+              name: supabase-identity-secrets
+        image: postgres:16.9-alpine
+        name: migrate
+        resources:
+          limits:
+            cpu: 250m
+            memory: 128Mi
+          requests:
+            cpu: 10m
+            memory: 32Mi
+        volumeMounts:
+        - mountPath: /sql
+          name: sql
+          readOnly: true
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      restartPolicy: Never
+      tolerations:
+      - effect: NoSchedule
+        key: dedicated
+        operator: Equal
+        value: pg-re8ch
+      volumes:
+      - configMap:
+          name: supabase-identity-broker-groups-v2
         name: sql
   ttlSecondsAfterFinished: 604800
 ---
@@ -15982,7 +16903,7 @@ spec:
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: supabase-oauth-application-runtime-v1
+  name: supabase-oauth-application-runtime-v2
   namespace: supabase-identity
 spec:
   backoffLimit: 4
@@ -16024,7 +16945,7 @@ spec:
         value: pg-re8ch
       volumes:
       - configMap:
-          name: supabase-oauth-application-runtime-v1
+          name: supabase-oauth-application-runtime-v2
         name: sql
   ttlSecondsAfterFinished: 604800
 ---

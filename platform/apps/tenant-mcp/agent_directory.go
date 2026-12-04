@@ -21,6 +21,11 @@ type agentDirectoryEntry struct {
 	PublicWorkURL    *string `json:"public_work_url"`
 }
 
+type agentSessionDescribeInput struct {
+	DisplayName      string `json:"displayName" jsonschema:"Short public name for this temporary Agent session"`
+	ActivityCategory string `json:"activityCategory" jsonschema:"Coarse public activity: coordination, research, planning, implementation, review, testing, security, release, operations, reporting, or waiting_approval"`
+}
+
 func (s *server) registerAgentDirectoryTools(ms *mcp.Server) {
 	mcp.AddTool(ms, &mcp.Tool{
 		Annotations: toolAnnotations("agent_directory_list"),
@@ -34,6 +39,7 @@ func (s *server) registerAgentDirectoryTools(ms *mcp.Server) {
 		if err := requireActiveOrganization(ctx, id); err != nil {
 			return nil, nil, err
 		}
+		_, _ = identityRPC(ctx, id, contextRPCURL("prune_expired_codex_session_agents"), map[string]any{})
 		data, err := identityRPC(ctx, id, contextRPCURL("my_agent_directory"), map[string]any{})
 		if err != nil {
 			return nil, nil, err
@@ -55,5 +61,23 @@ func (s *server) registerAgentDirectoryTools(ms *mcp.Server) {
 			})
 		}
 		return nil, map[string]any{"organizationRef": id.Tenant, "agents": agents}, nil
+	})
+	mcp.AddTool(ms, &mcp.Tool{
+		Annotations: toolAnnotations("agent_session_describe"),
+		Name:        "agent_session_describe",
+		Description: "Describe this temporary MCP session to coworkers using only a public display name and coarse activity category. Tool calls already create the temporary Agent automatically.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, input agentSessionDescribeInput) (*mcp.CallToolResult, any, error) {
+		id, err := identityFrom(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		sessionRef := mcpPresenceSessionRef(ctx)
+		if sessionRef == "" {
+			return nil, nil, errors.New("an initialized MCP session is required")
+		}
+		if err := publishMCPSessionPresence(ctx, id, sessionRef, input.DisplayName, input.ActivityCategory); err != nil {
+			return nil, nil, err
+		}
+		return nil, map[string]any{"published": true, "organizationRef": id.Tenant}, nil
 	})
 }

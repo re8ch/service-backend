@@ -61,7 +61,7 @@ CATALOG: dict[str, dict[str, Any]] = {
         "plans": ["pull", "build-push", "project-admin"], "regions": ["global", "loudi"],
         "parameters": {"project", "quotaGiB", "robotDurationDays", "identityUserRef"},
         "meters": {"artifact_storage": "GiB-hour", "pull_bytes": "byte", "push_bytes": "byte", "scans": "scan"},
-        "adapter": "harbor-project-rbac", "accessUnit": "ProjectMembershipRobot", "bindings": ["identity:oauth-web", "project:membership", "access:broker-reference"],
+        "adapter": "harbor-project-rbac", "accessUnit": "ProjectMembershipRobot", "bindings": ["identity:oauth-web", "project:membership", "access:broker-reference", "kubernetes:image-pull-secret"],
     },
     "observability.grafana.v1": {
         "plans": ["viewer", "editor"], "regions": ["global", "loudi"],
@@ -75,6 +75,13 @@ CATALOG: dict[str, dict[str, Any]] = {
         "meters": {"instance_runtime": "second", "requests": "request"},
         "adapter": "existing-ledger-access", "accessUnit": "ExistingServiceEndpointGrant",
         "bindings": ["endpoint:oauth"],
+    },
+    "application.agent-rendering.v1": {
+        "plans": ["managed-access"], "regions": ["loudi"],
+        "parameters": set(),
+        "meters": {"gpu_time": "GPU-second", "render_jobs": "job", "artifact_bytes": "byte"},
+        "adapter": "existing-agent-rendering-access", "accessUnit": "ExistingServiceEndpointGrant",
+        "bindings": ["endpoint:oauth", "runtime:gpu-rendering"],
     },
     "ai.model-gateway.v1": {
         "plans": ["standard", "budgeted"], "regions": ["global", "cn"],

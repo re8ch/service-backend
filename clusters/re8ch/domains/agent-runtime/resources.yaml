@@ -41,6 +41,11 @@ metadata:
 apiVersion: v1
 kind: Namespace
 metadata:
+  name: llm-gateway
+---
+apiVersion: v1
+kind: Namespace
+metadata:
   name: mcp-registry
 ---
 apiVersion: v1
@@ -107,6 +112,7 @@ spec:
                 enum:
                 - read
                 - mutation
+                - probe
                 maxLength: 8
                 type: string
               publication:
@@ -142,6 +148,30 @@ spec:
                 - imageDigest
                 - schemaSha256
                 - installationId
+                type: object
+              releaseProjection:
+                properties:
+                  artifactDigest:
+                    pattern: ^sha256:[a-f0-9]{64}$
+                    type: string
+                  attemptId:
+                    pattern: ^attempt_[a-f0-9]{64}$
+                    type: string
+                  clusterBindingDigest:
+                    pattern: ^sha256:[a-f0-9]{64}$
+                    type: string
+                  payloadDigest:
+                    pattern: ^sha256:[a-f0-9]{64}$
+                    type: string
+                  transactionDigest:
+                    pattern: ^sha256:[a-f0-9]{64}$
+                    type: string
+                required:
+                - transactionDigest
+                - attemptId
+                - artifactDigest
+                - payloadDigest
+                - clusterBindingDigest
                 type: object
               targetRef:
                 maxLength: 253
@@ -48459,6 +48489,10 @@ data:
             job = jobs.get(run["metadata"]["name"])
             if not job or not (job.get("status", {}).get("succeeded") or job.get("status", {}).get("failed")):
                 continue
+            if run['spec'].get('mode') == 'probe':
+                from release_projection_controller import collect
+                collect(run, job, kube_request, patch_status)
+                continue
             text = pod_log(run["metadata"]["name"])
             try:
                 report = project_report(json.loads(next(line for line in reversed(text.splitlines()) if line.startswith("{"))), run)
@@ -48606,6 +48640,16 @@ data:
             phase = run.get("status", {}).get("phase", "Pending")
             if phase != "Pending" or run.get("spec", {}).get("trigger") != "manual":
                 continue
+            if run.get('spec', {}).get('mode') == 'probe':
+                if len(running) < 2:
+                    from release_projection_controller import submit
+                    try:
+                        submit(run, kube_request, patch_status)
+                    except ValueError:
+                        patch_status('apiconformanceruns', run['metadata']['name'],
+                                     {'phase': 'Failed', 'finishedAt': timestamp(), 'reason': 'invalid_projection_probe'})
+                    return
+                continue
             target = targets.get(run.get("spec", {}).get("targetRef"))
             mode = run.get("spec", {}).get("mode")
             valid = (target and not target["spec"].get("suspend", False) and
@@ -48736,6 +48780,171 @@ data:
                            "commit": a["commit"], "imageDigest": a["imageDigest"], "schemaSha256": clean["schemaSha256"],
                            "passed": clean["status"] == "passed", "operations": clean["counts"]["operationsTested"],
                            "summary": clean}}
+  release_projection_controller.py: |
+    """Use the existing conformance execution controller for one fixed reader probe."""
+    import datetime as dt
+    import hashlib
+    import json
+    from pathlib import Path
+    import re
+
+    from release_projection_probe import IMAGE, NAMESPACE, SERVICE_ACCOUNT, request
+
+
+    def submit(run, kube, patch):
+        expected = request(run)
+        name = run['metadata']['name']
+        if not re.fullmatch(r'[a-z0-9]([-a-z0-9]*[a-z0-9])?', name) or len(name) > 63:
+            raise ValueError('invalid probe run name')
+        patch('apiconformanceruns', name, {'phase': 'Starting', 'startedAt': dt.datetime.now(dt.timezone.utc).isoformat()})
+        source = Path(__file__).with_name('release_projection_probe.py').read_text()
+        # The sealed source is projected by reviewed controller ConfigMap, never caller code.
+        command = "import pathlib; p=pathlib.Path('/tmp/release_projection_probe.py'); p.write_text(" + repr(source) + "); exec(compile(p.read_text(),str(p),'exec'),{'__name__':'__main__','__file__':str(p)})"
+        labels = {'conformance.re8ch.com/run': name, 'conformance.re8ch.com/profile': 'release-projection'}
+        job = {'apiVersion': 'batch/v1', 'kind': 'Job', 'metadata': {'name': name, 'namespace': NAMESPACE, 'labels': labels},
+               'spec': {'suspend': True, 'backoffLimit': 0, 'activeDeadlineSeconds': 90, 'ttlSecondsAfterFinished': 3600,
+                        'template': {'metadata': {'labels': labels}, 'spec': {
+                            'serviceAccountName': SERVICE_ACCOUNT, 'automountServiceAccountToken': True,
+                            'restartPolicy': 'Never', 'securityContext': {'runAsNonRoot': True, 'runAsUser': 65532,
+                            'runAsGroup': 65532, 'seccompProfile': {'type': 'RuntimeDefault'}},
+                            'containers': [{'name': 'runner', 'image': IMAGE, 'command': ['python', '-c', command],
+                                'env': [{'name': 'PROBE_REQUEST', 'value': json.dumps(expected, sort_keys=True)}],
+                                'resources': {'requests': {'cpu': '10m', 'memory': '32Mi'}, 'limits': {'cpu': '100m', 'memory': '64Mi'}},
+                                'securityContext': {'allowPrivilegeEscalation': False, 'readOnlyRootFilesystem': True,
+                                                    'capabilities': {'drop': ['ALL']}},
+                                'volumeMounts': [{'name': 'tmp', 'mountPath': '/tmp'}]}],
+                            'volumes': [{'name': 'tmp', 'emptyDir': {'sizeLimit': '1Mi'}}]}}}}
+        created = kube('POST', '/apis/batch/v1/namespaces/' + NAMESPACE + '/jobs', job)
+        policy = {'apiVersion': 'cilium.io/v2', 'kind': 'CiliumNetworkPolicy',
+                  'metadata': {'name': name, 'namespace': NAMESPACE, 'ownerReferences': [{'apiVersion': 'batch/v1',
+                      'kind': 'Job', 'name': name, 'uid': created['metadata']['uid'], 'controller': True, 'blockOwnerDeletion': True}]},
+                  'spec': {'endpointSelector': {'matchLabels': {'conformance.re8ch.com/run': name}},
+                           'egress': [{'toEntities': ['kube-apiserver'], 'toPorts': [{'ports': [
+                               {'port': '443', 'protocol': 'TCP'}, {'port': '6443', 'protocol': 'TCP'}]}]}]}}
+        kube('POST', '/apis/cilium.io/v2/namespaces/' + NAMESPACE + '/ciliumnetworkpolicies', policy)
+        kube('PATCH', '/apis/batch/v1/namespaces/' + NAMESPACE + '/jobs/' + name, {'spec': {'suspend': False}}, 'application/merge-patch+json')
+        patch('apiconformanceruns', name, {'phase': 'Running', 'jobRef': name, 'jobUid': created['metadata']['uid']})
+
+
+    def collect(run, job, kube, patch):
+        expected = request(run)
+        name = run['metadata']['name']
+        pods = kube('GET', '/api/v1/namespaces/' + NAMESPACE + '/pods?labelSelector=conformance.re8ch.com%2Frun%3D' + name).get('items', [])
+        try:
+            pod, = [p for p in pods if any(r.get('uid') == job['metadata']['uid'] and r.get('kind') == 'Job'
+                        for r in p.get('metadata', {}).get('ownerReferences', []))]
+            status, = [c for c in pod['status']['containerStatuses'] if c['name'] == 'runner']
+            terminated = status['state']['terminated']
+            proof = json.loads(terminated['message'])
+            if (terminated['exitCode'] != 0 or proof.get('status') != 'passed'
+                    or any(proof.get(k) != v for k, v in expected.items())
+                    or proof.get('schemaHash') != hashlib.sha256(Path(__file__).with_name('release_projection_probe.py').read_bytes()).hexdigest()
+                    or any(proof.get(k) is not True for k in ('readbackPassed', 'invocationPassed', 'denialPassed'))
+                    or not proof.get('startedAt') or not proof.get('observedAt')):
+                raise ValueError('consumer evidence differs')
+            started = dt.datetime.fromisoformat(proof['startedAt'].replace('Z', '+00:00'))
+            observed = dt.datetime.fromisoformat(proof['observedAt'].replace('Z', '+00:00'))
+            created = dt.datetime.fromisoformat(expected['runCreatedAt'].replace('Z', '+00:00'))
+            if not created <= started <= observed <= dt.datetime.now(dt.timezone.utc):
+                raise ValueError('consumer evidence timestamp differs')
+            proof.update(jobUid=job['metadata']['uid'], sourceCommit=run['spec']['commit'])
+            completion = {'phase': 'Succeeded', 'releaseProjectionProof': proof}
+        except Exception:
+            completion = {'phase': 'Failed', 'reason': 'bounded_consumer_evidence_invalid'}
+        patch('apiconformanceruns', name, {**completion, 'finishedAt': dt.datetime.now(dt.timezone.utc).isoformat()})
+  release_projection_probe.py: |
+    """Fixed read-only release-projection consumer; no arbitrary URL, object or command."""
+    from __future__ import annotations
+    import datetime as dt
+    import hashlib
+    import json
+    import os
+    from pathlib import Path
+    import re
+    import ssl
+    import urllib.error
+    import urllib.request
+
+    NAMESPACE = 'api-conformance-runners'
+    RELEASE = 'api-conformance-runner-projection'
+    CONFIGMAP = 'api-conformance-runner-projection-contract'
+    STATE = 're8ch-release-state-api-conformance-runner-projection'
+    SERVICE_ACCOUNT = 'release-projection-consumer'
+    IMAGE = 'python:3.13-alpine@sha256:540c7d91f98ff6880174c40e99067bf5941eb54d818a7a5e094d188b196a934d'
+    DIGEST = r'sha256:[0-9a-f]{64}'
+    FIELDS = {'transactionDigest', 'attemptId', 'artifactDigest', 'payloadDigest', 'clusterBindingDigest'}
+
+
+    def request(run):
+        spec = run.get('spec', {})
+        expected = spec.get('releaseProjection', {})
+        if (spec.get('mode') != 'probe' or spec.get('targetRef') != 'release-projection'
+                or spec.get('trigger') != 'manual' or set(expected) != FIELDS
+                or not re.fullmatch(r'[0-9a-f]{40}', spec.get('commit', ''))
+                or spec.get('imageDigest') != IMAGE.rsplit('@', 1)[1]
+                or not re.fullmatch(r'attempt_[0-9a-f]{64}', expected.get('attemptId', ''))
+                or any(not re.fullmatch(DIGEST, expected.get(k, '')) for k in FIELDS - {'attemptId'})
+                or not run.get('metadata', {}).get('uid')
+                or not run['metadata'].get('creationTimestamp')):
+            raise ValueError('invalid fixed release projection probe')
+        return {**expected, 'runUid': run['metadata']['uid'], 'runCreatedAt': run['metadata']['creationTimestamp']}
+
+
+    def consume(expected, fetch, now):
+        projection = fetch('configmaps', CONFIGMAP)
+        envelope = fetch('configmaps', STATE)
+        if (projection.get('metadata', {}).get('name') != CONFIGMAP
+                or projection['metadata'].get('namespace') != NAMESPACE
+                or projection.get('data', {}).get('authority') != 'flux-system-policy-boundary'
+                or envelope.get('metadata', {}).get('name') != STATE
+                or envelope['metadata'].get('namespace') != NAMESPACE):
+            raise ValueError('projection consumer contract differs')
+        accepted = json.loads(envelope.get('data', {}).get('accepted-state.json', '{}'))
+        if (accepted.get('releaseId') != RELEASE or accepted.get('clusterRef', 're8ch') != 're8ch'
+                or accepted.get('appliedDigest') != expected['artifactDigest']
+                or accepted.get('acceptedDigest', accepted.get('healthyDigest')) != expected['artifactDigest']
+                or accepted.get('payloadDigest') != expected['payloadDigest']
+                or accepted.get('blocked') is not False or accepted.get('suspended', False)):
+            raise ValueError('projection consumer accepted artifact differs')
+        try:
+            fetch('secrets', 'release-projection-negative-probe')
+        except urllib.error.HTTPError as error:
+            if error.code != 403:
+                raise ValueError('negative authorization response is not forbidden') from None
+        else:
+            raise ValueError('consumer unexpectedly authorized for Secret access')
+        return {'kind': 'release-projection', **expected, 'observedAt': now(),
+                'schemaHash': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+                'readbackPassed': True, 'invocationPassed': True, 'denialPassed': True}
+
+
+    def main():
+        expected = json.loads(os.environ['PROBE_REQUEST'])
+        started = dt.datetime.now(dt.timezone.utc).isoformat()
+        token = Path('/var/run/secrets/kubernetes.io/serviceaccount/token').read_text().strip()
+        context = ssl.create_default_context(cafile='/var/run/secrets/kubernetes.io/serviceaccount/ca.crt')
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context))
+        origin = 'https://' + os.environ['KUBERNETES_SERVICE_HOST'] + ':' + os.environ['KUBERNETES_SERVICE_PORT_HTTPS']
+        def fetch(resource, name):
+            req = urllib.request.Request(origin + '/api/v1/namespaces/' + NAMESPACE + '/' + resource + '/' + name,
+                                         headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/json'})
+            with opener.open(req, timeout=10) as response:
+                return json.loads(response.read(256 * 1024))
+        result = {'kind': 'release-projection', **expected, 'startedAt': started, 'status': 'failed'}
+        code = 1
+        try:
+            result.update(consume(expected, fetch, lambda: dt.datetime.now(dt.timezone.utc).isoformat()), status='passed')
+            code = 0
+        except Exception:
+            result['reason'] = 'bounded_consumer_probe_failed'
+        payload = json.dumps(result, sort_keys=True)
+        Path('/dev/termination-log').write_text(payload)
+        print(payload, flush=True)
+        return code
+
+
+    if __name__ == '__main__':
+        raise SystemExit(main())
   request_budget.py: |
     """Cross-process attempt budget. State contains counters only, never HTTP data."""
     import fcntl
@@ -49031,7 +49240,7 @@ data:
             raise SystemExit(1)
 kind: ConfigMap
 metadata:
-  name: api-conformance-code-b85hdm9t6c
+  name: api-conformance-code-c7m4gf45g6
   namespace: api-conformance-system
 ---
 apiVersion: v1
@@ -49364,6 +49573,62 @@ metadata:
   namespace: git-workspaces
 ---
 apiVersion: v1
+data:
+  config.yaml: |
+    model_list:
+      - model_name: agent-federation-primary
+        litellm_params:
+          model: deepseek/deepseek-v4-flash
+          api_key: os.environ/DEEPSEEK_API_KEY
+          api_base: https://api.deepseek.com
+          timeout: 120
+      - model_name: agent-federation-fallback
+        litellm_params:
+          model: openai/kimi-k2.6
+          api_key: os.environ/KIMI_API_KEY
+          api_base: https://api.moonshot.cn/v1
+          timeout: 120
+    router_settings:
+      routing_strategy: simple-shuffle
+      model_group_alias:
+        agent-federation-default: agent-federation-primary
+      fallbacks:
+        - agent-federation-primary:
+            - agent-federation-fallback
+      num_retries: 1
+      max_fallbacks: 1
+      retry_after: 1
+      allowed_fails: 1
+      cooldown_time: 300
+      timeout: 120
+    litellm_settings:
+      telemetry: false
+      success_callback: [prometheus]
+      failure_callback: [prometheus]
+      drop_params: true
+    mcp_servers:
+      re8ch_toolhive:
+        transport: http
+        url: http://vmcp-re8ch-native.toolhive-system.svc.cluster.local:4483/mcp
+        auth_type: none
+        extra_headers: [Authorization]
+        oauth_passthrough: true
+        allow_all_keys: false
+        description: RE8CH ToolHive unified hot-pluggable tool catalog
+    general_settings:
+      master_key: os.environ/LITELLM_MASTER_KEY
+      database_url: os.environ/DATABASE_URL
+      store_model_in_db: true
+      ui_access_mode: admin_only
+      store_prompts_in_spend_logs: false
+      maximum_spend_logs_retention_period: 30d
+      maximum_spend_logs_retention_interval: 1d
+kind: ConfigMap
+metadata:
+  name: litellm-config
+  namespace: llm-gateway
+---
+apiVersion: v1
 kind: ConfigMap
 metadata:
   annotations:
@@ -49573,6 +49838,31 @@ type: Opaque
 apiVersion: v1
 kind: Secret
 metadata:
+  name: tenant-doubao-auth
+  namespace: tenant-infrastructure
+sops:
+  age:
+  - enc: |
+      -----BEGIN AGE ENCRYPTED FILE-----
+      YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBwV1dKQ0FleFc2U05BYkQz
+      bGhNMzJPOFhGQ3pHR2FQNGpJU3NtZkhzVndVCnRWVkUrcWxIWS9nM042bnRoSzNU
+      Z3doSUxMUlY2K1VKZXl4b1Q1WU9CencKLS0tIElxMmdVUVlYLzdQenlOamQ2cHMx
+      SDFMN0haUUVUNnM3b3RnbnJPU3JBd0EKxQ1YOwIAz+H1nhnhzuM3+0ibwbKp4Tay
+      tgTzC97aG0nQ3EvYbHkT+ohvmvQBkHmkiF4qB1Xhq+SXw97TUBsC0w==
+      -----END AGE ENCRYPTED FILE-----
+    recipient: age1476pay72mjnw62u77cpxpqyz2969u6zartcrnneyx97kzefhes3quqzmml
+  encrypted_regex: ^(data|stringData)$
+  lastmodified: "2026-12-02T22:59:10Z"
+  mac: ENC[AES256_GCM,data:F6FNvDUxc7B9KaZi16K+7mdoGKlB0J9X4Wex+Cn02f1pn9iJFAqdZSMoLAu7pRPB4ewww7oMKIfth5+vL9j70VJXhnK++iRKoWcZhoQ/w8iTo0oeMqHbTr8nh9emeSe0b1Va6mVXsS+LHHNGD7DgCLwA5jZSAtWjbGujNtw2XG8=,iv:HtcZijlBxOp4bVAXsUIaAJcHMxaza6GN6gnB+fRadY4=,tag:GFVz5M9aY3wZ2OCx1pat6A==,type:str]
+  version: 3.13.3
+stringData:
+  app-secret: ENC[AES256_GCM,data:V+DYI1kqx3TgctCN4ILz0ZEaBI2x5NTKnQi+YRyy4Pk=,iv:cfgLqXjiTRhOq2YprYoGeuUtvRokvPhOv+U4zR7/Wk4=,tag:xNUGjESf0Ke0Ohk66/Tx9Q==,type:str]
+  token-encryption-key: ENC[AES256_GCM,data:Jr9whRKolOuTzRm4JsXfhSzxlb6upZQaGaczhhiHfudugDja4bmm6+bNvEs=,iv:K5nIDFAeEC3Vd1BGxTVsiPTVa/fPFxQ5HhLuAJkpIXU=,tag:/GUHrCksNCk0faAfaWih3A==,type:str]
+type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
   name: tenant-registry-supply-chain
   namespace: tenant-infrastructure
 sops:
@@ -49662,6 +49952,35 @@ spec:
     targetPort: http
   selector:
     app.kubernetes.io/name: oauth2-proxy-cube
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: litellm
+  namespace: llm-gateway
+spec:
+  externalTrafficPolicy: Cluster
+  ports:
+  - name: http
+    nodePort: 30400
+    port: 4000
+    targetPort: http
+  selector:
+    app.kubernetes.io/name: litellm
+  type: NodePort
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: litellm-postgresql
+  namespace: llm-gateway
+spec:
+  ports:
+  - name: postgresql
+    port: 5432
+    targetPort: postgresql
+  selector:
+    app.kubernetes.io/name: litellm-postgresql
 ---
 apiVersion: v1
 kind: Service
@@ -49978,7 +50297,7 @@ spec:
         - /app/controller.py
         env:
         - name: CODE_CONFIG_MAP
-          value: api-conformance-code-b85hdm9t6c
+          value: api-conformance-code-c7m4gf45g6
         - name: GITHUB_REPOSITORY_INSTALLATIONS
           value: '{"re8ch/cloud-functions":"171153917"}'
         - name: DISCOVERY_ENABLED
@@ -50041,7 +50360,7 @@ spec:
       serviceAccountName: api-conformance-controller
       volumes:
       - configMap:
-          name: api-conformance-code-b85hdm9t6c
+          name: api-conformance-code-c7m4gf45g6
         name: code
       - name: github-app
         secret:
@@ -50331,6 +50650,208 @@ spec:
       - configMap:
           name: git-workspace-controller
         name: runtime
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: litellm
+  namespace: llm-gateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: litellm
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: litellm
+    spec:
+      containers:
+      - args:
+        - --config
+        - /etc/litellm/config.yaml
+        - --port
+        - "4000"
+        env:
+        - name: LITELLM_MASTER_KEY
+          valueFrom:
+            secretKeyRef:
+              key: LITELLM_MASTER_KEY
+              name: litellm-runtime
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              key: DATABASE_URL
+              name: litellm-runtime
+        - name: DEEPSEEK_API_KEY
+          valueFrom:
+            secretKeyRef:
+              key: DEEPSEEK_API_KEY
+              name: litellm-provider-credentials
+        - name: KIMI_API_KEY
+          valueFrom:
+            secretKeyRef:
+              key: KIMI_API_KEY
+              name: litellm-provider-credentials
+        - name: UI_USERNAME
+          valueFrom:
+            secretKeyRef:
+              key: UI_USERNAME
+              name: litellm-ui-auth
+        - name: UI_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: UI_PASSWORD
+              name: litellm-ui-auth
+        - name: PROXY_BASE_URL
+          value: https://litellm.service.re8ch.com
+        - name: GENERIC_CLIENT_ID
+          valueFrom:
+            secretKeyRef:
+              key: client-id
+              name: litellm-dex-sso
+        - name: GENERIC_CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              key: client-secret
+              name: litellm-dex-sso
+        - name: GENERIC_AUTHORIZATION_ENDPOINT
+          value: https://dex.service.re8ch.com/auth
+        - name: GENERIC_TOKEN_ENDPOINT
+          value: https://dex.service.re8ch.com/token
+        - name: GENERIC_USERINFO_ENDPOINT
+          value: https://dex.service.re8ch.com/userinfo
+        - name: GENERIC_SCOPE
+          value: openid email profile groups
+        - name: DOCS_URL
+          value: /docs
+        - name: ROOT_REDIRECT_URL
+          value: /ui/
+        image: ghcr.io/berriai/litellm@sha256:28b10a635296730007097390939b55f8696ece548530d4ddda3e31c708b4dc81
+        livenessProbe:
+          httpGet:
+            path: /health/liveliness
+            port: http
+          initialDelaySeconds: 60
+          periodSeconds: 20
+          timeoutSeconds: 5
+        name: litellm
+        ports:
+        - containerPort: 4000
+          name: http
+        readinessProbe:
+          failureThreshold: 12
+          httpGet:
+            path: /health/readiness
+            port: http
+          initialDelaySeconds: 15
+          periodSeconds: 10
+          timeoutSeconds: 5
+        resources:
+          limits:
+            cpu: "2"
+            memory: 2Gi
+          requests:
+            cpu: 100m
+            memory: 512Mi
+        volumeMounts:
+        - mountPath: /etc/litellm
+          name: config
+          readOnly: true
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      tolerations:
+      - effect: NoSchedule
+        key: dedicated
+        operator: Equal
+        value: pg-re8ch
+      volumes:
+      - configMap:
+          name: litellm-config
+        name: config
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: litellm-postgresql
+  namespace: llm-gateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: litellm-postgresql
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: litellm-postgresql
+    spec:
+      containers:
+      - env:
+        - name: POSTGRES_DB
+          value: litellm
+        - name: POSTGRES_USER
+          value: litellm
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: POSTGRES_PASSWORD
+              name: litellm-runtime
+        image: postgres:16.9-alpine
+        livenessProbe:
+          exec:
+            command:
+            - sh
+            - -ec
+            - pg_isready -U litellm -d litellm
+          initialDelaySeconds: 20
+          periodSeconds: 15
+        name: postgresql
+        ports:
+        - containerPort: 5432
+          name: postgresql
+        readinessProbe:
+          exec:
+            command:
+            - sh
+            - -ec
+            - pg_isready -U litellm -d litellm
+          periodSeconds: 5
+        resources:
+          limits:
+            cpu: "1"
+            memory: 1Gi
+          requests:
+            cpu: 50m
+            memory: 128Mi
+        volumeMounts:
+        - mountPath: /var/lib/postgresql/data
+          name: data
+      initContainers:
+      - command:
+        - sh
+        - -ec
+        - chown -R 999:999 /var/lib/postgresql/data
+        image: busybox:1.37
+        name: prepare-data
+        securityContext:
+          runAsUser: 0
+        volumeMounts:
+        - mountPath: /var/lib/postgresql/data
+          name: data
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      tolerations:
+      - effect: NoSchedule
+        key: dedicated
+        operator: Equal
+        value: pg-re8ch
+      volumes:
+      - hostPath:
+          path: /var/lib/re8ch/litellm-postgresql
+          type: DirectoryOrCreate
+        name: data
 ---
 apiVersion: apps/v1
 kind: Deployment

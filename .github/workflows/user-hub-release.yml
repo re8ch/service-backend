@@ -9,55 +9,113 @@ on:
         type: string
 
 permissions: {contents: read, id-token: write}
+concurrency: {group: user-hub-image-publisher, cancel-in-progress: false}
 
 jobs:
   publish:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     environment: production
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Validate the reviewed User Hub revision
+        env: {REVISION: '${{ inputs.revision }}'}
+        run: |
+          set -euo pipefail
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+          expected="$(python -c 'import json;print(json.load(open("operations/releases/user-hub/payload-lock.json"))["revision"])')"
+          test "$REVISION" = "$expected"
+          test "$(git rev-parse HEAD:catalogs/platform/modules/user-hub/source)" = "$expected"
       - name: Initialize pinned User Hub source
         env:
           USER_HUB_DEPLOY_KEY_B64: ${{ secrets.USER_HUB_DEPLOY_KEY_B64 }}
+          REVISION: ${{ inputs.revision }}
         run: |
+          set -euo pipefail
+          test -n "$USER_HUB_DEPLOY_KEY_B64"
           install -d -m 700 "$HOME/.ssh"
           printf '%s' "$USER_HUB_DEPLOY_KEY_B64" | base64 --decode > "$HOME/.ssh/user-hub-release"
           chmod 600 "$HOME/.ssh/user-hub-release"
           git config --global url."git@github.com:".insteadOf https://github.com/
           GIT_SSH_COMMAND="ssh -i $HOME/.ssh/user-hub-release -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
             git submodule update --init -- catalogs/platform/modules/user-hub/source
-          test "$(git -C catalogs/platform/modules/user-hub/source rev-parse HEAD)" = "${{ inputs.revision }}"
+          test "$(git -C catalogs/platform/modules/user-hub/source rev-parse HEAD)" = "$REVISION"
+      - name: Package the existing validated static payload without rebuilding the frontend
+        id: payload
+        run: |
+          set -euo pipefail
+          python operations/releases/prepare_user_hub.py --source catalogs/platform/modules/user-hub/source \
+            --output "$RUNNER_TEMP/user-hub-context"
+          config="$(python -c 'import json,sys;print(json.load(open(sys.argv[1]))["buildConfigDigest"].removeprefix("sha256:"))' "$RUNNER_TEMP/user-hub-context/payload-evidence.json")"
+          revision="$(python -c 'import json;print(json.load(open("operations/releases/user-hub/payload-lock.json"))["revision"])')"
+          echo "tag=registry.re8ch.com/auth/user-hub:ui-$revision-$config" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Require the fixed publisher's project-scoped registry binding
+        env:
+          USER_HUB_REGISTRY_USERNAME: ${{ secrets.USER_HUB_REGISTRY_USERNAME }}
+          USER_HUB_REGISTRY_PASSWORD: ${{ secrets.USER_HUB_REGISTRY_PASSWORD }}
+        run: |
+          test -n "$USER_HUB_REGISTRY_USERNAME" && test -n "$USER_HUB_REGISTRY_PASSWORD" || {
+            echo 'User Hub auth-project registry binding is unavailable; configure the two dedicated production Environment secrets through the approved owner.' >&2
+            exit 1
+          }
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: registry.re8ch.com
-          username: ${{ secrets.HARBOR_USERNAME }}
-          password: ${{ secrets.HARBOR_PASSWORD }}
-      - name: Build and publish immutable User Hub image
-        id: build
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: catalogs/platform/modules/user-hub/source
-          push: true
-          tags: registry.re8ch.com/auth/user-hub:ui-${{ inputs.revision }}
-          platforms: linux/amd64
-          provenance: mode=max
-          sbom: true
+          username: ${{ secrets.USER_HUB_REGISTRY_USERNAME }}
+          password: ${{ secrets.USER_HUB_REGISTRY_PASSWORD }}
       - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62 # v3.10.0
         with:
           install-dir: ${{ runner.temp }}/cosign-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+      - name: Reuse only an already attested source/configuration image
+        id: existing
+        env: {IMAGE_TAG: '${{ steps.payload.outputs.tag }}'}
+        run: |
+          set -euo pipefail
+          digest="$(python operations/releases/user_hub_image.py resolve --image "$IMAGE_TAG")"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Build and publish immutable User Hub image
+        if: steps.existing.outputs.digest == ''
+        id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: ${{ runner.temp }}/user-hub-context
+          push: true
+          tags: ${{ steps.payload.outputs.tag }}
+          platforms: linux/amd64
+          provenance: mode=max
+          sbom: true
+      - name: Verify every published container asset and legacy overlay isolation
+        if: steps.existing.outputs.digest == ''
+        env: {IMAGE: 'registry.re8ch.com/auth/user-hub@${{ steps.build.outputs.digest }}'}
+        run: python operations/releases/verify_user_hub_container.py --image "$IMAGE" --context "$RUNNER_TEMP/user-hub-context" > "$RUNNER_TEMP/user-hub-container-result.json"
       - name: Sign and verify immutable User Hub digest
+        if: steps.existing.outputs.digest == ''
         env:
           IMAGE: registry.re8ch.com/auth/user-hub@${{ steps.build.outputs.digest }}
           IDENTITY: https://github.com/re8ch/service-backend/.github/workflows/user-hub-release.yml@refs/heads/main
         run: |
           cosign sign --yes "$IMAGE"
-          cosign verify --certificate-identity "$IDENTITY" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$IMAGE"
-          printf '%s\n' "$IMAGE" > user-hub.image
+          python operations/releases/user_hub_image.py predicate --output "$RUNNER_TEMP/user-hub-predicate.json"
+          cosign attest --yes --type https://re8ch.com/attestations/user-hub-static-payload/v1 \
+            --predicate "$RUNNER_TEMP/user-hub-predicate.json" "$IMAGE"
+          python operations/releases/user_hub_image.py verify --image "$IMAGE"
+
+      - name: Record the single immutable image result
+        env:
+          BUILT_DIGEST: ${{ steps.build.outputs.digest }}
+          EXISTING_DIGEST: ${{ steps.existing.outputs.digest }}
+        run: |
+          set -euo pipefail
+          digest="${EXISTING_DIGEST:-$BUILT_DIGEST}"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'registry.re8ch.com/auth/user-hub@%s\n' "$digest" > user-hub.image
+          cat user-hub.image >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: user-hub-release-${{ inputs.revision }}
-          path: user-hub.image
+          path: |
+            user-hub.image
+            ${{ runner.temp }}/user-hub-context/payload-evidence.json
+            ${{ runner.temp }}/user-hub-container-result.json
           if-no-files-found: error
-      - name: Publish digest
-        run: echo "registry.re8ch.com/auth/user-hub:ui-${{ inputs.revision }}@${{ steps.build.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"

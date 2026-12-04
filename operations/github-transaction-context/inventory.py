@@ -16,7 +16,7 @@ INVENTORY = Path(__file__).with_name("repository-inventory.json")
 
 OWNED_ORGANIZATIONS = {
     "8iops", "Woomou", "advanced-fabrics", "among-clusters",
-    "bifurcate-systems", "biziops", "compocv", "pillars-infra",
+    "bifurcate-systems", "biziops", "compocv", "garageband-mcp", "pillars-infra",
     "public-edge", "re8ch", "re8ch-ai", "re8ch-business", "re8ch-cloud",
     "re8ch-image", "re8ch-observability", "siren-observer", "strata-silica",
 }

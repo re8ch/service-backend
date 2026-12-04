@@ -11,6 +11,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "operations/supabase-identity/agent-town-presence.yaml"
+CODEX_MANIFEST = ROOT / "operations/supabase-identity/codex-session-presence.yaml"
 ALICE = "11111111-1111-4111-8111-111111111111"
 BOB = "22222222-2222-4222-8222-222222222222"
 
@@ -88,6 +89,14 @@ def presence_db(postgres):
     return postgres, config_map, job
 
 
+@pytest.fixture
+def codex_presence_db(presence_db):
+    sql, _, _ = presence_db
+    config_map, job = list(yaml.safe_load_all(CODEX_MANIFEST.read_text()))
+    sql(config_map["data"]["migration.sql"])
+    return sql, config_map, job
+
+
 def heartbeat(sql, agent, event, state="working", activity="implementation", observed="now()"):
     return sql(f"""
       set role service_role;
@@ -163,3 +172,65 @@ def test_manifest_is_wired_without_host_pinning():
     assert "nodeSelector" not in pod and "affinity" not in pod
     kustomization = yaml.safe_load((ROOT / "operations/supabase-identity/kustomization.yaml").read_text())
     assert "agent-town-presence.yaml" in kustomization["resources"]
+
+
+def test_authenticated_codex_session_is_tenant_scoped_and_ephemeral(codex_presence_db):
+    sql, _, _ = codex_presence_db
+    result = sql(f"""
+      set role authenticated; set request.jwt.claim.sub='{ALICE}';
+      select api.upsert_my_codex_session_agent(
+        'session-11111111','Sijie Codex','working','implementation');
+    """)
+    assert '"role_title": "Local Codex session"' in result
+    agent_ref = sql("select agent_ref from core.ephemeral_agent_sessions")
+    assert agent_ref.startswith("codex-")
+    assert sql(f"select tenant_ref from core.agent_identities where agent_ref='{agent_ref}'") == "acme"
+    assert sql("select count(*) from core.ephemeral_agent_sessions where session_key='session-11111111'") == "0"
+    assert sql(f"select reported_state from core.agent_presence where agent_ref='{agent_ref}'") == "working"
+
+    bob = sql(f"""
+      set role authenticated; set request.jwt.claim.sub='{BOB}';
+      select api.end_my_codex_session_agent('session-11111111');
+    """)
+    assert '"ended": false' in bob
+    ended = sql(f"""
+      set role authenticated; set request.jwt.claim.sub='{ALICE}';
+      select api.end_my_codex_session_agent('session-11111111');
+    """)
+    assert '"ended": true' in ended
+    assert sql(f"select count(*) from core.agent_identities where agent_ref='{agent_ref}'") == "0"
+
+
+def test_codex_session_rpc_rejects_unauthenticated_and_invalid_input(codex_presence_db):
+    sql, _, _ = codex_presence_db
+    denied = sql("set role anon; select api.upsert_my_codex_session_agent('session-22222222')", expect_failure=True)
+    assert "permission denied" in denied
+    invalid = sql(f"""
+      set role authenticated; set request.jwt.claim.sub='{ALICE}';
+      select api.upsert_my_codex_session_agent('short');
+    """, expect_failure=True)
+    assert "8 through 160" in invalid
+
+
+def test_expired_codex_sessions_are_pruned_for_directory_reads(codex_presence_db):
+    sql, _, _ = codex_presence_db
+    sql(f"""
+      set role authenticated; set request.jwt.claim.sub='{ALICE}';
+      select api.upsert_my_codex_session_agent('session-expired-1');
+    """)
+    agent_ref = sql("select agent_ref from core.ephemeral_agent_sessions")
+    sql("update core.ephemeral_agent_sessions set expires_at=now()-interval '1 second'")
+    assert sql(f"""
+      set role authenticated; set request.jwt.claim.sub='{BOB}';
+      select api.prune_expired_codex_session_agents();
+    """) == "1"
+    assert sql(f"select count(*) from core.agent_identities where agent_ref='{agent_ref}'") == "0"
+
+
+def test_codex_presence_manifest_is_wired_and_unpinned():
+    config_map, job = list(yaml.safe_load_all(CODEX_MANIFEST.read_text()))
+    assert config_map["metadata"]["name"] == job["metadata"]["name"]
+    pod = job["spec"]["template"]["spec"]
+    assert "nodeSelector" not in pod and "affinity" not in pod
+    resources = yaml.safe_load((ROOT / "operations/supabase-identity/kustomization.yaml").read_text())["resources"]
+    assert "codex-session-presence.yaml" in resources

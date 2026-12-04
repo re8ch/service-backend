@@ -63,6 +63,13 @@ rules:
   resources: [poddisruptionbudgets]
   resourceNames: [re8ch-catalog-runtime]
   verbs: [get, patch, update]
+- apiGroups: [cilium.io]
+  resources: [ciliumnetworkpolicies]
+  verbs: [create]
+- apiGroups: [cilium.io]
+  resources: [ciliumnetworkpolicies]
+  resourceNames: [catalog-runtime-gateway-ingress]
+  verbs: [get, patch, update]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

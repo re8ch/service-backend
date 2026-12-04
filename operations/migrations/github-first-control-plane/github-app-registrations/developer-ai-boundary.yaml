@@ -1,0 +1,63 @@
+apiVersion: coordination.re8ch.com/github-app-boundary/v1alpha1
+kind: GitHubAppBoundary
+metadata:
+  name: re8ch-enterprise-developer-ai
+  issue: https://github.com/re8ch/service-backend/issues/4142
+spec:
+  owner: {type: enterprise, slug: re8ch}
+  app: {slug: re8ch-enterprise-developer-ai, appId: 5684190}
+  purpose: agent-town-control-plane
+  evidence:
+    observedAt: "2026-12-04"
+    currentInstallation:
+      organization: 8iops
+      installationId: 182334974
+      repositorySelection: all
+      disposition: over-broad-unproven
+    visibleActorEvidence: none-in-reviewed-90-day-sample
+    authority:
+    - https://github.com/re8ch/service-backend/issues/4015
+    - https://github.com/re8ch/service-backend/issues/3366
+  desiredInstallation:
+    organization: re8ch
+    repositorySelection: selected
+    repositories: [re8ch/service-backend]
+    rationale: Agent Town, ARC and BYOK declarations live in the control-plane repository
+  permissions:
+    metadata: read
+    agentTasks: write
+    agentVariables: write
+    copilotAgentSettings: write
+  denied:
+  - contents-write
+  - workflows-write
+  - actions-write
+  - agent-secrets-write
+  - codespaces-secrets-write
+  - codespaces-lifecycle-write
+  - pull-requests-write
+  - issues-write
+  - deployments-write
+  - repository-administration
+  - organization-administration
+  - delete-operations
+  deliveryBoundary:
+    gitAndPullRequestActor: re8ch-enterprise-delivery
+    secretCustody: approved-environment-or-broker
+    runtimeWriter: bounded-cloud-ssa
+  interaction:
+    oauthOnInstall: false
+    deviceFlow: false
+    webhook: {active: false, url: null}
+    routineIssueOrPullRequestActor: false
+  mutationPlan:
+    requiresSerialChrome: true
+    steps:
+    - reduce App permissions to the declared permission map
+    - install on re8ch with only service-backend selected
+    - remove or replace the all-repositories 8iops installation
+    - read back effective permissions and repository selection
+    activationEvidence:
+    - one reviewed Agent task envelope
+    - one Check linked to its Issue
+    - Delivery App creates any resulting branch, commit and pull request

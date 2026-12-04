@@ -44,6 +44,19 @@ def test_cloud_domain_adoption_is_named_and_non_destructive():
                         ],
                         'verbs': ['patch', 'update'],
                     }
+                    allowed = allowed or (
+                        identity == ('supabase-identity', 'identity-access-domain-supabase-identity')
+                        and rule == {
+                            'apiGroups': ['batch'],
+                            'resources': ['jobs'],
+                            'resourceNames': [
+                                'supabase-agent-federation-channels-v1',
+                                'supabase-agent-federation-dispatch-v1',
+                                'supabase-oauth-client-gitops-cli-v1',
+                            ],
+                            'verbs': ['get', 'patch', 'update'],
+                        }
+                    )
                     allowed = allowed or atlantic_broker_rule
                     assert allowed
         if d['kind'] == 'RoleBinding':
@@ -114,6 +127,33 @@ def test_qianwen_observability_access_is_exact_and_secret_free():
         'name': 're8ch:release-executor:observability-metering'}]
 
 
+def test_tenant_plugin_release_access_matches_reviewed_chart_cohort():
+    import json
+    docs = list(yaml.safe_load_all(PATH.read_text()))
+    role = next(d for d in docs if d['kind'] == 'Role' and
+                d['metadata']['name'] == 'observability-chart-birfucate-metering-tenant-infrastructure')
+    assert role['metadata']['namespace'] == 'tenant-infrastructure'
+    assert role['rules'] == [
+        {'apiGroups': ['apps'], 'resources': ['deployments'],
+         'resourceNames': ['tenant-api'], 'verbs': ['get', 'patch', 'update']},
+        {'apiGroups': [''], 'resources': ['configmaps'],
+         'resourceNames': ['ssa-state-observability-chart-birfucate-metering-ten-dff87672e0'],
+         'verbs': ['get', 'patch', 'update']},
+        {'apiGroups': ['gateway.networking.k8s.io'], 'resources': ['httproutes'],
+         'resourceNames': ['tenant-plugin-mcp'], 'verbs': ['get', 'patch', 'update']},
+    ]
+    ledger = json.loads((ROOT / 'operations/releases/cloud-domain-access-sources.json').read_text())
+    source = next(item for item in ledger['sources'] if
+                  item['repository'] == 'siren-observer/observability-gitops' and
+                  item['path'] == 'operations/releases/chart-access.yaml')
+    assert source == {
+        'repository': 'siren-observer/observability-gitops',
+        'revision': '4a0a1b727f65523878a124a216c6133891828709',
+        'path': 'operations/releases/chart-access.yaml',
+        'sha256': '93b97e93c9d5ec94537f63d2554c192dba16ed62a176eec43afa4b695448b433',
+    }
+
+
 def test_networking_topology_diagnostic_is_exact_read_only_platform_owned():
     import json
     path=ROOT/'clusters/re8ch/components/ops/github-actions-networking-topology-read.yaml'
@@ -172,12 +212,12 @@ def test_open_oauth_release_has_exact_configmap_and_route_access():
               for group in rule['apiGroups']
               for resource in rule['resources']
               for name in rule['resourceNames']}
-    assert ('', 'configmaps', 'supabase-oauth-application-runtime-v1',
+    assert ('', 'configmaps', 'supabase-oauth-application-runtime-v2',
             ('get', 'patch', 'update')) in grants
     assert ('gateway.networking.k8s.io', 'httproutes', 'supabase-identity-open-oauth',
             ('get', 'patch', 'update')) in grants
     assert not any(resource in {'secrets', 'roles', 'rolebindings'} and
-                   name in {'supabase-oauth-application-runtime-v1', 'supabase-identity-open-oauth'}
+                   name in {'supabase-oauth-application-runtime-v2', 'supabase-identity-open-oauth'}
                    for _, resource, name, _ in grants)
 
     import json
@@ -185,9 +225,9 @@ def test_open_oauth_release_has_exact_configmap_and_route_access():
     identity = next(item for item in ledger['sources'] if item['repository'] == 're8ch/identity-gitops')
     assert identity == {
         'repository': 're8ch/identity-gitops',
-        'revision': '35af58117fed3946d9827b8886329a85d8148632',
+        'revision': '83fe57d3538c2df47e8602a7fb71864f875d8350',
         'path': 'operations/releases/domain-access.yaml',
-        'sha256': 'bdbd236e054b4bbe9af0fb341b84c7a8b4e5d1bdcebe7484d7c451d3d41eb801',
+        'sha256': '362de95e60cf8fba807149aefa9c3b92c923a8a15802e17c935fcf7f4b2e0d37',
     }
 
 
@@ -242,9 +282,9 @@ def test_supabase_identity_root_seed_is_exact_and_source_locked():
         'Role', 'supabase-identity', 'identity-access-domain-supabase-identity')
     assert role['metadata']['annotations'] == {
         'delivery.re8ch.com/source-repository': 're8ch/identity-gitops',
-        'delivery.re8ch.com/source-revision': 'b3e0ad8d0b7b7c975225d8caf186ebd4424f5811',
+        'delivery.re8ch.com/source-revision': '83fe57d3538c2df47e8602a7fb71864f875d8350',
         'delivery.re8ch.com/source-path': 'operations/releases/domain-access.yaml',
-        'delivery.re8ch.com/source-sha256': 'b0a1e7fa20e212c438c36438e0146ebc4653ba59d1b5903f19462a1cda7dc1af',
+        'delivery.re8ch.com/source-sha256': '362de95e60cf8fba807149aefa9c3b92c923a8a15802e17c935fcf7f4b2e0d37',
     }
     grants = {(group, resource, name, tuple(rule['verbs']))
               for rule in role['rules'] if rule.get('resourceNames')
@@ -252,9 +292,15 @@ def test_supabase_identity_root_seed_is_exact_and_source_locked():
               for name in rule['resourceNames']}
     assert ('batch', 'jobs', 'supabase-agent-town-presence-v1',
             ('get', 'patch', 'update')) in grants
+    assert ('batch', 'jobs', 'supabase-codex-session-presence-v1',
+            ('get', 'patch', 'update')) in grants
     assert ('batch', 'jobs', 'supabase-agent-directory-v2',
             ('get', 'patch', 'update')) in grants
+    assert ('batch', 'jobs', 'supabase-oauth-application-runtime-v2',
+            ('get', 'patch', 'update')) in grants
     assert ('', 'configmaps', 'supabase-agent-town-presence-v1',
+            ('get', 'patch', 'update')) in grants
+    assert ('', 'configmaps', 'supabase-codex-session-presence-v1',
             ('get', 'patch', 'update')) in grants
     assert ('', 'configmaps', 'supabase-agent-directory-v2',
             ('get', 'patch', 'update')) in grants
@@ -263,6 +309,41 @@ def test_supabase_identity_root_seed_is_exact_and_source_locked():
         'httproutes', 'referencegrants', 'ingresses',
     }
     assert all(rule['verbs'] == ['create'] for rule in role['rules'] if not rule.get('resourceNames'))
+    job_rules = [rule for rule in role['rules'] if rule['resources'] == ['jobs']]
+    assert any(rule.get('resourceNames') == ['supabase-agent-directory-v2',
+                                             'supabase-agent-federation-channels-v1',
+                                             'supabase-agent-federation-dispatch-v1',
+                                             'supabase-agent-town-presence-v1',
+                                             'supabase-codex-session-presence-v1',
+                                             'supabase-oauth-application-runtime-v2',
+                                             'supabase-oauth-client-gitops-cli-v1']
+               and rule['verbs'] == ['get', 'patch', 'update'] for rule in job_rules)
+    assert any('resourceNames' not in rule and rule['verbs'] == ['create'] for rule in job_rules)
+    assert all('delete' not in rule['verbs'] for rule in role['rules'])
+
+
+def test_supabase_identity_runtime_role_has_only_reviewed_named_migration_jobs():
+    docs = list(yaml.safe_load_all(PATH.read_text()))
+    role = next(d for d in docs if d['kind'] == 'Role'
+                and d['metadata']['name'] == 'identity-access-domain-supabase-identity')
+    grants = {(group, resource, name, tuple(rule['verbs']))
+              for rule in role['rules'] if rule.get('resourceNames')
+              for group in rule['apiGroups'] for resource in rule['resources']
+              for name in rule['resourceNames']}
+    names = (
+        'supabase-agent-federation-channels-v1',
+        'supabase-agent-federation-dispatch-v1',
+        'supabase-oauth-client-gitops-cli-v1',
+    )
+    assert {(group, resource, name, verbs) for group, resource, name, verbs in grants
+            if resource == 'jobs'} == {
+        ('batch', 'jobs', name, ('get', 'patch', 'update')) for name in names
+    }
+    for name in names:
+        assert ('', 'configmaps', name, ('get', 'patch', 'update')) in grants
+    assert not {'secrets', 'roles', 'rolebindings'} & {
+        resource for rule in role['rules'] for resource in rule['resources']
+    }
 
 
 def test_networking_executor_scopes_kube_api_to_its_own_release():
@@ -333,3 +414,47 @@ def test_toolhive_executor_matches_locked_collaboration_inventory():
                if not rule.get('resourceNames'))
     assert all('*' not in rule['resources'] and '*' not in rule['verbs']
                and 'secrets' not in rule['resources'] for rule in role['rules'])
+
+
+def test_gitops_cli_registration_access_adds_only_exact_named_targets():
+    name='supabase-oauth-client-gitops-cli-v1'
+    docs=list(yaml.safe_load_all(PATH.read_text()))
+    adoption=next(d for d in docs if d['kind']=='Role' and d['metadata']=={
+        'name':'identity-access-domain-supabase-identity','namespace':'supabase-identity'})
+    role=yaml.safe_load(IDENTITY_ROOT_SEED.read_text())
+    for selected in [adoption,role]:
+        grants=[(tuple(r['apiGroups']),tuple(r['resources']),tuple(r['verbs']))
+                for r in selected['rules'] if name in r.get('resourceNames',[])]
+        assert set(grants)=={(('batch',),('jobs',),('get','patch','update')),
+                             (('',),('configmaps',),('get','patch','update'))}
+        assert not any(r['resources'] in [['secrets'],['pods/log'],['serviceaccounts/token']]
+                       for r in selected['rules'])
+    assert next(r['resourceNames'] for r in adoption['rules'] if r['resources']==['jobs'])==[
+        'supabase-agent-federation-channels-v1','supabase-agent-federation-dispatch-v1',name]
+    # Existing owner creation authority is unchanged; no new resource type or verb.
+    existing_create={(tuple(r['apiGroups']),tuple(r['resources']),tuple(r['verbs']))
+                     for r in role['rules'] if not r.get('resourceNames')}
+    assert existing_create=={(g,(resource,),('create',)) for g,resource in [
+        (('apps',),'deployments'),(('batch',),'jobs'),(('',),'configmaps'),(('',),'resourcequotas'),
+        (('',),'services'),(('gateway.networking.k8s.io',),'httproutes'),
+        (('gateway.networking.k8s.io',),'referencegrants'),(('networking.k8s.io',),'ingresses')]}
+
+
+def test_gitops_cli_root_delivery_is_existing_namespace_role_only(tmp_path):
+    import sys
+    sys.path.insert(0,str(ROOT/'operations/releases'))
+    import platform_root_bootstrap as bootstrap
+    from unified_bundle import validate_schema
+    profile='identity-supabase-access'
+    selected=bootstrap.source(profile)
+    assert len(selected)==1 and selected[0]['kind']=='Role'
+    assert selected[0]['metadata']['namespace']=='supabase-identity'
+    metadata=bootstrap.compile_profile(profile,tmp_path)
+    contract=bootstrap.validate_bundle(profile,tmp_path/'release.bundle',tmp_path/'bundle-metadata.json')
+    validate_schema(contract,'release-contract.schema.json')
+    auth=contract['spec']['authorization']
+    assert auth['requireExisting'] and not auth['allowClusterScoped']
+    assert auth['resources']==['rbac.authorization.k8s.io/Role']
+    assert auth['objectNames']==['identity-access-domain-supabase-identity']
+    assert auth['forceConflictObjects']==['rbac.authorization.k8s.io/Role/supabase-identity/identity-access-domain-supabase-identity']
+    assert metadata['payloadDigest'].startswith('sha256:')

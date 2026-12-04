@@ -162,7 +162,7 @@
     "name": "service_instance_delete"
   },
   {
-    "description": "Create an opaque tenant binding; credential material is never returned.",
+    "description": "Create an opaque tenant binding; credential material is never returned. Harbor kubernetes:image-pull-secret bindings require namespace and secretName parameters.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -408,6 +408,10 @@
         },
         "scan": {
           "type": "boolean"
+        },
+        "source_credential_ref": {
+          "description": "Optional opaque repository-bound GitHub source authorization; raw tokens are forbidden",
+          "type": "string"
         },
         "sign": {
           "type": "boolean"

@@ -107,9 +107,16 @@ func identityRPC(ctx context.Context, id identity, endpoint string, body any) (r
 }
 
 func contextRPCURL(name string) string {
-	base := strings.TrimRight(os.Getenv("IDENTITY_REST_URL"), "/")
+	environment := "IDENTITY_REST_URL"
+	fallback := "http://supabase-identity-rest-ro.supabase-identity.svc:3000"
+	switch name {
+	case "select_active_organization", "upsert_my_codex_session_agent", "end_my_codex_session_agent", "prune_expired_codex_session_agents":
+		environment = "IDENTITY_REST_RW_URL"
+		fallback = "http://supabase-identity-rest.supabase-identity.svc:3000"
+	}
+	base := strings.TrimRight(os.Getenv(environment), "/")
 	if base == "" {
-		base = "http://supabase-identity-rest-ro.supabase-identity.svc:3000"
+		base = fallback
 	}
 	return base + "/rpc/" + name
 }

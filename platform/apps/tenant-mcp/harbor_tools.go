@@ -253,6 +253,7 @@ func (s *server) callBuild(ctx context.Context, tenant, name string, args map[st
 var repositoryPattern = regexp.MustCompile(`^[a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*$`)
 var tagPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
 var dockerfilePattern = regexp.MustCompile(`^[A-Za-z0-9_./-]{1,256}$`)
+var githubContextPattern = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?$`)
 
 func startBuild(ctx context.Context, tenant, project string, args map[string]any) (map[string]any, error) {
 	repository, tag := asString(args, "repository"), asString(args, "tag")
@@ -275,10 +276,22 @@ func startBuild(ctx context.Context, tenant, project string, args map[string]any
 	if !strings.HasPrefix(contextURL, "https://") {
 		return nil, errors.New("build context must be an HTTPS source reference")
 	}
+	sourceCredential := asString(args, "source_credential_ref")
+	if sourceCredential != "" {
+		if !regexp.MustCompile(`^credential://github-source/` + regexp.QuoteMeta(tenant) + `/[a-f0-9]{32}$`).MatchString(sourceCredential) {
+			return nil, errors.New("invalid source credential reference")
+		}
+		if !githubContextPattern.MatchString(contextURL) {
+			return nil, errors.New("source credentials support exact GitHub HTTPS repositories only")
+		}
+	}
 	platforms := args["platforms"]
 	if len(slice(platforms)) == 0 {
 		platforms = []string{"linux/amd64"}
 	}
 	payload := map[string]any{"tenant": tenant, "project": project, "target": project + "/" + repository + ":" + tag, "context": contextURL, "revision": asString(args, "revision"), "dockerfile": dockerfile, "platforms": platforms, "buildArgs": object(args["build_args"]), "credentialRef": args["credential_ref"], "attestations": map[string]any{"sbom": true, "provenance": "mode=max"}, "sign": flag(args, "sign", true), "scan": flag(args, "scan", true), "idempotencyKey": args["idempotency_key"]}
+	if sourceCredential != "" {
+		payload["sourceCredentialRef"] = sourceCredential
+	}
 	return supplyChainRequest(ctx, http.MethodPost, "/v1/builds", payload)
 }

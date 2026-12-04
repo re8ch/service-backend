@@ -195,6 +195,7 @@ spec:
             - {name: SUPABASE_USER_URL, value: "http://supabase-identity-auth.supabase-identity.svc:9999/user"}
             - {name: HARBOR_SUPPLY_CHAIN_URL, value: "http://harbor-supply-chain.tenant-infrastructure.svc"}
             - {name: HARBOR_SUPPLY_CHAIN_REQUIRED, value: {{ .Values.tenantPlatform.supplyChain.required | quote }}}
+            - {name: SOURCE_CREDENTIAL_REVOKE_TOKEN, valueFrom: {secretKeyRef: {name: source-credential-revoke-auth, key: token, optional: true}}}
             - {name: TENANT_SERVICE_DB, value: /var/lib/tenant-platform/tenant-services.db}
             - {name: TENANT_USAGE_CLIENT, value: 'system:serviceaccount:{{ .Release.Namespace }}:{{ include "birfucate-metering.fullname" . }}'}
             - {name: DEVICE_REGISTRY_PATH, value: /var/lib/tenant-platform/tenant-devices.db}
@@ -219,6 +220,10 @@ spec:
             - {name: GITHUB_IDENTITY_PRIVATE_KEY, valueFrom: {secretKeyRef: {name: github-enterprise-identity-app, key: private-key, optional: true}}}
             - {name: GITHUB_BILLING_APP_ID, valueFrom: {secretKeyRef: {name: github-enterprise-billing-app, key: app-id, optional: true}}}
             - {name: GITHUB_BILLING_PRIVATE_KEY, valueFrom: {secretKeyRef: {name: github-enterprise-billing-app, key: private-key, optional: true}}}
+            - {name: GITHUB_SOURCE_APP_ID, valueFrom: {secretKeyRef: {name: github-source-app, key: app-id, optional: true}}}
+            - {name: GITHUB_SOURCE_PRIVATE_KEY, valueFrom: {secretKeyRef: {name: github-source-app, key: private-key, optional: true}}}
+            - {name: GITHUB_SOURCE_REPOSITORIES, value: "re8ch/mobile-device-remote-operations"}
+            - {name: GITHUB_SOURCE_GOVERNANCE_FALLBACK_REPOSITORY, value: "re8ch/mobile-device-remote-operations"}
             {{- end }}
             {{- if .Values.tenantPlatform.tenantAPI.enabled }}
             {{- if .Values.tenantPlatform.tenantAPI.platformSessionURL }}
@@ -235,6 +240,21 @@ spec:
             - {name: DYNAMIC_SKILL_DB, value: /var/lib/tenant-platform/dynamic-skills.db}
             - {name: DYNAMIC_SKILL_ADMIN_TOKEN, valueFrom: {secretKeyRef: {name: admin-vmcp-backend-auth, key: token}}}
             - {name: ADMIN_LISTEN_PORT, value: "19450"}
+            {{- if .Values.tenantPlatform.tenantAPI.doubaoAuth.enabled }}
+            - {name: DOUBAO_APP_ID, value: {{ required "tenantPlatform.tenantAPI.doubaoAuth.appID is required when Doubao auth is enabled" .Values.tenantPlatform.tenantAPI.doubaoAuth.appID | quote }}}
+            - name: DOUBAO_APP_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.tenantPlatform.tenantAPI.doubaoAuth.credentialSecret | quote }}
+                  key: {{ .Values.tenantPlatform.tenantAPI.doubaoAuth.appSecretKey | quote }}
+                  optional: false
+            - name: DOUBAO_TOKEN_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.tenantPlatform.tenantAPI.doubaoAuth.credentialSecret | quote }}
+                  key: {{ .Values.tenantPlatform.tenantAPI.doubaoAuth.tokenEncryptionKey | quote }}
+                  optional: false
+            {{- end }}
             {{- end }}
           ports:
             - {name: http, containerPort: 19448}
@@ -301,8 +321,25 @@ spec:
         - type: URLRewrite
           urlRewrite: {path: {type: ReplaceFullPath, replaceFullPath: /mcp}}
       backendRefs: [{group: "", kind: Service, name: vmcp-re8ch-native, namespace: toolhive-system, port: 4483}]
+    - matches: [{path: {type: PathPrefix, value: /tenant-native/doubao}}]
+      filters:
+        - type: URLRewrite
+          urlRewrite: {path: {type: ReplacePrefixMatch, replacePrefixMatch: /doubao}}
+      backendRefs: [{name: tenant-api, port: 80}]
     - matches: [{path: {type: Exact, value: /.well-known/oauth-protected-resource/tenant-native/mcp}}]
       backendRefs: [{group: "", kind: Service, name: vmcp-re8ch-native, namespace: toolhive-system, port: 4483}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: tenant-plugin-mcp, namespace: tenant-infrastructure}
+spec:
+  parentRefs: [{name: re8ch-gateway-canary, namespace: kube-system, sectionName: service-wildcard-https}]
+  hostnames: [tools.service.re8ch.com]
+  rules:
+    - matches: [{path: {type: Exact, value: /tenant-plugin/mcp}}]
+      backendRefs: [{name: tenant-api, port: 80}]
+    - matches: [{path: {type: Exact, value: /.well-known/oauth-protected-resource/tenant-plugin/mcp}}]
+      backendRefs: [{name: tenant-api, port: 80}]
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -353,7 +390,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata: {name: tenant-api-credential-read, namespace: credential-broker}
 rules:
-  - {apiGroups: [""], resources: [secrets], verbs: [get]}
+  - {apiGroups: [""], resources: [secrets], verbs: [get, create, delete]}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

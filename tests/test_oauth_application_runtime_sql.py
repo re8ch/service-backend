@@ -1,5 +1,6 @@
 """Exercise org-owned OAuth application registration in isolated PostgreSQL."""
 
+import json
 import shutil
 import subprocess
 import tempfile
@@ -42,9 +43,10 @@ def postgres(tmp_path):
 @pytest.fixture
 def oauth_db(postgres):
     postgres(f"""
-        create role supabase_admin superuser; create role supabase_auth_admin;
+        create role supabase_admin superuser; create role supabase_auth_admin bypassrls;
         grant supabase_auth_admin to supabase_admin; create role service_role;
         create role authenticated; create role anon;
+        create extension pgcrypto;
         create schema auth; create schema core; create schema api;
         create table auth.users (id uuid primary key, deleted_at timestamptz);
         create table auth.oauth_clients (
@@ -78,9 +80,12 @@ def oauth_db(postgres):
         create policy active_org_authenticated on core.user_active_organizations for select to authenticated using (true);
         grant select on core.organizations, core.organization_members,
           core.user_active_organizations, auth.users to supabase_auth_admin;
+        grant references on core.organizations to supabase_auth_admin;
+        grant usage, create on schema core, api to supabase_auth_admin;
+        grant usage on schema api to authenticated;
     """)
     config_map, job = list(yaml.safe_load_all(MANIFEST.read_text()))
-    postgres(config_map["data"]["migration.sql"])
+    postgres(f"set role supabase_auth_admin; {config_map['data']['migration.sql']}")
     return postgres, config_map, job
 
 
@@ -105,7 +110,7 @@ def test_confidential_secret_is_hashed_and_returned_only_once(oauth_db):
     sql, _, _ = oauth_db
     secret = call(sql, ALICE, "api.create_oauth_application('Server','[\"https://server.example/cb\"]','req-secret',null,'confidential')->>'clientSecret'")
     assert secret and len(secret) >= 40
-    assert sql(f"select client_secret_hash <> '{secret}' and public.crypt('{secret}',client_secret_hash)=client_secret_hash from auth.oauth_clients") == "t"
+    assert sql(f"select client_secret_hash = rtrim(translate(encode(public.digest(convert_to('{secret}','UTF8'),'sha256'),'base64'),'+/','-_'),'=') from auth.oauth_clients") == "t"
     replay = call(sql, ALICE, "api.create_oauth_application('Server','[\"https://server.example/cb\"]','req-secret',null,'confidential')")
     assert '"idempotentReplay": true' in replay
     assert "clientSecret\"" not in replay
@@ -115,12 +120,22 @@ def test_confidential_secret_is_hashed_and_returned_only_once(oauth_db):
     app_id = sql("select id from core.oauth_applications")
     rotated = call(sql, ALICE, f"api.rotate_oauth_application_secret('{app_id}','rotate-1')")
     assert '"clientSecretIssued": true' in rotated
+    rotated_secret = json.loads(rotated)["clientSecret"]
     rotated_hash = sql(f"select client_secret_hash from auth.oauth_clients where id='{app_id}'")
+    assert rotated_hash == sql(f"select rtrim(translate(encode(public.digest(convert_to('{rotated_secret}','UTF8'),'sha256'),'base64'),'+/','-_'),'=')")
     replay_rotation = call(sql, ALICE, f"api.rotate_oauth_application_secret('{app_id}','rotate-1')")
     assert '"idempotentReplay": true' in replay_rotation and '"clientSecretIssued": false' in replay_rotation
     assert "clientSecret\"" not in replay_rotation
     assert sql(f"select client_secret_hash from auth.oauth_clients where id='{app_id}'") == rotated_hash
     assert sql(f"select count(*) from core.oauth_application_secret_rotations where application_id='{app_id}'") == "1"
+
+
+def test_confidential_registration_accepts_only_reviewed_auth_methods(oauth_db):
+    sql, _, _ = oauth_db
+    call(sql, ALICE, "api.create_oauth_application('Harbor','[\"https://registry.example/cb\"]','harbor',null,'confidential','client_secret_post')")
+    assert sql("select token_endpoint_auth_method from auth.oauth_clients") == "client_secret_post"
+    denied = call(sql, ALICE, "api.create_oauth_application('Bad','[\"https://bad.example/cb\"]','bad',null,'confidential','none')", expect_failure=True)
+    assert "authentication method is incompatible" in denied
 
 
 def test_active_org_personal_org_and_management_boundaries(oauth_db):
@@ -141,11 +156,18 @@ def test_active_org_personal_org_and_management_boundaries(oauth_db):
 
 def test_manifest_mount_and_privilege_contract(oauth_db):
     sql, config_map, job = oauth_db
+    sql(f"set role supabase_auth_admin; {config_map['data']['migration.sql']}")
     assert job["spec"]["template"]["spec"]["volumes"][0]["configMap"]["name"] == config_map["metadata"]["name"]
     assert sql("select relrowsecurity from pg_class where oid='core.oauth_applications'::regclass") == "t"
-    assert sql("select has_function_privilege('authenticated','api.create_oauth_application(text,jsonb,text,text,text)','execute')") == "t"
-    assert sql("select has_function_privilege('anon','api.create_oauth_application(text,jsonb,text,text,text)','execute')") == "f"
+    assert sql("select has_function_privilege('authenticated','api.create_oauth_application(text,jsonb,text,text,text,text)','execute')") == "t"
+    assert sql("select has_function_privilege('anon','api.create_oauth_application(text,jsonb,text,text,text,text)','execute')") == "f"
     assert sql("select pg_get_userbyid(relowner) from pg_class where oid='core.oauth_applications'::regclass") == "supabase_auth_admin"
-    assert sql("select pg_get_userbyid(proowner) from pg_proc where oid='api.create_oauth_application(text,jsonb,text,text,text)'::regprocedure") == "supabase_auth_admin"
-    assert sql("select pg_get_userbyid(proowner) from pg_proc where oid='core.active_oauth_org(uuid)'::regprocedure") == "supabase_admin"
+    assert sql("select pg_get_userbyid(proowner) from pg_proc where oid='api.create_oauth_application(text,jsonb,text,text,text,text)'::regprocedure") == "supabase_auth_admin"
+    assert sql("select pg_get_userbyid(proowner) from pg_proc where oid='core.active_oauth_org(uuid)'::regprocedure") == "supabase_auth_admin"
+    assert sql("select pg_get_userbyid(proowner) from pg_proc where oid='core.can_manage_oauth_application(uuid,uuid)'::regprocedure") == "supabase_auth_admin"
     assert sql("select has_function_privilege('supabase_auth_admin','core.active_oauth_org(uuid)','execute')") == "t"
+    for role in ("public", "anon", "service_role"):
+        assert sql(f"select has_function_privilege('{role}','api.create_oauth_application(text,jsonb,text,text,text,text)','execute')") == "f"
+    for role in ("public", "anon", "authenticated", "service_role"):
+        assert sql(f"select has_function_privilege('{role}','core.active_oauth_org(uuid)','execute')") == "f"
+        assert sql(f"select has_function_privilege('{role}','core.can_manage_oauth_application(uuid,uuid)','execute')") == "f"

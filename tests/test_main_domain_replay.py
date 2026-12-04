@@ -66,6 +66,10 @@ def test_durable_state_write_refreshes_expired_outer_identity(tmp_path):
     for workflow, job in [('main-domain-release.yml', 'execute'), ('main-domain-reconcile.yml', 'reconcile')]:
         definition = yaml.safe_load((ROOT / '.github/workflows' / workflow).read_text())
         script = next(step['run'] for step in definition['jobs'][job]['steps'] if 'state-patch --configmap' in step.get('run', ''))
+        # The complete delivery body now runs under the shared writer wrapper.
+        # Exercise the exact token-refresh/write subsection, not its heredoc delimiter.
+        if "<<'RE8CH_WRITER_BODY'" in script:
+            script = script.split("<<'RE8CH_WRITER_BODY'\n", 1)[1].rsplit('\nRE8CH_WRITER_BODY', 1)[0]
         script = script[script.rindex('if [[ -s "$RUNNER_TEMP/state-patch.json"'):]
         assert '--token=' not in script and 'Authorization: bearer' not in script
         run_dir = tmp_path / job
@@ -125,6 +129,7 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
     script = script[script.index('takeover_args=(--action reconcile)'):script.index('python operations/releases/operation_materialize.py request')]
     expected = {'main-data-storage-ops': 'apps/Deployment/ops/cloudbeaver',
                 'main-operations-ui-headlamp': 'apps/Deployment/headlamp/headlamp',
+                'main-operations-ui-comfy-agent': 'apps/Deployment/comfy-agent/comfyui-amd',
                 'main-tenant-runtime-ai-operations': 'apps/Deployment/ai-operations/re8ch-cloud-platform',
                 'main-tenant-runtime-scheduling-system': 'apps/Deployment/scheduling-system/penrose-controller',
                 'main-tenant-runtime-platform-bootstrap-admission':
@@ -135,6 +140,13 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
         expected_objects = ([expected[path.stem]] if path.stem in expected else [])
         if path.stem == 'main-operations-ui-headlamp':
             expected_objects.append('core/ConfigMap/headlamp/headlamp-public-edge-v033-mb4t89f2c6')
+        if path.stem == 'main-operations-ui-comfy-agent':
+            expected_objects += [
+                'apps/Deployment/comfy-agent/comfyui-agent-r640',
+                'core/ConfigMap/comfy-agent/comfyui-agent',
+                'core/Service/comfy-agent/comfyui-agent',
+                'core/Service/comfy-agent/comfyui-amd',
+            ]
         if path.stem == 'main-tenant-runtime-ai-operations':
             expected_objects.append('core/ConfigMap/ai-operations/cloud-cluster-bindings')
         if path.stem == 'main-tenant-runtime-platform-bootstrap-admission':
@@ -144,6 +156,7 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
     for release, mode, enabled, success in [
         ('main-data-storage-ops', 'publish', 'true', True),
         ('main-operations-ui-headlamp', 'publish', 'true', True),
+        ('main-operations-ui-comfy-agent', 'publish', 'true', True),
         ('main-tenant-runtime-ai-operations', 'publish', 'true', True),
         ('main-tenant-runtime-scheduling-system', 'publish', 'true', True),
         ('main-tenant-runtime-platform-bootstrap-admission', 'publish', 'true', True),
@@ -159,6 +172,13 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
             expected_args = ['--action', 'force-reconcile', '--force-object', expected[release]]
             if release == 'main-operations-ui-headlamp':
                 expected_args += ['--force-object', 'core/ConfigMap/headlamp/headlamp-public-edge-v033-mb4t89f2c6']
+            if release == 'main-operations-ui-comfy-agent':
+                expected_args += [
+                    '--force-object', 'apps/Deployment/comfy-agent/comfyui-agent-r640',
+                    '--force-object', 'core/ConfigMap/comfy-agent/comfyui-agent',
+                    '--force-object', 'core/Service/comfy-agent/comfyui-agent',
+                    '--force-object', 'core/Service/comfy-agent/comfyui-amd',
+                ]
             if release == 'main-tenant-runtime-ai-operations':
                 expected_args += ['--force-object', 'core/ConfigMap/ai-operations/cloud-cluster-bindings']
             if release == 'main-tenant-runtime-platform-bootstrap-admission':

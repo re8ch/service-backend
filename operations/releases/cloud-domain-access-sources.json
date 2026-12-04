@@ -8,9 +8,9 @@
     },
     {
       "repository": "re8ch/identity-gitops",
-      "revision": "35af58117fed3946d9827b8886329a85d8148632",
+      "revision": "83fe57d3538c2df47e8602a7fb71864f875d8350",
       "path": "operations/releases/domain-access.yaml",
-      "sha256": "bdbd236e054b4bbe9af0fb341b84c7a8b4e5d1bdcebe7484d7c451d3d41eb801"
+      "sha256": "362de95e60cf8fba807149aefa9c3b92c923a8a15802e17c935fcf7f4b2e0d37"
     },
     {
       "repository": "siren-observer/observability-gitops",
@@ -20,9 +20,9 @@
     },
     {
       "repository": "siren-observer/observability-gitops",
-      "revision": "de4e7741b038c1a57dc111ffc7a4018618230bfb",
+      "revision": "4a0a1b727f65523878a124a216c6133891828709",
       "path": "operations/releases/chart-access.yaml",
-      "sha256": "53dd9d4d4382b1d26967a8b8ead86a80145557da24e7afd355f057b43d25871b"
+      "sha256": "93b97e93c9d5ec94537f63d2554c192dba16ed62a176eec43afa4b695448b433"
     },
     {
       "repository": "pillars-infra/network-gitops",
