@@ -13,6 +13,14 @@ def encode(value):
     return base64.urlsafe_b64encode(value).decode().rstrip("=")
 
 
+def validate_installation(installation):
+    if installation["account"]["login"] != "8iops" or installation["repository_selection"] != "all":
+        raise RuntimeError("Navigation App must cover all current and future 8iops repositories")
+    for permission in ("issues", "organization_projects", "administration"):
+        if installation.get("permissions", {}).get(permission) not in {"write", "admin"}:
+            raise RuntimeError("Navigation installation lacks a required write permission: " + permission)
+
+
 def main():
     now = int(time.time())
     header = encode(b'{"alg":"RS256","typ":"JWT"}')
@@ -33,11 +41,7 @@ def main():
                  "User-Agent": "product-navigation-installation-check"})
     with urllib.request.urlopen(req, timeout=30) as response:
         installation = json.load(response)
-    if installation["account"]["login"] != "8iops" or installation["repository_selection"] != "all":
-        raise RuntimeError("Navigation App must cover all current and future 8iops repositories")
-    for permission in ("issues", "organization_projects", "administration"):
-        if installation.get("permissions", {}).get(permission) != "write":
-            raise RuntimeError("Navigation installation lacks a required write permission: " + permission)
+    validate_installation(installation)
     print("8iops installation covers all current and future repositories; required grants verified.")
 
 
