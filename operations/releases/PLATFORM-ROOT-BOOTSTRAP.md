@@ -43,6 +43,8 @@ For transaction-journal access recovery, Cloud Platform exposes the fixed
 `platform-root.access.apply` operation. It accepts only the
 `release-transaction-journal-access` profile and the immutable canonical digest
 of that profile's reviewed Role at the verified `service-backend` main head.
+Callers must read the current digest from the merged profile ReleaseContract;
+the operation rejects a digest copied from an older main revision.
 Preview performs a server dry-run and returns a plan hash; apply requires that
 exact hash, performs ownership takeover only for the fixed Role, and verifies
 the complete rules readback. It does not accept arbitrary manifests or expose a

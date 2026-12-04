@@ -13,6 +13,7 @@ ROOTS = (
 )
 
 CLOUD_JOBS = {
+    ".github/workflows/gitops-cli-cache.yml": {"warm"},
     ".github/workflows/crd-handoff-api.yml": {"api-semantics"},
     ".github/workflows/platform-root-publisher-receipt.yml": {"attest"},
     ".github/workflows/platform-root-bootstrap.yml": {"artifact", "bootstrap"},
@@ -43,7 +44,7 @@ CLOUD_JOBS = {
     ".github/workflows/commerce-go-release.yml": {"release"},
     ".github/workflows/auth-gateway-image-release.yml": {"release"},
     ".github/workflows/auth-gateway-release.yml": {"release"},
-    ".github/workflows/auth-gateway-runtime-release.yml": {"compile-sign", "execute"},
+    ".github/workflows/auth-gateway-runtime-release.yml": {"select", "compile-sign", "execute"},
     ".github/workflows/conformance-result-release.yml": {"release"},
     ".github/workflows/conformance-runner-release.yml": {"release"},
     ".github/workflows/mirror-supabase-auth.yml": {"mirror"},

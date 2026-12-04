@@ -1,0 +1,24 @@
+# Fixed existing Role delta and first seed only; never replaces accepted state data.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: auth-gateway-runtime-release
+  namespace: auth
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [re8ch-auth-gateway, re8ch-user-center]
+    verbs: [get, patch, update]
+  - apiGroups: ['']
+    resources: [configmaps]
+    resourceNames: [ssa-state-auth-gateway-runtime, ssa-state-user-hub-runtime]
+    verbs: [get, patch, update]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-state-user-hub-runtime
+  namespace: auth
+  labels:
+    delivery.re8ch.com/state: accepted
+    delivery.re8ch.com/authority-domain: identity-access

@@ -29,6 +29,7 @@ PROFILES = {
     'initial-conformance-crd-handoff': ('release-projection-controller-bootstrap.yaml', 'api-conformance-system'),
     'initial-identity-cli-access': ('identity-access-supabase-identity-executor-access.yaml', 'supabase-identity'),
     'initial-broker-network': ('broker-network-bootstrap.yaml', 'tenant-infrastructure'),
+    'initial-user-hub-access': ('user-hub-runtime-access.yaml', 'auth'),
     'initial-projection-controller': ('release-projection-controller-bootstrap.yaml', 'api-conformance-system'),
 }
 REGISTRY = 'oci://ghcr.io/re8ch/service-backend-release/platform-root-'
@@ -41,7 +42,8 @@ STATE_ROOT = Path('/var/lib/re8ch-platform-initial')
 BROKER_POLICY = 'networking.k8s.io/NetworkPolicy/tenant-infrastructure/agent-federation-controller'
 
 EXISTING_TARGETS={'initial-broker-network':(BROKER_POLICY,'broker_policy_uid'),
-                  'initial-identity-cli-access':('rbac.authorization.k8s.io/Role/supabase-identity/identity-access-domain-supabase-identity','identity_role_uid')}
+                  'initial-identity-cli-access':('rbac.authorization.k8s.io/Role/supabase-identity/identity-access-domain-supabase-identity','identity_role_uid'),
+                  'initial-user-hub-access':('rbac.authorization.k8s.io/Role/auth/auth-gateway-runtime-release','user_hub_role_uid')}
 
 
 class Executor(SharedExecutor):
@@ -54,9 +56,9 @@ class Executor(SharedExecutor):
             for item in objects:
                 if object_identity(item)==target:
                     item=json.loads(json.dumps(item))
-                    if profile=='initial-identity-cli-access':
+                    if profile in {'initial-identity-cli-access','initial-user-hub-access'}:
                         from identity_cli_access import verify_existing
-                        _,observed=verify_existing(self,item)
+                        _,observed=verify_existing(self,item,profile)
                         if getattr(self,attribute,observed['uid'])!=observed['uid']:
                             raise ValueError('existing identity Role was replaced')
                         item['metadata'].update(observed)
@@ -95,6 +97,8 @@ def objects(profile):
         expected = {'apiextensions.k8s.io/CustomResourceDefinition/_/apiconformanceruns.conformance.re8ch.com',
                     'core/ConfigMap/api-conformance-system/api-conformance-code-c7m4gf45g6',
                     'rbac.authorization.k8s.io/Role/api-conformance-system/agent-runtime-domain-api-conformance-system'}
+    if profile=='initial-user-hub-access':
+        expected.add('core/ConfigMap/auth/ssa-state-user-hub-runtime')
     if len(docs) != len(expected) or {object_identity(d) for d in docs} != expected:
         raise ValueError('fixed initial inventory differs')
     state = {'apiVersion':'v1','kind':'ConfigMap','metadata':{
@@ -191,7 +195,7 @@ def owner_target(executor):
 
 def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor):
     if (profile not in PROFILES or not re.fullmatch('sha256:[0-9a-f]{64}',oci_digest)
-            or approval_ref!='issue://re8ch/service-backend/4140'
+            or approval_ref!=('issue://re8ch/service-backend/3797' if profile=='initial-user-hub-access' else 'issue://re8ch/service-backend/4140')
             or not re.fullmatch(r'audit://[A-Za-z0-9/_:-]+',ownership_ref)):
         raise ValueError('fixed initial profile, digest, owner approval and audited ownership reference required')
     value=validate_bundle(profile,artifact/'release.bundle',artifact/'bundle-metadata.json')
@@ -209,9 +213,9 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     if profile in EXISTING_TARGETS:
         existing_target,attribute=EXISTING_TARGETS[profile]
         desired=next(d for d in objects(profile) if object_identity(d)==existing_target)
-        if profile=='initial-identity-cli-access':
+        if profile in {'initial-identity-cli-access','initial-user-hub-access'}:
             from identity_cli_access import verify_existing
-            role_binding,observed=verify_existing(executor,desired)
+            role_binding,observed=verify_existing(executor,desired,profile)
             current=json.loads(json.dumps(desired));current['metadata'].update(observed)
         else:
             current=executor.with_existing_versions([desired])[0]
@@ -225,7 +229,7 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
           'executionIdentity':'audited-native-owner','ownershipMode':'owner-reviewed-initial-establishment','publisherIdentity':value['spec']['provenance']['signer']}
     if existing:
         body['existingObjects']=existing
-    if profile=='initial-identity-cli-access':
+    if profile in {'initial-identity-cli-access','initial-user-hub-access'}:
         body['identityAccess']=role_binding
     if profile=='initial-conformance-crd-handoff':
         from crd_ownership_handoff import plan_binding
@@ -256,7 +260,7 @@ def readback(executor, profile):
         if desired['kind']=='CustomResourceDefinition':
             if [(v['name'],v.get('schema')) for v in live['spec']['versions']] != [(v['name'],v.get('schema')) for v in desired['spec']['versions']]:
                 raise ValueError('initial CRD schema differs')
-        if profile=='initial-identity-cli-access' and desired['kind']=='Role' and live['metadata']['uid']!=getattr(executor,'identity_role_uid',None):
+        if profile in {'initial-identity-cli-access','initial-user-hub-access'} and desired['kind']=='Role' and live['metadata']['uid']!=getattr(executor,EXISTING_TARGETS[profile][1],None):
             raise ValueError('existing identity Role was replaced')
         if desired['kind'] in {'Role','RoleBinding'}:
             for field in ['rules','subjects','roleRef']:
