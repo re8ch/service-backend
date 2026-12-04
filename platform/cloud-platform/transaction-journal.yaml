@@ -27,7 +27,7 @@ spec:
       imagePullSecrets: [{name: harbor-registry-pull}]
       containers:
         - name: journal
-          image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:d8fdd79b77612fb3c4fbaaa4733f1f6093dcf13827e5bd21478ae159760e6f3c
+          image: registry.re8ch.com/functions-shared/re8ch-cloud-platform@sha256:d8fdd79b77612fb3c4fbaaa4733f1f6093dcf13827e5bd21478ae159760e6f3c
           ports: [{name: api, containerPort: 19443}]
           env:
             - {name: GITOPS_TRANSACTION_ROLE, value: journal}
