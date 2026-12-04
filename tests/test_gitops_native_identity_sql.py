@@ -117,9 +117,9 @@ def test_membership_and_session_revocation_are_live(database):
     database('set role supabase_auth_admin;update auth.sessions set revoked=false;')
 
 
-@pytest.mark.parametrize('field,value',[('client_id',str(uuid.uuid4())),('resource_audience',None),
+@pytest.mark.parametrize('field,value',[('client_id','8be880e5-6a67-4d6c-86c1-094da8a11da4'),('resource_audience',None),
  ('iss','https://auth.re8ch.com'),('token_use','id'),('aud','other'),('role','service_role'),
- ('session_id',str(uuid.uuid4())),('is_anonymous',True),('exp',1)])
+ ('session_id','8cf12ec9-243d-41c4-99ee-14e144f47338'),('is_anonymous',True),('exp',1)])
 def test_rpc_rejects_other_client_resource_idtoken_generic_and_expired(database,field,value):
     body=hook(database,signed_claims());body[field]=value
     rpc(database,body,fail=True)
