@@ -20,12 +20,27 @@ esac
 case "$expected" in *[!0-9a-f]*) echo "invalid GitOps CLI SHA-256" >&2; exit 2;; esac
 test "${#expected}" -eq 64 || { echo "invalid GitOps CLI SHA-256" >&2; exit 2; }
 
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT HUP INT TERM
-asset="gitops-linux-$arch"
-url="$base_url/gitops-cli-$version/$asset"
-curl --fail --location --silent --show-error --retry 3 --output "$tmp/$asset" "$url"
-printf '%s  %s\n' "$expected" "$tmp/$asset" | sha256sum --check --status
+cache_key="gitops-cli-v1-Linux-$arch-$version-$expected"
+cache_dir="${GITOPS_CLI_CACHE_ROOT:-${RUNNER_TEMP:-/tmp}/re8ch-gitops-cli-cache}/$cache_key"
+if test "${1:-}" = --cache-metadata; then
+  printf 'key=%s\npath=%s\nversion=%s\nsha256=%s\n' "$cache_key" "$cache_dir" "$version" "$expected"
+  exit 0
+fi
+# A restored cache is untrusted bytes. Never execute it or fall back after corruption.
+if test -e "$cache_dir/gitops" || test -L "$cache_dir/gitops"; then
+  test ! -L "$cache_dir/gitops" && test -f "$cache_dir/gitops" || { echo "invalid cached CLI" >&2; exit 1; }
+  printf '%s  %s\n' "$expected" "$cache_dir/gitops" | sha256sum --check --status
+else
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+  asset="gitops-linux-$arch"
+  url="$base_url/gitops-cli-$version/$asset"
+  timeout 250 curl --fail --location --silent --show-error --connect-timeout 10 --max-time 120 \
+    --retry 2 --retry-max-time 120 --output "$tmp/$asset" "$url"
+  printf '%s  %s\n' "$expected" "$tmp/$asset" | sha256sum --check --status
+  install -d "$cache_dir"
+  install -m 0644 "$tmp/$asset" "$cache_dir/gitops"
+fi
 install -d "$install_dir"
-install -m 0755 "$tmp/$asset" "$install_dir/gitops"
+install -m 0755 "$cache_dir/gitops" "$install_dir/gitops"
 printf '%s\n' "$install_dir"
