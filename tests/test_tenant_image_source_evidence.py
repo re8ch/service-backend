@@ -1,5 +1,6 @@
 """Inspect fixed source bytes without a registry, credentials or image execution."""
 import importlib.util
+import copy
 import io
 import json
 import os
@@ -170,9 +171,37 @@ def test_failed_inspection_cleans_exact_temporary_container(source_repo, monkeyp
     assert calls[-1] == ["docker", "rm", "--force", "--volumes", created[created.index("--name") + 1]]
 
 
-def test_published_source_copy_mapping_is_reviewed():
-    # The currently approved build source must be admitted without silently
-    # discovering extra paths. This test is offline and reads only Git blobs.
+def test_current_reviewed_source_copy_mapping_has_not_drifted():
+    # CI may use a shallow checkout. Review the actual Dockerfile under test;
+    # historical commit/ancestor boundaries use the isolated Git fixture above.
     root = PATH.parents[2]
-    raw = subprocess.check_output(["git", "show", "6b832b03c9017f8492a9b27b3e6b60fbfc562831:" + m.DOCKERFILE], cwd=root)
-    m.validate_copy_map(raw.decode())
+    m.validate_copy_map((root / m.DOCKERFILE).read_text())
+
+
+def test_hosted_inspection_exception_keeps_exact_read_only_boundary():
+    import yaml
+    root = PATH.parents[2]
+    spec = importlib.util.spec_from_file_location("image_inspection_runner_policy", root / 'tests/check_no_github_hosted_runners.py')
+    policy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(policy)
+    path = Path('.github/workflows/tenant-image-source-inspect.yml')
+    workflow = yaml.safe_load((root / path).read_text())
+    assert workflow['permissions'] == {'contents': 'read'}
+    validate, inspect = workflow['jobs']['validate'], workflow['jobs']['inspect']
+    assert 'secrets.' not in json.dumps(validate)
+    assert policy.reviewed_cloud_job(path, 'validate', validate)
+    assert policy.reviewed_cloud_job(path, 'inspect', inspect)
+    for name, job in [('validate', validate), ('inspect', inspect)]:
+        missing = copy.deepcopy(job)
+        missing.pop('permissions')
+        assert not policy.reviewed_cloud_job(path, name, missing)
+    for name, job, changes in [
+        ('validate', validate, [('environment', 'production'), ('permissions', {'contents': 'write'}), ('runs-on', 'ubuntu-latest')]),
+        ('inspect', inspect, [('environment', 'other'), ('if', 'true'), ('needs', []), ('permissions', {'packages': 'write'}), ('runs-on', 'ubuntu-latest')]),
+    ]:
+        for field, value in changes:
+            changed = copy.deepcopy(job)
+            changed[field] = value
+            assert not policy.reviewed_cloud_job(path, name, changed), (name, field)
+    assert not policy.reviewed_cloud_job(path, 'unreviewed', inspect)
+    assert not policy.reviewed_cloud_job(Path('.github/workflows/unreviewed-inspect.yml'), 'inspect', inspect)
