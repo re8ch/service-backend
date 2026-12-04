@@ -119,3 +119,30 @@ def test_all_namespaced_cohorts_apply_readback_then_guard_prerequisites_and_noop
     live[name]['rules'][0]['verbs'].append('delete')
     with pytest.raises(ValueError, match='readback'):
         trust.verify_prerequisites(Fake())
+
+
+@pytest.mark.parametrize('mutation', [None, 'excludeResourceRules'])
+def test_initial_trust_admission_readback_accepts_only_native_defaults(mutation):
+    docs = initial.objects(trust.CLUSTER)
+    live = {object_identity(item): copy.deepcopy(item) for item in docs}
+    for item in live.values():
+        item['metadata']['uid'] = 'fixed-uid'
+        if item['kind'] == 'ValidatingAdmissionPolicy':
+            constraints = item['spec']['matchConstraints']
+            constraints.update(matchPolicy='Equivalent', namespaceSelector={}, objectSelector={})
+            for rule in constraints['resourceRules']:
+                rule['scope'] = '*'
+            if mutation:
+                constraints['excludeResourceRules'] = copy.deepcopy(constraints['resourceRules'])
+    class Fake:
+        def command(self, argv):
+            kind, name = argv[2:4]
+            namespace = argv[argv.index('-n') + 1] if '-n' in argv else ''
+            item = next(value for value in live.values() if value['kind'] == kind
+                and value['metadata']['name'] == name and value['metadata'].get('namespace', '') == namespace)
+            return SimpleNamespace(stdout=json.dumps(item))
+    if mutation:
+        with pytest.raises(ValueError, match='admission boundary'):
+            initial.readback(Fake(), trust.CLUSTER)
+    else:
+        assert initial.readback(Fake(), trust.CLUSTER)
