@@ -144,6 +144,13 @@ jwt:
            claims.workflow_ref == 're8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main' &&
            claims.environment == 'release-executor-platform-root' &&
            claims.aud == 'https://kube-api.re8ch.com/release-executor-platform-root')
+          || (claims.repository_visibility == 'public' &&
+           claims.repository_id == '1440886799' && claims.repository_owner_id == '334604832' &&
+           claims.repository == 'strata-silica/storage-gitops' && claims.ref == 'refs/heads/main' &&
+           claims.runner_environment == 'github-hosted' && claims.event_name == 'workflow_dispatch' &&
+           claims.workflow_ref == 'strata-silica/storage-gitops/.github/workflows/ceph-shadow-compile.yml@refs/heads/main' &&
+           claims.environment == 'release-ceph-compiler' &&
+           claims.aud == 'https://kube-api.re8ch.com/release-artifact-publisher')
         message: public tokens require the observer or exact protected cloud release route
       - expression: >-
           claims.runner_environment == 'self-hosted' ||
@@ -258,6 +265,13 @@ jwt:
            claims.workflow_ref == 're8ch/service-backend/.github/workflows/auth-gateway-runtime-release.yml@refs/heads/main' &&
            claims.environment == 'release-executor-auth-gateway' &&
            claims.aud == 'https://kube-api.re8ch.com/release-executor-auth-gateway')
+          || (claims.repository_visibility == 'public' &&
+           claims.repository_id == '1440886799' && claims.repository_owner_id == '334604832' &&
+           claims.repository == 'strata-silica/storage-gitops' && claims.ref == 'refs/heads/main' &&
+           claims.runner_environment == 'github-hosted' && claims.event_name == 'workflow_dispatch' &&
+           claims.workflow_ref == 'strata-silica/storage-gitops/.github/workflows/ceph-shadow-compile.yml@refs/heads/main' &&
+           claims.environment == 'release-ceph-compiler' &&
+           claims.aud == 'https://kube-api.re8ch.com/release-artifact-publisher')
         message: hosted execution is limited to protected cloud release workflows
       - expression: >-
           (claims.repository_id == '1367237854' &&
