@@ -11,6 +11,14 @@ on:
         description: Explicitly take over only the existing User Hub Deployment for this signed digest
         type: boolean
         default: false
+      retire_custody_image_intent:
+        description: Explicit one-time non-force custody image ownership retirement under issue 4317
+        type: boolean
+        default: false
+      verify_accepted:
+        description: Read-only verification of the exact accepted Gateway transition; no build, handoff or SSA
+        type: boolean
+        default: false
       execute:
         description: Execute the exact reviewed Auth Gateway release
         type: boolean
@@ -38,9 +46,21 @@ jobs:
       - id: select
         env:
           TARGET: ${{ inputs.target || 'gateway' }}
+          VERIFY_ACCEPTED: ${{ inputs.verify_accepted }}
+          EXECUTE: ${{ inputs.execute }}
           ADOPT_ONCE: ${{ inputs.adopt_once }}
+          RETIRE_CUSTODY_IMAGE_INTENT: ${{ inputs.retire_custody_image_intent }}
         run: |
           set -euo pipefail
+          RETIRE_CUSTODY_IMAGE_INTENT="${RETIRE_CUSTODY_IMAGE_INTENT:-false}"
+          if [[ "$RETIRE_CUSTODY_IMAGE_INTENT" == true && "$TARGET" != gateway ]]; then exit 1; fi
+          VERIFY_ACCEPTED="${VERIFY_ACCEPTED:-false}"
+          if [[ "$VERIFY_ACCEPTED" == true ]]; then
+            test "$TARGET" = gateway
+            test "${EXECUTE:-false}" != true
+            test "${ADOPT_ONCE:-false}" != true
+            test "$RETIRE_CUSTODY_IMAGE_INTENT" != true
+          fi
           case "$TARGET" in
             gateway)
               if [[ "$ADOPT_ONCE" == true ]]; then exit 1; fi
@@ -60,7 +80,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
   compile-sign:
     needs: select
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && !inputs.verify_accepted
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: ${{ needs.select.outputs.target == 'user-hub' && 'production' || 'release-executor-auth-gateway' }}
@@ -104,15 +124,22 @@ jobs:
           RELEASE_ID: ${{ needs.select.outputs.release }}
           TARGET: ${{ needs.select.outputs.target }}
           OCI_REFERENCE: ${{ needs.select.outputs.reference }}
+          RETIRE_CUSTODY_IMAGE_INTENT: ${{ inputs.retire_custody_image_intent }}
           IMAGE_SIGNER: https://github.com/re8ch/service-backend/.github/workflows/auth-gateway-release.yml@refs/heads/main
         run: |
           set -euo pipefail
+          RETIRE_CUSTODY_IMAGE_INTENT="${RETIRE_CUSTODY_IMAGE_INTENT:-false}"
           source_path="$(python -c 'import sys,yaml; print(yaml.safe_load(open(sys.argv[1]))["spec"]["source"]["path"])' "$CONTRACT")"
           if [[ "$TARGET" == user-hub ]]; then
             python operations/releases/materialize_user_hub.py --output "$RUNNER_TEMP/rendered.yaml"
             image="$(python -c 'import sys,yaml;print(yaml.safe_load_all(open(sys.argv[1])).__next__()["spec"]["template"]["spec"]["containers"][0]["image"])' "$RUNNER_TEMP/rendered.yaml")"
           else
           kubectl kustomize "$source_path" > "$RUNNER_TEMP/rendered.yaml"
+          if [[ "$RETIRE_CUSTODY_IMAGE_INTENT" == true ]]; then
+            python operations/releases/materialize_auth_gateway_handoff.py render --target "$TARGET" --retire \
+              --input "$RUNNER_TEMP/rendered.yaml" --output "$RUNNER_TEMP/rendered.yaml" \
+              --receipt "$RUNNER_TEMP/custody-transition-receipt.json"
+          fi
           image="$(python - "$RUNNER_TEMP/rendered.yaml" <<'PY'
           import sys,yaml
           docs=[d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
@@ -128,8 +155,17 @@ jobs:
           fi
           python operations/releases/unified_bundle.py --contract "$CONTRACT" --rendered "$RUNNER_TEMP/rendered.yaml" \
             --output "$RUNNER_TEMP/release.bundle" > "$RUNNER_TEMP/bundle-metadata.json"
+          if [[ "$RETIRE_CUSTODY_IMAGE_INTENT" == true ]]; then
+            test "$TARGET" = gateway
+            python operations/releases/materialize_auth_gateway_handoff.py finalize-receipt \
+              --metadata "$RUNNER_TEMP/bundle-metadata.json" --bundle "$RUNNER_TEMP/release.bundle" \
+              --receipt "$RUNNER_TEMP/custody-transition-receipt.json"
+          fi
           install -d "$RUNNER_TEMP/oci"
           cp "$RUNNER_TEMP/release.bundle" "$RUNNER_TEMP/bundle-metadata.json" "$RUNNER_TEMP/oci/"
+          if [[ "$RETIRE_CUSTODY_IMAGE_INTENT" == true ]]; then
+            cp "$RUNNER_TEMP/custody-transition-receipt.json" "$RUNNER_TEMP/oci/"
+          fi
           reference="$OCI_REFERENCE"
           flux push artifact "${reference}:run-${GITHUB_RUN_ID}" --path "$RUNNER_TEMP/oci" --reproducible \
             --source "https://github.com/${GITHUB_REPOSITORY}" --revision "main@sha1:${GITHUB_SHA}" \
@@ -150,7 +186,7 @@ jobs:
         with: {name: 'auth-gateway-runtime-shadow-${{ github.run_id }}', path: auth-gateway-runtime-shadow.json, retention-days: 30, if-no-files-found: error}
 
   execute:
-    if: inputs.execute && github.ref == 'refs/heads/main'
+    if: inputs.execute && !inputs.verify_accepted && github.ref == 'refs/heads/main'
     needs: [select, compile-sign]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -193,6 +229,7 @@ jobs:
             test "$(kubectl auth can-i "${request[@]}")" = no
           done
           echo "KUBECONFIG=$kubeconfig" >> "$GITHUB_ENV"
+          echo "EXECUTOR_AUDIENCE=$EXECUTOR_AUDIENCE" >> "$GITHUB_ENV"
       - name: Verify signed bundle, reconcile and read back rollout
         env:
           CONTRACT: ${{ needs.select.outputs.contract }}
@@ -201,12 +238,14 @@ jobs:
           DEPLOYMENT: ${{ needs.select.outputs.deployment }}
           CONTAINER: ${{ needs.select.outputs.container }}
           STATE_CONFIGMAP: ${{ needs.select.outputs.state }}
+          RETIRE_CUSTODY_IMAGE_INTENT: ${{ inputs.retire_custody_image_intent }}
           ADOPT_ONCE: ${{ inputs.adopt_once }}
           OCI_REFERENCE: '${{ needs.compile-sign.outputs.reference }}'
           OCI_DIGEST: '${{ needs.compile-sign.outputs.digest }}'
         run: |
           cat > "$RUNNER_TEMP/shared-writer-body.sh" <<'RE8CH_WRITER_BODY'
           set -euo pipefail
+          RETIRE_CUSTODY_IMAGE_INTENT="${RETIRE_CUSTODY_IMAGE_INTENT:-false}"
           immutable="${OCI_REFERENCE#oci://}@${OCI_DIGEST}"
           cosign verify --certificate-identity \
             https://github.com/re8ch/service-backend/.github/workflows/auth-gateway-runtime-release.yml@refs/heads/main \
@@ -218,6 +257,35 @@ jobs:
           kubectl get configmap "$STATE_CONFIGMAP" -n auth -o json > "$RUNNER_TEMP/state-cm.json"
           python operations/releases/operation_materialize.py hydrate --configmap "$RUNNER_TEMP/state-cm.json" \
             --state-dir "$root" --release-id "$RELEASE_ID"
+          if [[ "$RETIRE_CUSTODY_IMAGE_INTENT" == true ]]; then
+            test "$TARGET" = gateway
+            source_path="$(python -c 'import sys,yaml; print(yaml.safe_load(open(sys.argv[1]))["spec"]["source"]["path"])' "$CONTRACT")"
+            kubectl kustomize "$source_path" > "$RUNNER_TEMP/canonical-gateway.yaml"
+            python operations/releases/materialize_auth_gateway_handoff.py verify-receipt \
+              --receipt "$RUNNER_TEMP/pulled/custody-transition-receipt.json" --bundle "$RUNNER_TEMP/pulled/release.bundle" \
+              --canonical "$RUNNER_TEMP/canonical-gateway.yaml"
+            curl --fail --silent --show-error --max-time 30 \
+              https://api.github.com/repos/re8ch/service-backend/issues/comments/7302566853 \
+              -o "$RUNNER_TEMP/custody-origin-record.json"
+            python operations/releases/auth_gateway_custody_handoff.py --objects "$RUNNER_TEMP/objects.json" \
+              --source-revision "$GITHUB_SHA" --bundle-digest "$OCI_DIGEST" --state-dir "$root" --origin-record "$RUNNER_TEMP/custody-origin-record.json" --execute
+            # The helper is fail-closed. Unknown/rejected handoff stops this body;
+            # normal signed reconcile cannot run after an uncertain retirement.
+          fi
+          if [[ "$TARGET" == gateway ]]; then
+            python operations/releases/auth_gateway_custody_handoff.py --objects "$RUNNER_TEMP/objects.json" \
+              --source-revision "$GITHUB_SHA" --bundle-digest "$OCI_DIGEST" --state-dir "$root" --check-normal-release
+          fi
+          if [[ "$TARGET" == gateway ]]; then
+            # Handoff updates this same journal. Refresh its CAS baseline and
+            # hydrate the confirmed accepted state before creating the operation.
+            kubectl get configmap "$STATE_CONFIGMAP" -n auth -o json > "$RUNNER_TEMP/state-cm.json"
+            python operations/releases/operation_materialize.py hydrate --configmap "$RUNNER_TEMP/state-cm.json" \
+              --state-dir "$root" --release-id "$RELEASE_ID"
+          fi
+          if [[ "$TARGET" == gateway ]]; then
+            python operations/releases/auth_gateway_rollout_readback.py capture-target --output "$RUNNER_TEMP/gateway-before.json"
+          fi
           force_args=()
           if [[ "$ADOPT_ONCE" == true ]]; then
             test "$TARGET" = user-hub
@@ -241,9 +309,10 @@ jobs:
               --result "$RUNNER_TEMP/result.json" --output "$RUNNER_TEMP/state-patch.json"
           else
             python operations/releases/ssa_executor.py --contract "$CONTRACT" --operation "$RUNNER_TEMP/operation.json" \
-              --bundle "$RUNNER_TEMP/pulled/release.bundle" --state-dir "$root" > "$RUNNER_TEMP/result.json"
-            python operations/releases/operation_materialize.py persist --state-dir "$root" --release-id "$RELEASE_ID" \
-              --result "$RUNNER_TEMP/result.json" --output "$RUNNER_TEMP/state-patch.json"
+              --bundle "$RUNNER_TEMP/pulled/release.bundle" --state-dir "$root" > "$RUNNER_TEMP/result.json" || executor_status=$?
+            python operations/releases/operation_materialize.py state-patch --configmap "$RUNNER_TEMP/state-cm.json" \
+              --state-dir "$root" --release-id "$RELEASE_ID" --result "$RUNNER_TEMP/result.json" \
+              --output "$RUNNER_TEMP/state-patch.json"
           fi
           if [[ -s "$RUNNER_TEMP/state-patch.json" ]]; then
             if [[ "$TARGET" == user-hub ]]; then
@@ -257,7 +326,13 @@ jobs:
             fi
           fi
           if (( executor_status != 0 )); then exit "$executor_status"; fi
-          if [[ "$TARGET" == gateway ]]; then kubectl rollout status deployment/"$DEPLOYMENT" -n auth --timeout=300s; fi
+          if [[ "$TARGET" == gateway ]]; then
+            kubectl get configmap "$STATE_CONFIGMAP" -n auth -o json > "$RUNNER_TEMP/gateway-persisted-state.json"
+            python operations/releases/auth_gateway_rollout_readback.py written \
+              --before "$RUNNER_TEMP/gateway-before.json" --objects "$RUNNER_TEMP/objects.json" \
+              --result "$RUNNER_TEMP/result.json" --configmap "$RUNNER_TEMP/gateway-persisted-state.json" \
+              --output auth-gateway-runtime-result.json
+          else
           expected="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))[0]["spec"]["template"]["spec"]["containers"][0]["image"])' "$RUNNER_TEMP/objects.json")"
           actual="$(kubectl get deployment "$DEPLOYMENT" -n auth -o "jsonpath={.spec.template.spec.containers[?(@.name==\"$CONTAINER\")].image}")"
           test "$actual" = "$expected"
@@ -265,6 +340,7 @@ jobs:
           import json,sys
           print(json.dumps({'deployment':'auth/'+sys.argv[2],'image':sys.argv[1],'rollout':'available'},sort_keys=True))
           PY
+          fi
           RE8CH_WRITER_BODY
           python operations/releases/shared_writer.py --contract "$CONTRACT" "$RUNNER_TEMP/shared-writer-body.sh"
       - name: Verify the actual public User Hub outside the cluster writer fence
@@ -279,6 +355,87 @@ jobs:
           value=json.loads(path.read_text());value['publicVerified']=True
           path.write_text(json.dumps(value,sort_keys=True)+'\n')
           PY
+      - name: Preserve sanitized executor receipt
+        if: always()
+        run: python operations/releases/auth_runtime_receipt.py --result "$RUNNER_TEMP/result.json" --output auth-gateway-executor-receipt.json --workflow-status "${{ job.status }}"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
-        with: {name: 'auth-gateway-runtime-result-${{ github.run_id }}', path: auth-gateway-runtime-result.json, retention-days: 30, if-no-files-found: warn}
+        with:
+          name: 'auth-gateway-runtime-result-${{ github.run_id }}'
+          path: |
+            auth-gateway-runtime-result.json
+            auth-gateway-executor-receipt.json
+          retention-days: 30
+          if-no-files-found: error
+
+  verify-accepted:
+    if: inputs.verify_accepted && github.ref == 'refs/heads/main'
+    needs: select
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release-executor-auth-gateway
+    permissions: {contents: read, id-token: write, packages: read}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415 # v4
+        with: {version: v1.33.1}
+      - uses: fluxcd/flux2/action@dede56a8fdcd1e0edca28630a979a51415bb56f8
+        with: {version: '2.9.5'}
+      - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62 # v3.10.0
+        with: {install-dir: '${{ runner.temp }}/cosign'}
+      - run: python -m pip install --disable-pip-version-check 'PyYAML>=6.0.2' 'jsonschema>=4.23'
+      - name: Acquire bounded identity and prove denials
+        env:
+          EXECUTOR_AUDIENCE: https://kube-api.re8ch.com/release-executor-auth-gateway
+          KUBE_API_CA_PEM: '${{ secrets.KUBE_API_CA_PEM }}'
+        run: |
+          set -euo pipefail
+          test -n "$KUBE_API_CA_PEM"
+          curl -fsS --get -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            --data-urlencode "audience=$EXECUTOR_AUDIENCE" "$ACTIONS_ID_TOKEN_REQUEST_URL" > "$RUNNER_TEMP/oidc.json"
+          token="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["value"])' "$RUNNER_TEMP/oidc.json")"
+          echo "::add-mask::$token"
+          printf '%s\n' "$KUBE_API_CA_PEM" > "$RUNNER_TEMP/kube-api-ca.pem"
+          kubeconfig="$RUNNER_TEMP/executor.kubeconfig"
+          kubectl config --kubeconfig "$kubeconfig" set-cluster re8ch-main --server=https://kube-api.service.re8ch.com \
+            --certificate-authority="$RUNNER_TEMP/kube-api-ca.pem" --embed-certs=true
+          kubectl config --kubeconfig "$kubeconfig" set-credentials release-executor --token="$token"
+          kubectl config --kubeconfig "$kubeconfig" set-context release-executor --cluster=re8ch-main --user=release-executor
+          kubectl config --kubeconfig "$kubeconfig" use-context release-executor
+          export KUBECONFIG="$kubeconfig"
+          test "$(kubectl auth can-i patch deployment/${{ needs.select.outputs.deployment }} -n auth)" = yes
+          test "$(kubectl auth can-i patch configmap/${{ needs.select.outputs.state }} -n auth)" = yes
+          for denied in 'get secrets -n auth' 'patch service/re8ch-auth-gateway -n auth' \
+            'patch deployment/auth-postgrest -n auth' 'delete deployment/re8ch-auth-gateway -n auth' \
+            'get pods/log -n auth' 'create serviceaccounts/token -n auth' 'impersonate users'; do
+            read -r -a request <<<"$denied"
+            test "$(kubectl auth can-i "${request[@]}")" = no
+          done
+          echo "KUBECONFIG=$kubeconfig" >> "$GITHUB_ENV"
+          echo "EXECUTOR_AUDIENCE=$EXECUTOR_AUDIENCE" >> "$GITHUB_ENV"
+      - name: Verify exact accepted transition using fixed GET snapshots
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/accepted-readback"
+          install -d "$root/pulled"
+          python operations/releases/auth_gateway_rollout_readback.py accepted-plan --output "$root/plan.json"
+          immutable="$(python -c 'import json,sys; p=json.load(open(sys.argv[1])); print(p["reference"]+"@"+p["digest"])' "$root/plan.json")"
+          flux pull artifact "$immutable" --output "$root/pulled"
+          cosign verify --certificate-identity \
+            https://github.com/re8ch/service-backend/.github/workflows/auth-gateway-runtime-release.yml@refs/heads/main \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com "${immutable#oci://}" > "$root/signature.json"
+          kubectl kustomize clusters/re8ch/components/auth/deployments > "$root/canonical.yaml"
+          python operations/releases/materialize_auth_gateway_handoff.py verify-receipt \
+            --receipt "$root/pulled/custody-transition-receipt.json" --bundle "$root/pulled/release.bundle" \
+            --canonical "$root/canonical.yaml"
+          python operations/releases/auth_gateway_rollout_readback.py verify-accepted \
+            --plan "$root/plan.json" --bundle "$root/pulled/release.bundle" \
+            --metadata "$root/pulled/bundle-metadata.json" --signature "$root/signature.json" \
+            --output auth-gateway-accepted-verification.json
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: 'auth-gateway-accepted-verification-${{ github.run_id }}'
+          path: auth-gateway-accepted-verification.json
+          retention-days: 30
+          if-no-files-found: warn

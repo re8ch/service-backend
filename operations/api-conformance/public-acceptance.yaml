@@ -46,14 +46,14 @@ spec:
   serviceRef: identity.re8ch.v2
   github: {installationId: "171153917"}
   repository: re8ch/cloud-functions
-  commit: 81a757cdb10784d69957c7a4e7aee8568d36a295
-  imageDigest: sha256:d83d0a9278d686c74022b203f26420433deeebf0ab83efc23b0312565e82205e
+  commit: 7036d6c546ee28281ed956dd9c649f3972e7ea1c
+  imageDigest: sha256:459e5c72a9163514ad85c226cd84f61614a155712b1c5c94bf3ed8a1a97f8138
   branch: master
   baseUrl: https://api.re8ch.com/auth
   suspend: false
   schema:
     url: https://api.re8ch.com/auth/v2/openapi.yaml
-    sha256: 61426b8acbde14744fda187c805b79b298f25ec2823c7c9735d35548c71e2742
+    sha256: 1b56678cc792a5df52cab791bca88670b1fb5b9e13ea2bd4fbfc866680982878
   network: {allowedHosts: [api.re8ch.com], pinnedEgressIPs: {api.re8ch.com: 223.159.210.222}, pinnedEgressEntity: host}
   operations:
     readOperationIds: [listUsers, listOrganizations]

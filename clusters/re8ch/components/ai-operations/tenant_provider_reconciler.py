@@ -112,6 +112,14 @@ def secret_value(kube, namespace: str, name: str, key: str) -> str:
     return base64.b64decode(encoded).decode()
 
 
+def unavailable_sandbox_access(instance: dict[str, Any]) -> dict[str, Any]:
+    # Keep the provider ID for adoption, cleanup and credential revocation. An
+    # old successful observation is not a currently consumable capability.
+    access = dict((instance.get("status") or {}).get("access") or {})
+    access.update(accessRef=None, providerState="unknown", consumable=False)
+    return access
+
+
 class CubeSandboxAdmin:
     """Bounded CubeAPI client; Cube owns scheduling, isolation and snapshots."""
 
@@ -1386,7 +1394,8 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
             phase = "Suspended" if lifecycle == "Suspended" else "Deleted"
             kube.patch_status("tenantserviceinstances", meta["name"], {
                 "observedGeneration": meta.get("generation", 1), "phase": phase, "reason": None,
-                "access": prior.get("access"), "humanCredentialRef": None,
+                "access": unavailable_sandbox_access(instance), "humanCredentialRef": None,
+                "observedAt": datetime.now(timezone.utc).isoformat(),
                 "conditions": [control.condition("Ready", False, "RuntimeLeaseRevokedArtifactsRetained")],
             }, namespace)
             return
@@ -1399,6 +1408,7 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
                   "templateRef": "template://cubesandbox/tpl-0a3c5cfb6f2847b881b24668",
                   "providerSandboxId": detail["sandboxID"],
                   "providerState": detail["state"],
+                  "consumable": True,
                   "publicIngress": False,
                   "imageDigest": spec["parameters"]["imageDigest"],
                   "ttlSeconds": spec["parameters"]["ttlSeconds"],
@@ -1409,6 +1419,7 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
             "observedGeneration": meta.get("generation", 1), "phase": "Ready", "reason": None,
             "access": access, "humanCredentialRef": None,
             "conditions": [control.condition("Ready", True, "CubeSandboxSessionReady")],
+            "observedAt": datetime.now(timezone.utc).isoformat(),
         }, namespace)
         return
     if service_class == "integration.github.enterprise-governance.v1":
@@ -1520,7 +1531,11 @@ def run_once(kube) -> None:
         except Exception as exc:
             LOG.exception("provider reconcile failed for %s/%s", instance.get("metadata", {}).get("namespace"), instance.get("metadata", {}).get("name"))
             meta = instance["metadata"]
-            kube.patch_status("tenantserviceinstances", meta["name"], {"observedGeneration": meta.get("generation", 1), "phase": "Failed", "reason": str(exc)[:256], "conditions": [control.condition("Ready", False, "ProviderReconcileFailed")]}, meta["namespace"])
+            status = {"observedGeneration": meta.get("generation", 1), "phase": "Failed", "reason": str(exc)[:256], "conditions": [control.condition("Ready", False, "ProviderReconcileFailed")]}
+            if instance["spec"]["serviceClass"] == "sandbox.runtime.v1":
+                status.update(access=unavailable_sandbox_access(instance),
+                              observedAt=datetime.now(timezone.utc).isoformat())
+            kube.patch_status("tenantserviceinstances", meta["name"], status, meta["namespace"])
 
 
 if __name__ == "__main__":

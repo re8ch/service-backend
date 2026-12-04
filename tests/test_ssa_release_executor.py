@@ -1151,3 +1151,23 @@ def test_blocked_reset_does_not_bypass_authorization(tmp_path, fault):
         instance.reconcile(value, reset, bundle_path, tmp_path / 'state')
     assert store.state() == before
     assert not any(call[0][0] == 'kubectl' for call in runner.calls)
+
+
+def test_first_rejected_execution_persists_failure_without_inventing_accepted_state(tmp_path):
+    _, operation, _ = prepare(tmp_path)
+    root = tmp_path / 'executor-state'
+    result = executor.cli_failure_result(operation, NOW.isoformat(),
+                                        executor.Rejected('field manager conflict fixture-secret'))
+    result_path = tmp_path / 'result.json'
+    result_path.write_text(json.dumps(result))
+    cm = tmp_path / 'state-cm.json'
+    cm.write_text(json.dumps({'metadata': {'name': 'ssa-state-demo', 'namespace': 'auth',
+                                          'resourceVersion': '73'}, 'data': {}}))
+    patch_path = tmp_path / 'state-patch.json'
+    materialize.state_patch(cm, root, 'demo', result_path, patch_path)
+    patch = json.loads(patch_path.read_text())
+    assert patch['metadata']['resourceVersion'] == '73'
+    assert set(patch['data']) == {'last-result.json'}
+    assert json.loads(patch['data']['last-result.json']) == result
+    assert not (root / 'state/demo.json').exists()
+    assert 'fixture-secret' not in json.dumps(patch)

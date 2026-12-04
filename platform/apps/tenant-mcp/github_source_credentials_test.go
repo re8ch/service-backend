@@ -241,6 +241,9 @@ func TestGitHubSourceCredentialStoresTokenButReturnsOnlyOpaqueRef(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer ledger.Close()
+	if _, err := ledger.Exec(`ALTER TABLE operations ADD COLUMN actor_subject TEXT NOT NULL DEFAULT ''`); err != nil {
+		t.Fatal(err)
+	}
 	s := &server{ledger: ledger}
 	in := githubSourceTestInput()
 	_, hash, err := githubSourcePlan("re8ch", in)
