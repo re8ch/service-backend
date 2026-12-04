@@ -13,6 +13,8 @@ ROOTS = (
 )
 
 CLOUD_JOBS = {
+    ".github/workflows/crd-handoff-api.yml": {"api-semantics"},
+    ".github/workflows/platform-root-publisher-receipt.yml": {"attest"},
     ".github/workflows/platform-root-bootstrap.yml": {"artifact", "bootstrap"},
     ".github/workflows/headlamp-public-edge-check.yml": {"model-and-build"},
     ".github/workflows/main-unit-baseline.yml": {"unit"},

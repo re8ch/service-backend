@@ -14,7 +14,6 @@ import os
 import re
 import subprocess
 import tempfile
-import urllib.request
 from pathlib import Path
 
 import yaml
@@ -27,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PROFILES = {
     'initial-journal-install': ('release-transaction-journal-bootstrap.yaml', 'ai-operations'),
     'initial-projection-consumer': ('release-projection-consumer-bootstrap.yaml', 'api-conformance-runners'),
+    'initial-conformance-crd-handoff': ('release-projection-controller-bootstrap.yaml', 'api-conformance-system'),
     'initial-broker-network': ('broker-network-bootstrap.yaml', 'tenant-infrastructure'),
     'initial-projection-controller': ('release-projection-controller-bootstrap.yaml', 'api-conformance-system'),
 }
@@ -62,6 +62,8 @@ def objects(profile):
         raise ValueError('unknown fixed initial profile')
     filename, namespace = PROFILES[profile]
     docs = [d for d in yaml.safe_load_all((ROOT/'operations/releases/platform-root-seed'/filename).read_text()) if d]
+    if profile=='initial-conformance-crd-handoff':
+        docs=[d for d in docs if d['kind']=='CustomResourceDefinition' and d['metadata']['name']=='apiconformanceruns.conformance.re8ch.com']
     if profile == 'initial-journal-install':
         expected = {f'{group}/{kind}/ai-operations/{name}' for group, kind, name in [
             ('apps','Deployment','re8ch-release-journal'), ('core','PersistentVolumeClaim','re8ch-release-journal'),
@@ -73,6 +75,9 @@ def objects(profile):
                     [('core','ServiceAccount'), ('rbac.authorization.k8s.io','Role'), ('rbac.authorization.k8s.io','RoleBinding')]}
     elif profile=='initial-broker-network':
         expected = {BROKER_POLICY}
+    elif profile=='initial-conformance-crd-handoff':
+        from crd_ownership_handoff import IDENTITY
+        expected={IDENTITY}
     else:
         expected = {'apiextensions.k8s.io/CustomResourceDefinition/_/apiconformanceruns.conformance.re8ch.com',
                     'core/ConfigMap/api-conformance-system/api-conformance-code-c7m4gf45g6',
@@ -88,7 +93,7 @@ def objects(profile):
 def contract(profile):
     docs = objects(profile)
     name = 'platform-root-'+profile
-    return {'apiVersion':'delivery.re8ch.com/v1alpha1','kind':'ReleaseContract','metadata':{'name':name},'spec':{
+    result={'apiVersion':'delivery.re8ch.com/v1alpha1','kind':'ReleaseContract','metadata':{'name':name},'spec':{
         'authorityDomain':'platform-root','target':{'cluster':'re8ch','namespace':PROFILES[profile][1]},
         'source':{'renderer':'kustomize','revision':digest(canonical(docs)),'repository':'re8ch/service-backend',
                   'path':'operations/releases/platform-root-seed/'+PROFILES[profile][0]},
@@ -104,6 +109,14 @@ def contract(profile):
         'inventory':{'digest':digest(canonical([object_identity(d) for d in docs]))},
         'lifecycle':{'prune':False,'healthTimeoutSeconds':300,'protectedKinds':['Namespace','Secret','PersistentVolumeClaim'],
                      'deletionAllowlist':[]}}}
+    if profile=='initial-conformance-crd-handoff':
+        from crd_ownership_handoff import policy, NEW_MANAGER, POLICY_PATH
+        locked=policy()
+        result['spec']['source']['path']=POLICY_PATH
+        result['spec']['source']['revision']=digest(canonical({'objects':docs,'handoff':locked}))
+        result['spec']['authorization'].update(fieldManager=NEW_MANAGER,allowClusterScoped=True,
+            ownershipHandoff={'policyPath':POLICY_PATH,'policyDigest':digest(canonical(locked))})
+    return result
 
 
 def generate(check=False):
@@ -140,20 +153,13 @@ def validate_bundle(profile,bundle,metadata):
     return value
 
 
-def verified_source(revision,publisher_run, *, run=subprocess.run, open_url=urllib.request.urlopen):
+def verified_source(revision,publisher_run, *, run=subprocess.run):
     if not re.fullmatch('[0-9a-f]{40}',revision) or not re.fullmatch('[1-9][0-9]*',publisher_run):
         raise ValueError('exact merged source and publisher run required')
     head=run(['git','rev-parse','HEAD'],cwd=ROOT,text=True,capture_output=True,check=True).stdout.strip()
     dirty=run(['git','status','--porcelain','--untracked-files=all'],cwd=ROOT,text=True,capture_output=True,check=True).stdout
     if head!=revision or dirty:
         raise ValueError('initializer checkout must be clean at the reviewed source revision')
-    with open_url('https://api.github.com/repos/re8ch/service-backend/actions/runs/'+publisher_run,timeout=15) as response:
-        publisher=json.load(response)
-    if ((publisher.get('repository') or {}).get('id')!=1367237854 or publisher.get('status')!='completed'
-            or publisher.get('head_sha')!=revision or publisher.get('head_branch')!='main'
-            or publisher.get('path')!=WORKFLOW or publisher.get('event')!='workflow_dispatch'
-            or publisher.get('conclusion')!='success'):
-        raise ValueError('initial artifact publisher is not a successful reviewed main run')
 
 
 def owner_target(executor):
@@ -183,6 +189,8 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     if not any(c.get('critical',{}).get('identity',{}).get('docker-reference')==(REGISTRY+profile).removeprefix('oci://')
                and c.get('critical',{}).get('image',{}).get('docker-manifest-digest')==oci_digest for c in claims):
         raise ValueError('signature does not bind the fixed initial repository and digest')
+    from publisher_receipt import verify_completed_receipt
+    completion=verify_completed_receipt(profile,oci_digest,revision,publisher_run,executor.command)
     target=owner_target(executor)
     existing=[]
     if profile=='initial-broker-network':
@@ -193,9 +201,13 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
           'approvalRef':approval_ref,'ownershipRef':ownership_ref,'target':target,
           'inventory':[object_identity(d) for d in objects(profile)],
           'contractDigest':digest(canonical(value)),'runtimeWriter':'bounded-cloud-ssa',
+          'publisherRunAttempt':completion['runAttempt'],'publisherReceiptDigest':completion['receiptPredicateDigest'],
           'executionIdentity':'audited-native-owner','ownershipMode':'owner-reviewed-initial-establishment','publisherIdentity':value['spec']['provenance']['signer']}
     if existing:
         body['existingObjects']=existing
+    if profile=='initial-conformance-crd-handoff':
+        from crd_ownership_handoff import plan_binding
+        body['ownershipHandoff'],observed_stage=plan_binding(executor)
     return {**body,'planHash':digest(canonical(body))}
 
 
@@ -251,6 +263,9 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     root.mkdir(parents=True,exist_ok=True,mode=0o700)
     with (STATE_ROOT/'native-owner.lock').open('a+') as lock:
         fcntl.flock(lock.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if profile=='initial-conformance-crd-handoff':
+            from crd_ownership_handoff import execute as handoff_execute
+            return handoff_execute(executor,plan,contract(profile),root)
         if (root/'in-flight.json').exists():
             raise ValueError('prior initial outcome requires audited reconciliation; do not retry')
         value=contract(profile);release=value['metadata']['name'];namespace=value['spec']['target']['namespace']
