@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - .github/workflows/crd-handoff-api.yml
+      - operations/releases/identity_cli_access.py
+      - tests/test_identity_cli_access.py
+      - operations/releases/platform-root-seed/identity-access-supabase-identity-executor-access.yaml
       - operations/releases/crd_ownership_handoff.py
       - operations/releases/platform_root_initial.py
       - operations/releases/platform-root-seed/conformance-crd-handoff-*
@@ -42,7 +45,7 @@ jobs:
         run: |
           set -euo pipefail
           test -f "$HANDOFF_TEST_KUBECONFIG"
-          python -m pytest -q tests/test_crd_ownership_handoff.py -rs
+          python -m pytest -q tests/test_crd_ownership_handoff.py tests/test_identity_cli_access.py -rs
       - name: Remove only this local test cluster
         if: always()
         run: if [[ -x "$RUNNER_TEMP/kind" ]]; then "$RUNNER_TEMP/kind" delete cluster --name codex-4140-handoff; fi

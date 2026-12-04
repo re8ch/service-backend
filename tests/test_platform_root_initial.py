@@ -248,6 +248,8 @@ def test_broker_prepare_binds_existing_uid_to_plan_hash(monkeypatch,tmp_path):
     first=initial.prepare(*args,Fake())
     current[0]='replacement-uid'
     second=initial.prepare(*args,Fake())
+    assert first['target']=={'clusterRef':'re8ch','apiServiceUID':'reviewed'}
+    assert second['target']==first['target']
     assert first['planHash']!=second['planHash']
     assert first['existingObjects']==[{'object':initial.BROKER_POLICY,'uid':'original-uid'}]
 

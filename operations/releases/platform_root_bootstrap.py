@@ -34,7 +34,7 @@ PROFILES = {
 
 from initial_root_trust import PROFILES as INITIAL_ROOT_TRUST_PROFILES
 
-PUBLICATION_PROFILES = tuple(INITIAL_ROOT_TRUST_PROFILES) + tuple(PROFILES) + ('initial-journal-install', 'initial-projection-consumer','initial-projection-controller','initial-broker-network','initial-conformance-crd-handoff')
+PUBLICATION_PROFILES = tuple(INITIAL_ROOT_TRUST_PROFILES) + tuple(PROFILES) + ('initial-journal-install', 'initial-projection-consumer','initial-projection-controller','initial-broker-network','initial-conformance-crd-handoff','initial-identity-cli-access')
 
 
 def source(profile: str) -> list[dict]:

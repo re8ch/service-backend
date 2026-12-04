@@ -9,7 +9,7 @@ spec:
     namespace: tenant-infrastructure
   source:
     renderer: kustomize
-    revision: sha256:5c1953d12477cb374ab11b3fbdbced5e1dc627077388460d26d9fd8bb6709679
+    revision: sha256:70b6256a3e602943e15a869d41599a5ad99e9e70f5ecb5a1b55b74c844804f44
     repository: re8ch/service-backend
     path: operations/releases/platform-root-trust.yaml
   provenance:

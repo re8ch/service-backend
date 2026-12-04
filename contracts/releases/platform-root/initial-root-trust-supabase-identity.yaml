@@ -9,7 +9,7 @@ spec:
     namespace: supabase-identity
   source:
     renderer: kustomize
-    revision: sha256:a9592338fcdc673f7e231f1946be7df79a48d6d907048af04695fd53add4a3fa
+    revision: sha256:d6f28ef9b7a67db9cf6740710d5fdfe8d3b1b9824cfea8155ecdf2d119a7deba
     repository: re8ch/service-backend
     path: operations/releases/platform-root-trust.yaml
   provenance:

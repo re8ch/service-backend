@@ -7,7 +7,7 @@ on:
         description: Reviewed fixed access profile
         required: true
         type: choice
-        options: [auth-gateway-runtime-access, identity-supabase-access, identity-pg-re8ch-access, tenant-platform-access, tenant-mailbox-access, tenant-toolhive-access, release-transaction-journal-access, initial-journal-install, initial-projection-consumer, initial-projection-controller, initial-broker-network, initial-conformance-crd-handoff, initial-root-trust-ai-operations, initial-root-trust-api-conformance-runners, initial-root-trust-auth, initial-root-trust-re8ch-default, initial-root-trust-supabase-identity, initial-root-trust-supabase-pg-re8ch, initial-root-trust-tenant-infrastructure, initial-root-trust-toolhive-system, initial-root-trust-cluster]
+        options: [auth-gateway-runtime-access, identity-supabase-access, identity-pg-re8ch-access, tenant-platform-access, tenant-mailbox-access, tenant-toolhive-access, release-transaction-journal-access, initial-journal-install, initial-projection-consumer, initial-projection-controller, initial-broker-network, initial-conformance-crd-handoff, initial-identity-cli-access, initial-root-trust-ai-operations, initial-root-trust-api-conformance-runners, initial-root-trust-auth, initial-root-trust-re8ch-default, initial-root-trust-supabase-identity, initial-root-trust-supabase-pg-re8ch, initial-root-trust-tenant-infrastructure, initial-root-trust-toolhive-system, initial-root-trust-cluster]
       accepted_digest:
         description: Signed immutable OCI digest; leave empty to publish only
         type: string
