@@ -19,7 +19,7 @@ def test_fixed_initial_profile_roundtrip(profile, tmp_path):
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is (profile=='initial-projection-controller')
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-projection-controller','initial-conformance-crd-handoff'})
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -233,6 +233,8 @@ def test_broker_existing_object_guard_rejects_before_any_apply(condition):
 
 
 def test_broker_prepare_binds_existing_uid_to_plan_hash(monkeypatch,tmp_path):
+    import publisher_receipt
+    monkeypatch.setattr(publisher_receipt,'verify_completed_receipt',lambda *args:{'runAttempt':1,'receiptPredicateDigest':'sha256:'+'c'*64})
     profile='initial-broker-network';initial.compile_profile(profile,tmp_path)
     monkeypatch.setattr(initial,'owner_target',lambda *_:{'clusterRef':'re8ch','apiServiceUID':'reviewed'})
     current=['original-uid']
@@ -271,3 +273,30 @@ def test_broker_replaced_after_apply_cannot_pass_readback():
             return SimpleNamespace(stdout=json.dumps(value))
     with pytest.raises(ValueError,match='replaced'):
         initial.readback(Fake(),'initial-broker-network')
+
+
+def test_prepare_requires_completed_proof_after_artifact_signature(monkeypatch,tmp_path):
+    import publisher_receipt
+    profile='initial-projection-consumer';initial.compile_profile(profile,tmp_path)
+    order=[]
+    class Fake:
+        def command(self,argv,**kwargs):
+            assert argv[:2]==['cosign','verify'];order.append('artifact-signature')
+            return SimpleNamespace(stdout=json.dumps([{'critical':{'identity':{'docker-reference':(initial.REGISTRY+profile).removeprefix('oci://')},'image':{'docker-manifest-digest':'sha256:'+'a'*64}}}]))
+    def completed(*args):
+        assert order==['artifact-signature'];order.append('completed-proof')
+        return {'runAttempt':2,'receiptPredicateDigest':'sha256:'+'c'*64}
+    monkeypatch.setattr(publisher_receipt,'verify_completed_receipt',completed)
+    monkeypatch.setattr(initial,'owner_target',lambda *_:{'clusterRef':'re8ch'})
+    plan=initial.prepare(profile,'sha256:'+'a'*64,'a'*40,'1','issue://re8ch/service-backend/4140','audit://window',tmp_path,Fake())
+    assert order==['artifact-signature','completed-proof']
+    assert plan['publisherRunAttempt']==2 and plan['publisherReceiptDigest']=='sha256:'+'c'*64
+    def reject(*args):raise ValueError('no completed signed proof')
+    monkeypatch.setattr(publisher_receipt,'verify_completed_receipt',reject)
+    with pytest.raises(ValueError,match='completed signed proof'):
+        initial.prepare(profile,'sha256:'+'a'*64,'a'*40,'1','issue://re8ch/service-backend/4140','audit://window',tmp_path,Fake())
+
+
+def test_native_source_verification_has_no_anonymous_api_fallback():
+    source=(ROOT/'operations/releases/platform_root_initial.py').read_text()
+    assert 'api.github.com' not in source and 'urllib.request' not in source
