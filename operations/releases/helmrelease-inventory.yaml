@@ -160,7 +160,7 @@ releases:
   declarationSha256: sha256:3ecc0f0eb2c99c0b1dd853864d4b7fa4dc5da8f7150e3568220cde061848eb0c
   occurrences:
   - file: clusters/re8ch/domains/networking/resources.yaml
-    document: 317
+    document: 320
   - file: platform/advanced-fabric/release.yaml
     document: 2
   classification:
@@ -187,7 +187,7 @@ releases:
       namespace: flux-system
   values:
     inlinePresent: true
-    inlineSha256: sha256:a5317d9d962be6cfcdd52e2cf701c18ac988c0708304e12de3dea838afc8bfec
+    inlineSha256: sha256:ea9f59bacfbab4db22e0301f1de7de81b5b02673c9d4a1cfd6cb3eefff65dc92
     references: []
   lifecycle:
     install:
@@ -207,7 +207,7 @@ releases:
     dependsOn: []
   maxHistory: null
   serviceAccountName: null
-  declarationSha256: sha256:617d0c6c80278a9b9f43aaac57eee10643b4784fe0174e8a2237fb9de989b174
+  declarationSha256: sha256:7bb35ab50ddbd4995e941a7c2467daa36e8dc48260802f61ee91567dff34a286
   occurrences:
   - file: clusters/re8ch/domains/observability-metering/resources.yaml
     document: 85
@@ -590,7 +590,7 @@ releases:
   declarationSha256: sha256:2ea96f216b4bd081e14469dce17e8bb2499d67aa4329f0e5833192e0fe1b57f7
   occurrences:
   - file: clusters/re8ch/domains/networking/resources.yaml
-    document: 318
+    document: 321
   - file: platform/public-edge-manager/release.yaml
     document: 2
   classification:
@@ -640,7 +640,7 @@ releases:
   declarationSha256: sha256:996649046f6bd55163f56d4dce965d2f41eb04b6942a7550cd18365a12571a9d
   occurrences:
   - file: clusters/re8ch/domains/tenant-runtime/resources.yaml
-    document: 40
+    document: 44
   - file: platform/runtime-anatomy/release.yaml
     document: 1
   classification:
@@ -689,7 +689,7 @@ releases:
   - file: clusters/re8ch/components/toolhive/operator-release.yaml
     document: 2
   - file: clusters/re8ch/domains/agent-runtime/resources.yaml
-    document: 256
+    document: 263
   classification:
     id: helmrelease:flux-system:toolhive-operator
     disposition: retain-helm-lifecycle

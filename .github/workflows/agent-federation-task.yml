@@ -13,6 +13,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: agent-federation-${{ inputs.task_ref }}
+  cancel-in-progress: false
+
 jobs:
   analyze:
     runs-on:
@@ -27,11 +31,11 @@ jobs:
       COPILOT_PROVIDER_BASE_URL: https://litellm.service.re8ch.com/v1
       COPILOT_PROVIDER_TYPE: openai
       COPILOT_PROVIDER_WIRE_API: completions
-      COPILOT_PROVIDER_MODEL_ID: deepseek-v4-flash
-      COPILOT_PROVIDER_WIRE_MODEL: deepseek-v4-flash
+      COPILOT_PROVIDER_MODEL_ID: agent-federation-default
+      COPILOT_PROVIDER_WIRE_MODEL: agent-federation-default
       COPILOT_PROVIDER_MAX_PROMPT_TOKENS: "120000"
       COPILOT_PROVIDER_MAX_OUTPUT_TOKENS: "8192"
-      COPILOT_MODEL: deepseek-v4-flash
+      COPILOT_MODEL: agent-federation-default
       COPILOT_OFFLINE: "true"
       COPILOT_AUTO_UPDATE: "false"
       SSL_CERT_FILE: /tmp/node-root-certificates.pem

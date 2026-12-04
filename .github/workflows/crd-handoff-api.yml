@@ -1,0 +1,59 @@
+name: CRD ownership handoff API regression
+on:
+  pull_request:
+    paths:
+      - .github/workflows/crd-handoff-api.yml
+      - operations/cloud-platform/transaction_noop_readback.py
+      - operations/cloud-platform/transaction_consumer_runtime.py
+      - operations/gitops-intent/transaction_noop.py
+      - tests/test_transaction_noop.py
+      - operations/releases/identity_cli_access.py
+      - tests/test_identity_cli_access.py
+      - tests/test_user_hub_access.py
+      - tests/test_user_hub_checkpoint.py
+      - operations/releases/user_hub_checkpoint.py
+      - operations/releases/platform-root-seed/user-hub-runtime-access.yaml
+      - operations/releases/platform-root-seed/identity-access-supabase-identity-executor-access.yaml
+      - operations/releases/crd_ownership_handoff.py
+      - operations/releases/platform_root_initial.py
+      - operations/releases/platform-root-seed/conformance-crd-handoff-*
+      - operations/releases/platform-root-seed/release-projection-controller-bootstrap.yaml
+      - schemas/crd-ownership-handoff.schema.json
+      - schemas/release-contract.schema.json
+      - tests/test_crd_ownership_handoff.py
+  workflow_dispatch:
+permissions: {contents: read}
+concurrency:
+  group: crd-handoff-api-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  api-semantics:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      DOCKER_HOST: unix:///var/run/docker.sock
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false}
+      - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415
+        with: {version: v1.36.1}
+      - uses: ./.github/actions/setup-native-yaml
+      - run: python -m pip install --disable-pip-version-check 'pytest>=8.3' 'jsonschema>=4.23' 'cryptography==50.0.2'
+      - name: Install pinned local API test cluster
+        shell: bash
+        run: |
+          set -euo pipefail
+          cluster_config="$RUNNER_TEMP/crd-handoff-kubeconfig"
+          printf 'HANDOFF_TEST_KUBECONFIG=%s\n' "$cluster_config" >> "$GITHUB_ENV"
+          curl --fail --location --silent --show-error https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64 -o "$RUNNER_TEMP/kind"
+          printf '%s  %s\n' aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d "$RUNNER_TEMP/kind" | sha256sum --check --status
+          chmod 755 "$RUNNER_TEMP/kind"
+          "$RUNNER_TEMP/kind" create cluster --name codex-4140-handoff --image kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed --kubeconfig "$cluster_config" --wait 120s
+      - name: Verify real SSA handoff and interruption recovery
+        run: |
+          set -euo pipefail
+          test -f "$HANDOFF_TEST_KUBECONFIG"
+          python -m pytest -q tests/test_crd_ownership_handoff.py tests/test_identity_cli_access.py tests/test_user_hub_access.py tests/test_user_hub_checkpoint.py tests/test_transaction_noop.py -rs
+      - name: Remove only this local test cluster
+        if: always()
+        run: if [[ -x "$RUNNER_TEMP/kind" ]]; then "$RUNNER_TEMP/kind" delete cluster --name codex-4140-handoff; fi

@@ -5,6 +5,9 @@ on:
       contract: {description: Reviewed main-domain ReleaseContract path, type: string, required: true}
       reuse_digest: {description: Reuse an existing signed digest without rebuilding, type: string, default: ''}
       reuse_source_commit: {description: Exact certified build commit with identical contract and flat source, type: string, default: ''}
+      transaction_id: {description: Immutable release transaction correlation, type: string, default: ''}
+      transaction_digest: {description: Approved immutable transaction digest, type: string, default: ''}
+      transaction_attempt_id: {description: Reserved bounded execution attempt, type: string, default: ''}
       reviewed_takeover: {description: Force only reviewed object adoption in this signed contract, type: boolean, default: false}
       execute: {description: Execute through the bounded SSA executor, type: boolean, default: false}
       mode:
@@ -15,6 +18,8 @@ on:
 concurrency:
   group: main-domain-release-${{ inputs.contract }}
   cancel-in-progress: false
+env:
+  CLOUD_SSA_WRITER_PROTOCOL: ${{ vars.CLOUD_SSA_WRITER_PROTOCOL }}
 jobs:
   validate:
     if: github.ref == 'refs/heads/main'
@@ -40,11 +45,26 @@ jobs:
           if [[ -n "$REUSE_DIGEST" || -n "$REUSE_SOURCE_COMMIT" ]]; then
             [[ ( "$MODE" == publish || "$MODE" == reset ) && "$REUSE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ && "$REUSE_SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]] || exit 1
           fi
+      - name: Validate transaction correlation before protected approval
+        env:
+          TRANSACTION_ID: '${{ inputs.transaction_id }}'
+          TRANSACTION_DIGEST: '${{ inputs.transaction_digest }}'
+          TRANSACTION_ATTEMPT_ID: '${{ inputs.transaction_attempt_id }}'
+          REUSE_DIGEST: '${{ inputs.reuse_digest }}'
+          REUSE_SOURCE_COMMIT: '${{ inputs.reuse_source_commit }}'
+          RELEASE_MODE: '${{ inputs.mode }}'
+          REVIEWED_TAKEOVER: '${{ inputs.reviewed_takeover }}'
+        run: python operations/releases/transaction_workflow.py validate
       - id: profile
         env: {CONTRACT: '${{ inputs.contract }}'}
         run: python operations/releases/main_domain_profile.py --contract "$CONTRACT" --github-output "$GITHUB_OUTPUT"
+      - name: Validate selected dependency closure before protected signing
+        env:
+          CONTRACT: '${{ inputs.contract }}'
+          TRANSACTION_REQUIRED: '${{ vars.GITOPS_TRANSACTIONS_REQUIRED }}'
+        run: python operations/releases/transaction_workflow.py closure
   compile-sign:
-    if: github.ref == 'refs/heads/main' && inputs.mode != 'reconcile'
+    if: github.ref == 'refs/heads/main' && inputs.mode != 'reconcile' && inputs.reuse_digest == ''
     needs: validate
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -55,6 +75,8 @@ jobs:
       reference: ${{ steps.publish.outputs.reference }}
       release-id: ${{ steps.publish.outputs.release-id }}
       namespace: ${{ steps.publish.outputs.namespace }}
+      transaction-id: ${{ steps.transaction.outputs.transaction-id }}
+      transaction-digest: ${{ steps.transaction.outputs.transaction-digest }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: {fetch-depth: 0}
@@ -88,26 +110,18 @@ jobs:
           [[ "${fields[7]}" == '${{ needs.validate.outputs.domain }}' ]]
           [[ "${fields[8]}" == '${{ needs.validate.outputs.signer }}' ]]
           reference="oci://ghcr.io/re8ch/service-backend-release/${fields[2]}"
-          verify_args=()
-          if [[ -n "$REUSE_DIGEST" ]]; then
-            [[ "$REUSE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
-            python operations/releases/verify_reuse_source.py --commit "$REUSE_SOURCE_COMMIT" --contract "$CONTRACT"
-            verify_args+=(--certificate-github-workflow-sha "$REUSE_SOURCE_COMMIT")
-            oci_digest="$REUSE_DIGEST"
-          else
-            kubectl kustomize "${fields[1]}" > "$RUNNER_TEMP/rendered.yaml"
-            python operations/releases/unified_bundle.py --contract "$CONTRACT" --rendered "$RUNNER_TEMP/rendered.yaml" \
-              --output "$RUNNER_TEMP/release.bundle" > "$RUNNER_TEMP/bundle-metadata.json"
-            install -d "$RUNNER_TEMP/oci"; cp "$RUNNER_TEMP/release.bundle" "$RUNNER_TEMP/bundle-metadata.json" "$RUNNER_TEMP/oci/"
-            gitops artifact push "${reference}:run-${GITHUB_RUN_ID}" --path "$RUNNER_TEMP/oci" --reproducible \
-              --source "https://github.com/${GITHUB_REPOSITORY}" --revision "main@sha1:${GITHUB_SHA}" \
-              --annotations "delivery.re8ch.com/release-id=${fields[2]}" --output json > "$RUNNER_TEMP/oci-result.json"
-            oci_digest="$(jq -r .digest "$RUNNER_TEMP/oci-result.json")"; immutable="${reference#oci://}@${oci_digest}"
-            cosign sign --yes "$immutable"
-          fi
+          kubectl kustomize "${fields[1]}" > "$RUNNER_TEMP/rendered.yaml"
+          python operations/releases/unified_bundle.py --contract "$CONTRACT" --rendered "$RUNNER_TEMP/rendered.yaml" \
+            --output "$RUNNER_TEMP/release.bundle" > "$RUNNER_TEMP/bundle-metadata.json"
+          install -d "$RUNNER_TEMP/oci"; cp "$RUNNER_TEMP/release.bundle" "$RUNNER_TEMP/bundle-metadata.json" "$RUNNER_TEMP/oci/"
+          gitops artifact push "${reference}:run-${GITHUB_RUN_ID}" --path "$RUNNER_TEMP/oci" --reproducible \
+            --source "https://github.com/${GITHUB_REPOSITORY}" --revision "main@sha1:${GITHUB_SHA}" \
+            --annotations "delivery.re8ch.com/release-id=${fields[2]}" --output json > "$RUNNER_TEMP/oci-result.json"
+          oci_digest="$(jq -r .digest "$RUNNER_TEMP/oci-result.json")"; immutable="${reference#oci://}@${oci_digest}"
+          cosign sign --yes "$immutable"
           immutable="${reference#oci://}@${oci_digest}"
           cosign verify --certificate-identity '${{ needs.validate.outputs.signer }}' \
-            --certificate-oidc-issuer https://token.actions.githubusercontent.com "${verify_args[@]}" "$immutable" >/dev/null
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com "$immutable" >/dev/null
           {
             echo "digest=$oci_digest"
             echo "reference=$reference"
@@ -116,20 +130,71 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           jq -n --arg reference "$reference" --arg digest "$oci_digest" --arg releaseId "${fields[2]}" --arg namespace "${fields[3]}" \
             '{reference:$reference,digest:$digest,releaseId:$releaseId,namespace:$namespace,verified:true}' > main-domain-release-evidence.json
+      - name: Register signed release transaction from reviewed dependency closure
+        id: transaction
+        env:
+          CONTRACT: '${{ inputs.contract }}'
+          OCI_REFERENCE: '${{ steps.publish.outputs.reference }}'
+          OCI_DIGEST: '${{ steps.publish.outputs.digest }}'
+          BUNDLE_METADATA: '${{ runner.temp }}/bundle-metadata.json'
+          TRANSACTION_REQUIRED: '${{ vars.GITOPS_TRANSACTIONS_REQUIRED }}'
+        run: python operations/releases/transaction_workflow.py register
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with: {name: 'main-domain-release-${{ github.run_id }}', path: main-domain-release-evidence.json, retention-days: 30, if-no-files-found: error}
+  verify-reuse:
+    if: github.ref == 'refs/heads/main' && inputs.reuse_digest != ''
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {contents: read, packages: read}
+    outputs:
+      digest: ${{ steps.verify.outputs.digest }}
+      reference: ${{ steps.verify.outputs.reference }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {fetch-depth: 0}
+      - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62
+        with:
+          install-dir: ${{ runner.temp }}/cosign-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+        with:
+          registry: ghcr.io
+          username: '${{ github.actor }}'
+          password: '${{ secrets.GITHUB_TOKEN }}'
+      - run: python -m pip install --disable-pip-version-check 'PyYAML>=6.0.2'
+      - id: verify
+        env:
+          CONTRACT: '${{ inputs.contract }}'
+          REUSE_DIGEST: '${{ inputs.reuse_digest }}'
+          REUSE_SOURCE_COMMIT: '${{ inputs.reuse_source_commit }}'
+          RELEASE_ID: '${{ needs.validate.outputs.release-id }}'
+          SIGNER: '${{ needs.validate.outputs.signer }}'
+        run: |
+          set -euo pipefail
+          [[ "$REUSE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ && "$REUSE_SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          [[ "$RELEASE_ID" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || exit 1
+          python operations/releases/verify_reuse_source.py --commit "$REUSE_SOURCE_COMMIT" --contract "$CONTRACT"
+          reference="oci://ghcr.io/re8ch/service-backend-release/$RELEASE_ID"
+          cosign verify --certificate-identity "$SIGNER" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-github-workflow-sha "$REUSE_SOURCE_COMMIT" "${reference#oci://}@$REUSE_DIGEST" >/dev/null
+          echo "digest=$REUSE_DIGEST" >> "$GITHUB_OUTPUT"
+          echo "reference=$reference" >> "$GITHUB_OUTPUT"
   execute:
     if: >-
       always() && !cancelled() && inputs.execute && github.ref == 'refs/heads/main' &&
       needs.validate.result == 'success' &&
       ((inputs.mode == 'reconcile' && needs.compile-sign.result == 'skipped') ||
-      (inputs.mode != 'reconcile' && needs.compile-sign.result == 'success'))
-    needs: [validate, compile-sign]
+      (inputs.mode != 'reconcile' && (needs.compile-sign.result == 'success' || needs.verify-reuse.result == 'success')))
+    needs: [validate, compile-sign, verify-reuse]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: ${{ needs.validate.outputs.environment }}
     permissions: {contents: read, id-token: write, packages: read}
     env:
+      TRANSACTION_ID: '${{ inputs.transaction_id || needs.compile-sign.outputs.transaction-id }}'
+      TRANSACTION_DIGEST: '${{ inputs.transaction_digest || needs.compile-sign.outputs.transaction-digest }}'
+      TRANSACTION_ATTEMPT_ID: '${{ inputs.transaction_attempt_id }}'
       # The executor refreshes OIDC tokens during SSA, after the login step.
       EXECUTOR_AUDIENCE: '${{ needs.validate.outputs.audience }}'
     steps:
@@ -146,6 +211,9 @@ jobs:
           username: '${{ github.actor }}'
           password: '${{ secrets.GITHUB_TOKEN }}'
       - run: python -m pip install --disable-pip-version-check 'PyYAML>=6.0.2' 'jsonschema>=4.23'
+      - name: Bind protected execute approval to reserved transaction attempt
+        if: inputs.transaction_id != '' || needs.compile-sign.outputs.transaction-id != ''
+        run: python operations/releases/transaction_workflow.py execute-start
       - name: Acquire exact OIDC identity and prove denials
         env:
           KUBE_API_CA: '${{ secrets.KUBE_API_CA_PEM }}'
@@ -181,13 +249,14 @@ jobs:
       - name: Pull signed digest, resume durable state and reconcile
         env:
           CONTRACT: '${{ inputs.contract }}'
-          OCI_REFERENCE: '${{ needs.compile-sign.outputs.reference }}'
-          OCI_DIGEST: '${{ needs.compile-sign.outputs.digest }}'
+          OCI_REFERENCE: '${{ needs.compile-sign.outputs.reference || needs.verify-reuse.outputs.reference }}'
+          OCI_DIGEST: '${{ needs.compile-sign.outputs.digest || needs.verify-reuse.outputs.digest }}'
           RELEASE_ID: '${{ needs.validate.outputs.release-id }}'
           TARGET_NAMESPACE: '${{ needs.validate.outputs.namespace }}'
           RELEASE_MODE: '${{ inputs.mode }}'
           REVIEWED_TAKEOVER: '${{ inputs.reviewed_takeover }}'
         run: |
+          cat > "$RUNNER_TEMP/shared-writer-body.sh" <<'RE8CH_WRITER_BODY'
           set -euo pipefail
           root="$RUNNER_TEMP/executor-state"; install -d "$RUNNER_TEMP/pulled" "$root/state" "$root/results/$RELEASE_ID"
           state_name="$(python operations/releases/operation_materialize.py state-name --release-id "$RELEASE_ID")"
@@ -236,7 +305,7 @@ jobs:
           python operations/releases/operation_materialize.py request --contract "$CONTRACT" --metadata "$RUNNER_TEMP/pulled/bundle-metadata.json" \
             --state-dir "$root" --reference "$OCI_REFERENCE" --digest "$OCI_DIGEST" --output "$RUNNER_TEMP/operation.json" "${takeover_args[@]}"
           executor_status=0
-          python operations/releases/ssa_executor.py --apply-only --contract "$CONTRACT" --operation "$RUNNER_TEMP/operation.json" \
+          python operations/releases/ssa_executor.py --permission-preflight --apply-only --contract "$CONTRACT" --operation "$RUNNER_TEMP/operation.json" \
             --bundle "$RUNNER_TEMP/pulled/release.bundle" --state-dir "$root" > "$RUNNER_TEMP/result.json" || executor_status=$?
           python operations/releases/operation_materialize.py state-patch --configmap "$RUNNER_TEMP/state-cm.json" \
             --state-dir "$root" --release-id "$RELEASE_ID" --result "$RUNNER_TEMP/result.json" --output "$RUNNER_TEMP/state-patch.json"
@@ -247,6 +316,16 @@ jobs:
           fi
           if (( executor_status != 0 )); then exit "$executor_status"; fi
           jq -e '.outcome == "applied" or .outcome == "healthy" or .outcome == "degraded"' "$RUNNER_TEMP/result.json" >/dev/null
+          RE8CH_WRITER_BODY
+          python operations/releases/shared_writer.py --contract "$CONTRACT" "$RUNNER_TEMP/shared-writer-body.sh"
+      - name: Record transaction executor checkpoint
+        if: always() && (inputs.transaction_id != '' || needs.compile-sign.outputs.transaction-id != '')
+        env:
+          REUSE_DIGEST: '${{ inputs.reuse_digest || needs.compile-sign.outputs.digest }}'
+        run: python operations/releases/transaction_workflow.py result
+      - name: Preserve transaction-bound executor evidence
+        if: always()
+        run: python operations/releases/transaction_workflow.py evidence
       - name: Observe runtime health (read-only)
         if: always()
         run: python operations/releases/observe_runtime.py
@@ -264,4 +343,4 @@ jobs:
           python -c 'import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))' > "$RUNNER_TEMP/workflow-failure.json"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
-        with: {name: 'main-domain-release-result-${{ github.run_id }}', path: "${{ runner.temp }}/result.json\n${{ runner.temp }}/workflow-failure.json", retention-days: 30, if-no-files-found: warn}
+        with: {name: 'main-domain-release-result-${{ github.run_id }}', path: "${{ runner.temp }}/result.json\n${{ runner.temp }}/workflow-failure.json\n${{ runner.temp }}/executor-state/dependency-preflight.json\n${{ runner.temp }}/transaction-evidence.json", retention-days: 30, if-no-files-found: warn}

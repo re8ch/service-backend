@@ -42,7 +42,7 @@ spec:
   rollout:
     registration: complete
     permissions: configured-and-read-back-for-all-seven-apps
-    privateKeys: governance-key-in-github-secret
+    privateKeys: governance-and-delivery-keys-in-github-secrets
     enterpriseInstallations: governance-installed
     organizationInstallations: ready-for-reviewed-rollout
     repositorySelection: explicit-per-app
@@ -67,10 +67,44 @@ spec:
       re8ch-enterprise-governance: 64
       re8ch-enterprise-delivery: 16
       re8ch-enterprise-security: 7
-      re8ch-enterprise-collaboration: 6
+      re8ch-enterprise-collaboration: 7
       re8ch-enterprise-developer-ai: 12
       re8ch-enterprise-identity: 11
       re8ch-enterprise-billing: 4
+  collaborationInstallation:
+    installationId: 188595778
+    targetType: Organization
+    target: re8ch
+    repositorySelection: selected
+    repositories: [service-backend]
+    privateKeySecret: RE8CH_ENTERPRISE_COLLABORATION_APP_PRIVATE_KEY
+    appIdVariable: RE8CH_ENTERPRISE_COLLABORATION_APP_ID
+    currentPermissionCount: 7
+    desiredPermissionCount: 7
+    desiredAddition:
+      organizationProjects: write
+    permissionReadback:
+      organizationProjects: write
+      observedAt: "2026-12-04T04:05:09+08:00"
+      events: []
+      suspended: false
+    webhook: disabled
+    canary:
+      workflow: .github/workflows/transaction-context-intake.yml
+      actor: re8ch-enterprise-collaboration[bot]
+      scheduledGitOpsIntake: unchanged-on-maintenance
+  deliveryInstallation:
+    installationId: 188596145
+    targetType: Organization
+    target: re8ch
+    privateKeySecret: RE8CH_ENTERPRISE_DELIVERY_APP_PRIVATE_KEY
+    appIdVariable: RE8CH_ENTERPRISE_DELIVERY_APP_ID
+    installationIdVariable: RE8CH_ENTERPRISE_DELIVERY_INSTALLATION_ID
+    tokenProbe:
+      endpoint: /app/installations/188596145/access_tokens
+      result: http-201
+      repositorySelection: selected
+      observedAt: "2026-12-04T00:02:10+08:00"
   githubConnector:
     connector: openai-curated-remote/github
     verifiedOrganizationInstallation:

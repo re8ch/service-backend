@@ -11,11 +11,13 @@ import logging
 import os
 import re
 import ssl
+import sys
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -30,8 +32,10 @@ REPOSITORIES = tuple(filter(None, os.getenv("AGENT_FEDERATION_REPOSITORIES", "re
 INTAKE_LABEL = os.getenv("AGENT_FEDERATION_INTAKE_LABEL", "agent-town")
 POLL_SECONDS = max(30, int(os.getenv("AGENT_FEDERATION_POLL_SECONDS", "60")))
 WEBHOOK_SECRET = os.getenv("GITHUB_FEDERATION_WEBHOOK_SECRET", "")
+COLLABORATION_WEBHOOK_SECRET = os.getenv("GITHUB_COLLABORATION_WEBHOOK_SECRET", "")
 ARC_WORKFLOW = os.getenv("AGENT_FEDERATION_ARC_WORKFLOW", "agent-federation-task.yml")
 ARC_REF = os.getenv("AGENT_FEDERATION_ARC_REF", "main")
+DISPATCH_CONCURRENCY = min(16, max(1, int(os.getenv("AGENT_FEDERATION_DISPATCH_CONCURRENCY", "8"))))
 GITHUB_API = "https://api.github.com"
 _token_cache: dict[tuple[str, str], tuple[str, float]] = {}
 
@@ -160,6 +164,16 @@ def task_ref(repository: str, number: int) -> str:
     return f"github:{repository}:{number}"
 
 
+def dispatch_github_workflow(repository: str, workflow: str, ref: str, inputs: dict[str, str]) -> None:
+    """Dispatch one allowlisted repository workflow as the Delivery App."""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+\.ya?ml", workflow):
+        raise ValueError("invalid workflow name")
+    token = installation_token(repository, "delivery")
+    github_json(f"/repos/{repository}/actions/workflows/{workflow}/dispatches", token, "POST", {
+        "ref": ref, "inputs": inputs,
+    })
+
+
 def publish_issue(repository: str, issue: dict[str, Any], event_id: str) -> None:
     labels = [str(item.get("name", "")) for item in issue.get("labels", []) if item.get("name")]
     if INTAKE_LABEL not in labels or issue.get("state") != "open":
@@ -189,13 +203,10 @@ def safe_name(run_ref: str) -> str:
 
 def dispatch_arc(item: dict[str, Any]) -> str:
     repository = str(item["sourceRepo"])
-    token = installation_token(repository, "delivery")
-    github_json(f"/repos/{repository}/actions/workflows/{ARC_WORKFLOW}/dispatches", token, "POST", {
-        "ref": ARC_REF, "inputs": {
+    dispatch_github_workflow(repository, ARC_WORKFLOW, ARC_REF, {
             "run_ref": item["runRef"], "task_ref": item["taskRef"],
             "agent_ref": item["parentAgentRef"], "source_url": item.get("sourceUrl") or "",
             "task_title": str(item.get("title") or "")[:200],
-        },
     })
     return f"github-actions://{repository}/workflow/{ARC_WORKFLOW}/dispatch/{urllib.parse.quote(item['runRef'], safe='')}"
 
@@ -284,36 +295,144 @@ def observe_kubernetes(item: dict[str, Any]) -> tuple[str, str, list[str]]:
 OBSERVERS = {"arc-copilot": observe_arc, "cube-sandbox": observe_kubernetes, "open-sandbox": observe_kubernetes}
 
 
-def dispatch_pending() -> None:
-    items = rpc("claim_agent_child_dispatch", {"p_dispatcher_ref": DISPATCHER_REF, "p_limit": 8, "p_lease_seconds": 180}) or []
-    for item in items:
-        token = item["dispatchToken"]
+def reconcile_dispatch(item: dict[str, Any]) -> None:
+    token = item["dispatchToken"]
+    try:
+        if item["state"] == "running":
+            observer = OBSERVERS.get(item["executorKind"])
+            if observer is None:
+                raise RuntimeError("unsupported elastic observer")
+            state, external_ref, evidence = observer(item)
+        else:
+            handler = DISPATCHERS.get(item["executorKind"])
+            if handler is None:
+                raise RuntimeError("unsupported elastic executor")
+            external_ref = handler(item)
+            state, evidence = "running", [external_ref]
+        rpc("update_agent_child_dispatch", {"p_dispatcher_ref": DISPATCHER_REF,
+            "p_run_ref": item["runRef"], "p_dispatch_token": token,
+            "p_state": state, "p_external_ref": external_ref,
+            "p_evidence_refs": evidence})
+        LOG.info("reconciled %s through %s to %s", item["runRef"], item["executorKind"], state)
+    except Exception:
+        LOG.exception("dispatch failed for %s", item.get("runRef"))
         try:
-            if item["state"] == "running":
-                observer = OBSERVERS.get(item["executorKind"])
-                if observer is None:
-                    raise RuntimeError("unsupported elastic observer")
-                state, external_ref, evidence = observer(item)
-            else:
-                handler = DISPATCHERS.get(item["executorKind"])
-                if handler is None:
-                    raise RuntimeError("unsupported elastic executor")
-                external_ref = handler(item)
-                state, evidence = "running", [external_ref]
             rpc("update_agent_child_dispatch", {"p_dispatcher_ref": DISPATCHER_REF,
                 "p_run_ref": item["runRef"], "p_dispatch_token": token,
-                "p_state": state, "p_external_ref": external_ref,
-                "p_evidence_refs": evidence})
-            LOG.info("reconciled %s through %s to %s", item["runRef"], item["executorKind"], state)
+                "p_state": item["state"], "p_external_ref": item.get("externalRef"),
+                "p_evidence_refs": [item["externalRef"]] if item.get("externalRef") else []})
         except Exception:
-            LOG.exception("dispatch failed for %s", item.get("runRef"))
-            try:
-                rpc("update_agent_child_dispatch", {"p_dispatcher_ref": DISPATCHER_REF,
-                    "p_run_ref": item["runRef"], "p_dispatch_token": token,
-                    "p_state": item["state"], "p_external_ref": item.get("externalRef"),
-                    "p_evidence_refs": [item["externalRef"]] if item.get("externalRef") else []})
-            except Exception:
-                LOG.exception("could not release dispatch lease for %s", item.get("runRef"))
+            LOG.exception("could not release dispatch lease for %s", item.get("runRef"))
+
+
+def dispatch_pending() -> None:
+    items = rpc("claim_agent_child_dispatch", {"p_dispatcher_ref": DISPATCHER_REF,
+        "p_limit": DISPATCH_CONCURRENCY, "p_lease_seconds": 180}) or []
+    if not items:
+        return
+    with ThreadPoolExecutor(max_workers=DISPATCH_CONCURRENCY, thread_name_prefix="agent-dispatch") as pool:
+        list(pool.map(reconcile_dispatch, items))
+
+
+def release_admin_identity(header: str) -> bool:
+    """Validate the original human token at the existing identity authority."""
+    if not header.startswith("Bearer ") or len(header) > 16384:
+        return False
+    token = header.removeprefix("Bearer ")
+    try:
+        try:
+            from native_gitops_auth import ISSUER as NATIVE_ISSUER, claimed_issuer, verify as verify_native
+        except ImportError:
+            sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "operations/cloud-platform"))
+            from native_gitops_auth import ISSUER as NATIVE_ISSUER, claimed_issuer, verify as verify_native
+        verify_native(token)
+        return True
+    except ValueError:
+        if claimed_issuer(token) == NATIVE_ISSUER:
+            return False  # No cross-realm fallback for a rejected native token.
+    try:
+        encoded = token.split(".")[1]
+        token_claims = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
+        audience = token_claims.get("aud", [])
+        audiences = {audience} if isinstance(audience, str) else set(audience)
+        if os.getenv("OAUTH_AUDIENCE", "re8ch-cloud-platform-tool") not in audiences:
+            return False
+        request = urllib.request.Request(os.getenv("DEX_USERINFO_URL", "https://auth.re8ch.com/userinfo"),
+                                         headers={"Authorization": header, "Accept": "application/json"})
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=5) as response:
+            claims = json.load(response)
+        return (isinstance(claims.get("sub"), str) and bool(claims["sub"])
+                and claims["sub"] == token_claims.get("sub")
+                and isinstance(claims.get("groups"), list)
+                and os.getenv("ADMIN_GROUP", "re8ch:k8s-admins") in claims["groups"])
+    except Exception:
+        return False
+
+
+def release_dispatch_inputs(body):
+    if (not isinstance(body, dict) or set(body) != {"repository", "workflow", "ref", "inputs"}
+            or body["repository"] != "re8ch/service-backend"
+            or body["workflow"] not in {"main-domain-release.yml", "unified-release.yml"} or body["ref"] != "main"):
+        raise ValueError("invalid release dispatch authority")
+    inputs = body["inputs"]
+    unified = body["workflow"] == "unified-release.yml"
+    fields = {"contract", "execute", "reuse_digest", "reuse_source_commit",
+              "transaction_id", "transaction_digest", "transaction_attempt_id"}
+    if not unified:
+        fields.add("mode")
+    if (not isinstance(inputs, dict) or set(inputs) != fields
+            or inputs["execute"] is not True or (not unified and inputs["mode"] != "publish")):
+        raise ValueError("invalid release dispatch inputs")
+    patterns = {"contract": (r"contracts/releases/api-conformance-runner-projection\.yaml" if unified
+                              else r"contracts/releases/main-domain/[a-z0-9][a-z0-9-]*\.yaml"),
+                "reuse_digest": r"sha256:[0-9a-f]{64}", "reuse_source_commit": r"[0-9a-f]{40}",
+                "transaction_id": r"txn_[0-9a-f]{64}", "transaction_digest": r"sha256:[0-9a-f]{64}",
+                "transaction_attempt_id": r"attempt_[0-9a-f]{64}"}
+    if any(not isinstance(inputs[key], str) or not re.fullmatch(pattern, inputs[key])
+           for key, pattern in patterns.items()):
+        raise ValueError("invalid release dispatch binding")
+    if inputs["transaction_id"] != "txn_" + inputs["transaction_digest"].removeprefix("sha256:"):
+        raise ValueError("release transaction digest mismatch")
+    return inputs
+
+
+def claim_release_dispatch(inputs, authorization):
+    """Atomically consume the durable journal reservation before contacting GitHub."""
+    origin = "http://re8ch-release-journal.ai-operations.svc.cluster.local:19443"
+    path = "/v1/gitops/transactions/" + inputs["transaction_id"]
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    def call(method, suffix="", body=None):
+        req = urllib.request.Request(origin + path + suffix, method=method,
+            data=None if body is None else json.dumps(body).encode(),
+            headers={"Authorization": authorization, "Content-Type": "application/json"})
+        with opener.open(req, timeout=5) as response:
+            raw = response.read(1024 * 1024 + 1)
+            if len(raw) > 1024 * 1024:
+                raise ValueError("journal response too large")
+            return json.loads(raw)
+    journal = call("GET")
+    immutable = journal["inputs"]
+    attempt = journal["attempts"][-1]
+    unified = inputs["contract"] == "contracts/releases/api-conformance-runner-projection.yaml"
+    expected_contract = ("contracts/releases/api-conformance-runner-projection.yaml" if unified
+                         else "contracts/releases/main-domain/" + immutable["releaseId"] + ".yaml")
+    if unified and (immutable["releaseId"] != "api-conformance-runner-projection"
+            or immutable["clusterRef"] != "re8ch" or immutable.get("namespace") != "api-conformance-runners"
+            or immutable["authority"] != "api-conformance"
+            or immutable["artifact"]["reference"].rsplit("@", 1)[0] != "oci://ghcr.io/re8ch/service-backend-release/api-conformance-runner-projection"
+            or immutable["artifact"]["signer"] != "https://github.com/re8ch/service-backend/.github/workflows/unified-release.yml@refs/heads/main"
+            or immutable["artifact"]["issuer"] != "https://token.actions.githubusercontent.com"):
+        raise ValueError("sandbox release authority differs")
+    if (journal["transactionDigest"] != inputs["transaction_digest"]
+            or journal["state"] != "AwaitingApproval" or attempt["id"] != inputs["transaction_attempt_id"]
+            or immutable["artifact"]["reference"].rsplit("@", 1)[1] != inputs["reuse_digest"]
+            or immutable["artifact"]["sourceCommit"] != inputs["reuse_source_commit"]
+            or expected_contract != inputs["contract"]):
+        raise ValueError("journal reservation mismatch")
+    claimed = call("POST", "/dispatch-claim", {
+        "transactionDigest": inputs["transaction_digest"], "attemptId": inputs["transaction_attempt_id"]})
+    if claimed != {"claimed": True}:
+        raise ValueError("journal dispatch already claimed")
 
 
 class WebhookHandler(BaseHTTPRequestHandler):
@@ -324,11 +443,20 @@ class WebhookHandler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
-        if self.path != "/hooks/github" or not WEBHOOK_SECRET:
-            self.send_error(503 if not WEBHOOK_SECRET else 404); return
+        if self.path == "/v1/releases/dispatch":
+            return self.release_dispatch()
+        secrets = {
+            "/hooks/github": WEBHOOK_SECRET,
+            "/hooks/github-app": COLLABORATION_WEBHOOK_SECRET,
+        }
+        if self.path not in secrets:
+            self.send_error(404); return
+        secret = secrets[self.path]
+        if not secret:
+            self.send_error(503); return
         length = min(int(self.headers.get("Content-Length", "0")), 1024 * 1024)
         raw = self.rfile.read(length)
-        expected = "sha256=" + hmac.new(WEBHOOK_SECRET.encode(), raw, hashlib.sha256).hexdigest()
+        expected = "sha256=" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
         if not hmac.compare_digest(expected, self.headers.get("X-Hub-Signature-256", "")):
             self.send_error(401); return
         event = self.headers.get("X-GitHub-Event", "")
@@ -336,9 +464,37 @@ class WebhookHandler(BaseHTTPRequestHandler):
         payload = json.loads(raw)
         repository = str((payload.get("repository") or {}).get("full_name") or "")
         issue = payload.get("issue") or payload.get("pull_request")
-        if event in {"issues", "pull_request"} and repository in REPOSITORIES and isinstance(issue, dict):
+        eligible_delivery = (self.path == "/hooks/github"
+                             or isinstance(payload.get("installation"), dict))
+        if eligible_delivery and event in {"issues", "pull_request"} and repository in REPOSITORIES and isinstance(issue, dict):
             publish_issue(repository, issue, "webhook-" + delivery)
         self.send_response(202); self.end_headers()
+
+    def release_dispatch(self):
+        def reply(status, payload):
+            raw = json.dumps(payload).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+        if not release_admin_identity(self.headers.get("Authorization", "")):
+            return reply(403, {"error": "release_dispatch_unauthorized"})
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 16384:
+                return reply(413, {"error": "release_dispatch_body_size"})
+            body = json.loads(self.rfile.read(length))
+            inputs = release_dispatch_inputs(body)
+        except (ValueError, TypeError):
+            return reply(400, {"error": "release_dispatch_invalid_request"})
+        try:
+            claim_release_dispatch(inputs, self.headers.get("Authorization", ""))
+            dispatch_github_workflow("re8ch/service-backend", body["workflow"], "main", inputs)
+        except Exception:
+            # A lost GitHub response may already have dispatched. Never retry here.
+            return reply(503, {"error": "release_dispatch_outcome_unknown"})
+        return reply(202, {"dispatchRef": "github-workflow-dispatch:" + inputs["transaction_attempt_id"]})
 
     def log_message(self, fmt, *args):
         LOG.info("webhook " + fmt, *args)

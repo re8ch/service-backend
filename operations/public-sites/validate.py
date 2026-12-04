@@ -25,6 +25,11 @@ def validate(catalog: dict) -> None:
     schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
     jsonschema.validate(catalog, schema, format_checker=jsonschema.FormatChecker())
     spec = catalog["spec"]
+    shared_shell = spec["sharedShell"]
+    release = shared_shell["release"]
+    for component in shared_shell["components"].values():
+        assert release in component["path"], "shared shell component path must include the reviewed release"
+        assert "/current" not in component["path"], "shared shell component path must be immutable"
     quality_profiles = spec["qualityProfiles"]
     health_profiles = spec["healthProfiles"]
     site_ids: set[str] = set()

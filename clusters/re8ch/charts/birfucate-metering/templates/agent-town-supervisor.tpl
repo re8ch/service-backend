@@ -27,23 +27,25 @@ spec:
             - {name: IDENTITY_REST_URL, value: "http://supabase-identity-rest.supabase-identity.svc:3000"}
             - {name: IDENTITY_SERVICE_KEY, valueFrom: {secretKeyRef: {name: tenant-provider-identity, key: service-role-key}}}
             - {name: AGENT_FEDERATION_CHANNEL_REF, value: re8ch-github-enterprise}
-            - {name: AGENT_TOWN_MAX_ACTIVE, value: "3"}
+            - {name: AGENT_TOWN_MAX_ACTIVE, value: "10"}
             - {name: AGENT_TOWN_POLL_SECONDS, value: "45"}
           resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {cpu: 100m, memory: 96Mi}}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
 ---
-apiVersion: cilium.io/v2
-kind: CiliumNetworkPolicy
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
 metadata: {name: agent-town-supervisor, namespace: tenant-infrastructure}
 spec:
-  endpointSelector: {matchLabels: {app: agent-town-supervisor}}
+  podSelector: {matchLabels: {app: agent-town-supervisor}}
+  policyTypes: [Egress]
   egress:
-    - toEndpoints:
-        - matchLabels: {k8s:io.kubernetes.pod.namespace: supabase-identity, k8s:app.kubernetes.io/component: rest}
-      toPorts: [{ports: [{port: "3000", protocol: TCP}]}]
-    - toEndpoints:
-        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
-      toPorts:
-        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
-          rules: {dns: [{matchName: supabase-identity-rest.supabase-identity.svc.cluster.local}]}
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: supabase-identity}}
+          podSelector: {matchLabels: {app.kubernetes.io/component: rest}}
+      ports: [{port: 3000, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: advanced-fabric-doh}}
+        - ipBlock: {cidr: 10.43.0.10/32}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
 {{- end }}

@@ -4,7 +4,10 @@ on:
   pull_request:
     paths:
     - .github/workflows/arc-agent-runtime-contract.yml
+    - .github/workflows/agent-federation-task.yml
+    - .github/workflows/copilot-byok-arc-smoke.yml
     - clusters/re8ch/components/arc-agent-runtime/**
+    - clusters/re8ch/components/llm-gateway/litellm.yaml
     - clusters/re8ch/domains/agent-runtime/**
     - operations/agent-runtime/**
   workflow_dispatch: {}

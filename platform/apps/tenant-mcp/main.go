@@ -59,7 +59,7 @@ type submitInput struct {
 
 func (s *server) skillMCP(id identity) *mcp.Server {
 	ms := mcp.NewServer(&mcp.Implementation{Name: "re8ch-tenant", Version: "0.4.0"}, &mcp.ServerOptions{Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{ListChanged: true}, Resources: &mcp.ResourceCapabilities{}}})
-	ms.AddReceivingMiddleware(verifiedMCPSessionIdentity, s.diagnostics().middleware, mcpToolTelemetry.middleware)
+	ms.AddReceivingMiddleware(verifiedMCPSessionIdentity, catalogEpochMiddleware, s.diagnostics().middleware, agentPresenceObserver, mcpToolTelemetry.middleware)
 	s.registerTenantAccessStatusTool(ms)
 	s.registerOrganizationContextTools(ms)
 	if !id.Service && id.Subject != "" && id.Tenant == "" {
@@ -81,6 +81,9 @@ func (s *server) skillMCP(id identity) *mcp.Server {
 	s.registerKubernetesTools(ms)
 	s.registerSecretTools(ms)
 	s.registerExposureTools(ms)
+	if !id.Service && id.Tenant == "re8ch" && id.Role == "admin" {
+		s.registerGitHubSourceCredentialTool(ms)
+	}
 	if !id.Service && id.Tenant == artcTenant() {
 		s.registerArtcTools(ms)
 	}
@@ -145,6 +148,10 @@ func (s *server) registerTenantAccessStatusTool(ms *mcp.Server) {
 					status["reason"] = "no single active runtime tenant resolved"
 				}
 			}
+			if caller.Token != "" {
+				status["nativeAuthCompatibility"] = describeNativeAuthCompatibility(caller.Token)
+			}
+			appendCatalogSessionAcceptance(ctx, caller, status)
 			return nil, status, nil
 		})
 }
@@ -154,7 +161,7 @@ func (s *server) registerTenantAccessStatusTool(ms *mcp.Server) {
 // the official plugin publishes only organization-aware product entrypoints.
 func (s *server) pluginMCP(id identity) *mcp.Server {
 	ms := mcp.NewServer(&mcp.Implementation{Name: "re8ch-v3", Version: "1.0.3"}, &mcp.ServerOptions{Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{ListChanged: true}, Resources: &mcp.ResourceCapabilities{}}})
-	ms.AddReceivingMiddleware(verifiedMCPSessionIdentity, s.diagnostics().middleware, mcpToolTelemetry.middleware)
+	ms.AddReceivingMiddleware(verifiedMCPSessionIdentity, catalogEpochMiddleware, s.diagnostics().middleware, agentPresenceObserver, mcpToolTelemetry.middleware)
 	s.registerTenantAccessStatusTool(ms)
 	s.registerOrganizationContextTools(ms)
 	if !id.Service && id.Subject != "" && id.Tenant == "" {
@@ -166,7 +173,7 @@ func (s *server) pluginMCP(id identity) *mcp.Server {
 	s.registerServiceTools(ms)
 	s.registerServiceInstanceInvocationTools(ms)
 	s.registerModelGatewayTools(ms)
-	s.registerHarborTools(ms, false)
+	s.registerHarborTools(ms, true)
 	s.registerGrafanaTools(ms)
 	s.registerDynamicSkillTools(ms)
 	s.registerResources(ms, id)
@@ -196,7 +203,7 @@ func (s *server) registerSelfServiceCapabilitiesTool(ms *mcp.Server) {
 
 func (s *server) publicSelfServiceMCP(id identity) *mcp.Server {
 	ms := mcp.NewServer(&mcp.Implementation{Name: "re8ch-tenant-self-service", Version: "0.4.0"}, &mcp.ServerOptions{Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{ListChanged: true}}})
-	ms.AddReceivingMiddleware(verifiedMCPSessionIdentity, s.diagnostics().middleware, mcpToolTelemetry.middleware)
+	ms.AddReceivingMiddleware(verifiedMCPSessionIdentity, catalogEpochMiddleware, s.diagnostics().middleware, agentPresenceObserver, mcpToolTelemetry.middleware)
 	if id.Service || id.Subject == "" || id.Tenant == "" {
 		return ms
 	}
@@ -336,6 +343,33 @@ func containsMCPMethod(value any, method string) bool {
 	return false
 }
 
+func isMCPDiscoveryMethod(r *http.Request) bool {
+	if r.Method != http.MethodPost || r.Body == nil {
+		return false
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return false
+	}
+	_ = r.Body.Close()
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	var request any
+	if json.Unmarshal(body, &request) != nil {
+		return false
+	}
+	rpc, ok := request.(map[string]any)
+	if !ok {
+		return false
+	}
+	method, _ := rpc["method"].(string)
+	switch method {
+	case "initialize", "notifications/initialized", "tools/list":
+		return true
+	default:
+		return false
+	}
+}
+
 func rewriteReviewDemoToolNames(value any) bool {
 	return rewriteToolNames(value, nil)
 }
@@ -445,6 +479,9 @@ func (s *server) handler() http.Handler {
 		if origin == "" {
 			origin = "https://tenant.tools.re8ch.com/mcp"
 		}
+		if strings.HasSuffix(r.URL.Path, "/tenant-plugin/mcp") {
+			origin = "https://tools.service.re8ch.com/tenant-plugin/mcp"
+		}
 		if strings.HasSuffix(r.URL.Path, "/tenant-self-service/mcp") {
 			origin = "https://tools.service.re8ch.com/tenant-self-service/mcp"
 		}
@@ -460,6 +497,10 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /.well-known/oauth-protected-resource/", metadataHandler)
 	mux.HandleFunc("POST /oauth/token", s.exchangeToken)
 	mux.HandleFunc("POST /oauth/token/compat", oauthTokenCompat)
+	mux.HandleFunc("POST /doubao/auth/login", s.doubaoLogin)
+	mux.HandleFunc("POST /doubao/auth/fetch-token", s.doubaoFetchToken)
+	mux.HandleFunc("POST /doubao/auth/refresh-token", s.doubaoRefreshToken)
+	mux.HandleFunc("POST /doubao/auth/delete-userinfo", s.doubaoDeleteUserInfo)
 	mux.HandleFunc("OPTIONS /billing/usage", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Origin") != "https://auth.re8ch.com" {
 			writeJSON(w, 403, map[string]string{"error": "forbidden"})
@@ -486,6 +527,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /self-service/capabilities", s.selfServiceCapabilitiesHTTP)
 	mux.HandleFunc("POST /internal/usage-events", s.receiveUsageHTTP)
 	mux.HandleFunc("POST /internal/agent-session-custody", s.agentSessionCustodyHTTP)
+	mux.HandleFunc("POST /internal/source-credentials/revoke", s.githubSourceRevokeHTTP)
 	mux.HandleFunc("POST /v1/collaboration/resolve", s.collaborationBrokerResolveHTTP)
 	mux.Handle("GET /internal/mcp/catalog", s.diagnostics().http(http.HandlerFunc(s.mcpCatalogHTTP)))
 	mux.HandleFunc("GET /internal/mcp/catalog/events", s.mcpCatalogEventsHTTP)
@@ -496,10 +538,11 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /collaboration/oauth/callback", s.collaborationOAuthCallback)
 	mcpEndpoint := func(w http.ResponseWriter, r *http.Request) {
 		isPublic := r.URL.Path == "/self-service/mcp"
+		isPlugin := r.URL.Path == "/plugin/mcp" || r.URL.Path == "/tenant-plugin/mcp"
 		if isPublic {
 			r = r.WithContext(context.WithValue(r.Context(), publicSelfServiceKey{}, true))
 		}
-		if r.URL.Path == "/plugin/mcp" {
+		if isPlugin {
 			r = r.WithContext(context.WithValue(r.Context(), pluginPublicationKey{}, true))
 		}
 		if r.URL.Path == "/pg-re8ch/mcp" {
@@ -513,6 +556,9 @@ func (s *server) handler() http.Handler {
 			}
 			if isPublic {
 				metadata = "https://tools.service.re8ch.com/.well-known/oauth-protected-resource/tenant-self-service/mcp"
+			}
+			if r.URL.Path == "/tenant-plugin/mcp" {
+				metadata = "https://tools.service.re8ch.com/.well-known/oauth-protected-resource/tenant-plugin/mcp"
 			}
 			if pgRe8chPublication(r.Context()) {
 				metadata = os.Getenv("PG_RE8CH_RESOURCE_METADATA_URL")
@@ -555,13 +601,45 @@ func (s *server) handler() http.Handler {
 			return
 		}
 		recordToolAliasUses(r.Context())
+		if r.Method == http.MethodDelete && automaticMCPSessionPresence(r) {
+			endMCPSessionPresence(r.Context(), id, verifiedMCPPresenceSessionRef(r, id))
+		}
 		handler := mcpRequestHandler(r, mcpHandler, modernHandler, statefulMCPHandler)
 		withVerifiedMCPSession(handler).ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)))
 	}
 	mux.Handle("/mcp", s.diagnostics().http(http.HandlerFunc(mcpEndpoint)))
 	mux.Handle("/plugin/mcp", s.diagnostics().http(http.HandlerFunc(mcpEndpoint)))
+	mux.Handle("/tenant-plugin/mcp", s.diagnostics().http(http.HandlerFunc(mcpEndpoint)))
 	mux.Handle("/self-service/mcp", s.diagnostics().http(http.HandlerFunc(mcpEndpoint)))
 	mux.Handle("/pg-re8ch/mcp", s.diagnostics().http(http.HandlerFunc(mcpEndpoint)))
+	mux.Handle("/doubao/mcp", s.diagnostics().http(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		if err := rewriteReviewDemoToolCall(r); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"})
+			return
+		}
+		// Doubao's version builder discovers the declared tool schemas before a
+		// user exists or can complete login. Schema discovery is public metadata;
+		// every tools/call request still follows the verified X-DB token path.
+		if r.Header.Get("X-DB-OPENID") == "" && r.Header.Get("X-DB-ACCESS-TOKEN") == "" && isMCPDiscoveryMethod(r) {
+			r = r.WithContext(context.WithValue(r.Context(), pluginPublicationKey{}, true))
+			handler := mcpRequestHandler(r, mcpHandler, modernHandler, statefulMCPHandler)
+			handler.ServeHTTP(w, r)
+			return
+		}
+		id, err := s.authenticateDoubaoMCP(r)
+		if err != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_token"})
+			return
+		}
+		// The SDK session middleware consumes the already verified Re8ch bearer;
+		// the untrusted X-DB token never becomes its principal.
+		r.Header.Set("Authorization", "Bearer "+id.Token)
+		r = r.WithContext(context.WithValue(r.Context(), pluginPublicationKey{}, true))
+		recordToolAliasUses(r.Context())
+		handler := mcpRequestHandler(r, mcpHandler, modernHandler, statefulMCPHandler)
+		withVerifiedMCPSession(handler).ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)))
+	})))
 	return mux
 }
 
@@ -787,6 +865,10 @@ func main() {
 			}
 		}
 	}
+	if err != nil {
+		log.Fatal(err)
+	}
+	s.doubao, err = configuredDoubaoAuth(s.db)
 	if err != nil {
 		log.Fatal(err)
 	}

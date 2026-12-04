@@ -13,6 +13,10 @@ ROOTS = (
 )
 
 CLOUD_JOBS = {
+    ".github/workflows/gitops-cli-cache.yml": {"warm"},
+    ".github/workflows/crd-handoff-api.yml": {"api-semantics"},
+    ".github/workflows/platform-root-publisher-receipt.yml": {"attest"},
+    ".github/workflows/platform-root-bootstrap.yml": {"artifact", "bootstrap"},
     ".github/workflows/headlamp-public-edge-check.yml": {"model-and-build"},
     ".github/workflows/main-unit-baseline.yml": {"unit"},
     ".github/workflows/gitops-maintenance-summary.yml": {"summarize"},
@@ -20,7 +24,9 @@ CLOUD_JOBS = {
     ".github/workflows/gitops-event-preflight.yml": {"inspect"},
     ".github/workflows/gitops-receipt-observation.yml": {"receipts", "observe"},
     ".github/workflows/gitops-maintenance-callback.yml": {"configure"},
-    ".github/workflows/node-contract-observer.yml": {"flux"},
+    ".github/workflows/k6-contracts.yml": {"contracts"},
+    ".github/workflows/node-contract-observer.yml": {"flux", "diagnostics-e2e", "diagnostics", "diagnostics-retention"},
+    ".github/workflows/github-diagnostics.yml": {"query"},
     ".github/workflows/ci.yml": {
         "impact", "contract", "k6-contracts", "schema", "unit", "render",
         "secret-scan", "dependency-review", "supply-chain", "policy",
@@ -32,12 +38,13 @@ CLOUD_JOBS = {
     ".github/workflows/gitops-transaction-context-intake.yml": {"reconcile"},
     ".github/workflows/tenant-go-release.yml": {"tenant-go-validate", "release", "finalize"},
     ".github/workflows/postgresql-provider-release.yml": {"validate", "release"},
-    ".github/workflows/main-domain-release.yml": {"validate", "compile-sign", "execute"},
+    ".github/workflows/main-domain-release.yml": {"validate", "verify-reuse", "compile-sign", "execute"},
+    ".github/workflows/unified-release.yml": {"validate", "verify-reuse"},
     ".github/workflows/main-domain-reconcile.yml": {"select", "reconcile"},
     ".github/workflows/commerce-go-release.yml": {"release"},
     ".github/workflows/auth-gateway-image-release.yml": {"release"},
     ".github/workflows/auth-gateway-release.yml": {"release"},
-    ".github/workflows/auth-gateway-runtime-release.yml": {"compile-sign", "execute"},
+    ".github/workflows/auth-gateway-runtime-release.yml": {"select", "compile-sign", "execute"},
     ".github/workflows/conformance-result-release.yml": {"release"},
     ".github/workflows/conformance-runner-release.yml": {"release"},
     ".github/workflows/mirror-supabase-auth.yml": {"mirror"},
@@ -60,6 +67,13 @@ CLOUD_JOBS = {
 
 
 def reviewed_cloud_job(path: Path, job_name: str, job: dict) -> bool:
+    if (path == Path('.github/workflows/tenant-mcp-harbor-promote.yml')
+            and job_name == 'promote'
+            and job.get('if') == "github.ref == 'refs/heads/main'"
+            and job.get('environment') == 'production'
+            and job.get('permissions') == {'contents':'read','id-token':'write','packages':'read','attestations':'read'}
+            and job.get('runs-on') == "${{ inputs.publisher == 'cloud' && 'ubuntu-24.04' || fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"r640\",\"untrusted-build\"]') }}"):
+        return True
     if (path == Path('.github/workflows/cloud-platform-release.yml')
             and job_name == 'release'
             and job.get('runs-on') == "${{ inputs.publisher == 'r640' && fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"r640\",\"untrusted-build\"]') || 'ubuntu-24.04' }}"):
@@ -105,6 +119,10 @@ def tenant_cutover_gate(path: Path, job_name: str, document: dict, job: dict) ->
     dispatch = triggers.get('workflow_dispatch') if isinstance(triggers, dict) else None
     mode = ((dispatch or {}).get('inputs') or {}).get('mode') if isinstance(dispatch, dict) else None
     expected_condition = {
+        'catalog-probe': (
+            "github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' "
+            "&& inputs.mode == 'catalog-probe'"
+        ),
         'cutover': (
             "github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' "
             "&& inputs.mode == 'cutover'"
@@ -129,11 +147,26 @@ def tenant_cutover_gate(path: Path, job_name: str, document: dict, job: dict) ->
 
 def arc_scale_set_smoke(path: Path, job_name: str, document: dict, job: dict) -> bool:
     triggers = document.get('on', document.get(True))
+    app_issue_materialize = (
+        path == Path('.github/workflows/agent-town-issue-materialize.yml')
+        and job_name == 'materialize'
+        and isinstance(triggers, dict) and set(triggers) == {'workflow_dispatch'}
+        and document.get('permissions') == {}
+    )
     byok_smoke = (
         path == Path('.github/workflows/copilot-byok-arc-smoke.yml')
         and job_name == 'byok-model'
         and isinstance(triggers, dict)
-        and set(triggers) == {'pull_request', 'workflow_dispatch'}
+        and set(triggers) == {'push', 'workflow_dispatch'}
+        and triggers.get('push') == {
+            'branches': ['main'],
+            'paths': [
+                '.github/workflows/copilot-byok-arc-smoke.yml',
+                'clusters/re8ch/components/llm-gateway/litellm.yaml',
+                'clusters/re8ch/components/arc-agent-runtime/**',
+                'operations/agent-runtime/**',
+            ],
+        }
         and job.get('environment') == 'copilot-byok'
     )
     # Agent town model jobs: BYOK key only, no GitHub token (effects run in `effect`).
@@ -157,14 +190,20 @@ def arc_scale_set_smoke(path: Path, job_name: str, document: dict, job: dict) ->
         (path == Path('.github/workflows/arc-agent-runtime-smoke.yml')
          and job_name == 'ephemeral-boundary'
          and isinstance(triggers, dict) and set(triggers) == {'workflow_dispatch'})
-        or byok_smoke or federation_task
+        or byok_smoke or federation_task or app_issue_materialize
     ) and (
         job.get('runs-on') == {
             'group': 'RE8CH Self-Hosted',
             'labels': 're8ch-self-hosted-ephemeral',
         }
-        and document.get('permissions') == {'contents': 'read'}
-        and job.get('permissions', {'contents': 'read'}) == {'contents': 'read'}
+        and (
+            (app_issue_materialize and job.get('permissions', {}) == {})
+            or (
+                not app_issue_materialize
+                and document.get('permissions') == {'contents': 'read'}
+                and job.get('permissions', {'contents': 'read'}) == {'contents': 'read'}
+            )
+        )
     )
 
 

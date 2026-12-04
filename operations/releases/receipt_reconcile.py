@@ -6,7 +6,8 @@ from uuid import UUID
 from ssa_compare import retry_read_conflict, safe_failure_reason
 
 import yaml
-from ssa_executor import Executor, Store, object_identity
+from ssa_executor import Executor, Store, object_identity, atomic_json
+from runtime_prerequisites import gate
 
 
 def comparable(obj):
@@ -25,6 +26,7 @@ def run(report):
     digest = operation["bundle"]["digest"]
     report.update(release=rid, digest=digest)
     executor = Executor()
+    executor.dependency_gate = gate(executor, lambda value: atomic_json(root / "dependency-preflight.json", value))
     executor.apply_only = True
     store = Store(root / "executor-state", rid)
     _, objects, _ = executor.validate(contract, operation, root / "pulled/release.bundle", store)

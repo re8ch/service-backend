@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM registry.re8ch.com/proxy-dockerhub/library/golang:1.26.10-alpine AS network-planner
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.26.10-alpine AS network-planner
 ARG TARGETOS TARGETARCH
 WORKDIR /src
 COPY operations/cloud-platform/network-planner/ ./
@@ -20,6 +20,7 @@ COPY operations/cloud-platform/cilium_cidr_operation.py ./
 COPY operations/cloud-platform/network_native_mutations.py ./
 COPY operations/cloud-platform/stalwart_admin.py operations/cloud-platform/stalwart_bootstrap.py operations/cloud-platform/stalwart_authority.py ./
 COPY operations/cloud-platform/cluster_bindings.py ./
+COPY operations/cloud-platform/transaction_journal_proxy.py operations/cloud-platform/transaction_observer.py operations/cloud-platform/transaction_live_observation.py operations/cloud-platform/transaction_consumer_runtime.py operations/cloud-platform/transaction_noop_readback.py ./
 COPY operations/cloud-platform/cluster_execution_proxy.py ./
 COPY operations/releases/http_stream.py ./
 COPY operations/cloud-platform/network-planner/operations.json ./network-planner/operations.json
@@ -33,6 +34,14 @@ COPY catalogs/ /srv/service-backend/catalogs/
 COPY workspace/ /srv/service-backend/workspace/
 COPY indexes/projects.json /srv/service-backend/indexes/projects.json
 COPY schemas/ /srv/service-backend/schemas/
+COPY operations/gitops-intent/ /srv/service-backend/operations/gitops-intent/
+COPY operations/releases/unified_bundle.py operations/releases/dependency_closure.py operations/releases/transaction_consumer.py /srv/service-backend/operations/releases/
+COPY operations/releases/transaction-closures/ /srv/service-backend/operations/releases/transaction-closures/
+COPY operations/releases/transaction-observations/ /srv/service-backend/operations/releases/transaction-observations/
+COPY contracts/releases/main-domain/ /srv/service-backend/contracts/releases/main-domain/
+COPY contracts/releases/api-conformance-runner-projection.yaml /srv/service-backend/contracts/releases/api-conformance-runner-projection.yaml
 USER 65532:65532
 EXPOSE 19443
 ENTRYPOINT ["python", "/app/server.py"]
+
+COPY operations/cloud-platform/native_gitops_auth.py /app/native_gitops_auth.py

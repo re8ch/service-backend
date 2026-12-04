@@ -2,6 +2,13 @@
 apiVersion: v1
 kind: Namespace
 metadata:
+  annotations:
+    delivery.re8ch.com/issue-ref: https://github.com/re8ch/service-backend/issues/3982
+  name: music-control
+---
+apiVersion: v1
+kind: Namespace
+metadata:
   name: studio-toolkit
 ---
 apiVersion: v1
@@ -339,6 +346,8 @@ data:
     COMFY_URL = os.environ.get("COMFY_URL", "http://127.0.0.1:8188").rstrip("/")
     MODEL = os.environ.get("COMFY_MODEL", "v1-5-pruned-emaonly-fp16.safetensors")
     TIMEOUT = float(os.environ.get("COMFY_TIMEOUT_SECONDS", "10"))
+    OAUTH_USER_URL = os.environ.get("OAUTH_USER_URL", "")
+    OAUTH_CLIENT_ID = os.environ.get("OAUTH_CLIENT_ID", "")
 
     def request(method, path, payload=None):
         body = None if payload is None else json.dumps(payload).encode()
@@ -375,6 +384,26 @@ data:
             self.end_headers()
             self.wfile.write(body)
 
+        def authorized(self):
+            if not OAUTH_USER_URL or not OAUTH_CLIENT_ID:
+                self.send_json(503, {"error": "Open OAuth binding is not ready"})
+                return False
+            authorization = self.headers.get("Authorization", "")
+            if not authorization.startswith("Bearer ") or len(authorization) > 16391:
+                self.send_json(401, {"error": "OAuth bearer token required"})
+                return False
+            try:
+                req = urllib.request.Request(OAUTH_USER_URL, method="GET", headers={
+                    "Authorization": authorization, "Accept": "application/json"})
+                with urllib.request.urlopen(req, timeout=5) as response:
+                    user = json.load(response)
+                if not user.get("id") or user.get("is_anonymous"):
+                    raise ValueError("authenticated subject required")
+                return True
+            except Exception:
+                self.send_json(401, {"error": "OAuth bearer token rejected"})
+                return False
+
         def do_GET(self):
             parsed = urllib.parse.urlparse(self.path)
             if parsed.path == "/healthz":
@@ -387,6 +416,11 @@ data:
                     self.send_json(200, {"status": "ready", "devices": len(devices)})
                 except Exception as exc:
                     self.send_json(503, {"status": "unavailable", "error": str(exc)})
+                return
+            if parsed.path == "/oauth/callback":
+                self.send_json(400, {"error": "Agent clients must complete Open OAuth and call the API with a bearer token"})
+                return
+            if parsed.path.startswith("/v1/") and not self.authorized():
                 return
             if parsed.path == "/v1/capabilities":
                 try:
@@ -435,6 +469,8 @@ data:
         def do_POST(self):
             if self.path != "/v1/jobs":
                 self.send_json(404, {"error": "not found"})
+                return
+            if not self.authorized():
                 return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -3826,6 +3862,55 @@ metadata:
 apiVersion: v1
 kind: Secret
 metadata:
+  name: music-control-auth
+  namespace: music-control
+sops:
+  age:
+  - enc: |
+      -----BEGIN AGE ENCRYPTED FILE-----
+      YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBTa2s4VzVCcW9lNkk2R05T
+      ZkZXeG81UnpGTjVzS3hVREtJaUhETlhuMkdNCkNLQmllSXNGYXl5Y3hVVC9Hdkdo
+      M25obUd5YnoxUS8xcUV3ZGRBWGFuZFkKLS0tIHFmempFNWY4Y0djWGxyU0IycG4v
+      UjgvUy9vZTUwWFNRY0RzYVVXa2t5NzQKVRvh7maIu5l73Vbr7kThK5I8YyBwvyTv
+      J9VZx4mXhAjpp1Kk2ucS470hzgRdvr4md5r1tVbZtWKlLlno1R3pBQ==
+      -----END AGE ENCRYPTED FILE-----
+    recipient: age1476pay72mjnw62u77cpxpqyz2969u6zartcrnneyx97kzefhes3quqzmml
+  encrypted_regex: ^(data|stringData)$
+  lastmodified: "2026-12-02T00:51:27Z"
+  mac: ENC[AES256_GCM,data:ZuMuMMKmuhxAo7s9tgDXF3rlEJWaFM+t6pzrzVFgykPb34ZL4rAH7zUdIZNvmcnzED1Ov2CS5nzIFZslRiRLIfFtLsf8b2MzaNZ8ADLUD3QVPV/jW9NmxZWE53q8os0XDi915BY0kQn6A26mLzHm2oY4NS6+B1UDoCqhsWfwfw4=,iv:NbaauY2+oNLeSDQkh2qthTG91+ov2i3s468mrpyAWLE=,tag:93KOgZlGRh9tfP6vah1nqA==,type:str]
+  version: 3.13.3
+stringData:
+  admin-token: ENC[AES256_GCM,data:BbfOck6ECey12K05MD3sG79R3QNHEpHK/SWQHm4tQ6Z9OVW2OYI8imMTdFLJn6jxOLjbs6fW+EcuugpYT89mkQ==,iv:vjx1PZ6Cc+yJizpw96XSTTIHzYpBOEV6L20tKh8Ngpk=,tag:MXRx3JSTl332OSaRGbcJgQ==,type:str]
+  install-token: ENC[AES256_GCM,data:OTNZWNHhKlZ5x/GKMOXuEkClF0pzOgpe1vvAwMhTHc5EJAGdyies/AeIeMJ+dFs89ZMSxEyjthYPXA3i17Pnsw==,iv:uEOi3Yp6/QJesh2DFl4dGsyqcFcPP2mhvfZDs2Q0MiE=,tag:3WIfYFKm4AyYDl91aEfy/A==,type:str]
+type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: music-control-registry
+  namespace: music-control
+sops:
+  age:
+  - enc: |
+      -----BEGIN AGE ENCRYPTED FILE-----
+      YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBoS3lnQStUSnFmRkF4d2hu
+      L2VPclBuWGxiTlJvY0g1aE55RkNDZS9QTVQwCkw2WEhkSTVWTUh2aVlPMVhEZTNV
+      eVJJazltWVdJVm9ydksrYnBVVndTdmsKLS0tIGptTm5ncmp5a1Nrd0F6Qkp5alNZ
+      SGRnZHo2TUZYT2tGUGpqeGwxSzFxS28KC/UHfgmiWnNvchZmLiMkwzYJUsWzUKcI
+      GPVaDYnAp/CQWLaVo5U6wGbq227NSbvTYZu0vhulZEdOfhkVkp9taw==
+      -----END AGE ENCRYPTED FILE-----
+    recipient: age1476pay72mjnw62u77cpxpqyz2969u6zartcrnneyx97kzefhes3quqzmml
+  encrypted_regex: ^(data|stringData)$
+  lastmodified: "2026-12-02T00:51:28Z"
+  mac: ENC[AES256_GCM,data:tqUvCVT9BSc6Nu33c2ZGCk4zqIA5UpEVouVGEHXFjRM6bwYk40MX204ErDFYFLfSWrbScqUv/cby0RgCVyknhnueeqEl7B+gEHI650AEa4OmRwTx0RDO89P71KUQVLl2h3JjUj75g+9YdOjqC/RaXCOT2cmL+R7J/w38XPyLT/s=,iv:lkPkDjsTPmuRkRqLUD+1nOgM1FhcloUqkvA6axZMWz8=,tag:3DXzckeh3segq0yhian1tA==,type:str]
+  version: 3.13.3
+stringData:
+  .dockerconfigjson: ENC[AES256_GCM,data:q9fgwSYDp3JkOu7Ugyr+PHQMud5L8qw9NZIAtY7nEWYn2UzxXqyGnQuuRVpPM2ForgjMPVPATfjzf4lGSzh1EJ6rFUOokBR+5AI6s3F9spV2M2PnbxuKfzOHQKIzIduvQw==,iv:Bs+XHBrCAziOKn5gVWOOykSpTleBC7Yvsyj3WsjEkAM=,tag:NzqX29ZZx3jq5GjPbJMmSg==,type:str]
+type: kubernetes.io/dockerconfigjson
+---
+apiVersion: v1
+kind: Secret
+metadata:
   name: studio-config
   namespace: studio-toolkit
 sops:
@@ -4100,6 +4185,19 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
+  name: music-control
+  namespace: music-control
+spec:
+  ports:
+  - name: http
+    port: 8080
+    targetPort: http
+  selector:
+    app: music-control
+---
+apiVersion: v1
+kind: Service
+metadata:
   name: studio-api
   namespace: studio-toolkit
 spec:
@@ -4147,6 +4245,21 @@ spec:
   resources:
     requests:
       storage: 1Gi
+  storageClassName: rbd-r640
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  annotations:
+    delivery.re8ch.com/issue-ref: https://github.com/re8ch/service-backend/issues/3982
+  name: music-control-data
+  namespace: music-control
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
   storageClassName: rbd-r640
 ---
 apiVersion: v1
@@ -4383,6 +4496,14 @@ spec:
           value: http://127.0.0.1:8188
         - name: COMFY_MODEL
           value: v1-5-pruned-emaonly-fp16.safetensors
+        - name: OAUTH_USER_URL
+          value: http://supabase-identity-auth.supabase-identity.svc:9999/user
+        - name: OAUTH_CLIENT_ID
+          valueFrom:
+            secretKeyRef:
+              key: client-id
+              name: agent-rendering-openoauth
+              optional: true
         - name: HOME
           value: /tmp
         - name: PYTHONDONTWRITEBYTECODE
@@ -4436,6 +4557,11 @@ spec:
         kubernetes.io/hostname: amdwsl-zt
         scheduling.re8ch.com/capability-gpu: amd-rocm-wsl
       terminationGracePeriodSeconds: 60
+      tolerations:
+      - effect: NoSchedule
+        key: scheduling.re8ch.com/capacity-window
+        operator: Equal
+        value: closed
       volumes:
       - hostPath:
           path: /var/lib/comfy-agent
@@ -5244,6 +5370,99 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
+  annotations:
+    delivery.re8ch.com/issue-ref: https://github.com/re8ch/service-backend/issues/3982
+  name: music-control
+  namespace: music-control
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: music-control
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: music-control
+        app.kubernetes.io/part-of: garageband-mcp
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - env:
+        - name: PORT
+          value: "8080"
+        - name: MUSIC_CONTROL_DATA
+          value: /data
+        - name: MUSIC_CONTROL_ALLOWED_ORIGIN
+          value: https://garageband-mcp.pages.dev
+        - name: MUSIC_CONTROL_ADMIN_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: admin-token
+              name: music-control-auth
+        - name: MUSIC_CONTROL_INSTALL_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: install-token
+              name: music-control-auth
+        image: ghcr.io/garageband-mcp/garageband-mcp-control@sha256:b73d53fed8d510588a9d6004a4ed84bd1d5367c5b2593c2fb49e5194b63e272e
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          initialDelaySeconds: 15
+          periodSeconds: 20
+        name: control
+        ports:
+        - containerPort: 8080
+          name: http
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: http
+          initialDelaySeconds: 3
+          periodSeconds: 10
+        resources:
+          limits:
+            cpu: "1"
+            memory: 512Mi
+          requests:
+            cpu: 50m
+            memory: 96Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /data
+          name: data
+        - mountPath: /tmp
+          name: tmp
+      imagePullSecrets:
+      - name: music-control-registry
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      securityContext:
+        fsGroup: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: music-control-data
+      - emptyDir:
+          sizeLimit: 128Mi
+        name: tmp
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
   name: studio-api
   namespace: studio-toolkit
 spec:
@@ -5906,6 +6125,62 @@ spec:
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
+  annotations:
+    delivery.re8ch.com/issue-ref: https://github.com/re8ch/service-backend/issues/3981
+  name: agent-rendering
+  namespace: comfy-agent
+spec:
+  hostnames:
+  - api.re8ch.com
+  parentRefs:
+  - name: re8ch-gateway-canary
+    namespace: kube-system
+    sectionName: api-https
+  rules:
+  - backendRefs:
+    - name: comfyui-agent
+      port: 8080
+    filters:
+    - type: URLRewrite
+      urlRewrite:
+        path:
+          replacePrefixMatch: /
+          type: ReplacePrefixMatch
+    matches:
+    - path:
+        type: PathPrefix
+        value: /rendering
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: music-control
+  namespace: music-control
+spec:
+  hostnames:
+  - api.re8ch.com
+  parentRefs:
+  - name: re8ch-gateway-canary
+    namespace: kube-system
+    sectionName: api-https
+  rules:
+  - backendRefs:
+    - name: music-control
+      port: 8080
+    filters:
+    - type: URLRewrite
+      urlRewrite:
+        path:
+          replacePrefixMatch: /
+          type: ReplacePrefixMatch
+    matches:
+    - path:
+        type: PathPrefix
+        value: /music-control
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
   name: studio-api
   namespace: studio-toolkit
 spec:
@@ -6052,6 +6327,40 @@ spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/name: controlled-cluster-relay
+  policyTypes:
+  - Ingress
+  - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: music-control
+  namespace: music-control
+spec:
+  egress:
+  - ports:
+    - port: 53
+      protocol: UDP
+    - port: 53
+      protocol: TCP
+    to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+    ports:
+    - port: 8080
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      app: music-control
   policyTypes:
   - Ingress
   - Egress

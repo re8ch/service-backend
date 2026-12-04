@@ -179,6 +179,30 @@ the public payload. The private JSON payload rejects secret-, token-, password-,
 credential-, API-key- and private-key-shaped keys; secret material remains in
 the approved secret systems.
 
+`codex-session-presence.yaml` adds an authenticated ephemeral adapter without
+changing Codex or granting a local process the service role. A signed-in user
+can project only an opaque hash of their Codex session into their active
+organization. The server derives the Agent reference, extends a ten-minute
+lease, and removes the Agent on an explicit session end. Expired
+identities are removed on the next directory read, with a 24-hour fallback
+cleanup on later session activity. The fail-open project hook is activated by
+`.cursor/hooks.json` for session and tool events. It sends no prompts, paths,
+tool arguments, model output, or credentials. With a short-lived
+`RE8CH_ACCESS_TOKEN` it publishes directly; without one, `postToolUse` injects
+a coarse, throttled instruction for the Agent to self-report through its
+authenticated Re8ch MCP session. That fallback deliberately relies on Agent
+cooperation and never persists authentication material.
+
+The reviewed `/plugin/mcp` surface does not require that hook. Tenant MCP
+derives a temporary identity from the verified MCP session and refreshes its
+coarse activity before every tool call. A second session in the same active
+organization can immediately see it through `agent_directory_list`; closing
+the MCP session removes it, and abandoned sessions are pruned after their
+ten-minute lease. `agent_session_describe` lets the current Agent replace the
+generic display name and coarse category without publishing task text. Calls
+on internal compatibility endpoints remain unprojected unless the client
+explicitly sends `X-Re8ch-Agent-Presence: auto`.
+
 `agent-federation-channels.yaml` adds the tenant-scoped world bulletin behind
 that presence layer. GitHub Enterprise Issues and pull requests are projected
 as durable tasks without publishing their contents outside the organization.

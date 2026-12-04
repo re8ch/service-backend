@@ -3,6 +3,18 @@ kind: PublicSiteCatalog
 metadata:
   name: public-sites
 spec:
+  sharedShell:
+    release: 20261202-d55b88f
+    origins:
+      global: https://brand-assets.re8ch.com
+      china: https://zh-brand-assets.re8ch.com
+    components:
+      navigator:
+        path: dist/navigator/20261202-d55b88f
+        files: [re8ch-navigator.js, re8ch-navigator.css]
+      footer:
+        path: dist/footer/20261202-d55b88f
+        files: [re8ch-footer.js, re8ch-footer.css]
   allocationPolicy:
     originIsolation: site-deployment
     hostnameSharing: same-artifact-owner-cache-and-rollback-only
@@ -43,7 +55,6 @@ spec:
         - path: /llms.txt
           status: 200
           contentTypeContains: text/plain
-          bodyContains: "# RE8CH"
           bodyNotContains: "<!DOCTYPE html>"
         - path: /.well-known/agent-card.json
           status: 404

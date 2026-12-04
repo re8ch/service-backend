@@ -190,29 +190,44 @@ def test_reviewed_pg_re8ch_role_takeover_rejects_near_matches(drift):
 
 
 @pytest.mark.parametrize("dry_run", [True, False])
-def test_reviewed_supabase_identity_role_takeover_is_exact(dry_run):
+@pytest.mark.parametrize("resource", ["role", "roles", "roles.rbac.authorization.k8s.io"])
+def test_reviewed_supabase_identity_role_takeover_is_exact(dry_run, resource):
     calls = []
 
     def run(argv, **kwargs):
         calls.append((argv, kwargs))
         return completed("role.rbac.authorization.k8s.io/identity-access-domain-supabase-identity")
 
-    manifest = yaml.safe_load((ROOT / "operations/releases/platform-root-seed/identity-access-supabase-identity-executor-access.yaml").read_text())
+    manifest = yaml.safe_load((ROOT / "tests/fixtures/legacy-supabase-identity-executor-role.yaml").read_text())
     service = CloudPlatform(Inventory([NODE_FIXTURE]), OperationRunner(run), kubeconfig="x", ssh_config="y")
-    result = service.kube_resource("apply", "role", namespace="supabase-identity", manifest=manifest, dry_run=dry_run)
+    result = service.kube_resource("apply", resource, namespace="supabase-identity", manifest=manifest, dry_run=dry_run)
 
     argv = calls[0][0]
     assert ("--dry-run=server" in argv) is dry_run
     assert "--force-conflicts" in argv
     assert result["fieldOwnershipTakeover"] == {
         "policy": "root-seed/identity-access-supabase-identity-executor-access",
-        "manifestDigest": "sha256:537d30b7c18da4362b18c822a0fedc51499264b61932c235b2dac1e7830173b8",
+        "manifestDigest": "sha256:ca84858e07129e3a011d027bf150a9f081399ab89b8fd19275691a61e235652c",
     }
 
     manifest["rules"][0]["verbs"].append("list")
     calls.clear()
-    result = service.kube_resource("apply", "role", namespace="supabase-identity", manifest=manifest, dry_run=True)
+    result = service.kube_resource("apply", resource, namespace="supabase-identity", manifest=manifest, dry_run=True)
     assert "--force-conflicts" not in calls[0][0]
+    assert "fieldOwnershipTakeover" not in result
+
+
+@pytest.mark.parametrize("resource", ["rolebinding", "rolesevil", "roles.other.example"])
+def test_reviewed_supabase_identity_role_takeover_rejects_resource_near_matches(resource):
+    calls = []
+    manifest = yaml.safe_load((ROOT / "operations/releases/platform-root-seed/identity-access-supabase-identity-executor-access.yaml").read_text())
+    service = CloudPlatform(Inventory([NODE_FIXTURE]),
+                            OperationRunner(lambda argv, **kwargs: calls.append(argv) or completed("applied")),
+                            kubeconfig="x", ssh_config="y")
+
+    result = service.kube_resource("apply", resource, namespace="supabase-identity", manifest=manifest, dry_run=True)
+
+    assert "--force-conflicts" not in calls[0]
     assert "fieldOwnershipTakeover" not in result
 
 
@@ -581,6 +596,7 @@ server-port = 3014
 @pytest.mark.parametrize("service,namespace,target", [
     ("harbor", "harbor", "harbor-pg-identity-oauth"),
     ("grafana", "observability-system", "grafana-pg-identity-oauth"),
+    ("rendering", "comfy-agent", "agent-rendering-openoauth"),
 ])
 def test_platform_openoauth_projection_has_fixed_service_target(service, namespace, target):
     client_id = "123e4567-e89b-42d3-a456-426614174000"
@@ -928,3 +944,69 @@ def test_endpoint_override_rejects_credentials_and_non_origin_urls(monkeypatch, 
     monkeypatch.setenv("KUBERNETES_SERVER_OVERRIDE", endpoint)
     with pytest.raises(OperationError):
         kubectl_prefix("credential-authority")
+
+
+def test_current_cli_registration_role_does_not_expand_legacy_typed_api_takeover():
+    from runtime import reviewed_role_takeover_policy
+    manifest=yaml.safe_load((ROOT/'operations/releases/platform-root-seed/identity-access-supabase-identity-executor-access.yaml').read_text())
+    assert reviewed_role_takeover_policy(manifest,'re8ch') is None
+
+
+def test_platform_root_access_uses_fixed_reviewed_profile_digest_and_plan(monkeypatch):
+    calls = []
+    source = (ROOT / "operations/releases/platform-root-seed/release-transaction-journal-bootstrap.yaml").read_text()
+    role = next(item for item in yaml.safe_load_all(source)
+                if item and item.get("kind") == "Role" and item["metadata"]["name"] == "main-tenant-runtime-ai-operations")
+    digest = "sha256:" + __import__("hashlib").sha256(
+        (json.dumps([role], sort_keys=True, separators=(",", ":")) + "\n").encode()).hexdigest()
+    contract = yaml.safe_load((
+        ROOT / "contracts/releases/platform-root/release-transaction-journal-access.yaml"
+    ).read_text())
+    assert digest == contract["spec"]["source"]["revision"]
+
+    def github_read(url, **kwargs):
+        if url.endswith("/commits/main"):
+            return {"sha": "a" * 40, "commit": {"verification": {"verified": True}}}
+        return source
+
+    def run(argv, **kwargs):
+        calls.append((argv, kwargs))
+        if "get" in argv:
+            return completed(json.dumps(role))
+        return completed("role.rbac.authorization.k8s.io/main-tenant-runtime-ai-operations")
+
+    monkeypatch.setattr(CloudPlatform, "_github_read", staticmethod(github_read))
+    service = CloudPlatform(Inventory([NODE_FIXTURE]), OperationRunner(run), kubeconfig="x", ssh_config="y")
+    preview = service.apply_platform_root_access("release-transaction-journal-access", digest)
+    assert preview["applied"] is False
+    assert "--dry-run=server" in calls[0][0] and "--force-conflicts" in calls[0][0]
+
+    applied = service.apply_platform_root_access(
+        "release-transaction-journal-access", digest, apply=True, plan_hash=preview["planHash"])
+    assert applied["applied"] is True and applied["readbackVerified"] is True
+    assert "--dry-run=server" not in calls[1][0] and "--force-conflicts" in calls[1][0]
+
+
+def test_platform_root_access_rejects_digest_and_plan_drift(monkeypatch):
+    source = (ROOT / "operations/releases/platform-root-seed/release-transaction-journal-bootstrap.yaml").read_text()
+
+    def github_read(url, **kwargs):
+        if url.endswith("/commits/main"):
+            return {"sha": "b" * 40, "commit": {"verification": {"verified": True}}}
+        return source
+
+    monkeypatch.setattr(CloudPlatform, "_github_read", staticmethod(github_read))
+    service = CloudPlatform(Inventory([NODE_FIXTURE]), OperationRunner(lambda *args, **kwargs: completed()),
+                            kubeconfig="x", ssh_config="y")
+    with pytest.raises(OperationError) as digest_error:
+        service.apply_platform_root_access("release-transaction-journal-access", "sha256:" + "0" * 64)
+    assert digest_error.value.code == "DIGEST_MISMATCH"
+
+    role = next(item for item in yaml.safe_load_all(source)
+                if item and item.get("kind") == "Role" and item["metadata"]["name"] == "main-tenant-runtime-ai-operations")
+    digest = "sha256:" + __import__("hashlib").sha256(
+        (json.dumps([role], sort_keys=True, separators=(",", ":")) + "\n").encode()).hexdigest()
+    with pytest.raises(OperationError) as plan_error:
+        service.apply_platform_root_access(
+            "release-transaction-journal-access", digest, apply=True, plan_hash="0" * 64)
+    assert plan_error.value.code == "PLAN_HASH_REQUIRED"

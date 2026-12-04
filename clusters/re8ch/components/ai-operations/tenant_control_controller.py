@@ -695,7 +695,7 @@ def harbor_project(tenant_ref):
     return tenant_definition(tenant_ref).get("spec", {}).get("harborProjectRef") or tenant_ref
 
 
-PROVIDER_SERVICE_CLASSES = {"database.postgresql.shared.v1", "registry.harbor.v1", "observability.grafana.v1", "application.ledger.v1", "integration.github.enterprise-governance.v1", "infrastructure.ssh-broker.v1", "ai.model-gateway.v1", "collaboration.stalwart.v1", "sandbox.runtime.v1"}
+PROVIDER_SERVICE_CLASSES = {"database.postgresql.shared.v1", "registry.harbor.v1", "observability.grafana.v1", "application.ledger.v1", "application.agent-rendering.v1", "integration.github.enterprise-governance.v1", "infrastructure.ssh-broker.v1", "ai.model-gateway.v1", "collaboration.stalwart.v1", "sandbox.runtime.v1"}
 MULTI_INSTANCE_PROVIDER_CLASSES = {"ai.model-gateway.v1", "collaboration.stalwart.v1", "sandbox.runtime.v1"}
 # Ledger predates the tenant-scoped Harbor naming contract. Keep this migration
 # allowance explicit and finite rather than accepting caller-selected projects.
@@ -721,6 +721,10 @@ def provider_service_spec(tenant_ref, name, request):
     if service_class == "application.ledger.v1":
         if request.get("planRef") != "managed-access" or parameters:
             raise PermissionError("Ledger publishes only the parameterless managed-access plan")
+        return {}
+    if service_class == "application.agent-rendering.v1":
+        if tenant_ref != "re8ch" or request.get("planRef") != "managed-access" or parameters:
+            raise PermissionError("Agent Rendering publishes only the parameterless Re8ch managed-access plan")
         return {}
     if service_class == "database.postgresql.shared.v1":
         if request.get("planRef") != "standard":
@@ -1504,6 +1508,7 @@ class Handler(BaseHTTPRequestHandler):
                         "collaboration.stalwart.v1": ("stalwart-account", "OrganizationUserMailbox"),
                         "sandbox.runtime.v1": ("cubesandbox-runtime", "SandboxRuntimePool"),
                         "application.ledger.v1": ("existing-ledger-access", "ExistingServiceEndpointGrant"),
+                        "application.agent-rendering.v1": ("existing-agent-rendering-access", "ExistingServiceEndpointGrant"),
                         "integration.github.enterprise-governance.v1": ("github-enterprise-governance-workflow", "GitHubEnterpriseGovernanceCapability"),
                         "infrastructure.ssh-broker.v1": ("re8ch-ssh-broker", "AuditedSSHBrokerCapability"),
                     }[service_class]

@@ -70,6 +70,14 @@ spec:
         # the replicated in-cluster Auth Gateway instead of coupling every MCP
         # request directly to the single GoTrue Pod.
         platformSessionURL: http://re8ch-auth-gateway.auth.svc.cluster.local:8080/auth/v2/platform/session
+        # Public AppID and Secret object/key names are desired-state intent.
+        # Enable only after the approved secret broker has provisioned both keys.
+        doubaoAuth:
+          enabled: true
+          appID: db_app_9kIh7uE
+          credentialSecret: tenant-doubao-auth
+          appSecretKey: app-secret
+          tokenEncryptionKey: token-encryption-key
         invocationTokens:
           issuerURL: http://tenant-control-controller.tenant-infrastructure.svc/v1/invocation-tokens
           jwksURL: http://tenant-control-controller.tenant-infrastructure.svc/.well-known/invocation-jwks.json
@@ -255,6 +263,7 @@ spec:
             - {name: re8ch-ai-model-gateway, consumableRef: ai.model-gateway.v1, roleRef: operator, lifecycle: Active}
             - {name: re8ch-sandbox-runtime, consumableRef: sandbox.runtime.v1, roleRef: operator, lifecycle: Active}
             - {name: re8ch-stalwart, consumableRef: collaboration.stalwart.v1, roleRef: operator, lifecycle: Active}
+            - {name: re8ch-agent-rendering, consumableRef: application.agent-rendering.v1, roleRef: operator, lifecycle: Active}
           nativeAccess: true
         - name: tenant-ci
           displayName: Tenant Conformance Canary
@@ -302,6 +311,7 @@ spec:
       # transfers, scans, queries, samples, logs and PostgreSQL activity.
       serviceClasses:
         - application.ledger.v1
+        - application.agent-rendering.v1
         - database.postgresql.shared.v1
         - registry.harbor.v1
         - observability.grafana.v1

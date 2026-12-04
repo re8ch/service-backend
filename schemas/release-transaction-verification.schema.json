@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://re8ch.com/schemas/release-transaction-verification.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "transactionDigest",
+    "attemptId",
+    "observedAt",
+    "readback",
+    "consumerProbe",
+    "negativeAuthorizationProbe",
+    "evidenceRef"
+  ],
+  "properties": {
+    "transactionDigest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "attemptId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "observedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "readback": {
+      "type": "boolean"
+    },
+    "consumerProbe": {
+      "type": "boolean"
+    },
+    "negativeAuthorizationProbe": {
+      "type": "boolean"
+    },
+    "evidenceRef": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "consumer": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "descriptorEpoch",
+            "schemaHash",
+            "tool",
+            "freshSession",
+            "consumerAcknowledged",
+            "invocationPassed",
+            "denialPassed",
+            "catalogComplete",
+            "sessionRef",
+            "invocationRef",
+            "denialRef"
+          ],
+          "properties": {
+            "descriptorEpoch": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "schemaHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "tool": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "freshSession": {
+              "const": true
+            },
+            "consumerAcknowledged": {
+              "const": true
+            },
+            "invocationPassed": {
+              "const": true
+            },
+            "denialPassed": {
+              "const": true
+            },
+            "catalogComplete": {
+              "const": true
+            },
+            "sessionRef": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "invocationRef": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "denialRef": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "schemaHash",
+            "status",
+            "runUid",
+            "runCreatedAt",
+            "startedAt",
+            "observedAt",
+            "transactionDigest",
+            "attemptId",
+            "artifactDigest",
+            "payloadDigest",
+            "clusterBindingDigest",
+            "readbackPassed",
+            "invocationPassed",
+            "denialPassed",
+            "jobUid",
+            "sourceCommit"
+          ],
+          "properties": {
+            "kind": {
+              "const": "release-projection"
+            },
+            "schemaHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "status": {
+              "const": "passed"
+            },
+            "runUid": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "runCreatedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "startedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "observedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "transactionDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "attemptId": {
+              "type": "string",
+              "pattern": "^attempt_[0-9a-f]{64}$"
+            },
+            "artifactDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "payloadDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "clusterBindingDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "readbackPassed": {
+              "const": true
+            },
+            "invocationPassed": {
+              "const": true
+            },
+            "denialPassed": {
+              "const": true
+            },
+            "jobUid": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "sourceCommit": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

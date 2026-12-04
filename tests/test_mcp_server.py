@@ -43,6 +43,16 @@ def test_admin_catalog_has_mutating_tools():
     assert "workspace.status" in names
 
 
+def test_platform_root_access_catalog_is_admin_only_and_fixed():
+    admin_tools = {tool["name"]: tool for tool in server.tool_list(Identity("admin", (server.ADMIN_GROUP,)))}
+    observer_tools = {tool["name"] for tool in server.tool_list(Identity("observer", ())) }
+    assert "platform-root.access.apply" not in observer_tools
+    schema = admin_tools["platform-root.access.apply"]["inputSchema"]
+    assert schema["required"] == ["profile", "digest"]
+    assert schema["properties"]["profile"]["enum"] == ["release-transaction-journal-access"]
+    assert "manifest" not in schema["properties"]
+
+
 def test_dispatch_rechecks_authorization():
     with pytest.raises(OperationError) as caught:
         server.dispatch(service(), "node.ssh.exec", {"name": "test-primary", "argv": ["hostname"]}, Identity("observer", ()))
@@ -112,6 +122,6 @@ def test_user_token_must_target_cloud_platform_client(monkeypatch):
 def test_admin_route_and_oauth_resource_match():
     route = next(item for item in resources() if item["kind"] == "HTTPRoute")
     paths = {match["path"]["value"] for rule in route["spec"]["rules"] for match in rule["matches"]}
-    assert paths == {"/cloud/mcp", "/.well-known/oauth-protected-resource/cloud/mcp"}
+    assert paths == {"/cloud/mcp", "/.well-known/oauth-protected-resource/cloud/mcp", "/v1/gitops/transactions"}
     assert route["spec"]["hostnames"] == ["operate.tools.re8ch.com"]
     assert server.PUBLIC_MCP_URL == "https://operate.tools.re8ch.com/cloud/mcp"

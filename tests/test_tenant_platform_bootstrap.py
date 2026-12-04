@@ -11,17 +11,20 @@ EXACT_PROFILES = {
     'pg-re8ch-exact-access': 'agent-runtime-exact-pg-re8ch-mcp',
     'catalog-runtime-exact-access': 'agent-runtime-exact-catalog-runtime-manager',
     'tenant-service-api-exact-access': 'agent-runtime-exact-tenant-service-api-manager',
+    'doubao-auth-exact-access': 'agent-runtime-exact-doubao-auth',
 }
-ALL_PROFILES = ('seed-access', *EXACT_PROFILES, 'pg-re8ch-credential-access', 'pg-re8ch-admin-credential-access')
+ALL_PROFILES = ('seed-access', 'tenant-plugin-route', *EXACT_PROFILES, 'pg-re8ch-credential-access', 'pg-re8ch-admin-credential-access')
 DOMAIN_ACCESS_PROFILE = 'agent-domain-access'
+AGENT_FEDERATION_ACCESS_PROFILE = 'agent-federation-access'
 TOOLHIVE_DOMAIN_ACCESS_PROFILE = 'toolhive-domain-access'
-ALL_PROFILES = (*ALL_PROFILES, DOMAIN_ACCESS_PROFILE, TOOLHIVE_DOMAIN_ACCESS_PROFILE, 'mailbox-adoption-read')
+ALL_PROFILES = (*ALL_PROFILES, DOMAIN_ACCESS_PROFILE, AGENT_FEDERATION_ACCESS_PROFILE,
+                TOOLHIVE_DOMAIN_ACCESS_PROFILE, 'mailbox-adoption-read')
 
 def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
     text=(ROOT/'.github/workflows/tenant-platform-bootstrap.yml').read_text()
-    assert ('options: [seed-access, pg-re8ch-exact-access, pg-re8ch-credential-access, pg-re8ch-admin-credential-access, '
-            'catalog-runtime-exact-access, tenant-service-api-exact-access, '
-            'agent-domain-access, toolhive-domain-access, mailbox-adoption-read]') in text
+    assert ('options: [seed-access, tenant-plugin-route, pg-re8ch-exact-access, pg-re8ch-credential-access, pg-re8ch-admin-credential-access, '
+            'catalog-runtime-exact-access, tenant-service-api-exact-access, doubao-auth-exact-access, '
+                'agent-domain-access, agent-federation-access, toolhive-domain-access, mailbox-adoption-read]') in text
     assert 'platform-bootstrap-tenant-infrastructure' in text
     assert 'unified_bundle.py' in text and 'gitops artifact push' in text and 'cosign sign' in text
     assert 'operations/releases/ssa_executor.py --observe-only' in text
@@ -37,9 +40,9 @@ def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
             'agent-runtime-domain-tenant-infrastructure') in text
     assert ('rbac.authorization.k8s.io/Role/toolhive-system/'
             'agent-runtime-domain-toolhive-system') in text
-    assert ('seed-access|pg-re8ch-exact-access|pg-re8ch-credential-access|pg-re8ch-admin-credential-access|'
-            'catalog-runtime-exact-access|tenant-service-api-exact-access|'
-            'agent-domain-access|toolhive-domain-access|mailbox-adoption-read') in text
+    assert ('seed-access|tenant-plugin-route|pg-re8ch-exact-access|pg-re8ch-credential-access|pg-re8ch-admin-credential-access|'
+            'catalog-runtime-exact-access|tenant-service-api-exact-access|doubao-auth-exact-access|'
+            'agent-domain-access|agent-federation-access|toolhive-domain-access|mailbox-adoption-read') in text
     assert 'preview_root=' in text and 'apply_root=' in text
     assert 'preview-operation.json' in text and 'apply-operation.json' in text
     assert 'escalate role/pg-re8ch-mcp-upstream-credential' in text
@@ -58,17 +61,27 @@ def test_bootstrap_profiles_are_exact_and_credential_safe():
     credential=docs('operations/releases/tenant-platform-bootstrap/pg-re8ch-credential-access/resources.yaml')
     for name, role_name in EXACT_PROFILES.items():
         exact=exact_profiles[name]
-        assert [(d['kind'],d['metadata']['name']) for d in exact] == [
+        expected = [
             ('ConfigMap',f'ssa-state-{role_name}'),
             ('Role',role_name),
             ('RoleBinding',role_name)]
-        assert exact[2]['roleRef']['name'] == role_name
-        assert exact[2]['subjects'] == [{
+        if name == 'doubao-auth-exact-access':
+            expected.insert(1, ('Secret', 'tenant-doubao-auth'))
+        assert [(d['kind'],d['metadata']['name']) for d in exact] == expected
+        role = next(item for item in exact if item['kind'] == 'Role')
+        binding = next(item for item in exact if item['kind'] == 'RoleBinding')
+        assert binding['roleRef']['name'] == role_name
+        assert binding['subjects'] == [{
             'apiGroup':'rbac.authorization.k8s.io', 'kind':'Group',
             'name':'re8ch:release-executor:agent-runtime'}]
-        assert any(rule['verbs']==['create'] for rule in exact[1]['rules'])
-        assert all('secrets' not in rule['resources'] for rule in exact[1]['rules'])
-        delete_rules=[rule for rule in exact[1]['rules'] if 'delete' in rule['verbs']]
+        assert any(rule['verbs']==['create'] for rule in role['rules'])
+        if name != 'doubao-auth-exact-access':
+            assert all('secrets' not in rule['resources'] for rule in role['rules'])
+        else:
+            secret = next(item for item in exact if item['kind'] == 'Secret')
+            assert secret['type'] == 'Opaque'
+            assert 'data' not in secret and 'stringData' not in secret
+        delete_rules=[rule for rule in role['rules'] if 'delete' in rule['verbs']]
         if name == 'catalog-runtime-exact-access':
             assert delete_rules == [{
                 'apiGroups':[''], 'resources':['persistentvolumeclaims'],
@@ -82,6 +95,16 @@ def test_bootstrap_profiles_are_exact_and_credential_safe():
                                       'resourceNames':['supabase-pg-re8ch-secrets'], 'verbs':['get']}]
     assert credential[1]['subjects']==[{'apiGroup':'','kind':'ServiceAccount','name':'pg-re8ch-mcp',
                                          'namespace':'tenant-infrastructure'}]
+
+    route = docs('operations/releases/tenant-platform-bootstrap/tenant-plugin-route/resources.yaml')
+    assert [(d['kind'], d['metadata']['name']) for d in route] == [('HTTPRoute', 'tenant-plugin-mcp')]
+    assert route[0]['metadata']['namespace'] == 'tenant-infrastructure'
+    assert {match['path']['value'] for rule in route[0]['spec']['rules'] for match in rule['matches']} == {
+        '/tenant-plugin/mcp',
+        '/.well-known/oauth-protected-resource/tenant-plugin/mcp',
+    }
+    assert all(rule['backendRefs'] == [{'name': 'tenant-api', 'port': 80}]
+               for rule in route[0]['spec']['rules'])
 
     catalog=exact_profiles['catalog-runtime-exact-access'][1]
     assert {'apiGroups':['gateway.networking.k8s.io'], 'resources':['httproutes'],
@@ -161,6 +184,9 @@ def test_only_reviewed_existing_roles_allow_ownership_takeover():
         'agent-domain-access':
             'rbac.authorization.k8s.io/Role/tenant-infrastructure/'
             'agent-runtime-domain-tenant-infrastructure',
+            'agent-federation-access':
+                'rbac.authorization.k8s.io/Role/tenant-infrastructure/'
+                'observability-chart-birfucate-metering-agent-federation',
         'toolhive-domain-access':
             'rbac.authorization.k8s.io/Role/toolhive-system/'
             'agent-runtime-domain-toolhive-system',
@@ -168,6 +194,10 @@ def test_only_reviewed_existing_roles_allow_ownership_takeover():
     for name, force_object in allowed.items():
         assert contracts[name]['spec']['authorization'][
             'forceConflictObjects'] == [force_object]
+    assert contracts['mailbox-adoption-read']['spec']['authorization'][
+        'forceConflictObjects'] == [
+            'rbac.authorization.k8s.io/Role/re8ch-default/tenant-api-mailbox-adoption-read']
+    allowed['mailbox-adoption-read'] = ''
     for name, contract in contracts.items():
         if name not in allowed:
             assert 'forceConflictObjects' not in contract['spec']['authorization']
@@ -188,6 +218,7 @@ def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
     assert "'pg-re8ch-mcp-upstream-credential'" in expression
     resources=policies['github-tenant-platform-bootstrap']['spec']['matchConstraints']['resourceRules'][0]['resources']
     assert 'rolebindings' in resources
+    assert 'httproutes' in resources
     validations='\n'.join(item['expression'] for item in
                           policies['github-tenant-platform-bootstrap']['spec']['validations'])
     assert 'stalwart-agent-tools-shadow-v2' in validations
@@ -201,6 +232,10 @@ def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
     assert "'catalog-runtime-mcp'" in validations
     assert "'catalog-runtime-dns-authority'" in validations
     assert "'tenant-service-api-gateway'" in validations
+    assert "object.metadata.name == 'tenant-plugin-mcp'" in validations
+    assert "object.metadata.namespace == 're8ch-default'" in validations
+    assert "object.metadata.name == 'tenant-api-mailbox-adoption-read'" in validations
+    assert "centurion-zenith-mail" in validations
     assert 'agent-runtime-exact-tenant-api-manager' not in validations
     roles={d['metadata']['name']:d for d in items if d['kind']=='Role'}
     assert 'github-pg-re8ch-credential-bootstrap' in roles
@@ -211,11 +246,21 @@ def test_bootstrap_seed_is_exact_and_requires_one_platform_install():
         assert len(bind)==1 and bind[0]['resources']==['roles'] and bind[0].get('resourceNames')
     all_rules=[rule for role in roles.values() for rule in role['rules']]
     assert all('impersonate' not in rule['verbs'] for rule in all_rules)
-    assert all('secrets' not in rule['resources'] for rule in all_rules)
     bootstrap=roles['github-tenant-platform-bootstrap']['rules']
+    secret_rules = [rule for rule in all_rules if 'secrets' in rule['resources']]
+    assert secret_rules == [
+        {'apiGroups':[''], 'resources':['secrets'],
+         'resourceNames':['tenant-doubao-auth'], 'verbs':['get','patch','update']},
+        {'apiGroups':[''], 'resources':['secrets'], 'verbs':['create']},
+    ]
+    assert {'apiGroups':['gateway.networking.k8s.io'], 'resources':['httproutes'],
+            'resourceNames':['tenant-plugin-mcp'], 'verbs':['get','patch']} in bootstrap
+    assert {'apiGroups':['gateway.networking.k8s.io'], 'resources':['httproutes'],
+            'verbs':['create']} in bootstrap
     assert next(rule for rule in bootstrap if rule['resources']==['roles'] and
                 rule.get('resourceNames'))['resourceNames'] == [
-                    *EXACT_PROFILES.values(), 'agent-runtime-domain-tenant-infrastructure']
+                    *EXACT_PROFILES.values(), 'agent-runtime-domain-tenant-infrastructure',
+                    'observability-chart-birfucate-metering-agent-federation']
     assert next(rule for rule in bootstrap if rule['resources']==['rolebindings'] and
                 rule.get('resourceNames'))['resourceNames'] == list(EXACT_PROFILES.values())
 
@@ -225,6 +270,22 @@ def test_authentication_configuration_binds_only_exact_workflow():
     assert "claims.workflow_ref == 're8ch/service-backend/.github/workflows/tenant-platform-bootstrap.yml@refs/heads/main'" in text
     assert "claims.environment == 'platform-bootstrap-tenant-infrastructure'" in text
     assert "['re8ch:platform-bootstrap:tenant-infrastructure']" in text
+
+
+def test_doubao_auth_executor_is_bounded_to_one_secret_and_its_state():
+    items = docs('operations/releases/tenant-platform-bootstrap/doubao-auth-exact-access/resources.yaml')
+    role = next(item for item in items if item['kind'] == 'Role')
+    assert role['rules'] == [
+        {'apiGroups': [''], 'resources': ['configmaps'],
+         'resourceNames': ['ssa-state-agent-runtime-exact-doubao-auth'],
+         'verbs': ['get', 'patch', 'update']},
+        {'apiGroups': [''], 'resources': ['configmaps'], 'verbs': ['create']},
+        {'apiGroups': [''], 'resources': ['secrets'],
+         'resourceNames': ['tenant-doubao-auth'],
+         'verbs': ['get', 'patch', 'update']},
+    ]
+    serialized = yaml.safe_dump(role)
+    assert 'list' not in serialized and 'delete' not in serialized
 
 
 def test_legacy_domain_materializer_tracks_current_postgresql_inventory():
@@ -253,7 +314,13 @@ def test_mailbox_adoption_grant_is_exact_and_read_only():
     assert all(x['metadata']['namespace'] == 're8ch-default' for x in items)
     assert role['rules'] == [{'apiGroups': ['tenancy.re8ch.com'],
         'resources': ['tenantserviceinstances'],
-        'resourceNames': ['centurion-aurora-mail', 'centurion-eclipse-mail'], 'verbs': ['get']}]
+        'resourceNames': [
+            'centurion-aurora-mail', 'centurion-eclipse-mail',
+            'centurion-magnetar-mail', 'centurion-nebula-mail',
+            'centurion-pulsar-mail', 'centurion-quasar-mail',
+            'centurion-redshift-mail', 'centurion-solaris-mail',
+            'centurion-supernova-mail', 'centurion-zenith-mail'],
+        'verbs': ['get']}]
     assert binding['roleRef']['name'] == role['metadata']['name']
-    assert binding['subjects'] == [{'apiGroup': '', 'kind': 'ServiceAccount',
-        'name': 'tenant-api', 'namespace': 'tenant-infrastructure'}]
+    assert binding['subjects'] == [{'kind': 'ServiceAccount', 'name': 'tenant-api',
+        'namespace': 'tenant-infrastructure'}]

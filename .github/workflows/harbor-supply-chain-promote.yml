@@ -1,0 +1,174 @@
+name: harbor-supply-chain-promote
+on:
+  workflow_dispatch:
+    inputs:
+      execute:
+        description: Copy and deploy the reviewed immutable worker
+        required: true
+        default: false
+        type: boolean
+
+permissions: {contents: read}
+concurrency:
+  group: harbor-supply-chain-promote
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    timeout-minutes: 60
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+      packages: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {persist-credentials: false}
+      - name: Read and validate reviewed source lock
+        id: lock
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import re,yaml
+          spec=yaml.safe_load(open('operations/releases/harbor-supply-chain-worker-image.yaml'))['spec']
+          source=spec['source'];revision=spec['sourceRevision'];signer=spec['signer'];issuer=spec['issuer']
+          assert re.fullmatch(r'ghcr\.io/re8ch/harbor-supply-chain-worker@sha256:[0-9a-f]{64}',source)
+          assert re.fullmatch(r'[0-9a-f]{40}',revision)
+          assert re.fullmatch(r'https://github\.com/re8ch/harbor-supply-chain-worker/\.github/workflows/release\.yaml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+',signer)
+          assert issuer == 'https://token.actions.githubusercontent.com'
+          print('source='+source);print('revision='+revision);print('signer='+signer);print('issuer='+issuer)
+          PY
+      - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62 # v3.10.0
+        with: {install-dir: '${{ runner.temp }}/supply-chain-cosign'}
+      - name: Authenticate isolated registries
+        if: inputs.execute
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG="$RUNNER_TEMP/supply-chain-promotion-docker"
+          install -d -m 700 "$DOCKER_CONFIG"
+          printf '{}\n' > "$DOCKER_CONFIG/config.json"
+          echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
+          export BUILDX_CONFIG="${HOME}/.docker/buildx"
+          echo "BUILDX_CONFIG=$BUILDX_CONFIG" >> "$GITHUB_ENV"
+          docker buildx inspect r640-mihomos >/dev/null
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USERNAME" --password-stdin >/dev/null
+          printf '%s' "$HARBOR_PASSWORD" | docker login registry.re8ch.com --username "$HARBOR_USERNAME" --password-stdin >/dev/null
+        env:
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+          HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
+          HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+      - name: Verify, copy, sign and prove immutable identity
+        id: promotion
+        if: inputs.execute
+        env:
+          SOURCE: ${{ steps.lock.outputs.source }}
+          SIGNER: ${{ steps.lock.outputs.signer }}
+          ISSUER: ${{ steps.lock.outputs.issuer }}
+          TARGET_REPOSITORY: registry.re8ch.com/image/re8ch-harbor-supply-chain
+        run: |
+          set -euo pipefail
+          retry() { for attempt in 1 2 3; do timeout --signal=TERM --kill-after=30s 8m "$@" && return 0; status=$?; [[ "$attempt" -lt 3 ]] && sleep "$((attempt*5))"; done; return "$status"; }
+          cosign verify --certificate-identity "$SIGNER" --certificate-oidc-issuer "$ISSUER" "$SOURCE" > source-signature.json
+          staging="$TARGET_REPOSITORY:promotion-${GITHUB_RUN_ID}"
+          retry docker buildx imagetools create --tag "$staging" "$SOURCE"
+          target_digest="$(docker buildx imagetools inspect "$staging" --format '{{json .Manifest.Digest}}' | tr -d '"\n')"
+          [[ "$target_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          immutable="$TARGET_REPOSITORY@$target_digest"
+          source_child="$(docker buildx imagetools inspect "$SOURCE" --format '{{range .Manifest.Manifests}}{{if and (eq .Platform.OS "linux") (eq .Platform.Architecture "amd64")}}{{.Digest}}{{end}}{{end}}')"
+          target_child="$(docker buildx imagetools inspect "$immutable" --format '{{range .Manifest.Manifests}}{{if and (eq .Platform.OS "linux") (eq .Platform.Architecture "amd64")}}{{.Digest}}{{end}}{{end}}')"
+          [[ "$source_child" =~ ^sha256:[0-9a-f]{64}$ ]]; [[ "$target_child" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker buildx imagetools inspect "${SOURCE%@*}@$source_child" --raw | jq '{config:.config.digest,layers:[.layers[].digest]}' > source-content.json
+          docker buildx imagetools inspect "$TARGET_REPOSITORY@$target_child" --raw | jq '{config:.config.digest,layers:[.layers[].digest]}' > target-content.json
+          diff -u source-content.json target-content.json
+          cosign sign --yes "$immutable"
+          cosign verify --certificate-identity "https://github.com/re8ch/service-backend/.github/workflows/harbor-supply-chain-promote.yml@refs/heads/main" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$immutable" > target-signature.json
+          jq -n --arg source "$SOURCE" --arg target "$immutable" --arg sourceRevision '${{ steps.lock.outputs.revision }}' \
+            '{apiVersion:"delivery.re8ch.com/image-promotion/v1alpha1",source:$source,target:$target,sourceRevision:$sourceRevision,identityProof:"exact-config-and-layer-digests",rebuild:false}' > harbor-supply-chain-promotion.json
+          echo "image=$immutable" >> "$GITHUB_OUTPUT"
+      - name: Mint repository-scoped observability authority token
+        if: inputs.execute
+        id: authority-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        with:
+          app-id: ${{ vars.GITOPS_ENTERPRISE_MAINTENANCE_APP_ID }}
+          private-key: ${{ secrets.GITOPS_ENTERPRISE_MAINTENANCE_PRIVATE_KEY }}
+          owner: siren-observer
+          repositories: observability-gitops
+          permission-actions: write
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Check out current observability authority
+        if: inputs.execute
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: siren-observer/observability-gitops
+          token: ${{ steps.authority-token.outputs.token }}
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+          path: observability-authority
+      - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415 # v4
+        if: inputs.execute
+        with: {version: v1.35.0}
+      - name: Materialize verified image in delivery authority
+        if: inputs.execute
+        env:
+          TARGET_IMAGE: ${{ steps.promotion.outputs.image }}
+        run: |
+          python -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
+          python operations/releases/prepare_supply_chain_authority.py \
+            --authority-root observability-authority \
+            --image "$TARGET_IMAGE" \
+            --release-run "https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --source-revision "$GITHUB_SHA"
+      - name: Open signed observability desired-state PR
+        if: inputs.execute
+        id: authority-pr
+        uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7
+        with:
+          token: ${{ steps.authority-token.outputs.token }}
+          path: observability-authority
+          base: main
+          branch: codex/harbor-supply-chain-${{ github.run_id }}
+          sign-commits: true
+          add-paths: |
+            clusters/re8ch/resources.yaml
+            operations/releases/domain-access.yaml
+            operations/releases/domain-cohort.json
+            contracts/**
+            releases/**
+          commit-message: 'chore(registry): advance verified supply-chain worker'
+          title: 'chore(registry): advance verified supply-chain worker'
+          body: |
+            Promoted image: `${{ steps.promotion.outputs.image }}`
+            Promotion run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            Source and target config/layer digests are identical. The worker is
+            deployed only by the bounded observability release contract.
+
+            Tracks re8ch/service-backend#4182
+      - name: Gate, merge and invoke bounded Cloud SSA
+        if: inputs.execute && steps.authority-pr.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ steps.authority-token.outputs.token }}
+          PR: ${{ steps.authority-pr.outputs.pull-request-number }}
+        run: |
+          set -euo pipefail
+          python operations/releases/authority_pr_gate.py --repository siren-observer/observability-gitops --pull-request "$PR"
+          gh pr merge "$PR" --repo siren-observer/observability-gitops --squash
+          test "$(gh pr view "$PR" --repo siren-observer/observability-gitops --json state --jq .state)" = MERGED
+          gh workflow run static-release.yml --repo siren-observer/observability-gitops --ref main \
+            -f mode=publish -f contract=contracts/observability-domain-tenant-infrastructure.yaml -f execute=true
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: inputs.execute
+        with:
+          name: harbor-supply-chain-promotion-${{ github.run_id }}
+          path: |
+            harbor-supply-chain-promotion.json
+            source-signature.json
+            target-signature.json
+          if-no-files-found: error

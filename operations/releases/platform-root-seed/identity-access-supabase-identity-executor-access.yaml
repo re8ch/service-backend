@@ -5,9 +5,9 @@ metadata:
   namespace: supabase-identity
   annotations:
     delivery.re8ch.com/source-repository: re8ch/identity-gitops
-    delivery.re8ch.com/source-revision: b3e0ad8d0b7b7c975225d8caf186ebd4424f5811
+    delivery.re8ch.com/source-revision: 83fe57d3538c2df47e8602a7fb71864f875d8350
     delivery.re8ch.com/source-path: operations/releases/domain-access.yaml
-    delivery.re8ch.com/source-sha256: b0a1e7fa20e212c438c36438e0146ebc4653ba59d1b5903f19462a1cda7dc1af
+    delivery.re8ch.com/source-sha256: 362de95e60cf8fba807149aefa9c3b92c923a8a15802e17c935fcf7f4b2e0d37
 rules:
 - apiGroups:
   - apps
@@ -35,9 +35,12 @@ rules:
   - jobs
   resourceNames:
   - supabase-agent-directory-v2
-  - supabase-agent-federation-dispatch-v1
   - supabase-agent-federation-channels-v1
+  - supabase-agent-federation-dispatch-v1
   - supabase-agent-town-presence-v1
+  - supabase-codex-session-presence-v1
+  - supabase-oauth-application-runtime-v2
+  - supabase-oauth-client-gitops-cli-v1
   verbs:
   - get
   - patch
@@ -55,15 +58,17 @@ rules:
   resourceNames:
   - ssa-state-identity-access-domain-supabase-identity
   - supabase-agent-directory-v2
-  - supabase-agent-federation-dispatch-v1
   - supabase-agent-federation-channels-v1
+  - supabase-agent-federation-dispatch-v1
   - supabase-agent-town-presence-v1
+  - supabase-codex-session-presence-v1
   - supabase-identity-broker-groups-v2
   - supabase-identity-env
   - supabase-identity-kong-config
   - supabase-identity-privacy-v1
   - supabase-multi-organization-memberships-v1
   - supabase-oauth-application-runtime-v2
+  - supabase-oauth-client-gitops-cli-v1
   - supabase-oauth-client-tenant-mcp-v1
   - supabase-oauth-client-toolhive-v1
   - supabase-oauth-clients-access-subscription-v1

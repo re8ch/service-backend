@@ -70,7 +70,7 @@
 | Module | Type | Repository | Direct dependencies |
 | --- | --- | --- | --- |
 | `garageband-mcp` | `mcp-server` | https://github.com/re8ch/garageband-mcp.git | — |
-| `garageband-mcp-site` | `web` | https://github.com/re8ch/garageband-mcp-site.git | garageband-mcp |
+| `garageband-mcp-site` | `web` | https://github.com/garageband-mcp/garageband-mcp-site.git | garageband-mcp |
 
 ## jjklive
 

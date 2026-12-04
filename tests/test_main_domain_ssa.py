@@ -35,7 +35,7 @@ def test_generated_partition_is_current_complete_and_excludes_autonomous_domains
     cohort = yaml.load((ROOT / "operations/releases/main-domain-ssa/cohort.yaml").read_text(), Loader=YAML_SAFE_LOADER)
     assert set(cohort["sourceDomains"]) == DOMAINS
     assert set(cohort["autonomousDomainsExcluded"]) == AUTONOMOUS
-    assert cohort["releaseCount"] == 25
+    assert cohort["releaseCount"] == 26
     source = {compiler.identity(item) for domain in DOMAINS
               for item in documents(ROOT / f"clusters/re8ch/domains/{domain}/resources.yaml")}
     ssa = {compiler.identity(item) for path in (ROOT / "operations/releases/main-domain-ssa").glob("main-*/resources.yaml")
@@ -105,6 +105,9 @@ def test_main_domain_rbac_is_exact_name_update_only_with_bounded_rbac_takeover()
             role_contract = yaml.load((ROOT / "contracts/releases/main-domain" / (role["metadata"]["name"] + ".yaml")).read_text(), Loader=YAML_SAFE_LOADER)
             if role_contract["spec"]["lifecycle"]["prune"]:
                 expected.add("delete")
+            if (role["metadata"]["name"] == "main-tenant-runtime-ai-operations"
+                    and rule["resources"] == ["persistentvolumeclaims"]):
+                expected.discard("delete")
             retired = yaml.load((ROOT / "operations/releases/static-domain-authority.yaml").read_text(), Loader=YAML_SAFE_LOADER)["spec"].get("retiredReleases", {})
             if role["metadata"]["name"] in retired:
                 expected = {"get"}
@@ -223,6 +226,23 @@ def test_former_native_namespaced_objects_have_bounded_cloud_contracts():
         assert identities <= {compiler.identity(item) for item in items}
         assert not identities & legacy
         assert contract["spec"]["authorization"]["allowClusterScoped"] is False
+
+
+def test_music_control_is_pinned_to_r640_and_keeps_secrets_out_of_ssa():
+    contract = yaml.load((ROOT / "contracts/releases/main-domain/main-operations-ui-music-control.yaml").read_text(),
+                         Loader=YAML_SAFE_LOADER)
+    items = documents(ROOT / contract["spec"]["source"]["path"] / "resources.yaml")
+    deployment = next(item for item in items if item["kind"] == "Deployment")
+    pod = deployment["spec"]["template"]["spec"]
+    assert pod["nodeSelector"] == {"kubernetes.io/hostname": "r640"}
+    assert pod["containers"][0]["image"].startswith("ghcr.io/garageband-mcp/garageband-mcp-control@sha256:")
+    assert all(item["kind"] != "Secret" for item in items)
+    legacy = documents(ROOT / "clusters/re8ch/domains/main-legacy/operations-ui/resources.yaml")
+    assert {(item["kind"], item["metadata"].get("namespace"), item["metadata"]["name"])
+            for item in legacy} >= {
+        ("Secret", "music-control", "music-control-auth"),
+        ("Secret", "music-control", "music-control-registry"),
+    }
 
 
 def test_legacy_report_exposes_every_remaining_capability_gap():

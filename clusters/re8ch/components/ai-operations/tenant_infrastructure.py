@@ -76,6 +76,13 @@ CATALOG: dict[str, dict[str, Any]] = {
         "adapter": "existing-ledger-access", "accessUnit": "ExistingServiceEndpointGrant",
         "bindings": ["endpoint:oauth"],
     },
+    "application.agent-rendering.v1": {
+        "plans": ["managed-access"], "regions": ["loudi"],
+        "parameters": set(),
+        "meters": {"gpu_time": "GPU-second", "render_jobs": "job", "artifact_bytes": "byte"},
+        "adapter": "existing-agent-rendering-access", "accessUnit": "ExistingServiceEndpointGrant",
+        "bindings": ["endpoint:oauth", "runtime:gpu-rendering"],
+    },
     "ai.model-gateway.v1": {
         "plans": ["standard", "budgeted"], "regions": ["global", "cn"],
         "parameters": {"models", "tokenBudget", "concurrency", "expiresAt"},

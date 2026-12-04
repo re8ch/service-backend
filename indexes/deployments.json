@@ -12,6 +12,10 @@
     "ref": "farseer"
   },
   {
+    "module": "garageband-mcp-site",
+    "ref": "kubernetes/operations-ui/music-control"
+  },
+  {
     "module": "ledger",
     "ref": "ledger"
   },
