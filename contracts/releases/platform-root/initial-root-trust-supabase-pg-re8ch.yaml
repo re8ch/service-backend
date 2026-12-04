@@ -1,0 +1,58 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-root-trust-supabase-pg-re8ch
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: supabase-pg-re8ch
+  source:
+    renderer: kustomize
+    revision: sha256:897d2384a91fd25aa0d04cb1d3de449a7a147364f1abc4a51ec3a82e080ea8d6
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-trust.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-root-trust-supabase-pg-re8ch
+    resources:
+    - core/ConfigMap
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - github-platform-root-bootstrap
+    - identity-access-domain-supabase-pg-re8ch
+    - ssa-state-platform-root-identity-pg-re8ch-access
+    - ssa-state-platform-root-initial-root-trust-supabase-pg-re8ch
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects:
+    - rbac.authorization.k8s.io/Role/supabase-pg-re8ch/github-platform-root-bootstrap
+    - rbac.authorization.k8s.io/Role/supabase-pg-re8ch/identity-access-domain-supabase-pg-re8ch
+  inventory:
+    digest: sha256:c5d0ef3b10ab2bf46c8b95a1f23a42ec1da56b34490d55fd5a82329b9bda36eb
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
+    stages:
+    - name: storage-class
+      kinds:
+      - ConfigMap
+    - name: cluster-rbac
+      kinds:
+      - Role
+    - name: custom-resources
+      kinds:
+      - RoleBinding

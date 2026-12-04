@@ -51,10 +51,9 @@ For CA/OIDC rotation, stage the reviewed new trust configuration and pinned CA,
 prove the new positive identity and old/wrong identity denials, then retire old
 trust. No credential material belongs in evidence or Git.
 
-Identity OAuth v2 remains dependent on PR #4137 merging and regeneration from its
-reviewed seed; this change does not silently import an unmerged identity grant.
-Runtime seed installation, server admission tests, effective RBAC probes, real
-consumer release, transport outage and break-glass acceptance remain pending.
+Identity OAuth v2 uses the merged, revision-pinned identity executor access seed.
+Its consumer release remains separate from root trust installation and requires
+effective RBAC and migration Job readback.
 
 Local verification: run pytest on tests/test_platform_root_bootstrap.py and
  tests/test_ssa_release_executor.py; run actionlint on the new workflow and
@@ -74,10 +73,36 @@ first creation is part of the separately audited initial establishment, not a
 publisher self-grant. The same Role keeps exact PVC get/patch/update only and no
 PVC delete. Subsequent runtime changes belong to the existing product contract.
 
-The source-only #4153 implementation is not currently published on main and its
-shared-writer Lease intentionally starts disabled. Initial trust establishment
-still requires the expressly authorized platform-owner procedure described above;
+The shared-writer Lease intentionally starts disabled. Initial trust establishment
+uses the signed fixed profiles below and the expressly authorized platform owner;
 a closed Issue or available SSH transport alone does not prove such an operation
 has run. Do not invoke raw kubectl apply, upload arbitrary YAML or manufacture a
 root workflow identity to work around this boundary. Record the initial bounded
 executor operation and ownership hand-back before dispatching this profile.
+
+## Initial root trust and shared writer installation
+
+Publish the nine `initial-root-trust-*` profiles with the existing root publisher.
+Each immutable artifact and successful publisher completion receipt is consumed
+by `platform_root_initial.py plan/apply` on the verified native owner host. Use
+`--approval-ref issue://re8ch/service-backend/3712` and the same audited temporary
+writer-ownership reference; no local YAML, URL, command, namespace or RBAC input
+is accepted. Each apply requires its exact current preview plan hash.
+
+Install these namespace cohorts first: `ai-operations`, `api-conformance-runners`,
+`auth`, `re8ch-default`, `supabase-identity`, `supabase-pg-re8ch`,
+`tenant-infrastructure`, and `toolhive-system`. The `initial-root-trust-cluster`
+cohort is last. Its preview and apply verify all eight cohorts' durable accepted
+state, current source payload digest and exact object readback before enabling
+the admission policy bindings. Within each cohort, state/Lease and access objects
+precede policy guards. The complete disjoint inventory is the canonical union of
+`platform-root-trust.yaml` and `writer-fence-access.yaml`; no source object is
+omitted, including the journal/consumer first-install objects.
+
+The Lease is installed empty and **disabled**. Installation does not activate the
+protocol or claim runtime consumer health. After all writers have adopted the
+protocol and their effective permissions are proven, perform the independently
+reviewed native-owner activation, then return ownership to bounded Cloud SSA.
+An initial profile may replay its accepted digest without object/state writes
+before ownership return; after the fence is enabled, first-install profiles fail
+closed rather than reset it. Runtime root releases use the existing-only channel.

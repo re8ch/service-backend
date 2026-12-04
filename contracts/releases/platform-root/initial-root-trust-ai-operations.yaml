@@ -1,0 +1,71 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-root-trust-ai-operations
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: ai-operations
+  source:
+    renderer: kustomize
+    revision: sha256:802b1670a01c7a96640eba32cc637fe81e5cee38c36704c44d8d3e2337d777b9
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-trust.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-root-trust-ai-operations
+    resources:
+    - apps/Deployment
+    - core/ConfigMap
+    - core/PersistentVolumeClaim
+    - core/Service
+    - core/ServiceAccount
+    - networking.k8s.io/NetworkPolicy
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - github-platform-root-bootstrap
+    - main-tenant-runtime-ai-operations
+    - re8ch-release-journal
+    - ssa-state-platform-root-initial-root-trust-ai-operations
+    - ssa-state-platform-root-release-transaction-journal-access
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects:
+    - rbac.authorization.k8s.io/Role/ai-operations/github-platform-root-bootstrap
+    - rbac.authorization.k8s.io/Role/ai-operations/main-tenant-runtime-ai-operations
+  inventory:
+    digest: sha256:0158bc9715ca99c4c36d5b706d00c5d0f36f8c33ea857ddebaf2bf0858790083
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
+    stages:
+    - name: storage-class
+      kinds:
+      - PersistentVolumeClaim
+      - ConfigMap
+      - ServiceAccount
+    - name: cluster-rbac
+      kinds:
+      - Role
+    - name: custom-resources
+      kinds:
+      - RoleBinding
+    - name: runtime
+      kinds:
+      - NetworkPolicy
+      - Service
+      - Deployment

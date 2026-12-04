@@ -1,0 +1,58 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-root-trust-toolhive-system
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: toolhive-system
+  source:
+    renderer: kustomize
+    revision: sha256:698c0f56057b14d4623894fbdda6947b04a01d318e26ad8957c762af2bc4f20b
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-trust.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-root-trust-toolhive-system
+    resources:
+    - core/ConfigMap
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - github-platform-root-bootstrap
+    - github-tenant-platform-bootstrap-toolhive-access
+    - ssa-state-platform-root-initial-root-trust-toolhive-system
+    - ssa-state-platform-root-tenant-toolhive-access
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects:
+    - rbac.authorization.k8s.io/Role/toolhive-system/github-platform-root-bootstrap
+    - rbac.authorization.k8s.io/Role/toolhive-system/github-tenant-platform-bootstrap-toolhive-access
+  inventory:
+    digest: sha256:f2815bcf7efba0a229f5232778d5b6361f258ba569d61f6494af1222e57722c2
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
+    stages:
+    - name: storage-class
+      kinds:
+      - ConfigMap
+    - name: cluster-rbac
+      kinds:
+      - Role
+    - name: custom-resources
+      kinds:
+      - RoleBinding
