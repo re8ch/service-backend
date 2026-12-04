@@ -43,6 +43,35 @@ always_tests:
 # deployable Kustomize root. Keeping these mappings explicit lets CI run their
 # contract tests without treating the path as an unknown, repository-wide risk.
 focused_suites:
+  user-hub-runtime:
+    paths:
+    - operations/releases/prepare_user_hub.py
+    - operations/releases/user_hub_image.py
+    - operations/releases/materialize_user_hub.py
+    - operations/releases/verify_user_hub_container.py
+    - operations/releases/verify_user_hub_public.py
+    - operations/releases/user_hub_checkpoint.py
+    - operations/releases/user-hub/**
+    - operations/releases/identity_cli_access.py
+    - operations/releases/platform_root_initial.py
+    - operations/releases/platform_root_bootstrap.py
+    - operations/releases/publisher_receipt.py
+    - operations/releases/platform-root-seed/user-hub-runtime-access.yaml
+    - contracts/releases/user-hub-runtime.yaml
+    - contracts/releases/platform-root/initial-user-hub-access.yaml
+    - .github/workflows/user-hub-release.yml
+    - .github/workflows/auth-gateway-runtime-release.yml
+    - tests/test_user_hub_*.py
+    tests:
+    - tests/test_user_hub_payload.py
+    - tests/test_user_hub_runtime.py
+    - tests/test_user_hub_access.py
+    - tests/test_user_hub_checkpoint.py
+    - tests/test_auth_gateway_runtime_release.py
+    - tests/test_identity_cli_access.py
+    - tests/test_platform_root_initial.py
+    - tests/test_platform_root_bootstrap.py
+    - tests/test_publisher_receipt.py
   unit-evidence-consumers:
     paths:
     - tests/test_unit_evidence.py
@@ -176,6 +205,7 @@ domains:
       - clusters/re8ch/components/personal-access/**
       - clusters/re8ch/components/re8ch-business-namespaces/**
       - clusters/re8ch/components/auth/deployments/**
+      - operations/releases/user-hub/runtime/**
       - clusters/re8ch/domains/identity-access/**
     roots:
       - platform/agent-onboarding-runtime
@@ -186,6 +216,7 @@ domains:
       - clusters/re8ch/components/personal-access
       - clusters/re8ch/components/re8ch-business-namespaces
       - clusters/re8ch/components/auth/deployments
+      - operations/releases/user-hub/runtime
       - clusters/re8ch/domains/identity-access
     tests:
       - tests/test_dex_egress.py
@@ -388,6 +419,30 @@ unit_defaults:
   - operations/ci/unit_catalog.py
   - operations/ci/unit_report.py
 validation_units:
+  tests/test_user_hub_checkpoint.py:
+    sources: [operations/releases/user_hub_checkpoint.py, operations/releases/operation_materialize.py, operations/releases/unified_bundle.py]
+    data: [contracts/releases/user-hub-runtime.yaml, operations/releases/user-hub/runtime/**, .github/workflows/auth-gateway-runtime-release.yml]
+    helpers: [tests/test_crd_ownership_handoff.py]
+    tools: [python, kubectl]
+    reuse: never
+  tests/test_user_hub_payload.py:
+    sources: [operations/releases/prepare_user_hub.py, operations/releases/user_hub_image.py]
+    data: [operations/releases/user-hub/payload-lock.json]
+    helpers: []
+    tools: [python, git]
+    reuse: never
+  tests/test_user_hub_runtime.py:
+    sources: [operations/releases/materialize_user_hub.py, operations/releases/user_hub_image.py, operations/releases/verify_user_hub_public.py, operations/releases/unified_bundle.py]
+    data: [operations/releases/user-hub/**, contracts/releases/user-hub-runtime.yaml, .github/workflows/auth-gateway-runtime-release.yml, .github/workflows/user-hub-release.yml]
+    helpers: []
+    tools: [python, git]
+    reuse: never
+  tests/test_user_hub_access.py:
+    sources: [operations/releases/identity_cli_access.py, operations/releases/platform_root_initial.py, operations/releases/ssa_executor.py]
+    data: [operations/releases/platform-root-seed/user-hub-runtime-access.yaml, contracts/releases/platform-root/initial-user-hub-access.yaml, contracts/releases/user-hub-runtime.yaml]
+    helpers: [tests/test_crd_ownership_handoff.py]
+    tools: [python, kubectl]
+    reuse: never
   tests/test_github_diagnostics.py:
     sources: [operations/releases/github_diagnostics.py, operations/releases/github_diagnostics_run.py, operations/releases/github_diagnostics_kubeconfig.py, operations/releases/github_diagnostics_retention.py, operations/releases/job_evidence_logs.py]
     data: []

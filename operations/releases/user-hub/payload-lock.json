@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "delivery.re8ch.com/user-hub-payload/v1",
+  "repository": "re8ch/user-hub",
+  "revision": "47c0285b36e0d60e2f87bcb75c34bd57346e6b84",
+  "validation": {
+    "workflow": ".github/workflows/static-site.yaml",
+    "run": 47239094796,
+    "artifactId": 15789849753,
+    "artifactDigest": "sha256:63a0add3fd67a03f9561bd40a468286e7cb9e6dce75adf186e039ec89a6382d6",
+    "job": "build",
+    "jobId": 144725735821,
+    "jobConclusion": "success",
+    "runConclusion": "failure"
+  },
+  "publicTreeDigest": "sha256:92e9f45ec4d4fa3f6aaa0bf12dc9ee7e95b83b731f4b03ec4f51319dd2e119a2",
+  "configurationDigests": {
+    "Dockerfile": "sha256:bd99fd44d0a85c8287044d79d5527e2c48836a927a2ab4de8fd572bc6fe552cd",
+    "nginx-main.conf": "sha256:b0a19a10b3633033f1c67653a308c91e32d537379453face72ec658febc07cc3",
+    "nginx.conf": "sha256:05f9a5b0ff3e4b53b1770c359c0f76fb80d5486af8715cccd4ef8ec7612b341b",
+    "scripts/publish_cos.py": "sha256:8d8afae71f4c477cb3551e627ad9c9c5d6b78ab1651a742dd1a74128456790a5"
+  },
+  "packaging": {
+    "preparedTreeDigest": "sha256:dbe7c9bf009bc5c8dc489fb4738d3a66734385a53aaa90fc9c204f18573ef1d7",
+    "indexDigest": "sha256:7761e4dcbc2619a1e77aeb6a01a3bee90cc6a7665c3b75dc5ee55ce38a55687a",
+    "appDigest": "sha256:3216d990f9068e181f14da295018e73e34e73d61545b3d077a7462847a509a1f",
+    "webroot": "/usr/share/nginx/user-hub-release",
+    "preparedConfigurationDigests": {
+      "Dockerfile": "sha256:d3380b84e9c2a7eb92227bc41290f3dc1bef68f6d2fa95a69882c49ed470d7c2",
+      "nginx-main.conf": "sha256:b0a19a10b3633033f1c67653a308c91e32d537379453face72ec658febc07cc3",
+      "nginx.conf": "sha256:9a47d74ccb308a02b664b8c6f83018e3d615b42e744e5bbb4946d357f7f57cad"
+    },
+    "buildConfigDigest": "sha256:2ce1dc31041ba7c844a1d2395ad9297f62404b6afb1582c2f9f59e3b31a8f6ad",
+    "criticalFiles": {
+      "index.html": "sha256:7761e4dcbc2619a1e77aeb6a01a3bee90cc6a7665c3b75dc5ee55ce38a55687a",
+      "app.js": "sha256:3216d990f9068e181f14da295018e73e34e73d61545b3d077a7462847a509a1f",
+      "platform-users.js": "sha256:eaa6422c0e284f7eddd35bd11ba65620964e8e47d5ea4cff1392920d53eabfde",
+      "qrcode.js": "sha256:79ec86f82856005b1c887905cfccfcfbec3821ca61c7fd5a952faa5f778f791c",
+      "style.css": "sha256:2959f8a6923185d5b258442e032a7f3548e73a5f4ef21da4872823406c134bc2"
+    }
+  }
+}
