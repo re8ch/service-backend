@@ -30,13 +30,13 @@ func custodyFixture(t *testing.T) (*server, identity, agentCustodyInput, *map[st
 		if strings.Contains(path, "tenantserviceinstances/") {
 			name := path[strings.LastIndex(path, "/")+1:]
 			spec := map[string]any{"tenantRef": target.Tenant, "lifecycle": "Requested", "serviceClass": "sandbox.runtime.v1"}
-			status := map[string]any{"phase": "Ready", "access": map[string]any{"providerSandboxId": target.SandboxID}}
+			status := map[string]any{"phase": "Ready", "observedGeneration": float64(1), "access": map[string]any{"providerSandboxId": target.SandboxID}}
 			if name == boundary.Mailbox {
 				spec["serviceClass"] = "collaboration.stalwart.v1"
 				spec["parameters"] = map[string]any{"identityUserRef": target.UserID}
 				status["access"] = map[string]any{"email": target.Email}
 			}
-			return map[string]any{"metadata": map[string]any{"uid": target.UID, "labels": map[string]any{"tenancy.re8ch.com/tenant": target.Tenant}}, "spec": spec, "status": status}, nil
+			return map[string]any{"metadata": map[string]any{"uid": target.UID, "generation": float64(1), "labels": map[string]any{"tenancy.re8ch.com/tenant": target.Tenant}}, "spec": spec, "status": status}, nil
 		}
 		switch method {
 		case http.MethodGet:
@@ -189,5 +189,88 @@ func TestCustodySealingExpiryInterleaveCompensatesAndRechecksLateWrites(t *testi
 	}
 	if filePresent || refreshActive || revokeCalls != 3 {
 		t.Fatal("revoked receipt skipped residual cleanup", revokeCalls)
+	}
+}
+
+func TestCustodyInvalidatedSandboxRejectsUseButAllowsRevocation(t *testing.T) {
+	_, _, in, _, _ := custodyFixture(t)
+	original := agentCustodyKube
+	agentCustodyKube = func(ctx context.Context, method, path string, payload any) (map[string]any, error) {
+		v, err := original(ctx, method, path, payload)
+		if err == nil && strings.HasSuffix(path, "/centurion-aurora") {
+			status := object(v["status"])
+			object(status["access"])["consumable"] = false
+			object(status["access"])["providerState"] = "unknown"
+		}
+		return v, err
+	}
+	if _, err := agentCustodyValidateTargetMode(context.Background(), in.Target, true); err == nil {
+		t.Fatal("invalidated Ready sandbox allowed custody use")
+	}
+	if _, err := agentCustodyValidateTargetMode(context.Background(), in.Target, false); err != nil {
+		t.Fatal("retained cleanup identity did not permit revocation", err)
+	}
+}
+
+func TestCustodyCleanupLifecycleAndOwnership(t *testing.T) {
+	for _, tc := range []struct {
+		lifecycle, phase string
+		allowed          bool
+	}{
+		{"Requested", "Ready", true}, {"Requested", "Failed", true},
+		{"Suspended", "Suspended", true}, {"Deleting", "Deleted", true},
+		{"Unknown", "Failed", false}, {"Deleted", "Deleted", false}, {"", "Ready", false},
+	} {
+		t.Run(tc.lifecycle+"-"+tc.phase, func(t *testing.T) {
+			s, actor, in, _, calls := custodyFixture(t)
+			if _, err := s.agentSessionCustody(context.Background(), actor, in); err != nil {
+				t.Fatal(err)
+			}
+			original := agentCustodyKube
+			agentCustodyKube = func(ctx context.Context, method, path string, payload any) (map[string]any, error) {
+				v, err := original(ctx, method, path, payload)
+				if err == nil && strings.Contains(path, "tenantserviceinstances/") {
+					object(v["spec"])["lifecycle"] = tc.lifecycle
+					if strings.HasSuffix(path, "/centurion-aurora") {
+						status := object(v["status"])
+						status["phase"] = tc.phase
+						object(status["access"])["consumable"] = false
+					}
+				}
+				return v, err
+			}
+			// Neither sealing nor renewal may use this invalidated observation.
+			if _, err := agentCustodyValidateTarget(context.Background(), in.Target); err == nil {
+				t.Fatal("invalidated runtime accepted for use")
+			}
+			in.Action = "revoke"
+			for _, field := range []string{"tenant", "uid", "user", "actor"} {
+				bad, badActor := in, actor
+				switch field {
+				case "tenant":
+					bad.Target.Tenant = "admin"
+				case "uid":
+					bad.Target.UID = "22222222-2222-4222-8222-222222222222"
+				case "user":
+					bad.Target.UserID = "22222222-2222-4222-8222-222222222222"
+				case "actor":
+					badActor.Subject = "other-actor"
+				}
+				if _, err := s.agentSessionCustody(context.Background(), badActor, bad); err == nil {
+					t.Fatal("cleanup accepted mismatched " + field)
+				}
+			}
+			if *calls != 0 {
+				t.Fatal("rejected cleanup reached provider")
+			}
+			r, err := s.agentSessionCustody(context.Background(), actor, in)
+			if tc.allowed {
+				if err != nil || r.State != "revoked" || *calls != 1 {
+					t.Fatal("cleanup not executed", r, err, *calls)
+				}
+			} else if err == nil || *calls != 0 {
+				t.Fatal("unknown lifecycle reached cleanup", err, *calls)
+			}
+		})
 	}
 }
