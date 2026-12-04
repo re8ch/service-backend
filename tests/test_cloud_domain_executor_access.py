@@ -225,7 +225,7 @@ def test_open_oauth_release_has_exact_configmap_and_route_access():
     identity = next(item for item in ledger['sources'] if item['repository'] == 're8ch/identity-gitops')
     assert identity == {
         'repository': 're8ch/identity-gitops',
-        'revision': 'ff73e7247ccd1262c7de7f78200b6432b432c265',
+        'revision': '83fe57d3538c2df47e8602a7fb71864f875d8350',
         'path': 'operations/releases/domain-access.yaml',
         'sha256': '362de95e60cf8fba807149aefa9c3b92c923a8a15802e17c935fcf7f4b2e0d37',
     }
@@ -282,7 +282,7 @@ def test_supabase_identity_root_seed_is_exact_and_source_locked():
         'Role', 'supabase-identity', 'identity-access-domain-supabase-identity')
     assert role['metadata']['annotations'] == {
         'delivery.re8ch.com/source-repository': 're8ch/identity-gitops',
-        'delivery.re8ch.com/source-revision': 'ff73e7247ccd1262c7de7f78200b6432b432c265',
+        'delivery.re8ch.com/source-revision': '83fe57d3538c2df47e8602a7fb71864f875d8350',
         'delivery.re8ch.com/source-path': 'operations/releases/domain-access.yaml',
         'delivery.re8ch.com/source-sha256': '362de95e60cf8fba807149aefa9c3b92c923a8a15802e17c935fcf7f4b2e0d37',
     }
