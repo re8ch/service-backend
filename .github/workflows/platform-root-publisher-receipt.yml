@@ -1,0 +1,65 @@
+name: platform-root-publisher-receipt
+on:
+  workflow_run:
+    workflows: [platform-root-bootstrap]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      publisher_run:
+        description: Completed successful fixed-profile publisher run with structured evidence
+        required: true
+        type: string
+permissions: {contents: read}
+jobs:
+  attest:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && contains(fromJSON('["platform-root-bootstrap / initial-journal-install","platform-root-bootstrap / initial-projection-consumer","platform-root-bootstrap / initial-projection-controller","platform-root-bootstrap / initial-broker-network","platform-root-bootstrap / initial-conformance-crd-handoff"]'), github.event.workflow_run.display_title)))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {contents: read, actions: read, packages: write, id-token: write}
+    concurrency:
+      group: platform-root-receipt-${{ github.event.workflow_run.id || inputs.publisher_run }}
+      cancel-in-progress: false
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62
+    - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    - id: select
+      name: Authenticate the completed publisher and select its exact evidence
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        PUBLISHER_RUN: ${{ github.event.workflow_run.id || inputs.publisher_run }}
+      run: |
+        set -euo pipefail
+        python operations/releases/publisher_receipt.py select --run "$PUBLISHER_RUN" \
+          --output "$RUNNER_TEMP/publisher-run.json" >> "$GITHUB_OUTPUT"
+        echo "run=$PUBLISHER_RUN" >> "$GITHUB_OUTPUT"
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: ${{ steps.select.outputs.artifact }}
+        path: ${{ runner.temp }}/publication
+        repository: re8ch/service-backend
+        run-id: ${{ steps.select.outputs.run }}
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+    - name: Bind original signed subject to the completed run, then attest
+      run: |
+        set -euo pipefail
+        python operations/releases/publisher_receipt.py predicate --run-file "$RUNNER_TEMP/publisher-run.json" \
+          --evidence "$RUNNER_TEMP/publication" --output "$RUNNER_TEMP/predicate.json"
+        profile="$(jq -r .profile "$RUNNER_TEMP/predicate.json")"
+        digest="$(jq -r .artifactDigest "$RUNNER_TEMP/predicate.json")"
+        revision="$(jq -r .sourceRevision "$RUNNER_TEMP/predicate.json")"
+        subject="ghcr.io/re8ch/service-backend-release/platform-root-$profile@$digest"
+        cosign verify --certificate-identity \
+          'https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main' \
+          --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+          --certificate-github-workflow-sha "$revision" "$subject" >/dev/null
+        cosign attest --yes --type 'https://re8ch.com/attestations/platform-root-publisher-result/v1' \
+          --predicate "$RUNNER_TEMP/predicate.json" "$subject"
