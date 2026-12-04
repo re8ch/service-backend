@@ -24,3 +24,5 @@ RUN addgroup -S re8ch && adduser -S -G re8ch -h /var/lib/re8ch-ai-operations re8
 USER re8ch
 EXPOSE 19443
 ENTRYPOINT ["python3", "/app/ai_operations_mcp.py"]
+
+COPY operations/cloud-platform/native_gitops_auth.py /app/native_gitops_auth.py

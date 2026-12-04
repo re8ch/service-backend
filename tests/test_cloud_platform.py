@@ -198,7 +198,7 @@ def test_reviewed_supabase_identity_role_takeover_is_exact(dry_run, resource):
         calls.append((argv, kwargs))
         return completed("role.rbac.authorization.k8s.io/identity-access-domain-supabase-identity")
 
-    manifest = yaml.safe_load((ROOT / "operations/releases/platform-root-seed/identity-access-supabase-identity-executor-access.yaml").read_text())
+    manifest = yaml.safe_load((ROOT / "tests/fixtures/legacy-supabase-identity-executor-role.yaml").read_text())
     service = CloudPlatform(Inventory([NODE_FIXTURE]), OperationRunner(run), kubeconfig="x", ssh_config="y")
     result = service.kube_resource("apply", resource, namespace="supabase-identity", manifest=manifest, dry_run=dry_run)
 
@@ -946,6 +946,12 @@ def test_endpoint_override_rejects_credentials_and_non_origin_urls(monkeypatch, 
         kubectl_prefix("credential-authority")
 
 
+def test_current_cli_registration_role_does_not_expand_legacy_typed_api_takeover():
+    from runtime import reviewed_role_takeover_policy
+    manifest=yaml.safe_load((ROOT/'operations/releases/platform-root-seed/identity-access-supabase-identity-executor-access.yaml').read_text())
+    assert reviewed_role_takeover_policy(manifest,'re8ch') is None
+
+
 def test_platform_root_access_uses_fixed_reviewed_profile_digest_and_plan(monkeypatch):
     calls = []
     source = (ROOT / "operations/releases/platform-root-seed/release-transaction-journal-bootstrap.yaml").read_text()
@@ -953,6 +959,10 @@ def test_platform_root_access_uses_fixed_reviewed_profile_digest_and_plan(monkey
                 if item and item.get("kind") == "Role" and item["metadata"]["name"] == "main-tenant-runtime-ai-operations")
     digest = "sha256:" + __import__("hashlib").sha256(
         (json.dumps([role], sort_keys=True, separators=(",", ":")) + "\n").encode()).hexdigest()
+    contract = yaml.safe_load((
+        ROOT / "contracts/releases/platform-root/release-transaction-journal-access.yaml"
+    ).read_text())
+    assert digest == contract["spec"]["source"]["revision"]
 
     def github_read(url, **kwargs):
         if url.endswith("/commits/main"):

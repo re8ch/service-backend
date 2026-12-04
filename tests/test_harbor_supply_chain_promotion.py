@@ -19,19 +19,16 @@ def test_source_lock_is_immutable_and_reviewed():
     assert spec["issuer"] == "https://token.actions.githubusercontent.com"
 
 
-def test_temporary_worker_release_uses_the_reviewed_source_digest():
-    source = yaml.safe_load((ROOT / "operations/releases/harbor-supply-chain-worker-image.yaml").read_text())["spec"]
+def test_worker_release_uses_last_known_ready_harbor_digest():
     documents = list(yaml.safe_load_all(SUPPLY_CHAIN.read_text()))
     deployment = next(document for document in documents if document.get("kind") == "Deployment")
     worker = next(container for container in deployment["spec"]["template"]["spec"]["containers"] if container["name"] == "worker")
 
-    assert worker["image"] == source["source"]
-    assert worker["image"].startswith("ghcr.io/re8ch/harbor-supply-chain-worker@sha256:")
-    assert deployment["metadata"]["annotations"] == {
-        "delivery.re8ch.com/image-source": "operations/releases/harbor-supply-chain-worker-image.yaml",
-        "delivery.re8ch.com/temporary-registry-exception": "issue-4226",
-        "delivery.re8ch.com/removal-condition": "issue-4213-ready",
-    }
+    assert worker["image"] == (
+        "registry.re8ch.com/image/re8ch-harbor-supply-chain@"
+        "sha256:73c704456496e5f94a087223544f31b28530d0b7992aabc38081455e96d9ed48"
+    )
+    assert "annotations" not in deployment["metadata"]
 
 
 def test_prepare_rejects_unreviewed_image():

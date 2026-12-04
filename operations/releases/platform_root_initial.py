@@ -27,7 +27,9 @@ PROFILES = {
     'initial-journal-install': ('release-transaction-journal-bootstrap.yaml', 'ai-operations'),
     'initial-projection-consumer': ('release-projection-consumer-bootstrap.yaml', 'api-conformance-runners'),
     'initial-conformance-crd-handoff': ('release-projection-controller-bootstrap.yaml', 'api-conformance-system'),
+    'initial-identity-cli-access': ('identity-access-supabase-identity-executor-access.yaml', 'supabase-identity'),
     'initial-broker-network': ('broker-network-bootstrap.yaml', 'tenant-infrastructure'),
+    'initial-user-hub-access': ('user-hub-runtime-access.yaml', 'auth'),
     'initial-projection-controller': ('release-projection-controller-bootstrap.yaml', 'api-conformance-system'),
 }
 REGISTRY = 'oci://ghcr.io/re8ch/service-backend-release/platform-root-'
@@ -39,19 +41,32 @@ STATE_ROOT = Path('/var/lib/re8ch-platform-initial')
 
 BROKER_POLICY = 'networking.k8s.io/NetworkPolicy/tenant-infrastructure/agent-federation-controller'
 
+EXISTING_TARGETS={'initial-broker-network':(BROKER_POLICY,'broker_policy_uid'),
+                  'initial-identity-cli-access':('rbac.authorization.k8s.io/Role/supabase-identity/identity-access-domain-supabase-identity','identity_role_uid'),
+                  'initial-user-hub-access':('rbac.authorization.k8s.io/Role/auth/auth-gateway-runtime-release','user_hub_role_uid')}
+
 
 class Executor(SharedExecutor):
     """The shared executor with one fixed policy's existing-object precondition."""
     def apply(self, objects, field_manager, dry_run, force_objects=None, require_existing=False):
-        if getattr(self, 'initial_profile', None)=='initial-broker-network':
+        profile=getattr(self,'initial_profile',None)
+        if profile in EXISTING_TARGETS:
+            target,attribute=EXISTING_TARGETS[profile]
             guarded=[]
             for item in objects:
-                if object_identity(item)==BROKER_POLICY:
+                if object_identity(item)==target:
                     item=json.loads(json.dumps(item))
-                    if getattr(self,'broker_policy_uid',None):
-                        item['metadata']['uid']=self.broker_policy_uid
-                    item=self.with_existing_versions([item])[0]
-                    self.broker_policy_uid=item['metadata']['uid']
+                    if profile in {'initial-identity-cli-access','initial-user-hub-access'}:
+                        from identity_cli_access import verify_existing
+                        _,observed=verify_existing(self,item,profile)
+                        if getattr(self,attribute,observed['uid'])!=observed['uid']:
+                            raise ValueError('existing identity Role was replaced')
+                        item['metadata'].update(observed)
+                    else:
+                        if getattr(self,attribute,None):
+                            item['metadata']['uid']=getattr(self,attribute)
+                        item=self.with_existing_versions([item])[0]
+                    setattr(self,attribute,item['metadata']['uid'])
                 guarded.append(item)
             objects=guarded
         return super().apply(objects,field_manager,dry_run,force_objects,require_existing)
@@ -73,8 +88,8 @@ def objects(profile):
     elif profile=='initial-projection-consumer':
         expected = {f'{group}/{kind}/api-conformance-runners/release-projection-consumer' for group, kind in
                     [('core','ServiceAccount'), ('rbac.authorization.k8s.io','Role'), ('rbac.authorization.k8s.io','RoleBinding')]}
-    elif profile=='initial-broker-network':
-        expected = {BROKER_POLICY}
+    elif profile in EXISTING_TARGETS:
+        expected = {EXISTING_TARGETS[profile][0]}
     elif profile=='initial-conformance-crd-handoff':
         from crd_ownership_handoff import IDENTITY
         expected={IDENTITY}
@@ -82,6 +97,8 @@ def objects(profile):
         expected = {'apiextensions.k8s.io/CustomResourceDefinition/_/apiconformanceruns.conformance.re8ch.com',
                     'core/ConfigMap/api-conformance-system/api-conformance-code-c7m4gf45g6',
                     'rbac.authorization.k8s.io/Role/api-conformance-system/agent-runtime-domain-api-conformance-system'}
+    if profile=='initial-user-hub-access':
+        expected.add('core/ConfigMap/auth/ssa-state-user-hub-runtime')
     if len(docs) != len(expected) or {object_identity(d) for d in docs} != expected:
         raise ValueError('fixed initial inventory differs')
     state = {'apiVersion':'v1','kind':'ConfigMap','metadata':{
@@ -178,7 +195,7 @@ def owner_target(executor):
 
 def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor):
     if (profile not in PROFILES or not re.fullmatch('sha256:[0-9a-f]{64}',oci_digest)
-            or approval_ref!='issue://re8ch/service-backend/4140'
+            or approval_ref!=('issue://re8ch/service-backend/3797' if profile=='initial-user-hub-access' else 'issue://re8ch/service-backend/4140')
             or not re.fullmatch(r'audit://[A-Za-z0-9/_:-]+',ownership_ref)):
         raise ValueError('fixed initial profile, digest, owner approval and audited ownership reference required')
     value=validate_bundle(profile,artifact/'release.bundle',artifact/'bundle-metadata.json')
@@ -193,10 +210,17 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     completion=verify_completed_receipt(profile,oci_digest,revision,publisher_run,executor.command)
     target=owner_target(executor)
     existing=[]
-    if profile=='initial-broker-network':
-        policy=executor.with_existing_versions([next(d for d in objects(profile) if object_identity(d)==BROKER_POLICY)])[0]
-        executor.broker_policy_uid=policy['metadata']['uid']
-        existing=[{'object':BROKER_POLICY,'uid':executor.broker_policy_uid}]
+    if profile in EXISTING_TARGETS:
+        existing_target,attribute=EXISTING_TARGETS[profile]
+        desired=next(d for d in objects(profile) if object_identity(d)==existing_target)
+        if profile in {'initial-identity-cli-access','initial-user-hub-access'}:
+            from identity_cli_access import verify_existing
+            role_binding,observed=verify_existing(executor,desired,profile)
+            current=json.loads(json.dumps(desired));current['metadata'].update(observed)
+        else:
+            current=executor.with_existing_versions([desired])[0]
+        setattr(executor,attribute,current['metadata']['uid'])
+        existing=[{'object':existing_target,'uid':current['metadata']['uid']}]
     body={'profile':profile,'artifactDigest':oci_digest,'sourceRevision':revision,'publisherRun':publisher_run,
           'approvalRef':approval_ref,'ownershipRef':ownership_ref,'target':target,
           'inventory':[object_identity(d) for d in objects(profile)],
@@ -205,6 +229,8 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
           'executionIdentity':'audited-native-owner','ownershipMode':'owner-reviewed-initial-establishment','publisherIdentity':value['spec']['provenance']['signer']}
     if existing:
         body['existingObjects']=existing
+    if profile in {'initial-identity-cli-access','initial-user-hub-access'}:
+        body['identityAccess']=role_binding
     if profile=='initial-conformance-crd-handoff':
         from crd_ownership_handoff import plan_binding
         body['ownershipHandoff'],observed_stage=plan_binding(executor)
@@ -234,6 +260,8 @@ def readback(executor, profile):
         if desired['kind']=='CustomResourceDefinition':
             if [(v['name'],v.get('schema')) for v in live['spec']['versions']] != [(v['name'],v.get('schema')) for v in desired['spec']['versions']]:
                 raise ValueError('initial CRD schema differs')
+        if profile in {'initial-identity-cli-access','initial-user-hub-access'} and desired['kind']=='Role' and live['metadata']['uid']!=getattr(executor,EXISTING_TARGETS[profile][1],None):
+            raise ValueError('existing identity Role was replaced')
         if desired['kind'] in {'Role','RoleBinding'}:
             for field in ['rules','subjects','roleRef']:
                 if live.get(field) != desired.get(field):
@@ -249,9 +277,9 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     os.environ['KUBECONFIG']=KUBECONFIG
     os.environ.pop('EXECUTOR_AUDIENCE',None)
     executor=executor or Executor()
-    if profile=='initial-broker-network' and type(executor).apply is not Executor.apply:
-        raise ValueError('fixed broker existing-object executor guard is required')
-    if profile=='initial-broker-network':
+    if profile in EXISTING_TARGETS and type(executor).apply is not Executor.apply:
+        raise ValueError('fixed existing-object executor guard is required')
+    if profile in EXISTING_TARGETS:
         executor.initial_profile=profile
     verified_source(revision,publisher_run)
     plan=prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor)
@@ -280,13 +308,14 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
         original_path=root/'original-state.json';atomic_json(original_path,original)
         accepted_before=json.loads(original.get('data',{}).get('accepted-state.json','null'))
         if accepted_before:
-            if profile=='initial-broker-network':
+            if profile in EXISTING_TARGETS:
+                target,attribute=EXISTING_TARGETS[profile]
                 bindings=json.loads(original.get('data',{}).get('initial-existing-objects.json','{}'))
-                if set(bindings)!={BROKER_POLICY} or not isinstance(bindings[BROKER_POLICY],str) or not bindings[BROKER_POLICY]:
-                    raise ValueError('durable existing broker identity binding is missing')
-                if getattr(executor,'broker_policy_uid',bindings[BROKER_POLICY])!=bindings[BROKER_POLICY]:
-                    raise ValueError('accepted broker policy was replaced')
-                executor.broker_policy_uid=bindings[BROKER_POLICY]
+                if set(bindings)!={target} or not isinstance(bindings[target],str) or not bindings[target]:
+                    raise ValueError('durable existing-object identity binding is missing')
+                if getattr(executor,attribute,bindings[target])!=bindings[target]:
+                    raise ValueError('accepted existing object was replaced')
+                setattr(executor,attribute,bindings[target])
             contract_path=ROOT/'contracts/releases/platform-root'/(profile+'.yaml')
             _,accepted_before,_=replay_state(original_path,contract_path)
             if (replay_decision(original_path,contract_path)!='eligible'
@@ -329,15 +358,16 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
         atomic_json(original_path,live)
         patch=root/'state-patch.json'
         state_patch(original_path,root/'apply',release,root/'apply-result.json',patch)
-        if profile=='initial-broker-network':
+        if profile in EXISTING_TARGETS:
+            target,attribute=EXISTING_TARGETS[profile]
             state_patch_value=json.loads(patch.read_text())
-            state_patch_value['data']['initial-existing-objects.json']=json.dumps({BROKER_POLICY:executor.broker_policy_uid},sort_keys=True)
+            state_patch_value['data']['initial-existing-objects.json']=json.dumps({target:getattr(executor,attribute)},sort_keys=True)
             atomic_json(patch,state_patch_value)
         executor.command(['kubectl','patch','configmap',state_name,'-n',namespace,'--type=merge','--patch-file',str(patch)])
         confirmed=json.loads(executor.command(['kubectl','get','configmap',state_name,'-n',namespace,'-o','json']).stdout)
         accepted=json.loads(confirmed['data']['accepted-state.json'])
-        if profile=='initial-broker-network' and json.loads(confirmed['data'].get('initial-existing-objects.json','{}'))!={BROKER_POLICY:executor.broker_policy_uid}:
-            raise ValueError('existing broker identity was not durably read back')
+        if profile in EXISTING_TARGETS and json.loads(confirmed['data'].get('initial-existing-objects.json','{}'))!={EXISTING_TARGETS[profile][0]:getattr(executor,EXISTING_TARGETS[profile][1])}:
+            raise ValueError('existing object identity was not durably read back')
         if accepted['appliedDigest']!=oci_digest:
             raise ValueError('initial accepted digest was not durably read back')
         receipt={**plan,'outcome':'applied','operationId':operation['operationId'],
