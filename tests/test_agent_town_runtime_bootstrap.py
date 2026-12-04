@@ -92,12 +92,21 @@ def test_standard_network_policies_keep_controller_egress_bounded():
     assert "0.0.0.0/0" not in SEED.read_text()
     deployment = next(item for item in items if item["kind"] == "Deployment"
                       and item["metadata"]["name"] == "agent-federation-controller")
-    env = {item["name"]: item.get("value")
-           for item in deployment["spec"]["template"]["spec"]["containers"][0]["env"]}
+    environment = deployment["spec"]["template"]["spec"]["containers"][0]["env"]
+    env = {item["name"]: item.get("value") for item in environment}
     assert env["HTTP_PROXY"] == env["HTTPS_PROXY"] == (
         "http://identity-egress-gitops-headless.egress-fabric.svc.cluster.local:17893"
     )
     assert env["AGENT_FEDERATION_DISPATCH_CONCURRENCY"] == "8"
+    collaboration_secret = next(item for item in environment
+                                if item["name"] == "GITHUB_COLLABORATION_WEBHOOK_SECRET")
+    assert collaboration_secret["valueFrom"]["secretKeyRef"] == {
+        "name": "agent-federation-collaboration-webhook", "key": "secret", "optional": True,
+    }
+    route = next(item for item in items if item["kind"] == "HTTPRoute"
+                 and item["metadata"]["name"] == "agent-federation-github-webhook")
+    paths = [rule["matches"][0]["path"]["value"] for rule in route["spec"]["rules"]]
+    assert paths == ["/hooks/agent-federation/github", "/hooks/agent-federation/github-app"]
     proxy_rule = next(
         rule for rule in controller["spec"]["egress"]
         if rule.get("ports") == [{"port": 17893, "protocol": "TCP"}]

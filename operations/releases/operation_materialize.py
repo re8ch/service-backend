@@ -16,10 +16,15 @@ import yaml
 from unified_bundle import canonical, digest, validate_schema
 from main_domain_profile import replay_provenance
 from cluster_receipt import materialize as materialize_receipt, outbox_key
+from job_evidence import EvidenceStore
 
 
 def state_configmap_name(release_id: str) -> str:
     """Return a stable DNS label for a release's durable executor state."""
+    # The original sandbox authority predates the main-domain state naming.
+    # Preserve its exact reviewed Role resourceName; do not create a second state.
+    if release_id == "api-conformance-runner-projection":
+        return "re8ch-release-state-api-conformance-runner-projection"
     prefix = "ssa-state-"
     candidate = prefix + release_id
     if len(candidate) <= 63:
@@ -80,6 +85,8 @@ def hydrate(configmap: Path, state_dir: Path, release_id: str) -> None:
     data = json.loads(configmap.read_text()).get("data", {})
     (state_dir / "state").mkdir(parents=True, exist_ok=True)
     (state_dir / "results" / release_id).mkdir(parents=True, exist_ok=True)
+    if "job-evidence.json" in data:
+        EvidenceStore(state_dir / "job-evidence" / (release_id + ".sqlite")).restore(json.loads(data["job-evidence.json"]), release_id)
     if "accepted-state.json" in data:
         state = json.loads(data["accepted-state.json"])
         validate_schema(state, "release-accepted-state.schema.json")
@@ -156,6 +163,11 @@ def state_patch(configmap: Path, state_dir: Path, release_id: str, result_path: 
     state_path = state_dir / "state" / f"{release_id}.json"
     original = cm.get("data", {})
     changed = {}
+    evidence_path = state_dir / "job-evidence" / (release_id + ".sqlite")
+    if evidence_path.exists():
+        checkpoint = compact(EvidenceStore(evidence_path).snapshot(release_id))
+        if checkpoint != original.get("job-evidence.json"):
+            changed["job-evidence.json"] = checkpoint
     if state_path.exists():
         state = json.loads(state_path.read_text())
         validate_schema(state, "release-accepted-state.schema.json")

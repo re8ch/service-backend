@@ -125,6 +125,11 @@ separate immutable artifacts. Apply
 revision that reads `workload_subject`; then read back the column and unique
 partial index without selecting connection rows.
 Apply `tenant-runtime-collaboration-provider-credential-v1.sql` before publishing a runtime that reads `provider_credential_ref`. This additive column stores only the provider broker reference; credentials remain broker-owned.
+Apply `tenant-runtime-doubao-auth-v1.sql` with migration name
+`tenant_runtime_doubao_auth_v1_53364ef9` through the same reviewed migration
+preview/apply workflow before enabling Doubao authentication. The tenant
+runtime role receives DML on the three token-protocol tables but never schema
+DDL.
 
 Pigsty remains responsible for database cluster topology, not
 application-schema execution. Git records the SQL, digest, and audit reference

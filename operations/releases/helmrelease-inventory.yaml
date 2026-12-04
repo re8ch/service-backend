@@ -187,7 +187,7 @@ releases:
       namespace: flux-system
   values:
     inlinePresent: true
-    inlineSha256: sha256:38f8a4f09f329872760c2336e99450248bde3e8996a5dea1dce53183f0087e45
+    inlineSha256: sha256:ea9f59bacfbab4db22e0301f1de7de81b5b02673c9d4a1cfd6cb3eefff65dc92
     references: []
   lifecycle:
     install:
@@ -207,7 +207,7 @@ releases:
     dependsOn: []
   maxHistory: null
   serviceAccountName: null
-  declarationSha256: sha256:e5261982ae27127dab331bfd153746bf896ce09db73ff10582330be0a66e0326
+  declarationSha256: sha256:7bb35ab50ddbd4995e941a7c2467daa36e8dc48260802f61ee91567dff34a286
   occurrences:
   - file: clusters/re8ch/domains/observability-metering/resources.yaml
     document: 85
@@ -640,7 +640,7 @@ releases:
   declarationSha256: sha256:996649046f6bd55163f56d4dce965d2f41eb04b6942a7550cd18365a12571a9d
   occurrences:
   - file: clusters/re8ch/domains/tenant-runtime/resources.yaml
-    document: 40
+    document: 44
   - file: platform/runtime-anatomy/release.yaml
     document: 1
   classification:

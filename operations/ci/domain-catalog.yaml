@@ -265,6 +265,8 @@ domains:
       - tests/test_tenant_image_delivery.py
       - tests/test_scheduling_governance.py
       - tests/test_ssa_release_executor.py
+      - tests/test_job_evidence.py
+      - tests/test_github_diagnostics.py
 
   delivery:
     theme: waypoints
@@ -386,6 +388,19 @@ unit_defaults:
   - operations/ci/unit_catalog.py
   - operations/ci/unit_report.py
 validation_units:
+  tests/test_github_diagnostics.py:
+    sources: [operations/releases/github_diagnostics.py, operations/releases/github_diagnostics_run.py, operations/releases/github_diagnostics_kubeconfig.py, operations/releases/github_diagnostics_retention.py, operations/releases/job_evidence_logs.py]
+    data: []
+    helpers: []
+    tools: [python]
+    reuse: candidate
+  tests/test_job_evidence.py:
+    sources:
+    - operations/releases/job_evidence.py
+    data: []
+    helpers: []
+    tools: [python]
+    reuse: candidate
   tests/test_python_sentry.py:
     sources:
     - operations/cloud-platform/**

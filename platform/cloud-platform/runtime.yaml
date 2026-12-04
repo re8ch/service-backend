@@ -26,17 +26,18 @@ spec:
                 topologyKey: kubernetes.io/hostname
       containers:
         - name: runtime
-          image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:c339bc29b30e034b7a662021cbb3406cf17d0508d43617f643a2741112e88796
+          image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:d32564bb98a91b969e47b0898fbc0f1a125505785e583ed3622600c787b2e673
           ports: [{name: mcp, containerPort: 19443}]
           env:
             - {name: SENTRY_DSN, value: "https://2b6b17d602c68bbb6789de55c05afa1a@o4509349085577216.ingest.us.sentry.io/4509349088985088"}
             - {name: SENTRY_ENVIRONMENT, value: production}
-            - {name: SENTRY_RELEASE, value: re8ch-cloud-platform@17a3e424176cfb7a7e2757ba0431a45a7d61610e}
+            - {name: SENTRY_RELEASE, value: re8ch-cloud-platform@ced909cedbd9b044fa398678069705ea52f2cd42}
             - {name: CONFIG_ROOT, value: /etc/re8ch-platform}
             - {name: KUBECONFIG, value: /etc/re8ch-platform/kubeconfig}
             - {name: KUBERNETES_SERVER_OVERRIDE, value: "https://10.250.0.147:6443"}
             - {name: CLUSTER_BINDINGS_FILE, value: /etc/re8ch-cluster-bindings/cluster-bindings.json}
             - {name: WORKSPACE_ROOT, value: /srv/service-backend}
+            - {name: GITOPS_TRANSACTION_ORIGIN, value: "http://re8ch-release-journal.ai-operations.svc.cluster.local:19443"}
             - {name: HYPOTHESIS_STORAGE_DIRECTORY, value: /tmp/hypothesis}
             - {name: OAUTH_AUDIENCE, value: re8ch-cloud-platform-tool}
             # The non-secret PublicEdge origin is rollout-reviewed with this
@@ -111,6 +112,8 @@ spec:
   parentRefs: [{name: re8ch-gateway-canary, namespace: kube-system, sectionName: tools-wildcard-https}]
   hostnames: [operate.tools.re8ch.com]
   rules:
+    - matches: [{path: {type: PathPrefix, value: /v1/gitops/transactions}}]
+      backendRefs: [{name: re8ch-cloud-platform, port: 19443}]
     - matches: [{path: {type: Exact, value: /cloud/mcp}}]
       filters:
         - type: URLRewrite

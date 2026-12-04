@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import sys
+import urllib.parse
 import urllib.error
 import urllib.request
 
@@ -44,6 +45,14 @@ def main() -> int:
     rollback.add_argument("--receipt", required=True)
     rollback.add_argument("--approval", required=True)
     rollback.add_argument("--idempotency-key", required=True)
+    transaction = commands.add_parser("transaction")
+    actions = transaction.add_subparsers(dest="transaction_action", required=True)
+    transaction_status = actions.add_parser("status")
+    transaction_status.add_argument("transaction_id")
+    resume = actions.add_parser("resume")
+    resume.add_argument("transaction_id")
+    resume.add_argument("--digest", required=True)
+    resume.add_argument("--idempotency-key", required=True)
     args = parser.parse_args()
     try:
         if args.command == "apply":
@@ -53,6 +62,14 @@ def main() -> int:
             })
         elif args.command == "status":
             result = call("GET", "/v1/gitops/operations/" + args.operation_id)
+        elif args.command == "transaction":
+            path = "/v1/gitops/transactions/" + urllib.parse.quote(args.transaction_id, safe="")
+            if args.transaction_action == "status":
+                result = call("GET", path)
+            else:
+                result = call("POST", path + "/resume", {
+                    "transactionDigest": args.digest, "idempotencyKey": args.idempotency_key,
+                })
         else:
             result = call("POST", "/v1/gitops/rollbacks", {
                 "apiVersion": "delivery.re8ch.com/gitops-rollback-request/v1alpha1",

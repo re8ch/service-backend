@@ -83,6 +83,9 @@
             "requireExisting": {"type": "boolean", "default": false},
             "allowClusterScoped": {"type": "boolean", "default": false}
             ,"forceConflictObjects": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}
+            ,"ownershipHandoff": {"type":"object","additionalProperties":false,"required":["policyPath","policyDigest"],"properties":{
+              "policyPath":{"const":"operations/releases/platform-root-seed/conformance-crd-handoff-policy.json"},
+              "policyDigest":{"$ref":"#/$defs/digest"}}}
           }
         },
         "inventory": {"type": "object", "additionalProperties": false, "required": ["digest"], "properties": {"digest": {"$ref": "#/$defs/digest"}}},
@@ -144,5 +147,17 @@
       }
     }
   },
+  "allOf": [{
+    "if":{"properties":{"spec":{"properties":{"authorization":{"required":["ownershipHandoff"]}}}}},
+    "then":{"properties":{
+      "metadata":{"properties":{"name":{"const":"platform-root-initial-conformance-crd-handoff"}}},
+      "spec":{"properties":{
+        "authorityDomain":{"const":"platform-root"},"target":{"const":{"cluster":"re8ch","namespace":"api-conformance-system"}},
+        "provenance":{"properties":{"repository":{"const":"re8ch/service-backend"},"workflow":{"const":".github/workflows/platform-root-bootstrap.yml"},"ref":{"const":"refs/heads/main"},"environment":{"const":"release-executor-platform-root"}}},
+        "authorization":{"properties":{"fieldManager":{"const":"re8ch-release/platform-root-initial-projection-controller"},"resources":{"const":["apiextensions.k8s.io/CustomResourceDefinition","core/ConfigMap"]},"objectNames":{"const":["apiconformanceruns.conformance.re8ch.com","ssa-state-platform-root-initial-conformance-crd-handoff"]},"allowClusterScoped":{"const":true},"requireExisting":{"const":false},"forceConflictObjects":{"const":[]}}},
+        "lifecycle":{"properties":{"prune":{"const":false}}}
+      }}
+    }}
+  }],
   "$defs": {"digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}}
 }

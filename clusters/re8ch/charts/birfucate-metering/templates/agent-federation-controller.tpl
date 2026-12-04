@@ -50,6 +50,7 @@ spec:
             - {name: GITHUB_DELIVERY_APP_ID, valueFrom: {secretKeyRef: {name: github-enterprise-delivery-app, key: app-id}}}
             - {name: GITHUB_DELIVERY_PRIVATE_KEY, valueFrom: {secretKeyRef: {name: github-enterprise-delivery-app, key: private-key}}}
             - {name: GITHUB_FEDERATION_WEBHOOK_SECRET, valueFrom: {secretKeyRef: {name: agent-federation-webhook, key: secret, optional: true}}}
+            - {name: GITHUB_COLLABORATION_WEBHOOK_SECRET, valueFrom: {secretKeyRef: {name: agent-federation-collaboration-webhook, key: secret, optional: true}}}
             - {name: AGENT_FEDERATION_REPOSITORIES, value: "re8ch/service-backend"}
             - {name: AGENT_FEDERATION_INTAKE_LABEL, value: agent-town}
             - {name: AGENT_FEDERATION_DISPATCH_CONCURRENCY, value: "8"}
@@ -80,6 +81,11 @@ spec:
         - type: URLRewrite
           urlRewrite: {path: {type: ReplaceFullPath, replaceFullPath: /hooks/github}}
       backendRefs: [{name: agent-federation-controller, port: 80}]
+    - matches: [{path: {type: Exact, value: /hooks/agent-federation/github-app}}]
+      filters:
+        - type: URLRewrite
+          urlRewrite: {path: {type: ReplaceFullPath, replaceFullPath: /hooks/github-app}}
+      backendRefs: [{name: agent-federation-controller, port: 80}]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -91,7 +97,15 @@ spec:
     - from:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
       ports: [{port: 8080, protocol: TCP}]
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ai-operations}}
+          podSelector: {matchLabels: {app: re8ch-release-journal}}
+      ports: [{port: 8080, protocol: TCP}]
   egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ai-operations}}
+          podSelector: {matchLabels: {app: re8ch-release-journal}}
+      ports: [{port: 19443, protocol: TCP}]
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: supabase-identity}}
           podSelector: {matchLabels: {app.kubernetes.io/component: rest}}

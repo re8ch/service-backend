@@ -1,0 +1,50 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-journal-install
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: ai-operations
+  source:
+    renderer: kustomize
+    revision: sha256:31837e197e90e547d90e789ce4e843a353966a558cea517fdc0537b9f772dc35
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/release-transaction-journal-bootstrap.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/main-tenant-runtime-ai-operations
+    resources:
+    - apps/Deployment
+    - core/ConfigMap
+    - core/PersistentVolumeClaim
+    - core/Service
+    - core/ServiceAccount
+    - networking.k8s.io/NetworkPolicy
+    - rbac.authorization.k8s.io/Role
+    objectNames:
+    - main-tenant-runtime-ai-operations
+    - re8ch-release-journal
+    - ssa-state-platform-root-initial-journal-install
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects:
+    - rbac.authorization.k8s.io/Role/ai-operations/main-tenant-runtime-ai-operations
+  inventory:
+    digest: sha256:116ddf2ab7a1f411ff33332b0e908ed79ba49378673d52a55ef1e754c5a628c1
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

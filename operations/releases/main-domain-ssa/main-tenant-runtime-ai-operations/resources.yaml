@@ -45,7 +45,7 @@ spec:
         - name: SENTRY_ENVIRONMENT
           value: production
         - name: SENTRY_RELEASE
-          value: re8ch-cloud-platform@17a3e424176cfb7a7e2757ba0431a45a7d61610e
+          value: re8ch-cloud-platform@ced909cedbd9b044fa398678069705ea52f2cd42
         - name: CONFIG_ROOT
           value: /etc/re8ch-platform
         - name: KUBECONFIG
@@ -56,6 +56,8 @@ spec:
           value: /etc/re8ch-cluster-bindings/cluster-bindings.json
         - name: WORKSPACE_ROOT
           value: /srv/service-backend
+        - name: GITOPS_TRANSACTION_ORIGIN
+          value: http://re8ch-release-journal.ai-operations.svc.cluster.local:19443
         - name: HYPOTHESIS_STORAGE_DIRECTORY
           value: /tmp/hypothesis
         - name: OAUTH_AUDIENCE
@@ -75,7 +77,7 @@ spec:
             secretKeyRef:
               key: token
               name: cluster-infra-service-auth
-        image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:c339bc29b30e034b7a662021cbb3406cf17d0508d43617f643a2741112e88796
+        image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:d32564bb98a91b969e47b0898fbc0f1a125505785e583ed3622600c787b2e673
         livenessProbe:
           httpGet:
             path: /healthz
@@ -201,6 +203,95 @@ spec:
           - key: compat-nodes.yaml
             path: compat-nodes.yaml
           secretName: infrastructure-contracts
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: re8ch-release-journal
+  namespace: ai-operations
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: re8ch-release-journal
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: re8ch-release-journal
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - env:
+        - name: GITOPS_TRANSACTION_ROLE
+          value: journal
+        - name: GITOPS_TRANSACTION_DATABASE
+          value: /var/lib/re8ch-release-journal/transactions.sqlite
+        - name: WORKSPACE_ROOT
+          value: /srv/service-backend
+        - name: CLUSTER_BINDINGS_FILE
+          value: /etc/re8ch-cluster-bindings/cluster-bindings.json
+        - name: OAUTH_AUDIENCE
+          value: re8ch-cloud-platform-tool
+        - name: HYPOTHESIS_STORAGE_DIRECTORY
+          value: /tmp/hypothesis
+        image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:d32564bb98a91b969e47b0898fbc0f1a125505785e583ed3622600c787b2e673
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: api
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        name: journal
+        ports:
+        - containerPort: 19443
+          name: api
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: api
+          initialDelaySeconds: 2
+          periodSeconds: 5
+        resources:
+          limits:
+            cpu: 500m
+            memory: 256Mi
+          requests:
+            cpu: 50m
+            memory: 64Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+        volumeMounts:
+        - mountPath: /var/lib/re8ch-release-journal
+          name: journal
+        - mountPath: /tmp
+          name: tmp
+        - mountPath: /etc/re8ch-cluster-bindings
+          name: bindings
+          readOnly: true
+      imagePullSecrets:
+      - name: harbor-registry-pull
+      securityContext:
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+      serviceAccountName: re8ch-release-journal
+      volumes:
+      - name: journal
+        persistentVolumeClaim:
+          claimName: re8ch-release-journal
+      - emptyDir:
+          medium: Memory
+          sizeLimit: 16Mi
+        name: tmp
+      - configMap:
+          name: cloud-cluster-bindings
+        name: bindings
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -383,6 +474,19 @@ metadata:
   namespace: ai-operations
 ---
 apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: re8ch-release-journal
+  namespace: ai-operations
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  storageClassName: rbd-r640
+---
+apiVersion: v1
 kind: Service
 metadata:
   name: re8ch-cloud-platform
@@ -394,6 +498,19 @@ spec:
     targetPort: mcp
   selector:
     app: re8ch-cloud-platform
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: re8ch-release-journal
+  namespace: ai-operations
+spec:
+  ports:
+  - name: api
+    port: 19443
+    targetPort: api
+  selector:
+    app: re8ch-release-journal
 ---
 apiVersion: v1
 kind: Service
@@ -415,6 +532,13 @@ metadata:
   name: re8ch-cloud-platform
   namespace: ai-operations
 ---
+apiVersion: v1
+automountServiceAccountToken: false
+kind: ServiceAccount
+metadata:
+  name: re8ch-release-journal
+  namespace: ai-operations
+---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -428,6 +552,13 @@ spec:
     namespace: kube-system
     sectionName: tools-wildcard-https
   rules:
+  - backendRefs:
+    - name: re8ch-cloud-platform
+      port: 19443
+    matches:
+    - path:
+        type: PathPrefix
+        value: /v1/gitops/transactions
   - backendRefs:
     - name: re8ch-cloud-platform
       port: 19443
@@ -448,6 +579,36 @@ spec:
     - path:
         type: Exact
         value: /.well-known/oauth-protected-resource/cloud/mcp
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: re8ch-release-journal
+  namespace: ai-operations
+spec:
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: re8ch-cloud-platform
+    ports:
+    - port: 19443
+      protocol: TCP
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: tenant-infrastructure
+      podSelector:
+        matchLabels:
+          app: agent-federation-controller
+    ports:
+    - port: 19443
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      app: re8ch-release-journal
+  policyTypes:
+  - Ingress
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

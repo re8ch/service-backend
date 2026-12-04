@@ -28,7 +28,9 @@ import yaml
 
 from main_domain_profile import profiles, replay_provenance
 from unified_bundle import canonical, digest, object_identity, validate_schema
+from writer_fence import optional_hold, retain_on_failed_result
 from existing_objects import bind_existing, ExistingObjectError, resource_version_conflict
+from job_evidence import EvidenceStore, evidence_id
 
 PROTECTED_KINDS = {"Namespace", "CustomResourceDefinition", "PersistentVolume", "PersistentVolumeClaim", "StorageClass",
                    "CephCluster", "CephFilesystem", "CephBlockPool", "CephFilesystemSubVolumeGroup"}
@@ -222,6 +224,8 @@ class Executor:
         self.cluster_target = None
         self.cluster_release_id = None
         self._self_binding_verified = False
+        self._job_evidence = None
+        self._job_evidence_keys = {}
 
     def bind_cluster_target(self, contract):
         validate_schema(contract, "release-contract.schema.json")
@@ -422,10 +426,20 @@ class Executor:
                 current = self.with_existing_versions([item])[0] if require_existing else item
                 try:
                     self.command(argv, json.dumps(current), timeout=120)
+                    self.record_job_ssa(item, dry_run, "accepted")
                     break
+                except subprocess.TimeoutExpired:
+                    self.record_job_ssa(item, dry_run, "unknown", "timeout")
+                    raise
                 except Rejected as error:
                     if not require_existing or attempt == 2 or not resource_version_conflict(str(error)):
+                        self.record_job_ssa(item, dry_run, "rejected", error.category)
                         raise error.for_object(object_identity(item)) from None
+
+    def record_job_ssa(self, item, dry_run, state, category=None):
+        key = self._job_evidence_keys.get(object_identity(item))
+        if self._job_evidence and key:
+            self._job_evidence.ssa(key, "admission" if dry_run else "apply", state, category)
 
     @staticmethod
     def pointer(value: object, pointer: str) -> object:
@@ -462,6 +476,9 @@ class Executor:
             argv += ["--namespace", ref["namespace"]]
         argv += ["-o", "json"]
         live = json.loads(self.command(argv).stdout)
+        key = self._job_evidence_keys.get(object_identity(item))
+        if ref["kind"] == "Job" and self._job_evidence and key and live.get("metadata", {}).get("uid"):
+            self._job_evidence.observe(key, self._job_evidence_cluster, live["metadata"]["uid"], live)
         for check in matching:
             try:
                 observed = self.pointer(live, check["jsonPointer"])
@@ -647,9 +664,11 @@ class Executor:
         self.bind_cluster_target(contract)
         validate_schema(operation, "release-operation.schema.json")
         store = Store(state_root, operation["releaseId"])
-        with store.lock():
-            return self._reconcile_locked(contract, operation, bundle_path, store, started, verify_signature, stages,
-                                          finalize, current_bundle_path, rollback_stages or set(), observe_only)
+        with store.lock(), optional_hold(self.command, observe_only=observe_only):
+            result = self._reconcile_locked(contract, operation, bundle_path, store, started, verify_signature, stages,
+                                            finalize, current_bundle_path, rollback_stages or set(), observe_only)
+            retain_on_failed_result(result)
+            return result
 
     def _reconcile_locked(self, contract: dict, operation: dict, bundle_path: Path, store: Store,
                           started: dt.datetime, verify_signature: bool, selected_stages: set[str] | None,
@@ -729,6 +748,15 @@ class Executor:
                 raise Rejected(f"unknown bundle stages: {sorted(unknown)}")
             stages = [stage for stage in stages if stage["name"] in selected_stages]
         selected_objects = [by_identity[identity] for stage in stages for identity in stage["inventory"]]
+        self._job_evidence = None
+        self._job_evidence_keys = {}
+        if any(item["kind"] == "Job" for item in selected_objects):
+            self._job_evidence = EvidenceStore(store.root / "job-evidence" / (operation["releaseId"] + ".sqlite"), now=lambda: self.now().isoformat())
+            self._job_evidence.begin(operation, selected_objects)
+            self._job_evidence_cluster = contract["spec"]["target"]["cluster"]
+            self._job_evidence_keys = {
+                object_identity(item): evidence_id(operation["operationId"], item["metadata"]["namespace"], item["metadata"]["name"])
+                for item in selected_objects if item["kind"] == "Job"}
         if contract["spec"]["authorization"].get("requireExisting", False):
             selected_objects = self.with_existing_versions(selected_objects)
             by_identity.update({object_identity(item): item for item in selected_objects})
@@ -807,6 +835,9 @@ class Executor:
             if not finalize:
                 raise Rejected(f"partial stage health failed: {reason}")
             try:
+                # A rollback is a different artifact, not another attempt of this Job.
+                self._job_evidence = None
+                self._job_evidence_keys = {}
                 rollback_digest, reason = self.rollback(
                     previous, manifest, selected_objects, contract, operation, manager, store, reason)
                 outcome, healthy = "rolled-back", True

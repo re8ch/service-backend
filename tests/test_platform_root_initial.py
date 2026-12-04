@@ -1,0 +1,302 @@
+import copy
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'operations/releases'))
+import platform_root_initial as initial
+import platform_root_bootstrap as root
+from unified_bundle import validate_schema
+
+
+@pytest.mark.parametrize('profile', initial.PROFILES)
+def test_fixed_initial_profile_roundtrip(profile, tmp_path):
+    metadata = root.compile_profile(profile, tmp_path)
+    contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
+    validate_schema(contract, 'release-contract.schema.json')
+    assert contract['spec']['authorization']['requireExisting'] is False
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-projection-controller','initial-conformance-crd-handoff'})
+    assert contract['spec']['lifecycle']['prune'] is False
+    assert metadata['payloadDigest'].startswith('sha256:')
+    assert profile not in root.PROFILES
+
+
+def test_reject_arbitrary_profile():
+    with pytest.raises(ValueError):
+        initial.objects('../other')
+
+
+def test_initial_source_tamper_fails_before_mutation(tmp_path):
+    profile = 'initial-projection-consumer'
+    initial.compile_profile(profile, tmp_path)
+    metadata = tmp_path/'bundle-metadata.json'
+    value = json.loads(metadata.read_text())
+    value['payloadDigest'] = 'sha256:'+'0'*64
+    metadata.write_text(json.dumps(value))
+    with pytest.raises(ValueError, match='metadata differs'):
+        initial.validate_bundle(profile, tmp_path/'release.bundle', metadata)
+
+
+def test_owner_and_cluster_are_exact():
+    identity = {'username': 'system:admin', 'extra': {'authentication.kubernetes.io/credential-id': [initial.OWNER_CREDENTIAL]}}
+    binding = json.loads((ROOT/'platform/cloud-platform/cluster-bindings.json').read_text())['clusters']['re8ch']
+    class Fake:
+        def command(self, argv, *args):
+            return SimpleNamespace(stdout=json.dumps({'status': {'userInfo': identity}} if 'create' in argv
+                                                      else {'metadata': {'uid': binding['apiServiceRef']['uid']}}))
+    assert initial.owner_target(Fake())['clusterRef'] == 're8ch'
+    identity['extra']['authentication.kubernetes.io/credential-id'] = ['other']
+    with pytest.raises(ValueError, match='exact reviewed native owner'):
+        initial.owner_target(Fake())
+
+
+def test_wrong_plan_never_creates_local_operation(monkeypatch, tmp_path):
+    monkeypatch.setattr(initial, 'verified_source', lambda *args: None)
+    monkeypatch.setattr(initial, 'prepare', lambda *args: {'planHash': 'sha256:expected'})
+    monkeypatch.setattr(initial, 'STATE_ROOT', tmp_path/'state')
+    with pytest.raises(ValueError, match='exact reviewed current plan'):
+        initial.execute('initial-journal-install', 'digest', 'revision', '1', 'approval', 'ownership', tmp_path,
+                        'sha256:wrong', executor=object())
+    assert not (tmp_path/'state').exists()
+
+
+def test_unknown_inflight_refuses_blind_retry(monkeypatch, tmp_path):
+    monkeypatch.setattr(initial, 'verified_source', lambda *args: None)
+    monkeypatch.setattr(initial, 'prepare', lambda *args: {'planHash': 'sha256:expected'})
+    monkeypatch.setattr(initial, 'STATE_ROOT', tmp_path)
+    state = tmp_path/'initial-journal-install'
+    state.mkdir()
+    (state/'in-flight.json').write_text('{}')
+    with pytest.raises(ValueError, match='do not retry'):
+        initial.execute('initial-journal-install', 'digest', 'revision', '1', 'approval', 'ownership', tmp_path,
+                        'sha256:expected', executor=object())
+
+
+def test_native_entry_uses_only_fixed_digest_pull_and_workflow_cannot_execute():
+    source = (ROOT/'operations/releases/platform_root_initial.py').read_text()
+    assert "parser.error('native plan/apply accepts only a fixed digest pull" in source
+    assert "REGISTRY+args.profile+'@'+args.digest" in source
+    workflow = (ROOT/'.github/workflows/platform-root-bootstrap.yml').read_text()
+    assert "!startsWith(inputs.profile, 'initial-')" in workflow
+
+
+def test_readback_rejects_authority_widening_and_missing_fields():
+    docs = initial.objects('initial-projection-consumer')
+    live = {d['kind']: copy.deepcopy(d) for d in docs}
+    for doc in live.values():
+        doc['metadata']['uid'] = 'fixed-object-uid'
+    class Fake:
+        def command(self, argv):
+            return SimpleNamespace(stdout=json.dumps(live[argv[2]]))
+    assert len(initial.readback(Fake(), 'initial-projection-consumer')) == 4
+    live['Role']['rules'][0]['verbs'].append('list')
+    with pytest.raises(ValueError):
+        initial.readback(Fake(), 'initial-projection-consumer')
+
+
+def test_cli_creates_fixed_pull_output_before_transport(monkeypatch, tmp_path, capsys):
+    calls = []
+    def run(argv, **kwargs):
+        assert argv[:3] == ['gitops', 'artifact', 'pull']
+        assert argv[3] == initial.REGISTRY+'initial-journal-install@sha256:'+'a'*64
+        assert Path(argv[-1]).is_dir()
+        calls.append(argv)
+    monkeypatch.setattr(initial.subprocess, 'run', run)
+    monkeypatch.setattr(initial, 'execute', lambda *args: {'outcome':'planned'})
+    monkeypatch.setattr(sys, 'argv', ['initial', 'plan','--profile','initial-journal-install','--digest','sha256:'+'a'*64])
+    initial.main()
+    assert len(calls) == 1
+    assert json.loads(capsys.readouterr().out)['outcome'] == 'planned'
+
+
+@pytest.mark.parametrize('profile', ['initial-projection-consumer','initial-projection-controller','initial-broker-network'])
+@pytest.mark.parametrize('mutation', [None, 'blocked', 'suspended', 'payloadDigest', 'inventoryDigest', 'clusterRef', 'releaseId', 'acceptedDigest', 'bundleReference','brokerUID','brokerBinding'])
+def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tmp_path, mutation, profile):
+    if mutation in {'brokerUID','brokerBinding'} and profile!='initial-broker-network':
+        pytest.skip('broker-specific durable identity')
+    from unified_bundle import object_identity
+    artifact = tmp_path/'artifact'
+    initial.compile_profile(profile, artifact)
+    live, writes = {}, []
+    if profile=='initial-broker-network':
+        policy=copy.deepcopy(next(d for d in initial.objects(profile) if d['kind']=='NetworkPolicy'))
+        policy['metadata'].update(uid='fixed-uid',resourceVersion='1')
+        live[object_identity(policy)]=policy
+    class Fake(initial.Executor):
+        def command(self, argv, stdin=None, timeout=60):
+            if argv[1] == 'get':
+                kind, name = argv[2:4]
+                found = next((value for value in live.values() if value['kind'].lower() == kind.split('.')[0].lower() and value['metadata']['name'] == name), None)
+                if found is None and '--ignore-not-found' in argv:
+                    return SimpleNamespace(stdout='')
+                assert found is not None, argv
+                if any(arg.startswith('jsonpath=') for arg in argv):
+                    return SimpleNamespace(stdout=found['metadata']['uid']+' '+found['metadata']['resourceVersion'],returncode=0)
+                return SimpleNamespace(stdout=json.dumps(found), returncode=0)
+            if argv[1] == 'apply':
+                desired = json.loads(stdin)
+                if desired['kind']=='NetworkPolicy':
+                    assert desired['metadata']['uid']=='fixed-uid' and desired['metadata']['resourceVersion']=='1'
+                    assert '--force-conflicts' in argv
+                if '--dry-run=server' not in argv:
+                    desired['metadata'].update(uid='fixed-uid',resourceVersion='1')
+                    live[object_identity(desired)] = desired
+                    writes.append(object_identity(desired))
+                return SimpleNamespace(stdout='{}')
+            if argv[1] == 'patch':
+                patch = json.loads(Path(argv[-1]).read_text())
+                found = next(value for value in live.values() if value['kind'] == 'ConfigMap' and value['metadata']['name']==argv[3])
+                found.setdefault('data',{}).update(patch['data'])
+                writes.append('state')
+                return SimpleNamespace(stdout='{}')
+            raise AssertionError(argv)
+    monkeypatch.setattr(initial,'STATE_ROOT',tmp_path/'state')
+    monkeypatch.setattr(initial,'verified_source',lambda *args: None)
+    monkeypatch.setattr(initial,'prepare',lambda *args: {'planHash':'sha256:reviewed'})
+    executor = Fake()
+    args = (profile,'sha256:'+'a'*64,'a'*40,'1','issue://re8ch/service-backend/4140','audit://window',artifact,'sha256:reviewed')
+    first = initial.execute(*args,executor=executor)
+    assert first['outcome'] == 'applied' and first['consumerVerified'] is False
+    state = json.loads(next(v for v in live.values() if v['kind']=='ConfigMap' and 'accepted-state.json' in v.get('data',{}))['data']['accepted-state.json'])
+    assert 'healthyDigest' not in state
+    assert state['acceptedDigest'] == state['appliedDigest'] == args[1]
+    writes.clear()
+    if mutation:
+        if mutation=='brokerUID':
+            live[initial.BROKER_POLICY]['metadata']['uid']='replacement-uid'
+        elif mutation=='brokerBinding':
+            next(v for v in live.values() if v['kind']=='ConfigMap')['data']['initial-existing-objects.json']='{}'
+        else:
+            state[mutation] = True if mutation in {'blocked','suspended'} else ('sha256:'+'b'*64 if mutation.endswith('Digest') else 'different')
+        next(v for v in live.values() if v['kind']=='ConfigMap' and 'accepted-state.json' in v.get('data',{}))['data']['accepted-state.json'] = json.dumps(state)
+        with pytest.raises(Exception):
+            initial.execute(*args,executor=Fake())
+        assert not writes
+        return
+    second = initial.execute(*args,executor=Fake())
+    assert second['outcome'] == 'no-op'
+    assert second['consumerVerified'] is False and second['runtimeHealthVerified'] is False
+    assert not writes
+
+
+def test_controller_seed_reuses_main_snapshot_exact_code_and_crd():
+    import yaml
+    selected = initial.objects('initial-projection-controller')
+    snapshot = {initial.object_identity(d):d for d in yaml.safe_load_all((ROOT/'clusters/re8ch/domains/agent-runtime/resources.yaml').read_text()) if d}
+    for desired in selected:
+        if desired['kind']=='CustomResourceDefinition' or (desired['kind']=='ConfigMap' and 'data' in desired):
+            assert snapshot[initial.object_identity(desired)] == desired
+    role = next(d for d in selected if d['kind']=='Role')
+    assert all(not {'create','delete','*'}.intersection(rule['verbs']) for rule in role['rules'])
+    contract = initial.contract('initial-projection-controller')
+    assert contract['spec']['authorization']['allowClusterScoped'] is True
+    assert contract['spec']['authorization']['forceConflictObjects'] == ['rbac.authorization.k8s.io/Role/api-conformance-system/agent-runtime-domain-api-conformance-system']
+    assert [d['metadata']['name'] for d in selected if not d['metadata'].get('namespace')] == ['apiconformanceruns.conformance.re8ch.com']
+
+
+def test_broker_profile_has_only_exact_policy_and_own_state():
+    import compile_broker_network_seed as seed
+    import yaml
+    seed.generate(check=True)
+    docs=initial.objects('initial-broker-network')
+    assert {initial.object_identity(d) for d in docs}=={
+        initial.BROKER_POLICY,'core/ConfigMap/tenant-infrastructure/ssa-state-platform-root-initial-broker-network'}
+    assert next(d for d in docs if d['kind']=='NetworkPolicy')==yaml.safe_load(seed.compile_seed())
+    value=initial.contract('initial-broker-network')['spec']
+    assert value['target']=={'cluster':'re8ch','namespace':'tenant-infrastructure'}
+    assert value['authorization']['forceConflictObjects']==[initial.BROKER_POLICY]
+    assert value['authorization']['resources']==['core/ConfigMap','networking.k8s.io/NetworkPolicy']
+    assert not value['authorization']['allowClusterScoped'] and not value['lifecycle']['prune']
+    for profile in ['initial-journal-install','initial-projection-consumer','initial-projection-controller']:
+        assert initial.BROKER_POLICY not in {initial.object_identity(d) for d in initial.objects(profile)}
+
+
+@pytest.mark.parametrize('condition',['missing','replaced'])
+def test_broker_existing_object_guard_rejects_before_any_apply(condition):
+    writes=[]
+    class Fake(initial.Executor):
+        def command(self,argv,stdin=None,timeout=60):
+            if argv[1]=='get':
+                if condition=='missing':
+                    raise ValueError('NotFound')
+                return SimpleNamespace(stdout='replacement-uid 2',returncode=0)
+            writes.append(argv)
+            raise AssertionError('mutation must not execute')
+    executor=Fake();executor.initial_profile='initial-broker-network';executor.broker_policy_uid='original-uid'
+    with pytest.raises(Exception,match='missing or replaced'):
+        executor.apply(initial.objects('initial-broker-network'),'fixed-manager',dry_run=False,force_objects={initial.BROKER_POLICY})
+    assert not writes
+
+
+def test_broker_prepare_binds_existing_uid_to_plan_hash(monkeypatch,tmp_path):
+    import publisher_receipt
+    monkeypatch.setattr(publisher_receipt,'verify_completed_receipt',lambda *args:{'runAttempt':1,'receiptPredicateDigest':'sha256:'+'c'*64})
+    profile='initial-broker-network';initial.compile_profile(profile,tmp_path)
+    monkeypatch.setattr(initial,'owner_target',lambda *_:{'clusterRef':'re8ch','apiServiceUID':'reviewed'})
+    current=['original-uid']
+    class Fake(initial.Executor):
+        def command(self,argv,stdin=None,timeout=60):
+            if argv[0]=='cosign':
+                return SimpleNamespace(stdout=json.dumps([{'critical':{'identity':{'docker-reference':(initial.REGISTRY+profile).removeprefix('oci://')},'image':{'docker-manifest-digest':'sha256:'+'a'*64}}}]))
+            assert argv[1]=='get'
+            return SimpleNamespace(stdout=current[0]+' 1',returncode=0)
+    args=(profile,'sha256:'+'a'*64,'a'*40,'1','issue://re8ch/service-backend/4140','audit://window',tmp_path)
+    first=initial.prepare(*args,Fake())
+    current[0]='replacement-uid'
+    second=initial.prepare(*args,Fake())
+    assert first['planHash']!=second['planHash']
+    assert first['existingObjects']==[{'object':initial.BROKER_POLICY,'uid':'original-uid'}]
+
+
+def test_broker_inventory_rejects_cross_namespace(monkeypatch,tmp_path):
+    import yaml
+    source=tmp_path/'operations/releases/platform-root-seed';source.mkdir(parents=True)
+    policy=copy.deepcopy(next(d for d in initial.objects('initial-broker-network') if d['kind']=='NetworkPolicy'))
+    policy['metadata']['namespace']='ai-operations'
+    (source/'broker-network-bootstrap.yaml').write_text(yaml.safe_dump_all([policy]))
+    monkeypatch.setattr(initial,'ROOT',tmp_path)
+    with pytest.raises(ValueError,match='inventory differs'):
+        initial.objects('initial-broker-network')
+
+
+def test_broker_replaced_after_apply_cannot_pass_readback():
+    docs=initial.objects('initial-broker-network')
+    class Fake:
+        broker_policy_uid='original-uid'
+        def command(self,argv):
+            value=copy.deepcopy(next(d for d in docs if d['kind']==argv[2]))
+            value['metadata']['uid']='replacement-uid' if value['kind']=='NetworkPolicy' else 'state-uid'
+            return SimpleNamespace(stdout=json.dumps(value))
+    with pytest.raises(ValueError,match='replaced'):
+        initial.readback(Fake(),'initial-broker-network')
+
+
+def test_prepare_requires_completed_proof_after_artifact_signature(monkeypatch,tmp_path):
+    import publisher_receipt
+    profile='initial-projection-consumer';initial.compile_profile(profile,tmp_path)
+    order=[]
+    class Fake:
+        def command(self,argv,**kwargs):
+            assert argv[:2]==['cosign','verify'];order.append('artifact-signature')
+            return SimpleNamespace(stdout=json.dumps([{'critical':{'identity':{'docker-reference':(initial.REGISTRY+profile).removeprefix('oci://')},'image':{'docker-manifest-digest':'sha256:'+'a'*64}}}]))
+    def completed(*args):
+        assert order==['artifact-signature'];order.append('completed-proof')
+        return {'runAttempt':2,'receiptPredicateDigest':'sha256:'+'c'*64}
+    monkeypatch.setattr(publisher_receipt,'verify_completed_receipt',completed)
+    monkeypatch.setattr(initial,'owner_target',lambda *_:{'clusterRef':'re8ch'})
+    plan=initial.prepare(profile,'sha256:'+'a'*64,'a'*40,'1','issue://re8ch/service-backend/4140','audit://window',tmp_path,Fake())
+    assert order==['artifact-signature','completed-proof']
+    assert plan['publisherRunAttempt']==2 and plan['publisherReceiptDigest']=='sha256:'+'c'*64
+    def reject(*args):raise ValueError('no completed signed proof')
+    monkeypatch.setattr(publisher_receipt,'verify_completed_receipt',reject)
+    with pytest.raises(ValueError,match='completed signed proof'):
+        initial.prepare(profile,'sha256:'+'a'*64,'a'*40,'1','issue://re8ch/service-backend/4140','audit://window',tmp_path,Fake())
+
+
+def test_native_source_verification_has_no_anonymous_api_fallback():
+    source=(ROOT/'operations/releases/platform_root_initial.py').read_text()
+    assert 'api.github.com' not in source and 'urllib.request' not in source

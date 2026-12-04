@@ -8,7 +8,7 @@ on:
       mode:
         description: Tenant CI depth
         type: choice
-        options: [contract, full, cutover, repair-platform-oauth]
+        options: [contract, full, cutover, catalog-probe, repair-platform-oauth]
         default: contract
       hot_reload_tool:
         description: Unique initially absent Catalog tool to observe in cutover mode
@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   tenant-ci:
-    if: github.event_name != 'workflow_dispatch' || !contains(fromJSON('["cutover","repair-platform-oauth"]'), inputs.mode)
+    if: github.event_name != 'workflow_dispatch' || !contains(fromJSON('["cutover","catalog-probe","repair-platform-oauth"]'), inputs.mode)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -81,3 +81,15 @@ jobs:
           name: platform-oauth-repair-${{ github.run_id }}
           path: repair-evidence.json
           if-no-files-found: error
+
+  catalog-probe:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'catalog-probe'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: production
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Invoke direct Catalog with existing organization OAuth custody
+        env:
+          TENANT_ACCESS_TOKEN: ${{ secrets.TENANT_CUTOVER_RE8CH_ACCESS_TOKEN }}
+        run: python3 operations/tenant-provider-acceptance/catalog_probe.py

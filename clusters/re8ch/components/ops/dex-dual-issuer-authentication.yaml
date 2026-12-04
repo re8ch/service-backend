@@ -16,6 +16,7 @@ jwt:
   - issuer:
       url: https://token.actions.githubusercontent.com
       audiences:
+        - https://kube-api.re8ch.com/release-executor-platform-root
         - https://kube-api.re8ch.com/observer
         - https://kube-api.re8ch.com/release-executor-api-conformance
         - https://kube-api.re8ch.com/release-executor-agent-runtime
@@ -136,6 +137,13 @@ jwt:
              claims.event_name == 'workflow_dispatch' &&
              claims.environment in ['release-executor-ceph-infra', 'release-executor-ceph-runtime'] &&
              claims.aud == 'https://kube-api.re8ch.com/' + claims.environment)))
+          || (claims.repository_visibility == 'public' && claims.repository_id == '1367237854' &&
+           claims.repository_owner_id == '283958313' && claims.repository == 're8ch/service-backend' &&
+           claims.ref == 'refs/heads/main' && claims.runner_environment == 'github-hosted' &&
+           claims.event_name == 'workflow_dispatch' &&
+           claims.workflow_ref == 're8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main' &&
+           claims.environment == 'release-executor-platform-root' &&
+           claims.aud == 'https://kube-api.re8ch.com/release-executor-platform-root')
         message: public tokens require the observer or exact protected cloud release route
       - expression: >-
           claims.runner_environment == 'self-hosted' ||
@@ -236,6 +244,13 @@ jwt:
            claims.workflow_ref == 're8ch/service-backend/.github/workflows/tenant-platform-bootstrap.yml@refs/heads/main' &&
            claims.event_name == 'workflow_dispatch' && claims.environment == 'platform-bootstrap-tenant-infrastructure' &&
            claims.aud == 'https://kube-api.re8ch.com/release-executor-tenant-runtime')
+          || (claims.repository_visibility == 'public' && claims.repository_id == '1367237854' &&
+           claims.repository_owner_id == '283958313' && claims.repository == 're8ch/service-backend' &&
+           claims.ref == 'refs/heads/main' && claims.runner_environment == 'github-hosted' &&
+           claims.event_name == 'workflow_dispatch' &&
+           claims.workflow_ref == 're8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main' &&
+           claims.environment == 'release-executor-platform-root' &&
+           claims.aud == 'https://kube-api.re8ch.com/release-executor-platform-root')
         message: hosted execution is limited to protected cloud release workflows
       - expression: >-
           (claims.repository_id == '1367237854' &&
@@ -379,10 +394,28 @@ jwt:
            claims.event_name in ['workflow_dispatch', 'schedule', 'push'] &&
            claims.environment in ['release-reconciler-data-storage', 'release-reconciler-commerce-billing', 'release-reconciler-operations-ui', 'release-reconciler-tenant-runtime'] &&
            claims.aud == 'https://kube-api.re8ch.com/' + claims.environment)
+          || (claims.repository_visibility == 'public' && claims.repository_id == '1367237854' &&
+           claims.repository_owner_id == '283958313' && claims.repository == 're8ch/service-backend' &&
+           claims.ref == 'refs/heads/main' && claims.runner_environment == 'github-hosted' &&
+           claims.event_name == 'workflow_dispatch' &&
+           claims.workflow_ref == 're8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main' &&
+           claims.environment == 'release-executor-platform-root' &&
+           claims.aud == 'https://kube-api.re8ch.com/release-executor-platform-root')
         message: token audience and workflow context must match one reviewed credential contract
+      - expression: >-
+          claims.aud != 'https://kube-api.re8ch.com/release-executor-platform-root' || (claims.repository_visibility == 'public' && claims.repository_id == '1367237854' &&
+           claims.repository_owner_id == '283958313' && claims.repository == 're8ch/service-backend' &&
+           claims.ref == 'refs/heads/main' && claims.runner_environment == 'github-hosted' &&
+           claims.event_name == 'workflow_dispatch' &&
+           claims.workflow_ref == 're8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main' &&
+           claims.environment == 'release-executor-platform-root' &&
+           claims.aud == 'https://kube-api.re8ch.com/release-executor-platform-root')
+        message: platform-root requires the exact protected main workflow identity
     claimMappings:
       username:
         expression: >-
+          claims.aud == 'https://kube-api.re8ch.com/release-executor-platform-root'
+          ? 'github-actions:release-executor-platform-root:' + claims.run_id :
           claims.workflow_ref == 're8ch/service-backend/.github/workflows/tenant-platform-bootstrap.yml@refs/heads/main' &&
           claims.environment == 'platform-bootstrap-tenant-infrastructure'
           ? 'github-actions:platform-bootstrap-tenant-infrastructure:' + claims.run_id :
@@ -426,6 +459,8 @@ jwt:
                                   : 'github-actions:release-artifact-publisher:' + claims.run_id
       groups:
         expression: >-
+          claims.aud == 'https://kube-api.re8ch.com/release-executor-platform-root'
+          ? ['re8ch:release-executor:platform-root'] :
           claims.workflow_ref == 're8ch/service-backend/.github/workflows/tenant-platform-bootstrap.yml@refs/heads/main' &&
           claims.environment == 'platform-bootstrap-tenant-infrastructure'
           ? ['re8ch:platform-bootstrap:tenant-infrastructure'] :

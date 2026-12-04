@@ -13,6 +13,9 @@ ROOTS = (
 )
 
 CLOUD_JOBS = {
+    ".github/workflows/crd-handoff-api.yml": {"api-semantics"},
+    ".github/workflows/platform-root-publisher-receipt.yml": {"attest"},
+    ".github/workflows/platform-root-bootstrap.yml": {"artifact", "bootstrap"},
     ".github/workflows/headlamp-public-edge-check.yml": {"model-and-build"},
     ".github/workflows/main-unit-baseline.yml": {"unit"},
     ".github/workflows/gitops-maintenance-summary.yml": {"summarize"},
@@ -21,7 +24,8 @@ CLOUD_JOBS = {
     ".github/workflows/gitops-receipt-observation.yml": {"receipts", "observe"},
     ".github/workflows/gitops-maintenance-callback.yml": {"configure"},
     ".github/workflows/k6-contracts.yml": {"contracts"},
-    ".github/workflows/node-contract-observer.yml": {"flux"},
+    ".github/workflows/node-contract-observer.yml": {"flux", "diagnostics-e2e", "diagnostics", "diagnostics-retention"},
+    ".github/workflows/github-diagnostics.yml": {"query"},
     ".github/workflows/ci.yml": {
         "impact", "contract", "k6-contracts", "schema", "unit", "render",
         "secret-scan", "dependency-review", "supply-chain", "policy",
@@ -33,7 +37,8 @@ CLOUD_JOBS = {
     ".github/workflows/gitops-transaction-context-intake.yml": {"reconcile"},
     ".github/workflows/tenant-go-release.yml": {"tenant-go-validate", "release", "finalize"},
     ".github/workflows/postgresql-provider-release.yml": {"validate", "release"},
-    ".github/workflows/main-domain-release.yml": {"validate", "compile-sign", "execute"},
+    ".github/workflows/main-domain-release.yml": {"validate", "verify-reuse", "compile-sign", "execute"},
+    ".github/workflows/unified-release.yml": {"validate", "verify-reuse"},
     ".github/workflows/main-domain-reconcile.yml": {"select", "reconcile"},
     ".github/workflows/commerce-go-release.yml": {"release"},
     ".github/workflows/auth-gateway-image-release.yml": {"release"},
@@ -105,6 +110,10 @@ def tenant_cutover_gate(path: Path, job_name: str, document: dict, job: dict) ->
     dispatch = triggers.get('workflow_dispatch') if isinstance(triggers, dict) else None
     mode = ((dispatch or {}).get('inputs') or {}).get('mode') if isinstance(dispatch, dict) else None
     expected_condition = {
+        'catalog-probe': (
+            "github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' "
+            "&& inputs.mode == 'catalog-probe'"
+        ),
         'cutover': (
             "github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' "
             "&& inputs.mode == 'cutover'"
