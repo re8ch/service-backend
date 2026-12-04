@@ -192,3 +192,9 @@ def test_conformance_controller_selects_orphan_and_mutation_safety_regressions()
         "tests/test_conformance_restart_lock.py",
         "tests/test_conformance_delivery.py",
     } <= set(plan["tests"])
+
+
+def test_tenant_promotion_selects_verified_source_and_copy_regressions():
+    for path in [".github/workflows/tenant-mcp-harbor-promote.yml", "operations/releases/verify_tenant_mcp_promotion.py"]:
+        plan = impact.select([path])
+        assert {"tests/test_tenant_mcp_harbor_promotion.py", "tests/test_verified_tenant_mcp_promotion.py"} <= set(plan["tests"])
