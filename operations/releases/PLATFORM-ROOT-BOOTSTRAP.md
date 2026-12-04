@@ -38,6 +38,15 @@ operation IDs/directories. Accepted state is patched with resourceVersion and re
 back. Consumer verification remains a separate required deployment acceptance.
 
 Revoke the root RoleBindings/Environment access through reviewed owner operations.
+
+For transaction-journal access recovery, Cloud Platform exposes the fixed
+`platform-root.access.apply` operation. It accepts only the
+`release-transaction-journal-access` profile and the immutable canonical digest
+of that profile's reviewed Role at the verified `service-backend` main head.
+Preview performs a server dry-run and returns a plan hash; apply requires that
+exact hash, performs ownership takeover only for the fixed Role, and verifies
+the complete rules readback. It does not accept arbitrary manifests or expose a
+general force-conflicts switch.
 For CA/OIDC rotation, stage the reviewed new trust configuration and pinned CA,
 prove the new positive identity and old/wrong identity denials, then retire old
 trust. No credential material belongs in evidence or Git.
