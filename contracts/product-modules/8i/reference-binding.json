@@ -1,0 +1,38 @@
+{
+  "apiVersion": "modules.re8ch.com/v1alpha1",
+  "kind": "HostModuleBinding",
+  "purpose": "contract-validation-only",
+  "spec": {
+    "installationId": "8i-reference-b",
+    "module": {
+      "repository": "8iops/agent-gitops",
+      "sourceRevision": "9ef0b10a081b81dc62567e10f2788219352a393e",
+      "contractDigest": "sha256:4c438c431381d5b400d66be4e6335480baa42191e6b2d2b80b9dc60731462378"
+    },
+    "target": {
+      "clusterRef": "reference-b",
+      "clusterIdentityDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "namespaces": {
+      "runtime": "reference-b-8i",
+      "catalog": "reference-b-catalog"
+    },
+    "capabilities": {
+      "identity.oidc": "binding://reference-b/identity.oidc",
+      "secrets.references": "binding://reference-b/secrets.references",
+      "storage.rwo": "binding://reference-b/storage.rwo",
+      "network.cluster-dns": "binding://reference-b/network.cluster-dns",
+      "network.http-entry": "binding://reference-b/network.http-entry",
+      "delivery.verified-ssa": "binding://reference-b/delivery.verified-ssa"
+    },
+    "features": [],
+    "execution": {
+      "adapter": "kubernetes-ssa",
+      "trustRef": "binding://reference-b/execution-trust",
+      "activation": "disabled"
+    },
+    "uninstall": {
+      "retainPersistentData": true
+    }
+  }
+}
