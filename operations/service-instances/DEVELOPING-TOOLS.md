@@ -28,10 +28,17 @@ The existing direct endpoint `POST /oauth-applications/v1/register` on
 `https://open.service.re8ch.com` invokes the identity database RPC; it does not
 start a Pod. Requests use the authenticated human session and active organization.
 
-The `integration.oauth.application.v1` invocation provider exposes only its
-published operations. Check its actual schemas: public HTTPS registration support
-does not imply native loopback callbacks, confidential secret issuance or token
-hook installation. Preserve exact redirect validation and PKCE. Extend the
+The `integration.oauth.application.v1` invocation provider supports
+`application.describe` and `application.lifecycle.set` for a Ready `public-pkce`
+instance. Use the `bindingRef` returned for that exact instance. Its provider-owned
+`status.access.clientRef` selects the existing application; callers cannot supply
+another application ID. Lifecycle writes require the instance-bound preview hash
+and idempotency key, then verify the native identity readback.
+
+New application registration continues through the existing registration API;
+this instance adapter never creates another application. Support for public HTTPS
+clients does not imply native loopback callbacks, confidential secret issuance or
+token hook installation. Preserve exact redirect validation and PKCE. Extend the
 business contract explicitly when those capabilities are needed.
 
 Never insert a client directly into `auth.oauth_clients` as an alternative to the
