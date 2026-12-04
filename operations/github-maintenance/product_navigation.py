@@ -153,7 +153,7 @@ def check_product_documents(client, policy):
             "ledger": "present", "asset_register": "present"}
 
 
-def reconcile(client, policy, apply=False):
+def reconcile(client, policy, apply=False, settings_client=None):
     owner = policy["organization"]
     repositories = list(pages(lambda cursor: client.graphql(
         REPOSITORIES, owner=owner, cursor=cursor)["organization"]["repositories"]))
@@ -212,7 +212,7 @@ def reconcile(client, policy, apply=False):
             continue
         if disabled:
             if apply:
-                client.call(f"repos/{repo['nameWithOwner']}", "PATCH", {"has_projects": True})
+                (settings_client or client).call(f"repos/{repo['nameWithOwner']}", "PATCH", {"has_projects": True})
                 if not client.call(f"repos/{repo['nameWithOwner']}")["has_projects"]:
                     raise RuntimeError("Repository Projects setting readback failed")
                 report["projects_enabled"] += 1
@@ -243,7 +243,8 @@ def main():
     if policy["organization"] != "8iops":
         raise RuntimeError("This reviewed writer is bounded to 8iops")
     # Do not upload a partially successful result when a connection is inaccessible.
-    report = reconcile(GitHub(os.environ["GH_TOKEN"]), policy, args.apply)
+    settings = GitHub(os.environ["GH_SETTINGS_TOKEN"]) if os.environ.get("GH_SETTINGS_TOKEN") else None
+    report = reconcile(GitHub(os.environ["GH_TOKEN"]), policy, args.apply, settings)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     public = {k: v for k, v in report.items() if k != "gaps"}
     public["gap_counts"] = dict(Counter(gap["kind"] for gap in report["gaps"]))

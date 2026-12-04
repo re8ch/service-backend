@@ -196,3 +196,17 @@ def test_embedded_issue_project_page_avoids_per_issue_query_but_does_not_truncat
     fake.memberships = [{"id": "second"}]
     assert nav.issue_projects(fake, issue) == [{"id": "first"}, {"id": "second"}]
     assert nav.issue_projects(fake, issue, refresh=True) == [{"id": "second"}]
+
+
+def test_repository_settings_use_separate_authority():
+    fake = Fake(enabled=False)
+    class Settings:
+        calls = []
+        def call(self, path, method="GET", data=None):
+            self.calls.append(method)
+            fake.repo["hasProjectsEnabled"] = data["has_projects"]
+            return {"has_projects": True}
+    settings = Settings()
+    nav.reconcile(fake, POLICY, apply=True, settings_client=settings)
+    assert settings.calls == ["PATCH"]
+    assert not any(query == "setting" for query, _ in fake.writes)
