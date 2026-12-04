@@ -29,6 +29,8 @@ jobs:
       packages: read
       attestations: read
     env:
+      # Match the proven publisher transport: avoid wedged HTTP/2 blob uploads.
+      GODEBUG: http2client=0
       NODE_USE_ENV_PROXY: '1'
       SOURCE_REPOSITORY: ghcr.io/re8ch/service-backend-tenant-mcp
       TARGET_REPOSITORY: registry.re8ch.com/image/re8ch-tenant-mcp
