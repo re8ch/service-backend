@@ -250,7 +250,14 @@ domains:
     theme: habitats
     paths:
       - operations/tenant-conformance/**
-      - operations/mcp-conformance/release-tenant-infrastructure.sh
+      - operations/tenant-provider-acceptance/**
+      - operations/api-conformance/**
+      - operations/mcp-conformance/**
+      - operations/supabase-billing/tenant-runtime-state.sql
+      - operations/supabase-billing/dynamic-mcp-catalog-authority.sql
+      - operations/supabase-billing/tool-publication-authority.sql
+      - .github/workflows/tenant-go-release.yml
+      - .github/workflows/tenant-provider-contracts.yml
       - platform/apps/tenant-mcp/**
       - operations/releases/tenant-mcp-image.yaml
       - platform/cloud-platform/**

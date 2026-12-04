@@ -30,7 +30,8 @@ run whose public preflight passed earlier; use it to finish and revoke an
 already-created instance while DNS diagnostics proceed.
 
 Run `python operations/tenant-provider-acceptance/run.py --preflight` without
-credentials. It checks Harbor's configured auth mode and registry challenge,
+credentials. It checks Harbor's reviewed `oidc_auth` mode and `RE8CH User Hub`
+provider name, plus the registry challenge,
 Grafana's database health, identity PostgREST, and the tenant MCP auth
 challenge. It also queries every authoritative `service.re8ch.com` nameserver
 and probes each returned Grafana and tenant MCP address with the correct TLS

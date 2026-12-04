@@ -80,8 +80,10 @@ def authoritative_route_preflight(hostname, path, expected_status, *, accept="ap
                 "--resolve", f"{hostname}:443:{address}", "--header", f"Accept: {accept}",
                 f"https://{hostname}{path}",
             ], capture_output=True, text=True, timeout=12)
-            require(result.returncode == 0 and result.stdout.strip() == str(expected_status),
+            require(result.returncode == 0,
                     f"{nameserver} directs {hostname} to unavailable {address} (HTTP {result.stdout.strip() or '000'})")
+            require(result.stdout.strip() == str(expected_status),
+                    f"{hostname} via {nameserver} returned HTTP {result.stdout.strip() or '000'}; expected {expected_status}")
         print(f"PASS {hostname} via {nameserver}")
 
 
@@ -89,11 +91,12 @@ def preflight(harbor_url, grafana_url, identity_url, mcp_url):
     mcp = urllib.parse.urlparse(mcp_url)
     grafana = urllib.parse.urlparse(grafana_url)
     native = mcp.path.endswith(("/tenant-native/mcp", "/tenant-plugin/mcp"))
-    authoritative_route_preflight(mcp.hostname, mcp.path, 405 if native else 401,
+    authoritative_route_preflight(mcp.hostname, mcp.path, 401,
                                   accept="application/json, text/event-stream")
     authoritative_route_preflight(grafana.hostname, grafana.path + "/api/health", 200)
     checks = [
-        ("Harbor db_auth", harbor_url + "/api/v2.0/systeminfo", lambda status, data: status == 200 and data.get("auth_mode") == "db_auth"),
+        ("Harbor reviewed OIDC provider", harbor_url + "/api/v2.0/systeminfo", lambda status, data: status == 200 and
+         data.get("auth_mode") == "oidc_auth" and data.get("oidc_provider_name") == "RE8CH User Hub"),
         ("Harbor registry challenge", harbor_url + "/v2/", lambda status, _data: status == 401),
         ("Grafana database", grafana_url + "/api/health", lambda status, data: status == 200 and data.get("database") == "ok"),
         ("Supabase identity PostgREST", identity_url + "/", lambda status, data: status == 200 and data.get("swagger") == "2.0"),
@@ -103,16 +106,23 @@ def preflight(harbor_url, grafana_url, identity_url, mcp_url):
         status, _, data = request(url, headers=headers)
         require(accepts(status, data or {}), f"{label} failed (HTTP {status})")
         print(f"PASS {label}")
-    status, challenge_headers, _ = request(mcp_url, method="POST", payload={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
-                           headers={"Accept": "application/json, text/event-stream"})
-    require(status == 401, f"Tenant MCP auth challenge failed (HTTP {status})")
+    metadata_url = f"{mcp.scheme}://{mcp.netloc}/.well-known/oauth-protected-resource{mcp.path}"
+    for method in ("GET", "POST"):
+        payload = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}} if method == "POST" else None
+        status, challenge_headers, _ = request(mcp_url, method=method, payload=payload,
+                                               headers={"Accept": "application/json, text/event-stream"})
+        require(status == 401, f"Tenant MCP {method} auth challenge failed (HTTP {status})")
+        challenge = next((value for key, value in challenge_headers.items() if key.lower() == "www-authenticate"), "")
+        scheme, _, parameters = challenge.partition(" ")
+        require(scheme.lower() == "bearer", f"Tenant MCP {method} must advertise a Bearer challenge")
+        if native:
+            fields = urllib.request.parse_keqv_list(urllib.request.parse_http_list(parameters))
+            require(fields.get("realm") == "https://db-rw.re8ch.com/auth/v1" and
+                    fields.get("resource_metadata") == metadata_url,
+                    f"native tenant MCP {method} advertises an incorrect OAuth challenge")
     if native:
-        metadata_url = f"{mcp.scheme}://{mcp.netloc}/.well-known/oauth-protected-resource{mcp.path}"
-        challenge = challenge_headers.get("www-authenticate") or challenge_headers.get("WWW-Authenticate") or ""
-        require('realm="https://db-rw.re8ch.com/auth/v1"' in challenge and f'resource_metadata="{metadata_url}"' in challenge,
-                "native tenant MCP advertises an incorrect OAuth challenge")
         metadata_status, _, metadata = request(metadata_url)
-        require(metadata_status == 200 and metadata.get("resource") == mcp_url and
+        require(metadata_status == 200 and isinstance(metadata, dict) and metadata.get("resource") == mcp_url and
                 metadata.get("authorization_servers") == ["https://db-rw.re8ch.com/auth/v1"],
                 "native tenant MCP advertises an incorrect protected resource")
         print("PASS native tenant Supabase OAuth discovery")
