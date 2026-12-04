@@ -602,7 +602,9 @@ validation_units:
     - operations/cloud-platform/native_gitops_auth.py
     - operations/cloud-platform/server.py
     - clusters/re8ch/components/ai-operations/agent_federation_controller.py
-    data: []
+    data:
+    - .github/workflows/tenant-release.yml
+    - clusters/re8ch/components/ai-operations/Dockerfile
     helpers: []
     tools: [python]
     reuse: never

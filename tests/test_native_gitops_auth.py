@@ -124,3 +124,20 @@ def test_fixed_broker_dispatch_reuses_native_admin_boundary(monkeypatch):
     opener.identity['platformAdmin']=False
     assert broker.release_admin_identity('Bearer '+token()) is False
     assert len(opener.calls)==2
+
+
+def test_broker_shared_runtime_copy_inputs_trigger_its_existing_image_release():
+    import fnmatch
+    import shlex
+    import yaml
+    workflow=yaml.safe_load((ROOT/'.github/workflows/tenant-release.yml').read_text())
+    paths=workflow.get('on',workflow.get(True))['push']['paths']
+    shared=[]
+    for line in (ROOT/'clusters/re8ch/components/ai-operations/Dockerfile').read_text().splitlines():
+        if not line.startswith('COPY '):
+            continue
+        words=shlex.split(line)
+        if words and words[0]=='COPY':shared.extend(value for value in words[1:-1] if value.startswith('operations/cloud-platform/'))
+    assert 'operations/cloud-platform/native_gitops_auth.py' in shared
+    for source in shared:
+        assert any(fnmatch.fnmatchcase(source,pattern) for pattern in paths),source
