@@ -257,6 +257,9 @@ domains:
       - operations/supabase-billing/dynamic-mcp-catalog-authority.sql
       - operations/supabase-billing/tool-publication-authority.sql
       - .github/workflows/tenant-go-release.yml
+      - .github/workflows/tenant-mcp-harbor-promote.yml
+      - operations/releases/verify_tenant_mcp_promotion.py
+      - operations/releases/prepare_tenant_mcp_authority.py
       - .github/workflows/tenant-provider-contracts.yml
       - platform/apps/tenant-mcp/**
       - operations/releases/tenant-mcp-image.yaml
@@ -301,6 +304,8 @@ domains:
       - tests/test_tenant_infrastructure.py
       - tests/test_tenant_infrastructure_gitops.py
       - tests/test_tenant_image_delivery.py
+      - tests/test_tenant_mcp_harbor_promotion.py
+      - tests/test_verified_tenant_mcp_promotion.py
       - tests/test_scheduling_governance.py
       - tests/test_ssa_release_executor.py
       - tests/test_job_evidence.py

@@ -1,0 +1,98 @@
+[
+  {
+    "verificationResult": {
+      "mediaType": "application/vnd.dev.sigstore.verificationresult+json;version=0.1",
+      "signature": {
+        "certificate": {
+          "certificateIssuer": "CN=sigstore-intermediate,O=sigstore.dev",
+          "subjectAlternativeName": "https://github.com/re8ch/service-backend/.github/workflows/tenant-go-release.yml@refs/heads/main",
+          "issuer": "https://token.actions.githubusercontent.com",
+          "githubWorkflowTrigger": "push",
+          "githubWorkflowSHA": "6b832b03c9017f8492a9b27b3e6b60fbfc562831",
+          "githubWorkflowName": "tenant-go-release",
+          "githubWorkflowRepository": "re8ch/service-backend",
+          "githubWorkflowRef": "refs/heads/main",
+          "buildSignerURI": "https://github.com/re8ch/service-backend/.github/workflows/tenant-go-release.yml@refs/heads/main",
+          "buildSignerDigest": "6b832b03c9017f8492a9b27b3e6b60fbfc562831",
+          "runnerEnvironment": "github-hosted",
+          "sourceRepositoryURI": "https://github.com/re8ch/service-backend",
+          "sourceRepositoryDigest": "6b832b03c9017f8492a9b27b3e6b60fbfc562831",
+          "sourceRepositoryRef": "refs/heads/main",
+          "sourceRepositoryIdentifier": "1367237854",
+          "sourceRepositoryOwnerURI": "https://github.com/re8ch",
+          "sourceRepositoryOwnerIdentifier": "283958313",
+          "buildConfigURI": "https://github.com/re8ch/service-backend/.github/workflows/tenant-go-release.yml@refs/heads/main",
+          "buildConfigDigest": "6b832b03c9017f8492a9b27b3e6b60fbfc562831",
+          "buildTrigger": "push",
+          "runInvocationURI": "https://github.com/re8ch/service-backend/actions/runs/47377616748/attempts/1",
+          "sourceRepositoryVisibilityAtSigning": "public"
+        }
+      },
+      "verifiedTimestamps": [
+        {
+          "type": "Tlog",
+          "uri": "https://rekor.sigstore.dev",
+          "timestamp": "2025-01-01T00:00:00Z"
+        }
+      ],
+      "verifiedIdentity": {
+        "subjectAlternativeName": {
+          "subjectAlternativeName": "",
+          "regexp": "^https://github\\.com/re8ch/service-backend/\\.github/workflows/tenant-go-release\\.yml(@(refs/.*|[0-9a-fA-F]+))?$"
+        },
+        "issuer": {
+          "issuer": "",
+          "regexp": ".*"
+        }
+      },
+      "statement": {
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": [
+          {
+            "name": "ghcr.io/re8ch/service-backend-tenant-mcp",
+            "digest": {
+              "sha256": "9d61353a1ecdfbadbf0618f65c68fcd0994a53421e2b6b535e9bce6f87e62e0b"
+            }
+          }
+        ],
+        "predicateType": "https://slsa.dev/provenance/v1",
+        "predicate": {
+          "buildDefinition": {
+            "buildType": "https://actions.github.io/buildtypes/workflow/v1",
+            "externalParameters": {
+              "workflow": {
+                "path": ".github/workflows/tenant-go-release.yml",
+                "ref": "refs/heads/main",
+                "repository": "https://github.com/re8ch/service-backend"
+              }
+            },
+            "internalParameters": {
+              "github": {
+                "event_name": "push",
+                "repository_id": "1367237854",
+                "repository_owner_id": "283958313",
+                "runner_environment": "github-hosted"
+              }
+            },
+            "resolvedDependencies": [
+              {
+                "digest": {
+                  "gitCommit": "6b832b03c9017f8492a9b27b3e6b60fbfc562831"
+                },
+                "uri": "git+https://github.com/re8ch/service-backend@refs/heads/main"
+              }
+            ]
+          },
+          "runDetails": {
+            "builder": {
+              "id": "https://github.com/re8ch/service-backend/.github/workflows/tenant-go-release.yml@refs/heads/main"
+            },
+            "metadata": {
+              "invocationId": "https://github.com/re8ch/service-backend/actions/runs/47377616748/attempts/1"
+            }
+          }
+        }
+      }
+    }
+  }
+]

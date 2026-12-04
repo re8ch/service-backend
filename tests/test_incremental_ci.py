@@ -182,3 +182,9 @@ def test_fixture_and_parser_consumers_are_all_accounted_for():
                    and any(isinstance(t, ast.Name) and t.id == "TARGETS" for t in node.targets))
     catalog = impact.load_catalog()
     assert set(targets) <= set(catalog["focused_suites"]["native-yaml-contract"]["paths"])
+
+
+def test_tenant_promotion_selects_verified_source_and_copy_regressions():
+    for path in [".github/workflows/tenant-mcp-harbor-promote.yml", "operations/releases/verify_tenant_mcp_promotion.py"]:
+        plan = impact.select([path])
+        assert {"tests/test_tenant_mcp_harbor_promotion.py", "tests/test_verified_tenant_mcp_promotion.py"} <= set(plan["tests"])
