@@ -36,7 +36,7 @@ def test_primary_build_has_no_harbor_credential_or_runtime_delivery():
     assert workflow['permissions']=={'contents':'read','packages':'write','id-token':'write'}
     steps=workflow['jobs']['release']['steps']
     login=next(x for x in steps if x.get('uses','').startswith('docker/login-action@'))
-    assert login['with']=={'registry':'ghcr.io','username':'${{ github.actor }}','password':'${{ github.token }}'}
+    assert login['with']=={'registry':'ghcr.io','username':'${{ github.actor }}','password':'${{ secrets.GITHUB_TOKEN }}'}
     assert 'HARBOR' not in text and 'registry.re8ch.com' not in text
     names=[x.get('name','') for x in steps]
     assert names.index('Verify runner version and scan before signing') < names.index('Sign and verify immutable digest') < names.index('Record verified immutable build receipt')
