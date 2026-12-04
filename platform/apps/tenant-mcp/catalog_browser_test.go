@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sync/atomic"
 	"testing"
 )
 
@@ -54,6 +56,7 @@ func TestCatalogBrowserHarness(t *testing.T) {
 	http.DefaultTransport = catalogProbeTestTransport{target: probeBackend.URL, base: probeBackend.Client().Transport, fallback: backend.Client().Transport}
 
 	var revision string
+	var publication atomic.Uint64
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("POST /publish", func(w http.ResponseWriter, r *http.Request) {
@@ -61,7 +64,7 @@ func TestCatalogBrowserHarness(t *testing.T) {
 		// Use an actual TLS MCP upstream inside the hermetic local fixture.
 		d.Endpoint = backend.URL
 		d.Tools = []mcpCatalogTool{{Name: "orders_search", UpstreamName: "list_orders", InputSchema: map[string]any{"type": "object"}}}
-		result, err := s.applyMCPCatalog(r.Context(), mcpCatalogCommand{Action: "apply", TenantRef: "acme", OperationKey: "browser-publish", Definition: &d}, "operator")
+		result, err := s.applyMCPCatalog(r.Context(), mcpCatalogCommand{Action: "apply", TenantRef: "acme", OperationKey: fmt.Sprintf("browser-publish-%d", publication.Add(1)), Definition: &d}, "operator")
 		if err != nil {
 			t.Error(err)
 			http.Error(w, err.Error(), 500)
@@ -73,7 +76,7 @@ func TestCatalogBrowserHarness(t *testing.T) {
 	// The fixture trust root is limited to this test process.
 	s.modules.entries["orders"].backend.URL = backend.URL
 	mux.HandleFunc("POST /revoke", func(w http.ResponseWriter, r *http.Request) {
-		result, err := s.applyMCPCatalog(r.Context(), mcpCatalogCommand{Action: "withdraw", TenantRef: "acme", OperationKey: "browser-revoke", Revision: revision}, "operator")
+		result, err := s.applyMCPCatalog(r.Context(), mcpCatalogCommand{Action: "withdraw", TenantRef: "acme", OperationKey: "browser-revoke-" + revision, Revision: revision}, "operator")
 		if err != nil {
 			http.Error(w, err.Error(), 500)
 			return
