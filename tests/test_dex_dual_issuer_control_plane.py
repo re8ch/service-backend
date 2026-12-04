@@ -6,6 +6,20 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1] / 'clusters/re8ch/components/ops'
 
 
+def test_github_authentication_rules_and_mappings_with_real_cel():
+    import os
+    import shutil
+    import subprocess
+
+    assert shutil.which('go'), 'Go is required for the pinned real CEL authorization regression'
+    module = Path(__file__).resolve().parents[1] / 'operations/authentication-cel'
+    result = subprocess.run(['go', 'test', '-count=1', './...'], cwd=module,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, timeout=180, check=False,
+                            env={**os.environ, 'AUTHENTICATION_CONFIG_FIXTURE': str(ROOT / 'dex-dual-issuer-authentication.yaml')})
+    assert result.returncode == 0, result.stdout
+
+
 def test_all_control_planes_share_supabase_authentication():
     auth = yaml.safe_load((ROOT / 'dex-dual-issuer-authentication.yaml').read_text())
     assert auth['apiVersion'] == 'apiserver.config.k8s.io/v1'

@@ -251,6 +251,13 @@ jwt:
            claims.workflow_ref == 're8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main' &&
            claims.environment == 'release-executor-platform-root' &&
            claims.aud == 'https://kube-api.re8ch.com/release-executor-platform-root')
+          || (claims.repository_visibility == 'public' &&
+           claims.repository_id == '1367237854' && claims.repository_owner_id == '283958313' &&
+           claims.repository == 're8ch/service-backend' && claims.ref == 'refs/heads/main' &&
+           claims.runner_environment == 'github-hosted' && claims.event_name == 'workflow_dispatch' &&
+           claims.workflow_ref == 're8ch/service-backend/.github/workflows/auth-gateway-runtime-release.yml@refs/heads/main' &&
+           claims.environment == 'release-executor-auth-gateway' &&
+           claims.aud == 'https://kube-api.re8ch.com/release-executor-auth-gateway')
         message: hosted execution is limited to protected cloud release workflows
       - expression: >-
           (claims.repository_id == '1367237854' &&
@@ -401,6 +408,13 @@ jwt:
            claims.workflow_ref == 're8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main' &&
            claims.environment == 'release-executor-platform-root' &&
            claims.aud == 'https://kube-api.re8ch.com/release-executor-platform-root')
+          || (claims.repository_visibility == 'public' &&
+           claims.repository_id == '1367237854' && claims.repository_owner_id == '283958313' &&
+           claims.repository == 're8ch/service-backend' && claims.ref == 'refs/heads/main' &&
+           claims.runner_environment == 'github-hosted' && claims.event_name == 'workflow_dispatch' &&
+           claims.workflow_ref == 're8ch/service-backend/.github/workflows/auth-gateway-runtime-release.yml@refs/heads/main' &&
+           claims.environment == 'release-executor-auth-gateway' &&
+           claims.aud == 'https://kube-api.re8ch.com/release-executor-auth-gateway')
         message: token audience and workflow context must match one reviewed credential contract
       - expression: >-
           claims.aud != 'https://kube-api.re8ch.com/release-executor-platform-root' || (claims.repository_visibility == 'public' && claims.repository_id == '1367237854' &&
