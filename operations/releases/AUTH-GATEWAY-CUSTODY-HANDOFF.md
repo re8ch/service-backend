@@ -91,3 +91,33 @@ The failed preflight did not reach the profile execution function; subsequent
 bounded readback observed the prior image/Ready state and no handoff journal.
 That observation corroborates the rejection but is not a claim to recover all
 historical effects. Runtime evidence and the retry remain tracked in #4317.
+
+## GET-only rollout evidence and accepted verification
+
+The normal Auth executor can complete and persist healthy state while a later
+`kubectl rollout status` fails: that client requires list/watch, which the exact
+Auth Role does not grant. Normal writing now captures the fixed Deployment UID
+before its operation, retains the complete executor/accepted checkpoint, and
+checks rollout convergence by bounded GETs only. The image and replica intent
+must match the signed inventory, and every signed declared spec field must
+match the live GET, including declared named-list order. Extra server-defaulted
+or undeclared fields are not claimed absent; only the already reviewed fixed
+PodSpec.hostNetwork absent/false interpretation applies. Generation must be observed, all updated
+replicas ready/available and old replicas gone. This Kubernetes observation is
+separate from workflow outcome and the generic v1 result's absent application
+status; it never fills application=complete or business acceptance.
+
+`verify_accepted` is an explicit default-off, gateway-only read-only mode, mutually
+exclusive with execute, retire and adopt. It skips compile/sign and all delivery
+writes. The existing protected identity GETs the fixed accepted ConfigMap and
+Deployment, requires exact healthy applied/observed digest, operation and sequence,
+and records the retirement journal's source revision without substituting the
+observer's source or asserting binary provenance. It pulls that same immutable
+accepted OCI digest, verifies its original workflow signature, validates the
+transition receipt and canonical source, then GETs again and compares every
+signed declared spec field, rejecting even stable preexisting declared-field
+drift. ConfigMap UID/RV and
+accepted-content hash plus target UID/RV/generation/spec/status must stay identical.
+Only a separate verification artifact is emitted; no journal or accepted state is
+patched and no SSA runs. Missing evidence or any concurrent change fails closed.
+This verifies the already accepted transition, not a new canonical DNS release.
