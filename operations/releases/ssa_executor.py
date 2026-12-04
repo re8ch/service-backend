@@ -681,23 +681,6 @@ class Executor:
             return cached
         if verify_signature:
             self.verify_signature(operation)
-        if self.dependency_gate is not None and operation["action"] not in {"suspend", "resume", "reset"}:
-            # Fresh prerequisite proof belongs inside the existing writer lock,
-            # after immutable product verification and before any mutation.
-            report = self.dependency_gate(contract, operation, objects)
-            if not isinstance(report, dict):
-                raise Rejected("release dependency admission failed")
-            scope, target = report.get("scope", {}), contract["spec"]["target"]
-            checked = report.get("checkedAt")
-            if (report.get("ready") is not True
-                    or report.get("productDigest") != operation["bundle"]["digest"]
-                    or report.get("attemptId") != operation["operationId"]
-                    or not isinstance(scope, dict) or scope.get("cluster") != target["cluster"]
-                    or scope.get("namespace") != target["namespace"]
-                    or (target.get("clusterBindingDigest") and scope.get("clusterBindingDigest") !=
-                        "sha256:" + target["clusterBindingDigest"])
-                    or type(checked) not in (int, float) or not 0 <= self.now().timestamp() - checked <= 60):
-                raise Rejected("release dependency admission failed")
         previous = store.state()
         if operation["action"] == "rollback":
             self.validate_explicit_rollback(
@@ -749,6 +732,24 @@ class Executor:
                 raise Rejected(f"unknown bundle stages: {sorted(unknown)}")
             stages = [stage for stage in stages if stage["name"] in selected_stages]
         selected_objects = [by_identity[identity] for stage in stages for identity in stage["inventory"]]
+        selected_ids = {object_identity(item) for item in selected_objects}
+        if self.dependency_gate is not None and operation["action"] not in {"suspend", "resume", "reset"}:
+            # Fresh prerequisite proof belongs inside the existing writer lock,
+            # after immutable product verification and before any mutation.
+            report = self.dependency_gate(contract, operation, [item for item in objects if object_identity(item) in selected_ids])
+            if not isinstance(report, dict):
+                raise Rejected("release dependency admission failed")
+            scope, target = report.get("scope", {}), contract["spec"]["target"]
+            checked = report.get("checkedAt")
+            if (report.get("ready") is not True
+                    or report.get("productDigest") != operation["bundle"]["digest"]
+                    or report.get("attemptId") != operation["operationId"]
+                    or not isinstance(scope, dict) or scope.get("cluster") != target["cluster"]
+                    or scope.get("namespace") != target["namespace"]
+                    or (target.get("clusterBindingDigest") and scope.get("clusterBindingDigest") !=
+                        "sha256:" + target["clusterBindingDigest"])
+                    or type(checked) not in (int, float) or not 0 <= self.now().timestamp() - checked <= 60):
+                raise Rejected("release dependency admission failed")
         self._job_evidence = None
         self._job_evidence_keys = {}
         if any(item["kind"] == "Job" for item in selected_objects):

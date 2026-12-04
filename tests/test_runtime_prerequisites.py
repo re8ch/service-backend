@@ -59,3 +59,24 @@ def test_independent_permission_reviews_run_concurrently():
     report = gate(executor)(contract, operation, objects)
     assert report['ready'] and report['checkedPermissions'] == 2 and report['checkedObjects'] == 1
     assert report['durationMs'] >= 0
+
+
+def test_existing_object_reads_run_concurrently_without_create_checks():
+    import threading
+    barrier = threading.Barrier(2)
+    reviews = []
+    def command(argv, stdin=None):
+        if '--ignore-not-found' in argv:
+            barrier.wait(timeout=5)
+            return SimpleNamespace(stdout='configmap/existing')
+        if stdin:
+            reviews.append(json.loads(stdin)['spec']['resourceAttributes'])
+            return SimpleNamespace(stdout=json.dumps({'status': {'allowed': True}}))
+        return SimpleNamespace(stdout=json.dumps({'resources': [{'name': 'configmaps', 'kind': 'ConfigMap', 'namespaced': True}]}))
+    executor = SimpleNamespace(command=command, now=lambda: SimpleNamespace(timestamp=lambda: 100))
+    contract = {'spec': {'target': {'cluster': 're8ch', 'namespace': 'demo'}, 'authorization': {'requireExisting': False}}}
+    operation = {'operationId': 'attempt', 'bundle': {'digest': 'sha256:' + 'a' * 64}}
+    objects = [{'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': name, 'namespace': 'demo'}} for name in ('one', 'two')]
+    report = gate(executor)(contract, operation, objects)
+    assert report['ready'] and report['checkedPermissions'] == 4
+    assert all(review['verb'] != 'create' for review in reviews)

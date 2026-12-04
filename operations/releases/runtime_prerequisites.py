@@ -21,8 +21,8 @@ def gate(executor, on_report=lambda report: None):
             for resource in discovery['resources']:
                 if '/' not in resource['name']:
                     resources[(path, resource['kind'])] = resource
-        requests = set()
-        for obj in objects:
+        def object_requests(obj):
+            requests = set()
             version = obj['apiVersion']
             group = version.split('/')[0] if '/' in version else ''
             path = '/api/' + version if not group else '/apis/' + version
@@ -39,6 +39,9 @@ def gate(executor, on_report=lambda report: None):
                     argv += ['-n', namespace]
                 if not executor.command(argv).stdout.strip():
                     requests.add((group, resource['name'], namespace, '', 'create'))
+            return requests
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            requests = set().union(*pool.map(object_requests, objects))
         def review_permission(request):
             group, resource, namespace, name, verb = request
             attributes = {'group': group, 'resource': resource, 'verb': verb}
