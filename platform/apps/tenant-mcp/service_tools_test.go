@@ -114,7 +114,7 @@ func TestAgentProviderBindingsExposeOnlyOpaqueReferences(t *testing.T) {
 	instance := func(class, phase, access string) any {
 		return map[string]any{
 			"metadata": map[string]any{"name": strings.ReplaceAll(class, ".", "-"), "uid": "uid-" + class, "generation": float64(1)},
-			"spec":     map[string]any{"tenantRef": "re8ch", "serviceClass": class},
+			"spec":     map[string]any{"tenantRef": "re8ch", "serviceClass": class, "lifecycle": "Requested"},
 			"status":   map[string]any{"phase": phase, "observedGeneration": float64(1), "access": map[string]any{"accessRef": access}},
 		}
 	}
@@ -255,5 +255,55 @@ func TestPostgreSQLProviderBindingsRespectAuthorityOwnership(t *testing.T) {
 	}
 	if got := providerBindings(items, "admin", ""); len(got) != 2 {
 		t.Fatalf("Admin PostgreSQL logical authority bindings were not isolated: %v", got)
+	}
+}
+
+func TestSandboxBindingsRejectStaleOrInvalidatedAccess(t *testing.T) {
+	for _, mode := range []string{"legacy-ready", "failed", "suspended", "deleted", "unobserved-generation", "desired-suspend", "invalidated", "provider-unknown"} {
+		t.Run(mode, func(t *testing.T) {
+			access := map[string]any{"accessRef": "capability://cubesandbox/re8ch/runtime", "providerSandboxId": "retained"}
+			meta := map[string]any{"name": "sandbox", "uid": "uid-sandbox", "generation": float64(2)}
+			spec := map[string]any{"tenantRef": "re8ch", "serviceClass": "sandbox.runtime.v1", "lifecycle": "Requested"}
+			status := map[string]any{"phase": "Ready", "observedGeneration": float64(2), "access": access}
+			v := map[string]any{"metadata": meta, "spec": spec, "status": status}
+			switch mode {
+			case "failed":
+				status["phase"] = "Failed"
+			case "suspended":
+				status["phase"] = "Suspended"
+			case "deleted":
+				status["phase"] = "Deleted"
+			case "unobserved-generation":
+				status["observedGeneration"] = float64(1)
+			case "desired-suspend":
+				spec["lifecycle"] = "Suspended"
+			case "invalidated":
+				access["consumable"] = false
+			case "provider-unknown":
+				access["providerState"] = "unknown"
+			}
+			want := mode == "legacy-ready"
+			if sandboxAccessReady(v) != want || (len(providerBindings([]any{v}, "re8ch", "")) == 1) != want {
+				t.Fatalf("unexpected consumption decision: %v", v)
+			}
+		})
+	}
+}
+
+func TestSandboxObservationGenerationUsesIntegerValue(t *testing.T) {
+	for _, tc := range []struct {
+		wanted, observed any
+		ready            bool
+	}{
+		{int(2), float64(2), true}, {int64(2), int(2), true},
+		{float64(2), float64(1), false}, {float64(2), 2.5, false},
+		{float64(2), "2", false}, {float64(2), nil, false},
+	} {
+		v := map[string]any{"metadata": map[string]any{"generation": tc.wanted},
+			"spec":   map[string]any{"lifecycle": "Requested"},
+			"status": map[string]any{"phase": "Ready", "observedGeneration": tc.observed}}
+		if sandboxAccessReady(v) != tc.ready {
+			t.Fatalf("generation mismatch: %#v", tc)
+		}
 	}
 }
