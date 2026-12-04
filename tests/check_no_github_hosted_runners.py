@@ -13,6 +13,7 @@ ROOTS = (
 )
 
 CLOUD_JOBS = {
+    ".github/workflows/gitops-cli-cache.yml": {"warm"},
     ".github/workflows/crd-handoff-api.yml": {"api-semantics"},
     ".github/workflows/platform-root-publisher-receipt.yml": {"attest"},
     ".github/workflows/platform-root-bootstrap.yml": {"artifact", "bootstrap"},
