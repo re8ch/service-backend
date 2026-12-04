@@ -147,7 +147,7 @@ def test_real_postgrest_signature_and_live_rpc_chain(database):
     jwk={'kty':'RSA','alg':'RS256','kid':'native-cli-regression','use':'sig',
          'n':b64(public.n.to_bytes((public.n.bit_length()+7)//8,'big')),
          'e':b64(public.e.to_bytes((public.e.bit_length()+7)//8,'big'))}
-    database('create role authenticator login noinherit;grant authenticated,anon to authenticator;')
+    database('create role authenticator login noinherit;grant authenticated,anon to authenticator;grant usage on schema api to anon;')
     name='gitops-native-rest-'+uuid.uuid4().hex[:12]
     image='docker.io/postgrest/postgrest:v14.12@sha256:54000f24847d01a2c2302e0041cf0618b875c57fb48507d743cfa9aaa50bf43c'
     subprocess.run(['docker','run','--rm','-d','--name',name,'--link',database.container_name+':db',
@@ -161,20 +161,33 @@ def test_real_postgrest_signature_and_live_rpc_chain(database):
         for _ in range(100):
             try:
                 with local.open(origin,timeout=.3):break
-            except urllib.error.HTTPError:break
+            except urllib.error.HTTPError as error:
+                if error.code != 503:
+                    pytest.fail('disposable PostgREST readiness returned HTTP '+str(error.code))
+                time.sleep(.1)
             except (OSError,urllib.error.URLError):time.sleep(.1)
         else:pytest.fail('disposable PostgREST unavailable')
+        rpc_results=[]
         class LocalOnly:
             def open(self,request,timeout):
                 assert request.full_url==native.IDENTITY_RPC
-                return local.open(urllib.request.Request(origin+'/rpc/gitops_cli_identity',data=request.data,
-                                  method=request.method,headers=dict(request.header_items())),timeout=timeout)
+                try:
+                    return local.open(urllib.request.Request(origin+'/rpc/gitops_cli_identity',data=request.data,
+                                      method=request.method,headers=dict(request.header_items())),timeout=timeout)
+                except urllib.error.HTTPError as error:
+                    try:code=json.loads(error.read(4096)).get('code')
+                    except ValueError:code='non-json'
+                    rpc_results.append({'status':error.code,'code':code})
+                    raise
         value=hook(database,signed_claims())
         def signed(body):
             payload=b64(json.dumps({'alg':'RS256','typ':'JWT','kid':jwk['kid']}).encode())+'.'+b64(json.dumps(body).encode())
             return payload+'.'+b64(key.sign(payload.encode(),padding.PKCS1v15(),hashes.SHA256()))
         credential=signed(value)
-        assert native.verify(credential,opener=LocalOnly())['sub']==SUB
+        try:
+            assert native.verify(credential,opener=LocalOnly())['sub']==SUB
+        except ValueError:
+            pytest.fail('disposable PostgREST signature/RPC chain rejected: '+json.dumps(rpc_results))
         parts=credential.split('.');parts[2]=('A' if parts[2][0]!='A' else 'B')+parts[2][1:]
         with pytest.raises(ValueError):native.verify('.'.join(parts),opener=LocalOnly())
         database('set role supabase_admin;update core.platform_members set active=false;')
