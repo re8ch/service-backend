@@ -102,3 +102,28 @@ not close a shared regression issue. Automatic recovery requires the separate
 execution-policy-bound acceptance protocol and a successful current-target CAS.
 The OIDC result workflow must preserve the same historical/advisory semantics;
 its consumer upgrade and pinned workflow revision are coordinated separately.
+
+Failure diagnostics are stored separately in `APIConformanceRun.status.failureEvidence`
+before repository publication. A Job-owned, unique terminal runner Pod supplies
+its UID, process exit status and a bounded report or termination message. Missing
+Pods, invalid ownership, unavailable logs and invalid reports remain explicitly
+classified; synthetic fallback counters do not establish engine execution. The
+legacy runner's class-only early error is retained with `stage: unknown`, without
+inventing schema observations or case coverage. Mutation uncertainty stays blocked.
+
+New runner source emits a sanitized v1 failure receipt with a finite stage/error
+class, whether the engine actually started, whether an engine report exists, and
+expected/observed schema hashes when available. Partial case counts come only from
+an available engine report. The same bounded JSON is written to the container
+termination log when it fits, preserving an alternate collection path. No request,
+response, raw exception, URL query or credential is retained. This does not recover
+historical Pod evidence that has already disappeared or prove a schema-drift cause.
+
+The controller and its updated `contract.py` must be delivered together using
+required versioned ConfigMap keys; upgrading just the controller with the prior
+contract is incompatible. The current sealed v1 runner remains supported, and its
+image need not be changed to persist the legacy error class and Pod observations.
+A later independently signed runner image enables the richer stages. Failure
+diagnostics remain local Run status: the existing sanitized v1 result, receiver,
+proxy and historical/advisory publication contract do not change. Result delivery
+failures are tracked separately from execution failures.

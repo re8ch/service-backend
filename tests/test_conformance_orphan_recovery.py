@@ -199,7 +199,7 @@ def test_real_failed_job_keeps_existing_failure_collection(fixture, monkeypatch)
     t = target(); api.targets["target"] = t
     api.runs["run"] = run(c, t, phase="Running")
     api.jobs[c.RUNNER_NAMESPACE]["run"] = {"metadata": {"name": "run"}, "status": {"failed": 1}}
-    monkeypatch.setattr(c, "pod_log", lambda name: "not a usable report")
+    monkeypatch.setattr(c, "pod_log", lambda name, *args: "not a usable report")
     c.collect_runs(api.targets)
     assert api.runs["run"]["status"]["phase"] == "Failed"
     assert "reason" not in api.runs["run"]["status"]
@@ -257,7 +257,7 @@ def test_historical_success_publishes_its_snapshot_without_current_acceptance(fi
     report.update(status="passed", exitCode=0)
     report["counts"].update(generated=1, operationsTotal=1, operationsSelected=1, operationsTested=1)
     report["lifecycle"] = dict.fromkeys(report["lifecycle"], "passed")
-    monkeypatch.setattr(c, "pod_log", lambda name: json.dumps(report))
+    monkeypatch.setattr(c, "pod_log", lambda name, *args: json.dumps(report))
     c.collect_runs(api.targets)
     assert api.runs["run"]["status"]["phase"] == "Succeeded"
     assert published[0][0]["spec"]["commit"] == historical["spec"]["commit"] and published[0][2] == 0
@@ -300,7 +300,7 @@ def test_late_passing_mutation_report_cannot_clear_unknown_review(fixture, monke
     report.update(status="passed", exitCode=0)
     report["counts"].update(generated=1, operationsTotal=1, operationsSelected=1, operationsTested=1)
     report["lifecycle"] = dict.fromkeys(report["lifecycle"], "passed")
-    monkeypatch.setattr(c, "pod_log", lambda name: json.dumps(report))
+    monkeypatch.setattr(c, "pod_log", lambda name, *args: json.dumps(report))
     c.collect_runs(api.targets)
     assert api.runs["run"]["status"]["phase"] == "Failed"
     assert api.runs["run"]["status"]["executionState"] == "unknown"
@@ -317,7 +317,7 @@ def test_target_changed_during_publication_cannot_receive_historical_green(fixtu
     report = c.failed_report(r); report.update(status="passed", exitCode=0)
     report["counts"].update(generated=1, operationsTotal=1, operationsSelected=1, operationsTested=1)
     report["lifecycle"] = dict.fromkeys(report["lifecycle"], "passed")
-    monkeypatch.setattr(c, "pod_log", lambda name: json.dumps(report))
+    monkeypatch.setattr(c, "pod_log", lambda name, *args: json.dumps(report))
     def publish(*args):
         published.append(copy.deepcopy(args))
         original["spec"]["commit"] = "d" * 40
@@ -391,7 +391,7 @@ def test_passing_read_cannot_close_review_blocked_mutation_regression(fixture, m
     report = c.failed_report(r); report.update(status="passed", exitCode=0)
     report["counts"].update(generated=1, operationsTotal=1, operationsSelected=1, operationsTested=1)
     report["lifecycle"] = dict.fromkeys(report["lifecycle"], "passed")
-    monkeypatch.setattr(c, "pod_log", lambda name: json.dumps(report))
+    monkeypatch.setattr(c, "pod_log", lambda name, *args: json.dumps(report))
     c.collect_runs(api.targets)
     assert api.runs["run"]["status"]["phase"] == "Succeeded"
     assert t["status"]["mutationBlocked"] is True and t["status"]["consecutivePasses"] == 0
@@ -412,7 +412,7 @@ def test_mutation_block_ack_cannot_pair_new_rv_with_stale_authority(fixture, mon
     report = c.failed_report(reader); report.update(status="passed", exitCode=0)
     report["counts"].update(generated=1, operationsTotal=1, operationsSelected=1, operationsTested=1)
     report["lifecycle"] = dict.fromkeys(report["lifecycle"], "passed")
-    monkeypatch.setattr(c, "pod_log", lambda name: json.dumps(report))
+    monkeypatch.setattr(c, "pod_log", lambda name, *args: json.dumps(report))
     changed = False
 
     def concurrent_api(method, path, body=None, content_type=None):
@@ -457,7 +457,7 @@ def test_historical_passing_publication_is_not_current_gate_or_issue_recovery(fi
     report = c.failed_report(r); report.update(status="passed", exitCode=0)
     report["counts"].update(generated=1, operationsTotal=1, operationsSelected=1, operationsTested=1)
     report["lifecycle"] = dict.fromkeys(report["lifecycle"], "passed")
-    monkeypatch.setattr(c, "pod_log", lambda name: json.dumps(report))
+    monkeypatch.setattr(c, "pod_log", lambda name, *args: json.dumps(report))
     monkeypatch.setattr(c, "publish", c.real_publish)
     monkeypatch.setattr(c, "installation_token", lambda *args: "fixture")
     calls = []
