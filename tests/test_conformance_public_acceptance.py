@@ -75,7 +75,7 @@ def test_controller_github_egress_uses_local_proxy_and_excludes_kubernetes_api()
     assert proxy["spec"]["internalTrafficPolicy"] == "Local"
     policy = next(d for d in docs if d["kind"] == "CiliumNetworkPolicy"
                   and d["metadata"]["name"] == "api-conformance-controller")
-    assert {"toEntities": ["host"], "toPorts": [{"ports": [{"port": "17893", "protocol": "TCP"}]}]} in policy["spec"]["egress"]
+    assert {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "egress-fabric", "k8s:app.kubernetes.io/name": "identity-egress"}}], "toPorts": [{"ports": [{"port": "17893", "protocol": "TCP"}]}]} in policy["spec"]["egress"]
 
 
 def test_all_dns_rules_select_actual_cluster_resolver():

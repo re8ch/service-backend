@@ -9,6 +9,7 @@ import json
 import os
 import re
 import ssl
+import socket
 import time
 import urllib.error
 import urllib.parse
@@ -16,7 +17,7 @@ import urllib.request
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
-from contract import ContractError, validate_target
+from contract import ContractError, validate_target, FAILURE_CLASSES, failure_class, project_failure_receipt
 from delivery import authority, publication_target, project_report, failed_report, delivery_record
 
 GROUP = "conformance.re8ch.com"
@@ -111,6 +112,42 @@ def http_json(url: str, token: str, method: str = "GET", body: dict | None = Non
         return json.load(response) if response.length != 0 else {}
 
 
+class PublicationError(Exception):
+    def __init__(self, stage: str, error: Exception):
+        self.stage = stage if stage in {"app_installation", "app_token", "commit_lookup",
+                                        "check_projection", "dispatch", "issue_projection"} else "receipt"
+        reason = getattr(error, "reason", error)
+        if isinstance(error, urllib.error.HTTPError):
+            self.category = "http_rejected"
+        elif isinstance(reason, ssl.SSLCertVerificationError):
+            self.category = "tls_verification"
+        elif isinstance(reason, (TimeoutError, socket.timeout)):
+            self.category = "timeout"
+        elif isinstance(reason, socket.gaierror):
+            self.category = "dns"
+        elif isinstance(error, urllib.error.URLError):
+            self.category = "transport"
+        else:
+            self.category = "contract"
+        super().__init__("publication failed")
+
+
+def publication_request(stage: str, *args):
+    try:
+        return http_json(*args)
+    except Exception as error:
+        raise PublicationError(stage, error) from None
+
+
+def publication_failure(error: Exception) -> dict:
+    # Never persist exception text, headers, request URLs or response bodies.
+    if isinstance(error, PublicationError):
+        return {"publication": "blocked", "publicationReason": "PublicationError",
+                "publicationStage": error.stage, "publicationErrorClass": error.category}
+    return {"publication": "blocked", "publicationReason": "ContractError",
+            "publicationStage": "receipt", "publicationErrorClass": "contract"}
+
+
 def installation_token(installation_id: str, repository: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
         raise ContractError("invalid repository")
@@ -119,10 +156,10 @@ def installation_token(installation_id: str, repository: str) -> str:
     if not APP_ID or not installation_id or not PRIVATE_KEY.is_file():
         raise ContractError("GitHub App is not configured")
     jwt = github_jwt()
-    installation = http_json(f"https://api.github.com/repos/{repository}/installation", jwt)
+    installation = publication_request("app_installation", f"https://api.github.com/repos/{repository}/installation", jwt)
     if str(installation.get("id")) != installation_id or str(installation.get("app_id")) != APP_ID:
         raise ContractError("repository installation mismatch")
-    result = http_json(f"https://api.github.com/app/installations/{installation_id}/access_tokens", jwt, "POST",
+    result = publication_request("app_token", f"https://api.github.com/app/installations/{installation_id}/access_tokens", jwt, "POST",
                        {"repositories": [repository.split("/")[1]], "permissions": APP_PERMISSIONS})
     return result["token"]
 
@@ -266,20 +303,95 @@ def create_run(target: dict, mode: str, trigger: str, run_name: str | None = Non
     patch_status("apiconformanceruns", run_name, {"phase": "Running", "startedAt": timestamp(), "jobRef": run_name})
 
 
-def pod_log(run_name: str) -> str:
+class PodLog(str):
+    def __new__(cls, text, evidence, termination=""):
+        value = str.__new__(cls, text)
+        value.evidence, value.termination = evidence, termination
+        return value
+
+
+def pod_log(run_name: str, job: dict) -> str:
+    evidence = {"version": 1, "reportSource": "missing_pod"}
+    uid = job.get("metadata", {}).get("uid")
+    if not isinstance(uid, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", uid):
+        return PodLog("", {**evidence, "reportSource": "invalid_job_identity"})
+    evidence["jobUID"] = uid
     query = urllib.parse.urlencode({"labelSelector": f"conformance.re8ch.com/run={run_name}"})
     pods = kube_request("GET", f"/api/v1/namespaces/{RUNNER_NAMESPACE}/pods?{query}").get("items", [])
     if not pods:
-        return ""
-    name = pods[0]["metadata"]["name"]
+        return PodLog("", evidence)
+    owned = [pod for pod in pods if any(owner.get("kind") == "Job" and owner.get("uid") == uid and
+             owner.get("name") == job["metadata"]["name"] and owner.get("controller") is True
+             for owner in pod.get("metadata", {}).get("ownerReferences", []))]
+    if len(owned) != 1 or len(pods) != 1:
+        return PodLog("", {**evidence, "reportSource": "ambiguous_pod_ownership"})
+    pod = owned[0]
+    pod_uid = pod.get("metadata", {}).get("uid")
+    if not isinstance(pod_uid, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", pod_uid):
+        return PodLog("", {**evidence, "reportSource": "invalid_pod_identity"})
+    evidence["podUID"] = pod_uid
+    terminated = [status.get("state", {}).get("terminated") for status in pod.get("status", {}).get("containerStatuses", [])
+                  if status.get("name") == "runner"]
+    if len(terminated) != 1 or not isinstance(terminated[0], dict):
+        return PodLog("", {**evidence, "reportSource": "missing_termination"})
+    termination = terminated[0]
+    code = termination.get("exitCode")
+    if type(code) is not int or not -255 <= code <= 255:
+        return PodLog("", {**evidence, "reportSource": "invalid_termination"})
+    evidence["containerExitCode"] = code
+    reason = termination.get("reason")
+    evidence["containerReason"] = reason if reason in {"Completed", "Error", "OOMKilled", "ContainerCannotRun", "DeadlineExceeded"} else "Other"
+    name = pod["metadata"]["name"]
     host, port = os.environ["KUBERNETES_SERVICE_HOST"], os.environ["KUBERNETES_SERVICE_PORT_HTTPS"]
     token = Path("/var/run/secrets/kubernetes.io/serviceaccount/token").read_text().strip()
     request = urllib.request.Request(f"https://{host}:{port}/api/v1/namespaces/{RUNNER_NAMESPACE}/pods/{name}/log?container=runner&tailLines=2",
                                      headers={"Authorization": f"Bearer {token}"})
     context = ssl.create_default_context(cafile="/var/run/secrets/kubernetes.io/serviceaccount/ca.crt")
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context))
-    with opener.open(request, timeout=15) as response:
-        return response.read(65536).decode("utf-8", "replace")
+    try:
+        with opener.open(request, timeout=15) as response:
+            text = response.read(65536).decode("utf-8", "replace")
+    except Exception as exc:
+        evidence.update(reportSource="log_unavailable", collectionErrorClass=failure_class(exc))
+        text = ""
+    return PodLog(text, evidence, termination.get("message", "")[:4096])
+
+
+def collected_report(run, text):
+    evidence = dict(getattr(text, "evidence", {"version": 1, "reportSource": "unverified_log"}))
+    raw = None
+    for candidate in [str(text), getattr(text, "termination", "")]:
+        try:
+            raw = json.loads(next(line for line in reversed(candidate.splitlines()) if line.startswith("{")))
+            if not isinstance(raw, dict):
+                continue
+            report = project_report(raw, run)
+            if report["status"] == "passed" and evidence.get("containerExitCode", 0) != 0:
+                evidence["reportSource"] = "process_report_mismatch"
+                raise ContractError("passing report disagrees with process exit")
+            evidence["reportSource"] = "validated_summary"
+            if report["status"] == "failed" and "failureEvidence" in raw:
+                try:
+                    evidence["runner"] = project_failure_receipt(raw["failureEvidence"], report["schemaSha256"])
+                    if (not evidence["runner"]["reportAvailable"] and any(report["counts"].values())):
+                        raise ContractError("missing engine report cannot establish counters")
+                    evidence["reportSource"] = "runner_failure_receipt"
+                except (ContractError, TypeError, KeyError):
+                    evidence.pop("runner", None)
+                    evidence["reportSource"] = "invalid_runner_evidence"
+                    return failed_report(run), evidence
+            return report, evidence
+        except (ValueError, TypeError, StopIteration, KeyError):
+            # f91's early failure has no identity or engine evidence. The exact
+            # Job-owned Pod binds its error class only; never admit it as pass.
+            if (isinstance(raw, dict) and set(raw) == {"version", "status", "reason"} and
+                    raw.get("version") == 1 and raw.get("status") == "failed" and
+                    raw.get("reason") in FAILURE_CLASSES):
+                evidence.update(reportSource="legacy_early_failure", errorClass=raw["reason"], stage="unknown")
+                return failed_report(run), evidence
+    if evidence["reportSource"] in {"unverified_log", "missing_pod"} and str(text):
+        evidence["reportSource"] = "invalid_report"
+    return failed_report(run), evidence
 
 
 def publish(target: dict, report: dict, streak: int) -> None:
@@ -288,13 +400,13 @@ def publish(target: dict, report: dict, streak: int) -> None:
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise ContractError("full commit SHA required")
     token = installation_token(str(github.get("installationId", "")), repository)
-    commit = http_json(f"https://api.github.com/repos/{repository}/commits/{sha}", token)
+    commit = publication_request("commit_lookup", f"https://api.github.com/repos/{repository}/commits/{sha}", token)
     if commit.get("sha") != sha:
         raise ContractError("repository commit mismatch")
-    conclusion = "neutral" if report.get("status") == "passed" else "failure"
+    conclusion = "neutral"
     receipt = hashlib.sha256(report["runId"].encode()).hexdigest()[:24]
     if os.getenv("RESULT_DELIVERY_MODE", "dispatch") != "oidc":
-        http_json(f"https://api.github.com/repos/{repository}/check-runs", token, "POST", {
+        publication_request("check_projection", f"https://api.github.com/repos/{repository}/check-runs", token, "POST", {
             "name": f"re8ch/schemathesis/{name[:32]}/history/{receipt}", "external_id": report["runId"],
             "head_sha": sha, "status": "completed", "conclusion": conclusion,
             "output": {"title": f"Schemathesis {conclusion}", "summary": json.dumps(report, indent=2)[:60000]},
@@ -304,24 +416,24 @@ def publish(target: dict, report: dict, streak: int) -> None:
     else:
         encoded = base64.b64encode(json.dumps(report, separators=(",", ":"), sort_keys=True).encode()).decode()
         inputs = {"report": encoded, "run_id": report["runId"]}
-    http_json(f"https://api.github.com/repos/{repository}/actions/workflows/re8ch-schemathesis-result.yml/dispatches", token, "POST",
+    publication_request("dispatch", f"https://api.github.com/repos/{repository}/actions/workflows/re8ch-schemathesis-result.yml/dispatches", token, "POST",
               {"ref": target["spec"].get("branch", "main"), "inputs": inputs})
     if report.get("status") == "passed":
         # A historical v1 result lacks a complete execution-policy identity.
         # It must not recover the current target's shared regression issue.
         return
     marker = f"[Schemathesis] regression: {name}"
-    issues = http_json(f"https://api.github.com/repos/{repository}/issues?state=all&per_page=100", token)
+    issues = publication_request("issue_projection", f"https://api.github.com/repos/{repository}/issues?state=all&per_page=100", token)
     issue = next((item for item in issues if item.get("title") == marker and "pull_request" not in item), None)
-    if conclusion == "failure":
+    if report.get("status") == "failed":
         uncertain = (report.get("mode") == "mutation" or report.get("lifecycle", {}).get("cleanup") == "failed"
                      or report.get("lifecycle", {}).get("reversal") == "failed")
         priority = "**Priority: high — mutation testing is blocked until cleanup/reversal is reviewed.**\n\n" if uncertain else ""
         body = "Automated production-canary API conformance regression.\n\n" + priority + "```json\n" + json.dumps(report, indent=2) + "\n```\n"
         if issue:
-            http_json(f"https://api.github.com/repos/{repository}/issues/{issue['number']}", token, "PATCH", {"state": "open", "body": body})
+            publication_request("issue_projection", f"https://api.github.com/repos/{repository}/issues/{issue['number']}", token, "PATCH", {"state": "open", "body": body})
         else:
-            http_json(f"https://api.github.com/repos/{repository}/issues", token, "POST", {"title": marker, "body": body})
+            publication_request("issue_projection", f"https://api.github.com/repos/{repository}/issues", token, "POST", {"title": marker, "body": body})
 
 
 def complete_job_lists() -> dict[str, dict[str, dict]]:
@@ -417,7 +529,7 @@ def persist_mutation_block(run: dict, target: dict | None, reason: str) -> None:
             target["metadata"].pop("resourceVersion", None)
 
 
-def finish_run(run: dict, report: dict, target: dict | None, *, orphan: bool = False) -> None:
+def finish_run(run: dict, report: dict, target: dict | None, *, orphan: bool = False, failure_evidence: dict | None = None) -> None:
     mode = run["spec"]["mode"]
     unknown_mutation = mode == "mutation" and run.get("status", {}).get("mutationBlockedReason") == "unknown_requires_review"
     if unknown_mutation:
@@ -435,6 +547,8 @@ def finish_run(run: dict, report: dict, target: dict | None, *, orphan: bool = F
         streak = 0
     completion = {"phase": "Succeeded" if report.get("status") == "passed" else "Failed",
                   "finishedAt": timestamp(), "result": report}
+    if report.get("status") != "passed" and failure_evidence is not None:
+        completion["failureEvidence"] = failure_evidence
     if unknown_mutation:
         completion.update(reason="mutation_unknown_requires_review", executionState="unknown")
     if orphan:
@@ -446,7 +560,9 @@ def finish_run(run: dict, report: dict, target: dict | None, *, orphan: bool = F
         except Exception:
             completion["publication"] = "blocked"
     patch_status("apiconformanceruns", run["metadata"]["name"], completion)
-    publication = {}
+    publication = {"publicationAttempts": 1, "publicationLastAttemptAt": timestamp()}
+    patch_status("apiconformanceruns", run["metadata"]["name"],
+                 {**publication, "publication": "in_flight"})
     try:
         if completion.get("publication") == "blocked":
             raise ContractError("delivery initialization blocked")
@@ -454,7 +570,7 @@ def finish_run(run: dict, report: dict, target: dict | None, *, orphan: bool = F
         publish(publication_target(run), report, streak)
         publication["publication"] = "published"
     except Exception as exc:
-        publication.update(publication="blocked", publicationReason=type(exc).__name__)
+        publication.update(publication_failure(exc))
     patch_status("apiconformanceruns", run["metadata"]["name"], publication)
     if matches:
         status = {"consecutivePasses": streak, "lastResult": report.get("status"),
@@ -471,6 +587,46 @@ def finish_run(run: dict, report: dict, target: dict | None, *, orphan: bool = F
             target["metadata"]["resourceVersion"] = updated["metadata"]["resourceVersion"]
 
 
+
+def retry_publication(run: dict) -> None:
+    status = run.get("status", {})
+    if (os.getenv("RESULT_DELIVERY_MODE", "dispatch") != "oidc" or
+            status.get("phase") not in {"Succeeded", "Failed"} or
+            status.get("publication") != "blocked" or
+            status.get("publicationStage") not in {"app_installation", "app_token", "commit_lookup"} or
+            status.get("publicationErrorClass") not in {"timeout", "dns", "transport"}):
+        return
+    attempts = status.get("publicationAttempts")
+    if type(attempts) is not int or not 1 <= attempts < 3:
+        return
+    try:
+        last = datetime.fromisoformat(status["publicationLastAttemptAt"].replace("Z", "+00:00"))
+        delivery = status["delivery"]
+        expires = datetime.fromisoformat(delivery["expiresAt"].replace("Z", "+00:00"))
+        if now() - last < timedelta(seconds=60) or now() >= expires or delivery.get("claimed") is not False:
+            return
+        report = project_report(status["result"], run)
+        repository = publication_target(run)["spec"]["repository"]
+        expected = delivery_record(run, report, RESULT_BINDINGS.get(repository), delivery["expiresAt"])
+        if delivery != expected:
+            return
+    except (KeyError, TypeError, ValueError, ContractError):
+        return
+    # CAS is mandatory. A concurrent delivery claim, retry or Run edit aborts.
+    version = run.get("metadata", {}).get("resourceVersion")
+    if not version:
+        return
+    attempt = {"publicationAttempts": attempts + 1, "publicationLastAttemptAt": timestamp(),
+               "publication": "in_flight"}
+    patch_status("apiconformanceruns", run["metadata"]["name"], attempt, resource_version=version)
+    try:
+        publish(publication_target(run), report, 0)
+        outcome = {"publication": "published"}
+    except Exception as error:
+        outcome = publication_failure(error)
+    patch_status("apiconformanceruns", run["metadata"]["name"], {**attempt, **outcome})
+
+
 def collect_runs(targets: dict[str, dict]) -> None:
     jobs = complete_job_lists()
     runs = list_resource("apiconformanceruns")
@@ -480,6 +636,8 @@ def collect_runs(targets: dict[str, dict]) -> None:
                                    run["status"].get("mutationBlockedReason", "unknown_requires_review"))
     for run in runs:
         phase = run.get("status", {}).get("phase", "Pending")
+        if phase in {"Succeeded", "Failed"}:
+            retry_publication(run)
         if phase not in {"Starting", "Running", "Pending"} or (phase == "Pending" and run["spec"].get("trigger") == "manual"):
             continue
         name = run["metadata"]["name"]
@@ -504,12 +662,17 @@ def collect_runs(targets: dict[str, dict]) -> None:
             from release_projection_controller import collect
             collect(run, job, kube_request, patch_status)
             continue
-        text = pod_log(name)
         try:
-            report = project_report(json.loads(next(line for line in reversed(text.splitlines()) if line.startswith("{"))), run)
-        except Exception:
+            text = pod_log(name, job)
+            report, evidence = collected_report(run, text)
+            if report.get("status") == "passed" and (job.get("status", {}).get("failed") or
+                                                       not job.get("status", {}).get("succeeded")):
+                report = failed_report(run)
+                evidence["reportSource"] = "job_report_mismatch"
+        except Exception as exc:
             report = failed_report(run)
-        finish_run(run, report, targets.get(run["spec"]["targetRef"]))
+            evidence = {"version": 1, "reportSource": "collection_error", "collectionErrorClass": failure_class(exc)}
+        finish_run(run, report, targets.get(run["spec"]["targetRef"]), failure_evidence=evidence)
 
 
 def discovery_sources() -> list[dict]:
