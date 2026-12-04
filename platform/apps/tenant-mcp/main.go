@@ -81,6 +81,9 @@ func (s *server) skillMCP(id identity) *mcp.Server {
 	s.registerKubernetesTools(ms)
 	s.registerSecretTools(ms)
 	s.registerExposureTools(ms)
+	if !id.Service && id.Tenant == "re8ch" && id.Role == "admin" {
+		s.registerGitHubSourceCredentialTool(ms)
+	}
 	if !id.Service && id.Tenant == artcTenant() {
 		s.registerArtcTools(ms)
 	}
