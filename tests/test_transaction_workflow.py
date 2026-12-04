@@ -149,7 +149,7 @@ def test_checked_in_sandbox_bundle_normal_registration_carries_consumer_contract
     Store(database).connection.close()
     dispatcher=ProtectedResumeDispatcher(fixture,None,lambda _: {'bindingDigest':'e'*64})
     intake=WorkflowIntake(database,dispatcher)
-    claims={'workflow_ref':'re8ch/service-backend/.github/workflows/main-domain-release.yml@refs/heads/main','run_id':'123','run_attempt':'1','actor':'fixture-operator','environment':'release-executor-operations-ui',
+    claims={'repository_id':'1367237854','repository_owner_id':'283958313','workflow_ref':'re8ch/service-backend/.github/workflows/main-domain-release.yml@refs/heads/main','run_id':'123','run_attempt':'1','actor':'fixture-operator','environment':'release-executor-operations-ui',
             'workflow_ref':'re8ch/service-backend/.github/workflows/main-domain-release.yml@refs/heads/main',
             'sub':'repo:re8ch/service-backend:environment:release-executor-operations-ui'}
     received=[]
@@ -207,3 +207,116 @@ def test_verify_polls_same_attempt_only_after_pending_acknowledgement():
     assert len(calls)==3 and calls[1].data==calls[2].data
     assert json.loads(calls[1].data)=={'action':'verify','transactionDigest':env()['TRANSACTION_DIGEST']}
     assert ticks[0]==3
+
+
+def test_reuse_registration_preserves_source_within_original_execute_gate_and_outside_writer_lock():
+    workflow=yaml.safe_load((ROOT/'.github/workflows/unified-release.yml').read_text())['jobs']
+    assert set(workflow)=={'validate','compile-sign','verify-reuse','execute'}
+    execute=workflow['execute'];assert execute['environment']=='release-api-conformance'
+    steps=execute['steps']
+    recover=next(s for s in steps if s.get('name','').startswith('Recover registration'))
+    assert "inputs.reuse_digest != ''" in recover['if'] and "inputs.transaction_id == ''" in recover['if']
+    assert recover['env']['ARTIFACT_SOURCE_COMMIT']=='${{ inputs.reuse_source_commit }}'
+    assert recover['env']['REGISTER_EXPORT_ENV']=='true'
+    assert recover['run']=='python operations/releases/transaction_workflow.py register'
+    pull=next(s for s in steps if s.get('name','').startswith('Verify and pull'))
+    start=next(s for s in steps if s.get('name','').startswith('Bind protected'))
+    writer=next(s for s in steps if s.get('name','').startswith('Pull signed digest'))
+    assert steps.index(pull)<steps.index(recover)<steps.index(start)<steps.index(writer)
+    assert 'artifact pull' in pull['run'] and '--certificate-github-workflow-sha' in pull['run']
+    assert pull['run'].index('install -d')<pull['run'].index('gitops artifact pull')
+    assert 'gitops artifact pull "${OCI_REFERENCE}@${OCI_DIGEST}"' not in writer['run']
+    assert 'cosign verify' not in writer['run']
+    assert "env.TRANSACTION_ID != ''" in start['if']
+    assert 'artifact compile' not in recover['run'] and 'cosign sign' not in recover['run']
+    upload=next(s for s in workflow['compile-sign']['steps'] if 'actions/upload-artifact@' in s.get('uses',''))
+    assert "steps.publish.outcome == 'success'" in upload['if'] and 'always()' in upload['if']
+    assert 'transaction-registration-evidence.json' in upload['with']['path']
+
+
+def test_registration_failure_retains_digest_phase_and_only_allowlisted_error(tmp_path,monkeypatch):
+    import io,sys,urllib.error
+    sys.path.insert(0,str(ROOT/'operations/releases'))
+    inputs={'artifact':{'reference':'oci://ghcr.io/re8ch/service-backend-release/example@sha256:'+'a'*64,
+                        'payloadDigest':'sha256:'+'b'*64,'sourceCommit':'c'*40}}
+    monkeypatch.setattr(module,'registration_inputs',lambda env,root:inputs)
+    calls=[]
+    def open_url(request,timeout):
+        calls.append(request)
+        if len(calls)==1:return io.BytesIO(b'{"value":"PRIVATE_FIXTURE_TOKEN"}')
+        raise urllib.error.HTTPError(request.full_url,400,'PRIVATE_FIXTURE_TOKEN',{},io.BytesIO(
+            b'{"error":"invalid_transaction_request","detail":"PRIVATE_FIXTURE_TOKEN"}'))
+    values={'RUNNER_TEMP':str(tmp_path),'GITHUB_OUTPUT':str(tmp_path/'output'),
+            'ACTIONS_ID_TOKEN_REQUEST_URL':'https://token.actions.githubusercontent.com/request',
+            'ACTIONS_ID_TOKEN_REQUEST_TOKEN':'PRIVATE_REQUEST_TOKEN'}
+    with pytest.raises(ValueError) as error:module.register(values,open_url=open_url)
+    evidence=(tmp_path/'transaction-registration-evidence.json').read_text()
+    body=json.loads(evidence)
+    assert body['registrationOutcome']=='unknown' and body['phase']=='submit-registration'
+    assert body['httpStatus']==400 and body['code']=='invalid_transaction_request'
+    assert body['transactionId'].startswith('txn_') and body['artifact']==inputs['artifact']
+    assert 'httpStatus=400' in str(error.value) and 'submit-registration' in str(error.value)
+    assert 'PRIVATE' not in str(error.value)+evidence and not (tmp_path/'output').exists()
+    assert len(calls)==2  # No automatic retry after a possibly durable registration.
+
+
+def test_registration_acknowledgement_must_match_exact_immutable_input(tmp_path,monkeypatch):
+    import io,sys
+    sys.path.insert(0,str(ROOT/'operations/releases'))
+    from unified_bundle import canonical,digest
+    inputs={'artifact':{'sourceCommit':'c'*40}}
+    monkeypatch.setattr(module,'registration_inputs',lambda env,root:inputs)
+    values={'RUNNER_TEMP':str(tmp_path),'GITHUB_OUTPUT':str(tmp_path/'output'),
+            'ACTIONS_ID_TOKEN_REQUEST_URL':'https://token.actions.githubusercontent.com/request',
+            'ACTIONS_ID_TOKEN_REQUEST_TOKEN':'fixture-request-token'}
+    calls=[]
+    def open_url(request,timeout):
+        calls.append(request)
+        return io.BytesIO(b'{"value":"fixture-token"}' if len(calls)==1 else json.dumps({
+            'transactionId':'txn_'+'a'*64,'transactionDigest':'sha256:'+'a'*64}).encode())
+    with pytest.raises(ValueError):module.register(values,open_url=open_url)
+    evidence=json.loads((tmp_path/'transaction-registration-evidence.json').read_text())
+    assert evidence['phase']=='validate-acknowledgement' and evidence['registrationOutcome']=='unknown'
+    assert evidence['transactionDigest']==digest(canonical({'tenant':'admin','inputs':inputs}))
+
+
+def test_recovery_source_overrides_workflow_commit_only_for_verified_artifact_metadata(tmp_path):
+    import sys
+    sys.path.insert(0,str(ROOT/'operations/releases'))
+    fixture=ROOT/'tests/fixtures/release-transaction';name='main-operations-ui-transaction-sandbox'
+    metadata=tmp_path/'metadata.json';metadata.write_text(json.dumps({'payloadDigest':'sha256:'+'a'*64,'inventory':[]}))
+    values={'CONTRACT':'contracts/releases/main-domain/'+name+'.yaml','BUNDLE_METADATA':str(metadata),
+            'OCI_REFERENCE':'oci://ghcr.io/re8ch/service-backend-release/'+name,'OCI_DIGEST':'sha256:'+'b'*64,
+            'GITHUB_SHA':'c'*40,'ARTIFACT_SOURCE_COMMIT':'d'*40}
+    assert module.registration_inputs(values,fixture)['artifact']['sourceCommit']=='d'*40
+    with pytest.raises(ValueError):module.registration_inputs({**values,'ARTIFACT_SOURCE_COMMIT':'main'},fixture)
+
+
+def test_oidc_failure_is_not_submitted_and_never_exposes_response_body(tmp_path,monkeypatch):
+    import io,sys,urllib.error
+    sys.path.insert(0,str(ROOT/'operations/releases'))
+    monkeypatch.setattr(module,'registration_inputs',lambda env,root:{'artifact':{'sourceCommit':'a'*40}})
+    def open_url(request,timeout):raise urllib.error.HTTPError(request.full_url,401,'PRIVATE',{},io.BytesIO(b'{"error":"PRIVATE"}'))
+    with pytest.raises(ValueError) as error:module.register({'RUNNER_TEMP':str(tmp_path),
+        'ACTIONS_ID_TOKEN_REQUEST_URL':'https://token.actions.githubusercontent.com/request','ACTIONS_ID_TOKEN_REQUEST_TOKEN':'PRIVATE'},open_url=open_url)
+    evidence=(tmp_path/'transaction-registration-evidence.json').read_text();record=json.loads(evidence)
+    assert record['registrationOutcome']=='not-submitted' and record['phase']=='request-oidc' and record['httpStatus']==401
+    assert 'code' not in record and 'PRIVATE' not in evidence+str(error.value)
+
+
+def test_recovered_registration_exports_only_exact_transaction_identity(tmp_path,monkeypatch):
+    import io,sys
+    sys.path.insert(0,str(ROOT/'operations/releases'))
+    from unified_bundle import canonical,digest
+    inputs={'artifact':{'sourceCommit':'a'*40}}
+    monkeypatch.setattr(module,'registration_inputs',lambda env,root:inputs)
+    expected=digest(canonical({'tenant':'admin','inputs':inputs}));tid='txn_'+expected[7:]
+    def open_url(request,timeout):
+        return io.BytesIO(json.dumps({'transactionId':tid,'transactionDigest':expected,'state':'Signed'} if request.data else {'value':'fixture-token'}).encode())
+    values={'RUNNER_TEMP':str(tmp_path),'GITHUB_OUTPUT':str(tmp_path/'output'),'GITHUB_ENV':str(tmp_path/'env'),
+            'REGISTER_EXPORT_ENV':'true','ACTIONS_ID_TOKEN_REQUEST_URL':'https://token.actions.githubusercontent.com/request',
+            'ACTIONS_ID_TOKEN_REQUEST_TOKEN':'fixture-request-token'}
+    module.register(values,open_url=open_url)
+    assert (tmp_path/'env').read_text()=='TRANSACTION_ID='+tid+'\nTRANSACTION_DIGEST='+expected+'\n'
+    evidence=json.loads((tmp_path/'transaction-registration-evidence.json').read_text())
+    assert evidence['registrationOutcome']=='acknowledged' and evidence['state']=='Signed'

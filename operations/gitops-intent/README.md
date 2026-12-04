@@ -193,3 +193,12 @@ the existing conformance controller; execution attempts and approvals stay fixed
 Pending request with the same key. OutcomeUnknown, drift or HTTP409 requires
 inspection and must not trigger an automatic new key or execution retry. Only
 `disposition: no-op` proves completion. Different keys are not coalesced.
+
+If publication was signed but journal registration failed, inspect the retained
+registration evidence and durable transaction before running anything again.
+The sandbox native workflow accepts `reuse_digest` with its original
+`reuse_source_commit`: it verifies that signature/source, pulls the existing
+metadata once and recovers registration within the original protected execute
+job. It does not compile or sign the artifact again. Registration diagnostics
+retain only the fixed phase, HTTP status and known machine code; an unknown
+response must not be treated as proof that nothing was persisted.
