@@ -64,3 +64,24 @@ def test_authority_preparer_requests_only_the_bounded_tenant_mcp_release():
 
     assert 'TENANT_MCP_RELEASE = "observability-chart-birfucate-metering-tenant-infrastructure"' in source
     assert '["python", str(generator), "--release", TENANT_MCP_RELEASE]' in source
+
+
+def test_copy_only_mode_never_invokes_legacy_delivery_authority():
+    import yaml
+
+    workflow = yaml.safe_load((ROOT / '.github/workflows/tenant-mcp-harbor-promote.yml').read_text())
+    job = workflow['jobs']['promote']
+    assert "ubuntu-24.04" in job['runs-on']
+    steps = job['steps']
+    guarded = []
+    for step in steps:
+        if ('observability' in step.get('name', '').lower()
+                or 'delivery authority' in step.get('name', '').lower()
+                or 'Cloud SSA' in step.get('name', '')):
+            assert '!inputs.copy_only' in step['if']
+            guarded.append(step['name'])
+    assert len(guarded) == 5
+    copy = next(s for s in steps if s.get('name') == 'Copy the existing manifest without rebuilding')
+    assert copy['if'] == 'inputs.execute'
+    evidence = next(s for s in steps if s.get('uses', '').startswith('actions/upload-artifact@'))
+    assert evidence['if'] == 'inputs.execute'

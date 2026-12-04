@@ -12,6 +12,18 @@ on:
         default: false
         type: boolean
 
+      publisher:
+        description: Existing copy runner route
+        required: false
+        default: r640
+        type: choice
+        options: [r640, cloud]
+      copy_only:
+        description: Copy and verify only; do not invoke a delivery authority
+        required: false
+        default: false
+        type: boolean
+
 permissions: {contents: read}
 concurrency:
   group: tenant-mcp-harbor-promote-${{ inputs.source_digest }}
@@ -20,7 +32,7 @@ concurrency:
 jobs:
   promote:
     if: github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    runs-on: ${{ inputs.publisher == 'cloud' && 'ubuntu-24.04' || fromJSON('["self-hosted","Linux","X64","r640","untrusted-build"]') }}
     timeout-minutes: 60
     environment: production
     permissions:
@@ -57,6 +69,9 @@ jobs:
           source="$SOURCE_REPOSITORY@$SOURCE_DIGEST"
           timeout --signal=TERM --kill-after=30s 2m \
             docker buildx imagetools inspect "$source" >/dev/null
+      - name: Prepare cloud registry client
+        if: inputs.execute && inputs.publisher == 'cloud'
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: Authenticate isolated registries
         if: inputs.execute
         run: |
@@ -66,7 +81,9 @@ jobs:
           echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
           export BUILDX_CONFIG="${HOME}/.docker/buildx"
           echo "BUILDX_CONFIG=$BUILDX_CONFIG" >> "$GITHUB_ENV"
-          docker buildx inspect r640-mihomos >/dev/null
+          if [[ "${{ inputs.publisher }}" != cloud ]]; then
+            docker buildx inspect r640-mihomos >/dev/null
+          fi
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USERNAME" --password-stdin >/dev/null
           printf '%s' "$HARBOR_PASSWORD" | docker login registry.re8ch.com --username "$HARBOR_USERNAME" --password-stdin >/dev/null
         env:
@@ -154,7 +171,7 @@ jobs:
             > tenant-mcp-harbor-promotion.json
           echo "image=$immutable" >> "$GITHUB_OUTPUT"
       - name: Mint repository-scoped observability authority token
-        if: inputs.execute
+        if: inputs.execute && !inputs.copy_only
         id: authority-token
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
         with:
@@ -166,7 +183,7 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
       - name: Check out the current observability authority
-        if: inputs.execute
+        if: inputs.execute && !inputs.copy_only
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: siren-observer/observability-gitops
@@ -176,13 +193,13 @@ jobs:
           persist-credentials: false
           path: observability-authority
       - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
-        if: inputs.execute
+        if: inputs.execute && !inputs.copy_only
         with: {version: v4.2.3}
       - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415 # v4
-        if: inputs.execute
+        if: inputs.execute && !inputs.copy_only
         with: {version: v1.35.0}
       - name: Materialize the verified image in the real delivery authority
-        if: inputs.execute
+        if: inputs.execute && !inputs.copy_only
         env:
           TARGET_IMAGE: ${{ steps.promotion.outputs.image }}
         run: |
@@ -193,7 +210,7 @@ jobs:
             --release-run "https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             --source-revision "$GITHUB_SHA"
       - name: Open one signed observability desired-state PR
-        if: inputs.execute
+        if: inputs.execute && !inputs.copy_only
         id: authority-pr
         uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7
         with:
@@ -220,7 +237,7 @@ jobs:
 
             Tracks re8ch/service-backend#3023
       - name: Gate, merge, and invoke bounded Cloud SSA
-        if: inputs.execute && steps.authority-pr.outputs.pull-request-number != ''
+        if: inputs.execute && !inputs.copy_only && steps.authority-pr.outputs.pull-request-number != ''
         env:
           GH_TOKEN: ${{ steps.authority-token.outputs.token }}
           PR: ${{ steps.authority-pr.outputs.pull-request-number }}
