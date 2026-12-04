@@ -20,12 +20,17 @@ def test_tenant_mcp_promotion_reuses_one_verified_artifact():
 
     assert "operations/releases/tenant-mcp-image.yaml" in workflow
     assert 'test "$SOURCE_DIGEST" = "$desired"' in workflow
-    assert "docker buildx imagetools create" in workflow
-    assert 'select(.platform.os == "linux" and .platform.architecture == "amd64")' in workflow
-    assert "expected exactly one linux/amd64 child manifest" in workflow
-    assert "config:.config.digest,layers:[.layers[].digest]" in workflow
-    assert "diff -u source-content.json target-content.json" in workflow
-    assert "expected exactly one target linux/amd64 child manifest" in workflow
+    assert "docker buildx imagetools create" not in workflow
+    assert 'verify_tenant_mcp_promotion.py verify-source' in workflow
+    assert 'docker pull --platform linux/amd64 "$source_content"' in workflow
+    assert 'docker tag "$source_content" "$staging"' in workflow
+    assert 'docker push --platform linux/amd64 "$staging"' in workflow
+    assert 'verify_tenant_mcp_promotion.py receipt' in workflow
+    assert '--source-revision "${{ steps.source.outputs.source-revision }}"' in workflow
+    assert '--release-run "${{ steps.source.outputs.build-run }}"' in workflow
+    assert '--source-revision "$GITHUB_SHA"' not in workflow
+    assert '--promotion-revision "$GITHUB_SHA"' in workflow
+    assert 'actions: read' in workflow
     assert "docker build " not in workflow
     assert "docker buildx build" not in workflow
     assert "environment: production" in workflow
@@ -33,8 +38,7 @@ def test_tenant_mcp_promotion_reuses_one_verified_artifact():
     assert "if: github.ref == 'refs/heads/main'" in workflow
     assert "TENANT_MCP_REGISTRY_USERNAME" in workflow
     assert "TENANT_MCP_REGISTRY_PASSWORD" in workflow
-    assert 'BUILDX_CONFIG="${HOME}/.docker/buildx"' in workflow
-    assert "docker buildx inspect r640-mihomos" in workflow
+    assert "docker buildx inspect r640-mihomos" not in workflow
     assert "timeout --signal=TERM --kill-after=30s 8m" in workflow
     assert "for attempt in 1 2 3" in workflow
     assert "registry_capture source-manifest.json" in workflow

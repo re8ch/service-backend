@@ -80,7 +80,7 @@ def reviewed_cloud_job(path: Path, job_name: str, job: dict) -> bool:
             and job_name == 'promote'
             and job.get('if') == "github.ref == 'refs/heads/main'"
             and job.get('environment') == 'production'
-            and job.get('permissions') == {'contents':'read','id-token':'write','packages':'read','attestations':'read'}
+            and job.get('permissions') == {'contents':'read','id-token':'write','packages':'read','attestations':'read','actions':'read'}
             and job.get('runs-on') == "${{ inputs.publisher == 'cloud' && 'ubuntu-24.04' || fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"r640\",\"untrusted-build\"]') }}"):
         return True
     if (path == Path('.github/workflows/cloud-platform-release.yml')
