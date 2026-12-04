@@ -139,11 +139,13 @@ func agentCustodyValidateTargetMode(ctx context.Context, t agentCustodyTarget, r
 			return agentCustodyBoundary{}, errors.New("target unavailable")
 		}
 		spec, meta, status := object(v["spec"]), object(v["metadata"]), object(v["status"])
-		if asString(spec, "tenantRef") != t.Tenant || asString(spec, "lifecycle") != "Requested" || object(meta["labels"])["tenancy.re8ch.com/tenant"] != t.Tenant {
+		lifecycle := asString(spec, "lifecycle")
+		allowedLifecycle := lifecycle == "Requested" || (!requireReady && (lifecycle == "Suspended" || lifecycle == "Deleting"))
+		if asString(spec, "tenantRef") != t.Tenant || !allowedLifecycle || object(meta["labels"])["tenancy.re8ch.com/tenant"] != t.Tenant {
 			return agentCustodyBoundary{}, errors.New("target ownership mismatch")
 		}
 		if name == selected.Name {
-			if asString(meta, "uid") != t.UID || asString(spec, "serviceClass") != "sandbox.runtime.v1" || (requireReady && asString(status, "phase") != "Ready") || asString(object(status["access"]), "providerSandboxId") != t.SandboxID {
+			if asString(meta, "uid") != t.UID || asString(spec, "serviceClass") != "sandbox.runtime.v1" || (requireReady && !sandboxAccessReady(v)) || asString(object(status["access"]), "providerSandboxId") != t.SandboxID {
 				return agentCustodyBoundary{}, errors.New("runtime not ready")
 			}
 		} else if asString(spec, "serviceClass") != "collaboration.stalwart.v1" || asString(object(spec["parameters"]), "identityUserRef") != t.UserID || asString(object(status["access"]), "email") != t.Email {
