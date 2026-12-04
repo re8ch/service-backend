@@ -67,13 +67,17 @@ existing Secret; no credential values belong in Git or operation evidence.
 
 The existing GitOps context intake schedule also checks every 8iops repository,
 including product-prd, product-assets, archived repositories and closed Issues.
-The navigation job uses the existing Enterprise Governance App, whose installation
-already covers 8iops repositories and whose static-governance grants include the
-required settings operations. The existing Maintenance intake remains unchanged.
+The navigation job uses two existing identities. Maintenance requests Contents
+write, Issues write and organization Projects write for native repository linking
+and classification; a live Contents-read-only probe was rejected by GitHub.
+The code has no repository-content mutation operation. A separate Governance token
+requests Administration write only for restoring the Projects setting.
+Both installation scopes must cover all current and future 8iops repositories;
+no App permission definition is expanded. The existing fleet intake is unchanged.
 The installation preflight requires all-repository coverage so future repositories
 cannot be silently excluded. The token is short-lived and bounded to 8iops;
-Contents read, Issues write, organization Projects write and Administration write
-are needed to restore disabled repository Projects entry points.
+The role-specific tokens are never interchangeable; content and Project linking
+use Maintenance, while repository settings writes use Governance.
 
 The reconciler adds a repository default (Product Development for PRD/Assets,
 Others elsewhere) only when an Issue has no visible Project, preserves

@@ -11,7 +11,7 @@ spec.loader.exec_module(module)
 
 def installation():
     return {"account": {"login": "8iops"}, "repository_selection": "all",
-            "permissions": {"issues": "write", "organization_projects": "admin", "administration": "write"}}
+            "permissions": {"contents": "write", "issues": "write", "organization_projects": "admin", "administration": "write"}}
 
 
 def test_admin_project_grant_satisfies_bounded_write_request():
@@ -26,6 +26,14 @@ def test_incomplete_coverage_and_insufficient_grants_fail_closed(change):
     elif change == "owner":
         record["account"]["login"] = "other"
     else:
-        record["permissions"]["administration"] = "read"
+        record["permissions"]["contents"] = "read"
     with pytest.raises(RuntimeError):
         module.validate_installation(record)
+
+
+def test_settings_authority_does_not_need_code_or_issue_writes():
+    record = {"account": {"login": "8iops"}, "repository_selection": "all",
+              "permissions": {"administration": "write"}}
+    module.validate_installation(record, "settings")
+    with pytest.raises(RuntimeError):
+        module.validate_installation(record, "navigation")

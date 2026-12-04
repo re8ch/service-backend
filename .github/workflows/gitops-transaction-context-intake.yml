@@ -66,11 +66,28 @@ jobs:
           persist-credentials: false
       - name: Verify installation covers future repositories
         env:
+          APP_ID: ${{ vars.GITOPS_ENTERPRISE_MAINTENANCE_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.GITOPS_ENTERPRISE_MAINTENANCE_PRIVATE_KEY }}
+        run: python operations/github-maintenance/check_product_installation.py --role navigation
+      - name: Verify separate settings authority
+        env:
           APP_ID: ${{ vars.RE8CH_ENTERPRISE_GOVERNANCE_APP_ID }}
           APP_PRIVATE_KEY: ${{ secrets.RE8CH_ENTERPRISE_GOVERNANCE_APP_PRIVATE_KEY }}
-        run: python operations/github-maintenance/check_product_installation.py
-      - name: Mint bounded governance navigation token
+        run: python operations/github-maintenance/check_product_installation.py --role settings
+      - name: Mint bounded navigation token
         id: app
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        env:
+          NODE_USE_ENV_PROXY: '1'
+        with:
+          app-id: ${{ vars.GITOPS_ENTERPRISE_MAINTENANCE_APP_ID }}
+          private-key: ${{ secrets.GITOPS_ENTERPRISE_MAINTENANCE_PRIVATE_KEY }}
+          owner: 8iops
+          permission-contents: write
+          permission-issues: write
+          permission-organization-projects: write
+      - name: Mint bounded settings token
+        id: settings
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
         env:
           NODE_USE_ENV_PROXY: '1'
@@ -78,13 +95,11 @@ jobs:
           app-id: ${{ vars.RE8CH_ENTERPRISE_GOVERNANCE_APP_ID }}
           private-key: ${{ secrets.RE8CH_ENTERPRISE_GOVERNANCE_APP_PRIVATE_KEY }}
           owner: 8iops
-          permission-contents: read
-          permission-issues: write
-          permission-organization-projects: write
           permission-administration: write
       - name: Reconcile and read back product navigation
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_SETTINGS_TOKEN: ${{ steps.settings.outputs.token }}
         run: >-
           python operations/github-maintenance/product_navigation.py
           --policy operations/github-maintenance/8iops-product-navigation.json

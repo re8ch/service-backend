@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Verify all-repository installation coverage without exporting App credentials."""
+import argparse
 import base64
 import json
 import os
@@ -13,15 +14,22 @@ def encode(value):
     return base64.urlsafe_b64encode(value).decode().rstrip("=")
 
 
-def validate_installation(installation):
+def validate_installation(installation, role="navigation"):
     if installation["account"]["login"] != "8iops" or installation["repository_selection"] != "all":
         raise RuntimeError("Navigation App must cover all current and future 8iops repositories")
-    for permission in ("issues", "organization_projects", "administration"):
+    required = {
+        "navigation": ("contents", "issues", "organization_projects"),
+        "settings": ("administration",),
+    }[role]
+    for permission in required:
         if installation.get("permissions", {}).get(permission) not in {"write", "admin"}:
             raise RuntimeError("Navigation installation lacks a required write permission: " + permission)
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--role", choices=("navigation", "settings"), default="navigation")
+    args = parser.parse_args()
     now = int(time.time())
     header = encode(b'{"alg":"RS256","typ":"JWT"}')
     payload = encode(json.dumps({"iat": now - 60, "exp": now + 300,
@@ -41,7 +49,7 @@ def main():
                  "User-Agent": "product-navigation-installation-check"})
     with urllib.request.urlopen(req, timeout=30) as response:
         installation = json.load(response)
-    validate_installation(installation)
+    validate_installation(installation, args.role)
     print("8iops installation covers all current and future repositories; required grants verified.")
 
 
