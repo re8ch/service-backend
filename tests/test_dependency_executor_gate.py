@@ -105,3 +105,21 @@ def test_cli_preview_cannot_report_success_for_rejected_dry_run(tmp_path, monkey
         '--operation', str(operation_path), '--bundle', str(bundle), '--state-dir', str(tmp_path / 'state')])
     assert executor.main() == expected
     assert json.loads(capsys.readouterr().out)['outcome'] == outcome
+
+
+def test_stage_gate_excludes_unselected_objects_before_any_mutation(tmp_path):
+    from test_ssa_release_executor import staged_release, operation_for
+    contract, archive, manifest, bundle = staged_release(tmp_path, 'staged', 'v1', 'value')
+    operation = operation_for(contract, archive, manifest, 1)
+    runner = Runner()
+    seen = []
+    def check(value, request, objects):
+        assert [call[0][0] for call in runner.calls] == ['cosign']
+        seen.extend(obj['kind'] for obj in objects)
+        return {'ready': True, 'productDigest': request['bundle']['digest'],
+                'attemptId': request['operationId'], 'scope': {'cluster': 're8ch', 'namespace': 'demo'},
+                'checkedAt': NOW.timestamp()}
+    instance = executor.Executor(runner=runner, now=lambda: NOW, sleeper=lambda _: None, dependency_gate=check)
+    result = instance.reconcile(contract, operation, bundle, tmp_path / 'state', stages={'runtime'}, finalize=False)
+    assert result['outcome'] == 'healthy'
+    assert seen == ['Deployment']
