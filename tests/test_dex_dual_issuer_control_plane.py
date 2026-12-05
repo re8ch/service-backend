@@ -107,6 +107,24 @@ def test_all_control_planes_share_supabase_authentication():
         'networking': ('pillars-infra/network-gitops', '1435935851', '334604858'),
     }
     assert external['agent-runtime'] == ('8iops/agent-gitops', '1435935941', '334604670')
+    credential_workflow = (
+        "claims.workflow_ref == '8iops/agent-gitops/.github/workflows/"
+        "litellm-openai-provider-credentials.yml@refs/heads/main'"
+    )
+    for boundary_rule in (public_rule, runner_rule):
+        expression = boundary_rule['expression']
+        assert credential_workflow in expression
+        for expected in (
+            "claims.repository_id == '1435935941'",
+            "claims.repository_owner_id == '334604670'",
+            "claims.repository == '8iops/agent-gitops'",
+            "claims.ref == 'refs/heads/main'",
+            "claims.environment == 'release-executor-agent-runtime'",
+            "claims.aud == 'https://kube-api.re8ch.com/release-executor-agent-runtime'",
+            "claims.event_name == 'workflow_dispatch'",
+        ):
+            assert expected in expression
+    assert credential_workflow in route
     for domain in ('agent-runtime', 'identity-access', 'networking'):
         repository, repository_id, owner_id = external[domain]
         for boundary_rule in (public_rule, runner_rule):
