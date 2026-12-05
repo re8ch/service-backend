@@ -82,8 +82,13 @@ def reviewed_cloud_job(path: Path, job_name: str, job: dict) -> bool:
                     and job.get('needs') == 'validate'
                     and job.get('if') == "github.event_name == 'workflow_dispatch' && github.repository == 're8ch/service-backend' && github.ref == 'refs/heads/main'")
         return False
+    if path == Path('.github/workflows/tenant-mcp-harbor-promote.yml') and job_name == 'validate':
+        return (job.get('runs-on') == 'ubuntu-24.04' and job.get('permissions') == {'contents':'read'}
+                and 'environment' not in job and job.get('timeout-minutes') == 2
+                and job.get('if') == "github.ref == 'refs/heads/main'")
     if (path == Path('.github/workflows/tenant-mcp-harbor-promote.yml')
             and job_name == 'promote'
+            and job.get('needs') == 'validate'
             and job.get('if') == "github.ref == 'refs/heads/main'"
             and job.get('environment') == 'production'
             and job.get('permissions') == {'contents':'read','id-token':'write','packages':'read','attestations':'read','actions':'read'}
