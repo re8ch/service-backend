@@ -20,8 +20,9 @@ manager; the network product may legitimately use that transport with its own
 identity. These guards constrain backend-owned active mutation entrypoints, not
 all independently authorized clients or a compromised cluster administrator.
 
-`network_product.py` verifies the reviewed release manifest, GitHub provenance,
-source commit, archive/binary equality and public profile catalog. It delegates
+`network_product.py` verifies the fixed reviewed release manifest digest, source
+commit, archive/binary equality and public profile catalog. Release-time GitHub
+provenance is verified during explicit prepare/CI before reviewing that digest. It delegates
 unchanged caller kubeconfig/config to that release's Rust CLI. No backend-rendered
 manifests or fallback writer is used. Both `plan` and `reconcile` require explicit
 caller paths; reconcile additionally requires a reviewed plan digest and approval.
@@ -44,8 +45,8 @@ python operations/delivery/network_product.py reconcile \
 On a non-Linux development host `--docker-network EXPLICIT_LAB_NETWORK` runs the
 same verified Linux binary inside the pinned installer image. Credentials are
 mounted as caller files and never included in product receipts. The backend does
-not discover a default cluster or replace identities. GitHub CLI is required to
-verify release attestations; the Linux native runtime uses its own Kubernetes
+not discover a default cluster or replace identities. The runtime requires no GitHub login or CLI: the fixed reviewed manifest SHA
+anchors every accepted asset. The Linux native runtime uses its own Kubernetes
 HTTP client and owns SSA/reconciliation. Rust lease and target UID guards remain
 in effect; the platform must not reset state to bypass them.
 

@@ -33,13 +33,8 @@ def verified_release(root, installation, arch):
         if name in expected:
             raise ValueError('duplicate manifest entry')
         expected[name] = digest
-    for name in ['SHA256SUMS', 'release.json']:
-        check = subprocess.run(['gh', 'attestation', 'verify', str(root / name), '--repo', 'pillars-infra/network-gitops', '--format', 'json'], capture_output=True, text=True, timeout=120)
-        if check.returncode:
-            raise ValueError('release attestation failed; no fallback')
-        result = json.loads(check.stdout)
-        if not result:
-            raise ValueError('release attestation missing')
+    # The reviewed manifest digest is the runtime trust anchor. Its release-time
+    # provenance is verified during prepare/CI, not via an implicit user account.
     metadata = json.loads((root / 'release.json').read_text())
     if (sha((root / 'release.json').read_bytes()) != expected['release.json'] or metadata['release'] != RELEASE
             or metadata['sourceCommit'] != SOURCE or metadata['installerImage'] != INSTALLER or metadata['taskImage'] != TASK):
