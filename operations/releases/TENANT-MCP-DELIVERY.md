@@ -44,6 +44,14 @@ A changed manifest encoding is acceptable only when that exact content proof
 still holds. Docker Engine must support platform-specific push; there is no
 fallback to a full index copy.
 
-The real delivery authority receives the verified binary source and build run.
-`copy_only` never mints its authority token or invokes Cloud SSA. A copied image
-or receipt still does not establish rollout or consumer acceptance.
+Promotion is copy-only: omitted `copy_only` defaults to true; explicit false
+fails before the protected Environment or any registry write. Automatic Go
+finalization selects the proven cloud publisher and copy-only mode. No authority
+PR or cluster dispatch follows the copy.
+
+The current tenant-api delivery owner is `8iops/agent-gitops`, contract
+`contracts/agent-runtime-exact-tenant-api-manager.yaml`. Independent Catalog and
+PG facade writers require their own reviewed exact-authority updates; updating
+the producer lock deploys none of them. Runtime delivery receives the verified
+binary source, digest and build receipt through a separate reviewed change.
+A copied image or receipt does not establish rollout or consumer acceptance.
