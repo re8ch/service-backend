@@ -115,6 +115,41 @@ spec:
                 - probe
                 maxLength: 8
                 type: string
+              operationBinding:
+                properties:
+                  operationId:
+                    maxLength: 39
+                    pattern: ^op_[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$
+                    type: string
+                  profile:
+                    enum:
+                    - identity-public-denial-read/v1
+                    maxLength: 64
+                    type: string
+                  requestHash:
+                    maxLength: 71
+                    pattern: ^sha256:[0-9a-f]{64}$
+                    type: string
+                  targetGeneration:
+                    format: int64
+                    minimum: 1
+                    type: integer
+                  targetSpecSha256:
+                    maxLength: 71
+                    pattern: ^sha256:[0-9a-f]{64}$
+                    type: string
+                  targetUID:
+                    maxLength: 36
+                    pattern: ^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$
+                    type: string
+                required:
+                - profile
+                - operationId
+                - requestHash
+                - targetUID
+                - targetGeneration
+                - targetSpecSha256
+                type: object
               publication:
                 properties:
                   branch:
@@ -48690,7 +48725,7 @@ data:
             return False
         try:
             publication_target(run)
-            return run["spec"]["publication"] == authority(target)
+            return run["spec"]["publication"] == authority(target) and admitted_read_matches(run,target)
         except (ContractError, KeyError, TypeError):
             return False
 
@@ -48967,6 +49002,37 @@ data:
                     print(json.dumps({"level": "warning", "event": "discovery-publication-blocked", "error": type(exc).__name__}), flush=True)
 
 
+    def admitted_read_matches(run: dict, target: dict) -> bool:
+        """Only the opt-in PG profile is UID/generation/policy-bound here.
+
+        v1 manual Runs retain their existing protocol. A request under this profile
+        never executes after target recreation or a reviewed spec change.
+        """
+        spec = run.get("spec", {})
+        binding = spec.get("operationBinding")
+        annotations = run.get("metadata", {}).get("annotations", {})
+        if binding is None and "conformance.re8ch.com/request-profile" not in annotations:
+            return True
+        if (not isinstance(binding, dict) or set(binding) != {"profile", "operationId", "requestHash", "targetUID", "targetGeneration", "targetSpecSha256"}
+                or binding.get("profile") != "identity-public-denial-read/v1" or not target):
+            return False
+        operation = binding.get("operationId", "")
+        if not isinstance(operation, str) or not re.fullmatch(r"op_[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", operation):
+            return False
+        target_metadata = target["metadata"]
+        target_hash = "sha256:" + hashlib.sha256(json.dumps(target["spec"], sort_keys=True,
+            separators=(",", ":"), ensure_ascii=True).encode()).hexdigest()
+        return (run["metadata"].get("name") == "identity-read-" + operation[3:].replace("-", "") and
+                run["metadata"].get("namespace") == NAMESPACE and
+                set(spec) == {"targetRef", "mode", "trigger", "commit", "imageDigest", "publication", "operationBinding"} and
+                spec.get("targetRef") == target_metadata.get("name") == "identity-public-denial-contract" and
+                spec.get("mode") == "read" and spec.get("trigger") == "manual" and
+                binding["targetUID"] == target_metadata.get("uid") and
+                type(binding["targetGeneration"]) is int and binding["targetGeneration"] == target_metadata.get("generation") and
+                binding["targetSpecSha256"] == target_hash and isinstance(binding["requestHash"], str) and
+                bool(re.fullmatch(r"sha256:[0-9a-f]{64}", binding["requestHash"])))
+
+
     def reconcile() -> None:
         targets = {item["metadata"]["name"]: item for item in list_resource("apiconformancetargets")}
         collect_runs(targets)
@@ -48991,7 +49057,7 @@ data:
                 continue
             target = targets.get(run.get("spec", {}).get("targetRef"))
             mode = run.get("spec", {}).get("mode")
-            valid = (target and not target["spec"].get("suspend", False) and
+            valid = (target and admitted_read_matches(run, target) and not target["spec"].get("suspend", False) and
                      run["spec"].get("commit") == target["spec"].get("commit") and
                      run["spec"].get("imageDigest") == target["spec"].get("imageDigest") and
                      run["spec"].get("publication") == authority(target) and
@@ -49658,7 +49724,7 @@ data:
             raise SystemExit(1)
 kind: ConfigMap
 metadata:
-  name: api-conformance-code-2b648tbmg7
+  name: api-conformance-code-2g5t26g5m2
   namespace: api-conformance-system
 ---
 apiVersion: v1
@@ -50715,7 +50781,7 @@ spec:
         - /app/controller.py
         env:
         - name: CODE_CONFIG_MAP
-          value: api-conformance-code-2b648tbmg7
+          value: api-conformance-code-2g5t26g5m2
         - name: GITHUB_REPOSITORY_INSTALLATIONS
           value: '{"re8ch/cloud-functions":"171153917"}'
         - name: DISCOVERY_ENABLED
@@ -50778,7 +50844,7 @@ spec:
       serviceAccountName: api-conformance-controller
       volumes:
       - configMap:
-          name: api-conformance-code-2b648tbmg7
+          name: api-conformance-code-2g5t26g5m2
         name: code
       - name: github-app
         secret:
