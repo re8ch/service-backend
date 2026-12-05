@@ -23,7 +23,8 @@ def test_promotion_cannot_write_or_deploy_observability_authority():
     path = ROOT / ".github/workflows/harbor-supply-chain-promote.yml"
     workflow = yaml.safe_load(path.read_text())
     job = workflow["jobs"]["promote"]
-    assert job["runs-on"] == "ubuntu-latest"
+    assert "self-hosted" in job["runs-on"]
+    assert any("docker/setup-buildx-action@" in step.get("uses", "") for step in job["steps"])
     assert job["permissions"] == {"contents": "read", "id-token": "write", "packages": "read"}
     steps = job["steps"]
     assert not any("create-github-app-token" in step.get("uses", "") for step in steps)
