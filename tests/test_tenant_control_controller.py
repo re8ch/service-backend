@@ -551,6 +551,19 @@ def test_managed_exposure_allows_gateway_identity_only_to_service_backend(monkey
     assert policy["metadata"]["name"] == "tenant-exposure-web"
     assert policy["spec"] == {"endpointSelector": {"matchLabels": {"app": "web"}},
                               "ingress": [{"fromEntities": ["ingress"], "toPorts": [{"ports": [{"port": "http", "protocol": "TCP"}]}]}]}
+    admitted = json.loads(json.dumps(route))
+    admitted["spec"]["parentRefs"][0].update(group="gateway.networking.k8s.io", kind="Gateway")
+    assert controller.tenant_exposure_policy(admitted, tenant_ref, namespace) == policy
+    for key, replacement in (("group", ""), ("group", "foreign.example"), ("kind", ""), ("kind", "Service"),
+                             ("name", "other"), ("namespace", "other"), ("sectionName", "other"), ("port", 443)):
+        invalid = json.loads(json.dumps(admitted))
+        invalid["spec"]["parentRefs"][0][key] = replacement
+        with pytest.raises(PermissionError, match="route authority"):
+            controller.tenant_exposure_policy(invalid, tenant_ref, namespace)
+    doubled = json.loads(json.dumps(admitted))
+    doubled["spec"]["parentRefs"] *= 2
+    with pytest.raises(PermissionError, match="route authority"):
+        controller.tenant_exposure_policy(doubled, tenant_ref, namespace)
     for field, replacement in (("parentRefs", [{"name": "foreign"}]),
                                ("hostnames", ["other.apps.re8ch.com"]),
                                ("rules", [{"backendRefs": [{"name": "web-service", "namespace": "other", "port": 80}]}])):
@@ -884,3 +897,47 @@ def test_organization_dependencies_include_retained_runtime_authority(monkeypatc
     def unavailable(*args, **kwargs): raise RuntimeError('cluster unavailable')
     monkeypatch.setattr(runtime, 'list', unavailable)
     with pytest.raises(RuntimeError): controller.organization_dependencies('personal-user', 'Bearer caller')
+
+
+def test_admitted_exposure_parent_survives_reconciliation_without_policy_churn(monkeypatch):
+    namespace = "re8ch-demo"
+    route = {"metadata": {"name": "web", "namespace": namespace, "labels": {
+        "tenancy.re8ch.com/tenant": "re8ch", "tenancy.re8ch.com/managed-by": "tenant-exposure-controller"}},
+        "spec": {"parentRefs": [{"group": "gateway.networking.k8s.io", "kind": "Gateway",
+                                 "name": "re8ch-gateway-canary", "namespace": "kube-system", "sectionName": "apps-wildcard-https"}],
+                 "hostnames": ["re8ch-web.apps.re8ch.com"], "rules": [{"backendRefs": [{"group": "", "kind": "Service", "name": "web", "port": 80, "weight": 1}]}]}}
+
+    class ExposureKube:
+        def __init__(self): self.policies, self.deleted, self.applied = {}, [], []
+        def list(self, plural, *_args):
+            if plural == "httproutes": return [route]
+            assert plural == "ciliumnetworkpolicies"
+            return list(self.policies.values())
+        def get(self, plural, name, *_args):
+            if plural == "services":
+                return {"spec": {"selector": {"app": "web"}, "ports": [{"port": 80, "targetPort": "http"}]}}
+            if name not in self.policies:
+                raise urllib.error.HTTPError("https://kube.invalid", 404, "missing", {}, None)
+            return self.policies[name]
+        def apply(self, value):
+            self.applied.append(value)
+            self.policies[value["metadata"]["name"]] = value
+        def delete(self, plural, name, *_args):
+            self.deleted.append(name)
+            del self.policies[name]
+
+    fake = ExposureKube()
+    monkeypatch.setattr(controller, "KUBE", fake)
+    for _ in range(2):
+        controller.reconcile_exposure_policies("re8ch", namespace, granted=True)
+        assert set(fake.policies) == {"tenant-exposure-web"}
+        assert fake.deleted == []
+    policy = fake.policies["tenant-exposure-web"]
+    assert policy["spec"] == {"endpointSelector": {"matchLabels": {"app": "web"}},
+                              "ingress": [{"fromEntities": ["ingress"], "toPorts": [{"ports": [{"port": "http", "protocol": "TCP"}]}]}]}
+    # Existing rejection semantics remain: an invalidated route cannot retain
+    # its old managed allow policy, nor produce a replacement allow policy.
+    route["spec"]["parentRefs"][0]["kind"] = "Service"
+    controller.reconcile_exposure_policies("re8ch", namespace, granted=True)
+    assert len(fake.applied) == 2 and fake.policies == {}
+    assert fake.deleted == ["tenant-exposure-web"]
