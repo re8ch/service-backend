@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 NAMES = {'source-controller', 'kustomize-controller', 'helm-controller', 'notification-controller',
@@ -31,11 +32,16 @@ def test_deletion_plan_is_exact_and_preserves_unrelated_resources():
 
 
 def test_governance_declares_one_delivery_writer():
-    required = ('bounded cloud SSA executor', 'sole cluster delivery writer')
     for path in ('README.md', 'AGENTS.md', 'catalogs/platform/modules/service-backend/MEMORY.md'):
-        text = (ROOT / path).read_text()
-        for phrase in required:
-            assert phrase.lower() in text.lower(), f'{path} is missing {phrase!r}'
+        text = (ROOT / path).read_text().lower()
+        assert 'bounded cloud ssa executor' in text
+        assert 'product-owned network' in text
+        assert 'sole cluster delivery writer' not in text
+    spec = yaml.safe_load((ROOT / 'operations/delivery/authority.yaml').read_text())['spec']
+    assert spec['objectOwnership'] == 'single-active-writer'
+    assert spec['writer'] == 'bounded-cloud-ssa'
+    assert spec['domains']['networking']['productOwnership']['writer'] == 'pillars-installer'
+    assert spec['domains']['networking']['productOwnership']['fallback'] == 'forbidden'
 
     forbidden = ('flux-bootstrap', 'root-flux-recovery')
     workflow_text = '\n'.join(path.read_text() for path in (ROOT / '.github/workflows').glob('*.yml'))

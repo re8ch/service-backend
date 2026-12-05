@@ -27,7 +27,17 @@ def main() -> None:
     repositories = set()
     environments = set()
     for name, domain in spec["domains"].items():
-        assert set(domain) == {"repository", "ref", "workflow", "environment"}, name
+        assert set(domain) == ({"repository", "ref", "workflow", "environment", "productOwnership"} if name == "networking" else {"repository", "ref", "workflow", "environment"}), name
+        if name == "networking":
+            product = domain["productOwnership"]
+            assert product["writer"] == "pillars-installer"
+            assert product["repository"] == domain["repository"]
+            assert product["release"] == "installer-v0.1.0-candidate.1"
+            assert product["sourceCommit"] == "503142c1329a46ac783134026a068fc803214219"
+            assert product["manifestSHA256"] == "23fd9369e683776dbd65afb4f46e8bdc19adc3e3b8a7056e7243113d17112309"
+            assert product["scope"] == {"installationAnnotation": "infra.pillars.io/installation", "fieldManagers": ["pillars-installer"]}
+            assert product["platformWrites"] == "deny" and product["fallback"] == "forbidden"
+            assert product["legacyAcceptedObjects"] == "bounded-cloud-ssa-until-explicit-migration"
         assert domain["repository"].startswith("https://github.com/")
         assert domain["ref"] == "refs/heads/main"
         assert domain["workflow"] == ".github/workflows/static-release.yml"
