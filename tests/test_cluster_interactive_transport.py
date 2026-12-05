@@ -161,7 +161,7 @@ def test_actual_kubectl_http_auth_and_target_transport(tmp_path, monkeypatch):
                 for revision in ("1", "2"):
                     manifest.write_text(yaml.safe_dump({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {
                         "name": "probe", "namespace": "default"}, "data": {"revision": revision}}))
-                    result = bound.kubectl_exec(["apply", "--server-side", "--field-manager=fixture-interactive", "--validate=false", "-f", str(manifest), "-o", "json"])
+                    result = bound.kubectl_exec(["apply", "--server-side", "--field-manager=fixture-interactive", "--validate=false", "-f", "-", "-o", "json"], stdin=manifest.read_text())
                     assert result["exitCode"] == 0, result
                     assert json.loads(result["stdout"])["data"]["revision"] == revision
                 assert writes == ["1", "2"]  # No business PATCH replay.

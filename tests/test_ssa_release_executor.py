@@ -22,6 +22,13 @@ MATERIALIZE_SPEC = importlib.util.spec_from_file_location(
 materialize = importlib.util.module_from_spec(MATERIALIZE_SPEC)
 MATERIALIZE_SPEC.loader.exec_module(materialize)
 
+@pytest.fixture(autouse=True)
+def legacy_unowned_metadata(monkeypatch):
+    # Legacy executor fakes predate ownership preflights; their objects are unowned.
+    # Dedicated ownership tests exercise both owned/refused and actual live reads.
+    monkeypatch.setattr(executor.Executor, "_network_owner_read", lambda self, args, body: "{}")
+
+
 NOW = dt.datetime(2026, 10, 23, tzinfo=dt.timezone.utc)
 
 

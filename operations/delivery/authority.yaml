@@ -22,6 +22,19 @@ spec:
       ref: refs/heads/main
       workflow: .github/workflows/static-release.yml
       environment: release-executor-networking
+      productOwnership:
+        writer: pillars-installer
+        repository: https://github.com/pillars-infra/network-gitops
+        release: installer-v0.1.0-candidate.1
+        sourceCommit: 503142c1329a46ac783134026a068fc803214219
+        manifestSHA256: 23fd9369e683776dbd65afb4f46e8bdc19adc3e3b8a7056e7243113d17112309
+        adapter: operations/delivery/network_product.py
+        scope:
+          installationAnnotation: infra.pillars.io/installation
+          fieldManagers: [pillars-installer]
+        platformWrites: deny
+        fallback: forbidden
+        legacyAcceptedObjects: bounded-cloud-ssa-until-explicit-migration
     observability-metering:
       repository: https://github.com/siren-observer/observability-gitops
       ref: refs/heads/main
