@@ -1,0 +1,51 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: CredentialExchangeContract
+metadata:
+  name: runtime-registry-one-run-promotion
+spec:
+  audience: https://registry.re8ch.com/promotion-executor
+  issuer: https://token.actions.githubusercontent.com
+  maximumTtlSeconds: 600
+  identity:
+    exactClaims:
+      - repository
+      - repository_owner
+      - ref
+      - workflow_ref
+      - workflow_sha
+      - environment
+      - event_name
+      - actor_id
+      - run_id
+      - run_attempt
+    requiredRef: refs/heads/main
+    requiredEvent: workflow_dispatch
+  request:
+    fields: [bindingRef, source, targetRepository, idempotencyKey, ttlSeconds]
+    immutableSourceDigest: true
+    targetRepositoryOnly: true
+  session:
+    credentialMaterialStored: false
+    exchangeCount: 1
+    replay: denied
+    providerResolution: broker-owned-unix-socket
+    providerCredentialSource: runtime-registry-binding-projection
+    kubernetesApiAccess: false
+  audit:
+    secretFields: []
+    fields:
+      - tenantRef
+      - bindingRefHash
+      - sourceDigest
+      - targetRepository
+      - runId
+      - runAttempt
+      - workflowSha
+      - policyVersion
+  deniedCapabilities:
+    - registry-project-administration
+    - repository-delete
+    - mutable-tag-overwrite
+    - kubernetes-secret-read
+    - general-purpose-registry-login
+    - cross-tenant-access
