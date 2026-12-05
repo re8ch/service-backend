@@ -158,7 +158,16 @@ def test_concurrent_changed_snapshots_cannot_overwrite_cas(tmp_path):
     threads=[threading.Thread(target=worker,name=str(i)) for i in range(2)]
     for t in threads:t.start()
     for t in threads:t.join(timeout=8)
-    assert sorted(x.__name__ for x in results)==['ValueError','VerificationPending']
+    # The losing snapshot durably blocks the key. It may win the race to
+    # persist failure before the first worker publishes Pending, so both
+    # workers may safely observe denial. Neither ordering permits success.
+    names=sorted(x.__name__ for x in results)
+    assert names in (['ValueError','VerificationPending'], ['ValueError','ValueError'])
+    import sqlite3
+    with sqlite3.connect(tmp_path/'db') as db:
+        snapshot,failed,report=db.execute('SELECT live_snapshot,failure,report FROM release_noop_verifications').fetchone()
+    assert snapshot in {'0','1'} and failed==1
+    assert json.loads(report)['state']=='Blocked'
 
 
 def test_actual_local_kubernetes_managed_fields_and_recreated_uid(tmp_path):

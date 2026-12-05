@@ -96,7 +96,7 @@ def test_authenticated_workflow_intake_drives_real_journal_and_binds_run(tmp_pat
                 'lockDigest': value['dependencyLockDigest'], 'checkedAt': now.timestamp(),
                 'ready': True, 'failures': []}
     intake = WorkflowIntake(db, Validator(), observer)
-    claims = {'run_id': '123', 'run_attempt': '1', 'actor': 'operator',
+    claims = {'repository_id':'1367237854','repository_owner_id':'283958313','run_id': '123', 'run_attempt': '1', 'actor': 'operator',
               'environment': 'release-executor-tenant-runtime',
               'sub': 'repo:re8ch/service-backend:environment:release-executor-tenant-runtime',
               'exp': int(now.timestamp()) + 300}
@@ -170,7 +170,7 @@ def test_journal_observer_hop_calls_existing_main_route_with_original_workflow_p
     Store(db).connection.close()
     now = dt.datetime.now(dt.timezone.utc)
     value = {**inputs(), 'namespace': 'auth'}
-    claims = {'run_id': '123', 'run_attempt': '1', 'actor': 'operator',
+    claims = {'repository_id':'1367237854','repository_owner_id':'283958313','run_id': '123', 'run_attempt': '1', 'actor': 'operator',
               'environment': 'release-executor-tenant-runtime',
               'sub': 'repo:re8ch/service-backend:environment:release-executor-tenant-runtime',
               'exp': int(now.timestamp()) + 300}
@@ -246,7 +246,7 @@ def test_workflow_blocked_execute_releases_only_proven_pre_mutation_attempt(tmp_
                                            'repository': 're8ch/service-backend',
                                            'workflow': '.github/workflows/platform-root-bootstrap.yml'}]}
     intake = WorkflowIntake(db, Validator(), lambda _: report)
-    claims = {'run_id': '123', 'run_attempt': '1', 'actor': 'operator',
+    claims = {'repository_id':'1367237854','repository_owner_id':'283958313','run_id': '123', 'run_attempt': '1', 'actor': 'operator',
               'environment': 'release-executor-tenant-runtime',
               'sub': 'repo:re8ch/service-backend:environment:release-executor-tenant-runtime',
               'exp': int(now.timestamp()) + 300}
