@@ -32,6 +32,7 @@ from unified_bundle import canonical, digest, object_identity, validate_schema
 from writer_fence import optional_hold, retain_on_failed_result
 from existing_objects import bind_existing, ExistingObjectError, resource_version_conflict
 from job_evidence import EvidenceStore, evidence_id
+from network_ownership import guard_kubectl, NetworkProductOwned
 
 PROTECTED_KINDS = {"Namespace", "CustomResourceDefinition", "PersistentVolume", "PersistentVolumeClaim", "StorageClass",
                    "CephCluster", "CephFilesystem", "CephBlockPool", "CephFilesystemSubVolumeGroup"}
@@ -273,7 +274,15 @@ class Executor:
         self._kube_token_refresh_at = now + 180
         return token
 
+    def _network_owner_read(self, args, body):
+        return self.command(["kubectl", *args], body, timeout=60).stdout
+
     def command(self, argv: list[str], stdin: str | None = None, timeout: int = 60) -> subprocess.CompletedProcess[str]:
+        if argv and argv[0] == "kubectl":
+            try:
+                guard_kubectl(argv[1:], stdin, self._network_owner_read)
+            except NetworkProductOwned as error:
+                raise Rejected(str(error), category="forbidden") from None
         effective = list(argv)
         if effective and effective[0] == "kubectl" and self.cluster_target:
             from cluster_transport import transport

@@ -4,7 +4,12 @@ This repository is the GitHub-first collaboration and desired-state control
 plane for catalogs, locked revisions, GitOps declarations, infrastructure
 inventory, PluginDefinitions and Agent context. Kubernetes is runtime authority;
 GitHub Actions and the bounded cloud SSA executor own delivery execution.
-The bounded cloud SSA executor is the sole cluster delivery writer.
+The bounded cloud SSA executor writes accepted legacy domains. Network product
+objects marked `infra.pillars.io/installation` or managed by `pillars-installer`
+are reconciled exclusively by network-gitops through the reviewed native product
+adapter; backend SSA/native mutation fallback is forbidden. Application-owned
+network objects and unmigrated legacy accepted inventory retain their existing
+writer. Permissions do not override object ownership.
 
 ## Start work
 
@@ -71,8 +76,9 @@ product repository's root instructions.
 ## Critical infrastructure context
 
 - `operations/delivery/authority.yaml` defines repository delivery
-  authority. GitHub Actions and the bounded cloud SSA executor are the runtime
-  write path.
+  authority. GitHub Actions and bounded cloud SSA are the default platform write
+  path; product-owned network resources delegate to the pinned native network
+  product. The network repository retains accepted legacy networking execution.
 - `operations/network/manifests/network/public-mesh/inventory.json` defines the
   R640 public-delivery authority. Resolve its authenticated topology through
   `contracts/network-topology/README.md` for network work.

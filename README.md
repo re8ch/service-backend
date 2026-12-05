@@ -9,7 +9,7 @@ stores reviewed intent and delivery evidence; Kubernetes owns runtime state;
 GitHub Actions and the bounded cloud SSA executor apply accepted immutable
 artifacts; Headlamp and observability systems expose live state.
 
-The bounded cloud SSA executor is the sole cluster delivery writer.
+The bounded cloud SSA executor is the default platform delivery writer. Product-owned network resources delegate to the pinned independent network product; see [the delivery boundary](operations/delivery/NETWORK-PRODUCT.md).
 
 ## Use the GitOps CLI
 
