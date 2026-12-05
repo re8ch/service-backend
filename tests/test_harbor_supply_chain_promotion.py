@@ -25,7 +25,11 @@ def test_promotion_cannot_write_or_deploy_observability_authority():
     workflow = yaml.safe_load(path.read_text())
     job = workflow["jobs"]["promote"]
     assert "self-hosted" in job["runs-on"]
-    assert any("docker/setup-buildx-action@" in step.get("uses", "") for step in job["steps"])
+    setup = next(step for step in job["steps"] if "docker/setup-buildx-action@" in step.get("uses", ""))
+    assert setup["with"]["driver"] == "docker"
+    assert job["env"]["DOCKER_API_VERSION"] == ""
+    assert job["env"]["BUILDX_BUILDER"] == "default"
+    assert job["env"]["DOCKER_CONTEXT"] == "default"
     assert job["permissions"] == {"contents": "read", "id-token": "write", "packages": "read"}
     steps = job["steps"]
     assert not any("create-github-app-token" in step.get("uses", "") for step in steps)
@@ -36,6 +40,7 @@ def test_promotion_cannot_write_or_deploy_observability_authority():
     assert "r640-mihomos" not in commands
     assert "source-index.json" in commands
     assert "target-index.json" in commands
+    assert '--certificate-github-workflow-sha "$SOURCE_REVISION"' in commands
 
 
 @pytest.mark.parametrize("runner_temp", ["", "/"])

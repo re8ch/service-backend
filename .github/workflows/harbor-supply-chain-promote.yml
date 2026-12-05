@@ -19,6 +19,10 @@ jobs:
     runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
     timeout-minutes: 60
     environment: production
+    env:
+      DOCKER_API_VERSION: ''
+      DOCKER_CONTEXT: default
+      BUILDX_BUILDER: default
     permissions:
       contents: read
       id-token: write
@@ -45,6 +49,7 @@ jobs:
         with: {install-dir: '${{ runner.temp }}/supply-chain-cosign'}
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
         if: inputs.execute
+        with: {driver: docker}
       - name: Authenticate isolated registries
         if: inputs.execute
         run: |
@@ -65,13 +70,14 @@ jobs:
         if: inputs.execute
         env:
           SOURCE: ${{ steps.lock.outputs.source }}
+          SOURCE_REVISION: ${{ steps.lock.outputs.revision }}
           SIGNER: ${{ steps.lock.outputs.signer }}
           ISSUER: ${{ steps.lock.outputs.issuer }}
           TARGET_REPOSITORY: registry.re8ch.com/image/re8ch-harbor-supply-chain
         run: |
           set -euo pipefail
           retry() { for attempt in 1 2 3; do timeout --signal=TERM --kill-after=30s 8m "$@" && return 0; status=$?; [[ "$attempt" -lt 3 ]] && sleep "$((attempt*5))"; done; return "$status"; }
-          cosign verify --certificate-identity "$SIGNER" --certificate-oidc-issuer "$ISSUER" "$SOURCE" > source-signature.json
+          cosign verify --certificate-identity "$SIGNER" --certificate-oidc-issuer "$ISSUER" --certificate-github-workflow-sha "$SOURCE_REVISION" "$SOURCE" > source-signature.json
           docker buildx imagetools inspect "$SOURCE" --raw > source-index.json
           staging="$TARGET_REPOSITORY:promotion-${GITHUB_RUN_ID}"
           retry docker buildx imagetools create --tag "$staging" "$SOURCE"
