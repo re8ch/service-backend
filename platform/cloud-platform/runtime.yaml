@@ -26,7 +26,7 @@ spec:
                 topologyKey: kubernetes.io/hostname
       containers:
         - name: runtime
-          image: registry.re8ch.com/functions-shared/re8ch-cloud-platform@sha256:6f69ea82d698e50461fccde6cd0ab8ca979bf7be0bd6c3c42995a33062347835
+          image: registry.re8ch.com/functions-shared/re8ch-cloud-platform@sha256:60ec8c028c827ebcf5c98078e49476a9a1779c1cc62819c10128e8d15b4d5835
           ports: [{name: mcp, containerPort: 19443}]
           env:
             - {name: SENTRY_DSN, value: "https://2b6b17d602c68bbb6789de55c05afa1a@o4509349085577216.ingest.us.sentry.io/4509349088985088"}
