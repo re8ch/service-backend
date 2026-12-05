@@ -11,6 +11,17 @@ artifacts; Headlamp and observability systems expose live state.
 
 The bounded cloud SSA executor is the sole cluster delivery writer.
 
+## Building a new tool? Start with service instances
+
+Use the existing service API for application registration, authorization records
+and other daily operations. Discover the active organization's service instance
+capabilities and invoke the published operation before adding a worker, SQL Job
+or deployment workflow.
+
+**[Start here: develop tools on service instances](operations/service-instances/DEVELOPING-TOOLS.md).**
+The guide explains discovery, the OAuth example, adapter gaps and when a database
+migration or new worker is actually needed.
+
 ## Use the GitOps CLI
 
 `gitops` is the supported command-line entry point for repository delivery.
