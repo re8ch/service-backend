@@ -1,4 +1,6 @@
 import os
+import copy
+import importlib.util
 import subprocess
 import tempfile
 from pathlib import Path
@@ -24,7 +26,7 @@ def test_promotion_cannot_write_or_deploy_observability_authority():
     path = ROOT / ".github/workflows/harbor-supply-chain-promote.yml"
     workflow = yaml.safe_load(path.read_text())
     job = workflow["jobs"]["promote"]
-    assert "self-hosted" in job["runs-on"]
+    assert job["runs-on"] == "ubuntu-24.04"
     setup = next(step for step in job["steps"] if "docker/setup-buildx-action@" in step.get("uses", ""))
     assert setup["with"]["driver"] == "docker"
     assert job["env"]["DOCKER_API_VERSION"] == ""
@@ -41,6 +43,31 @@ def test_promotion_cannot_write_or_deploy_observability_authority():
     assert "source-index.json" in commands
     assert "target-index.json" in commands
     assert '--certificate-github-workflow-sha "$SOURCE_REVISION"' in commands
+
+
+def test_cloud_worker_copy_exception_cannot_expand_authority():
+    path = Path(".github/workflows/harbor-supply-chain-promote.yml")
+    document = yaml.safe_load((ROOT / path).read_text())
+    spec = importlib.util.spec_from_file_location("worker_copy_policy", ROOT / "tests/check_no_github_hosted_runners.py")
+    policy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(policy)
+    assert policy.isolated_worker_copy(path, "promote", document, document["jobs"]["promote"])
+    for case in ("runner", "environment", "branch", "contents", "actions", "trigger", "default", "extra_input", "path", "job"):
+        candidate = copy.deepcopy(document)
+        job = candidate["jobs"]["promote"]
+        target, name = path, "promote"
+        if case == "runner": job["runs-on"] = "ubuntu-latest"
+        if case == "environment": job["environment"] = "other"
+        if case == "branch": job["if"] = "true"
+        if case == "contents": job["permissions"]["contents"] = "write"
+        if case == "actions": job["permissions"]["actions"] = "write"
+        trigger = candidate.get("on", candidate.get(True))
+        if case == "trigger": trigger["push"] = {}
+        if case == "default": trigger["workflow_dispatch"]["inputs"]["execute"]["default"] = True
+        if case == "extra_input": trigger["workflow_dispatch"]["inputs"]["target"] = {"type": "string"}
+        if case == "path": target = Path(".github/workflows/other.yml")
+        if case == "job": name = "deploy"
+        assert not policy.isolated_worker_copy(target, name, candidate, job), case
 
 
 @pytest.mark.parametrize("runner_temp", ["", "/"])
