@@ -262,6 +262,7 @@ domains:
       - tests/test_conformance_delivery.py
       - tests/test_conformance_failure_evidence.py
       - tests/test_conformance_publication_transport.py
+      - tests/test_conformance_runner_release.py
 
   tenant-runtime:
     theme: habitats
