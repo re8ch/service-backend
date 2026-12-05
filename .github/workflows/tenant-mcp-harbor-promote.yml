@@ -57,7 +57,8 @@ jobs:
       attestations: read
       actions: read
     env:
-      # Match the proven publisher transport: avoid wedged HTTP/2 blob uploads.
+      # Use HTTP/1.1 for Go CLI metadata/verification requests. This does not
+      # configure the separate Docker daemon's blob upload transport.
       GODEBUG: http2client=0
       NODE_USE_ENV_PROXY: '1'
       SOURCE_REPOSITORY: ghcr.io/re8ch/service-backend-tenant-mcp
@@ -67,6 +68,19 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: {persist-credentials: false}
+      - name: Prepare isolated registry client configuration
+        run: |
+          set -euo pipefail
+          test -n "${RUNNER_TEMP:-}"
+          [[ "$RUNNER_TEMP" = /* ]]
+          registry_root="$(cd -- "$RUNNER_TEMP" && pwd -P)"
+          test "$registry_root" != /
+          private_config="$registry_root/tenant-mcp-promotion-docker"
+          test ! -L "$private_config"
+          install -d -m 700 "$private_config"
+          test ! -e "$private_config/config.json"
+          test ! -L "$private_config/config.json"
+          printf 'DOCKER_CONFIG=%s\n' "$private_config" >> "$GITHUB_ENV"
       - name: Validate immutable source against reviewed promotion lock
         run: |
           set -euo pipefail
@@ -84,7 +98,7 @@ jobs:
           test "$SOURCE_DIGEST" = "$desired"
           source="$SOURCE_REPOSITORY@$SOURCE_DIGEST"
           timeout --signal=TERM --kill-after=30s 2m \
-            docker buildx imagetools inspect "$source" >/dev/null
+            docker buildx --builder default imagetools inspect "$source" >/dev/null
       - name: Install the pinned official verifier CLI
         run: |
           set -euo pipefail
@@ -113,9 +127,9 @@ jobs:
         if: inputs.execute
         run: |
           set -euo pipefail
-          export DOCKER_CONFIG="$RUNNER_TEMP/tenant-mcp-promotion-docker"
-          install -d -m 700 "$DOCKER_CONFIG"
-          echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
+          registry_root="$(cd -- "${RUNNER_TEMP:?}" && pwd -P)"
+          test "${DOCKER_CONFIG:-}" = "$registry_root/tenant-mcp-promotion-docker"
+          test ! -L "$DOCKER_CONFIG"
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USERNAME" --password-stdin >/dev/null
           printf '%s' "$HARBOR_PASSWORD" | docker login registry.re8ch.com --username "$HARBOR_USERNAME" --password-stdin >/dev/null
         env:
@@ -162,22 +176,22 @@ jobs:
           }
           source="$SOURCE_REPOSITORY@$SOURCE_DIGEST"
           staging="$TARGET_REPOSITORY:promotion-${GITHUB_RUN_ID}"
-          registry_capture source-manifest.json docker buildx imagetools inspect "$source" --raw
+          registry_capture source-manifest.json docker buildx --builder default imagetools inspect "$source" --raw
           source_child_digest="$(python operations/releases/verify_tenant_mcp_promotion.py select-child \
             --manifest source-manifest.json --digest "$SOURCE_DIGEST")"
           source_content="$SOURCE_REPOSITORY@$source_child_digest"
-          registry_capture source-content-raw.json docker buildx imagetools inspect "$source_content" --raw
+          registry_capture source-content-raw.json docker buildx --builder default imagetools inspect "$source_content" --raw
           # Copy only the selected binary manifest through Docker Engine. Never
           # rebuild or ask BuildKit to copy the multi-platform/attestation index.
           registry_run docker pull --platform linux/amd64 "$source_content"
           registry_capture local-image.json docker image inspect "$source_content"
           registry_run docker tag "$source_content" "$staging"
           registry_run docker push --platform linux/amd64 "$staging"
-          registry_capture promoted-digest.json docker buildx imagetools inspect "$staging" --format '{{json .Manifest.Digest}}'
+          registry_capture promoted-digest.json docker buildx --builder default imagetools inspect "$staging" --format '{{json .Manifest.Digest}}'
           promoted_digest="$(tr -d '\"\n' < promoted-digest.json)"
           [[ "$promoted_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           immutable="$TARGET_REPOSITORY@$promoted_digest"
-          registry_capture target-manifest.json docker buildx imagetools inspect "$immutable" --raw
+          registry_capture target-manifest.json docker buildx --builder default imagetools inspect "$immutable" --raw
           python operations/releases/verify_tenant_mcp_promotion.py receipt \
             --evidence source-evidence.json --index source-manifest.json \
             --source-manifest source-content-raw.json --target-manifest target-manifest.json \
@@ -194,8 +208,26 @@ jobs:
             source-evidence.json
           retention-days: 30
           if-no-files-found: error
+      - name: Retain verified source evidence after a failed copy
+        if: failure() && inputs.execute && steps.source.outcome == 'success'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: source-evidence-only-failed-${{ github.run_id }}
+          path: source-evidence.json
+          retention-days: 30
+          if-no-files-found: error
       - name: Remove temporary registry authorization
         if: always() && inputs.execute
         run: |
-          rm -f "$DOCKER_CONFIG/config.json"
-          rmdir "$DOCKER_CONFIG" || true
+          set -euo pipefail
+          test -n "${RUNNER_TEMP:-}"
+          [[ "$RUNNER_TEMP" = /* ]]
+          registry_root="$(cd -- "$RUNNER_TEMP" && pwd -P)"
+          test "$registry_root" != /
+          private_config="$registry_root/tenant-mcp-promotion-docker"
+          test ! -L "$private_config"
+          if [[ -e "$private_config" ]]; then
+            test -d "$private_config"
+            rm -f -- "$private_config/config.json"
+            rmdir -- "$private_config" 2>/dev/null || true
+          fi

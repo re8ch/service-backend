@@ -169,6 +169,8 @@ def test_actual_copy_step_runs_only_pull_tag_push_and_content_proof(tmp_path, co
 from pathlib import Path
 a=sys.argv[1:];root=Path(os.environ['FIXTURE_ROOT'])
 with (root/'commands.jsonl').open('a') as f:f.write(json.dumps(a)+'\\n')
+if a[:3]==['buildx','--builder','default']: a=['buildx',*a[3:]]
+elif a and a[0]=='buildx': raise SystemExit('inherited builder unavailable in isolated config')
 if a[:3]==['buildx','imagetools','inspect']:
  if '--format' in a: print(json.dumps(os.environ['TARGET_DIGEST']))
  elif a[3].endswith(os.environ['SOURCE_DIGEST']): print((root/'index.json').read_text())
@@ -185,6 +187,10 @@ elif a[0] not in ['pull','tag','push']: raise SystemExit('unexpected command')
     result = subprocess.run(["bash", "-c", shell], cwd=tmp_path, env=env, capture_output=True, text=True)
     assert result.returncode == (1 if corrupt_target else 0), result.stderr
     calls = [json.loads(line) for line in (tmp_path/"commands.jsonl").read_text().splitlines()]
+    manifest_reads = [call for call in calls if call[0] == "buildx"]
+    assert len(manifest_reads) == 4
+    assert all(call[:5] == ["buildx", "--builder", "default", "imagetools", "inspect"] for call in manifest_reads)
+    assert "docker buildx imagetools inspect" not in (ROOT / ".github/workflows/tenant-mcp-harbor-promote.yml").read_text()
     assert ["pull", "--platform", "linux/amd64", promotion.SOURCE_REPOSITORY+"@"+CHILD] in calls
     assert ["tag", promotion.SOURCE_REPOSITORY+"@"+CHILD, promotion.TARGET_REPOSITORY+":promotion-123"] in calls
     assert ["push", "--platform", "linux/amd64", promotion.TARGET_REPOSITORY+":promotion-123"] in calls
@@ -307,3 +313,89 @@ def test_pinned_job_cli_installs_only_after_archive_checksum(tmp_path, failure):
         installed = Path(path_file.read_text().strip()) / "gh"
         assert installed.is_relative_to(temp) and installed.read_bytes() == payload
         assert "gh version 2.103.3" in result.stdout
+
+
+def test_failed_copy_retains_only_already_verified_source_evidence():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/tenant-mcp-harbor-promote.yml").read_text())
+    steps = workflow["jobs"]["promote"]["steps"]
+    failed = next(step for step in steps if step.get("name") == "Retain verified source evidence after a failed copy")
+    success = next(step for step in steps if step.get("uses", "").startswith("actions/upload-artifact") and "tenant-mcp-harbor-promotion" in step["with"]["name"])
+    assert failed["if"] == "failure() && inputs.execute && steps.source.outcome == 'success'"
+    assert failed["uses"] == success["uses"] == "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"
+    assert failed["with"] == {"name":"source-evidence-only-failed-${{ github.run_id }}", "path":"source-evidence.json", "retention-days":30, "if-no-files-found":"error"}
+    assert success["with"]["path"].split() == ["tenant-mcp-harbor-promotion.json", "source-evidence.json"]
+    assert "continue-on-error" not in failed and "continue-on-error" not in workflow["jobs"]["promote"]
+    assert steps.index(failed) < next(i for i,step in enumerate(steps) if step.get("name") == "Remove temporary registry authorization")
+
+
+@pytest.mark.parametrize("phase", ["before_prepare", "validate_failed", "authenticated"])
+def test_registry_config_lifecycle_never_cleans_ambient_credentials(tmp_path, phase):
+    steps = yaml.safe_load((ROOT / ".github/workflows/tenant-mcp-harbor-promote.yml").read_text())["jobs"]["promote"]["steps"]
+    named = {step.get("name"):step for step in steps}
+    prepare = named["Prepare isolated registry client configuration"]["run"]
+    validate = named["Validate immutable source against reviewed promotion lock"]["run"]
+    authenticate = named["Authenticate isolated registries"]["run"]
+    cleanup = named["Remove temporary registry authorization"]["run"]
+    assert next(i for i,s in enumerate(steps) if s.get("name") == "Prepare isolated registry client configuration") < next(i for i,s in enumerate(steps) if s.get("name") == "Validate immutable source against reviewed promotion lock")
+    ambient = tmp_path / "host-docker"; ambient.mkdir()
+    sentinel = ambient / "config.json"; sentinel.write_text("host-credential-sentinel")
+    runner = tmp_path / "runner"; runner.mkdir()
+    private = runner / "tenant-mcp-promotion-docker"
+    github_env = tmp_path / "github-env"
+    binary = tmp_path / "bin"; binary.mkdir()
+    docker = binary / "docker"
+    docker.write_text("#!/usr/bin/env python3\n" + '''import json,os,sys
+from pathlib import Path
+a=sys.argv[1:]; config=Path(os.environ['DOCKER_CONFIG']); expected=Path(os.environ['EXPECTED_PRIVATE'])
+assert config==expected and config.stat().st_mode & 0o777 == 0o700
+if a[:5]==['buildx','--builder','default','imagetools','inspect']:
+ assert not (config/'config.json').exists()
+ Path(os.environ['OBSERVED_EMPTY']).write_text('source read used empty isolated config')
+ raise SystemExit(1 if os.environ['FIXTURE_PHASE']=='validate_failed' else 0)
+if a and a[0]=='login':
+ sys.stdin.read()
+ (config/'config.json').write_text(json.dumps({'auths':{'fixture':'private-only'}}))
+else: raise SystemExit('unexpected command')
+''')
+    docker.chmod(0o755)
+    timeout = binary / "timeout"; timeout.write_text('#!/bin/sh\nshift; shift; shift; exec "$@"\n'); timeout.chmod(0o755)
+    desired = tmp_path / "operations/releases/tenant-mcp-image.yaml"; desired.parent.mkdir(parents=True)
+    desired.write_text(yaml.safe_dump({"spec":{"source":promotion.SOURCE_REPOSITORY+"@"+DIGEST}}))
+    observed = tmp_path / "observed-empty"
+    env = {**os.environ,"PATH":str(binary)+os.pathsep+os.environ["PATH"],"RUNNER_TEMP":str(runner),"DOCKER_CONFIG":str(ambient),
+           "GITHUB_ENV":str(github_env),"SOURCE_DIGEST":DIGEST,"SOURCE_REPOSITORY":promotion.SOURCE_REPOSITORY,"FIXTURE_PHASE":phase,
+           "EXPECTED_PRIVATE":str(private),"OBSERVED_EMPTY":str(observed),"GHCR_TOKEN":"fake-token","GHCR_USERNAME":"fixture",
+           "HARBOR_PASSWORD":"fake-password","HARBOR_USERNAME":"fixture"}
+    def shell(script, current):
+        return subprocess.run(["bash","-c",script],cwd=tmp_path,env=current,capture_output=True,text=True)
+    if phase != "before_prepare":
+        prepared = shell(prepare,env); assert prepared.returncode == 0, prepared.stderr
+        isolated = github_env.read_text().strip().split("=",1)[1]
+        current = {**env,"DOCKER_CONFIG":isolated}
+        checked = shell(validate,current)
+        assert observed.exists() and (checked.returncode == 0) == (phase == "authenticated"), checked.stderr
+        assert not (private / "config.json").exists()
+        if phase == "authenticated":
+            logged = shell(authenticate,current); assert logged.returncode == 0, logged.stderr
+            assert (private / "config.json").exists()
+    # Even a stale/injected ambient DOCKER_CONFIG must not redirect cleanup.
+    cleaned = shell(cleanup,env); assert cleaned.returncode == 0, cleaned.stderr
+    assert sentinel.read_text() == "host-credential-sentinel"
+    assert not (private / "config.json").exists()
+
+
+@pytest.mark.parametrize("unsafe", ["unset", "root", "symlink"])
+def test_registry_cleanup_rejects_unsafe_private_root_without_touching_host(tmp_path, unsafe):
+    steps = yaml.safe_load((ROOT / ".github/workflows/tenant-mcp-harbor-promote.yml").read_text())["jobs"]["promote"]["steps"]
+    script = next(step["run"] for step in steps if step.get("name") == "Remove temporary registry authorization")
+    host = tmp_path / "host"; host.mkdir(); sentinel = host / "config.json"; sentinel.write_text("keep")
+    runner = tmp_path / "runner"; runner.mkdir()
+    env = {**os.environ,"DOCKER_CONFIG":str(host)}
+    if unsafe == "unset": env.pop("RUNNER_TEMP",None)
+    elif unsafe == "root": env["RUNNER_TEMP"] = "/"
+    else:
+        env["RUNNER_TEMP"] = str(runner)
+        (runner / "tenant-mcp-promotion-docker").symlink_to(host,target_is_directory=True)
+    result = subprocess.run(["bash","-c",script],env=env,capture_output=True,text=True)
+    assert result.returncode != 0
+    assert sentinel.read_text() == "keep"
