@@ -49,7 +49,10 @@ def call(service, args):
         with tempfile.TemporaryDirectory(prefix='network-product-receipt-') as tmp:
             receipt = Path(tmp) / 'receipt.json'
             def invoke(phase, extra=()):
-                result = subprocess.run([*base[:2], phase, *base[2:], '--receipt', str(receipt), *extra], capture_output=True, text=True, timeout=1800)
+                env = dict(os.environ)
+                if hasattr(service.kubeconfig, 'server_override'):
+                    env['KUBERNETES_SERVER_OVERRIDE'] = service.kubeconfig.server_override
+                result = subprocess.run([*base[:2], phase, *base[2:], '--receipt', str(receipt), *extra], env=env, capture_output=True, text=True, timeout=1800)
                 if result.returncode:
                     raise OperationError('NETWORK_PRODUCT_FAILED', 'native product operation failed; no backend writer fallback')
                 return json.loads(receipt.read_text())
