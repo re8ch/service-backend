@@ -57,7 +57,8 @@ jobs:
       attestations: read
       actions: read
     env:
-      # Match the proven publisher transport: avoid wedged HTTP/2 blob uploads.
+      # Use HTTP/1.1 for Go CLI metadata/verification requests. This does not
+      # configure the separate Docker daemon's blob upload transport.
       GODEBUG: http2client=0
       NODE_USE_ENV_PROXY: '1'
       SOURCE_REPOSITORY: ghcr.io/re8ch/service-backend-tenant-mcp
@@ -67,6 +68,19 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: {persist-credentials: false}
+      - name: Prepare isolated registry client configuration
+        run: |
+          set -euo pipefail
+          test -n "${RUNNER_TEMP:-}"
+          [[ "$RUNNER_TEMP" = /* ]]
+          registry_root="$(cd -- "$RUNNER_TEMP" && pwd -P)"
+          test "$registry_root" != /
+          private_config="$registry_root/tenant-mcp-promotion-docker"
+          test ! -L "$private_config"
+          install -d -m 700 "$private_config"
+          test ! -e "$private_config/config.json"
+          test ! -L "$private_config/config.json"
+          printf 'DOCKER_CONFIG=%s\n' "$private_config" >> "$GITHUB_ENV"
       - name: Validate immutable source against reviewed promotion lock
         run: |
           set -euo pipefail
@@ -113,9 +127,9 @@ jobs:
         if: inputs.execute
         run: |
           set -euo pipefail
-          export DOCKER_CONFIG="$RUNNER_TEMP/tenant-mcp-promotion-docker"
-          install -d -m 700 "$DOCKER_CONFIG"
-          echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
+          registry_root="$(cd -- "${RUNNER_TEMP:?}" && pwd -P)"
+          test "${DOCKER_CONFIG:-}" = "$registry_root/tenant-mcp-promotion-docker"
+          test ! -L "$DOCKER_CONFIG"
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USERNAME" --password-stdin >/dev/null
           printf '%s' "$HARBOR_PASSWORD" | docker login registry.re8ch.com --username "$HARBOR_USERNAME" --password-stdin >/dev/null
         env:
@@ -205,5 +219,15 @@ jobs:
       - name: Remove temporary registry authorization
         if: always() && inputs.execute
         run: |
-          rm -f "$DOCKER_CONFIG/config.json"
-          rmdir "$DOCKER_CONFIG" || true
+          set -euo pipefail
+          test -n "${RUNNER_TEMP:-}"
+          [[ "$RUNNER_TEMP" = /* ]]
+          registry_root="$(cd -- "$RUNNER_TEMP" && pwd -P)"
+          test "$registry_root" != /
+          private_config="$registry_root/tenant-mcp-promotion-docker"
+          test ! -L "$private_config"
+          if [[ -e "$private_config" ]]; then
+            test -d "$private_config"
+            rm -f -- "$private_config/config.json"
+            rmdir -- "$private_config" 2>/dev/null || true
+          fi
