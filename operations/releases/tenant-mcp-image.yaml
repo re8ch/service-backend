@@ -6,6 +6,6 @@ spec:
   source: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:9d61353a1ecdfbadbf0618f65c68fcd0994a53421e2b6b535e9bce6f87e62e0b
   targetRepository: registry.re8ch.com/image/re8ch-tenant-mcp
   deliveryAuthority:
-    repository: siren-observer/observability-gitops
+    repository: 8iops/agent-gitops
     workflow: .github/workflows/static-release.yml
-    contract: contracts/observability-chart-birfucate-metering-tenant-infrastructure.yaml
+    contract: contracts/agent-runtime-exact-tenant-api-manager.yaml

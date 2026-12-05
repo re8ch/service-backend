@@ -7,14 +7,6 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def load_preparer():
-    path = ROOT / "operations/releases/prepare_tenant_mcp_authority.py"
-    spec = importlib.util.spec_from_file_location("tenant_mcp_authority", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 def test_tenant_mcp_promotion_reuses_one_verified_artifact():
     workflow = (ROOT / ".github/workflows/tenant-mcp-harbor-promote.yml").read_text()
 
@@ -26,8 +18,7 @@ def test_tenant_mcp_promotion_reuses_one_verified_artifact():
     assert 'docker tag "$source_content" "$staging"' in workflow
     assert 'docker push --platform linux/amd64 "$staging"' in workflow
     assert 'verify_tenant_mcp_promotion.py receipt' in workflow
-    assert '--source-revision "${{ steps.source.outputs.source-revision }}"' in workflow
-    assert '--release-run "${{ steps.source.outputs.build-run }}"' in workflow
+    assert '--evidence source-evidence.json' in workflow
     assert '--source-revision "$GITHUB_SHA"' not in workflow
     assert '--promotion-revision "$GITHUB_SHA"' in workflow
     assert 'actions: read' in workflow
@@ -43,52 +34,35 @@ def test_tenant_mcp_promotion_reuses_one_verified_artifact():
     assert "for attempt in 1 2 3" in workflow
     assert "registry_capture source-manifest.json" in workflow
     assert "rm -f \"$temporary\"" in workflow
-    assert "GITOPS_ENTERPRISE_MAINTENANCE_APP_ID" in workflow
-    assert "prepare_tenant_mcp_authority.py" in workflow
-    assert "authority_pr_gate.py" in workflow
-    assert "gh pr merge \"$PR\" --repo siren-observer/observability-gitops --squash" in workflow
-    assert "gh pr merge \"$PR\" --repo siren-observer/observability-gitops --auto" not in workflow
-    assert "permission-actions: write" in workflow
-    assert "gh workflow run static-release.yml" in workflow
+    assert "GITOPS_ENTERPRISE_MAINTENANCE_APP_ID" not in workflow
+    assert "prepare_tenant_mcp_authority.py" not in workflow
+    assert "gh pr merge" not in workflow
+    assert "gh workflow run static-release.yml" not in workflow
     assert "kubectl apply" not in workflow
 
 
-def test_authority_preparer_requires_one_reviewed_evidence_assignment():
-    preparer = load_preparer()
-    source = "tenant_mcp_image='old'\ntenant_mcp_release_run='run'\n"
-    assert "tenant_mcp_image='new'" in preparer.replace_assignment(
-        source, "tenant_mcp_image", "new"
-    )
-    with pytest.raises(RuntimeError, match="exactly one"):
-        preparer.replace_assignment("tenant_mcp_image='a'\ntenant_mcp_image='b'\n", "tenant_mcp_image", "new")
-
-
-def test_authority_preparer_requests_only_the_bounded_tenant_mcp_release():
-    source = (ROOT / "operations/releases/prepare_tenant_mcp_authority.py").read_text()
-
-    assert 'TENANT_MCP_RELEASE = "observability-chart-birfucate-metering-tenant-infrastructure"' in source
-    assert '["python", str(generator), "--release", TENANT_MCP_RELEASE]' in source
-
-
-def test_copy_only_mode_never_invokes_legacy_delivery_authority():
+def test_copy_only_validation_fails_before_environment_and_cannot_reach_retired_writer(tmp_path):
+    import os
+    import subprocess
     import yaml
-
     workflow = yaml.safe_load((ROOT / '.github/workflows/tenant-mcp-harbor-promote.yml').read_text())
+    inputs = workflow.get('on', workflow.get(True))['workflow_dispatch']['inputs']
+    assert inputs['copy_only']['default'] is True
+    assert inputs['publisher']['default'] == 'cloud'
+    validate = workflow['jobs']['validate']
+    assert 'environment' not in validate and validate['permissions'] == {'contents':'read'}
     job = workflow['jobs']['promote']
-    assert "ubuntu-24.04" in job['runs-on']
-    steps = job['steps']
-    guarded = []
-    for step in steps:
-        if ('observability' in step.get('name', '').lower()
-                or 'delivery authority' in step.get('name', '').lower()
-                or 'Cloud SSA' in step.get('name', '')):
-            assert '!inputs.copy_only' in step['if']
-            guarded.append(step['name'])
-    assert len(guarded) == 5
-    copy = next(s for s in steps if s.get('name') == 'Copy the existing manifest without rebuilding')
-    assert copy['if'] == 'inputs.execute'
-    evidence = next(s for s in steps if s.get('uses', '').startswith('actions/upload-artifact@'))
-    assert evidence['if'] == 'inputs.execute'
+    assert job['needs'] == 'validate' and job['environment'] == 'production'
+    script = validate['steps'][0]['run']
+    for value in ('false', '', 'TRUE', 'true'):
+        result = subprocess.run(['bash','-euo','pipefail','-c',script],env={**os.environ,'COPY_ONLY':value},capture_output=True,text=True)
+        assert (result.returncode == 0) == (value == 'true')
+        if value != 'true':
+            assert '8iops/agent-gitops' in result.stdout
+    text = str(workflow)
+    for retired in ('siren-observer', 'observability-authority', 'create-pull-request', 'create-github-app-token', 'static-release.yml'):
+        assert retired not in text
+    assert not (ROOT/'operations/releases/prepare_tenant_mcp_authority.py').exists()
 
 
 def test_cloud_copy_runner_exception_is_production_and_read_scoped():
