@@ -26,6 +26,9 @@ func toolAnnotations(name string) *mcp.ToolAnnotations {
 		readOnly = true
 	case "byoc_cluster_register", "tenant_namespace_create", "service_binding_create", "tenant_human_access_issue", "harbor_artifact_scan_start", "harbor_tag_create", "oauth_application_register", "oauth_application_register_litellm", "oauth_application_register_platform_service":
 		// Additive operations against the configured tenant platform.
+	case "platform_conformance_read_request":
+		// Persists one request and schedules bounded checks of an external public API.
+		openWorld = true
 	case "agent_session_describe":
 		// Updates only this caller-owned temporary Agent's public coarse status.
 	case "collaboration_connection", "calendar_respond", "stalwart_mail_send", "stalwart_calendar_respond", "service_instance_invoke":

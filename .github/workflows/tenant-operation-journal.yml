@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/tenant-operation-journal.yml
+      - operations/supabase-billing/tenant-conformance-read-journal.sql
       - operations/supabase-billing/tenant-operation-journal.sql
       - operations/supabase-billing/tenant-runtime-state.sql
       - platform/apps/tenant-mcp/**
@@ -10,6 +11,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/tenant-operation-journal.yml
+      - operations/supabase-billing/tenant-conformance-read-journal.sql
       - operations/supabase-billing/tenant-operation-journal.sql
       - operations/supabase-billing/tenant-runtime-state.sql
       - platform/apps/tenant-mcp/**
@@ -44,4 +46,4 @@ jobs:
           OPERATION_JOURNAL_TEST_DSN: postgres://postgres@127.0.0.1:${{ job.services.postgres.ports[5432] }}/journal_test?sslmode=disable
         run: |
           test -n "$OPERATION_JOURNAL_TEST_DSN"
-          go test -race ./... -run '^Test(OperationJournalPostgres|OperationCommand|JournalRequires)' -count=1 -v
+          go test -race ./... -run '^Test(OperationJournalPostgres|OperationCommand|JournalRequires|Conformance)' -count=1 -v

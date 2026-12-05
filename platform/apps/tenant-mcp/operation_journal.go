@@ -20,9 +20,9 @@ var (
 	errJournalNotFound = errors.New("operation not found")
 )
 
-// Internal only: no server field, tool registration, HTTP endpoint or dispatcher
-// activates this foundation. The caller must authorize the specific action
-// before admission; a persisted receipt never grants provider authorization.
+// This library exposes no arbitrary operation dispatcher. The sandbox v1
+// foundation remains internal; the separately gated v2 conformance adapter is
+// the only additional typed entry. A receipt never grants provider authority.
 type operationJournal struct{ db *sql.DB }
 
 type operationPrecondition struct {
@@ -31,21 +31,24 @@ type operationPrecondition struct {
 }
 
 type operationCommand struct {
-	Version      int                   `json:"version"`
-	Action       string                `json:"action"`
-	ResourceRef  string                `json:"resourceRef"`
-	ServiceClass string                `json:"serviceClass"`
-	Parameters   map[string]any        `json:"parameters"`
-	Precondition operationPrecondition `json:"precondition"`
+	Version      int                     `json:"version"`
+	Action       string                  `json:"action"`
+	ResourceRef  string                  `json:"resourceRef"`
+	ServiceClass string                  `json:"serviceClass"`
+	Parameters   map[string]any          `json:"parameters"`
+	Precondition operationPrecondition   `json:"precondition"`
+	Conformance  *conformanceReadCommand `json:"conformance,omitempty"`
 }
 
 type operationReceipt struct {
-	OperationID string `json:"operationId"`
-	TenantRef   string `json:"tenantRef"`
-	ResourceRef string `json:"resourceRef"`
-	Action      string `json:"action"`
-	State       string `json:"state"`
-	RequestHash string `json:"requestHash"`
+	OperationID    string `json:"operationId"`
+	TenantRef      string `json:"tenantRef"`
+	ResourceRef    string `json:"resourceRef"`
+	Action         string `json:"action"`
+	State          string `json:"state"`
+	RequestHash    string `json:"requestHash"`
+	AcceptedRunUID string `json:"acceptedRunUID,omitempty"`
+	AcceptedRunRef string `json:"acceptedRunRef,omitempty"`
 }
 
 type operationLease struct {
@@ -68,6 +71,12 @@ func journalIdentity(ctx context.Context, worker bool) (identity, error) {
 }
 
 func normalizeOperationCommand(tenant string, in operationCommand) (operationCommand, []byte, string, error) {
+	if in.Version == 2 {
+		return normalizeConformanceCommand(tenant, in)
+	}
+	if in.Conformance != nil {
+		return in, nil, "", errors.New("v1 command cannot contain a conformance profile")
+	}
 	if in.Version != 1 || in.ServiceClass != "sandbox.runtime.v1" || len(in.Parameters) != 0 || in.Precondition.Generation < 1 {
 		return in, nil, "", errors.New("unsupported operation command: v1 only accepts parameter-free sandbox lifecycle actions")
 	}
@@ -98,10 +107,24 @@ func normalizeOperationCommand(tenant string, in operationCommand) (operationCom
 // atomically. PostgreSQL's tenant/key unique constraint arbitrates concurrent
 // replicas; the subsequent statement sees the winning committed row.
 func (j operationJournal) admit(ctx context.Context, key string, command operationCommand) (operationReceipt, bool, error) {
+	return j.admitObserved(ctx, key, command, "")
+}
+func (j operationJournal) admitObserved(ctx context.Context, key string, command operationCommand, resourceVersion string) (operationReceipt, bool, error) {
 	var empty operationReceipt
 	id, err := journalIdentity(ctx, false)
 	if err != nil {
 		return empty, false, err
+	}
+	if command.Version == 2 && !conformanceRV.MatchString(resourceVersion) {
+		return empty, false, errors.New("fresh admission resourceVersion required")
+	}
+	if command.Version != 2 && resourceVersion != "" {
+		return empty, false, errors.New("unsupported admission observation")
+	}
+	if command.Version == 2 {
+		if _, err = conformanceAdmin(ctx); err != nil {
+			return empty, false, err
+		}
 	}
 	if !utf8.ValidString(key) || utf8.RuneCountInString(key) < 8 || utf8.RuneCountInString(key) > 128 || strings.ContainsRune(key, 0) {
 		return empty, false, errors.New("invalid operation idempotency key")
@@ -121,10 +144,17 @@ func (j operationJournal) admit(ctx context.Context, key string, command operati
 	if id.Service {
 		kind = "service"
 	}
-	inserted, err := tx.ExecContext(ctx, `INSERT INTO tenant_runtime.operations
+	query := `INSERT INTO tenant_runtime.operations
   (operation_id,tenant_ref,resource_ref,action,idempotency_key,request_hash,result_json,created_at,journal_version,actor_subject,actor_kind,journal_state,admitted_at,updated_at)
   VALUES($1,$2,$3,$4,$5,$6,$7,clock_timestamp()::text,1,$8,$9,'Accepted',clock_timestamp(),clock_timestamp())
-  ON CONFLICT(tenant_ref,idempotency_key) DO NOTHING`, receipt.OperationID, id.Tenant, command.ResourceRef, command.Action, key, hash, string(result), id.Subject, kind)
+  ON CONFLICT(tenant_ref,idempotency_key) DO NOTHING`
+	args := []any{receipt.OperationID, id.Tenant, command.ResourceRef, command.Action, key, hash, string(result), id.Subject, kind}
+	if command.Version == 2 {
+		query = strings.Replace(query, "admitted_at,updated_at)", "admitted_at,updated_at,admission_resource_version)", 1)
+		query = strings.Replace(query, "clock_timestamp(),clock_timestamp())", "clock_timestamp(),clock_timestamp(),$10)", 1)
+		args = append(args, resourceVersion)
+	}
+	inserted, err := tx.ExecContext(ctx, query, args...)
 	if err != nil {
 		return empty, false, err
 	}
@@ -189,8 +219,16 @@ func journalLeaseDuration(ttl time.Duration) (int64, error) {
 // An expired Running lease means the effect may have happened. Its successor
 // receives Reconcile, never another authorization to send the original write.
 func (j operationJournal) claim(ctx context.Context, ttl time.Duration) (operationLease, error) {
+	return j.claimMatching(ctx, ttl, "", false)
+}
+func (j operationJournal) claimMatching(ctx context.Context, ttl time.Duration, operationID string, platform bool) (operationLease, error) {
 	var l operationLease
 	id, err := journalIdentity(ctx, true)
+	version := "1"
+	if platform {
+		id, err = conformanceAdmin(ctx)
+		version = "2"
+	}
 	if err != nil {
 		return l, err
 	}
@@ -208,8 +246,8 @@ func (j operationJournal) claim(ctx context.Context, ttl time.Duration) (operati
   FROM tenant_runtime.operation_intents i JOIN tenant_runtime.operations o USING(tenant_ref,operation_id)
   WHERE i.tenant_ref=$1 AND i.completed_at IS NULL AND i.available_at<=clock_timestamp()
    AND (i.lease_expires_at IS NULL OR i.lease_expires_at<=clock_timestamp())
-   AND o.journal_version=1 AND o.journal_state IN ('Accepted','Running','ReconciliationRequired')
-  ORDER BY i.available_at,i.operation_id FOR UPDATE OF i SKIP LOCKED LIMIT 1`, id.Tenant).Scan(&l.Receipt.OperationID, &l.Receipt.ResourceRef, &l.Receipt.Action, &l.Receipt.RequestHash, &state, &raw, &l.Attempt)
+   AND o.journal_version=1 AND i.command_json->>'version'=$2 AND ($3='' OR i.operation_id=$3) AND o.journal_state IN ('Accepted','Running','ReconciliationRequired')
+  ORDER BY i.available_at,i.operation_id FOR UPDATE OF i SKIP LOCKED LIMIT 1`, id.Tenant, version, operationID).Scan(&l.Receipt.OperationID, &l.Receipt.ResourceRef, &l.Receipt.Action, &l.Receipt.RequestHash, &state, &raw, &l.Attempt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return l, errJournalLease
 	}
@@ -284,13 +322,16 @@ func lockJournalLease(ctx context.Context, tx *sql.Tx, id identity, l operationL
 	if err != nil {
 		return r, err
 	}
+	if !id.Service && (r.Action != conformanceReadAction || r.ResourceRef != conformanceReadResource) {
+		return r, errJournalIdentity
+	}
 	r.State = state
 	return r, nil
 }
 
 func (j operationJournal) renew(ctx context.Context, l operationLease, ttl time.Duration) (time.Time, error) {
 	var expires time.Time
-	id, err := journalIdentity(ctx, true)
+	id, err := journalLeaseActor(ctx, l)
 	if err != nil {
 		return expires, err
 	}
@@ -339,7 +380,10 @@ func (j operationJournal) outcome(ctx context.Context, l operationLease, state, 
 	return j.record(ctx, l, "Outcome", code, state)
 }
 func (j operationJournal) record(ctx context.Context, l operationLease, event, code, next string) error {
-	id, err := journalIdentity(ctx, true)
+	return j.recordBound(ctx, l, event, code, next, nil)
+}
+func (j operationJournal) recordBound(ctx context.Context, l operationLease, event, code, next string, binding *conformanceRunBinding) error {
+	id, err := journalLeaseActor(ctx, l)
 	if err != nil {
 		return err
 	}
@@ -352,6 +396,22 @@ func (j operationJournal) record(ctx context.Context, l operationLease, event, c
 	if err != nil {
 		return err
 	}
+	if r.Action == conformanceReadAction && next == "Succeeded" {
+		if binding == nil || l.Command.Version != 2 || r.RequestHash != l.Receipt.RequestHash {
+			return errors.New("server-owned conformance provider readback required")
+		}
+		expectedRef, _ := conformanceRunName(r.OperationID)
+		if binding.RunRef != "apiconformance://api-conformance-system/"+expectedRef {
+			return errors.New("provider Run reference differs")
+		}
+		if _, err := uuid.Parse(binding.RunUID); err != nil {
+			return errors.New("provider Run UID required")
+		}
+		r.AcceptedRunUID = binding.RunUID
+		r.AcceptedRunRef = binding.RunRef
+	} else if binding != nil {
+		return errors.New("unsupported provider receipt")
+	}
 	if code == "DISPATCHING" && r.State != "Running" {
 		return errors.New("reconciliation lease cannot dispatch original command")
 	}
@@ -363,9 +423,13 @@ func (j operationJournal) record(ctx context.Context, l operationLease, event, c
 	}
 	// Recheck the database clock at the write, not only when the row was
 	// locked: a process can pause while holding a transaction open.
+	kind := "human"
+	if id.Service {
+		kind = "service"
+	}
 	inserted, err := tx.ExecContext(ctx, `INSERT INTO tenant_runtime.operation_events(tenant_ref,operation_id,event_type,state,code,attempt,actor_subject,actor_kind)
- SELECT tenant_ref,operation_id,$3,$4,$5,attempts,$7,'service' FROM tenant_runtime.operation_intents
- WHERE tenant_ref=$1 AND operation_id=$2 AND lease_token=$6 AND lease_owner=$7 AND lease_expires_at>clock_timestamp()`, id.Tenant, r.OperationID, event, r.State, code, l.Token, id.Subject)
+ SELECT tenant_ref,operation_id,$3,$4,$5,attempts,$7,$8 FROM tenant_runtime.operation_intents
+ WHERE tenant_ref=$1 AND operation_id=$2 AND lease_token=$6 AND lease_owner=$7 AND lease_expires_at>clock_timestamp()`, id.Tenant, r.OperationID, event, r.State, code, l.Token, id.Subject, kind)
 	if err != nil {
 		return err
 	}

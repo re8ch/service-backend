@@ -454,6 +454,24 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return self.reply(503, {"error": "transaction_consumer_unavailable"})
 
+    def conformance_read_runtime(self):
+        # This fixed route delegates to the PG-owning Go authority, which
+        # independently verifies the real active organization and live lease.
+        # Neither the old CLI realm nor a service credential is borrowed.
+        try:
+            if os.getenv("CONFORMANCE_READ_INTAKE_ENABLED") != "true":
+                return self.reply(503, {"error": "conformance_read_runtime_disabled"})
+            size = int(self.headers.get("Content-Length", "0"))
+            if size <= 0 or size > 4096:
+                return self.reply(413, {"error": "invalid_request_size"})
+            body = json.loads(self.rfile.read(size))
+            from conformance_read_runtime import execute
+            with observation.phase("cloud.conformance_read", body.get("operationId", "") if isinstance(body, dict) else ""):
+                report = execute(self.server.service, self.headers.get("Authorization", ""), body)
+            return self.reply(200, report)
+        except Exception:
+            return self.reply(503, {"error": "conformance_read_runtime_unconfirmed"})
+
     def transaction_request(self):
         try:
             import sys
@@ -544,6 +562,8 @@ class Handler(BaseHTTPRequestHandler):
 
     @observation.observed_http("cloud-platform")
     def do_POST(self) -> None:
+        if self.path == "/v1/gitops/conformance-read-runtime" and os.getenv("GITOPS_TRANSACTION_ROLE") != "journal":
+            return self.conformance_read_runtime()
         if self.path == "/v1/gitops/transaction-consumers" and os.getenv("GITOPS_TRANSACTION_ROLE") != "journal":
             return self.transaction_consumers()
         if self.path == "/v1/gitops/transaction-observations" and os.getenv("GITOPS_TRANSACTION_ROLE") != "journal":
