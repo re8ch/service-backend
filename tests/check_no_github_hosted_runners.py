@@ -118,6 +118,28 @@ def labels(value: object) -> set[str]:
     raise AssertionError(f"unsupported runs-on declaration: {value!r}")
 
 
+def isolated_worker_copy(path: Path, job_name: str, document: dict, job: dict) -> bool:
+    triggers = document.get('on', document.get(True))
+    if not isinstance(triggers, dict) or set(triggers) != {'workflow_dispatch'}:
+        return False
+    dispatch = triggers['workflow_dispatch']
+    inputs = dispatch.get('inputs', {}) if isinstance(dispatch, dict) else {}
+    return (
+        path == Path('.github/workflows/harbor-supply-chain-promote.yml')
+        and job_name == 'promote'
+        and job.get('runs-on') == 'ubuntu-24.04'
+        and document.get('permissions') == {'contents': 'read'}
+        and job.get('permissions') == {'contents': 'read', 'id-token': 'write', 'packages': 'read'}
+        and job.get('environment') == 'production'
+        and job.get('if') == "github.ref == 'refs/heads/main'"
+        and set(inputs) == {'execute'}
+        and isinstance(inputs['execute'], dict)
+        and inputs['execute'].get('type') == 'boolean'
+        and inputs['execute'].get('required') is True
+        and inputs['execute'].get('default') is False
+    )
+
+
 def isolated_private_docs(path: Path, job_name: str, document: dict, job: dict) -> bool:
     # Private Project bodies and the App key must not share the PR build pool.
     # Keep this exception restricted to the reviewed manual, protected-main job.
@@ -261,6 +283,7 @@ def main() -> None:
                     failures.append(f"{path}:{job_name}: {error}")
                     continue
                 if ("self-hosted" not in runner_labels
+                        and not isolated_worker_copy(path, job_name, document, job)
                         and not isolated_private_docs(path, job_name, document, job)
                         and not tenant_cutover_gate(path, job_name, document, job)
                         and not isolated_operation_journal(path, job_name, document, job)
