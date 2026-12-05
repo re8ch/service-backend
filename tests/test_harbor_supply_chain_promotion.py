@@ -85,6 +85,20 @@ def test_registry_cleanup_rejects_invalid_temp_directory(runner_temp, tmp_path):
     assert "unexpected deletion" not in result.stdout
 
 
+def test_worker_copy_uses_only_the_reviewed_image_project_publisher():
+    path = ROOT / ".github/workflows/harbor-supply-chain-promote.yml"
+    document = yaml.safe_load(path.read_text())
+    steps = document["jobs"]["promote"]["steps"]
+    auth = next(step for step in steps if step.get("name") == "Authenticate isolated registries")
+    assert auth["env"]["HARBOR_USERNAME"] == "${{ secrets.TENANT_MCP_REGISTRY_USERNAME }}"
+    assert auth["env"]["HARBOR_PASSWORD"] == "${{ secrets.TENANT_MCP_REGISTRY_PASSWORD }}"
+    assert "[[ \"$HARBOR_USERNAME\" != 'robot$image+github-tenant-mcp' ]]" in auth["run"]
+    assert "secrets.HARBOR_USERNAME" not in path.read_text()
+    assert "secrets.HARBOR_PASSWORD" not in path.read_text()
+    copy_step = next(step for step in steps if step.get("name") == "Verify, copy, sign and prove immutable identity")
+    assert copy_step["env"]["TARGET_REPOSITORY"] == "registry.re8ch.com/image/re8ch-harbor-supply-chain"
+
+
 def test_worker_release_uses_last_known_ready_harbor_digest():
     documents = list(yaml.safe_load_all(SUPPLY_CHAIN.read_text()))
     deployment = next(document for document in documents if document.get("kind") == "Deployment")
