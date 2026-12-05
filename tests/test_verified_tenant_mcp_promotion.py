@@ -281,9 +281,11 @@ def test_pinned_job_cli_installs_only_after_archive_checksum(tmp_path, failure):
     curl = binary / "curl"
     # Model a slow but progressing transfer requiring eight minutes. The
     # production budget must cover it, remain <= ten minutes, and never retry.
+    # This download fixture also rejects HTTP/2 like the observed asset path.
     curl.write_text("#!/usr/bin/env python3\nimport os,shutil,sys\n"
         "a=sys.argv; budget=int(a[a.index('--max-time')+1]); connect=int(a[a.index('--connect-timeout')+1])\n"
         "assert budget <= 600 and connect == 15 and '--retry' not in a\n"
+        "if '--http1.1' not in a: sys.stderr.write('curl: (92) HTTP/2 PROTOCOL_ERROR'); raise SystemExit(92)\n"
         "if budget < 480 or os.environ.get('FIXTURE_DOWNLOAD_TIMEOUT')=='1': raise SystemExit(28)\n"
         "shutil.copyfile(os.environ['FIXTURE_ARCHIVE'],a[a.index('--output')+1])\n")
     uname = binary / "uname"
