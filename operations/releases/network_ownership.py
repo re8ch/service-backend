@@ -78,6 +78,8 @@ def guard_kubectl(argv, stdin, read):
         return
     if argv[0].startswith('-'):
         raise NetworkProductOwned('use the bound cluster target and verb-first bounded arguments')
+    if argv[0] == 'rollout' and len(argv) > 1 and argv[1] in {'status', 'history'}:
+        return
     if argv[0] in {'rollout', 'set', 'edit', 'run', 'debug'}:
         raise NetworkProductOwned('unbounded mutation command unsupported; use typed exact-target operation')
     if argv[0] not in {'apply', 'patch', 'delete', 'replace', 'create', 'annotate', 'label', 'scale'}:
