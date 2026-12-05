@@ -16,7 +16,7 @@ def test_source_lock_is_immutable_and_reviewed():
     spec = document["spec"]
     assert spec["source"].startswith("ghcr.io/re8ch/harbor-supply-chain-worker@sha256:")
     assert len(spec["sourceRevision"]) == 40
-    assert spec["signer"].endswith("@refs/tags/v0.1.4")
+    assert spec["signer"].endswith("@refs/tags/v0.1.5")
     assert spec["issuer"] == "https://token.actions.githubusercontent.com"
 
 
