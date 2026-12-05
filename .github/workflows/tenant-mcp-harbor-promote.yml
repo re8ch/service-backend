@@ -85,6 +85,23 @@ jobs:
           source="$SOURCE_REPOSITORY@$SOURCE_DIGEST"
           timeout --signal=TERM --kill-after=30s 2m \
             docker buildx imagetools inspect "$source" >/dev/null
+      - name: Install the pinned official verifier CLI
+        run: |
+          set -euo pipefail
+          test "$(uname -s)" = Linux
+          test "$(uname -m)" = x86_64
+          tool_root="$(mktemp -d "$RUNNER_TEMP/tenant-mcp-gh.XXXXXX")"
+          chmod 700 "$tool_root"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --connect-timeout 15 --max-time 120 \
+            https://github.com/cli/cli/releases/download/v2.103.3/gh_2.103.3_linux_amd64.tar.gz \
+            --output "$tool_root/gh.tar.gz"
+          printf '%s  %s\n' '4c806978ffce1cec70853302a56d70ac6da4f19bae7adca4e1a8ab00633dd91d' "$tool_root/gh.tar.gz" | sha256sum -c
+          tar -xzf "$tool_root/gh.tar.gz" -C "$tool_root" gh_2.103.3_linux_amd64/bin/gh
+          mkdir "$tool_root/bin"
+          install -m 755 "$tool_root/gh_2.103.3_linux_amd64/bin/gh" "$tool_root/bin/gh"
+          "$tool_root/bin/gh" --version
+          echo "$tool_root/bin" >> "$GITHUB_PATH"
       - name: Verify the immutable binary source
         id: source
         env:

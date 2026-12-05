@@ -148,7 +148,7 @@ def test_runtime_uses_successful_crypto_verifier_before_policy(monkeypatch, tmp_
     assert "--paginate" in calls[-1] and "--slurp" in calls[-1]
     def fail(*args, **kwargs): raise subprocess.CalledProcessError(1, ["gh", "attestation", "verify"])
     monkeypatch.setattr(promotion.subprocess, "run", fail)
-    with pytest.raises(subprocess.CalledProcessError): promotion.main()
+    with pytest.raises(RuntimeError, match="unclassified_failure"): promotion.main()
     assert not output.exists()
 
 
@@ -217,3 +217,85 @@ def test_receipt_rejects_mismatched_verified_source_binding(field, value):
     source = evidence(); source[field] = value
     index, manifest, local = manifests()
     with pytest.raises(ValueError): promotion.promotion_receipt(source, index, manifest, manifest, local, TARGET, PROMOTION, "123")
+
+@pytest.mark.parametrize("stderr,category", [
+    ("unknown flag: --source-ref private-token", "cli_incompatible"),
+    ("HTTP 403 private-token", "authentication_or_authorization"),
+    ("dial tcp private-token: i/o timeout", "network_transport"),
+    ("failed to verify certificate private-token", "verification_rejected"),
+    ("private-token without a known cause", "unclassified_failure"),
+])
+def test_real_cli_failure_is_finite_and_cannot_supply_success(tmp_path, stderr, category):
+    binary = tmp_path / "gh"
+    binary.write_text("#!/usr/bin/env python3\nimport sys\nprint('{}')\nsys.stderr.write(" + repr(stderr) + ")\nraise SystemExit(1)\n")
+    binary.chmod(0o755)
+    output = tmp_path / "source.json"
+    output.write_text("stale proof")
+    result = subprocess.run([sys.executable, str(ROOT / "operations/releases/verify_tenant_mcp_promotion.py"),
+        "verify-source", "--digest", DIGEST, "--output", str(output), "--github-output", str(tmp_path / "github-output")],
+        env={**os.environ, "PATH":str(tmp_path)+os.pathsep+os.environ["PATH"]}, capture_output=True, text=True)
+    assert result.returncode != 0 and not output.exists()
+    assert category in result.stderr and "private-token" not in result.stderr + result.stdout
+    assert "HTTP 403" not in result.stderr and "dial tcp" not in result.stderr
+
+
+def test_cli_timeout_unavailable_and_bad_json_are_finite(monkeypatch):
+    for failure, category in [(subprocess.TimeoutExpired(["gh"], 180, stderr="private-token"), "command_timeout"),
+                              (FileNotFoundError("private-token"), "cli_unavailable")]:
+        def fail(*args, **kwargs): raise failure
+        monkeypatch.setattr(promotion.subprocess, "run", fail)
+        with pytest.raises(RuntimeError, match=category) as caught:
+            promotion.command_json(["gh"])
+        assert "private-token" not in str(caught.value)
+    monkeypatch.setattr(promotion.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout="private-token"))
+    with pytest.raises(RuntimeError, match="invalid_json") as caught:
+        promotion.command_json(["gh"])
+    assert "private-token" not in str(caught.value)
+
+
+@pytest.mark.parametrize("corrupt", [False, True])
+def test_pinned_job_cli_installs_only_after_archive_checksum(tmp_path, corrupt):
+    import hashlib
+    import io
+    import tarfile
+    workflow = yaml.safe_load((ROOT / ".github/workflows/tenant-mcp-harbor-promote.yml").read_text())
+    steps = workflow["jobs"]["promote"]["steps"]
+    index = next(i for i,s in enumerate(steps) if s.get("name") == "Install the pinned official verifier CLI")
+    assert index < next(i for i,s in enumerate(steps) if s.get("id") == "source")
+    assert index < next(i for i,s in enumerate(steps) if s.get("name") == "Authenticate isolated registries")
+    script = steps[index]["run"]
+    expected = "4c806978ffce1cec70853302a56d70ac6da4f19bae7adca4e1a8ab00633dd91d"
+    assert expected in script and "https://github.com/cli/cli/releases/download/v2.103.3/gh_2.103.3_linux_amd64.tar.gz" in script
+    assert "--proto '=https' --proto-redir '=https'" in script
+    assert "sudo" not in script and "/usr/local/bin" not in script
+    archive = tmp_path / "fixture.tar.gz"
+    payload = b"#!/bin/sh\necho 'gh version 2.103.3'\n"
+    with tarfile.open(archive, "w:gz") as tar:
+        member = tarfile.TarInfo("gh_2.103.3_linux_amd64/bin/gh")
+        member.size, member.mode = len(payload), 0o755
+        tar.addfile(member, io.BytesIO(payload))
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    script = script.replace(expected, digest)
+    if corrupt: archive.write_bytes(archive.read_bytes()+b"corruption")
+    binary = tmp_path / "bin"; binary.mkdir()
+    curl = binary / "curl"
+    curl.write_text("#!/usr/bin/env python3\nimport os,shutil,sys\nshutil.copyfile(os.environ['FIXTURE_ARCHIVE'],sys.argv[sys.argv.index('--output')+1])\n")
+    uname = binary / "uname"
+    uname.write_text("#!/bin/sh\nif [ \"$1\" = -s ]; then echo Linux; else echo x86_64; fi\n")
+    # Run this Linux job contract on macOS too, without depending on a host
+    # sha256sum alias. The fixture still computes/compares actual archive bytes.
+    checker = binary / "sha256sum"
+    checker.write_text("#!/usr/bin/env python3\nimport hashlib,pathlib,sys\nx=sys.stdin.read().strip().split('  ',1)\nraise SystemExit(0 if hashlib.sha256(pathlib.Path(x[1]).read_bytes()).hexdigest()==x[0] else 1)\n")
+    checker.chmod(0o755)
+    curl.chmod(0o755); uname.chmod(0o755)
+    temp = tmp_path / "runner-temp"; temp.mkdir()
+    path_file = tmp_path / "github-path"
+    result = subprocess.run(["bash", "-c", script], env={**os.environ, "PATH":str(binary)+os.pathsep+os.environ["PATH"],
+        "RUNNER_TEMP":str(temp), "GITHUB_PATH":str(path_file), "FIXTURE_ARCHIVE":str(archive)}, capture_output=True,text=True)
+    assert (result.returncode == 0) == (not corrupt), result.stderr
+    if corrupt:
+        assert not path_file.exists() and not list(temp.glob("*/bin/gh"))
+    else:
+        installed = Path(path_file.read_text().strip()) / "gh"
+        assert installed.is_relative_to(temp) and installed.read_bytes() == payload
+        assert "gh version 2.103.3" in result.stdout
