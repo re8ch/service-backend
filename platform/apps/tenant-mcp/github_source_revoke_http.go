@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -8,7 +9,59 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 )
+
+const githubSourceCleanupAudience = "re8ch-source-cleanup"
+const githubSourceCleanupClient = "system:serviceaccount:tenant-infrastructure:harbor-supply-chain"
+
+var githubSourceCleanupKubeClient = kubeClient
+
+func githubSourceCleanupAuthenticated(r *http.Request, username string) (bool, error) {
+	header := r.Header.Get("Authorization")
+	if username != githubSourceCleanupClient || !strings.HasPrefix(header, "Bearer ") || len(header) <= len("Bearer ") || len(header) > 16391 {
+		return false, nil
+	}
+	client, base, serviceToken, err := githubSourceCleanupKubeClient()
+	if err != nil {
+		return false, err
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	payload, _ := json.Marshal(map[string]any{"apiVersion": "authentication.k8s.io/v1", "kind": "TokenReview", "spec": map[string]any{"token": strings.TrimPrefix(header, "Bearer "), "audiences": []string{githubSourceCleanupAudience}}})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/apis/authentication.k8s.io/v1/tokenreviews", strings.NewReader(string(payload)))
+	if err != nil {
+		return false, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+serviceToken)
+	response, err := client.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusCreated {
+		return false, errors.New("Kubernetes TokenReview failed")
+	}
+	var result struct {
+		Status struct {
+			Authenticated bool `json:"authenticated"`
+			User          struct {
+				Username string `json:"username"`
+			} `json:"user"`
+			Audiences []string `json:"audiences"`
+		} `json:"status"`
+	}
+	if json.NewDecoder(io.LimitReader(response.Body, 65536)).Decode(&result) != nil {
+		return false, errors.New("invalid Kubernetes TokenReview")
+	}
+	for _, audience := range result.Status.Audiences {
+		if audience == githubSourceCleanupAudience && result.Status.Authenticated && result.Status.User.Username == username {
+			return true, nil
+		}
+	}
+	return false, nil
+}
 
 type githubSourceRevokeHTTPInput struct {
 	TenantRef      string `json:"tenantRef"`
@@ -19,17 +72,21 @@ type githubSourceRevokeHTTPInput struct {
 	IdempotencyKey string `json:"idempotencyKey"`
 }
 
-func githubSourceRevokeServiceAuthenticated(r *http.Request) (bool, bool) {
+func githubSourceRevokeServiceAuthenticated(r *http.Request) (bool, bool, error) {
+	if username := os.Getenv("SOURCE_CREDENTIAL_REVOKE_CLIENT"); username != "" {
+		authorized, err := githubSourceCleanupAuthenticated(r, username)
+		return authorized, true, err
+	}
 	configured := os.Getenv("SOURCE_CREDENTIAL_REVOKE_TOKEN")
 	header := r.Header.Get("Authorization")
 	if configured == "" {
-		return false, false
+		return false, false, nil
 	}
 	if !strings.HasPrefix(header, "Bearer ") || len(header) > 4096 {
-		return false, true
+		return false, true, nil
 	}
 	supplied := strings.TrimPrefix(header, "Bearer ")
-	return len(supplied) == len(configured) && subtle.ConstantTimeCompare([]byte(supplied), []byte(configured)) == 1, true
+	return len(supplied) == len(configured) && subtle.ConstantTimeCompare([]byte(supplied), []byte(configured)) == 1, true, nil
 }
 
 func decodeGitHubSourceRevokeHTTP(r *http.Request) (githubSourceRevokeHTTPInput, error) {
@@ -47,7 +104,11 @@ func decodeGitHubSourceRevokeHTTP(r *http.Request) (githubSourceRevokeHTTPInput,
 }
 
 func (s *server) githubSourceRevokeHTTP(w http.ResponseWriter, r *http.Request) {
-	authorized, configured := githubSourceRevokeServiceAuthenticated(r)
+	authorized, configured, authErr := githubSourceRevokeServiceAuthenticated(r)
+	if authErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "source_credential_revoke_identity_unavailable"})
+		return
+	}
 	if !configured {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "source_credential_revoke_unavailable"})
 		return
