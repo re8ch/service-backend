@@ -4,6 +4,10 @@
 No manifests, Kubernetes writes, credential substitution or legacy SSA fallback.
 """
 import argparse
+import base64
+import tempfile
+from urllib.parse import urlsplit
+import yaml
 import hashlib
 import json
 import os
@@ -62,6 +66,55 @@ def verified_release(root, installation, arch):
     return expected['profiles/lock.json']
 
 
+def project_kubeconfig(path, server_override=''):
+    """Flatten supported current-context file references without changing identity.
+
+    No exec, auth-provider, impersonation or HTTP broker relay is executed/adopted.
+    Caller writes these bytes only to a scoped 0600 temporary file.
+    """
+    path = Path(path).resolve()
+    document = yaml.safe_load(path.read_text())
+    context_name = document['current-context']
+    context = next(x for x in document['contexts'] if x['name'] == context_name)['context']
+    cluster_name, user_name = context['cluster'], context['user']
+    cluster = dict(next(x for x in document['clusters'] if x['name'] == cluster_name)['cluster'])
+    user = dict(next(x for x in document['users'] if x['name'] == user_name)['user'])
+    if cluster.get('insecure-skip-tls-verify') or any(x in cluster for x in ['proxy-url', 'tls-server-name']):
+        raise ValueError('unsupported cluster TLS/proxy semantics; explicit native-compatible identity required')
+    if any(x in user for x in ['exec', 'auth-provider', 'as', 'as-groups', 'username', 'password']):
+        raise ValueError('credential plugins/impersonation/basic auth unsupported; no credential replacement')
+    if urlsplit(cluster['server']).scheme != 'https':
+        raise ValueError('HTTP broker relay kubeconfig unsupported; no target override fallback')
+    server = server_override or cluster['server']
+    endpoint = urlsplit(server)
+    if endpoint.scheme != 'https' or not endpoint.hostname or endpoint.username or endpoint.password or endpoint.query or endpoint.fragment:
+        raise ValueError('native product requires the exact reviewed HTTPS endpoint; HTTP broker relay unsupported')
+    cluster['server'] = server
+    def read(reference):
+        file = Path(reference)
+        if not file.is_absolute():
+            file = path.parent / file
+        value = file.read_bytes()
+        if not value or len(value) > 1024 * 1024:
+            raise ValueError('credential file absent, empty or exceeds bound')
+        return value
+    for target, keys in [(cluster, ['certificate-authority']), (user, ['client-certificate', 'client-key'])]:
+        for key in keys:
+            if key + '-data' not in target and key in target:
+                target[key + '-data'] = base64.b64encode(read(target[key])).decode()
+            target.pop(key, None)
+    if 'tokenFile' in user:
+        if user.get('token'):
+            raise ValueError('ambiguous token and tokenFile; review one credential source')
+        user['token'] = read(user.pop('tokenFile')).decode().strip()
+    if not cluster.get('certificate-authority-data') or not (user.get('token') or (user.get('client-certificate-data') and user.get('client-key-data'))):
+        raise ValueError('native-compatible CA and identity are required')
+    return json.dumps({'apiVersion': 'v1', 'kind': 'Config', 'current-context': context_name,
+                       'clusters': [{'name': cluster_name, 'cluster': cluster}],
+                       'users': [{'name': user_name, 'user': user}],
+                       'contexts': [{'name': context_name, 'context': context}]}).encode()
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('action', choices=['plan', 'reconcile'])
@@ -80,24 +133,32 @@ def main():
     config = json.loads(a.config.read_text())
     if 'kubeconfig' in config:
         p.error('credentials belong in caller kubeconfig file')
-    native = ['plan' if a.action == 'plan' else 'install']
-    a.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    a.receipt.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if a.docker_network:
-        # The caller chooses identity and target. Mount exact files, never the platform inventory.
-        cmd = ['docker', 'run', '--rm', '--network', a.docker_network, '--entrypoint', '/native/pillars-installer',
-               '-e', 'PILLARS_PROFILE_LOCK=/native/profiles/lock.json', '-e', 'PILLARS_PROFILE_LOCK_SHA256=' + lock_sha,
-               '-v', str(a.installation_dir.resolve()) + ':/native:ro',
-               '-v', str(a.kubeconfig.resolve()) + ':/caller/kubeconfig:ro', '-v', str(a.config.resolve()) + ':/caller/config.json:ro',
-               '-v', str(a.state_dir.resolve()) + ':/state', '-v', str(a.receipt.parent.resolve()) + ':/receipt', INSTALLER,
-               *native, '--kubeconfig', '/caller/kubeconfig', '--config', '/caller/config.json', '--state-dir', '/state', '--receipt', '/receipt/' + a.receipt.name]
-    else:
-        cmd = [str(a.installation_dir.resolve() / 'pillars-installer'), *native, '--kubeconfig', str(a.kubeconfig.resolve()), '--config', str(a.config.resolve()), '--state-dir', str(a.state_dir.resolve()), '--receipt', str(a.receipt.resolve())]
-    if a.action == 'reconcile':
-        cmd += ['--approve', '--expect-digest', a.expect_digest]
-    env = dict(os.environ, PILLARS_PROFILE_LOCK=str(a.installation_dir.resolve() / 'profiles/lock.json'), PILLARS_PROFILE_LOCK_SHA256=lock_sha)
-    result = subprocess.run(cmd, env=env, check=False)
-    raise SystemExit(result.returncode)
+    effective_server = getattr(a.kubeconfig, 'server_override', os.environ.get('KUBERNETES_SERVER_OVERRIDE', ''))
+    projected = project_kubeconfig(a.kubeconfig, effective_server)
+    with tempfile.TemporaryDirectory(prefix='network-product-identity-') as directory:
+        private = Path(directory) / 'kubeconfig'
+        descriptor = os.open(private, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, 'wb') as stream:
+            stream.write(projected)
+        a.kubeconfig = private
+        native = ['plan' if a.action == 'plan' else 'install']
+        a.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        a.receipt.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if a.docker_network:
+            # The caller chooses identity and target. Mount exact files, never the platform inventory.
+            cmd = ['docker', 'run', '--rm', '--network', a.docker_network, '--entrypoint', '/native/pillars-installer',
+                   '-e', 'PILLARS_PROFILE_LOCK=/native/profiles/lock.json', '-e', 'PILLARS_PROFILE_LOCK_SHA256=' + lock_sha,
+                   '-v', str(a.installation_dir.resolve()) + ':/native:ro',
+                   '-v', str(a.kubeconfig.resolve()) + ':/caller/kubeconfig:ro', '-v', str(a.config.resolve()) + ':/caller/config.json:ro',
+                   '-v', str(a.state_dir.resolve()) + ':/state', '-v', str(a.receipt.parent.resolve()) + ':/receipt', INSTALLER,
+                   *native, '--kubeconfig', '/caller/kubeconfig', '--config', '/caller/config.json', '--state-dir', '/state', '--receipt', '/receipt/' + a.receipt.name]
+        else:
+            cmd = [str(a.installation_dir.resolve() / 'pillars-installer'), *native, '--kubeconfig', str(a.kubeconfig.resolve()), '--config', str(a.config.resolve()), '--state-dir', str(a.state_dir.resolve()), '--receipt', str(a.receipt.resolve())]
+        if a.action == 'reconcile':
+            cmd += ['--approve', '--expect-digest', a.expect_digest]
+        env = dict(os.environ, PILLARS_PROFILE_LOCK=str(a.installation_dir.resolve() / 'profiles/lock.json'), PILLARS_PROFILE_LOCK_SHA256=lock_sha)
+        result = subprocess.run(cmd, env=env, check=False)
+        raise SystemExit(result.returncode)
 
 
 if __name__ == '__main__':

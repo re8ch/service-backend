@@ -50,7 +50,7 @@ def check_live_ownership(value, read):
         if not all(isinstance(x, str) and x and '/' not in x for x in [kind, name]) or not isinstance(api, str):
             raise NetworkProductOwned('invalid ownership ancestor')
         resource = kind + ('.' + api.split('/', 1)[0] if '/' in api else '')
-        args = ['get', resource, name, '--ignore-not-found', '-o', 'json']
+        args = ['get', resource, name, '--ignore-not-found', '-o', 'json', '--show-managed-fields=true']
         if namespace:
             args += ['--namespace', namespace]
         body = read(args, None)
@@ -108,7 +108,7 @@ def guard_kubectl(argv, stdin, read):
             check_live_ownership(doc, read)
         if not any(x.startswith('--raw=') for x in argv):
             for doc in docs:
-                read_args = ['get', '-f', '-', '--ignore-not-found', '-o', 'json']
+                read_args = ['get', '-f', '-', '--ignore-not-found', '-o', 'json', '--show-managed-fields=true']
                 if namespace:
                     read_args += ['--namespace', namespace]
                 result = read(read_args, json.dumps(doc))
@@ -121,7 +121,7 @@ def guard_kubectl(argv, stdin, read):
     else:
         if len(argv) < 3 or argv[2].startswith('-'):
             raise NetworkProductOwned('backend writes require one explicit named target')
-        args = ['get', argv[1], argv[2], '--ignore-not-found', '-o', 'json']
+        args = ['get', argv[1], argv[2], '--ignore-not-found', '-o', 'json', '--show-managed-fields=true']
         if namespace:
             args += ['--namespace', namespace]
         result = read(args, None)

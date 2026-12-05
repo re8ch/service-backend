@@ -24,7 +24,10 @@ all independently authorized clients or a compromised cluster administrator.
 commit, archive/binary equality and public profile catalog. Release-time GitHub
 provenance is verified during explicit prepare/CI before reviewing that digest. It delegates
 unchanged caller kubeconfig/config to that release's Rust CLI. No backend-rendered
-manifests or fallback writer is used. Both `plan` and `reconcile` require explicit
+manifests or fallback writer is used. Before changing the reviewed manifest trust
+anchor, explicitly run `gh attestation verify SHA256SUMS --repo
+pillars-infra/network-gitops` and the same verification for `release.json` in an
+authorized prepare/CI environment; this is never a runtime account dependency. Both `plan` and `reconcile` require explicit
 caller paths; reconcile additionally requires a reviewed plan digest and approval.
 A profile must be chosen after target review: do not apply the management profile
 to an existing production network as an automatic migration.
@@ -70,3 +73,20 @@ activate a particular revision. This change does not update production image pin
 or add a production installation binding. A merge or successful image build
 alone does not prove production activation. Existing production networks need
 an explicit ownership migration/preflight, not an automatic management install.
+
+## Credential format boundary
+
+The native candidate accepts HTTPS, an embedded CA and either embedded client
+certificate/key or bearer token. The adapter resolves only the active kubeconfig
+context and locally referenced CA/certificate/key/tokenFile into a per-call 0600
+temporary file, preserving the original identity and effective reviewed HTTPS
+endpoint (including the platform's configured server override). The projection is
+deleted after the subprocess exits; it is never included in receipts or logs.
+It does not mint credentials or run credential plugins. HTTP interactive broker
+relay configs, exec/auth-provider, impersonation, basic auth, proxy URLs and custom
+TLS server-name semantics are explicitly unsupported. Expiring credentials must
+be supplied/refreshed through their original approved source on a subsequent call.
+
+The production Secret's file format is not declared in Git: its bootstrap copies
+an operator-selected KUBECONFIG_SOURCE. This source change therefore does not
+claim that the deployed production credential or remote broker mode is ready.
