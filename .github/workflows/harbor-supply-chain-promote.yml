@@ -105,4 +105,7 @@ jobs:
           if-no-files-found: error
       - name: Remove isolated registry authentication
         if: always() && inputs.execute
-        run: rm -rf -- "$RUNNER_TEMP/supply-chain-promotion-docker"
+        run: |
+          test -n "$RUNNER_TEMP"
+          test "$RUNNER_TEMP" != /
+          rm -rf -- "$RUNNER_TEMP/supply-chain-promotion-docker"

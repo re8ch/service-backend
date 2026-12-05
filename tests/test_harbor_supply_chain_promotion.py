@@ -1,3 +1,4 @@
+import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -35,6 +36,21 @@ def test_promotion_cannot_write_or_deploy_observability_authority():
     assert "r640-mihomos" not in commands
     assert "source-index.json" in commands
     assert "target-index.json" in commands
+
+
+@pytest.mark.parametrize("runner_temp", ["", "/"])
+def test_registry_cleanup_rejects_invalid_temp_directory(runner_temp, tmp_path):
+    workflow = yaml.safe_load((ROOT / ".github/workflows/harbor-supply-chain-promote.yml").read_text())
+    cleanup = next(step for step in workflow["jobs"]["promote"]["steps"]
+                   if step.get("name") == "Remove isolated registry authentication")
+    fake_rm = tmp_path / "rm"
+    fake_rm.write_text("#!/bin/sh\nprintf 'unexpected deletion'\n")
+    fake_rm.chmod(0o700)
+    result = subprocess.run(["bash", "-e", "-c", cleanup["run"]], text=True, capture_output=True,
+                            env={**os.environ, "RUNNER_TEMP": runner_temp,
+                                 "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"]})
+    assert result.returncode != 0
+    assert "unexpected deletion" not in result.stdout
 
 
 def test_worker_release_uses_last_known_ready_harbor_digest():
