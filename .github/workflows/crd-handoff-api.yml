@@ -3,6 +3,14 @@ on:
   pull_request:
     paths:
       - .github/workflows/crd-handoff-api.yml
+      - platform/apps/tenant-mcp/conformance_read*.go
+      - platform/apps/tenant-mcp/operation_journal*.go
+      - operations/supabase-billing/tenant-conformance-read-journal.sql
+      - operations/supabase-billing/tenant-operation-journal.sql
+      - operations/cloud-platform/conformance_read_runtime.py
+      - tests/test_conformance_read_runtime.py
+      - tests/conformance_read_fixture_server.py
+      - operations/api-conformance/controller.py
       - operations/cloud-platform/transaction_noop_readback.py
       - operations/cloud-platform/transaction_consumer_runtime.py
       - operations/gitops-intent/transaction_noop.py
@@ -37,11 +45,21 @@ jobs:
   api-semantics:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+        env: {POSTGRES_DB: journal_test, POSTGRES_HOST_AUTH_METHOD: trust}
+        ports: ['5432/tcp']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       DOCKER_HOST: unix:///var/run/docker.sock
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with: {persist-credentials: false}
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with: {go-version-file: platform/apps/tenant-mcp/go.mod, cache: false}
       - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415
         with: {version: v1.36.1}
       - uses: ./.github/actions/setup-native-yaml
@@ -62,6 +80,16 @@ jobs:
           test -f "$HANDOFF_TEST_KUBECONFIG"
           export AUTH_HANDOFF_TEST_KUBECONFIG="$HANDOFF_TEST_KUBECONFIG"
           python -m pytest -q tests/test_auth_gateway_rollout_readback.py tests/test_auth_gateway_custody_handoff.py tests/test_crd_ownership_handoff.py tests/test_identity_cli_access.py tests/test_user_hub_access.py tests/test_user_hub_checkpoint.py tests/test_transaction_noop.py -rs
+      - name: Verify fixed read intake using PostgreSQL HTTP and Kubernetes
+        working-directory: platform/apps/tenant-mcp
+        env:
+          OPERATION_JOURNAL_TEST_DSN: postgres://postgres@127.0.0.1:${{ job.services.postgres.ports[5432] }}/journal_test?sslmode=disable
+        run: |
+          set -euo pipefail
+          export CONFORMANCE_READ_TEST_KUBECONFIG="$HANDOFF_TEST_KUBECONFIG"
+          go test -race ./... -run '^TestConformance' -count=1 -v
+          cd ../../..
+          python -m pytest -q tests/test_conformance_read_runtime.py
       - name: Remove only this local test cluster
         if: always()
         run: if [[ -x "$RUNNER_TEMP/kind" ]]; then "$RUNNER_TEMP/kind" delete cluster --name codex-4140-handoff; fi

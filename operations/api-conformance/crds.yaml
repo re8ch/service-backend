@@ -159,6 +159,16 @@ spec:
               trigger: {type: string, maxLength: 10, enum: [schedule, deployment, manual]}
               commit: {type: string, maxLength: 40, pattern: '^[a-f0-9]{40}$'}
               imageDigest: {type: string, maxLength: 71, pattern: '^$|^sha256:[a-f0-9]{64}$'}
+              operationBinding:
+                type: object
+                required: [profile, operationId, requestHash, targetUID, targetGeneration, targetSpecSha256]
+                properties:
+                  profile: {type: string, maxLength: 64, enum: [identity-public-denial-read/v1]}
+                  operationId: {type: string, maxLength: 39, pattern: '^op_[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$'}
+                  requestHash: {type: string, maxLength: 71, pattern: '^sha256:[0-9a-f]{64}$'}
+                  targetUID: {type: string, maxLength: 36, pattern: '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$'}
+                  targetGeneration: {type: integer, format: int64, minimum: 1}
+                  targetSpecSha256: {type: string, maxLength: 71, pattern: '^sha256:[0-9a-f]{64}$'}
               releaseProjection:
                 type: object
                 required: [transactionDigest, attemptId, artifactDigest, payloadDigest, clusterBindingDigest]

@@ -91,6 +91,7 @@ func (s *server) skillMCP(id identity) *mcp.Server {
 	// entry points to that discovery session too; each call still requires an
 	// authenticated platform administrator and the backend's own authorization.
 	s.registerPlatformTools(ms)
+	s.registerConformanceReadTool(ms)
 	s.registerNativeServiceInstanceTools(ms)
 	_, _ = s.registerCatalogProjection(ms, id)
 	if id.PlatformAdmin && id.Tenant == "admin" && !id.Service {
@@ -524,6 +525,11 @@ func (s *server) handler() http.Handler {
 		w.Header().Set("Access-Control-Max-Age", "600")
 		w.WriteHeader(204)
 	})
+	conformanceHandler := s.diagnostics().http(http.HandlerFunc(s.conformanceReadHTTP))
+	mux.Handle("POST /platform/conformance/read-requests", conformanceHandler)
+	mux.Handle("GET /internal/conformance-read/authorize", conformanceHandler)
+	mux.Handle("GET /internal/conformance-read/{operationID}", conformanceHandler)
+	mux.Handle("POST /internal/conformance-read/{operationID}/dispatch-consume", conformanceHandler)
 	mux.HandleFunc("GET /self-service/capabilities", s.selfServiceCapabilitiesHTTP)
 	mux.HandleFunc("POST /internal/usage-events", s.receiveUsageHTTP)
 	mux.HandleFunc("POST /internal/agent-session-custody", s.agentSessionCustodyHTTP)

@@ -51,7 +51,7 @@ TRACE = re.compile(r"^[0-9a-f]{32}-[0-9a-f]{16}(?:-[01])?$")
 OPERATION = re.compile(r"^op_(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$")
 SERVICES = {"cloud-platform", "cloud-relay", "tenant-control"}
 PHASES = {"http.request", "http.response", "cloud.auth", "cloud.binding", "cloud.dispatch",
-          "cloud.operation", "cloud.broker", "cloud.caller", "tenant.auth", "tenant.resolve",
+          "cloud.operation", "cloud.conformance_read", "cloud.broker", "cloud.caller", "tenant.auth", "tenant.resolve",
           "tenant.kubernetes", "tenant.reconcile", "cloud.mcp", "cloud.cluster_proxy", "tenant.api", "unknown"}
 CATEGORIES = {"none", "timeout", "network", "connection_closed", "canceled", "authorization",
               "invalid_request", "http_client", "http_server", "command_exit", "internal"}
@@ -494,6 +494,7 @@ def observed_http(service):
                 return function(handler, *args, **kwargs)
             route = ("tenant.resolve" if path in {"/v1/resolve", "/v1/resolve-supabase"}
                      else "tenant.api" if service == "tenant-control" and path.startswith("/v1/")
+                     else "cloud.conformance_read" if path == "/v1/gitops/conformance-read-runtime"
                      else "cloud.mcp" if path == "/mcp"
                      else "cloud.cluster_proxy" if path.startswith("/k8s/")
                      else "cloud.binding" if path.startswith("/cluster-bindings/") else "unknown")

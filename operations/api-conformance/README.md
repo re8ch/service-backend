@@ -127,3 +127,70 @@ A later independently signed runner image enables the richer stages. Failure
 diagnostics remain local Run status: the existing sanitized v1 result, receiver,
 proxy and historical/advisory publication contract do not change. Result delivery
 failures are tracked separately from execution failures.
+
+## Fixed manual Identity read intake (disabled preparation)
+
+`platform_conformance_read_request` and `POST /platform/conformance/read-requests`
+accept only `idempotencyKey` for `identity-public-denial-contract`, mode `read`.
+The existing Go identity authority must verify a human subject, active `admin`
+organization, `OrganizationRef=admin`, admin role and independent PlatformAdmin
+grant. A caller-supplied tenant/header, service flag or native CLI identity never
+creates that scope. No user-supplied command, result, Run UID or status is accepted.
+
+This depends on B1's PostgreSQL operations/intents/events and the separately
+reviewed `tenant-conformance-read-journal.sql` migration. It adds no SQLite
+business state. v1 sandbox command bytes/hashes and service-only workers remain
+unchanged. The first request snapshots the fresh material target UID, generation,
+spec hash and exact source/image/schema/publication pins in a typed v2 command.
+Its initial resourceVersion is immutable admission observation in the same PG
+transaction, outside the command hash. The key binds that first snapshot:
+status-only RV changes and later material changes return the original receipt.
+A new snapshot requires a new key. An unexecuted original request still needs a
+fresh material precondition; changed targets cannot redirect its execution.
+
+Go owns admission, lease fencing and all operation outcomes. The existing Cloud
+Platform runtime role receives only an operation ID. Every runtime action obtains
+its fixed scope/command from a required reviewed Go callback origin using the
+original user bearer. Creation additionally consumes one durable dispatch grant. After code-feature
+and server dry-run validation, the runtime rechecks the original live PG lease
+and attempt immediately before POST; a successor reconciliation attempt cannot
+reuse that dispatch.
+A lost/expired dispatch can only GET the same deterministic Run name, even when
+that Run is absent. The Run stores its operation/target binding in immutable `spec.operationBinding`;
+annotations provide trace references only. Producer server dry-run must retain
+that entire binding before creation, so an old CRD that prunes it fails closed.
+The controller checks binding both before execution and before promoting current
+target status/streak; existing v1 manual Runs retain their protocol.
+
+Only a server-owned fresh provider GET can persist accepted Run UID/ref. A
+`Succeeded` operation means that immutable Run creation was confirmed, with
+`verificationScope=immutable-run-acceptance` and `businessVerified=false`; it
+never means Schemathesis passed, publication succeeded, DNS migrated or a fresh
+OAuth lifecycle passed. A replay returns historical acceptance evidence, not a
+claim that the original Run is still present. Result/publication evidence stays
+on the Run under the existing v1 protocol.
+
+Both services default closed unless `CONFORMANCE_READ_INTAKE_ENABLED=true`.
+Cloud additionally requires `conformance-read-authority.json` in the reviewed
+image to enable the profile and name one exact Go origin. It currently contains
+`enabled=false` and `journalOrigin=null`; environment variables cannot enable or
+replace that authority. `CONFORMANCE_READ_JOURNAL_ORIGIN` must equal the reviewed
+HTTPS/internal Service origin. Redirects and proxy substitution are disabled.
+There is no inferred ToolHive address and no borrowed service/native CLI token.
+The actual Go callback Service/route reachability, same-user verification,
+separate PG migration, primary-authority CRD schema upgrade, approved
+Go/Cloud/controller versions and published tool must all be delivered and read
+back before enabling this profile. Activation reads the Ready Deployment and its
+current ReplicaSet-owned Pod, required versioned controller-code item, and actual
+`/app/controller.py` hash using one fixed read-only `sha256sum`, then checks Pod
+and Deployment identities/versions stayed stable. The expected hash comes from
+the controller source packaged in the approved Cloud image; a CRD alone or an
+old Ready controller cannot authorize a new Run. Local
+PG/HTTP/Kubernetes fixtures prove the protocol; they do not establish those
+production dependencies or real business conformance.
+
+Local full-stack fixtures use a real Python controller Pod with no Target-list
+or Job-create RBAC, so code/feature checks run without executing external tests.
+They verify Run creation, immutable binding, lost-response reconciliation, old
+CRD pruning and unsupported controller rejection; they do not claim an actual
+Schemathesis run or GitHub publication completed.

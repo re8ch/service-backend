@@ -1,16 +1,21 @@
-# Internal operation journal foundation
+# Version 1 internal operation journal foundation
 
-This package adds no HTTP route, MCP tool, dispatcher, provider execution or
+The version 1 foundation adds no HTTP route, MCP tool, dispatcher, provider execution or
 startup migration. Existing service operations continue to use their current
 paths until a separate adapter is reviewed. It does not claim those paths now
 have durable receipts.
+
+The separately reviewed [fixed v2 manual Identity read adapter](../../../operations/api-conformance/README.md#fixed-manual-identity-read-intake-disabled-preparation)
+uses the same PG journal under a verified human platform Admin scope. Its
+production activation remains default closed and requires separate delivery
+evidence; the v1 service-only worker does not claim v2 commands.
 
 ## Authority and command boundary
 
 `operationJournal` accepts only the authenticated `identityKey` context, never
 a tenant or actor supplied as a request argument. Human contexts must contain
 the same active organization and tenant. Execution methods additionally require
-a trusted service identity. The caller remains responsible for authorizing the
+a trusted service identity for version 1. The caller remains responsible for authorizing the
 specific operation immediately before admission and before provider execution;
 this library does not create provider grants or restore revoked authorization.
 
