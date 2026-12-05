@@ -92,7 +92,7 @@ jobs:
           test "$(uname -m)" = x86_64
           tool_root="$(mktemp -d "$RUNNER_TEMP/tenant-mcp-gh.XXXXXX")"
           chmod 700 "$tool_root"
-          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+          curl --http1.1 --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
             --connect-timeout 15 --max-time 600 \
             https://github.com/cli/cli/releases/download/v2.103.3/gh_2.103.3_linux_amd64.tar.gz \
             --output "$tool_root/gh.tar.gz"
