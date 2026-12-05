@@ -169,6 +169,8 @@ def test_actual_copy_step_runs_only_pull_tag_push_and_content_proof(tmp_path, co
 from pathlib import Path
 a=sys.argv[1:];root=Path(os.environ['FIXTURE_ROOT'])
 with (root/'commands.jsonl').open('a') as f:f.write(json.dumps(a)+'\\n')
+if a[:3]==['buildx','--builder','default']: a=['buildx',*a[3:]]
+elif a and a[0]=='buildx': raise SystemExit('inherited builder unavailable in isolated config')
 if a[:3]==['buildx','imagetools','inspect']:
  if '--format' in a: print(json.dumps(os.environ['TARGET_DIGEST']))
  elif a[3].endswith(os.environ['SOURCE_DIGEST']): print((root/'index.json').read_text())
@@ -185,6 +187,10 @@ elif a[0] not in ['pull','tag','push']: raise SystemExit('unexpected command')
     result = subprocess.run(["bash", "-c", shell], cwd=tmp_path, env=env, capture_output=True, text=True)
     assert result.returncode == (1 if corrupt_target else 0), result.stderr
     calls = [json.loads(line) for line in (tmp_path/"commands.jsonl").read_text().splitlines()]
+    manifest_reads = [call for call in calls if call[0] == "buildx"]
+    assert len(manifest_reads) == 4
+    assert all(call[:5] == ["buildx", "--builder", "default", "imagetools", "inspect"] for call in manifest_reads)
+    assert "docker buildx imagetools inspect" not in (ROOT / ".github/workflows/tenant-mcp-harbor-promote.yml").read_text()
     assert ["pull", "--platform", "linux/amd64", promotion.SOURCE_REPOSITORY+"@"+CHILD] in calls
     assert ["tag", promotion.SOURCE_REPOSITORY+"@"+CHILD, promotion.TARGET_REPOSITORY+":promotion-123"] in calls
     assert ["push", "--platform", "linux/amd64", promotion.TARGET_REPOSITORY+":promotion-123"] in calls
@@ -307,3 +313,16 @@ def test_pinned_job_cli_installs_only_after_archive_checksum(tmp_path, failure):
         installed = Path(path_file.read_text().strip()) / "gh"
         assert installed.is_relative_to(temp) and installed.read_bytes() == payload
         assert "gh version 2.103.3" in result.stdout
+
+
+def test_failed_copy_retains_only_already_verified_source_evidence():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/tenant-mcp-harbor-promote.yml").read_text())
+    steps = workflow["jobs"]["promote"]["steps"]
+    failed = next(step for step in steps if step.get("name") == "Retain verified source evidence after a failed copy")
+    success = next(step for step in steps if step.get("uses", "").startswith("actions/upload-artifact") and "tenant-mcp-harbor-promotion" in step["with"]["name"])
+    assert failed["if"] == "failure() && inputs.execute && steps.source.outcome == 'success'"
+    assert failed["uses"] == success["uses"] == "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"
+    assert failed["with"] == {"name":"source-evidence-only-failed-${{ github.run_id }}", "path":"source-evidence.json", "retention-days":30, "if-no-files-found":"error"}
+    assert success["with"]["path"].split() == ["tenant-mcp-harbor-promotion.json", "source-evidence.json"]
+    assert "continue-on-error" not in failed and "continue-on-error" not in workflow["jobs"]["promote"]
+    assert steps.index(failed) < next(i for i,step in enumerate(steps) if step.get("name") == "Remove temporary registry authorization")

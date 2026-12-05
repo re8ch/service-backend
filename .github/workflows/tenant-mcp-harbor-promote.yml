@@ -84,7 +84,7 @@ jobs:
           test "$SOURCE_DIGEST" = "$desired"
           source="$SOURCE_REPOSITORY@$SOURCE_DIGEST"
           timeout --signal=TERM --kill-after=30s 2m \
-            docker buildx imagetools inspect "$source" >/dev/null
+            docker buildx --builder default imagetools inspect "$source" >/dev/null
       - name: Install the pinned official verifier CLI
         run: |
           set -euo pipefail
@@ -162,22 +162,22 @@ jobs:
           }
           source="$SOURCE_REPOSITORY@$SOURCE_DIGEST"
           staging="$TARGET_REPOSITORY:promotion-${GITHUB_RUN_ID}"
-          registry_capture source-manifest.json docker buildx imagetools inspect "$source" --raw
+          registry_capture source-manifest.json docker buildx --builder default imagetools inspect "$source" --raw
           source_child_digest="$(python operations/releases/verify_tenant_mcp_promotion.py select-child \
             --manifest source-manifest.json --digest "$SOURCE_DIGEST")"
           source_content="$SOURCE_REPOSITORY@$source_child_digest"
-          registry_capture source-content-raw.json docker buildx imagetools inspect "$source_content" --raw
+          registry_capture source-content-raw.json docker buildx --builder default imagetools inspect "$source_content" --raw
           # Copy only the selected binary manifest through Docker Engine. Never
           # rebuild or ask BuildKit to copy the multi-platform/attestation index.
           registry_run docker pull --platform linux/amd64 "$source_content"
           registry_capture local-image.json docker image inspect "$source_content"
           registry_run docker tag "$source_content" "$staging"
           registry_run docker push --platform linux/amd64 "$staging"
-          registry_capture promoted-digest.json docker buildx imagetools inspect "$staging" --format '{{json .Manifest.Digest}}'
+          registry_capture promoted-digest.json docker buildx --builder default imagetools inspect "$staging" --format '{{json .Manifest.Digest}}'
           promoted_digest="$(tr -d '\"\n' < promoted-digest.json)"
           [[ "$promoted_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           immutable="$TARGET_REPOSITORY@$promoted_digest"
-          registry_capture target-manifest.json docker buildx imagetools inspect "$immutable" --raw
+          registry_capture target-manifest.json docker buildx --builder default imagetools inspect "$immutable" --raw
           python operations/releases/verify_tenant_mcp_promotion.py receipt \
             --evidence source-evidence.json --index source-manifest.json \
             --source-manifest source-content-raw.json --target-manifest target-manifest.json \
@@ -192,6 +192,14 @@ jobs:
           path: |
             tenant-mcp-harbor-promotion.json
             source-evidence.json
+          retention-days: 30
+          if-no-files-found: error
+      - name: Retain verified source evidence after a failed copy
+        if: failure() && inputs.execute && steps.source.outcome == 'success'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: source-evidence-only-failed-${{ github.run_id }}
+          path: source-evidence.json
           retention-days: 30
           if-no-files-found: error
       - name: Remove temporary registry authorization
