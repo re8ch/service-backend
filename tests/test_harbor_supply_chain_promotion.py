@@ -1,3 +1,6 @@
+import os
+import copy
+import importlib.util
 import subprocess
 import tempfile
 from pathlib import Path
@@ -15,8 +18,106 @@ def test_source_lock_is_immutable_and_reviewed():
     spec = document["spec"]
     assert spec["source"].startswith("ghcr.io/re8ch/harbor-supply-chain-worker@sha256:")
     assert len(spec["sourceRevision"]) == 40
-    assert spec["signer"].endswith("@refs/tags/v0.1.3")
+    assert spec["signer"].endswith("@refs/tags/v0.1.5")
     assert spec["issuer"] == "https://token.actions.githubusercontent.com"
+
+
+def test_promotion_cannot_write_or_deploy_observability_authority():
+    path = ROOT / ".github/workflows/harbor-supply-chain-promote.yml"
+    workflow = yaml.safe_load(path.read_text())
+    job = workflow["jobs"]["promote"]
+    assert job["runs-on"] == "ubuntu-24.04"
+    setup = next(step for step in job["steps"] if "docker/setup-buildx-action@" in step.get("uses", ""))
+    assert setup["with"]["driver"] == "docker"
+    assert job["env"]["DOCKER_API_VERSION"] == ""
+    assert job["env"]["BUILDX_BUILDER"] == "default"
+    assert job["env"]["DOCKER_CONTEXT"] == "default"
+    assert job["permissions"] == {"contents": "read", "id-token": "write", "packages": "read"}
+    steps = job["steps"]
+    assert not any("create-github-app-token" in step.get("uses", "") for step in steps)
+    assert not any("create-pull-request" in step.get("uses", "") for step in steps)
+    commands = "\n".join(step.get("run", "") for step in steps)
+    assert "gh pr merge" not in commands
+    assert "gh workflow run" not in commands
+    assert "r640-mihomos" not in commands
+    assert "source-index.json" in commands
+    assert "target-index.json" in commands
+    assert '--certificate-github-workflow-sha "$SOURCE_REVISION"' in commands
+
+
+def test_cloud_worker_copy_exception_cannot_expand_authority():
+    path = Path(".github/workflows/harbor-supply-chain-promote.yml")
+    document = yaml.safe_load((ROOT / path).read_text())
+    spec = importlib.util.spec_from_file_location("worker_copy_policy", ROOT / "tests/check_no_github_hosted_runners.py")
+    policy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(policy)
+    assert policy.isolated_worker_copy(path, "promote", document, document["jobs"]["promote"])
+    for case in ("runner", "environment", "branch", "contents", "actions", "trigger", "default", "extra_input", "path", "job"):
+        candidate = copy.deepcopy(document)
+        job = candidate["jobs"]["promote"]
+        target, name = path, "promote"
+        if case == "runner": job["runs-on"] = "ubuntu-latest"
+        if case == "environment": job["environment"] = "other"
+        if case == "branch": job["if"] = "true"
+        if case == "contents": job["permissions"]["contents"] = "write"
+        if case == "actions": job["permissions"]["actions"] = "write"
+        trigger = candidate.get("on", candidate.get(True))
+        if case == "trigger": trigger["push"] = {}
+        if case == "default": trigger["workflow_dispatch"]["inputs"]["execute"]["default"] = True
+        if case == "extra_input": trigger["workflow_dispatch"]["inputs"]["target"] = {"type": "string"}
+        if case == "path": target = Path(".github/workflows/other.yml")
+        if case == "job": name = "deploy"
+        assert not policy.isolated_worker_copy(target, name, candidate, job), case
+
+
+@pytest.mark.parametrize("runner_temp", ["", "/"])
+def test_registry_cleanup_rejects_invalid_temp_directory(runner_temp, tmp_path):
+    workflow = yaml.safe_load((ROOT / ".github/workflows/harbor-supply-chain-promote.yml").read_text())
+    cleanup = next(step for step in workflow["jobs"]["promote"]["steps"]
+                   if step.get("name") == "Remove isolated registry authentication")
+    fake_rm = tmp_path / "rm"
+    fake_rm.write_text("#!/bin/sh\nprintf 'unexpected deletion'\n")
+    fake_rm.chmod(0o700)
+    result = subprocess.run(["bash", "-e", "-c", cleanup["run"]], text=True, capture_output=True,
+                            env={**os.environ, "RUNNER_TEMP": runner_temp,
+                                 "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"]})
+    assert result.returncode != 0
+    assert "unexpected deletion" not in result.stdout
+
+
+def test_worker_copy_uses_only_the_reviewed_image_project_publisher():
+    path = ROOT / ".github/workflows/harbor-supply-chain-promote.yml"
+    document = yaml.safe_load(path.read_text())
+    steps = document["jobs"]["promote"]["steps"]
+    auth = next(step for step in steps if step.get("name") == "Authenticate isolated registries")
+    assert auth["env"]["HARBOR_USERNAME"] == "${{ secrets.TENANT_MCP_REGISTRY_USERNAME }}"
+    assert auth["env"]["HARBOR_PASSWORD"] == "${{ secrets.TENANT_MCP_REGISTRY_PASSWORD }}"
+    assert "[[ \"$HARBOR_USERNAME\" != robot\\$image+github-tenant-mcp ]]" in auth["run"]
+    assert "secrets.HARBOR_USERNAME" not in path.read_text()
+    assert "secrets.HARBOR_PASSWORD" not in path.read_text()
+    copy_step = next(step for step in steps if step.get("name") == "Verify, copy, sign and prove immutable identity")
+    assert copy_step["env"]["TARGET_REPOSITORY"] == "registry.re8ch.com/image/re8ch-harbor-supply-chain"
+
+
+@pytest.mark.parametrize("publisher,allowed", [("robot$image+github-tenant-mcp", True), ("admin", False)])
+def test_publisher_identity_binding_rejects_fallback_before_login(tmp_path, publisher, allowed):
+    document = yaml.safe_load((ROOT / ".github/workflows/harbor-supply-chain-promote.yml").read_text())
+    auth = next(step for step in document["jobs"]["promote"]["steps"]
+                if step.get("name") == "Authenticate isolated registries")
+    fake_docker = tmp_path / "docker"
+    fake_docker.write_text("#!/bin/sh\nprintf 'login-called\\n' >> \"$AUTH_TEST_CALLS\"\ncat >/dev/null\n")
+    fake_docker.chmod(0o700)
+    calls = tmp_path / "calls"
+    result = subprocess.run(["bash", "-e", "-c", auth["run"]], text=True, capture_output=True,
+                            env={**os.environ, "RUNNER_TEMP": str(tmp_path), "GITHUB_ENV": str(tmp_path / "env"),
+                                 "HARBOR_USERNAME": publisher, "HARBOR_PASSWORD": "fixture-password",
+                                 "GHCR_USERNAME": "fixture-user", "GHCR_TOKEN": "fixture-token",
+                                 "AUTH_TEST_CALLS": str(calls), "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"]})
+    assert (result.returncode == 0) is allowed
+    assert calls.exists() is allowed
+    if allowed:
+        assert calls.read_text().splitlines() == ["login-called", "login-called"]
+    assert "fixture-password" not in result.stdout + result.stderr
 
 
 def test_worker_release_uses_last_known_ready_harbor_digest():
