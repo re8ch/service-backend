@@ -17,6 +17,8 @@ def test_tenant_mcp_promotion_reuses_one_verified_artifact():
     assert 'docker pull --platform linux/amd64 "$source_content"' in workflow
     assert 'docker tag "$source_content" "$staging"' in workflow
     assert 'docker push --platform linux/amd64 "$staging"' in workflow
+    assert 'timeout --signal=TERM --kill-after=30s 15m docker push --platform linux/amd64 "$staging"' in workflow
+    assert 'registry_run docker push' not in workflow
     assert 'verify_tenant_mcp_promotion.py receipt' in workflow
     assert '--evidence source-evidence.json' in workflow
     assert '--source-revision "$GITHUB_SHA"' not in workflow

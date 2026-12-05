@@ -186,7 +186,8 @@ jobs:
           registry_run docker pull --platform linux/amd64 "$source_content"
           registry_capture local-image.json docker image inspect "$source_content"
           registry_run docker tag "$source_content" "$staging"
-          registry_run docker push --platform linux/amd64 "$staging"
+          # Allow one bounded upload session instead of restarting at eight minutes.
+          timeout --signal=TERM --kill-after=30s 15m docker push --platform linux/amd64 "$staging"
           registry_capture promoted-digest.json docker buildx --builder default imagetools inspect "$staging" --format '{{json .Manifest.Digest}}'
           promoted_digest="$(tr -d '\"\n' < promoted-digest.json)"
           [[ "$promoted_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
