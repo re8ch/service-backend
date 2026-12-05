@@ -282,9 +282,9 @@ jobs:
             GitHub attestation: ${{ steps.attest.outputs.attestation-url }}
             Build run: https://github.com/${{ github.repository }}/actions/runs/${{ steps.source.outputs.build_run }}
             After this reviewed lock merges, the Harbor promotion workflow copies and
-            verifies the same artifact, then advances the autonomous observability
-            authority through its bounded Cloud SSA release. This lock is not applied
-            to the cluster.
+            verifies the same artifact only. Runtime delivery requires a separate reviewed
+            Agent exact-authority change and bounded Cloud SSA release. This lock
+            does not deploy tenant-api, Catalog or the PG facade.
 
             Closes #${{ steps.transaction.outputs.issue }}
       - name: Request merge through repository rules
@@ -305,7 +305,7 @@ jobs:
             state="$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json state --jq .state)"
             if [[ "$state" == MERGED ]]; then
               gh workflow run tenant-mcp-harbor-promote.yml --repo "$GITHUB_REPOSITORY" --ref main \
-                -f source_digest="$SOURCE_DIGEST" -f execute=true
+                -f source_digest="$SOURCE_DIGEST" -f execute=true -f publisher=cloud -f copy_only=true
               exit 0
             fi
             [[ "$state" == OPEN ]] || { echo "Promotion PR ended in state $state" >&2; exit 1; }
