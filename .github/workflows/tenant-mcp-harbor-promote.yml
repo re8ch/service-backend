@@ -15,13 +15,13 @@ on:
       publisher:
         description: Existing copy runner route
         required: false
-        default: r640
+        default: cloud
         type: choice
         options: [r640, cloud]
       copy_only:
-        description: Copy and verify only; do not invoke a delivery authority
+        description: Must be true; runtime delivery is owned by Agent exact contracts
         required: false
-        default: false
+        default: true
         type: boolean
 
 permissions: {contents: read}
@@ -30,7 +30,22 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions: {contents: read}
+    timeout-minutes: 2
+    steps:
+      - name: Require copy-only promotion before protected Environment
+        env: {COPY_ONLY: '${{ inputs.copy_only }}'}
+        run: |
+          set -euo pipefail
+          if [[ "$COPY_ONLY" != true ]]; then
+            echo '::error::Only copy_only=true is supported. Runtime delivery belongs to 8iops/agent-gitops contracts/agent-runtime-exact-tenant-api-manager.yaml; Catalog and PG have independent exact owners.'
+            exit 1
+          fi
   promote:
+    needs: validate
     if: github.ref == 'refs/heads/main'
     runs-on: ${{ inputs.publisher == 'cloud' && 'ubuntu-24.04' || fromJSON('["self-hosted","Linux","X64","r640","untrusted-build"]') }}
     timeout-minutes: 60
@@ -42,7 +57,8 @@ jobs:
       attestations: read
       actions: read
     env:
-      # Match the proven publisher transport: avoid wedged HTTP/2 blob uploads.
+      # Use HTTP/1.1 for Go CLI metadata/verification requests. This does not
+      # configure the separate Docker daemon's blob upload transport.
       GODEBUG: http2client=0
       NODE_USE_ENV_PROXY: '1'
       SOURCE_REPOSITORY: ghcr.io/re8ch/service-backend-tenant-mcp
@@ -52,6 +68,19 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: {persist-credentials: false}
+      - name: Prepare isolated registry client configuration
+        run: |
+          set -euo pipefail
+          test -n "${RUNNER_TEMP:-}"
+          [[ "$RUNNER_TEMP" = /* ]]
+          registry_root="$(cd -- "$RUNNER_TEMP" && pwd -P)"
+          test "$registry_root" != /
+          private_config="$registry_root/tenant-mcp-promotion-docker"
+          test ! -L "$private_config"
+          install -d -m 700 "$private_config"
+          test ! -e "$private_config/config.json"
+          test ! -L "$private_config/config.json"
+          printf 'DOCKER_CONFIG=%s\n' "$private_config" >> "$GITHUB_ENV"
       - name: Validate immutable source against reviewed promotion lock
         run: |
           set -euo pipefail
@@ -69,7 +98,24 @@ jobs:
           test "$SOURCE_DIGEST" = "$desired"
           source="$SOURCE_REPOSITORY@$SOURCE_DIGEST"
           timeout --signal=TERM --kill-after=30s 2m \
-            docker buildx imagetools inspect "$source" >/dev/null
+            docker buildx --builder default imagetools inspect "$source" >/dev/null
+      - name: Install the pinned official verifier CLI
+        run: |
+          set -euo pipefail
+          test "$(uname -s)" = Linux
+          test "$(uname -m)" = x86_64
+          tool_root="$(mktemp -d "$RUNNER_TEMP/tenant-mcp-gh.XXXXXX")"
+          chmod 700 "$tool_root"
+          curl --http1.1 --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --connect-timeout 15 --max-time 600 \
+            https://github.com/cli/cli/releases/download/v2.103.3/gh_2.103.3_linux_amd64.tar.gz \
+            --output "$tool_root/gh.tar.gz"
+          printf '%s  %s\n' '4c806978ffce1cec70853302a56d70ac6da4f19bae7adca4e1a8ab00633dd91d' "$tool_root/gh.tar.gz" | sha256sum -c
+          tar -xzf "$tool_root/gh.tar.gz" -C "$tool_root" gh_2.103.3_linux_amd64/bin/gh
+          mkdir "$tool_root/bin"
+          install -m 755 "$tool_root/gh_2.103.3_linux_amd64/bin/gh" "$tool_root/bin/gh"
+          "$tool_root/bin/gh" --version
+          echo "$tool_root/bin" >> "$GITHUB_PATH"
       - name: Verify the immutable binary source
         id: source
         env:
@@ -81,9 +127,9 @@ jobs:
         if: inputs.execute
         run: |
           set -euo pipefail
-          export DOCKER_CONFIG="$RUNNER_TEMP/tenant-mcp-promotion-docker"
-          install -d -m 700 "$DOCKER_CONFIG"
-          echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
+          registry_root="$(cd -- "${RUNNER_TEMP:?}" && pwd -P)"
+          test "${DOCKER_CONFIG:-}" = "$registry_root/tenant-mcp-promotion-docker"
+          test ! -L "$DOCKER_CONFIG"
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USERNAME" --password-stdin >/dev/null
           printf '%s' "$HARBOR_PASSWORD" | docker login registry.re8ch.com --username "$HARBOR_USERNAME" --password-stdin >/dev/null
         env:
@@ -130,22 +176,22 @@ jobs:
           }
           source="$SOURCE_REPOSITORY@$SOURCE_DIGEST"
           staging="$TARGET_REPOSITORY:promotion-${GITHUB_RUN_ID}"
-          registry_capture source-manifest.json docker buildx imagetools inspect "$source" --raw
+          registry_capture source-manifest.json docker buildx --builder default imagetools inspect "$source" --raw
           source_child_digest="$(python operations/releases/verify_tenant_mcp_promotion.py select-child \
             --manifest source-manifest.json --digest "$SOURCE_DIGEST")"
           source_content="$SOURCE_REPOSITORY@$source_child_digest"
-          registry_capture source-content-raw.json docker buildx imagetools inspect "$source_content" --raw
+          registry_capture source-content-raw.json docker buildx --builder default imagetools inspect "$source_content" --raw
           # Copy only the selected binary manifest through Docker Engine. Never
           # rebuild or ask BuildKit to copy the multi-platform/attestation index.
           registry_run docker pull --platform linux/amd64 "$source_content"
           registry_capture local-image.json docker image inspect "$source_content"
           registry_run docker tag "$source_content" "$staging"
           registry_run docker push --platform linux/amd64 "$staging"
-          registry_capture promoted-digest.json docker buildx imagetools inspect "$staging" --format '{{json .Manifest.Digest}}'
+          registry_capture promoted-digest.json docker buildx --builder default imagetools inspect "$staging" --format '{{json .Manifest.Digest}}'
           promoted_digest="$(tr -d '\"\n' < promoted-digest.json)"
           [[ "$promoted_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           immutable="$TARGET_REPOSITORY@$promoted_digest"
-          registry_capture target-manifest.json docker buildx imagetools inspect "$immutable" --raw
+          registry_capture target-manifest.json docker buildx --builder default imagetools inspect "$immutable" --raw
           python operations/releases/verify_tenant_mcp_promotion.py receipt \
             --evidence source-evidence.json --index source-manifest.json \
             --source-manifest source-content-raw.json --target-manifest target-manifest.json \
@@ -153,92 +199,6 @@ jobs:
             --promotion-revision "$GITHUB_SHA" --promotion-run "$GITHUB_RUN_ID" \
             --output tenant-mcp-harbor-promotion.json
           echo "image=$immutable" >> "$GITHUB_OUTPUT"
-      - name: Mint repository-scoped observability authority token
-        if: inputs.execute && !inputs.copy_only
-        id: authority-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
-        with:
-          app-id: ${{ vars.GITOPS_ENTERPRISE_MAINTENANCE_APP_ID }}
-          private-key: ${{ secrets.GITOPS_ENTERPRISE_MAINTENANCE_PRIVATE_KEY }}
-          owner: siren-observer
-          repositories: observability-gitops
-          permission-actions: write
-          permission-contents: write
-          permission-pull-requests: write
-      - name: Check out the current observability authority
-        if: inputs.execute && !inputs.copy_only
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          repository: siren-observer/observability-gitops
-          token: ${{ steps.authority-token.outputs.token }}
-          ref: main
-          fetch-depth: 0
-          persist-credentials: false
-          path: observability-authority
-      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
-        if: inputs.execute && !inputs.copy_only
-        with: {version: v4.2.3}
-      - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415 # v4
-        if: inputs.execute && !inputs.copy_only
-        with: {version: v1.35.0}
-      - name: Materialize the verified image in the real delivery authority
-        if: inputs.execute && !inputs.copy_only
-        env:
-          TARGET_IMAGE: ${{ steps.promotion.outputs.image }}
-        run: |
-          python -m pip install --disable-pip-version-check 'PyYAML>=6.0.2'
-          python operations/releases/prepare_tenant_mcp_authority.py \
-            --authority-root observability-authority \
-            --image "$TARGET_IMAGE" \
-            --release-run "${{ steps.source.outputs.build-run }}" \
-            --source-revision "${{ steps.source.outputs.source-revision }}"
-      - name: Open one signed observability desired-state PR
-        if: inputs.execute && !inputs.copy_only
-        id: authority-pr
-        uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7
-        with:
-          token: ${{ steps.authority-token.outputs.token }}
-          path: observability-authority
-          base: main
-          branch: codex/tenant-mcp-${{ github.run_id }}
-          sign-commits: true
-          add-paths: |
-            operations/releases/lock_chart_runtimes.py
-            operations/releases/helm-cohort.json
-            contracts/**
-            releases/**
-          commit-message: 'chore(tenant-mcp): advance verified Harbor image'
-          title: 'chore(tenant-mcp): advance verified Harbor image'
-          body: |
-            Promoted image: `${{ steps.promotion.outputs.image }}`
-            Source digest: `${{ inputs.source_digest }}`
-            Verified binary source: `${{ steps.source.outputs.source-revision }}`
-            Verified build run: ${{ steps.source.outputs.build-run }}
-            Promotion revision: `${{ github.sha }}`
-            Promotion run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
-
-            The source and target config/layer digests were identical. This PR
-            updates the bounded tenant-infrastructure ReleaseContract inputs;
-            it does not write to the cluster.
-
-            Tracks re8ch/service-backend#3023
-      - name: Gate, merge, and invoke bounded Cloud SSA
-        if: inputs.execute && !inputs.copy_only && steps.authority-pr.outputs.pull-request-number != ''
-        env:
-          GH_TOKEN: ${{ steps.authority-token.outputs.token }}
-          PR: ${{ steps.authority-pr.outputs.pull-request-number }}
-        run: |
-          set -euo pipefail
-          python operations/releases/authority_pr_gate.py \
-            --repository siren-observer/observability-gitops \
-            --pull-request "$PR"
-          gh pr merge "$PR" --repo siren-observer/observability-gitops --squash
-          state="$(gh pr view "$PR" --repo siren-observer/observability-gitops --json state --jq .state)"
-          [[ "$state" == MERGED ]] || { echo "Authority PR ended in state $state" >&2; exit 1; }
-          gh workflow run static-release.yml --repo siren-observer/observability-gitops --ref main \
-            -f mode=publish \
-            -f contract=contracts/observability-chart-birfucate-metering-tenant-infrastructure.yaml \
-            -f execute=true
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: inputs.execute
         with:
@@ -248,8 +208,26 @@ jobs:
             source-evidence.json
           retention-days: 30
           if-no-files-found: error
+      - name: Retain verified source evidence after a failed copy
+        if: failure() && inputs.execute && steps.source.outcome == 'success'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: source-evidence-only-failed-${{ github.run_id }}
+          path: source-evidence.json
+          retention-days: 30
+          if-no-files-found: error
       - name: Remove temporary registry authorization
         if: always() && inputs.execute
         run: |
-          rm -f "$DOCKER_CONFIG/config.json"
-          rmdir "$DOCKER_CONFIG" || true
+          set -euo pipefail
+          test -n "${RUNNER_TEMP:-}"
+          [[ "$RUNNER_TEMP" = /* ]]
+          registry_root="$(cd -- "$RUNNER_TEMP" && pwd -P)"
+          test "$registry_root" != /
+          private_config="$registry_root/tenant-mcp-promotion-docker"
+          test ! -L "$private_config"
+          if [[ -e "$private_config" ]]; then
+            test -d "$private_config"
+            rm -f -- "$private_config/config.json"
+            rmdir -- "$private_config" 2>/dev/null || true
+          fi

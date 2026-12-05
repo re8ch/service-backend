@@ -25,7 +25,7 @@ const adoptPage = `<!doctype html><meta charset="utf-8"><title>Adopt Harbor Cred
 func credentialPage(w http.ResponseWriter, value string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'")
 	_, _ = io.WriteString(w, value)
 }
 
