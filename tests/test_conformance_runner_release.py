@@ -78,5 +78,10 @@ def test_sealed_runner_removes_build_tools_and_smoke_tests_runtime():
     assert text.count("pip uninstall --yes setuptools wheel") == 2
     assert text.count("pip uninstall --yes pip") == 2
     assert "pip check" in text and "schemathesis --version" in text
+    assert text.count('-m pip check') == 2
     assert "import runner, budget_hooks, requests, schemathesis" in text
     assert text.index("USER 65532:65532") < text.index("RUN RE8CH_REQUEST_BUDGET=/tmp/import-check python -c")
+    sealed = text.split('USER 65532:65532', 1)[1]
+    assert '/opt/python/bin/python3.14t -c' in sealed and '/opt/venv/bin/python -c' in sealed
+    assert sealed.count('assert version("certifi") == "2026.10.18"') == 2
+    assert sealed.count('assert version("msgpack") == "1.2.3"') == 2
