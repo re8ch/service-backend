@@ -145,11 +145,37 @@ def promotion_receipt(evidence, index, source_manifest, target_manifest, local_i
             "identityProof": "exact-config-and-layer-digests", "reusedExistingArtifact": True, "rebuild": False}
 
 
+def verifier_failure_category(stderr):
+    # Only finite labels leave this boundary. Provider/CLI diagnostics may echo
+    # URLs, registry credentials or tokens; never print stderr or its excerpts.
+    text = stderr[:8192].lower() if isinstance(stderr, str) else ""
+    if any(marker in text for marker in ("unknown flag", "unknown shorthand flag", "unknown command", "flag provided but not defined")):
+        return "cli_incompatible"
+    if any(marker in text for marker in ("http 401", "http 403", "authentication required", "not logged into", "requires authentication", "bad credentials")):
+        return "authentication_or_authorization"
+    if any(marker in text for marker in ("dial tcp", "no such host", "connection refused", "connection reset", "tls handshake timeout", "context deadline exceeded", "proxyconnect", "i/o timeout")):
+        return "network_transport"
+    if any(marker in text for marker in ("verification failed", "failed to verify", "no attestations found", "no matching attestations", "certificate identity", "certificate issuer")):
+        return "verification_rejected"
+    return "unclassified_failure"
+
+
 def command_json(args):
     # subprocess check=True is part of the verification boundary. A failed gh
     # verifier cannot supply JSON to policy or create an evidence file.
-    result = subprocess.run(args, check=True, capture_output=True, text=True, timeout=180)
-    return json.loads(result.stdout)
+    stage = "attestation" if args[:3] == ["gh", "attestation", "verify"] else "github_metadata"
+    try:
+        result = subprocess.run(args, check=True, capture_output=True, text=True, timeout=180)
+    except subprocess.CalledProcessError as error:
+        raise RuntimeError("promotion verifier " + stage + " failed: " + verifier_failure_category(error.stderr)) from None
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("promotion verifier " + stage + " failed: command_timeout") from None
+    except OSError:
+        raise RuntimeError("promotion verifier " + stage + " failed: cli_unavailable") from None
+    try:
+        return json.loads(result.stdout)
+    except (ValueError, TypeError):
+        raise RuntimeError("promotion verifier " + stage + " failed: invalid_json") from None
 
 
 def main():
