@@ -253,8 +253,8 @@ def test_cli_timeout_unavailable_and_bad_json_are_finite(monkeypatch):
     assert "private-token" not in str(caught.value)
 
 
-@pytest.mark.parametrize("corrupt", [False, True])
-def test_pinned_job_cli_installs_only_after_archive_checksum(tmp_path, corrupt):
+@pytest.mark.parametrize("failure", ["none", "checksum", "download_timeout"])
+def test_pinned_job_cli_installs_only_after_archive_checksum(tmp_path, failure):
     import hashlib
     import io
     import tarfile
@@ -276,10 +276,16 @@ def test_pinned_job_cli_installs_only_after_archive_checksum(tmp_path, corrupt):
         tar.addfile(member, io.BytesIO(payload))
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     script = script.replace(expected, digest)
-    if corrupt: archive.write_bytes(archive.read_bytes()+b"corruption")
+    if failure == "checksum": archive.write_bytes(archive.read_bytes()+b"corruption")
     binary = tmp_path / "bin"; binary.mkdir()
     curl = binary / "curl"
-    curl.write_text("#!/usr/bin/env python3\nimport os,shutil,sys\nshutil.copyfile(os.environ['FIXTURE_ARCHIVE'],sys.argv[sys.argv.index('--output')+1])\n")
+    # Model a slow but progressing transfer requiring eight minutes. The
+    # production budget must cover it, remain <= ten minutes, and never retry.
+    curl.write_text("#!/usr/bin/env python3\nimport os,shutil,sys\n"
+        "a=sys.argv; budget=int(a[a.index('--max-time')+1]); connect=int(a[a.index('--connect-timeout')+1])\n"
+        "assert budget <= 600 and connect == 15 and '--retry' not in a\n"
+        "if budget < 480 or os.environ.get('FIXTURE_DOWNLOAD_TIMEOUT')=='1': raise SystemExit(28)\n"
+        "shutil.copyfile(os.environ['FIXTURE_ARCHIVE'],a[a.index('--output')+1])\n")
     uname = binary / "uname"
     uname.write_text("#!/bin/sh\nif [ \"$1\" = -s ]; then echo Linux; else echo x86_64; fi\n")
     # Run this Linux job contract on macOS too, without depending on a host
@@ -291,9 +297,9 @@ def test_pinned_job_cli_installs_only_after_archive_checksum(tmp_path, corrupt):
     temp = tmp_path / "runner-temp"; temp.mkdir()
     path_file = tmp_path / "github-path"
     result = subprocess.run(["bash", "-c", script], env={**os.environ, "PATH":str(binary)+os.pathsep+os.environ["PATH"],
-        "RUNNER_TEMP":str(temp), "GITHUB_PATH":str(path_file), "FIXTURE_ARCHIVE":str(archive)}, capture_output=True,text=True)
-    assert (result.returncode == 0) == (not corrupt), result.stderr
-    if corrupt:
+        "RUNNER_TEMP":str(temp), "GITHUB_PATH":str(path_file), "FIXTURE_ARCHIVE":str(archive), "FIXTURE_DOWNLOAD_TIMEOUT":"1" if failure == "download_timeout" else "0"}, capture_output=True,text=True)
+    assert (result.returncode == 0) == (failure == "none"), result.stderr
+    if failure != "none":
         assert not path_file.exists() and not list(temp.glob("*/bin/gh"))
     else:
         installed = Path(path_file.read_text().strip()) / "gh"
