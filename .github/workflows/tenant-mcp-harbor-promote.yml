@@ -93,7 +93,7 @@ jobs:
           tool_root="$(mktemp -d "$RUNNER_TEMP/tenant-mcp-gh.XXXXXX")"
           chmod 700 "$tool_root"
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-            --connect-timeout 15 --max-time 120 \
+            --connect-timeout 15 --max-time 600 \
             https://github.com/cli/cli/releases/download/v2.103.3/gh_2.103.3_linux_amd64.tar.gz \
             --output "$tool_root/gh.tar.gz"
           printf '%s  %s\n' '4c806978ffce1cec70853302a56d70ac6da4f19bae7adca4e1a8ab00633dd91d' "$tool_root/gh.tar.gz" | sha256sum -c
