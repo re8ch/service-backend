@@ -92,11 +92,32 @@ def test_worker_copy_uses_only_the_reviewed_image_project_publisher():
     auth = next(step for step in steps if step.get("name") == "Authenticate isolated registries")
     assert auth["env"]["HARBOR_USERNAME"] == "${{ secrets.TENANT_MCP_REGISTRY_USERNAME }}"
     assert auth["env"]["HARBOR_PASSWORD"] == "${{ secrets.TENANT_MCP_REGISTRY_PASSWORD }}"
-    assert "[[ \"$HARBOR_USERNAME\" != 'robot$image+github-tenant-mcp' ]]" in auth["run"]
+    assert "[[ \"$HARBOR_USERNAME\" != robot\\$image+github-tenant-mcp ]]" in auth["run"]
     assert "secrets.HARBOR_USERNAME" not in path.read_text()
     assert "secrets.HARBOR_PASSWORD" not in path.read_text()
     copy_step = next(step for step in steps if step.get("name") == "Verify, copy, sign and prove immutable identity")
     assert copy_step["env"]["TARGET_REPOSITORY"] == "registry.re8ch.com/image/re8ch-harbor-supply-chain"
+
+
+@pytest.mark.parametrize("publisher,allowed", [("robot$image+github-tenant-mcp", True), ("admin", False)])
+def test_publisher_identity_binding_rejects_fallback_before_login(tmp_path, publisher, allowed):
+    document = yaml.safe_load((ROOT / ".github/workflows/harbor-supply-chain-promote.yml").read_text())
+    auth = next(step for step in document["jobs"]["promote"]["steps"]
+                if step.get("name") == "Authenticate isolated registries")
+    fake_docker = tmp_path / "docker"
+    fake_docker.write_text("#!/bin/sh\nprintf 'login-called\\n' >> \"$AUTH_TEST_CALLS\"\ncat >/dev/null\n")
+    fake_docker.chmod(0o700)
+    calls = tmp_path / "calls"
+    result = subprocess.run(["bash", "-e", "-c", auth["run"]], text=True, capture_output=True,
+                            env={**os.environ, "RUNNER_TEMP": str(tmp_path), "GITHUB_ENV": str(tmp_path / "env"),
+                                 "HARBOR_USERNAME": publisher, "HARBOR_PASSWORD": "fixture-password",
+                                 "GHCR_USERNAME": "fixture-user", "GHCR_TOKEN": "fixture-token",
+                                 "AUTH_TEST_CALLS": str(calls), "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"]})
+    assert (result.returncode == 0) is allowed
+    assert calls.exists() is allowed
+    if allowed:
+        assert calls.read_text().splitlines() == ["login-called", "login-called"]
+    assert "fixture-password" not in result.stdout + result.stderr
 
 
 def test_worker_release_uses_last_known_ready_harbor_digest():
