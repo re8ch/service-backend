@@ -559,9 +559,15 @@ def tenant_exposure_policy(route, tenant_ref, namespace):
         return None
     name = metadata.get("name", "")
     spec = route.get("spec") or {}
+    parents = spec.get("parentRefs")
+    parent = dict(parents[0]) if isinstance(parents, list) and len(parents) == 1 and isinstance(parents[0], dict) else {}
+    # Gateway API admission supplies these defaults. Normalize only omitted
+    # fields; explicit wrong identities, extra parents and port overrides fail.
+    parent.setdefault("group", "gateway.networking.k8s.io")
+    parent.setdefault("kind", "Gateway")
     if (not isinstance(name, str) or not TENANT_NAME_RE.fullmatch(name) or len(name) > 63
             or metadata.get("namespace") != namespace
-            or spec.get("parentRefs") != [{"name": "re8ch-gateway-canary", "namespace": "kube-system", "sectionName": "apps-wildcard-https"}]
+            or parent != {"group": "gateway.networking.k8s.io", "kind": "Gateway", "name": "re8ch-gateway-canary", "namespace": "kube-system", "sectionName": "apps-wildcard-https"}
             or spec.get("hostnames") != [exposure_hostname(tenant_ref, name)]):
         raise PermissionError("managed Exposure route authority is invalid")
     rules = spec.get("rules") or []

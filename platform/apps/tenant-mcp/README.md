@@ -395,10 +395,12 @@ Build locally from the repository root with
 The `tenant-go-release` GitHub workflow validates PRs. On `main`, a GitHub-hosted
 runner publishes one amd64 GHCR image with provenance and SBOM, then attests its
 immutable digest. Its scoped promotion PR updates
-`operations/releases/tenant-mcp-image.yaml`; the active observability
-authority then copies the exact manifest to Harbor, opens a signed desired-state
-PR in `siren-observer/observability-gitops`, and invokes that repository's
-bounded Cloud SSA release. The lock is build evidence, not a cluster resource.
+`operations/releases/tenant-mcp-image.yaml`; automatic promotion copies and
+verifies the same artifact to Harbor with `publisher=cloud`, `copy_only=true`.
+Explicit non-copy mode fails closed before the protected Environment. Runtime
+updates are separate reviewed changes in `8iops/agent-gitops`, using the current
+`agent-runtime-exact-tenant-api-manager` contract. Catalog and PG facade writers
+have independent exact contracts. The lock is build evidence, not a deployment.
 Verify the image digest, deployment readiness, tenant ToolHive canary, billing,
 and credential redemption through the runtime before calling the release
 complete. Rollback is a signed PR restoring the previous image digest.

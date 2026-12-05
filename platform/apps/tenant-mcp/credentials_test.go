@@ -41,3 +41,11 @@ func TestCredentialPageUsesFragmentToken(t *testing.T) {
 		t.Fatalf("credential page: %d", response.Code)
 	}
 }
+
+func TestCredentialPageAllowsOnlySameOriginExchange(t *testing.T) {
+	response := httptest.NewRecorder()
+	credentialPage(response, redeemPage)
+	if got := response.Header().Get("Content-Security-Policy"); got != "default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'" {
+		t.Fatal("credential page CSP differs", got)
+	}
+}

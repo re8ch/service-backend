@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -124,9 +123,92 @@ func (s *server) registerModelGatewayTools(ms *mcp.Server) {
 					return nil, nil, err
 				}
 				result, err := s.callModelGateway(ctx, id, name, args)
+				if failure := modelGatewayFailureResult(err); failure != nil {
+					var upstream *modelGatewayFailure
+					if errors.As(err, &upstream) {
+						captureToolFailure(ctx, upstream.OperationID, name, upstream.Category, upstream.Stage)
+					}
+					return failure, nil, nil
+				}
 				return nil, result, err
 			})
 	}
+}
+
+// Upstream failures are tool results, not caller argument errors. Provider
+// response bodies and transport errors can contain secrets and never leave here.
+type modelGatewayFailure struct {
+	ProviderCode       string `json:"providerCode,omitempty"`
+	ProviderType       string `json:"providerType,omitempty"`
+	ProviderParameter  string `json:"providerParameter,omitempty"`
+	UpstreamRequestID  string `json:"upstreamRequestID,omitempty"`
+	Status             int    `json:"upstreamStatus,omitempty"`
+	Category           string `json:"category"`
+	Stage              string `json:"stage"`
+	Outcome            string `json:"outcome"`
+	RetrySafe          bool   `json:"retrySafe"`
+	QuotaMaybeConsumed bool   `json:"quotaMaybeConsumed"`
+	OperationID        string `json:"operationId"`
+}
+
+func (f *modelGatewayFailure) Error() string {
+	return "model gateway upstream failure; no automatic retry"
+}
+func gatewayFailure(ctx context.Context, status int, category, outcome string, quota bool) *modelGatewayFailure {
+	id := "op_" + newRef()
+	if state := diagnosticState(ctx); state != nil {
+		id = state.operationID
+	}
+	return &modelGatewayFailure{Status: status, Category: category, Stage: "model_gateway.upstream", Outcome: outcome, QuotaMaybeConsumed: quota, OperationID: id}
+}
+
+// Decode only bounded, exact allowlisted vendor enum values. Never return
+// error.message, arbitrary code/param strings, or the raw provider response.
+func readModelGatewayError(response *http.Response, failure *modelGatewayFailure) {
+	requestID := response.Header.Get("X-Request-ID")
+	if modelGatewayRequestID.MatchString(requestID) {
+		failure.UpstreamRequestID = requestID
+	}
+	raw, err := io.ReadAll(io.LimitReader(response.Body, 8193))
+	if err != nil || len(raw) > 8192 {
+		return
+	}
+	var body struct {
+		Error struct {
+			Code      any    `json:"code"`
+			Type      string `json:"type"`
+			Parameter string `json:"param"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(raw, &body) != nil {
+		return
+	}
+	if code, ok := body.Error.Code.(string); ok {
+		switch code {
+		case "insufficient_quota", "model_not_found", "rate_limit_exceeded", "invalid_api_key", "context_length_exceeded", "budget_exceeded":
+			failure.ProviderCode = code
+		}
+	}
+	switch body.Error.Type {
+	case "invalid_request_error", "authentication_error", "permission_error", "not_found_error", "rate_limit_error", "server_error", "budget_exceeded", "insufficient_quota":
+		failure.ProviderType = body.Error.Type
+	}
+	switch body.Error.Parameter {
+	case "model", "messages", "max_tokens", "stream", "n":
+		failure.ProviderParameter = body.Error.Parameter
+	}
+}
+
+var modelGatewayRequestID = regexp.MustCompile(`^(?:req_[A-Za-z0-9]{8,64}|[A-Fa-f0-9]{16,64}|[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12})$`)
+
+func modelGatewayFailureResult(err error) *mcp.CallToolResult {
+	var failure *modelGatewayFailure
+	if !errors.As(err, &failure) {
+		return nil
+	}
+	value := map[string]any{"error": failure}
+	raw, _ := json.Marshal(value)
+	return &mcp.CallToolResult{IsError: true, StructuredContent: value, Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}}
 }
 
 type modelGatewayClient struct {
@@ -147,7 +229,7 @@ func newModelGatewayClient(ctx context.Context, tenant string) (*modelGatewayCli
 	if err != nil {
 		return nil, binding, err
 	}
-	client := &http.Client{Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect denied") }}
+	client := &http.Client{Transport: tracedInfrastructureTransport(nil, base, "model_gateway.upstream"), Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect denied") }}
 	return &modelGatewayClient{base: base, token: material["key"], http: client}, binding, nil
 }
 
@@ -168,19 +250,26 @@ func (c *modelGatewayClient) request(ctx context.Context, method, path string, p
 	req.Header.Set("Content-Type", "application/json")
 	response, err := c.http.Do(req)
 	if err != nil {
-		return nil, errors.New("model gateway request failed; it may have consumed quota; no automatic retry")
+		category := "upstream_transport"
+		var timeout interface{ Timeout() bool }
+		if errors.As(err, &timeout) && timeout.Timeout() {
+			category = "upstream_timeout"
+		}
+		return nil, gatewayFailure(ctx, 0, category, "unknown", method == http.MethodPost)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("model gateway returned HTTP %d; no automatic retry", response.StatusCode)
+		failure := gatewayFailure(ctx, response.StatusCode, "upstream_http", "upstream_error", method == http.MethodPost)
+		readModelGatewayError(response, failure)
+		return nil, failure
 	}
 	raw, err := io.ReadAll(io.LimitReader(response.Body, modelGatewayMaxResponse+1))
 	if err != nil || len(raw) > modelGatewayMaxResponse {
-		return nil, errors.New("model gateway response unavailable or too large")
+		return nil, gatewayFailure(ctx, response.StatusCode, "upstream_response", "unknown", method == http.MethodPost)
 	}
 	var result map[string]any
 	if json.Unmarshal(raw, &result) != nil {
-		return nil, errors.New("model gateway returned invalid JSON")
+		return nil, gatewayFailure(ctx, response.StatusCode, "upstream_response", "unknown", method == http.MethodPost)
 	}
 	return result, nil
 }
@@ -281,7 +370,7 @@ func (s *server) callModelGateway(ctx context.Context, id identity, name string,
 		}
 		data, ok := result["data"].([]any)
 		if !ok {
-			return nil, errors.New("model gateway returned an invalid catalog")
+			return nil, gatewayFailure(ctx, http.StatusOK, "upstream_response", "unknown", false)
 		}
 		native := map[string]bool{}
 		for _, item := range data {
@@ -294,7 +383,7 @@ func (s *server) callModelGateway(ctx context.Context, id identity, name string,
 			}
 		}
 		sort.Strings(models)
-		return map[string]any{"tenantRef": id.Tenant, "models": models, "budgetAuthority": "LiteLLM virtual key and team", "maxInputBytes": modelGatewayMaxInput, "maxOutputTokens": 2048, "streaming": false}, nil
+		return map[string]any{"tenantRef": id.Tenant, "models": models, "budgetAuthority": "LiteLLM virtual key and team", "maxInputBytes": modelGatewayMaxInput, "maxOutputTokens": 2048, "streaming": false, "catalogScope": "listed-and-authorized", "inferenceVerified": false}, nil
 	case "model_gateway_chat":
 		payload, err := modelGatewayPayload(args, binding)
 		if err != nil {
@@ -304,7 +393,11 @@ func (s *server) callModelGateway(ctx context.Context, id identity, name string,
 		if err != nil {
 			return nil, err
 		}
-		return modelGatewayCompletion(result)
+		completion, err := modelGatewayCompletion(result)
+		if err != nil {
+			return nil, gatewayFailure(ctx, http.StatusOK, "upstream_response", "unknown", true)
+		}
+		return completion, nil
 	default:
 		return nil, errors.New("unknown model gateway operation")
 	}
