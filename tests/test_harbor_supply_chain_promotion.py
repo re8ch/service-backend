@@ -1,3 +1,4 @@
+import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -15,8 +16,46 @@ def test_source_lock_is_immutable_and_reviewed():
     spec = document["spec"]
     assert spec["source"].startswith("ghcr.io/re8ch/harbor-supply-chain-worker@sha256:")
     assert len(spec["sourceRevision"]) == 40
-    assert spec["signer"].endswith("@refs/tags/v0.1.3")
+    assert spec["signer"].endswith("@refs/tags/v0.1.4")
     assert spec["issuer"] == "https://token.actions.githubusercontent.com"
+
+
+def test_promotion_cannot_write_or_deploy_observability_authority():
+    path = ROOT / ".github/workflows/harbor-supply-chain-promote.yml"
+    workflow = yaml.safe_load(path.read_text())
+    job = workflow["jobs"]["promote"]
+    assert "self-hosted" in job["runs-on"]
+    setup = next(step for step in job["steps"] if "docker/setup-buildx-action@" in step.get("uses", ""))
+    assert setup["with"]["driver"] == "docker"
+    assert job["env"]["DOCKER_API_VERSION"] == ""
+    assert job["env"]["BUILDX_BUILDER"] == "default"
+    assert job["env"]["DOCKER_CONTEXT"] == "default"
+    assert job["permissions"] == {"contents": "read", "id-token": "write", "packages": "read"}
+    steps = job["steps"]
+    assert not any("create-github-app-token" in step.get("uses", "") for step in steps)
+    assert not any("create-pull-request" in step.get("uses", "") for step in steps)
+    commands = "\n".join(step.get("run", "") for step in steps)
+    assert "gh pr merge" not in commands
+    assert "gh workflow run" not in commands
+    assert "r640-mihomos" not in commands
+    assert "source-index.json" in commands
+    assert "target-index.json" in commands
+    assert '--certificate-github-workflow-sha "$SOURCE_REVISION"' in commands
+
+
+@pytest.mark.parametrize("runner_temp", ["", "/"])
+def test_registry_cleanup_rejects_invalid_temp_directory(runner_temp, tmp_path):
+    workflow = yaml.safe_load((ROOT / ".github/workflows/harbor-supply-chain-promote.yml").read_text())
+    cleanup = next(step for step in workflow["jobs"]["promote"]["steps"]
+                   if step.get("name") == "Remove isolated registry authentication")
+    fake_rm = tmp_path / "rm"
+    fake_rm.write_text("#!/bin/sh\nprintf 'unexpected deletion'\n")
+    fake_rm.chmod(0o700)
+    result = subprocess.run(["bash", "-e", "-c", cleanup["run"]], text=True, capture_output=True,
+                            env={**os.environ, "RUNNER_TEMP": runner_temp,
+                                 "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"]})
+    assert result.returncode != 0
+    assert "unexpected deletion" not in result.stdout
 
 
 def test_worker_release_uses_last_known_ready_harbor_digest():
