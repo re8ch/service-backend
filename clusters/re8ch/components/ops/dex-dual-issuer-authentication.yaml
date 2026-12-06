@@ -71,6 +71,12 @@ jwt:
            claims.environment == 'release-executor-agent-runtime' &&
            claims.aud == 'https://kube-api.re8ch.com/release-executor-agent-runtime' &&
            claims.event_name == 'workflow_dispatch') ||
+          (claims.repository_id == '1435935941' && claims.repository_owner_id == '334604670' &&
+           claims.repository == '8iops/agent-gitops' && claims.ref == 'refs/heads/main' &&
+           claims.workflow_ref == '8iops/agent-gitops/.github/workflows/litellm-openai-provider-credentials.yml@refs/heads/main' &&
+           claims.environment == 'release-executor-agent-runtime' &&
+           claims.aud == 'https://kube-api.re8ch.com/release-executor-agent-runtime' &&
+           claims.event_name == 'workflow_dispatch') ||
           (claims.repository_id == '1423312101' && claims.repository_owner_id == '283958313' &&
            claims.repository == 're8ch/identity-gitops' && claims.ref == 'refs/heads/main' &&
            claims.workflow_ref == 're8ch/identity-gitops/.github/workflows/static-release.yml@refs/heads/main' &&
@@ -183,6 +189,12 @@ jwt:
           (claims.repository_id == '1435935941' && claims.repository_owner_id == '334604670' &&
            claims.repository == '8iops/agent-gitops' && claims.ref == 'refs/heads/main' &&
            claims.workflow_ref == '8iops/agent-gitops/.github/workflows/static-release.yml@refs/heads/main' &&
+           claims.environment == 'release-executor-agent-runtime' &&
+           claims.aud == 'https://kube-api.re8ch.com/release-executor-agent-runtime' &&
+           claims.event_name == 'workflow_dispatch') ||
+          (claims.repository_id == '1435935941' && claims.repository_owner_id == '334604670' &&
+           claims.repository == '8iops/agent-gitops' && claims.ref == 'refs/heads/main' &&
+           claims.workflow_ref == '8iops/agent-gitops/.github/workflows/litellm-openai-provider-credentials.yml@refs/heads/main' &&
            claims.environment == 'release-executor-agent-runtime' &&
            claims.aud == 'https://kube-api.re8ch.com/release-executor-agent-runtime' &&
            claims.event_name == 'workflow_dispatch') ||
@@ -348,6 +360,14 @@ jwt:
            claims.aud == 'https://kube-api.re8ch.com/release-executor-agent-runtime' &&
            claims.ref == 'refs/heads/main' &&
            claims.workflow_ref == '8iops/agent-gitops/.github/workflows/static-release.yml@refs/heads/main' &&
+           claims.environment == 'release-executor-agent-runtime' &&
+           claims.event_name == 'workflow_dispatch') ||
+          (claims.repository_id == '1435935941' &&
+           claims.repository_owner_id == '334604670' &&
+           claims.repository == '8iops/agent-gitops' &&
+           claims.aud == 'https://kube-api.re8ch.com/release-executor-agent-runtime' &&
+           claims.ref == 'refs/heads/main' &&
+           claims.workflow_ref == '8iops/agent-gitops/.github/workflows/litellm-openai-provider-credentials.yml@refs/heads/main' &&
            claims.environment == 'release-executor-agent-runtime' &&
            claims.event_name == 'workflow_dispatch') ||
           (claims.repository_id == '1423312101' &&
