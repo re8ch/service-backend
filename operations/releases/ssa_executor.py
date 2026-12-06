@@ -531,6 +531,48 @@ class Executor:
                 return False, "; ".join(failures)[:512]
             self.sleeper(min(5, max(0, deadline - time.monotonic())))
 
+    def delete_bound(self, ref: dict) -> None:
+        """One CAS deletion; never refresh preconditions or retry a changed name."""
+        api, kind, name = ref["apiVersion"], ref["kind"], ref["name"]
+        namespace = ref.get("namespace")
+        discovery = "/apis/" + api if "/" in api else "/api/" + api
+        resources = json.loads(self.command(["kubectl", "get", "--raw=" + discovery]).stdout)["resources"]
+        matches = [r for r in resources if r.get("kind") == kind and "/" not in r["name"]
+                   and bool(r.get("namespaced")) == bool(namespace)]
+        if len(matches) != 1:
+            raise Rejected("deletion resource discovery is ambiguous or missing")
+        resource = matches[0]["name"]
+        parts = [discovery]
+        if namespace:
+            parts += ["namespaces", urllib.parse.quote(namespace, safe="")]
+        parts += [resource, urllib.parse.quote(name, safe="")]
+        path = "/".join(parts)
+        argv = ["kubectl", "get", kind + ("." + api.split("/", 1)[0] if "/" in api else ""), name,
+                "--ignore-not-found", "-o", "json"]
+        if namespace:
+            argv += ["--namespace", namespace]
+        observed = self.command(argv).stdout.strip()
+        if not observed:
+            return
+        live = json.loads(observed)
+        metadata = live.get("metadata", {})
+        uid, version = metadata.get("uid"), metadata.get("resourceVersion")
+        if not uid or not version or metadata.get("name") != name or metadata.get("namespace") != namespace:
+            raise Rejected("deletion identity or version is missing")
+        if ref.get("uid") and ref["uid"] != uid:
+            raise Rejected("deletion target was replaced")
+        options = {"apiVersion": "v1", "kind": "DeleteOptions", "propagationPolicy": "Background",
+                   "preconditions": {"uid": uid, "resourceVersion": version}}
+        self.command(["kubectl", "delete", "--raw=" + path, "-f", "-"], json.dumps(options), timeout=120)
+        deadline = time.monotonic() + 120
+        while True:
+            current = self.command(argv).stdout.strip()
+            if not current or json.loads(current).get("metadata", {}).get("uid") != uid:
+                return  # A replacement is never another deletion target.
+            if time.monotonic() >= deadline:
+                raise Rejected("deletion accepted but original UID termination is unconfirmed")
+            self.sleeper(min(2, max(0, deadline - time.monotonic())))
+
     def prune(self, previous: dict | None, new_inventory: set[str], contract: dict, field_manager: str) -> None:
         if not previous or not contract["spec"]["lifecycle"]["prune"]:
             return
@@ -541,10 +583,7 @@ class Executor:
             ref = refs[identity]
             if identity not in allowed or ref["kind"] in PROTECTED_KINDS or ref["kind"] in set(contract["spec"]["lifecycle"]["protectedKinds"]):
                 raise Rejected(f"stale object is not deletion-authorized: {identity}")
-            manifest = {"apiVersion": ref["apiVersion"], "kind": ref["kind"], "metadata": {"name": ref["name"]}}
-            if ref.get("namespace"):
-                manifest["metadata"]["namespace"] = ref["namespace"]
-            self.command(["kubectl", "delete", "--wait=true", "-f", "-"], json.dumps(manifest), timeout=120)
+            self.delete_bound(ref)
 
     def retire_existing_objects(self, contract: dict) -> None:
         paths = {
