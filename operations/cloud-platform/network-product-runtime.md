@@ -31,7 +31,7 @@ identity and effective HTTPS endpoint. No token is minted or copied into state,
 ConfigMaps or image layers. A fresh native plan must match the bound target UID;
 reconciliation still requires its exact digest and explicit approval.
 
-The reviewed `installer-v0.1.0-candidate.3` tuple publishes explicit customer and
+The reviewed `installer-v0.1.0-candidate.5` tuple publishes explicit customer and
 legacy-adoption capabilities. The checksum manifest is the trust anchor;
 `release.json` binds source, images and all three native programs. Prepare checks
 installer, task and adoption archives and extracted bytes for the selected
@@ -58,7 +58,7 @@ The image also prepares `/opt/pillars-network/bundle-cache` with exactly the
 catalog digest (without `sha256:`) plus `.bundle.json` as each filename and sets
 `PILLARS_BUNDLE_CACHE_DIR` to that read-only directory. The product owns cache
 validation and must fail closed on missing or corrupt content; do not rewrite
-the signed catalog or enable local-only mode. The reviewed candidate.3 consumes this cache. Both the image environment and
+the signed catalog or enable local-only mode. The reviewed candidate.5 consumes this cache. Both the image environment and
 the native subprocess explicitly select the verified read-only cache; runtime
 customer recipe artifacts remain separately mounted customer-owned inputs.
 
@@ -74,5 +74,5 @@ the product before that approval.
 never `pillars-adoption` or a backend SSA writer. Its explicit recipe/catalog
 files and stable state must be deployed separately through reviewed mounts.
 Caller tool arguments cannot provide local file paths, credentials or a target.
-The formally published candidate.3 tuple is pinned here; source changes and
+The formally published candidate.5 tuple is pinned here; source changes and
 asset preparation do not activate a binding or establish production readiness.
