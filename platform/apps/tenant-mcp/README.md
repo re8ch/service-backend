@@ -608,3 +608,13 @@ pin and normal bounded release must follow there. Acceptance requires an
 actual authenticated Re8ch Admin `tools/list`, fresh capabilities call, and an
 unconfigured plan response through this front door after rollout; source or
 image presence alone does not establish activation.
+
+For daily delivery, use `phase: start` with `requestID` (a canonical UUID), the
+approved `expectedDigest` and `approve: true`; poll `phase: status` with the
+returned `jobRef`. Submission and status are short forwards to the product's
+persistent Rust request/job protocol. Retrying the same UUID never queues a
+second worker. A lost submission response has unknown outcome: retain that UUID
+and query/retry it instead of generating a replacement. Status accepts no
+execution approval and reads no cluster identity. Persisted progress and
+`executionLiveness: not_inferred` must not be presented as live-worker or
+consumer-traffic verification.

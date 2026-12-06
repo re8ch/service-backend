@@ -31,7 +31,7 @@ identity and effective HTTPS endpoint. No token is minted or copied into state,
 ConfigMaps or image layers. A fresh native plan must match the bound target UID;
 reconciliation still requires its exact digest and explicit approval.
 
-The reviewed `installer-v0.1.0-candidate.6` tuple publishes explicit customer and
+The reviewed `installer-v0.1.0-candidate.7` tuple publishes explicit customer and
 legacy-adoption capabilities. The checksum manifest is the trust anchor;
 `release.json` binds source, images and all three native programs. Prepare checks
 installer, task and adoption archives and extracted bytes for the selected
@@ -58,7 +58,7 @@ The image also prepares `/opt/pillars-network/bundle-cache` with exactly the
 catalog digest (without `sha256:`) plus `.bundle.json` as each filename and sets
 `PILLARS_BUNDLE_CACHE_DIR` to that read-only directory. The product owns cache
 validation and must fail closed on missing or corrupt content; do not rewrite
-the signed catalog or enable local-only mode. The reviewed candidate.6 consumes this cache. Both the image environment and
+the signed catalog or enable local-only mode. The reviewed candidate.7 consumes this cache. Both the image environment and
 the native subprocess explicitly select the verified read-only cache; runtime
 customer recipe artifacts remain separately mounted customer-owned inputs.
 
@@ -74,7 +74,7 @@ the product before that approval.
 never `pillars-adoption` or a backend SSA writer. Its explicit recipe/catalog
 files and stable state must be deployed separately through reviewed mounts.
 Caller tool arguments cannot provide local file paths, credentials or a target.
-The formally published candidate.6 tuple is pinned here; source changes and
+The formally published candidate.7 tuple is pinned here; source changes and
 asset preparation do not activate a binding or establish production readiness.
 
 ## Existing RE8CH customer activation
@@ -104,3 +104,30 @@ mount the same claim. Then invoke the authenticated `network.product.delivery`
 plan, approve exactly its digest, reconcile, and read back the native receipt and
 installation record. API, native completion, persistent state and cluster
 resource evidence are separate acceptance conditions.
+
+## Durable daily operations
+
+Use `phase=start` with the approved plan digest, `approve=true`, and a caller
+chosen canonical UUID in `requestID`. The adapter calls the verified Rust
+`install-start` command synchronously; the native product persists its request
+and starts its own worker. Existing caller credentials cross only the worker's
+stdin pipe. The backend does not create a queue, run a reconciliation thread,
+store credentials or interpret a lost response as failure.
+
+Poll `phase=status` with the returned `jobRef`. This calls the product's read-only
+`job-status` command against the shared state, without loading cluster credentials
+or acquiring the active writer claim. Any runtime replica can observe the same
+request. Retry a lost submission only with the same UUID and exact binding;
+changing its configuration or digest is rejected by the product. A short adapter
+timeout returns `NETWORK_PRODUCT_OUTCOME_UNKNOWN`, never an instruction to create
+a replacement request. The original synchronous `reconcile` remains compatible
+with direct long-lived clients; the production MCP reconciliation disconnected
+after about 60 seconds while the native job continued.
+
+`submitted` and persisted `running` checkpoints do not prove a live worker or
+successful delivery. Preserve `executionLiveness=not_inferred`, verification and
+consumer-traffic fields. An interrupted worker retains its checkpoint and can
+leave a fail-closed writer claim; no remote PID inference, claim stealing or
+automatic write retry is added. The image uses native `tini` as PID 1 to reap
+completed orphan workers. Follow the product's explicit recovery contract for a
+terminated worker, and do not roll the runtime while a delivery is active.
