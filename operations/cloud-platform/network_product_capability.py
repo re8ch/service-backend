@@ -16,8 +16,31 @@ TOOL = {
         'phase': {'enum': ['plan', 'reconcile']},
         'expectedDigest': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
         'approve': {'type': 'boolean'}}, 'required': ['installationRef', 'phase']},
-    'annotations': {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': True},
+    'annotations': {'readOnlyHint': False, 'destructiveHint': True, 'idempotentHint': True},
 }
+
+
+BINDING_SCHEMA = {'type': 'object', 'additionalProperties': False,
+    'required': ['clusterRef', 'targetUID', 'profile', 'releaseDir', 'installationDir', 'configFile', 'stateDir'],
+    'properties': {**{key: {'type': 'string', 'minLength': 1} for key in ['clusterRef', 'profile', 'namespace', 'releaseDir', 'installationDir', 'configFile', 'stateDir']},
+                   'targetUID': {'type': 'string', 'pattern': '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'},
+                   'dockerNetwork': {'type': 'string', 'minLength': 1}}}
+
+
+def validate_binding(binding, installation_ref):
+    if list(Draft202012Validator(BINDING_SCHEMA).iter_errors(binding)):
+        raise ValueError('invalid reviewed installation binding')
+    if (binding['profile'] == 'legacy-adoption') == ('namespace' in binding):
+        raise ValueError('adoption is scoped by exact policy object paths; ordinary profiles require namespace')
+    if any(not Path(binding[key]).is_absolute() for key in ['releaseDir', 'installationDir', 'configFile', 'stateDir']):
+        raise ValueError('reviewed binding paths must be absolute')
+    if os.getenv('NETWORK_PRODUCT_NATIVE_ONLY') == 'true':
+        expected = {'releaseDir': '/opt/pillars-network', 'installationDir': '/opt/pillars-network',
+                    'configFile': '/etc/re8ch-network-product/' + installation_ref + '.json',
+                    'stateDir': '/var/lib/pillars-network/' + installation_ref}
+        if binding.get('dockerNetwork') or any(binding[key] != value for key, value in expected.items()):
+            raise ValueError('native runtime accepts only image assets and reviewed mounted config/state')
+    return binding
 
 
 def call(service, args):
@@ -31,13 +54,18 @@ def call(service, args):
     if not file:
         raise OperationError('NETWORK_PRODUCT_UNCONFIGURED', 'no reviewed network installation binding deployed; no default target')
     try:
-        binding = json.loads(Path(file).read_text())['installations'][args['installationRef']]
+        binding = validate_binding(json.loads(Path(file).read_text())['installations'][args['installationRef']], args['installationRef'])
         # Identity remains the active service/caller binding; configuration and target
         # must be explicitly reviewed, rather than derived from production inventory.
         if binding['clusterRef'] != service.cluster_ref:
             raise ValueError()
         config = json.loads(Path(binding['configFile']).read_text())
-        if config.get('profile', 'foundation') != binding['profile'] or config.get('namespace', 'pillars-system') != binding['namespace']:
+        if config.get('profile', 'foundation') != binding['profile']:
+            raise ValueError()
+        if binding['profile'] == 'legacy-adoption':
+            if config.get('policy', {}).get('targetUID') != binding['targetUID']:
+                raise ValueError()
+        elif config.get('namespace', 'pillars-system') != binding['namespace']:
             raise ValueError()
         adapter = Path(__file__).with_name('network_product.py')
         if not adapter.exists():
