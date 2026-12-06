@@ -11,6 +11,9 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 ISSUER = 'https://token.actions.githubusercontent.com'
 JWKS = ISSUER + '/.well-known/jwks'
 AUDIENCE = 'https://operate.tools.re8ch.com/v1/gitops/transactions'
+REPOSITORY_ID = '1367237854'
+OWNER_ID = '283958313'
+IMMUTABLE_SUBJECT_PREFIX = 'repo:re8ch@' + OWNER_ID + '/service-backend@' + REPOSITORY_ID
 WORKFLOW = 're8ch/service-backend/.github/workflows/main-domain-release.yml@refs/heads/main'
 WORKFLOWS = {WORKFLOW, 're8ch/service-backend/.github/workflows/unified-release.yml@refs/heads/main'}
 
@@ -40,6 +43,7 @@ def verify(header, *, opener=urllib.request.urlopen, now=None):
         timestamp = (now or dt.datetime.now(dt.timezone.utc)).timestamp()
         if (claims.get('iss') != ISSUER or claims.get('aud') != AUDIENCE
                 or claims.get('repository') != 're8ch/service-backend'
+                or claims.get('repository_id') != REPOSITORY_ID or claims.get('repository_owner_id') != OWNER_ID
                 or claims.get('workflow_ref') not in WORKFLOWS or claims.get('ref') != 'refs/heads/main'
                 or not re.fullmatch('[0-9a-f]{40}', claims.get('sha', ''))
                 or not str(claims.get('run_id', '')).isdigit()
@@ -57,6 +61,9 @@ def verify(header, *, opener=urllib.request.urlopen, now=None):
 def require_environment(claims, environment, workflow=None):
     if (workflow is not None and claims.get('workflow_ref') != 're8ch/service-backend/' + workflow + '@refs/heads/main'):
         raise ValueError('workflow identity does not match reviewed contract')
-    if (claims.get('environment') != environment
-            or claims.get('sub') != 'repo:re8ch/service-backend:environment:' + environment):
+    subjects = {'repo:re8ch/service-backend:environment:' + environment,
+                IMMUTABLE_SUBJECT_PREFIX + ':environment:' + environment}
+    if (claims.get('repository_id') != REPOSITORY_ID or claims.get('repository_owner_id') != OWNER_ID
+            or claims.get('environment') != environment or not isinstance(claims.get('sub'), str)
+            or claims['sub'] not in subjects):
         raise ValueError('workflow protected environment does not match reviewed contract')

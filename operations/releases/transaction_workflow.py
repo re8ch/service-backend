@@ -1,10 +1,12 @@
 """Validate protected resume selection and retain digest-bound workflow evidence."""
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -55,7 +57,22 @@ def evidence(env):
 AUDIENCE = "https://operate.tools.re8ch.com/v1/gitops/transactions"
 
 
-def callback(env, action, *, open_url=urllib.request.urlopen, clock=time.monotonic, sleep=time.sleep):
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def protected_opener():
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect()).open
+
+
+ERROR_CODES = frozenset({'workflow_authentication_required', 'invalid_transaction_request',
+    'transaction_backend_unavailable', 'transaction_journal_unavailable', 'transaction_store_unavailable',
+    'transaction_journal_routing_invalid', 'invalid_transaction_body_size', 'not_found'})
+
+
+def callback(env, action, *, open_url=None, clock=time.monotonic, sleep=time.sleep):
+    open_url = open_url or protected_opener()
     value = correlation(env, allow_unreserved=action == "execute-start")
     if value is None:
         return
@@ -182,20 +199,35 @@ def registration_inputs(env, root=Path(".")):
     if config["nodes"][config["selectedContract"]]["valueDigest"] != contract_digest:
         raise ValueError("reviewed closure contract digest differs")
     provenance = contract["spec"]["provenance"]
+    source_commit = env.get("ARTIFACT_SOURCE_COMMIT") or env["GITHUB_SHA"]
+    if not re.fullmatch(r"[0-9a-f]{40}", source_commit):
+        raise ValueError("certified artifact source commit required")
     return {"releaseId": release_id, "clusterRef": target["cluster"], "namespace": target["namespace"],
             "clusterBindingDigest": scope["clusterBindingDigest"],
             "authority": contract["spec"].get("authorityDomain", "api-conformance"), "contractDigest": contract_digest,
             "artifact": {"reference": env["OCI_REFERENCE"] + "@" + artifact_digest,
-                         "payloadDigest": metadata["payloadDigest"], "sourceCommit": env["GITHUB_SHA"],
+                         "payloadDigest": metadata["payloadDigest"], "sourceCommit": source_commit,
                          "signer": provenance["signer"], "issuer": provenance["issuer"]},
             "dependencyLockDigest": lock["lockDigest"], "inventory": metadata["inventory"],
             "consumerExpectation": expected_consumer}
 
 
-def register(env, *, root=Path("."), open_url=urllib.request.urlopen):
+def register(env, *, root=Path("."), open_url=None):
     inputs = registration_inputs(env, root)
     if inputs is None:
         return
+    from unified_bundle import canonical
+    transaction_digest = "sha256:" + hashlib.sha256(canonical({"tenant": "admin", "inputs": inputs})).hexdigest()
+    transaction_id = "txn_" + transaction_digest[7:]
+    record = {"apiVersion": "delivery.re8ch.com/transaction-registration-evidence/v1alpha1",
+              "transactionId": transaction_id, "transactionDigest": transaction_digest,
+              "artifact": inputs["artifact"], "registrationOutcome": "not-submitted"}
+    def retain():
+        if env.get("RUNNER_TEMP"):
+            (Path(env["RUNNER_TEMP"]) / "transaction-registration-evidence.json").write_text(json.dumps(record, sort_keys=True) + "\n")
+    retain()
+    open_url = open_url or protected_opener()
+    phase, token = "request-oidc", None
     try:
         separator = "&" if "?" in env["ACTIONS_ID_TOKEN_REQUEST_URL"] else "?"
         request = urllib.request.Request(
@@ -203,18 +235,46 @@ def register(env, *, root=Path("."), open_url=urllib.request.urlopen):
             headers={"Authorization": "Bearer " + env["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]})
         with open_url(request, timeout=15) as response:
             token = json.load(response)["value"]
+        if not isinstance(token, str) or not token or len(token)>32768:
+            raise ValueError("invalid workflow credential response")
+        phase = "submit-registration"
+        record.update(registrationOutcome="unknown", phase=phase)
+        retain()  # A response can be lost after a durable idempotent registration.
         request = urllib.request.Request(AUDIENCE, data=json.dumps({"inputs": inputs}).encode(), method="POST",
                                          headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
         with open_url(request, timeout=15) as response:
             result = json.load(response)
-        if (not re.fullmatch(r"txn_[0-9a-f]{64}", result.get("transactionId", ""))
-                or result.get("transactionDigest") != "sha256:" + result["transactionId"][4:]):
+        phase = "validate-acknowledgement"
+        if result.get("transactionId") != transaction_id or result.get("transactionDigest") != transaction_digest:
             raise ValueError("invalid transaction registration acknowledgement")
+        state = result.get("state")
+        states = {"Draft", "Validated", "Signed", "AwaitingPrerequisite", "ReadyToExecute", "AwaitingApproval",
+                  "Executing", "Applied", "ReadBackVerified", "ConsumerVerified", "OutcomeUnknown"}
+        phase = "export-acknowledgement"
+        record.update(registrationOutcome="acknowledged", phase=phase, state=state if isinstance(state, str) and state in states else "unknown")
+        retain()
         with Path(env["GITHUB_OUTPUT"]).open("a") as handle:
-            handle.write("transaction-id=" + result["transactionId"] + "\n")
-            handle.write("transaction-digest=" + result["transactionDigest"] + "\n")
-    except Exception:
-        raise ValueError("transaction registration unavailable; inspect status before retry") from None
+            handle.write("transaction-id=" + transaction_id + "\n")
+            handle.write("transaction-digest=" + transaction_digest + "\n")
+        if env.get("REGISTER_EXPORT_ENV") == "true":
+            with Path(env["GITHUB_ENV"]).open("a") as handle:
+                handle.write("TRANSACTION_ID=" + transaction_id + "\n")
+                handle.write("TRANSACTION_DIGEST=" + transaction_digest + "\n")
+    except Exception as error:
+        record["phase"] = phase
+        if isinstance(error, urllib.error.HTTPError):
+            record["httpStatus"] = error.code
+            try:
+                body = json.loads(error.read(4096))
+                if isinstance(body, dict) and body.get("error") in ERROR_CODES:
+                    record["code"] = body["error"]
+            except Exception:
+                pass
+        retain()
+        details = ", ".join(key + "=" + str(record[key]) for key in ("phase", "httpStatus", "code") if key in record)
+        raise ValueError("transaction registration unavailable (" + details + "); inspect " + transaction_id + " before retry") from None
+    finally:
+        token = None
 
 
 if __name__ == '__main__':

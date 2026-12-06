@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'operations/gitops-intent'))
-from transaction_oidc import verify, require_environment, ISSUER, AUDIENCE, WORKFLOW
+from transaction_oidc import verify, require_environment, ISSUER, AUDIENCE, WORKFLOW, REPOSITORY_ID, OWNER_ID, IMMUTABLE_SUBJECT_PREFIX
 
 NOW = dt.datetime(2026, 12, 4, tzinfo=dt.timezone.utc)
 
@@ -26,6 +26,7 @@ def issuer():
     jwks = {'keys': [{'kid': 'test', 'kty': 'RSA', 'n': enc(numbers.n.to_bytes(256, 'big')),
                       'e': enc(numbers.e.to_bytes(3, 'big'))}]}
     claims = {'iss': ISSUER, 'aud': AUDIENCE, 'repository': 're8ch/service-backend',
+              'repository_id': REPOSITORY_ID, 'repository_owner_id': OWNER_ID,
               'workflow_ref': WORKFLOW, 'ref': 'refs/heads/main', 'sha': 'a' * 40,
               'run_id': '123', 'run_attempt': '1', 'actor': 'operator',
               'iat': int(NOW.timestamp()) - 5, 'exp': int(NOW.timestamp()) + 300,
@@ -52,6 +53,7 @@ def test_native_github_identity_and_exact_environment(issuer):
 
 @pytest.mark.parametrize('change', [
     {'aud': 'another-api'}, {'repository': 'another/repository'},
+    {'repository_id':'1367237855'}, {'repository_owner_id':'283958314'}, {'repository_id':None},
     {'workflow_ref': WORKFLOW.replace('main', 'feature')}, {'ref': 'refs/pull/1/merge'},
     {'exp': 0}, {'iat': int(NOW.timestamp()) + 60}, {'sha': 'mutable'},
 ])
@@ -78,3 +80,19 @@ def test_unified_lane_is_explicit_and_cannot_claim_main_contract_environment(iss
     require_environment(claims, 'release-api-conformance', '.github/workflows/unified-release.yml')
     with pytest.raises(ValueError, match='workflow identity'):
         require_environment(claims, 'release-api-conformance', '.github/workflows/main-domain-release.yml')
+
+
+@pytest.mark.parametrize('environment,workflow', [
+    ('release-api-conformance','re8ch/service-backend/.github/workflows/unified-release.yml@refs/heads/main'),
+    ('release-executor-tenant-runtime',WORKFLOW),
+])
+def test_immutable_github_subject_keeps_exact_ids_environment_and_workflow(issuer,environment,workflow):
+    token,opener=issuer
+    claims=verify(token({'workflow_ref':workflow,'environment':environment,
+        'sub':IMMUTABLE_SUBJECT_PREFIX+':environment:'+environment}),opener=opener,now=NOW)
+    require_environment(claims,environment,workflow.split('re8ch/service-backend/',1)[1].split('@',1)[0])
+    for changed in [dict(claims,sub=claims['sub'].replace(REPOSITORY_ID,'1367237855')),
+                    dict(claims,sub=claims['sub'].replace(OWNER_ID,'283958314')),
+                    dict(claims,repository_id='1367237855'),dict(claims,repository_owner_id='283958314'),
+                    dict(claims,environment='other'),dict(claims,sub=IMMUTABLE_SUBJECT_PREFIX+':ref:refs/heads/main')]:
+        with pytest.raises(ValueError):require_environment(changed,environment)
