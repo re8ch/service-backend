@@ -12,16 +12,21 @@ SPEC.loader.exec_module(product)
 
 @pytest.fixture
 def verified_tuple(tmp_path, monkeypatch):
-    binary = b'synthetic native binary for hash-bound fixture'
-    archive = tmp_path / 'pillars-installer-linux-arm64.tar.gz'
-    with tarfile.open(archive, 'w:gz') as tar:
-        member = tarfile.TarInfo('pillars-installer'); member.size = len(binary)
-        tar.addfile(member, io.BytesIO(binary))
-    (tmp_path / 'pillars-installer').write_bytes(binary)
+    assets = []
+    for program in product.NATIVE_PROGRAMS:
+        binary = ('synthetic ' + program + ' fixture').encode()
+        archive = tmp_path / (program + '-linux-arm64.tar.gz')
+        with tarfile.open(archive, 'w:gz') as tar:
+            for name, data in [(program, binary), ('LICENSE', b'license')]:
+                member = tarfile.TarInfo(name); member.size = len(data)
+                tar.addfile(member, io.BytesIO(data))
+        (tmp_path / program).write_bytes(binary)
+        assets.append({'program': program, 'os': 'linux', 'architecture': 'arm64', 'asset': archive.name, 'sha256': product.sha(archive.read_bytes())})
     (tmp_path / 'profiles').mkdir()
     (tmp_path / 'profiles/lock.json').write_text(json.dumps({'localOnly': False, 'taskImage': product.TASK, 'components': []}))
-    (tmp_path / 'release.json').write_text(json.dumps({'release': product.RELEASE, 'sourceCommit': product.SOURCE, 'installerImage': product.INSTALLER, 'taskImage': product.TASK}))
-    sums = ''.join(product.sha((tmp_path / n).read_bytes()) + '  ' + n + '\n' for n in ['release.json', archive.name, 'profiles/lock.json'])
+    (tmp_path / 'release.json').write_text(json.dumps({'release': product.RELEASE, 'sourceCommit': product.SOURCE, 'installerImage': product.INSTALLER, 'taskImage': product.TASK,
+                                                    'nativeAssets': assets, 'adoptionProfile': 'legacy-adoption', 'customerProfile': 'customer'}))
+    sums = ''.join(product.sha((tmp_path / n).read_bytes()) + '  ' + n + '\n' for n in ['release.json', 'profiles/lock.json'] + [x['asset'] for x in assets])
     (tmp_path / 'SHA256SUMS').write_text(sums)
     monkeypatch.setattr(product, 'MANIFEST_SHA', product.sha(sums.encode()))
     def forbidden(*args, **kwargs):
@@ -34,7 +39,7 @@ def test_reviewed_hash_chain_requires_no_github_account_or_subprocess(verified_t
     assert product.verified_release(verified_tuple, verified_tuple, 'arm64') == product.sha((verified_tuple / 'profiles/lock.json').read_bytes())
 
 
-@pytest.mark.parametrize('name', ['SHA256SUMS', 'release.json', 'pillars-installer-linux-arm64.tar.gz', 'pillars-installer', 'profiles/lock.json'])
+@pytest.mark.parametrize('name', ['SHA256SUMS', 'release.json', 'pillars-installer-linux-arm64.tar.gz', 'pillars-installer', 'pillars-task-linux-arm64.tar.gz', 'pillars-task', 'pillars-adoption-linux-arm64.tar.gz', 'pillars-adoption', 'profiles/lock.json'])
 def test_mutated_release_native_or_catalog_never_executes(verified_tuple, name):
     with (verified_tuple / name).open('ab') as file:
         file.write(b'\nmodified')

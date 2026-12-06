@@ -28,7 +28,8 @@
           "apiVersion": {"type": "string", "minLength": 1},
           "kind": {"type": "string", "minLength": 1},
           "namespace": {"type": "string"},
-          "name": {"type": "string", "minLength": 1}
+          "name": {"type": "string", "minLength": 1},
+          "uid": {"type": "string", "minLength": 1, "maxLength": 1024}
         }
       }
     },
