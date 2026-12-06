@@ -102,3 +102,64 @@ def test_customer_capability_binds_target_and_delegates_without_reading_legacy_p
         assert result['productReceipt']['profile'] == 'customer'
         assert [c[2] for c in calls] == ['plan', 'reconcile']
         assert all('--namespace' not in c and all('pillars-adoption' not in arg and 'ssa_executor' not in arg for arg in c) for c in calls)
+
+
+@pytest.mark.parametrize('phase,extra', [('start', {}), ('status', {}), ('status', {'jobRef': 'not-a-uuid'}), ('plan', {'requestID': 'aa967024-33e2-4b85-a580-c797a5796085'})])
+def test_async_arguments_are_exact_before_reading_binding(phase, extra):
+    with pytest.raises(OperationError) as error:
+        call(service(), {'installationRef': 'customer', 'phase': phase, 'approve': True, 'expectedDigest': 'a' * 64, **extra})
+    assert error.value.code == 'INVALID_ARGUMENT'
+
+
+@pytest.mark.parametrize('phase', ['start', 'status'])
+def test_async_delegates_once_without_plan_or_python_queue(tmp_path, monkeypatch, phase):
+    import json
+    from pathlib import Path
+    from types import SimpleNamespace
+    import network_product_capability as capability
+    target = 'c2f04df1-3564-431c-84da-ea87bcdbd8bb'
+    ref = 'aa967024-33e2-4b85-a580-c797a5796085'
+    config = tmp_path / 'customer.json'
+    config.write_text(json.dumps({'profile': 'customer', 'customer': {'targetUID': target}}))
+    binding = {'clusterRef': 're8ch', 'targetUID': target, 'profile': 'customer',
+               'releaseDir': str(tmp_path), 'installationDir': str(tmp_path), 'configFile': str(config), 'stateDir': str(tmp_path / 'state')}
+    bindings = tmp_path / 'bindings.json'; bindings.write_text(json.dumps({'installations': {'customer': binding}}))
+    monkeypatch.setenv('NETWORK_PRODUCT_BINDINGS_FILE', str(bindings)); monkeypatch.delenv('NETWORK_PRODUCT_NATIVE_ONLY', raising=False)
+    commands = []
+    def native(command, **kwargs):
+        commands.append(command)
+        assert kwargs['timeout'] == 30
+        Path(command[command.index('--receipt') + 1]).write_text(json.dumps({'jobRef': ref, 'status': 'submitted'}))
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(capability.subprocess, 'run', native)
+    args = {'installationRef': 'customer', 'phase': phase}
+    args.update({'requestID': ref, 'approve': True, 'expectedDigest': 'a' * 64} if phase == 'start' else {'jobRef': ref})
+    assert call(service(), args)['productReceipt']['jobRef'] == ref
+    assert len(commands) == 1 and commands[0][2] == phase
+    assert ('--kubeconfig' in commands[0]) is (phase == 'start')
+    assert ('--config' in commands[0]) is (phase == 'start')
+    if phase == 'status':
+        assert '--approve' not in commands[0] and '--expect-digest' not in commands[0]
+    else:
+        assert commands[0][commands[0].index('--request-id') + 1] == ref
+
+
+def test_async_timeout_is_unknown_and_never_automatically_reenters(tmp_path, monkeypatch):
+    import json
+    import subprocess
+    import network_product_capability as capability
+    target = 'c2f04df1-3564-431c-84da-ea87bcdbd8bb'
+    config = tmp_path / 'customer.json'; config.write_text(json.dumps({'profile': 'customer', 'customer': {'targetUID': target}}))
+    binding = {'clusterRef': 're8ch', 'targetUID': target, 'profile': 'customer', 'releaseDir': str(tmp_path),
+               'installationDir': str(tmp_path), 'configFile': str(config), 'stateDir': str(tmp_path / 'state')}
+    bindings = tmp_path / 'bindings.json'; bindings.write_text(json.dumps({'installations': {'customer': binding}}))
+    monkeypatch.setenv('NETWORK_PRODUCT_BINDINGS_FILE', str(bindings)); monkeypatch.delenv('NETWORK_PRODUCT_NATIVE_ONLY', raising=False)
+    calls = []
+    def timeout(command, **kwargs):
+        calls.append(command); raise subprocess.TimeoutExpired(command, 30)
+    monkeypatch.setattr(capability.subprocess, 'run', timeout)
+    with pytest.raises(OperationError) as error:
+        call(service(), {'installationRef': 'customer', 'phase': 'start', 'requestID': 'aa967024-33e2-4b85-a580-c797a5796085',
+                         'approve': True, 'expectedDigest': 'a' * 64})
+    assert error.value.code == 'NETWORK_PRODUCT_OUTCOME_UNKNOWN' and error.value.retryable is True
+    assert len(calls) == 1
