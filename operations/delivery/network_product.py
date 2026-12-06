@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import stat
 import subprocess
 import tarfile
 
@@ -64,6 +65,31 @@ def verified_release(root, installation, arch):
             if component['bundleSha256'] != 'sha256:' + expected[name]:
                 raise ValueError('bundle digest differs from reviewed manifest')
     return expected['profiles/lock.json']
+
+
+def verified_adoption_binary(root, installation, arch):
+    # Explicit adoption is a separate native program; the ordinary installer is
+    # never a migration fallback. Its archive belongs to the same reviewed tuple.
+    expected = {}
+    manifest = (root / 'SHA256SUMS').read_bytes()
+    if sha(manifest) != MANIFEST_SHA:
+        raise ValueError('release manifest differs from reviewed digest')
+    for line in manifest.decode().splitlines():
+        digest, name = line.split(None, 1)
+        if name in expected:
+            raise ValueError('duplicate manifest entry')
+        expected[name] = digest
+    archive = installation / ('pillars-adoption-linux-' + arch + '.tar.gz')
+    if archive.name not in expected or sha(archive.read_bytes()) != expected[archive.name]:
+        raise ValueError('reviewed adoption asset unavailable or digest mismatch; no installer fallback')
+    with tarfile.open(archive, 'r:gz') as tar:
+        members = tar.getmembers()
+        if sorted(x.name for x in members) != ['LICENSE', 'pillars-adoption'] or any(not x.isfile() for x in members):
+            raise ValueError('unexpected adoption archive contents')
+        binary = next(x for x in members if x.name == 'pillars-adoption')
+        if tar.extractfile(binary).read() != (installation / 'pillars-adoption').read_bytes():
+            raise ValueError('adoption binary differs from verified archive')
+    return installation / 'pillars-adoption'
 
 
 def project_kubeconfig(path, server_override=''):
@@ -133,6 +159,12 @@ def main():
     config = json.loads(a.config.read_text())
     if 'kubeconfig' in config:
         p.error('credentials belong in caller kubeconfig file')
+    adoption = config.get('profile') == 'legacy-adoption'
+    program = 'pillars-adoption' if adoption else 'pillars-installer'
+    if adoption:
+        verified_adoption_binary(a.release_dir.resolve(), a.installation_dir.resolve(), a.arch)
+        if a.docker_network:
+            p.error('adoption requires native runtime; no Docker-host execution')
     effective_server = getattr(a.kubeconfig, 'server_override', os.environ.get('KUBERNETES_SERVER_OVERRIDE', ''))
     projected = project_kubeconfig(a.kubeconfig, effective_server)
     with tempfile.TemporaryDirectory(prefix='network-product-identity-') as directory:
@@ -141,8 +173,10 @@ def main():
         with os.fdopen(descriptor, 'wb') as stream:
             stream.write(projected)
         a.kubeconfig = private
-        native = ['plan' if a.action == 'plan' else 'install']
+        native = ['plan' if a.action == 'plan' else ('reconcile' if adoption else 'install')]
         a.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if a.state_dir.is_symlink() or stat.S_IMODE(a.state_dir.stat().st_mode) & 0o077:
+            raise ValueError('native state directory must be private, mode 0700')
         a.receipt.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         if a.docker_network:
             # The caller chooses identity and target. Mount exact files, never the platform inventory.
@@ -153,7 +187,7 @@ def main():
                    '-v', str(a.state_dir.resolve()) + ':/state', '-v', str(a.receipt.parent.resolve()) + ':/receipt', INSTALLER,
                    *native, '--kubeconfig', '/caller/kubeconfig', '--config', '/caller/config.json', '--state-dir', '/state', '--receipt', '/receipt/' + a.receipt.name]
         else:
-            cmd = [str(a.installation_dir.resolve() / 'pillars-installer'), *native, '--kubeconfig', str(a.kubeconfig.resolve()), '--config', str(a.config.resolve()), '--state-dir', str(a.state_dir.resolve()), '--receipt', str(a.receipt.resolve())]
+            cmd = [str(a.installation_dir.resolve() / program), *native, '--kubeconfig', str(a.kubeconfig.resolve()), '--config', str(a.config.resolve()), '--state-dir', str(a.state_dir.resolve()), '--receipt', str(a.receipt.resolve())]
         if a.action == 'reconcile':
             cmd += ['--approve', '--expect-digest', a.expect_digest]
         env = dict(os.environ, PILLARS_PROFILE_LOCK=str(a.installation_dir.resolve() / 'profiles/lock.json'), PILLARS_PROFILE_LOCK_SHA256=lock_sha)
