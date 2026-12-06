@@ -84,3 +84,27 @@ def test_presence_tool_marks_self_report_and_does_not_recurse(monkeypatch, capsy
     assert hook.main() == 0
     assert marked == ["session-12345678"]
     assert capsys.readouterr().out.strip() == "{}"
+
+
+def test_native_presence_uses_bearer_and_never_identity_fallback(monkeypatch):
+    hook = load_hook()
+    monkeypatch.setenv('EIGHTI_API_URL', 'https://eighti.example')
+    monkeypatch.setenv('RE8CH_ACCESS_TOKEN', 'verified-fixture')
+    seen = []
+    class Response:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def read(self, *args): return b'{"result":{"published":true}}'
+    class Opener:
+        def open(self, request, timeout):
+            seen.append(request)
+            return Response()
+    monkeypatch.setattr(hook.urllib.request, 'build_opener', lambda handler: Opener())
+    assert hook.post('upsert_my_codex_session_agent', {'p_session_ref':'session-001','p_display_name':'Agent','p_reported_state':'working','p_activity_category':'testing'})
+    assert seen[0].full_url == 'https://eighti.example/v1/presence/upsert'
+    assert seen[0].get_header('Authorization') == 'Bearer verified-fixture'
+    assert json.loads(seen[0].data) == {'sessionRef':'session-001','displayName':'Agent','reportedState':'working','activityCategory':'testing'}
+    monkeypatch.delenv('EIGHTI_API_URL')
+    assert not hook.post('end_my_codex_session_agent', {'p_session_ref':'session-001'})
+    assert len(seen) == 1

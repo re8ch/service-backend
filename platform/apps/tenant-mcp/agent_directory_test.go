@@ -14,20 +14,20 @@ import (
 func TestAgentDirectoryListUsesActiveOrganizationAndSafeProjection(t *testing.T) {
 	var directoryCalled bool
 	var pruneCalled bool
-	authority := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	authority := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer user-token" {
 			t.Fatalf("authorization=%q", r.Header.Get("Authorization"))
 		}
 		switch r.URL.Path {
 		case "/rpc/my_tenant_runtime_contexts":
 			writeJSON(w, 200, []map[string]any{{"tenant_ref": "acme", "is_active": true}})
-		case "/rpc/my_agent_directory":
+		case "/v1/agents":
 			directoryCalled = true
-			writeJSON(w, 200, []map[string]any{{
-				"agent_ref": "acme-agent", "display_name": "Acme Agent", "role_title": "Reviewer",
-				"state": "working", "activity_category": "review", "status_started_at": "2026-12-02T00:00:00Z",
-				"heartbeat_at": "2026-12-02T00:00:30Z", "public_work_url": "https://github.com/re8ch/service-backend/pull/1",
-			}})
+			writeJSON(w, 200, map[string]any{"result": map[string]any{"organizationRef": "acme", "agents": []map[string]any{{
+				"agentRef": "acme-agent", "displayName": "Acme Agent", "roleTitle": "Reviewer",
+				"state": "working", "activityCategory": "review", "statusStartedAt": "2026-12-02T00:00:00Z",
+				"heartbeatAt": "2026-12-02T00:00:30Z", "public_work_url": "https://github.com/re8ch/service-backend/pull/1",
+			}}}})
 		case "/rpc/prune_expired_codex_session_agents":
 			pruneCalled = true
 			writeJSON(w, 200, 0)
@@ -36,8 +36,10 @@ func TestAgentDirectoryListUsesActiveOrganizationAndSafeProjection(t *testing.T)
 		}
 	}))
 	defer authority.Close()
-	t.Setenv("IDENTITY_REST_URL", authority.URL)
-	t.Setenv("IDENTITY_REST_RW_URL", authority.URL)
+	t.Setenv("EIGHTI_API_URL", authority.URL)
+	oldTransport := agentProductTransport
+	agentProductTransport = authority.Client().Transport
+	defer func() { agentProductTransport = oldTransport }()
 
 	ms := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
 	caller := identity{Subject: "user-1", Token: "user-token", Tenant: "acme", OrganizationRef: "acme"}
@@ -64,7 +66,7 @@ func TestAgentDirectoryListUsesActiveOrganizationAndSafeProjection(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !directoryCalled || !pruneCalled {
+	if !directoryCalled || pruneCalled {
 		t.Fatalf("directory=%v prune=%v", directoryCalled, pruneCalled)
 	}
 	encoded, _ := json.Marshal(result)

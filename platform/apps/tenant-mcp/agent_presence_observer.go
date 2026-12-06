@@ -73,9 +73,9 @@ func publishMCPSessionPresence(ctx context.Context, id identity, sessionRef, dis
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	_, err := identityRPC(requestCtx, id, contextRPCURL("upsert_my_codex_session_agent"), map[string]any{
-		"p_session_ref": sessionRef, "p_display_name": displayName,
-		"p_reported_state": "working", "p_activity_category": activity,
+	_, err := agentProductCall(requestCtx, id, http.MethodPost, "/v1/presence/upsert", map[string]any{
+		"sessionRef": sessionRef, "displayName": displayName,
+		"reportedState": "working", "activityCategory": activity,
 	})
 	return err
 }
@@ -86,7 +86,7 @@ func endMCPSessionPresence(ctx context.Context, id identity, sessionRef string) 
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	_, _ = identityRPC(requestCtx, id, contextRPCURL("end_my_codex_session_agent"), map[string]any{"p_session_ref": sessionRef})
+	_, _ = agentProductCall(requestCtx, id, http.MethodPost, "/v1/presence/end", map[string]any{"sessionRef": sessionRef})
 }
 
 func agentPresenceObserver(next mcp.MethodHandler) mcp.MethodHandler {

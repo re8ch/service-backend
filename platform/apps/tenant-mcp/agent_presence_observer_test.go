@@ -48,8 +48,8 @@ func TestAutomaticMCPSessionPresence(t *testing.T) {
 func TestRealMCPSessionToolCallPublishesTemporaryAgent(t *testing.T) {
 	var mu sync.Mutex
 	var observed map[string]any
-	authority := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/rpc/upsert_my_codex_session_agent" || r.Header.Get("Authorization") != "Bearer user-token" {
+	authority := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/presence/upsert" || r.Header.Get("Authorization") != "Bearer user-token" {
 			http.NotFound(w, r)
 			return
 		}
@@ -61,11 +61,13 @@ func TestRealMCPSessionToolCallPublishesTemporaryAgent(t *testing.T) {
 		mu.Lock()
 		observed = payload
 		mu.Unlock()
-		writeJSON(w, 200, map[string]any{"agent_ref": "codex-fixture"})
+		writeJSON(w, 200, map[string]any{"result": map[string]any{"agentRef": "codex-fixture"}})
 	}))
 	defer authority.Close()
-	t.Setenv("IDENTITY_REST_URL", authority.URL)
-	t.Setenv("IDENTITY_REST_RW_URL", authority.URL)
+	t.Setenv("EIGHTI_API_URL", authority.URL)
+	oldTransport := agentProductTransport
+	agentProductTransport = authority.Client().Transport
+	defer func() { agentProductTransport = oldTransport }()
 
 	ms := mcp.NewServer(&mcp.Implementation{Name: "presence-fixture", Version: "1"}, nil)
 	ms.AddReceivingMiddleware(verifiedMCPSessionIdentity, agentPresenceObserver)
@@ -111,7 +113,7 @@ func TestRealMCPSessionToolCallPublishesTemporaryAgent(t *testing.T) {
 	if observed == nil {
 		t.Fatal("tool call did not publish temporary presence")
 	}
-	if observed["p_session_ref"] != "mcp:"+sessionID || observed["p_activity_category"] != "research" {
+	if observed["sessionRef"] != "mcp:"+sessionID || observed["activityCategory"] != "research" {
 		t.Fatalf("presence payload=%v", observed)
 	}
 	if text, _ := json.Marshal(observed); strings.Contains(string(text), "arguments") || strings.Contains(string(text), "prompt") {
@@ -122,42 +124,44 @@ func TestRealMCPSessionToolCallPublishesTemporaryAgent(t *testing.T) {
 func TestSecondRealMCPSessionSeesCoworkerInDirectory(t *testing.T) {
 	var mu sync.Mutex
 	agents := map[string]map[string]any{}
-	authority := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	authority := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer r.Body.Close()
 		switch r.URL.Path {
-		case "/rpc/upsert_my_codex_session_agent":
+		case "/v1/presence/upsert":
 			var payload map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&payload)
-			ref := payload["p_session_ref"].(string)
+			ref := payload["sessionRef"].(string)
 			entry := map[string]any{
-				"agent_ref":    "codex-" + fmt.Sprintf("%x", sha256.Sum256([]byte(ref)))[:16],
-				"display_name": payload["p_display_name"], "role_title": "Local Codex session",
-				"state": "working", "activity_category": payload["p_activity_category"],
-				"status_started_at": "2026-12-02T00:00:00Z", "heartbeat_at": "2026-12-02T00:00:01Z",
+				"agentRef":    "codex-" + fmt.Sprintf("%x", sha256.Sum256([]byte(ref)))[:16],
+				"displayName": payload["displayName"], "roleTitle": "Local Codex session",
+				"state": "working", "activityCategory": payload["activityCategory"],
+				"statusStartedAt": "2026-12-02T00:00:00Z", "heartbeatAt": "2026-12-02T00:00:01Z",
 			}
 			mu.Lock()
 			agents[ref] = entry
 			mu.Unlock()
-			writeJSON(w, 200, entry)
+			writeJSON(w, 200, map[string]any{"result": entry})
 		case "/rpc/my_tenant_runtime_contexts":
 			writeJSON(w, 200, []map[string]any{{"tenant_ref": "acme", "is_active": true}})
 		case "/rpc/prune_expired_codex_session_agents":
 			writeJSON(w, 200, 0)
-		case "/rpc/my_agent_directory":
+		case "/v1/agents":
 			mu.Lock()
 			rows := make([]map[string]any, 0, len(agents))
 			for _, entry := range agents {
 				rows = append(rows, entry)
 			}
 			mu.Unlock()
-			writeJSON(w, 200, rows)
+			writeJSON(w, 200, map[string]any{"result": map[string]any{"organizationRef": "acme", "agents": rows}})
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	defer authority.Close()
-	t.Setenv("IDENTITY_REST_URL", authority.URL)
-	t.Setenv("IDENTITY_REST_RW_URL", authority.URL)
+	t.Setenv("EIGHTI_API_URL", authority.URL)
+	oldTransport := agentProductTransport
+	agentProductTransport = authority.Client().Transport
+	defer func() { agentProductTransport = oldTransport }()
 
 	ms := mcp.NewServer(&mcp.Implementation{Name: "coworker-fixture", Version: "1"}, nil)
 	ms.AddReceivingMiddleware(verifiedMCPSessionIdentity, agentPresenceObserver)

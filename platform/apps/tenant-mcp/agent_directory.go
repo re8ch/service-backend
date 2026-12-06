@@ -36,31 +36,18 @@ func (s *server) registerAgentDirectoryTools(ms *mcp.Server) {
 		if err != nil {
 			return nil, nil, err
 		}
-		if err := requireActiveOrganization(ctx, id); err != nil {
-			return nil, nil, err
-		}
-		_, _ = identityRPC(ctx, id, contextRPCURL("prune_expired_codex_session_agents"), map[string]any{})
-		data, err := identityRPC(ctx, id, contextRPCURL("my_agent_directory"), map[string]any{})
+		data, err := agentProductCall(ctx, id, "GET", "/v1/agents", nil)
 		if err != nil {
 			return nil, nil, err
 		}
-		var rows []agentDirectoryEntry
-		if err := json.Unmarshal(data, &rows); err != nil {
-			return nil, nil, errors.New("invalid Agent Directory response")
+		var directory map[string]any
+		if json.Unmarshal(data, &directory) != nil || directory["organizationRef"] != id.Tenant {
+			return nil, nil, errors.New("invalid 8i Agent Directory response")
 		}
-		agents := make([]map[string]any, 0, len(rows))
-		for _, row := range rows {
-			if !organizationRef.MatchString(row.AgentRef) || row.DisplayName == "" || row.RoleTitle == "" || row.State == "" || row.ActivityCategory == "" {
-				return nil, nil, errors.New("invalid Agent Directory response")
-			}
-			agents = append(agents, map[string]any{
-				"agentRef": row.AgentRef, "displayName": row.DisplayName, "roleTitle": row.RoleTitle,
-				"avatarUrl": row.AvatarURL, "state": row.State, "activityCategory": row.ActivityCategory,
-				"statusStartedAt": row.StatusStartedAt, "heartbeatAt": row.HeartbeatAt,
-				"publicStatusUrl": row.PublicStatusURL, "publicWorkUrl": row.PublicWorkURL,
-			})
+		if _, ok := directory["agents"].([]any); !ok {
+			return nil, nil, errors.New("invalid 8i Agent Directory response")
 		}
-		return nil, map[string]any{"organizationRef": id.Tenant, "agents": agents}, nil
+		return nil, directory, nil
 	})
 	mcp.AddTool(ms, &mcp.Tool{
 		Annotations: toolAnnotations("agent_session_describe"),
