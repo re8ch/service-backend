@@ -25,10 +25,15 @@ def archive(entries):
 def assets(monkeypatch):
     bundle = json.dumps({'schemaVersion': 1, 'componentId': 'test'}).encode()
     catalog = json.dumps({'localOnly': False, 'taskImage': product.TASK, 'components': [{'componentId': 'test', 'bundleUrl': 'https://github.com/pillars-infra/network-gitops/releases/download/' + product.RELEASE + '/test.bundle.json', 'bundleSha256': 'sha256:' + product.sha(bundle)}]}).encode()
-    data = {'pillars-installer-linux-amd64.tar.gz': archive({'pillars-installer': b'native fixture', 'LICENSE': b'license'}),
-            'profiles/lock.json': catalog, 'test.bundle.json': bundle,
-            'profiles.tar.gz': archive({'profiles/lock.json': catalog, 'profiles/test.bundle.json': bundle}),
-            'release.json': json.dumps({'release': product.RELEASE, 'sourceCommit': product.SOURCE, 'installerImage': product.INSTALLER, 'taskImage': product.TASK}).encode()}
+    data = {'profiles/lock.json': catalog, 'test.bundle.json': bundle,
+            'profiles.tar.gz': archive({'profiles/lock.json': catalog, 'profiles/test.bundle.json': bundle})}
+    for program in product.NATIVE_PROGRAMS:
+        data[program + '-linux-amd64.tar.gz'] = archive({program: ('native ' + program + ' fixture').encode(), 'LICENSE': b'license'})
+    metadata = {'release': product.RELEASE, 'sourceCommit': product.SOURCE, 'installerImage': product.INSTALLER, 'taskImage': product.TASK,
+                'adoptionProfile': 'legacy-adoption', 'customerProfile': 'customer',
+                'nativeAssets': [{'program': program, 'os': 'linux', 'architecture': 'amd64', 'asset': program + '-linux-amd64.tar.gz',
+                                  'sha256': product.sha(data[program + '-linux-amd64.tar.gz'])} for program in product.NATIVE_PROGRAMS]}
+    data['release.json'] = json.dumps(metadata).encode()
     sums = ''.join(product.sha(value) + '  ' + name + '\n' for name, value in data.items()).encode()
     monkeypatch.setattr(product, 'MANIFEST_SHA', product.sha(sums)); data['SHA256SUMS'] = sums
     return data
@@ -61,43 +66,71 @@ def test_manifest_paths_cannot_escape_destination(assets, monkeypatch):
         prepare.manifest_entries(bad)
 
 
-def test_adoption_program_is_prepared_only_when_reviewed_manifest_publishes_it(tmp_path, assets, monkeypatch):
-    data = archive({'pillars-adoption': b'explicit adoption native fixture', 'LICENSE': b'license'})
-    assets['pillars-adoption-linux-amd64.tar.gz'] = data
-    sums = assets['SHA256SUMS'] + (product.sha(data) + '  pillars-adoption-linux-amd64.tar.gz\n').encode()
-    assets['SHA256SUMS'] = sums
-    monkeypatch.setattr(product, 'MANIFEST_SHA', product.sha(sums))
+def test_all_three_reviewed_programs_are_prepared_readonly(tmp_path, assets):
     root = tmp_path / 'native'
     result = prepare.prepare(root, 'amd64', assets.__getitem__)
-    assert result['adoptionAssetAvailable'] is True
-    assert product.verified_adoption_binary(root, root, 'amd64') == root / 'pillars-adoption'
-    assert (root / 'pillars-adoption').stat().st_mode & 0o777 == 0o555
+    assert result['adoptionAssetAvailable'] is True and result['taskAssetAvailable'] is True
+    assert set(result['nativePrograms']) == set(product.NATIVE_PROGRAMS)
+    for program in product.NATIVE_PROGRAMS:
+        assert product.verified_native_binary(root, root, 'amd64', program) == root / program
+        assert (root / program).stat().st_mode & 0o777 == 0o555
 
 
-def test_missing_adoption_asset_has_no_ordinary_installer_fallback(tmp_path, assets):
-    root = tmp_path / 'native'
-    result = prepare.prepare(root, 'amd64', assets.__getitem__)
-    assert result['adoptionAssetAvailable'] is False
-    with pytest.raises(ValueError, match='no installer fallback'):
-        product.verified_adoption_binary(root, root, 'amd64')
+@pytest.mark.parametrize('program', product.NATIVE_PROGRAMS)
+def test_missing_reviewed_program_has_no_fallback_or_partial_install(tmp_path, assets, monkeypatch, program):
+    del assets[program + '-linux-amd64.tar.gz']
+    sums = ''.join(product.sha(value) + '  ' + name + '\n' for name, value in assets.items() if name != 'SHA256SUMS').encode()
+    assets['SHA256SUMS'] = sums; monkeypatch.setattr(product, 'MANIFEST_SHA', product.sha(sums))
+    with pytest.raises(ValueError, match='missing'):
+        prepare.prepare(tmp_path / 'native', 'amd64', assets.__getitem__)
+    assert not (tmp_path / 'native').exists()
 
 
 def test_explicit_adoption_dispatches_reconcile_and_never_installer_install(tmp_path, assets, monkeypatch):
     from types import SimpleNamespace
-    data = archive({'pillars-adoption': b'adoption fixture', 'LICENSE': b'license'})
-    assets['pillars-adoption-linux-amd64.tar.gz'] = data
-    sums = assets['SHA256SUMS'] + (product.sha(data) + '  pillars-adoption-linux-amd64.tar.gz\n').encode()
-    assets['SHA256SUMS'] = sums
-    monkeypatch.setattr(product, 'MANIFEST_SHA', product.sha(sums))
     root = tmp_path / 'native'; prepare.prepare(root, 'amd64', assets.__getitem__)
     config = tmp_path / 'config.json'; config.write_text(json.dumps({'profile': 'legacy-adoption'}))
     monkeypatch.setattr(product, 'project_kubeconfig', lambda *a: b'no actual credential in routing fixture')
-    calls = []
-    monkeypatch.setattr(product.subprocess, 'run', lambda command, **kw: calls.append(command) or SimpleNamespace(returncode=0))
+    calls = []; environments = []
+    def execute(command, **kw):
+        calls.append(command); environments.append(kw['env']); return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(product.subprocess, 'run', execute)
     monkeypatch.setattr(sys, 'argv', ['network_product.py', 'reconcile', '--release-dir', str(root), '--installation-dir', str(root), '--config', str(config), '--state-dir', str(tmp_path / 'state'), '--receipt', str(tmp_path / 'receipt.json'), '--kubeconfig', str(tmp_path / 'unused'), '--arch', 'amd64', '--approve', '--expect-digest', 'a' * 64])
     with pytest.raises(SystemExit) as exit:
         product.main()
     assert exit.value.code == 0
     assert calls[0][:2] == [str(root / 'pillars-adoption'), 'reconcile']
     assert calls[0][-3:] == ['--approve', '--expect-digest', 'a' * 64]
+    assert environments[0]['PILLARS_BUNDLE_CACHE_DIR'] == str(root / 'bundle-cache')
     assert all('pillars-installer' not in x and x != 'install' for x in calls[0])
+
+
+def test_customer_dispatches_ordinary_installer_not_separate_adoption_program(tmp_path, assets, monkeypatch):
+    from types import SimpleNamespace
+    root = tmp_path / 'native'; prepare.prepare(root, 'amd64', assets.__getitem__)
+    config = tmp_path / 'customer.json'; config.write_text(json.dumps({'profile': 'customer', 'customer': {'targetUID': 'explicit-customer-target'}}))
+    monkeypatch.setattr(product, 'project_kubeconfig', lambda *a: b'caller identity fixture')
+    monkeypatch.setattr(product, 'verified_adoption_binary', lambda *a: pytest.fail('customer must not select adoption'))
+    calls = []; environments = []
+    def execute(command, **kw):
+        calls.append(command); environments.append(kw['env']); return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(product.subprocess, 'run', execute)
+    monkeypatch.setattr(sys, 'argv', ['network_product.py', 'reconcile', '--release-dir', str(root), '--installation-dir', str(root), '--config', str(config), '--state-dir', str(tmp_path / 'state'), '--receipt', str(tmp_path / 'receipt.json'), '--kubeconfig', str(tmp_path / 'unused'), '--arch', 'amd64', '--approve', '--expect-digest', 'a' * 64])
+    with pytest.raises(SystemExit) as exit:
+        product.main()
+    assert exit.value.code == 0
+    assert calls[0][:2] == [str(root / 'pillars-installer'), 'install']
+    assert calls[0][-3:] == ['--approve', '--expect-digest', 'a' * 64]
+    assert environments[0]['PILLARS_BUNDLE_CACHE_DIR'] == str(root / 'bundle-cache')
+
+
+@pytest.mark.parametrize('program', product.NATIVE_PROGRAMS)
+def test_native_metadata_must_match_the_manifest_for_each_program(tmp_path, assets, monkeypatch, program):
+    metadata = json.loads(assets['release.json'])
+    next(x for x in metadata['nativeAssets'] if x['program'] == program)['sha256'] = '0' * 64
+    assets['release.json'] = json.dumps(metadata).encode()
+    sums = ''.join(product.sha(value) + '  ' + name + '\n' for name, value in assets.items() if name != 'SHA256SUMS').encode()
+    assets['SHA256SUMS'] = sums; monkeypatch.setattr(product, 'MANIFEST_SHA', product.sha(sums))
+    with pytest.raises(ValueError, match='declaration'):
+        prepare.prepare(tmp_path / 'native', 'amd64', assets.__getitem__)
+    assert not (tmp_path / 'native').exists()

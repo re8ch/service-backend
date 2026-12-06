@@ -30,8 +30,8 @@ BINDING_SCHEMA = {'type': 'object', 'additionalProperties': False,
 def validate_binding(binding, installation_ref):
     if list(Draft202012Validator(BINDING_SCHEMA).iter_errors(binding)):
         raise ValueError('invalid reviewed installation binding')
-    if (binding['profile'] == 'legacy-adoption') == ('namespace' in binding):
-        raise ValueError('adoption is scoped by exact policy object paths; ordinary profiles require namespace')
+    if (binding['profile'] in ('legacy-adoption', 'customer')) == ('namespace' in binding):
+        raise ValueError('per-resource product profiles reject synthetic namespace scope; other profiles require namespace')
     if any(not Path(binding[key]).is_absolute() for key in ['releaseDir', 'installationDir', 'configFile', 'stateDir']):
         raise ValueError('reviewed binding paths must be absolute')
     if os.getenv('NETWORK_PRODUCT_NATIVE_ONLY') == 'true':
@@ -64,6 +64,10 @@ def call(service, args):
             raise ValueError()
         if binding['profile'] == 'legacy-adoption':
             if config.get('policy', {}).get('targetUID') != binding['targetUID']:
+                raise ValueError()
+        elif binding['profile'] == 'customer':
+            customer = config.get('customer')
+            if not isinstance(customer, dict) or customer.get('targetUID') != binding['targetUID']:
                 raise ValueError()
         elif config.get('namespace', 'pillars-system') != binding['namespace']:
             raise ValueError()

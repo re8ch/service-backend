@@ -47,6 +47,8 @@ def prepare(destination, arch, read=None):
         root.mkdir()
         (root / 'SHA256SUMS').write_bytes(sums)
         def asset(name):
+            if name not in entries:
+                raise ValueError('reviewed release asset missing: ' + name)
             data = read(name)
             if product.sha(data) != entries[name]:
                 raise ValueError('release asset digest mismatch: ' + name)
@@ -66,11 +68,9 @@ def prepare(destination, arch, read=None):
                     raise ValueError('unexpected native archive contents')
                 for member in members:
                     (root / member.name).write_bytes(tar.extractfile(member).read())
-        native_asset('pillars-installer')
-        adoption = 'pillars-adoption-linux-' + arch + '.tar.gz' in entries
-        if adoption:
-            native_asset('pillars-adoption')
-            product.verified_adoption_binary(root, root, arch)
+        for program in product.NATIVE_PROGRAMS:
+            native_asset(program)
+            product.verified_native_binary(root, root, arch, program)
         asset('profiles.tar.gz')
         with tarfile.open(root / 'profiles.tar.gz', 'r:gz') as tar:
             members = tar.getmembers()
@@ -108,11 +108,12 @@ def prepare(destination, arch, read=None):
                     raise ValueError('component bundle identity mismatch')
                 (root / 'bundle-cache' / (component['bundleSha256'].removeprefix('sha256:') + '.bundle.json')).write_bytes(data)
         prepared = {'release': product.RELEASE, 'sourceCommit': product.SOURCE, 'manifestSHA256': product.MANIFEST_SHA,
-                    'architecture': arch, 'adoptionAssetAvailable': adoption, 'nativeSHA256': product.sha((root / 'pillars-installer').read_bytes()),
+                    'architecture': arch, 'adoptionAssetAvailable': True, 'taskAssetAvailable': True,
+                    'nativePrograms': {name: product.sha((root / name).read_bytes()) for name in product.NATIVE_PROGRAMS}, 'nativeSHA256': product.sha((root / 'pillars-installer').read_bytes()),
                     'catalogSHA256': entries['profiles/lock.json'], 'bundleCount': sum(bool(x.get('bundleUrl')) for x in catalog['components'])}
         (root / 'prepared.json').write_text(json.dumps(prepared, sort_keys=True) + '\n')
         for path in root.rglob('*'):
-            path.chmod(0o555 if path.is_dir() else (0o555 if path.name in ('pillars-installer', 'pillars-adoption') else 0o444))
+            path.chmod(0o555 if path.is_dir() else (0o555 if path.name in product.NATIVE_PROGRAMS else 0o444))
         root.rename(destination)
         destination.chmod(0o555)
     return prepared
