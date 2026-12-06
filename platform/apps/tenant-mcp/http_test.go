@@ -651,7 +651,8 @@ func TestPublicTenantPluginRoutePublishesBoundedToolsAndExactOAuthResource(t *te
 	if len(names) == 0 || !names["tenant_access_status"] || !names["tenant_self_service_capabilities"] {
 		t.Fatalf("reviewed plugin tools are missing: %v", names)
 	}
-	if len(names) > 40 {
+	// Two reviewed product aliases supplement the existing forty-tool catalog.
+	if len(names) > 42 {
 		t.Fatalf("reviewed plugin tool catalog exceeds the client-safe bound: %d", len(names))
 	}
 	for name := range names {
@@ -667,6 +668,9 @@ func TestPublicTenantPluginRoutePublishesBoundedToolsAndExactOAuthResource(t *te
 }
 
 func isLegacyPublicProviderTool(name string) bool {
+	if name == "platform_network_product_capabilities" || name == "platform_network_product_delivery" {
+		return false // Explicit product delegation, not the generic provider bridge.
+	}
 	return strings.HasPrefix(name, "platform_") ||
 		strings.HasPrefix(name, "grafana_") ||
 		strings.HasPrefix(name, "harbor_") ||
