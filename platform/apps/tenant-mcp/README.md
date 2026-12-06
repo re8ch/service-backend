@@ -579,3 +579,32 @@ The authority must return only active-audience, installed, Ready and published
 records. The client repeats organization and structural checks and fails closed
 on mismatches. HTTP 404 or a response with no compatibility envelope preserves
 the static catalog until the Billing list RPC lands.
+
+### Independent network product forwarding
+
+Both `/mcp` and `/plugin/mcp` publish the fixed
+`platform_network_product_capabilities` and `platform_network_product_delivery`
+aliases. Calls require a human platform administrator with active organization
+`admin`; connector service credentials may discover definitions but cannot
+invoke these operations. Capability discovery refreshes only the exact native
+`network.product.delivery` definition and returns definition/schema hashes.
+Delivery forwards an exact installation reference and plan or explicitly
+approved digest to that native operation through the existing authenticated
+provider module and audit boundary. It accepts no endpoint, credential,
+Kubernetes manifest, default installation, or backend mutation fallback.
+
+The cloud runtime must contain the product adapter and an explicitly reviewed
+installation binding for delivery to execute. Without one, the actual native
+`NETWORK_PRODUCT_UNCONFIGURED` outcome is preserved. Deploying this forwarder
+does not install a management profile into an existing platform cluster.
+
+`tenant-go-release.yml` builds and attests the tenant image. Its generated
+`operations/releases/tenant-mcp-image.yaml` promotion lock and copy-only Harbor
+promotion provide artifact evidence; they do not activate `tenant-api`.
+Runtime activation belongs to `8iops/agent-gitops`, workflow
+`.github/workflows/static-release.yml`, contract
+`contracts/agent-runtime-exact-tenant-api-manager.yaml`. The reviewed runtime
+pin and normal bounded release must follow there. Acceptance requires an
+actual authenticated Re8ch Admin `tools/list`, fresh capabilities call, and an
+unconfigured plan response through this front door after rollout; source or
+image presence alone does not establish activation.

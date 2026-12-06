@@ -12,6 +12,13 @@ ROOT = Path(__file__).parents[1]
 NODE_FIXTURE = ROOT / "tests/fixtures/synthetic-nodes.yaml"
 
 
+@pytest.fixture(autouse=True)
+def legacy_unowned_metadata(monkeypatch):
+    # These pre-existing command fixtures model unowned application objects.
+    # Product ancestry/refusal and real ownership reads have separate coverage.
+    monkeypatch.setattr(CloudPlatform, "_network_owner_read", lambda self, args, body: "{}")
+
+
 def completed(stdout="{}", returncode=0):
     return subprocess.CompletedProcess([], returncode, stdout, "")
 
