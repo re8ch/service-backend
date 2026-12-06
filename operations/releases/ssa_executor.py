@@ -159,6 +159,8 @@ def object_ref(item: dict) -> dict:
     result = {"apiVersion": item["apiVersion"], "kind": item["kind"], "name": metadata["name"]}
     if metadata.get("namespace"):
         result["namespace"] = metadata["namespace"]
+    if metadata.get("uid"):
+        result["uid"] = metadata["uid"]
     return result
 
 
@@ -431,11 +433,24 @@ class Executor:
                 argv.append("--force-conflicts")
             if dry_run:
                 argv.append("--dry-run=server")
-            argv += ["-f", "-"]
+            argv += ["-f", "-", "-o", "json"]
             for attempt in range(3 if require_existing else 1):
                 current = self.with_existing_versions([item])[0] if require_existing else item
                 try:
-                    self.command(argv, json.dumps(current), timeout=120)
+                    response = self.command(argv, json.dumps(current), timeout=120)
+                    if not dry_run:
+                        try:
+                            observed = json.loads(response.stdout)
+                            meta = observed["metadata"]
+                            if (observed["apiVersion"] != item["apiVersion"] or observed["kind"] != item["kind"]
+                                or meta.get("name") != item["metadata"]["name"]
+                                or meta.get("namespace") != item["metadata"].get("namespace")
+                                or not isinstance(meta.get("uid"), str) or not meta["uid"]
+                                or (item["metadata"].get("uid") and item["metadata"]["uid"] != meta["uid"])):
+                                raise ValueError()
+                            item["metadata"]["uid"] = meta["uid"]
+                        except (ValueError, KeyError, TypeError):
+                            raise Rejected("SSA returned no matching server object identity") from None
                     self.record_job_ssa(item, dry_run, "accepted")
                     break
                 except subprocess.TimeoutExpired:
@@ -533,6 +548,8 @@ class Executor:
 
     def delete_bound(self, ref: dict) -> None:
         """One CAS deletion; never refresh preconditions or retry a changed name."""
+        if not isinstance(ref.get("uid"), str) or not ref["uid"]:
+            raise Rejected("legacy accepted object has no UID; explicit reapply/adoption required")
         api, kind, name = ref["apiVersion"], ref["kind"], ref["name"]
         namespace = ref.get("namespace")
         discovery = "/apis/" + api if "/" in api else "/api/" + api
@@ -912,7 +929,7 @@ class Executor:
                 "payloadDigest": operation["bundle"]["payloadDigest"],
                 "appliedDigest": operation["bundle"]["digest"],
                 "healthyDigest": operation["bundle"]["digest"], "inventoryDigest": manifest["inventoryDigest"],
-                "inventory": manifest["inventory"], "objectRefs": [object_ref(item) for item in objects],
+                "inventory": manifest["inventory"], "objectRefs": [object_ref(by_identity[object_identity(item)]) for item in objects],
                 "history": history, "sequence": operation["sequence"],
                 "updatedAt": self.now().isoformat(), "blocked": False,
             }

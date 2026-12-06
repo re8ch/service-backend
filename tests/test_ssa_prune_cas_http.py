@@ -16,9 +16,9 @@ sys.path.insert(0,str(ROOT/'operations/releases'))
 SPEC=importlib.util.spec_from_file_location('prune_cas_executor',ROOT/'operations/releases/ssa_executor.py')
 module=importlib.util.module_from_spec(SPEC);SPEC.loader.exec_module(module)
 
-@pytest.mark.parametrize('change',['none','uid','version','missing','missing_uid'])
+@pytest.mark.parametrize('change',['none','uid','version','missing','missing_uid','before_get','no_prior_uid'])
 def test_actual_kubectl_prune_uses_server_side_preconditions(tmp_path,monkeypatch,change):
-    received=[];deletes=[];state={'uid':'original-uid','resourceVersion':'42','deleted':False}
+    received=[];deletes=[];state={'uid':'replacement-uid' if change=='before_get' else 'original-uid','resourceVersion':'42','deleted':False}
     class API(BaseHTTPRequestHandler):
         def log_message(self,*args):pass
         def send(self,status,obj):
@@ -57,13 +57,13 @@ def test_actual_kubectl_prune_uses_server_side_preconditions(tmp_path,monkeypatc
     monkeypatch.setenv('KUBECONFIG',str(config))
     for key in ('ACTIONS_ID_TOKEN_REQUEST_URL','ACTIONS_ID_TOKEN_REQUEST_TOKEN','EXECUTOR_AUDIENCE'):monkeypatch.delenv(key,raising=False)
     contract={'spec':{'lifecycle':{'prune':True,'deletionAllowlist':['apps/Deployment/mail-system/demo'],'protectedKinds':[]}}}
-    previous={'inventory':['apps/Deployment/mail-system/demo'],'objectRefs':[{'apiVersion':'apps/v1','kind':'Deployment','name':'demo','namespace':'mail-system'}]}
+    previous={'inventory':['apps/Deployment/mail-system/demo'],'objectRefs':[{'apiVersion':'apps/v1','kind':'Deployment','name':'demo','namespace':'mail-system',**({} if change=='no_prior_uid' else {'uid':'original-uid'})}]}
     try:
         instance=module.Executor()
-        if change in ('uid','version','missing_uid'):
+        if change in ('uid','version','missing_uid','before_get','no_prior_uid'):
             with pytest.raises(module.Rejected):instance.prune(previous,set(),contract,'reviewed-manager')
         else:instance.prune(previous,set(),contract,'reviewed-manager')
-        assert len(deletes)==(0 if change in ('missing','missing_uid') else 1)
+        assert len(deletes)==(0 if change in ('missing','missing_uid','before_get','no_prior_uid') else 1)
         if deletes:
             path,body=deletes[0]
             assert path=='/apis/apps/v1/namespaces/mail-system/deployments/demo'
