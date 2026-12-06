@@ -17,12 +17,13 @@ COPY operations/ssh-broker/runtime.py ./ssh_broker_runtime.py
 COPY operations/ssh-broker/server.py ./ssh_broker_server.py
 COPY operations/cloud-platform/anatomy_diff_operation.py ./
 COPY operations/cloud-platform/cilium_cidr_operation.py ./
-COPY operations/cloud-platform/network_native_mutations.py ./
+COPY operations/cloud-platform/network_native_mutations.py operations/cloud-platform/network_product_capability.py ./
+COPY operations/delivery/network_product.py ./
 COPY operations/cloud-platform/stalwart_admin.py operations/cloud-platform/stalwart_bootstrap.py operations/cloud-platform/stalwart_authority.py ./
 COPY operations/cloud-platform/cluster_bindings.py ./
 COPY operations/cloud-platform/transaction_journal_proxy.py operations/cloud-platform/transaction_observer.py operations/cloud-platform/transaction_live_observation.py operations/cloud-platform/transaction_consumer_runtime.py operations/cloud-platform/transaction_noop_readback.py ./
 COPY operations/cloud-platform/cluster_execution_proxy.py ./
-COPY operations/releases/http_stream.py ./
+COPY operations/releases/http_stream.py operations/releases/network_ownership.py operations/releases/network-legacy-ownership.json ./
 COPY operations/cloud-platform/network-planner/operations.json ./network-planner/operations.json
 COPY --from=network-planner /network-planner ./network-planner/network-planner
 COPY operations/plugin-capabilities/openapi/apis_anatomy.re8ch.com_v1alpha1.json ./anatomy-native-openapi.json

@@ -1,0 +1,70 @@
+"""Admin capability delegating a reviewed caller installation to the Rust owner."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from jsonschema import Draft202012Validator
+from runtime import OperationError
+
+TOOL = {
+    'name': 'network.product.delivery',
+    'description': 'Plan or reconcile one explicitly bound independent network installation. No default target or legacy SSA fallback. Reconcile requires exact reviewed digest and approval; binding must be deployed separately.',
+    'inputSchema': {'type': 'object', 'additionalProperties': False, 'properties': {
+        'installationRef': {'type': 'string', 'pattern': '^[a-z0-9][a-z0-9-]{0,62}$'},
+        'phase': {'enum': ['plan', 'reconcile']},
+        'expectedDigest': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+        'approve': {'type': 'boolean'}}, 'required': ['installationRef', 'phase']},
+    'annotations': {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': True},
+}
+
+
+def call(service, args):
+    if list(Draft202012Validator(TOOL['inputSchema']).iter_errors(args)):
+        raise OperationError('INVALID_ARGUMENT', 'invalid network product request')
+    if args['phase'] == 'reconcile' and (args.get('approve') is not True or not args.get('expectedDigest')):
+        raise OperationError('APPROVAL_REQUIRED', 'exact reviewed digest and explicit approval required')
+    if args['phase'] == 'plan' and (args.get('approve') or args.get('expectedDigest')):
+        raise OperationError('INVALID_ARGUMENT', 'plan cannot accept execution approval')
+    file = os.getenv('NETWORK_PRODUCT_BINDINGS_FILE')
+    if not file:
+        raise OperationError('NETWORK_PRODUCT_UNCONFIGURED', 'no reviewed network installation binding deployed; no default target')
+    try:
+        binding = json.loads(Path(file).read_text())['installations'][args['installationRef']]
+        # Identity remains the active service/caller binding; configuration and target
+        # must be explicitly reviewed, rather than derived from production inventory.
+        if binding['clusterRef'] != service.cluster_ref:
+            raise ValueError()
+        config = json.loads(Path(binding['configFile']).read_text())
+        if config.get('profile', 'foundation') != binding['profile'] or config.get('namespace', 'pillars-system') != binding['namespace']:
+            raise ValueError()
+        adapter = Path(__file__).with_name('network_product.py')
+        if not adapter.exists():
+            adapter = Path(__file__).parents[1] / 'delivery/network_product.py'
+        base = [sys.executable, str(adapter), '--release-dir', binding['releaseDir'], '--installation-dir', binding['installationDir'],
+                '--kubeconfig', service.kubeconfig, '--config', binding['configFile'], '--state-dir', binding['stateDir']]
+        if binding.get('dockerNetwork'):
+            base += ['--docker-network', binding['dockerNetwork']]
+        with tempfile.TemporaryDirectory(prefix='network-product-receipt-') as tmp:
+            receipt = Path(tmp) / 'receipt.json'
+            def invoke(phase, extra=()):
+                env = dict(os.environ)
+                if hasattr(service.kubeconfig, 'server_override'):
+                    env['KUBERNETES_SERVER_OVERRIDE'] = service.kubeconfig.server_override
+                result = subprocess.run([*base[:2], phase, *base[2:], '--receipt', str(receipt), *extra], env=env, capture_output=True, text=True, timeout=1800)
+                if result.returncode:
+                    raise OperationError('NETWORK_PRODUCT_FAILED', 'native product operation failed; no backend writer fallback')
+                return json.loads(receipt.read_text())
+            plan = invoke('plan')
+            if plan['targetUID'] != binding['targetUID']:
+                raise OperationError('NETWORK_PRODUCT_TARGET_CHANGED', 'live cluster UID differs from reviewed installation binding')
+            if args['phase'] == 'plan':
+                result = plan
+            else:
+                if plan['digest'] != args['expectedDigest']:
+                    raise OperationError('PLAN_DIGEST_CHANGED', 'replan and approve the current immutable network product digest')
+                result = invoke('reconcile', ['--approve', '--expect-digest', args['expectedDigest']])
+            return {'installationRef': args['installationRef'], 'clusterRef': service.cluster_ref, 'targetUID': binding['targetUID'], 'phase': args['phase'], 'productReceipt': result}
+    except (KeyError, ValueError, OSError, subprocess.SubprocessError):
+        raise OperationError('NETWORK_PRODUCT_BINDING_INVALID', 'reviewed binding or native product dependency unavailable') from None

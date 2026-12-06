@@ -84,6 +84,7 @@ MIHOMOS_BY_NAME = {tool["name"]: tool for tool in MIHOMOS_TOOLS}
 from anatomy_diff_operation import TOOL as ANATOMY_DIFF_TOOL, DELETE_TOOL as ANATOMY_DIFF_DELETE_TOOL
 from cilium_cidr_operation import TOOL as CILIUM_CIDR_TOOL, DELETE_TOOL as CILIUM_CIDR_DELETE_TOOL
 from network_native_mutations import BY_NAME as NETWORK_MUTATIONS
+from network_product_capability import TOOL as NETWORK_PRODUCT_TOOL
 from stalwart_admin import TOOLS as STALWART_ADMIN_TOOLS, BY_NAME as STALWART_ADMIN_BY_NAME
 
 GENERATED_PLUGIN_TOOLS = {
@@ -131,6 +132,7 @@ def tool_list(identity: Identity) -> list[dict[str, Any]]:
                        if name == "plugin.operation.http-check" else f"RE8CH typed operation {name}")
         result.append({"name": name, "description": description, "inputSchema": schema(properties, REQUIRED.get(name))})
     if writable:
+        result.append(NETWORK_PRODUCT_TOOL)
         result.extend(STALWART_ADMIN_TOOLS)
         result.extend(MIHOMOS_TOOLS)
         result.append(ANATOMY_DIFF_TOOL)
@@ -179,8 +181,11 @@ def authenticate(header: str, *, native_gitops: bool = False) -> Identity | None
 
 @observation.observed_phase("cloud.dispatch")
 def dispatch(service: CloudPlatform, name: str, args: dict[str, Any], identity: Identity, *, _bound=False) -> Any:
-    if name in WRITE_TOOLS | PRIVILEGED_TOOLS and ADMIN_GROUP not in identity.groups:
+    if (name in WRITE_TOOLS | PRIVILEGED_TOOLS or name == NETWORK_PRODUCT_TOOL["name"]) and ADMIN_GROUP not in identity.groups:
         raise OperationError("AUTHORIZATION_DENIED", name)
+    if name == NETWORK_PRODUCT_TOOL["name"]:
+        from network_product_capability import call
+        return call(service, args)
     if name == "clusters.list":
         return service.cluster_bindings().list()
     if name == "clusters.resolve":

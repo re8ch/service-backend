@@ -25,6 +25,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 import yaml
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "releases"))
+from network_ownership import guard_kubectl, assert_platform_writable, check_live_ownership, named_api_path, NetworkProductOwned
 import re8ch_observability as observation
 
 SECRET_KEYS = {"data", "stringData", "token", "password", "privateKey", "clientSecret"}
@@ -205,6 +208,10 @@ class CloudPlatform:
     def kubectl_exec(self, argv: list[str], *, stdin: str | None = None, timeout: int = 30) -> dict[str, Any]:
         if not argv:
             raise OperationError("INVALID_ARGUMENT", "argv must not be empty")
+        try:
+            guard_kubectl(argv, stdin, self._network_owner_read)
+        except NetworkProductOwned as error:
+            raise OperationError("NETWORK_PRODUCT_OWNS_RESOURCE", str(error)) from None
         effective_argv = list(argv)
         reviewed_takeover = self._reviewed_legacy_takeover_preview(effective_argv, stdin)
         if reviewed_takeover:
@@ -214,6 +221,12 @@ class CloudPlatform:
         if reviewed_takeover:
             result["fieldOwnershipTakeover"] = reviewed_takeover
         return result
+
+    def _network_owner_read(self, args, body):
+        result = self.kubectl_exec(args, stdin=body)
+        if result.get("exitCode") != 0:
+            raise NetworkProductOwned("ownership preflight unavailable; refusing backend write")
+        return result.get("stdout", "")
 
     def _reviewed_legacy_takeover_preview(self, argv: list[str], stdin: str | None) -> dict[str, str] | None:
         """Bridge the deployed wrapper's exact dry-run to the typed takeover policy."""
@@ -998,6 +1011,24 @@ SELECT json_build_object(
 
     def _plugin_http_request(self, method: str, path: str, body: bytes | None = None, content_type: str = "application/json") -> dict[str, Any]:
         from plugin_http_transport import request
+        if method not in {"GET", "HEAD"}:
+            try:
+                desired = json.loads(body) if body else {}
+                assert_platform_writable(desired)
+                target = path.split("?", 1)[0]
+                if method == "POST":
+                    name = (desired.get("metadata") or {}).get("name")
+                    if not name or "/" in name:
+                        raise NetworkProductOwned("native creation requires a named ownership target")
+                    target += "/" + name
+                target = named_api_path(target)
+                observed = self._plugin_http_get(target)
+                if observed["status"] == 200:
+                    check_live_ownership(json.loads(observed["body"]), self._network_owner_read)
+                elif observed["status"] != 404:
+                    raise NetworkProductOwned("ownership preflight unavailable; refusing native write")
+            except (ValueError, TypeError) as error:
+                raise OperationError("NETWORK_PRODUCT_OWNS_RESOURCE", str(error) if isinstance(error, NetworkProductOwned) else "ownership preflight invalid; refusing native write") from None
         return request(self.kubeconfig, method, path, body, content_type)
 
     def _kubectl(self, argv: list[str], stdin: str | None = None) -> dict[str, Any]:

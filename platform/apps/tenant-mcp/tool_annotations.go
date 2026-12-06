@@ -22,6 +22,10 @@ func toolAnnotations(name string) *mcp.ToolAnnotations {
 		"platform_cluster_bindings_list", "platform_kubernetes_resource_read", "platform_nodes_list", "platform_nodes_get", "platform_nodes_reachability", "ssh_broker_targets_list",
 		"tenant_catalog_session_probe", "platform_database_governance_inventory", "platform_observability_status", "platform_stalwart_status", "pg_re8ch_migration_preview":
 		readOnly = true
+	case "platform_network_product_capabilities":
+		readOnly = true
+	case "platform_network_product_delivery":
+		destructive = true
 	case "tenant_secret_metadata_list", "tenant_exposure_list", "tenant_exposure_get":
 		readOnly = true
 	case "byoc_cluster_register", "tenant_namespace_create", "service_binding_create", "tenant_human_access_issue", "harbor_artifact_scan_start", "harbor_tag_create", "oauth_application_register", "oauth_application_register_litellm", "oauth_application_register_platform_service":
