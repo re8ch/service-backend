@@ -159,6 +159,8 @@ def object_ref(item: dict) -> dict:
     result = {"apiVersion": item["apiVersion"], "kind": item["kind"], "name": metadata["name"]}
     if metadata.get("namespace"):
         result["namespace"] = metadata["namespace"]
+    if metadata.get("uid"):
+        result["uid"] = metadata["uid"]
     return result
 
 
@@ -431,11 +433,24 @@ class Executor:
                 argv.append("--force-conflicts")
             if dry_run:
                 argv.append("--dry-run=server")
-            argv += ["-f", "-"]
+            argv += ["-f", "-", "-o", "json"]
             for attempt in range(3 if require_existing else 1):
                 current = self.with_existing_versions([item])[0] if require_existing else item
                 try:
-                    self.command(argv, json.dumps(current), timeout=120)
+                    response = self.command(argv, json.dumps(current), timeout=120)
+                    if not dry_run:
+                        try:
+                            observed = json.loads(response.stdout)
+                            meta = observed["metadata"]
+                            if (observed["apiVersion"] != item["apiVersion"] or observed["kind"] != item["kind"]
+                                or meta.get("name") != item["metadata"]["name"]
+                                or meta.get("namespace") != item["metadata"].get("namespace")
+                                or not isinstance(meta.get("uid"), str) or not meta["uid"]
+                                or (item["metadata"].get("uid") and item["metadata"]["uid"] != meta["uid"])):
+                                raise ValueError()
+                            item["metadata"]["uid"] = meta["uid"]
+                        except (ValueError, KeyError, TypeError):
+                            raise Rejected("SSA returned no matching server object identity") from None
                     self.record_job_ssa(item, dry_run, "accepted")
                     break
                 except subprocess.TimeoutExpired:
@@ -531,6 +546,50 @@ class Executor:
                 return False, "; ".join(failures)[:512]
             self.sleeper(min(5, max(0, deadline - time.monotonic())))
 
+    def delete_bound(self, ref: dict) -> None:
+        """One CAS deletion; never refresh preconditions or retry a changed name."""
+        if not isinstance(ref.get("uid"), str) or not ref["uid"]:
+            raise Rejected("legacy accepted object has no UID; explicit reapply/adoption required")
+        api, kind, name = ref["apiVersion"], ref["kind"], ref["name"]
+        namespace = ref.get("namespace")
+        discovery = "/apis/" + api if "/" in api else "/api/" + api
+        resources = json.loads(self.command(["kubectl", "get", "--raw=" + discovery]).stdout)["resources"]
+        matches = [r for r in resources if r.get("kind") == kind and "/" not in r["name"]
+                   and bool(r.get("namespaced")) == bool(namespace)]
+        if len(matches) != 1:
+            raise Rejected("deletion resource discovery is ambiguous or missing")
+        resource = matches[0]["name"]
+        parts = [discovery]
+        if namespace:
+            parts += ["namespaces", urllib.parse.quote(namespace, safe="")]
+        parts += [resource, urllib.parse.quote(name, safe="")]
+        path = "/".join(parts)
+        argv = ["kubectl", "get", kind + ("." + api.split("/", 1)[0] if "/" in api else ""), name,
+                "--ignore-not-found", "-o", "json"]
+        if namespace:
+            argv += ["--namespace", namespace]
+        observed = self.command(argv).stdout.strip()
+        if not observed:
+            return
+        live = json.loads(observed)
+        metadata = live.get("metadata", {})
+        uid, version = metadata.get("uid"), metadata.get("resourceVersion")
+        if not uid or not version or metadata.get("name") != name or metadata.get("namespace") != namespace:
+            raise Rejected("deletion identity or version is missing")
+        if ref.get("uid") and ref["uid"] != uid:
+            raise Rejected("deletion target was replaced")
+        options = {"apiVersion": "v1", "kind": "DeleteOptions", "propagationPolicy": "Background",
+                   "preconditions": {"uid": uid, "resourceVersion": version}}
+        self.command(["kubectl", "delete", "--raw=" + path, "-f", "-"], json.dumps(options), timeout=120)
+        deadline = time.monotonic() + 120
+        while True:
+            current = self.command(argv).stdout.strip()
+            if not current or json.loads(current).get("metadata", {}).get("uid") != uid:
+                return  # A replacement is never another deletion target.
+            if time.monotonic() >= deadline:
+                raise Rejected("deletion accepted but original UID termination is unconfirmed")
+            self.sleeper(min(2, max(0, deadline - time.monotonic())))
+
     def prune(self, previous: dict | None, new_inventory: set[str], contract: dict, field_manager: str) -> None:
         if not previous or not contract["spec"]["lifecycle"]["prune"]:
             return
@@ -541,10 +600,7 @@ class Executor:
             ref = refs[identity]
             if identity not in allowed or ref["kind"] in PROTECTED_KINDS or ref["kind"] in set(contract["spec"]["lifecycle"]["protectedKinds"]):
                 raise Rejected(f"stale object is not deletion-authorized: {identity}")
-            manifest = {"apiVersion": ref["apiVersion"], "kind": ref["kind"], "metadata": {"name": ref["name"]}}
-            if ref.get("namespace"):
-                manifest["metadata"]["namespace"] = ref["namespace"]
-            self.command(["kubectl", "delete", "--wait=true", "-f", "-"], json.dumps(manifest), timeout=120)
+            self.delete_bound(ref)
 
     def retire_existing_objects(self, contract: dict) -> None:
         paths = {
@@ -873,7 +929,7 @@ class Executor:
                 "payloadDigest": operation["bundle"]["payloadDigest"],
                 "appliedDigest": operation["bundle"]["digest"],
                 "healthyDigest": operation["bundle"]["digest"], "inventoryDigest": manifest["inventoryDigest"],
-                "inventory": manifest["inventory"], "objectRefs": [object_ref(item) for item in objects],
+                "inventory": manifest["inventory"], "objectRefs": [object_ref(by_identity[object_identity(item)]) for item in objects],
                 "history": history, "sequence": operation["sequence"],
                 "updatedAt": self.now().isoformat(), "blocked": False,
             }

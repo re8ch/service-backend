@@ -146,7 +146,7 @@ def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tm
                     desired['metadata'].update(uid='fixed-uid',resourceVersion='1')
                     live[object_identity(desired)] = desired
                     writes.append(object_identity(desired))
-                return SimpleNamespace(stdout='{}')
+                return SimpleNamespace(stdout=json.dumps(desired))
             if argv[1] == 'patch':
                 patch = json.loads(Path(argv[-1]).read_text())
                 found = next(value for value in live.values() if value['kind'] == 'ConfigMap' and value['metadata']['name']==argv[3])

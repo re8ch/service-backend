@@ -5,6 +5,7 @@ COPY operations/cloud-platform/network-planner/ ./
 RUN go test ./... && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -o /network-planner .
 
 FROM python:3.12-alpine
+ARG TARGETARCH
 LABEL org.opencontainers.image.source="https://github.com/re8ch/service-backend"
 RUN addgroup -S re8ch && adduser -S -G re8ch -u 65532 re8ch && apk add --no-cache kubectl openssh-client
 WORKDIR /app
@@ -18,7 +19,9 @@ COPY operations/ssh-broker/server.py ./ssh_broker_server.py
 COPY operations/cloud-platform/anatomy_diff_operation.py ./
 COPY operations/cloud-platform/cilium_cidr_operation.py ./
 COPY operations/cloud-platform/network_native_mutations.py operations/cloud-platform/network_product_capability.py ./
-COPY operations/delivery/network_product.py ./
+COPY operations/delivery/network_product.py operations/delivery/prepare_network_product.py ./
+RUN python /app/prepare_network_product.py --destination /opt/pillars-network --arch "${TARGETARCH:-amd64}"
+ENV NETWORK_PRODUCT_NATIVE_ONLY=true PILLARS_BUNDLE_CACHE_DIR=/opt/pillars-network/bundle-cache
 COPY operations/cloud-platform/stalwart_admin.py operations/cloud-platform/stalwart_bootstrap.py operations/cloud-platform/stalwart_authority.py ./
 COPY operations/cloud-platform/cluster_bindings.py ./
 COPY operations/cloud-platform/transaction_journal_proxy.py operations/cloud-platform/transaction_observer.py operations/cloud-platform/transaction_live_observation.py operations/cloud-platform/transaction_consumer_runtime.py operations/cloud-platform/transaction_noop_readback.py ./
