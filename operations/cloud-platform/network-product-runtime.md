@@ -76,3 +76,31 @@ files and stable state must be deployed separately through reviewed mounts.
 Caller tool arguments cannot provide local file paths, credentials or a target.
 The formally published candidate.6 tuple is pinned here; source changes and
 asset preparation do not activate a binding or establish production readiness.
+
+## Existing RE8CH customer activation
+
+`platform/cloud-platform/network-product-bootstrap.yaml` seeds only the exact
+reviewed binding ConfigMap and the dedicated `cephfs-r640` ReadWriteMany state
+claim. Apply these through the existing platform bootstrap authority before the
+runtime rollout; they are deliberately outside the update-only main-domain
+release inventory. The native product's existing installation record and recipe
+remain its authority. This bootstrap does not create or adopt network objects.
+
+An independently prepared `network-product-customer-re8ch` Secret holds the
+customer configuration and referenced recipe/catalog files, with paths rooted
+at `/etc/re8ch-network-product`. It contains no kubeconfig or replacement
+identity. The public binding template is empty; generate the actual customer
+identity mapping only inside the private bootstrap environment. Preserve the recipe bytes, target UID, record UID and configured
+baseline commitments. Copy the existing completed native state/history to
+`/var/lib/pillars-network/pillars-re8ch-network` without changing its contents,
+set its owner to the runtime UID 65532, and retain mode 0700. Quiesce the former
+local invocation before this state transfer and leave it stopped after the
+consumer is activated; the product remains the only resource writer.
+
+Before activation, verify atomic `.writer-claim` exclusion across two pods on
+the actual shared claim, clean owner-token release, and rejection of a stale
+claim without deleting native production state. Confirm both runtime replicas
+mount the same claim. Then invoke the authenticated `network.product.delivery`
+plan, approve exactly its digest, reconcile, and read back the native receipt and
+installation record. API, native completion, persistent state and cluster
+resource evidence are separate acceptance conditions.
