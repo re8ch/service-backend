@@ -11,6 +11,7 @@ rules:
       - ssa-state-agent-runtime-exact-catalog-runtime-manager
       - ssa-state-agent-runtime-exact-tenant-service-api-manager
       - ssa-state-agent-runtime-exact-doubao-auth
+      - ssa-state-agent-runtime-exact-eighti-runtime
     verbs: [get, patch, update]
   - apiGroups: [""]
     resources: [configmaps]
@@ -29,6 +30,7 @@ rules:
       - agent-runtime-exact-catalog-runtime-manager
       - agent-runtime-exact-tenant-service-api-manager
       - agent-runtime-exact-doubao-auth
+      - agent-runtime-exact-eighti-runtime
       - agent-runtime-domain-tenant-infrastructure
       - observability-chart-birfucate-metering-agent-federation
     verbs: [get, patch, update, escalate, bind]
@@ -42,6 +44,7 @@ rules:
       - agent-runtime-exact-catalog-runtime-manager
       - agent-runtime-exact-tenant-service-api-manager
       - agent-runtime-exact-doubao-auth
+      - agent-runtime-exact-eighti-runtime
     verbs: [get, patch, update]
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [rolebindings]

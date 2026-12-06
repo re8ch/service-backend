@@ -12,6 +12,7 @@ EXACT_PROFILES = {
     'catalog-runtime-exact-access': 'agent-runtime-exact-catalog-runtime-manager',
     'tenant-service-api-exact-access': 'agent-runtime-exact-tenant-service-api-manager',
     'doubao-auth-exact-access': 'agent-runtime-exact-doubao-auth',
+    'eighti-runtime-exact-access': 'agent-runtime-exact-eighti-runtime',
 }
 ALL_PROFILES = ('seed-access', 'tenant-plugin-route', *EXACT_PROFILES, 'pg-re8ch-credential-access', 'pg-re8ch-admin-credential-access')
 DOMAIN_ACCESS_PROFILE = 'agent-domain-access'
@@ -22,7 +23,7 @@ ALL_PROFILES = (*ALL_PROFILES, DOMAIN_ACCESS_PROFILE, AGENT_FEDERATION_ACCESS_PR
 
 def test_bootstrap_workflow_uses_signed_bounded_ssa_profiles_only():
     text=(ROOT/'.github/workflows/tenant-platform-bootstrap.yml').read_text()
-    assert ('options: [seed-access, tenant-plugin-route, pg-re8ch-exact-access, pg-re8ch-credential-access, pg-re8ch-admin-credential-access, '
+    assert ('options: [eighti-runtime-exact-access, seed-access, tenant-plugin-route, pg-re8ch-exact-access, pg-re8ch-credential-access, pg-re8ch-admin-credential-access, '
             'catalog-runtime-exact-access, tenant-service-api-exact-access, doubao-auth-exact-access, '
                 'agent-domain-access, agent-federation-access, toolhive-domain-access, mailbox-adoption-read]') in text
     assert 'platform-bootstrap-tenant-infrastructure' in text
@@ -82,7 +83,9 @@ def test_bootstrap_profiles_are_exact_and_credential_safe():
             assert secret['type'] == 'Opaque'
             assert 'data' not in secret and 'stringData' not in secret
         delete_rules=[rule for rule in role['rules'] if 'delete' in rule['verbs']]
-        if name == 'catalog-runtime-exact-access':
+        if name == 'eighti-runtime-exact-access':
+            assert delete_rules and all(rule.get('resourceNames') == ['eighti-runtime'] for rule in delete_rules)
+        elif name == 'catalog-runtime-exact-access':
             assert delete_rules == [{
                 'apiGroups':[''], 'resources':['persistentvolumeclaims'],
                 'resourceNames':['re8ch-catalog-runtime-state'], 'verbs':['delete']}]
