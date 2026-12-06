@@ -31,11 +31,12 @@ identity and effective HTTPS endpoint. No token is minted or copied into state,
 ConfigMaps or image layers. A fresh native plan must match the bound target UID;
 reconciliation still requires its exact digest and explicit approval.
 
-A future re8ch adoption binding must use live target UID
-`2c164582-6b3f-4331-86f7-e6716232d299` and a separately released, explicit `legacy-adoption`
-profile. `management` is not a migration fallback. The current reviewed
-candidate.1 supports foundation/management/edge only and does not authorize
-adoption. Do not deploy a fabricated adoption binding for that release.
+The reviewed `installer-v0.1.0-candidate.3` tuple publishes explicit customer and
+legacy-adoption capabilities. The checksum manifest is the trust anchor;
+`release.json` binds source, images and all three native programs. Prepare checks
+installer, task and adoption archives and extracted bytes for the selected
+architecture and stores each executable read-only. This does not create or
+activate a production binding. `management` is never a migration fallback.
 `legacy-adoption` selects the separately published and hash-verified
 `pillars-adoption` binary with native `plan`/`reconcile` commands and the same
 explicit approved digest; missing assets fail closed before credential
@@ -57,9 +58,9 @@ The image also prepares `/opt/pillars-network/bundle-cache` with exactly the
 catalog digest (without `sha256:`) plus `.bundle.json` as each filename and sets
 `PILLARS_BUNDLE_CACHE_DIR` to that read-only directory. The product owns cache
 validation and must fail closed on missing or corrupt content; do not rewrite
-the signed catalog or enable local-only mode. The current reviewed candidate.1
-does not consume that cache and still fetches HTTPS URLs. The cache-enabled
-adoption product release must be pinned before claiming offline delivery.
+the signed catalog or enable local-only mode. The reviewed candidate.3 consumes this cache. Both the image environment and
+the native subprocess explicitly select the verified read-only cache; runtime
+customer recipe artifacts remain separately mounted customer-owned inputs.
 
 Activation requires a new formal cloud image build/attestation/Harbor digest,
 reviewed exact runtime pin, explicit mounted binding/config and persistent state,
@@ -73,6 +74,5 @@ the product before that approval.
 never `pillars-adoption` or a backend SSA writer. Its explicit recipe/catalog
 files and stable state must be deployed separately through reviewed mounts.
 Caller tool arguments cannot provide local file paths, credentials or a target.
-This routing support does not activate a binding: candidate.1 does not implement
-customer mode. Review and pin the formally published customer-capable product
-tuple before claiming runtime support; no future release digest is guessed here.
+The formally published candidate.3 tuple is pinned here; source changes and
+asset preparation do not activate a binding or establish production readiness.
