@@ -26,15 +26,17 @@ spec:
                 topologyKey: kubernetes.io/hostname
       containers:
         - name: runtime
-          image: registry.re8ch.com/functions-shared/re8ch-cloud-platform@sha256:60ec8c028c827ebcf5c98078e49476a9a1779c1cc62819c10128e8d15b4d5835
+          image: registry.re8ch.com/functions-shared/re8ch-cloud-platform@sha256:81ad6af60e3cc89b7573ac24377fd4555e3d59fdbadd23d9f8e8d8bd827277a4
           ports: [{name: mcp, containerPort: 19443}]
           env:
             - {name: SENTRY_DSN, value: "https://2b6b17d602c68bbb6789de55c05afa1a@o4509349085577216.ingest.us.sentry.io/4509349088985088"}
             - {name: SENTRY_ENVIRONMENT, value: production}
-            - {name: SENTRY_RELEASE, value: re8ch-cloud-platform@5e6ee7f8ba300fba6ffeedfaee74eab9efbe78a9}
+            - {name: SENTRY_RELEASE, value: re8ch-cloud-platform@964d029886b040f0e465c0438f63929078c4af03}
             - {name: CONFIG_ROOT, value: /etc/re8ch-platform}
             - {name: KUBECONFIG, value: /etc/re8ch-platform/kubeconfig}
             - {name: KUBERNETES_SERVER_OVERRIDE, value: "https://10.250.0.147:6443"}
+            - {name: NETWORK_PRODUCT_NATIVE_ONLY, value: "true"}
+            - {name: NETWORK_PRODUCT_BINDINGS_FILE, value: /etc/re8ch-network-product/bindings.json}
             - {name: CLUSTER_BINDINGS_FILE, value: /etc/re8ch-cluster-bindings/cluster-bindings.json}
             - {name: WORKSPACE_ROOT, value: /srv/service-backend}
             - {name: GITOPS_TRANSACTION_ORIGIN, value: "http://re8ch-release-journal.ai-operations.svc.cluster.local:19443"}
@@ -53,6 +55,8 @@ spec:
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true, capabilities: {drop: [ALL]}}
           resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: 500m, memory: 512Mi}}
           volumeMounts:
+            - {name: network-product-config, mountPath: /etc/re8ch-network-product, readOnly: true}
+            - {name: network-product-state, mountPath: /var/lib/pillars-network}
             - {name: cluster-bindings, mountPath: /etc/re8ch-cluster-bindings, readOnly: true}
             - {name: cluster-binding-identity, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
             - {name: stalwart-bootstrap-config, mountPath: /etc/stalwart-bootstrap/config, readOnly: true}
@@ -63,6 +67,13 @@ spec:
             - {name: kubeconfig, mountPath: /etc/re8ch-platform/kubeconfig, subPath: kubeconfig, readOnly: true}
             - {name: infrastructure-contracts, mountPath: /etc/re8ch-platform/infrastructure, readOnly: true}
       volumes:
+        - {name: network-product-state, persistentVolumeClaim: {claimName: network-product-state}}
+        - name: network-product-config
+          projected:
+            defaultMode: 288
+            sources:
+              - configMap: {name: network-product-bindings}
+              - secret: {name: network-product-customer-re8ch}
         - {name: cluster-bindings, configMap: {name: cloud-cluster-bindings}}
         - name: cluster-binding-identity
           projected:

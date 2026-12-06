@@ -1,0 +1,14 @@
+# Seed through the reviewed platform bootstrap identity before runtime activation.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: network-product-bindings, namespace: ai-operations}
+data:
+  bindings.json: '{"installations":{}}'
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: network-product-state, namespace: ai-operations}
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: cephfs-r640
+  resources: {requests: {storage: 1Gi}}
