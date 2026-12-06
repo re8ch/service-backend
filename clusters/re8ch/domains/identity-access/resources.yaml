@@ -8205,6 +8205,30 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
+  name: ledger-postgrest-ro
+  namespace: re8ch-ledger
+spec:
+  clusterIP: None
+  ports:
+  - name: http
+    port: 3080
+    protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ledger-postgrest-rw
+  namespace: re8ch-ledger
+spec:
+  clusterIP: None
+  ports:
+  - name: http
+    port: 3080
+    protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
   labels:
     ledger.re8ch.com/routing: local-edge
     saas.re8ch.com/product: ledger
@@ -18215,6 +18239,51 @@ ports:
   port: 24443
   protocol: TCP
 ---
+addressType: IPv4
+apiVersion: discovery.k8s.io/v1
+endpoints:
+- addresses:
+  - 10.181.22.79
+  conditions:
+    ready: true
+  zone: shanghai
+- addresses:
+  - 10.181.22.47
+  conditions:
+    ready: true
+  zone: guangzhou
+kind: EndpointSlice
+metadata:
+  labels:
+    endpointslice.kubernetes.io/managed-by: re8ch-gitops
+    kubernetes.io/service-name: ledger-postgrest-ro
+  name: ledger-postgrest-ro
+  namespace: re8ch-ledger
+ports:
+- name: http
+  port: 3080
+  protocol: TCP
+---
+addressType: IPv4
+apiVersion: discovery.k8s.io/v1
+endpoints:
+- addresses:
+  - 10.181.22.186
+  conditions:
+    ready: true
+  zone: shanghai
+kind: EndpointSlice
+metadata:
+  labels:
+    endpointslice.kubernetes.io/managed-by: re8ch-gitops
+    kubernetes.io/service-name: ledger-postgrest-rw
+  name: ledger-postgrest-rw
+  namespace: re8ch-ledger
+ports:
+- name: http
+  port: 3080
+  protocol: TCP
+---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -18950,6 +19019,87 @@ spec:
     - path:
         type: PathPrefix
         value: /
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ledger-postgrest-ro
+  namespace: re8ch-ledger
+spec:
+  hostnames:
+  - db-ro.re8ch.com
+  parentRefs:
+  - name: re8ch-gateway-canary
+    namespace: kube-system
+    sectionName: db-ro-https
+  - name: re8ch-region-loudi
+    namespace: kube-system
+    sectionName: db-ro-https
+  - name: re8ch-region-guangzhou
+    namespace: kube-system
+    sectionName: db-ro-https
+  - name: re8ch-region-shanghai
+    namespace: kube-system
+    sectionName: db-ro-https
+  - name: re8ch-region-hangzhou-nuclio
+    namespace: kube-system
+    sectionName: db-ro-https
+  - name: re8ch-region-shanghai-nuclio
+    namespace: kube-system
+    sectionName: db-ro-https
+  rules:
+  - backendRefs:
+    - name: ledger-postgrest-ro
+      port: 3080
+    matches:
+    - method: GET
+      path:
+        type: PathPrefix
+        value: /ledger
+    - method: HEAD
+      path:
+        type: PathPrefix
+        value: /ledger
+    - method: OPTIONS
+      path:
+        type: PathPrefix
+        value: /ledger
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ledger-postgrest-rw
+  namespace: re8ch-ledger
+spec:
+  hostnames:
+  - db-rw.re8ch.com
+  parentRefs:
+  - name: re8ch-gateway-canary
+    namespace: kube-system
+    sectionName: db-rw-https
+  - name: re8ch-region-loudi
+    namespace: kube-system
+    sectionName: db-rw-https
+  - name: re8ch-region-guangzhou
+    namespace: kube-system
+    sectionName: db-rw-https
+  - name: re8ch-region-shanghai
+    namespace: kube-system
+    sectionName: db-rw-https
+  - name: re8ch-region-hangzhou-nuclio
+    namespace: kube-system
+    sectionName: db-rw-https
+  - name: re8ch-region-shanghai-nuclio
+    namespace: kube-system
+    sectionName: db-rw-https
+  rules:
+  - backendRefs:
+    - name: ledger-postgrest-rw
+      port: 3080
+    matches:
+    - path:
+        type: PathPrefix
+        value: /ledger
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
