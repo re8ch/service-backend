@@ -13,14 +13,16 @@ import json
 import os
 from pathlib import Path
 import platform
+import stat
 import subprocess
 import tarfile
 
-RELEASE = 'installer-v0.1.0-candidate.1'
-SOURCE = '503142c1329a46ac783134026a068fc803214219'
-MANIFEST_SHA = '23fd9369e683776dbd65afb4f46e8bdc19adc3e3b8a7056e7243113d17112309'
-INSTALLER = 'ghcr.io/pillars-infra/pillars-installer@sha256:1fc7715dff2979c2b51e01d7b053a00943af0a101041cf1aba554c8184ffad6e'
-TASK = 'ghcr.io/pillars-infra/pillars-task@sha256:d378bba5966c862f764fd81495424b1664efa8728a1f98cedcd8c0ec30797fce'
+RELEASE = 'installer-v0.1.0-candidate.3'
+SOURCE = '9e77eb25e39c74686d67f3755974340064b39c3f'
+MANIFEST_SHA = '66e9a69bd296776bb015e30ff0a6bee92acab71a39d11728ba7f600ad8f94e2f'
+INSTALLER = 'ghcr.io/pillars-infra/pillars-installer@sha256:35bf3309c1fe61695c9b6bba083bc10174d19286200f396e606c7ef0708d356b'
+TASK = 'ghcr.io/pillars-infra/pillars-task@sha256:e9be017febde70eef527010f674a281b61c65b0164df5a81a9017b53d0ad7eb7'
+NATIVE_PROGRAMS = ('pillars-installer', 'pillars-task', 'pillars-adoption')
 
 
 def sha(data):
@@ -43,13 +45,14 @@ def verified_release(root, installation, arch):
     if (sha((root / 'release.json').read_bytes()) != expected['release.json'] or metadata['release'] != RELEASE
             or metadata['sourceCommit'] != SOURCE or metadata['installerImage'] != INSTALLER or metadata['taskImage'] != TASK):
         raise ValueError('release identity differs from reviewed tuple')
-    archive = installation / ('pillars-installer-linux-' + arch + '.tar.gz')
-    if sha(archive.read_bytes()) != expected[archive.name]:
-        raise ValueError('native archive digest mismatch')
-    with tarfile.open(archive, 'r:gz') as tar:
-        members = [m for m in tar if m.isfile() and Path(m.name).name == 'pillars-installer']
-        if len(members) != 1 or tar.extractfile(members[0]).read() != (installation / 'pillars-installer').read_bytes():
-            raise ValueError('native binary differs from verified archive')
+    if metadata.get('customerProfile') != 'customer' or metadata.get('adoptionProfile') != 'legacy-adoption':
+        raise ValueError('reviewed release lacks explicit customer/adoption capabilities')
+    for program in NATIVE_PROGRAMS:
+        archive = program + '-linux-' + arch + '.tar.gz'
+        declared = [x for x in metadata.get('nativeAssets', []) if x.get('program') == program and x.get('os') == 'linux' and x.get('architecture') == arch]
+        if len(declared) != 1 or declared[0].get('asset') != archive or declared[0].get('sha256') != expected.get(archive):
+            raise ValueError('native asset declaration differs from reviewed manifest')
+        verified_native_binary(root, installation, arch, program)
     lock = installation / 'profiles/lock.json'
     if sha(lock.read_bytes()) != expected['profiles/lock.json']:
         raise ValueError('catalog digest mismatch')
@@ -64,6 +67,36 @@ def verified_release(root, installation, arch):
             if component['bundleSha256'] != 'sha256:' + expected[name]:
                 raise ValueError('bundle digest differs from reviewed manifest')
     return expected['profiles/lock.json']
+
+
+def verified_native_binary(root, installation, arch, program):
+    if program not in NATIVE_PROGRAMS:
+        raise ValueError('unsupported native program')
+    manifest = (root / 'SHA256SUMS').read_bytes()
+    if sha(manifest) != MANIFEST_SHA:
+        raise ValueError('release manifest differs from reviewed digest')
+    expected = {}
+    for line in manifest.decode().splitlines():
+        digest, name = line.split(None, 1)
+        if name in expected:
+            raise ValueError('duplicate manifest entry')
+        expected[name] = digest
+    archive = installation / (program + '-linux-' + arch + '.tar.gz')
+    if archive.name not in expected or not archive.is_file() or sha(archive.read_bytes()) != expected[archive.name]:
+        raise ValueError('reviewed native asset unavailable or digest mismatch; no installer fallback')
+    with tarfile.open(archive, 'r:gz') as tar:
+        members = tar.getmembers()
+        if sorted(x.name for x in members) != ['LICENSE', program] or any(not x.isfile() for x in members):
+            raise ValueError('unexpected native archive contents')
+        binary = next(x for x in members if x.name == program)
+        if tar.extractfile(binary).read() != (installation / program).read_bytes():
+            raise ValueError('native binary differs from verified archive')
+    return installation / program
+
+
+def verified_adoption_binary(root, installation, arch):
+    # One-time adoption is a distinct owner program, never ordinary install fallback.
+    return verified_native_binary(root, installation, arch, 'pillars-adoption')
 
 
 def project_kubeconfig(path, server_override=''):
@@ -133,6 +166,12 @@ def main():
     config = json.loads(a.config.read_text())
     if 'kubeconfig' in config:
         p.error('credentials belong in caller kubeconfig file')
+    adoption = config.get('profile') == 'legacy-adoption'
+    program = 'pillars-adoption' if adoption else 'pillars-installer'
+    if adoption:
+        verified_adoption_binary(a.release_dir.resolve(), a.installation_dir.resolve(), a.arch)
+        if a.docker_network:
+            p.error('adoption requires native runtime; no Docker-host execution')
     effective_server = getattr(a.kubeconfig, 'server_override', os.environ.get('KUBERNETES_SERVER_OVERRIDE', ''))
     projected = project_kubeconfig(a.kubeconfig, effective_server)
     with tempfile.TemporaryDirectory(prefix='network-product-identity-') as directory:
@@ -141,22 +180,24 @@ def main():
         with os.fdopen(descriptor, 'wb') as stream:
             stream.write(projected)
         a.kubeconfig = private
-        native = ['plan' if a.action == 'plan' else 'install']
+        native = ['plan' if a.action == 'plan' else ('reconcile' if adoption else 'install')]
         a.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if a.state_dir.is_symlink() or stat.S_IMODE(a.state_dir.stat().st_mode) & 0o077:
+            raise ValueError('native state directory must be private, mode 0700')
         a.receipt.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         if a.docker_network:
             # The caller chooses identity and target. Mount exact files, never the platform inventory.
             cmd = ['docker', 'run', '--rm', '--network', a.docker_network, '--entrypoint', '/native/pillars-installer',
-                   '-e', 'PILLARS_PROFILE_LOCK=/native/profiles/lock.json', '-e', 'PILLARS_PROFILE_LOCK_SHA256=' + lock_sha,
+                   '-e', 'PILLARS_BUNDLE_CACHE_DIR=/native/bundle-cache', '-e', 'PILLARS_PROFILE_LOCK=/native/profiles/lock.json', '-e', 'PILLARS_PROFILE_LOCK_SHA256=' + lock_sha,
                    '-v', str(a.installation_dir.resolve()) + ':/native:ro',
                    '-v', str(a.kubeconfig.resolve()) + ':/caller/kubeconfig:ro', '-v', str(a.config.resolve()) + ':/caller/config.json:ro',
                    '-v', str(a.state_dir.resolve()) + ':/state', '-v', str(a.receipt.parent.resolve()) + ':/receipt', INSTALLER,
                    *native, '--kubeconfig', '/caller/kubeconfig', '--config', '/caller/config.json', '--state-dir', '/state', '--receipt', '/receipt/' + a.receipt.name]
         else:
-            cmd = [str(a.installation_dir.resolve() / 'pillars-installer'), *native, '--kubeconfig', str(a.kubeconfig.resolve()), '--config', str(a.config.resolve()), '--state-dir', str(a.state_dir.resolve()), '--receipt', str(a.receipt.resolve())]
+            cmd = [str(a.installation_dir.resolve() / program), *native, '--kubeconfig', str(a.kubeconfig.resolve()), '--config', str(a.config.resolve()), '--state-dir', str(a.state_dir.resolve()), '--receipt', str(a.receipt.resolve())]
         if a.action == 'reconcile':
             cmd += ['--approve', '--expect-digest', a.expect_digest]
-        env = dict(os.environ, PILLARS_PROFILE_LOCK=str(a.installation_dir.resolve() / 'profiles/lock.json'), PILLARS_PROFILE_LOCK_SHA256=lock_sha)
+        env = dict(os.environ, PILLARS_PROFILE_LOCK=str(a.installation_dir.resolve() / 'profiles/lock.json'), PILLARS_PROFILE_LOCK_SHA256=lock_sha, PILLARS_BUNDLE_CACHE_DIR=str(a.installation_dir.resolve() / 'bundle-cache'))
         result = subprocess.run(cmd, env=env, check=False)
         raise SystemExit(result.returncode)
 
