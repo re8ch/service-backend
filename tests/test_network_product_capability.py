@@ -34,3 +34,24 @@ def test_caller_cannot_supply_local_paths_or_credentials():
     with pytest.raises(OperationError) as error:
         call(service(), {'installationRef': 'lab', 'phase': 'plan', 'kubeconfig': '/arbitrary'})
     assert error.value.code == 'INVALID_ARGUMENT'
+
+
+def test_formal_native_binding_has_only_fixed_image_and_mounted_paths(monkeypatch):
+    from network_product_capability import validate_binding
+    monkeypatch.setenv('NETWORK_PRODUCT_NATIVE_ONLY', 'true')
+    binding = {'clusterRef': 're8ch', 'targetUID': '2c164582-6b3f-4331-86f7-e6716232d299', 'profile': 'production-adoption', 'namespace': 'network-system',
+               'releaseDir': '/opt/pillars-network', 'installationDir': '/opt/pillars-network', 'configFile': '/etc/re8ch-network-product/re8ch-adoption.json', 'stateDir': '/var/lib/pillars-network/re8ch-adoption'}
+    assert validate_binding(binding, 're8ch-adoption') == binding
+    for changed in ({'dockerNetwork': 'kind'}, {'installationDir': '/tmp/native'}, {'stateDir': '/tmp/state'}, {'configFile': '/arbitrary'}, {'credential': 'must-not-be-used'}):
+        with pytest.raises(ValueError):
+            validate_binding({**binding, **changed}, 're8ch-adoption')
+
+
+def test_adoption_binding_uses_exact_object_policy_scope_not_namespace(monkeypatch):
+    from network_product_capability import validate_binding
+    binding = {'clusterRef': 're8ch', 'targetUID': '2c164582-6b3f-4331-86f7-e6716232d299', 'profile': 'legacy-adoption',
+               'releaseDir': '/opt/pillars-network', 'installationDir': '/opt/pillars-network', 'configFile': '/etc/re8ch-network-product/re8ch-adoption.json', 'stateDir': '/var/lib/pillars-network/re8ch-adoption'}
+    monkeypatch.setenv('NETWORK_PRODUCT_NATIVE_ONLY', 'true')
+    assert validate_binding(binding, 're8ch-adoption') == binding
+    with pytest.raises(ValueError):
+        validate_binding({**binding, 'namespace': 'invented-scope'}, 're8ch-adoption')
