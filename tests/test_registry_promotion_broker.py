@@ -1,0 +1,328 @@
+import importlib.util
+import base64
+import sqlite3
+import sys
+import json
+import os
+import socket
+import struct
+import threading
+from pathlib import Path
+
+import pytest
+
+
+PATH = Path(__file__).parents[1] / "operations/registry-promotion-broker/registry_promotion_runtime.py"
+SPEC = importlib.util.spec_from_file_location("registry_promotion_runtime", PATH)
+BROKER = importlib.util.module_from_spec(SPEC)
+assert SPEC.loader
+sys.modules[SPEC.name] = BROKER
+SPEC.loader.exec_module(BROKER)
+
+SERVER_PATH = Path(__file__).parents[1] / "operations/registry-promotion-broker/server.py"
+SERVER_SPEC = importlib.util.spec_from_file_location("registry_promotion_server", SERVER_PATH)
+SERVER = importlib.util.module_from_spec(SERVER_SPEC)
+assert SERVER_SPEC.loader
+sys.modules[SERVER_SPEC.name] = SERVER
+SERVER_SPEC.loader.exec_module(SERVER)
+
+CLIENT_PATH = Path(__file__).parents[1] / "operations/releases/registry_promotion_client.py"
+CLIENT_SPEC = importlib.util.spec_from_file_location("registry_promotion_client", CLIENT_PATH)
+CLIENT = importlib.util.module_from_spec(CLIENT_SPEC)
+assert CLIENT_SPEC.loader
+sys.modules[CLIENT_SPEC.name] = CLIENT
+CLIENT_SPEC.loader.exec_module(CLIENT)
+
+PROVIDER_PATH = Path(__file__).parents[1] / "operations/registry-promotion-broker/provider.py"
+PROVIDER_SPEC = importlib.util.spec_from_file_location("registry_promotion_provider", PROVIDER_PATH)
+PROVIDER = importlib.util.module_from_spec(PROVIDER_SPEC)
+assert PROVIDER_SPEC.loader
+sys.modules[PROVIDER_SPEC.name] = PROVIDER
+PROVIDER_SPEC.loader.exec_module(PROVIDER)
+
+SHA = "a" * 40
+DIGEST = "sha256:" + "b" * 64
+WORKFLOW = ".github/workflows/harbor-supply-chain-promote.yml"
+
+
+class Provider:
+    def __init__(self):
+        self.calls = []
+
+    def exchange(self, **request):
+        self.calls.append(request)
+        return {"token": "bounded-registry-token", "expiresAt": 1_000_300}
+
+
+def claims(**changes):
+    value = {
+        "iss": BROKER.ISSUER,
+        "aud": BROKER.AUDIENCE,
+        "repository": "re8ch/service-backend",
+        "repository_owner": "re8ch",
+        "ref": BROKER.MAIN_REF,
+        "workflow_ref": f"re8ch/service-backend/{WORKFLOW}@{BROKER.MAIN_REF}",
+        "workflow_sha": SHA,
+        "sha": SHA,
+        "environment": "production",
+        "event_name": "workflow_dispatch",
+        "ref_type": "branch",
+        "sub": "repo:re8ch/service-backend:environment:production",
+        "actor": "release-bot",
+        "actor_id": "1234",
+        "run_id": "47226944231",
+        "run_attempt": "1",
+    }
+    value.update(changes)
+    return value
+
+
+def request(**changes):
+    value = {
+        "bindingRef": "credential://harbor/re8ch/" + "c" * 32,
+        "source": "ghcr.io/re8ch/harbor-supply-chain-worker@" + DIGEST,
+        "targetRepository": "registry.re8ch.com/image/re8ch/harbor-supply-chain",
+        "idempotencyKey": "promotion-run-47226944231-1",
+        "ttlSeconds": 300,
+    }
+    value.update(changes)
+    return value
+
+
+@pytest.fixture
+def service():
+    provider = Provider()
+    policy = BROKER.IdentityPolicy("re8ch/service-backend", WORKFLOW, SHA)
+    return BROKER.PromotionBroker(sqlite3.connect(":memory:"), provider, policy,
+                                  now=lambda: 1_000_000), provider
+
+
+def authorize(service, identity=None, body=None):
+    broker, _ = service
+    identity, body = identity or claims(), body or request()
+    plan = broker.plan(identity, body)
+    return broker.apply(identity, body, plan["planHash"])
+
+
+def test_plan_apply_exchange_is_single_use_and_secret_free_at_rest(service):
+    broker, provider = service
+    created = authorize(service)
+    assert created["credentialMaterialReturned"] is False
+    result = broker.exchange(claims(), created["sessionRef"])
+    assert result["token"] == "bounded-registry-token"
+    assert result["reusableProviderCredentialReturned"] is False
+    assert provider.calls == [{
+        "binding_ref": request()["bindingRef"],
+        "target_repository": request()["targetRepository"],
+        "source_digest": DIGEST,
+        "ttl_seconds": 300,
+    }]
+    with pytest.raises(BROKER.Denied, match="session_replay"):
+        broker.exchange(claims(), created["sessionRef"])
+    stored = broker.db.execute("select request_json,identity_json from sessions").fetchone()
+    audit = "".join(row[0] for row in broker.db.execute("select receipt_json from audit"))
+    assert "bounded-registry-token" not in stored[0] + stored[1] + audit
+
+
+def test_idempotency_replays_exact_request_but_rejects_changed_digest(service):
+    first = authorize(service)
+    second = authorize(service)
+    assert second["sessionRef"] == first["sessionRef"]
+    assert second["idempotentReplay"] is True
+    changed = request(source="ghcr.io/re8ch/harbor-supply-chain-worker@sha256:" + "d" * 64)
+    plan = service[0].plan(claims(), changed)
+    with pytest.raises(BROKER.Denied, match="idempotency_conflict"):
+        service[0].apply(claims(), changed, plan["planHash"])
+
+
+@pytest.mark.parametrize(("change", "code"), [
+    ({"event_name": "pull_request"}, "identity_event_name"),
+    ({"ref": "refs/pull/12/merge"}, "identity_ref"),
+    ({"repository": "fork/service-backend"}, "identity_repository"),
+    ({"workflow_ref": "re8ch/service-backend/.github/workflows/other.yml@refs/heads/main"}, "identity_workflow_ref"),
+    ({"workflow_sha": "d" * 40}, "identity_workflow_sha"),
+    ({"environment": "preview"}, "identity_environment"),
+    ({"aud": "https://kube-api.re8ch.com"}, "identity_aud"),
+    ({"sub": "repo:fork/service-backend:environment:production"}, "identity_sub"),
+])
+def test_identity_denials_are_bounded(service, change, code):
+    with pytest.raises(BROKER.Denied, match=code):
+        service[0].plan(claims(**change), request())
+
+
+@pytest.mark.parametrize(("change", "code"), [
+    ({"bindingRef": "credential://harbor/other/" + "c" * 32}, "target_tenant"),
+    ({"source": "ghcr.io/re8ch/worker:latest"}, "source_immutable_digest"),
+    ({"targetRepository": "registry.re8ch.com/image/re8ch/worker:latest"}, "target_repository"),
+    ({"targetRepository": "registry.re8ch.com/image/other/worker"}, "target_tenant"),
+    ({"targetRepository": "registry.re8ch.com/image/re8ch/worker/../other"}, "target_repository"),
+    ({"ttlSeconds": 601}, "ttl"),
+])
+def test_request_denials_are_bounded(service, change, code):
+    with pytest.raises(BROKER.Denied, match=code):
+        service[0].plan(claims(), request(**change))
+
+
+def test_exchange_is_bound_to_run_attempt(service):
+    created = authorize(service)
+    with pytest.raises(BROKER.Denied, match="session_identity"):
+        service[0].exchange(claims(run_attempt="2"), created["sessionRef"])
+
+
+def test_expired_and_revoked_sessions_are_denied():
+    clock = [1_000_000]
+    provider = Provider()
+    broker = BROKER.PromotionBroker(
+        sqlite3.connect(":memory:"), provider,
+        BROKER.IdentityPolicy("re8ch/service-backend", WORKFLOW, SHA), now=lambda: clock[0])
+    plan = broker.plan(claims(), request())
+    created = broker.apply(claims(), request(), plan["planHash"])
+    broker.revoke(claims(), created["sessionRef"])
+    with pytest.raises(BROKER.Denied, match="session_revoked"):
+        broker.exchange(claims(), created["sessionRef"])
+
+    other = request(idempotencyKey="promotion-run-47226944231-expired", ttlSeconds=60)
+    plan = broker.plan(claims(), other)
+    expired = broker.apply(claims(), other, plan["planHash"])
+    clock[0] += 60
+    with pytest.raises(BROKER.Denied, match="session_expired"):
+        broker.exchange(claims(), expired["sessionRef"])
+
+
+def test_apply_rejects_stale_or_tampered_plan(service):
+    with pytest.raises(BROKER.Denied, match="plan_hash"):
+        service[0].apply(claims(), request(), "sha256:" + "0" * 64)
+
+
+def test_general_purpose_or_material_requests_are_rejected(service):
+    body = request()
+    body["returnPassword"] = True
+    with pytest.raises(BROKER.Denied, match="request_fields"):
+        service[0].plan(claims(), body)
+
+
+def test_client_writes_only_isolated_owner_readable_docker_config(tmp_path):
+    target = tmp_path / "docker"
+    CLIENT.write_docker_config(target, "registry.re8ch.com", "oauth2accesstoken", "ephemeral")
+    config = target / "config.json"
+    assert config.stat().st_mode & 0o777 == 0o600
+    value = json.loads(config.read_text())
+    assert set(value) == {"auths"}
+    encoded = value["auths"]["registry.re8ch.com"]["auth"]
+    assert base64.b64decode(encoded).decode() == "oauth2accesstoken:ephemeral"
+
+
+def test_unknown_provider_outcome_is_terminal_not_replayed():
+    class FailingProvider:
+        calls = 0
+
+        def exchange(self, **_request):
+            self.calls += 1
+            raise TimeoutError("unknown provider outcome")
+
+    provider = FailingProvider()
+    broker = BROKER.PromotionBroker(
+        sqlite3.connect(":memory:"), provider,
+        BROKER.IdentityPolicy("re8ch/service-backend", WORKFLOW, SHA), now=lambda: 1_000_000)
+    plan = broker.plan(claims(), request())
+    created = broker.apply(claims(), request(), plan["planHash"])
+    with pytest.raises(TimeoutError):
+        broker.exchange(claims(), created["sessionRef"])
+    with pytest.raises(BROKER.Denied, match="session_replay"):
+        broker.exchange(claims(), created["sessionRef"])
+    assert provider.calls == 1
+
+
+def provider_request(**changes):
+    value = {
+        "version": 1,
+        "operation": "registry-push-exchange",
+        "binding_ref": request()["bindingRef"],
+        "target_repository": request()["targetRepository"],
+        "source_digest": DIGEST,
+        "ttl_seconds": 300,
+    }
+    value.update(changes)
+    return value
+
+
+def test_provider_exchanges_only_exact_repository_scope():
+    calls = []
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self):
+            return json.dumps({"token": "scoped-provider-token", "expires_in": 300}).encode()
+
+    def opener(http, timeout):
+        calls.append((http, timeout))
+        return Response()
+
+    provider = PROVIDER.HarborScopedTokenExchange(
+        request()["bindingRef"], "robot", "provider-secret", opener=opener, now=lambda: 1_000_000)
+    result = provider.exchange(provider_request())
+    assert result == {"token": "scoped-provider-token", "expiresAt": 1_000_300}
+    assert len(calls) == 1 and calls[0][1] == 5
+    query = calls[0][0].full_url
+    assert "scope=repository%3Aimage%2Fre8ch%2Fharbor-supply-chain%3Apull%2Cpush" in query
+    assert "provider-secret" not in query
+
+
+@pytest.mark.parametrize(("change", "code"), [
+    ({"binding_ref": "credential://harbor/other/" + "c" * 32}, "provider_binding"),
+    ({"target_repository": "registry.re8ch.com/image/other/worker"}, "provider_target"),
+    ({"source_digest": "sha256:bad"}, "provider_digest"),
+    ({"ttl_seconds": 601}, "provider_ttl"),
+])
+def test_provider_denies_mismatched_exchange_before_network(change, code):
+    provider = PROVIDER.HarborScopedTokenExchange(
+        request()["bindingRef"], "robot", "provider-secret",
+        opener=lambda *_args, **_kwargs: pytest.fail("denied request reached Harbor"))
+    with pytest.raises(PermissionError, match=code):
+        provider.exchange(provider_request(**change))
+
+
+def test_provider_rejects_token_lifetime_beyond_broker_grant():
+    class Response:
+        def __enter__(self): return self
+        def __exit__(self, *_args): return None
+        def read(self): return json.dumps({"token": "scoped-provider-token", "expires_in": 301}).encode()
+
+    provider = PROVIDER.HarborScopedTokenExchange(
+        request()["bindingRef"], "robot", "provider-secret", opener=lambda *_args, **_kwargs: Response())
+    with pytest.raises(RuntimeError, match="lifetime exceeds"):
+        provider.exchange(provider_request())
+
+
+def test_broker_provider_socket_protocol_is_bounded_and_secret_only_in_response():
+    path = Path("/tmp") / f"re8ch-rpb-{os.getpid()}.sock"
+    path.unlink(missing_ok=True)
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    listener.bind(str(path))
+    listener.listen(1)
+    captured = []
+
+    def serve_once():
+        client, _ = listener.accept()
+        with client:
+            size = struct.unpack("!I", client.recv(4))[0]
+            request_body = client.recv(size)
+            captured.append(json.loads(request_body))
+            response = json.dumps({"token": "socket-scoped-token", "expiresAt": 1_000_300}).encode()
+            client.sendall(struct.pack("!I", len(response)) + response)
+        listener.close()
+
+    thread = threading.Thread(target=serve_once)
+    thread.start()
+    result = SERVER.SocketRegistryProvider(str(path)).exchange(
+        binding_ref=request()["bindingRef"], target_repository=request()["targetRepository"],
+        source_digest=DIGEST, ttl_seconds=300)
+    thread.join(timeout=2)
+    path.unlink(missing_ok=True)
+    assert result == {"token": "socket-scoped-token", "expiresAt": 1_000_300}
+    assert captured == [provider_request()]
