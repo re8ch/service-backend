@@ -91,6 +91,7 @@ func (s *server) skillMCP(id identity) *mcp.Server {
 	// entry points to that discovery session too; each call still requires an
 	// authenticated platform administrator and the backend's own authorization.
 	s.registerPlatformTools(ms)
+	s.registerNetworkProductTools(ms, id)
 	s.registerNativeServiceInstanceTools(ms)
 	_, _ = s.registerCatalogProjection(ms, id)
 	if id.PlatformAdmin && id.Tenant == "admin" && !id.Service {
@@ -172,6 +173,7 @@ func (s *server) pluginMCP(id identity) *mcp.Server {
 	s.registerBYOCTools(ms)
 	s.registerServiceTools(ms)
 	s.registerServiceInstanceInvocationTools(ms)
+	s.registerNetworkProductTools(ms, id)
 	s.registerModelGatewayTools(ms)
 	s.registerHarborTools(ms, true)
 	s.registerGrafanaTools(ms)
