@@ -101,3 +101,19 @@ def test_explicit_adoption_dispatches_reconcile_and_never_installer_install(tmp_
     assert calls[0][:2] == [str(root / 'pillars-adoption'), 'reconcile']
     assert calls[0][-3:] == ['--approve', '--expect-digest', 'a' * 64]
     assert all('pillars-installer' not in x and x != 'install' for x in calls[0])
+
+
+def test_customer_dispatches_ordinary_native_installer_without_adoption_asset(tmp_path, assets, monkeypatch):
+    from types import SimpleNamespace
+    root = tmp_path / 'native'; prepare.prepare(root, 'amd64', assets.__getitem__)
+    config = tmp_path / 'customer.json'; config.write_text(json.dumps({'profile': 'customer', 'customer': {'targetUID': 'explicit-customer-target'}}))
+    monkeypatch.setattr(product, 'project_kubeconfig', lambda *a: b'caller identity fixture')
+    monkeypatch.setattr(product, 'verified_adoption_binary', lambda *a: pytest.fail('customer must not select adoption'))
+    calls = []
+    monkeypatch.setattr(product.subprocess, 'run', lambda command, **kw: calls.append(command) or SimpleNamespace(returncode=0))
+    monkeypatch.setattr(sys, 'argv', ['network_product.py', 'reconcile', '--release-dir', str(root), '--installation-dir', str(root), '--config', str(config), '--state-dir', str(tmp_path / 'state'), '--receipt', str(tmp_path / 'receipt.json'), '--kubeconfig', str(tmp_path / 'unused'), '--arch', 'amd64', '--approve', '--expect-digest', 'a' * 64])
+    with pytest.raises(SystemExit) as exit:
+        product.main()
+    assert exit.value.code == 0
+    assert calls[0][:2] == [str(root / 'pillars-installer'), 'install']
+    assert calls[0][-3:] == ['--approve', '--expect-digest', 'a' * 64]

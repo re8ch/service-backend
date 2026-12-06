@@ -18,10 +18,13 @@ before its fixed manifest digest is reviewed here.
   at `/etc/re8ch-network-product/bindings.json`
 
 Each binding records `clusterRef`, the independently verified live `targetUID`,
-explicit product `profile`, and those paths. Ordinary profiles also require
-`namespace`; `legacy-adoption` instead requires exact per-object policy paths
-and the same `policy.targetUID` and rejects a synthetic namespace scope. A binding does not
-contain credentials. Configuration must declare the same profile and, for ordinary installation, namespace.
+explicit product `profile`, and those paths. Foundation/management/edge profiles also require
+`namespace`. `legacy-adoption` uses exact per-object policy paths and the same
+`policy.targetUID`. The steady-state `customer` profile uses the product-owned
+recipe scope and matching `customer.targetUID`. Both per-resource profiles reject
+a synthetic binding namespace. A binding contains no credentials; configuration
+must declare the same explicit profile. Recipe/record/hash validation belongs to
+the native product, including all cross-namespace resource and identity checks.
 The active CloudPlatform service supplies its existing kubeconfig; supported
 local references are projected only to a scoped 0600 temporary file, preserving
 identity and effective HTTPS endpoint. No token is minted or copied into state,
@@ -65,3 +68,11 @@ Production apply and approval belong to the reviewed adoption procedure, not to
 asset preparation or image deployment. Application data/config preservation,
 ownership adoption, rollback and legacy writer retirement must be verified by
 the product before that approval.
+
+`customer` dispatches the ordinary `pillars-installer plan` / `install` commands,
+never `pillars-adoption` or a backend SSA writer. Its explicit recipe/catalog
+files and stable state must be deployed separately through reviewed mounts.
+Caller tool arguments cannot provide local file paths, credentials or a target.
+This routing support does not activate a binding: candidate.1 does not implement
+customer mode. Review and pin the formally published customer-capable product
+tuple before claiming runtime support; no future release digest is guessed here.
