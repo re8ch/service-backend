@@ -17,6 +17,13 @@ spec:
     virtualKeySecret: COPILOT_PROVIDER_API_KEY
     requiredModelAllowlist: [agent-federation-default]
     providerCredentialsAllowed: false
+    temporaryColleagueAccess:
+      workflow: .github/workflows/agent-federation-task.yml
+      virtualKeySecret: AGENT_TOWN_COLLEAGUE_API_KEY
+      model: gpt-6.1-sol
+      wireAPI: responses
+      expiresAt: '2026-12-09T00:38:00Z'
+      budgetAuthority: LiteLLM cumulative virtual-key budget
   arc:
     runnerGroup: RE8CH Self-Hosted
     runnerLabel: re8ch-self-hosted-ephemeral
@@ -29,7 +36,7 @@ spec:
         concurrencyGroup: copilot-byok-arc-smoke
         purpose: bounded inference smoke
       - workflow: .github/workflows/agent-federation-task.yml
-        timeoutMinutes: 20
+        timeoutMinutes: 10
         concurrencyGroup: agent-federation-${task_ref}
         purpose: read-only federation analysis
   acceptanceEvidence:
