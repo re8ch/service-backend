@@ -187,7 +187,7 @@ def scope():
  f=json.loads(read('session.json',48000));s=f['managedScope']
  for k in ('authorizationId','runtimeUID','userId','providerSandboxId'): need(s[k]==a[k])
  need(s['custodyRef']=='credential://agent-session/'+a['runtimeUID'] and f['runtimeUID']==a['runtimeUID'] and f['userId']==a['userId'] and f['organizationRef']=='re8ch' and f['managedRuntimeGeneration']==a['generation'])
- need(f['expiresAt']==a['lease'] and now()<stamp(f['expiresAt']))
+ need(stamp(f['expiresAt'])==stamp(a['lease']) and now()<stamp(f['expiresAt']))
  claims=f['session']['access_token'].split('.')[1];c=json.loads(base64.urlsafe_b64decode(claims+'='*(-len(claims)%4)))
  need(c['sub']==a['userId'] and c['session_id']==a['sessionId'] and datetime.datetime.fromtimestamp(c['exp'],datetime.timezone.utc)>=stamp(a['lease']))
 def exact(path):

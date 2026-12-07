@@ -81,7 +81,7 @@ func TestMamPrivateSink(t *testing.T) {
 		t.Fatal("session")
 	}
 	raw := enc(mamCredential{strings.Repeat("fixture-private-", 3), expiry, m.RuntimeUID, m.UserID, "re8ch", "credential://agent-model/" + m.RuntimeUID, m.AuthorizationID})
-	proof := mamProof{SHA: manHash(raw), AuthorizationID: m.AuthorizationID, RuntimeUID: m.RuntimeUID, UserID: m.UserID, ProviderID: m.ProviderSandboxID, SessionID: m.SessionID, Lease: lease.Format(time.RFC3339), Generation: m.RuntimeGeneration, ExpiresAt: expiry}
+	proof := mamProof{SHA: manHash(raw), AuthorizationID: m.AuthorizationID, RuntimeUID: m.RuntimeUID, UserID: m.UserID, ProviderID: m.ProviderSandboxID, SessionID: m.SessionID, Lease: lease.Format("2006-01-02T15:04:05.000000+00:00"), Generation: m.RuntimeGeneration, ExpiresAt: expiry}
 	run := func(p mamProof, action string) bool {
 		p.Action = action
 		cmd := exec.Command(python, "-I", "-B", "-", base64.StdEncoding.EncodeToString(enc(p)))
