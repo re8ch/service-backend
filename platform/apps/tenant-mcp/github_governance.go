@@ -306,6 +306,9 @@ func executeGitHubGovernance(ctx context.Context, id identity, in githubGovernan
 	if e := requireGrantedConsumable(ctx, id, githubGovernanceClass); e != nil {
 		return nil, e
 	}
+	if githubGovernanceMetadataRead(in) {
+		return githubGovernanceSourceMetadata(ctx, id, in)
+	}
 	method, path, body, e := githubGovernanceRequest(in)
 	if e != nil {
 		return nil, e
