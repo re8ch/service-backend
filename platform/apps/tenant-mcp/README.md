@@ -618,3 +618,13 @@ and query/retry it instead of generating a replacement. Status accepts no
 execution approval and reads no cluster identity. Persisted progress and
 `executionLiveness: not_inferred` must not be presented as live-worker or
 consumer-traffic verification.
+
+## Governance task metadata reads
+
+The existing Admin Governance service accepts `issue/get`, `pull_request/get` and
+`discussion/get` with `capability: governance`, exact `owner`, `repo` and numeric
+`id`. These operations return repository visibility and bounded item metadata;
+bodies, comments, source and credentials are not projected. Discussion uses one
+fixed server-side GraphQL query. Caller queries, request bodies, redirects and
+mutation options are rejected. Private metadata must remain in the authorized
+private runtime/controller path and must not enter public workflow artifacts.
