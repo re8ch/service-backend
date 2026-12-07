@@ -24,6 +24,7 @@ from unified_bundle import canonical, compile_bundle, digest, object_identity, v
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILES = {
+    'initial-network-customer-artifact': ('network-customer-artifact.yaml', 'ai-operations'),
     'initial-agent-town-immutable-oidc-subject': ('agent-town-immutable-oidc-subject.yaml', 'kube-system'),
     'initial-cube-network-activation-access': ('cube-network-activation-runtime-access.yaml', 'cube-trial'),
     'initial-tenant-api-cube-access': ('tenant-api-cube-access.yaml', 'cube-trial'),
@@ -52,6 +53,8 @@ BROKER_POLICY = 'networking.k8s.io/NetworkPolicy/tenant-infrastructure/agent-fed
 SUPERVISOR_BINDING = 'rbac.authorization.k8s.io/RoleBinding/tenant-infrastructure/observability-chart-birfucate-metering-agent-town-supervisor'
 
 from tenant_api_worker_access import PROFILES as WORKER_PROFILES
+
+CUSTOMER_ARTIFACT_PROFILE='initial-network-customer-artifact'
 
 AUTH_PROFILES={'initial-authentication-config-handoff','initial-agent-town-immutable-oidc-subject'}
 ACTIVATION_PROFILE='initial-cube-network-activation-access'
@@ -115,14 +118,20 @@ def objects(profile):
     if profile not in PROFILES:
         raise ValueError('unknown fixed initial profile')
     filename, namespace = PROFILES[profile]
-    if profile in AUTH_PROFILES:
+    if profile==CUSTOMER_ARTIFACT_PROFILE:
+        from network_customer_artifact_projection import secret_object
+        docs=[secret_object()]
+    elif profile in AUTH_PROFILES:
         from authentication_config_handoff import desired_object
         docs=[desired_object()]
     else:
         docs = [d for d in yaml.safe_load_all((ROOT/'operations/releases/platform-root-seed'/filename).read_text()) if d]
     if profile=='initial-conformance-crd-handoff':
         docs=[d for d in docs if d['kind']=='CustomResourceDefinition' and d['metadata']['name']=='apiconformanceruns.conformance.re8ch.com']
-    if profile in AUTH_PROFILES:
+    if profile==CUSTOMER_ARTIFACT_PROFILE:
+        from network_customer_artifact_projection import SECRET_ID
+        expected={SECRET_ID}
+    elif profile in AUTH_PROFILES:
         from authentication_config_handoff import CM_ID
         expected={CM_ID}
     elif profile == 'initial-journal-install':
@@ -187,7 +196,10 @@ def objects(profile):
         'labels':{'delivery.re8ch.com/state':'accepted','delivery.re8ch.com/authority-domain':'platform-root'}}}
     if profile==ACTIVATION_PROFILE:
         state['data']={'executor-guard.json':json.dumps({'policy':'typed-json-patch-ownership-v2','guardSourceDigest':digest((ROOT/'operations/releases/network_ownership.py').read_bytes())},sort_keys=True,separators=(',',':'))}
-    if profile in AUTH_PROFILES:
+    if profile==CUSTOMER_ARTIFACT_PROFILE:
+        from network_customer_artifact_projection import journal_object
+        state=journal_object()
+    elif profile in AUTH_PROFILES:
         from authentication_config_handoff import journal_object
         state=journal_object(profile)
     return sorted(docs+[state],key=object_identity)
@@ -199,7 +211,7 @@ def contract(profile):
     result={'apiVersion':'delivery.re8ch.com/v1alpha1','kind':'ReleaseContract','metadata':{'name':name},'spec':{
         'authorityDomain':'platform-root','target':{'cluster':'re8ch','namespace':PROFILES[profile][1]},
         'source':{'renderer':'kustomize','revision':digest(canonical(docs)),'repository':'re8ch/service-backend',
-                  'path':('clusters/re8ch/components/ops' if profile in AUTH_PROFILES else 'operations/releases/platform-root-seed/'+PROFILES[profile][0])},
+                  'path':('operations/releases/network_customer_artifact_projection.py' if profile==CUSTOMER_ARTIFACT_PROFILE else 'clusters/re8ch/components/ops' if profile in AUTH_PROFILES else 'operations/releases/platform-root-seed/'+PROFILES[profile][0])},
         'provenance':{'repository':'re8ch/service-backend','workflow':WORKFLOW,'ref':'refs/heads/main',
             'environment':'release-executor-platform-root','audience':'https://kube-api.re8ch.com/release-executor-platform-root',
             'signer':'https://github.com/re8ch/service-backend/'+WORKFLOW+'@refs/heads/main',
@@ -281,7 +293,7 @@ def owner_target(executor):
 
 def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor):
     if (profile not in PROFILES or not re.fullmatch('sha256:[0-9a-f]{64}',oci_digest)
-            or approval_ref!=('issue://re8ch/service-backend/4471' if profile==ACTIVATION_PROFILE else 'issue://re8ch/service-backend/4472' if profile=='initial-agent-town-immutable-oidc-subject' else 'issue://re8ch/service-backend/4468' if profile in WORKER_PROFILES else 'issue://re8ch/service-backend/4462' if profile==ROUTE_PROFILE else 'issue://re8ch/service-backend/4459' if profile in AUTH_PROFILES else 'issue://re8ch/service-backend/3797' if profile=='initial-user-hub-access' else 'issue://re8ch/service-backend/4140')
+            or approval_ref!=('issue://re8ch/service-backend/4480' if profile==CUSTOMER_ARTIFACT_PROFILE else 'issue://re8ch/service-backend/4471' if profile==ACTIVATION_PROFILE else 'issue://re8ch/service-backend/4472' if profile=='initial-agent-town-immutable-oidc-subject' else 'issue://re8ch/service-backend/4468' if profile in WORKER_PROFILES else 'issue://re8ch/service-backend/4462' if profile==ROUTE_PROFILE else 'issue://re8ch/service-backend/4459' if profile in AUTH_PROFILES else 'issue://re8ch/service-backend/3797' if profile=='initial-user-hub-access' else 'issue://re8ch/service-backend/4140')
             or not re.fullmatch(r'audit://[A-Za-z0-9/_:-]+',ownership_ref)):
         raise ValueError('fixed initial profile, digest, owner approval and audited ownership reference required')
     value=validate_bundle(profile,artifact/'release.bundle',artifact/'bundle-metadata.json')
@@ -310,7 +322,7 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     body={'profile':profile,'artifactDigest':oci_digest,'sourceRevision':revision,'publisherRun':publisher_run,
           'approvalRef':approval_ref,'ownershipRef':ownership_ref,'target':target,
           'inventory':[object_identity(d) for d in objects(profile)],
-          'contractDigest':digest(canonical(value)),'runtimeWriter':('typed-authentication-config-reconciler' if profile in AUTH_PROFILES else 'bounded-cloud-ssa'),
+          'contractDigest':digest(canonical(value)),'runtimeWriter':('typed-customer-artifact-projection' if profile==CUSTOMER_ARTIFACT_PROFILE else 'typed-authentication-config-reconciler' if profile in AUTH_PROFILES else 'bounded-cloud-ssa'),
           'publisherRunAttempt':completion['runAttempt'],'publisherReceiptDigest':completion['receiptPredicateDigest'],
           'executionIdentity':'audited-native-owner','ownershipMode':'owner-reviewed-initial-establishment','publisherIdentity':value['spec']['provenance']['signer']}
     if profile==ACTIVATION_PROFILE:
@@ -334,6 +346,9 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     if profile in AUTH_PROFILES:
         from authentication_config_handoff import prepare as handoff_prepare
         return handoff_prepare(executor,body,revision,profile)
+    if profile==CUSTOMER_ARTIFACT_PROFILE:
+        from network_customer_artifact_projection import prepare as customer_prepare
+        return customer_prepare(executor,body,revision)
     return {**body,'planHash':digest(canonical(body))}
 
 
@@ -411,6 +426,9 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     root.mkdir(parents=True,exist_ok=True,mode=0o700)
     with (STATE_ROOT/'native-owner.lock').open('a+') as lock:
         fcntl.flock(lock.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if profile==CUSTOMER_ARTIFACT_PROFILE:
+            from network_customer_artifact_projection import execute as customer_execute
+            return customer_execute(executor,plan,contract(profile),root)
         if profile in AUTH_PROFILES:
             from authentication_config_handoff import execute as auth_handoff_execute
             return auth_handoff_execute(executor,plan,contract(profile),root,profile)
