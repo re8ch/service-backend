@@ -1,4 +1,15 @@
 {
+  "apiVersion": "v1",
+  "kind": "ServiceAccount",
+  "metadata": {
+    "name": "agent-town-pump",
+    "namespace": "tenant-infrastructure"
+  },
+  "automountServiceAccountToken": false
+}
+
+---
+{
   "apiVersion": "cilium.io/v2",
   "kind": "CiliumNetworkPolicy",
   "metadata": {

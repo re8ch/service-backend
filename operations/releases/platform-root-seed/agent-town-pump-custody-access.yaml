@@ -39,7 +39,7 @@
   "subjects": [
     {
       "kind": "ServiceAccount",
-      "name": "agent-town-codex",
+      "name": "agent-town-pump",
       "namespace": "tenant-infrastructure"
     }
   ]

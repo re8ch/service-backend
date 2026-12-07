@@ -9,7 +9,7 @@ spec:
     namespace: tenant-infrastructure
   source:
     renderer: kustomize
-    revision: sha256:346938623bf225702777a60c4f40924e4f4cc69d67ee5979565d22d6f8e51a5b
+    revision: sha256:b820b2ca069b2f8e97a28038c1baf472766fd76415866978ed3f3458b1d66407
     repository: re8ch/service-backend
     path: operations/releases/platform-root-seed/agent-town-pump-api-egress.yaml
   provenance:
@@ -25,14 +25,16 @@ spec:
     resources:
     - cilium.io/CiliumNetworkPolicy
     - core/ConfigMap
+    - core/ServiceAccount
     objectNames:
+    - agent-town-pump
     - agent-town-pump-api-egress
     - ssa-state-platform-root-initial-agent-town-pump-api-egress
     allowClusterScoped: false
     requireExisting: false
     forceConflictObjects: []
   inventory:
-    digest: sha256:7206ad21d52ba617d6b0ac2a42c91aa3c0814c9657271de289ed5e54d74b3a8b
+    digest: sha256:84e51496ca95f1149057402d54c67191ccee6728b67424082b794aa1943874c4
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300

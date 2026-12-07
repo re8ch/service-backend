@@ -186,7 +186,7 @@ def objects(profile):
     elif profile==PUMP_CUSTODY_PROFILE:
         expected={'rbac.authorization.k8s.io/'+kind+'/credential-broker/agent-town-pump-custody-read' for kind in ('Role','RoleBinding')}
     elif profile==PUMP_EGRESS_PROFILE:
-        expected={'cilium.io/CiliumNetworkPolicy/tenant-infrastructure/agent-town-pump-api-egress'}
+        expected={'cilium.io/CiliumNetworkPolicy/tenant-infrastructure/agent-town-pump-api-egress','core/ServiceAccount/tenant-infrastructure/agent-town-pump'}
     elif profile==R3_PROFILE:
         expected={'admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/'+n for n in ('cube-network-activation-release-boundary','cube-egress-maintenance-release-boundary')}|{'rbac.authorization.k8s.io/Role/cube-trial/agent-runtime-exact-cube-network-activation'}
     elif profile==EGRESS_PROFILE:

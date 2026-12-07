@@ -9,7 +9,7 @@ spec:
     namespace: credential-broker
   source:
     renderer: kustomize
-    revision: sha256:4044a71b1fd6841f3a2c381dac81fd9361ee3cf647f81004d70e6bd8ee497f7d
+    revision: sha256:da173474d1b6dbe12a5d4b5c22711abe929f3ee3fb2f4e7a2795e84dc5be34c5
     repository: re8ch/service-backend
     path: operations/releases/platform-root-seed/agent-town-pump-custody-access.yaml
   provenance:
