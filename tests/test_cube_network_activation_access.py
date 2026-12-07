@@ -62,6 +62,15 @@ def test_existing_intent_is_never_adopted_or_reset():
     with pytest.raises(ValueError,match='never adopt or reset'):activation.binding(Fake())
 
 
+def test_unrelated_denial_does_not_prove_the_new_boundary(monkeypatch):
+    class Fake:
+        def command(self,argv,stdin=None,timeout=60):
+            assert '--dry-run=server' in argv
+            raise ValueError('Forbidden: unrelated permission is missing')
+    monkeypatch.setattr(activation.time,'sleep',lambda seconds:None)
+    with pytest.raises(ValueError,match='legacy boundary retained'):activation.require_active_boundary(Fake())
+
+
 def test_real_api_admission_and_exact_workload_rbac():
     cfg=os.getenv('AUTH_CONFIG_HANDOFF_TEST_KUBECONFIG') or os.getenv('AUTH_HANDOFF_TEST_KUBECONFIG')
     if not cfg:pytest.skip('requires explicit isolated loopback API')
@@ -108,11 +117,6 @@ def test_real_api_admission_and_exact_workload_rbac():
             assert time.monotonic()<deadline,'isolated DaemonSet did not adopt fixture'
             time.sleep(.2)
         e.command(['kubectl','patch','pod',activation.POD,'-n','cube-trial','--subresource=status','--type=merge','-p',json.dumps({'status':{'containerStatuses':[{'name':'cubelet','image':'registry.k8s.io/pause:3.10','imageID':'fixture','containerID':'containerd://original','restartCount':0,'ready':True,'started':True,'state':{'running':{}}},{'name':'network-agent','containerID':'containerd://old-network','image':activation.OLD,'imageID':activation.OLD,'restartCount':0,'ready':True,'state':{'running':{}}}]}})])
-        e.activation_binding=activation.binding(e);e.initial_profile=activation.PROFILE
-        e.apply(copy.deepcopy(docs),initial.contract(activation.PROFILE)['spec']['authorization']['fieldManager'],True)
-        e.apply(copy.deepcopy(docs),initial.contract(activation.PROFILE)['spec']['authorization']['fieldManager'],False)
-        owned.extend(d for d in docs if d['metadata']['name']!=activation.POLICY)
-        activation.initialize_state(e);activation.verify(e);initial.readback(e,activation.PROFILE)
         # Reproduce the existing delivery RBAC so a denied same-name Binding is
         # an admission proof, rather than merely a missing create permission.
         import yaml
@@ -121,6 +125,11 @@ def test_real_api_admission_and_exact_workload_rbac():
             if d['kind'] in {'Role','RoleBinding'}:create(d)
         old_role={'apiVersion':'rbac.authorization.k8s.io/v1','kind':'Role','metadata':{'name':'cube-egress-maintenance','namespace':'cube-trial'},'rules':__import__('tenant_api_worker_access').CUBE_RULES}
         create(old_role)
+        e.activation_binding=activation.binding(e);e.initial_profile=activation.PROFILE
+        e.apply(copy.deepcopy(docs),initial.contract(activation.PROFILE)['spec']['authorization']['fieldManager'],True)
+        e.apply(copy.deepcopy(docs),initial.contract(activation.PROFILE)['spec']['authorization']['fieldManager'],False)
+        owned.extend(d for d in docs if d['metadata']['name']!=activation.POLICY)
+        activation.initialize_state(e);activation.verify(e);initial.readback(e,activation.PROFILE)
         # Preserve the original Pod specification and Cubelet identity throughout bootstrap.
         assert activation.baseline(activation.get(e,'Pod',activation.POD,'cube-trial'))==e.activation_binding['baseline']
         sa='system:serviceaccount:cube-trial:cube-network-agent-activation'

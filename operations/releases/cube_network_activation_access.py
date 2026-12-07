@@ -2,6 +2,7 @@
 import copy
 import hashlib
 import json
+import time
 from pathlib import Path
 from unified_bundle import canonical,digest
 
@@ -70,6 +71,24 @@ def binding(executor):
             'resourceVersion':policy['metadata']['resourceVersion'],'specDigest':digest(canonical(policy['spec']))}}
 
 
+def require_active_boundary(executor):
+    # Do not relax the legacy policy until the new policy is observed in the
+    # API server's admission path, rather than merely present in storage.
+    probe={'apiVersion':'v1','kind':'ConfigMap','metadata':{'name':'cube-network-agent-activation-code-1a166319','namespace':NAMESPACE},'data':{'activate.py':'admission-probe-must-be-rejected'}}
+    deadline=time.monotonic()+8
+    for _ in range(20):
+        try:
+            executor.command(['kubectl','create','--dry-run=server','--as=activation-boundary-probe',
+                '--as-group=re8ch:release-executor:agent-runtime','-f','-','-o','json'],json.dumps(probe),timeout=3)
+        except Exception as error:
+            message=str(error)
+            if 'cube-network-activation-release-boundary' in message and 'activation code is the reviewed immutable program' in message:
+                return
+        if time.monotonic()>=deadline:break
+        time.sleep(.2)
+    raise ValueError('new admission boundary is not proven active; legacy boundary retained')
+
+
 def apply_boundary(executor,objects,dry_run,field_manager):
     proof=executor.activation_binding
     require_unused_state(executor)
@@ -92,6 +111,7 @@ def apply_boundary(executor,objects,dry_run,field_manager):
     if not dry_run:
         from ssa_executor import Executor as SharedExecutor
         SharedExecutor.apply(executor,boundary,field_manager,False,force_objects=set(),require_existing=False)
+        require_active_boundary(executor)
     args=['kubectl','patch','validatingadmissionpolicy',POLICY,'--type=json','--field-manager='+field_manager,'-p',json.dumps(patch),'-o','json']
     if dry_run:args+=['--dry-run=server']
     result=json.loads(executor.command(args).stdout)
@@ -106,7 +126,7 @@ def initialize_state(executor):
         raise ValueError('activation intent state must start empty, never reset')
     m=state['metadata'];data={'baseline':json.dumps(executor.activation_binding['baseline'],sort_keys=True,separators=(',',':')),'phase':'pending'}
     patch=[{'op':'test','path':'/metadata/uid','value':m['uid']},{'op':'test','path':'/metadata/resourceVersion','value':m['resourceVersion']},{'op':'add','path':'/data','value':data}]
-    result=json.loads(executor.command(['kubectl','patch','configmap',STATE,'-n',NAMESPACE,'--type=json','-p',json.dumps(patch),'-o','json']).stdout)
+    result=json.loads(executor.command(['kubectl','patch','configmap',STATE,'-n',NAMESPACE,'--type=json','--field-manager=re8ch-release/platform-root-'+PROFILE,'-p',json.dumps(patch),'-o','json']).stdout)
     if result['metadata']['uid']!=m['uid'] or result.get('data')!=data:
         raise ValueError('activation baseline was not durably initialized')
     executor.activation_state_uid=m['uid']
@@ -118,6 +138,9 @@ def verify(executor):
     live=get(executor,'ValidatingAdmissionPolicy',POLICY)
     if live['metadata']['uid']!=executor.activation_binding['policy']['uid']:
         raise ValueError('legacy boundary was replaced')
+    old_binding=get(executor,'ValidatingAdmissionPolicyBinding',POLICY);expected=executor.activation_binding['policyBinding']
+    if old_binding['metadata']['uid']!=expected['uid'] or digest(canonical(old_binding['spec']))!=expected['specDigest']:
+        raise ValueError('legacy Deny binding was replaced or changed')
     state=get(executor,'ConfigMap',STATE,NAMESPACE)
     if (state['metadata']['uid']!=executor.activation_state_uid or state.get('data')!={'baseline':json.dumps(executor.activation_binding['baseline'],sort_keys=True,separators=(',',':')),'phase':'pending'}):
         raise ValueError('durable activation baseline changed')
