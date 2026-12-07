@@ -1,0 +1,46 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-cube-network-activation-r3-access
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: cube-trial
+  source:
+    renderer: kustomize
+    revision: sha256:1873c5fa2e1f2c0ef8928b3548d528e48661c15e42c94665db98a8776cd774ed
+    repository: re8ch/service-backend
+    path: operations/releases/cube_network_activation_r3_access.py
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-cube-network-activation-r3-access
+    resources:
+    - admissionregistration.k8s.io/ValidatingAdmissionPolicy
+    - core/ConfigMap
+    - rbac.authorization.k8s.io/Role
+    objectNames:
+    - agent-runtime-exact-cube-network-activation
+    - cube-egress-maintenance-release-boundary
+    - cube-network-activation-release-boundary
+    - ssa-state-platform-root-initial-cube-network-activat-8fa3d10f85
+    allowClusterScoped: true
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:8dc79e18b90ced2b8788b1f71e4f46692c1810f50fa1a210d314250c3434c003
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
