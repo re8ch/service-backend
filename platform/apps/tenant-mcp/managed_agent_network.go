@@ -330,7 +330,8 @@ func manCall(ctx context.Context, reconcile bool, in, out any) error {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "/usr/local/bin/kubectl", "exec", "-i", "-n", "cube-trial", manPod, "-c", manProxy, "--", "curl", "-q", "--noproxy", "*", "-fsS", "--max-time", "8", "-H", "Content-Type:application/json", "-X", "POST", "http://127.0.0.1:19090/v1/network/"+route, "--data-binary", "@-")
 	cmd.Stdin = bytes.NewReader(body)
-	cmd.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/dev/null"}
+	// A file-valued HOME makes kubectl fail before in-cluster auth fallback.
+	cmd.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/"}
 	for _, name := range []string{"KUBERNETES_SERVICE_HOST", "KUBERNETES_SERVICE_PORT", "KUBERNETES_SERVICE_PORT_HTTPS"} {
 		if value, ok := os.LookupEnv(name); ok {
 			cmd.Env = append(cmd.Env, name+"="+value)
