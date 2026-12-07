@@ -195,11 +195,12 @@ def result(c, run_id, delivery):
     return receipt, patch, report
 
 
-def review_context(run_id, receipt, patch, report):
+def review_context(run_id, receipt, patch, report, requirements=""):
     context = ("Apply the candidate patch below in your isolated checkout, self-review its real requested "
                "feature, and fix concrete flaws. Return the complete improved patch and handoff, not another "
-               "generic assessment. Do not run tests or claim browser/runtime acceptance. Original run: "
-               f"https://github.com/{HOST}/actions/runs/{run_id}\nReport:\n" + report
+               "generic assessment. Run necessary self-checks only in the isolated remote checkout, and "
+               "record actual browser/tool evidence; never claim checks you could not run. Original run: "
+               f"https://github.com/{HOST}/actions/runs/{run_id}\nAuthoritative task unit:\n" + requirements + "\nReport:\n" + report
                + "\nCandidate SHA256: " + receipt["patchSHA256"] + "\n```diff\n" + patch.decode() + "\n```")
     if len(context.encode()) > 30000:
         raise ValueError("candidate needs the large artifact consumer")
@@ -215,9 +216,18 @@ def queue_review(c, item, run, delivery):
         raise ValueError("artifact task identity differs")
     if not receipt["hasChanges"] or not patch.strip():
         return
-    review_context(run["id"], receipt, patch, report)
     issue, _ = public_read(c, item["sourceRepo"], "issues/" + str(item["sourceNumber"]))
     issue = discussion_units(c, item["sourceRepo"], issue)
+    source_unit = None
+    for candidate in units(issue):
+        original_key = digest(item["sourceRepo"] + "|" + receipt["revision"] + "|" + candidate[0] + "|auto")
+        revised_key = digest(original_key + "|" + issue["product_updated"])
+        if item["runRef"] in {"product-unit-" + original_key[:32], "product-unit-" + revised_key[:32]}:
+            source_unit = candidate
+            break
+    if source_unit is None:
+        raise ValueError("cannot bind review to its authoritative task unit")
+    review_context(run["id"], receipt, patch, report, source_unit[2])
     key = digest(item["runRef"] + "|" + receipt["patchSHA256"] + "|self-review-v1")
     reference = "product-review-" + key[:32]
     rows = c.rpc("agent_child_runs_for_agent", {"p_agent_ref": item["parentAgentRef"], "p_task_ref": item["taskRef"]})
@@ -228,7 +238,7 @@ def queue_review(c, item, run, delivery):
     c.rpc("register_agent_child_run", {"p_parent_agent_ref": item["parentAgentRef"],
         "p_task_ref": item["taskRef"], "p_run_ref": reference, "p_event_id": "hosted-review-" + key[:32],
         "p_executor_kind": "arc-copilot", "p_child_agent_ref": AGENTS[int(key[:8], 16) % len(AGENTS)],
-        "p_external_ref": descriptor({"sha": receipt["revision"], "unit": reference,
+        "p_external_ref": descriptor({"sha": receipt["revision"], "unit": source_unit[0],
             "updated": issue["product_updated"], "reviewRun": run["id"], "patch": receipt["patchSHA256"]})})
 
 
@@ -274,7 +284,9 @@ def reconcile_dispatch(c, item):
         if (receipt["repository"] != repository or receipt["revision"] != plan["sha"]
                 or receipt["sourceUrl"] != item["sourceUrl"] or receipt["patchSHA256"] != plan["patch"]):
             raise ValueError("review predecessor differs")
-        selected = (plan["unit"], "Self-review " + issue["title"], review_context(plan["reviewRun"], receipt, patch, report))
+        if selected is None:
+            raise ValueError("review task unit disappeared")
+        selected = (plan["unit"], "Self-review " + issue["title"], review_context(plan["reviewRun"], receipt, patch, report, selected[2]))
     if selected is None:
         raise ValueError("product unit disappeared")
     context = selected[2]
@@ -288,7 +300,8 @@ def reconcile_dispatch(c, item):
     elif "reviewRun" not in plan:
         context = ("Implement this requested product capability, including a useful missing feature. "
                    "Do not stop at generic assessment. Use isolated development tools as needed; "
-                   "do not run tests or claim browser/runtime acceptance.\n" + context)
+                   "run necessary isolated remote checks, including actual Chrome interactions for frontend changes. "
+                   "Record real command, response and console evidence without claiming unavailable checks.\n" + context)
     context = ("Attribution agentRef=" + (item.get("childAgentRef") or item["parentAgentRef"])
                + " taskRef=" + item["taskRef"] + " runRef=" + item["runRef"] + "\n" + context)
     while len(context.encode()) > 30000:
@@ -304,7 +317,7 @@ def reconcile_dispatch(c, item):
         "agent_ref": item.get("childAgentRef") or item["parentAgentRef"],
         "source_url": item["sourceUrl"], "task_title": selected[1][:200],
         "source_repository": repository, "source_revision": revision,
-        "task_context": context, "task_mode": "auto"}})
+        "task_context": context, "task_mode": "auto", "model": "ruiqi/gpt-6.1-sol"}})
 
 
 def intake(c, repository, slots, board):
