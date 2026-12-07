@@ -45,6 +45,17 @@ jwt:
       audienceMatchPolicy: MatchAny
     claimValidationRules:
       - expression: >-
+          (claims.repository_visibility == 'public' &&
+           claims.repository_id == '1435935941' &&
+           claims.repository_owner_id == '334604670' &&
+           claims.repository == '8iops/agent-gitops' &&
+           claims.ref == 'refs/heads/main' &&
+           claims.runner_environment == 'github-hosted' &&
+           claims.workflow_ref == '8iops/agent-gitops/.github/workflows/agent-town-codex-model-credential.yml@refs/heads/main' &&
+           claims.environment == 're8ch-agent-town' &&
+           claims.sub == 'repo:8iops/agent-gitops:environment:re8ch-agent-town' &&
+           claims.event_name == 'workflow_dispatch' &&
+           claims.aud == 'https://kube-api.re8ch.com/release-executor-agent-runtime') ||
           claims.repository_visibility == 'private' ||
           (claims.repository_visibility == 'public' &&
            (claims.aud == 'https://kube-api.re8ch.com/observer' ||
@@ -164,6 +175,17 @@ jwt:
           )
         message: public tokens require the observer or exact protected cloud release route
       - expression: >-
+          (claims.repository_visibility == 'public' &&
+           claims.repository_id == '1435935941' &&
+           claims.repository_owner_id == '334604670' &&
+           claims.repository == '8iops/agent-gitops' &&
+           claims.ref == 'refs/heads/main' &&
+           claims.runner_environment == 'github-hosted' &&
+           claims.workflow_ref == '8iops/agent-gitops/.github/workflows/agent-town-codex-model-credential.yml@refs/heads/main' &&
+           claims.environment == 're8ch-agent-town' &&
+           claims.sub == 'repo:8iops/agent-gitops:environment:re8ch-agent-town' &&
+           claims.event_name == 'workflow_dispatch' &&
+           claims.aud == 'https://kube-api.re8ch.com/release-executor-agent-runtime') ||
           claims.runner_environment == 'self-hosted' ||
           (claims.runner_environment == 'github-hosted' &&
            claims.repository_id == '1440886799' && claims.repository_owner_id == '334604832' &&
@@ -295,6 +317,17 @@ jwt:
           )
         message: hosted execution is limited to protected cloud release workflows
       - expression: >-
+          (claims.repository_visibility == 'public' &&
+           claims.repository_id == '1435935941' &&
+           claims.repository_owner_id == '334604670' &&
+           claims.repository == '8iops/agent-gitops' &&
+           claims.ref == 'refs/heads/main' &&
+           claims.runner_environment == 'github-hosted' &&
+           claims.workflow_ref == '8iops/agent-gitops/.github/workflows/agent-town-codex-model-credential.yml@refs/heads/main' &&
+           claims.environment == 're8ch-agent-town' &&
+           claims.sub == 'repo:8iops/agent-gitops:environment:re8ch-agent-town' &&
+           claims.event_name == 'workflow_dispatch' &&
+           claims.aud == 'https://kube-api.re8ch.com/release-executor-agent-runtime') ||
           (claims.repository_id == '1367237854' &&
            claims.repository_owner_id == '283958313' &&
            claims.repository == 're8ch/service-backend' &&
@@ -473,6 +506,17 @@ jwt:
     claimMappings:
       username:
         expression: >-
+          (claims.repository_visibility == 'public' &&
+           claims.repository_id == '1435935941' &&
+           claims.repository_owner_id == '334604670' &&
+           claims.repository == '8iops/agent-gitops' &&
+           claims.ref == 'refs/heads/main' &&
+           claims.runner_environment == 'github-hosted' &&
+           claims.workflow_ref == '8iops/agent-gitops/.github/workflows/agent-town-codex-model-credential.yml@refs/heads/main' &&
+           claims.environment == 're8ch-agent-town' &&
+           claims.sub == 'repo:8iops/agent-gitops:environment:re8ch-agent-town' &&
+           claims.event_name == 'workflow_dispatch' &&
+           claims.aud == 'https://kube-api.re8ch.com/release-executor-agent-runtime') ? 'github-actions:credential-projector-agent-town-codex-aurora:' + claims.run_id :
           claims.aud == 'https://kube-api.re8ch.com/release-customer-report-re8ch' ? 'pillars-customer-report:re8ch' : claims.aud == 'https://kube-api.re8ch.com/release-executor-platform-root'
           ? 'github-actions:release-executor-platform-root:' + claims.run_id :
           claims.workflow_ref == 're8ch/service-backend/.github/workflows/tenant-platform-bootstrap.yml@refs/heads/main' &&
@@ -518,6 +562,17 @@ jwt:
                                   : 'github-actions:release-artifact-publisher:' + claims.run_id
       groups:
         expression: >-
+          (claims.repository_visibility == 'public' &&
+           claims.repository_id == '1435935941' &&
+           claims.repository_owner_id == '334604670' &&
+           claims.repository == '8iops/agent-gitops' &&
+           claims.ref == 'refs/heads/main' &&
+           claims.runner_environment == 'github-hosted' &&
+           claims.workflow_ref == '8iops/agent-gitops/.github/workflows/agent-town-codex-model-credential.yml@refs/heads/main' &&
+           claims.environment == 're8ch-agent-town' &&
+           claims.sub == 'repo:8iops/agent-gitops:environment:re8ch-agent-town' &&
+           claims.event_name == 'workflow_dispatch' &&
+           claims.aud == 'https://kube-api.re8ch.com/release-executor-agent-runtime') ? ['re8ch:credential-projector:agent-town-codex-aurora'] :
           claims.aud == 'https://kube-api.re8ch.com/release-customer-report-re8ch' ? [] : claims.aud == 'https://kube-api.re8ch.com/release-executor-platform-root'
           ? ['re8ch:release-executor:platform-root'] :
           claims.workflow_ref == 're8ch/service-backend/.github/workflows/tenant-platform-bootstrap.yml@refs/heads/main' &&
