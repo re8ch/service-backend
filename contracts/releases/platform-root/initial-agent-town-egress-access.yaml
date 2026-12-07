@@ -9,7 +9,7 @@ spec:
     namespace: egress-fabric
   source:
     renderer: kustomize
-    revision: sha256:9aeefe409e05b224cc19fc825f94ba5856d97b11da569f20bc1974be8837430f
+    revision: sha256:16259a90fb7f68fb27e9f034368f59b99e2b10588913afe12f4cb2e1ed173c66
     repository: re8ch/service-backend
     path: operations/releases/platform-root-seed/agent-town-egress-access.yaml
   provenance:
