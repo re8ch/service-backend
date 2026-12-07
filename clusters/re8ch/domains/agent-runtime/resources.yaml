@@ -52452,10 +52452,10 @@ spec:
     - unsupported_method
     rationale: Envoy returns 400 for HTTP/1.1 QUERY before app routing; HTTP/2 returns
       405, so this single transport probe cannot be enforced at the application API.
-  commit: 7036d6c546ee28281ed956dd9c649f3972e7ea1c
+  commit: ff785666e324a94a220eb710af726d8f6d20aa94
   github:
     installationId: "171153917"
-  imageDigest: sha256:8c4ca8d3897398a4cf32b95b940a1b4b27831edcb342a86df8163c66ac9a0fb3
+  imageDigest: sha256:77db08e130ccbe9328c9ba2499ba4befe74ee84f30c3a1b8aea9c8626b1b58c6
   limits:
     maxExamples: 3
     maxRequests: 200
