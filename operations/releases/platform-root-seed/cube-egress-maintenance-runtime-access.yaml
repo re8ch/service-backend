@@ -1,0 +1,159 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: cube-egress-maintenance-release-boundary
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - ''
+      - batch
+      - rbac.authorization.k8s.io
+      apiVersions:
+      - '*'
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - configmaps
+      - serviceaccounts
+      - jobs
+      - cronjobs
+      - roles
+      - rolebindings
+  matchConditions:
+  - name: release-writer
+    expression: '''re8ch:release-executor:agent-runtime'' in request.userInfo.groups
+      && request.namespace == ''cube-trial'''
+  validations:
+  - expression: object.metadata.name in ['cube-egress-maintenance','cube-egress-maintenance-v1','ssa-state-agent-runtime-exact-cube-egress-maintenance']
+      || !(object.kind in ['Job','CronJob','ServiceAccount','Role','RoleBinding'])
+    message: maintenance resource names are exact reviewed inventory
+  - expression: object.kind != 'Role' || (object.metadata.name == 'cube-egress-maintenance'
+      && object.rules == [{"apiGroups":[""],"resources":["pods"],"resourceNames":["cube-recovery-node-27fls"],"verbs":["get"]},{"apiGroups":[""],"resources":["pods/exec"],"resourceNames":["cube-recovery-node-27fls"],"verbs":["create"]}])
+    message: maintenance may exec only the exact original Cube Pod
+  - expression: object.kind != 'RoleBinding' || (object.metadata.name == 'cube-egress-maintenance'
+      && object.roleRef == {'apiGroup':'rbac.authorization.k8s.io','kind':'Role','name':'cube-egress-maintenance'}
+      && object.subjects == [{'kind':'ServiceAccount','name':'cube-egress-maintenance','namespace':'cube-trial'}])
+    message: maintenance binding may grant only its dedicated workload identity
+  - expression: object.kind != 'Job' || (object.spec.template.spec.serviceAccountName
+      == 'cube-egress-maintenance' && object.spec.backoffLimit == 0 && object.spec.activeDeadlineSeconds
+      == 180)
+    message: maintenance Job uses dedicated identity and bounded execution
+  - expression: object.kind != 'CronJob' || (object.spec.concurrencyPolicy == 'Forbid'
+      && object.spec.jobTemplate.spec.template.spec.serviceAccountName == 'cube-egress-maintenance')
+    message: maintenance recurrence cannot overlap or borrow another identity
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: cube-egress-maintenance-release-boundary
+spec:
+  policyName: cube-egress-maintenance-release-boundary
+  validationActions:
+  - Deny
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-state-agent-runtime-exact-cube-egress-maintenance
+  namespace: cube-trial
+  labels:
+    delivery.re8ch.com/state: accepted
+    delivery.re8ch.com/authority-domain: agent-runtime
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-runtime-exact-cube-egress-maintenance
+  namespace: cube-trial
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-agent-runtime-exact-cube-egress-maintenance
+  - cube-egress-maintenance
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  - serviceaccounts
+  verbs:
+  - create
+- apiGroups:
+  - ''
+  resources:
+  - serviceaccounts
+  resourceNames:
+  - cube-egress-maintenance
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - batch
+  resources:
+  - jobs
+  - cronjobs
+  verbs:
+  - create
+- apiGroups:
+  - batch
+  resources:
+  - jobs
+  - cronjobs
+  resourceNames:
+  - cube-egress-maintenance
+  - cube-egress-maintenance-v1
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - roles
+  - rolebindings
+  verbs:
+  - create
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - roles
+  - rolebindings
+  resourceNames:
+  - cube-egress-maintenance
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - roles
+  resourceNames:
+  - cube-egress-maintenance
+  verbs:
+  - bind
+  - escalate
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-runtime-exact-cube-egress-maintenance
+  namespace: cube-trial
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agent-runtime-exact-cube-egress-maintenance
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:agent-runtime

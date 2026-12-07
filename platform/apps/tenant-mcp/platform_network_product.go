@@ -15,20 +15,26 @@ const networkProductNativeTool = "network.product.delivery"
 
 var networkInstallationRef = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 var networkPlanDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var networkJobRef = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 type networkProductInput struct {
 	InstallationRef string `json:"installationRef"`
 	Phase           string `json:"phase"`
 	ExpectedDigest  string `json:"expectedDigest,omitempty"`
 	Approve         bool   `json:"approve,omitempty"`
+	RequestID       string `json:"requestID,omitempty"`
+	JobRef          string `json:"jobRef,omitempty"`
 }
 
 func networkProductArguments(in networkProductInput) (map[string]any, error) {
-	if !networkInstallationRef.MatchString(in.InstallationRef) || (in.Phase != "plan" && in.Phase != "reconcile") {
-		return nil, errors.New("an exact installationRef and plan/reconcile phase are required")
+	if !networkInstallationRef.MatchString(in.InstallationRef) || (in.Phase != "plan" && in.Phase != "reconcile" && in.Phase != "start" && in.Phase != "status") {
+		return nil, errors.New("an exact installationRef and plan/reconcile/start/status phase are required")
+	}
+	if (in.Phase == "start") != (in.RequestID != "") || (in.Phase == "status") != (in.JobRef != "") {
+		return nil, errors.New("start requires requestID; status requires jobRef; other phases reject them")
 	}
 	args := map[string]any{"installationRef": in.InstallationRef, "phase": in.Phase}
-	if in.Phase == "plan" {
+	if in.Phase == "plan" || in.Phase == "status" {
 		if in.Approve || in.ExpectedDigest != "" {
 			return nil, errors.New("plan does not accept execution approval")
 		}
@@ -38,6 +44,18 @@ func networkProductArguments(in networkProductInput) (map[string]any, error) {
 		}
 		args["approve"] = true
 		args["expectedDigest"] = in.ExpectedDigest
+	}
+	if in.Phase == "start" {
+		if !networkJobRef.MatchString(in.RequestID) {
+			return nil, errors.New("requestID must be an exact UUID")
+		}
+		args["requestID"] = in.RequestID
+	}
+	if in.Phase == "status" {
+		if !networkJobRef.MatchString(in.JobRef) {
+			return nil, errors.New("jobRef must be an exact UUID")
+		}
+		args["jobRef"] = in.JobRef
 	}
 	return args, nil
 }
@@ -64,7 +82,7 @@ func networkProductError(err error) *mcp.CallToolResult {
 		return nil
 	}
 	switch data.Code {
-	case "NETWORK_PRODUCT_UNCONFIGURED", "NETWORK_PRODUCT_BINDING_INVALID", "NETWORK_PRODUCT_TARGET_CHANGED", "NETWORK_PRODUCT_FAILED", "PLAN_DIGEST_CHANGED", "APPROVAL_REQUIRED", "INVALID_ARGUMENT", "AUTHORIZATION_DENIED":
+	case "NETWORK_PRODUCT_UNCONFIGURED", "NETWORK_PRODUCT_BINDING_INVALID", "NETWORK_PRODUCT_TARGET_CHANGED", "NETWORK_PRODUCT_FAILED", "NETWORK_PRODUCT_OUTCOME_UNKNOWN", "PLAN_DIGEST_CHANGED", "APPROVAL_REQUIRED", "INVALID_ARGUMENT", "AUTHORIZATION_DENIED":
 		// Preserve the typed upstream outcome without arbitrary error data or credentials.
 		value := map[string]any{"code": data.Code, "retryable": data.Retryable}
 		return &mcp.CallToolResult{IsError: true, StructuredContent: value, Content: []mcp.Content{&mcp.TextContent{Text: data.Code}}}
@@ -89,7 +107,7 @@ func (s *server) registerNetworkProductTools(ms *mcp.Server, id identity) {
 		value, err := s.networkProductCapabilities(ctx)
 		return nil, value, err
 	})
-	mcp.AddTool(ms, &mcp.Tool{Name: "platform_network_product_delivery", Description: "Forward one exact plan or approved-digest reconciliation to the independent native network product. Human Re8ch Admin required. No default installation, caller-selected endpoint, credentials or backend Kubernetes fallback.", Annotations: toolAnnotations("platform_network_product_delivery"), InputSchema: json.RawMessage(`{"type":"object","properties":{"installationRef":{"type":"string","pattern":"^[a-z0-9][a-z0-9-]{0,62}$"},"phase":{"type":"string","enum":["plan","reconcile"]},"expectedDigest":{"type":"string","pattern":"^[0-9a-f]{64}$"},"approve":{"type":"boolean"}},"required":["installationRef","phase"],"additionalProperties":false}`)}, func(ctx context.Context, _ *mcp.CallToolRequest, in networkProductInput) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(ms, &mcp.Tool{Name: "platform_network_product_delivery", Description: "Plan, submit an idempotent native delivery, or read its durable job status. Start requires requestID, exact approved digest and approval; status requires jobRef. Human Re8ch Admin required. No endpoint, credentials or backend Kubernetes fallback.", Annotations: toolAnnotations("platform_network_product_delivery"), InputSchema: json.RawMessage(`{"type":"object","properties":{"installationRef":{"type":"string","pattern":"^[a-z0-9][a-z0-9-]{0,62}$"},"phase":{"type":"string","enum":["plan","reconcile","start","status"]},"expectedDigest":{"type":"string","pattern":"^[0-9a-f]{64}$"},"approve":{"type":"boolean"},"requestID":{"type":"string","pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},"jobRef":{"type":"string","pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"}},"required":["installationRef","phase"],"additionalProperties":false}`)}, func(ctx context.Context, _ *mcp.CallToolRequest, in networkProductInput) (*mcp.CallToolResult, any, error) {
 		caller, err := networkProductAdmin(ctx)
 		if err != nil {
 			return nil, nil, err

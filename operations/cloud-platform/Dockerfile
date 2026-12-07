@@ -7,7 +7,7 @@ RUN go test ./... && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -t
 FROM python:3.12-alpine
 ARG TARGETARCH
 LABEL org.opencontainers.image.source="https://github.com/re8ch/service-backend"
-RUN addgroup -S re8ch && adduser -S -G re8ch -u 65532 re8ch && apk add --no-cache kubectl openssh-client
+RUN addgroup -S re8ch && adduser -S -G re8ch -u 65532 re8ch && apk add --no-cache kubectl openssh-client tini
 WORKDIR /app
 RUN pip install --no-cache-dir PyYAML==6.0.2 jsonschema==4.23.0 schemathesis==4.29.1
 COPY operations/cloud-platform/requirements-observability.txt /tmp/requirements-observability.txt
@@ -46,6 +46,6 @@ COPY contracts/releases/main-domain/ /srv/service-backend/contracts/releases/mai
 COPY contracts/releases/api-conformance-runner-projection.yaml /srv/service-backend/contracts/releases/api-conformance-runner-projection.yaml
 USER 65532:65532
 EXPOSE 19443
-ENTRYPOINT ["python", "/app/server.py"]
+ENTRYPOINT ["/sbin/tini", "--", "python", "/app/server.py"]
 
 COPY operations/cloud-platform/native_gitops_auth.py /app/native_gitops_auth.py
