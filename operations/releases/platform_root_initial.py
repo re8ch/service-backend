@@ -24,6 +24,10 @@ from unified_bundle import canonical, compile_bundle, digest, object_identity, v
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILES = {
+    'initial-tenant-api-cube-access': ('tenant-api-cube-access.yaml', 'cube-trial'),
+    'initial-tenant-api-aurora-key-read': ('tenant-api-aurora-key-read.yaml', 'tenant-infrastructure'),
+    'initial-authentication-config-handoff': ('authentication-config-handoff.yaml', 'kube-system'),
+    'initial-agent-custody-route-access': ('agent-custody-route-access.yaml', 'tenant-infrastructure'),
     'initial-agent-town-codex-access': ('agent-town-codex-runtime-access.yaml', 'tenant-infrastructure'),
     'initial-cube-egress-maintenance-access': ('cube-egress-maintenance-runtime-access.yaml', 'cube-trial'),
     'initial-journal-install': ('release-transaction-journal-bootstrap.yaml', 'ai-operations'),
@@ -45,6 +49,21 @@ BROKER_POLICY = 'networking.k8s.io/NetworkPolicy/tenant-infrastructure/agent-fed
 
 SUPERVISOR_BINDING = 'rbac.authorization.k8s.io/RoleBinding/tenant-infrastructure/observability-chart-birfucate-metering-agent-town-supervisor'
 
+from tenant_api_worker_access import PROFILES as WORKER_PROFILES
+
+ROUTE_PROFILE='initial-agent-custody-route-access'
+ROUTE_ID='gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/agent-session-custody'
+
+def existing_custody_route(executor, expected_uid=None):
+    value=json.loads(executor.command(['kubectl','get','httproute.gateway.networking.k8s.io','agent-session-custody','-n','tenant-infrastructure','-o','json']).stdout)
+    meta=value.get('metadata',{})
+    if (value.get('apiVersion')!='gateway.networking.k8s.io/v1' or value.get('kind')!='HTTPRoute'
+        or meta.get('name')!='agent-session-custody' or meta.get('namespace')!='tenant-infrastructure'
+        or not meta.get('uid') or (expected_uid is not None and meta['uid']!=expected_uid)):
+        raise ValueError('pre-existing custody route is missing or was replaced')
+    return {'object':ROUTE_ID,'uid':meta['uid']}
+
+
 EXISTING_TARGETS={'initial-agent-town-codex-access':(SUPERVISOR_BINDING,'supervisor_binding_uid'),
                   'initial-broker-network':(BROKER_POLICY,'broker_policy_uid'),
                   'initial-identity-cli-access':('rbac.authorization.k8s.io/Role/supabase-identity/identity-access-domain-supabase-identity','identity_role_uid'),
@@ -55,6 +74,13 @@ class Executor(SharedExecutor):
     """The shared executor with one fixed policy's existing-object precondition."""
     def apply(self, objects, field_manager, dry_run, force_objects=None, require_existing=False):
         profile=getattr(self,'initial_profile',None)
+        if profile in WORKER_PROFILES:
+            from tenant_api_worker_access import verify
+            if not getattr(self,'worker_dependencies',None):raise ValueError('existing worker dependency proof required')
+            verify(self,profile,self.worker_dependencies)
+        if profile==ROUTE_PROFILE:
+            if not getattr(self,'custody_route_uid',None):raise ValueError('existing route UID proof required')
+            existing_custody_route(self,self.custody_route_uid)
         if profile in EXISTING_TARGETS:
             target,attribute=EXISTING_TARGETS[profile]
             guarded=[]
@@ -81,15 +107,29 @@ def objects(profile):
     if profile not in PROFILES:
         raise ValueError('unknown fixed initial profile')
     filename, namespace = PROFILES[profile]
-    docs = [d for d in yaml.safe_load_all((ROOT/'operations/releases/platform-root-seed'/filename).read_text()) if d]
+    if profile=='initial-authentication-config-handoff':
+        from authentication_config_handoff import desired_object
+        docs=[desired_object()]
+    else:
+        docs = [d for d in yaml.safe_load_all((ROOT/'operations/releases/platform-root-seed'/filename).read_text()) if d]
     if profile=='initial-conformance-crd-handoff':
         docs=[d for d in docs if d['kind']=='CustomResourceDefinition' and d['metadata']['name']=='apiconformanceruns.conformance.re8ch.com']
-    if profile == 'initial-journal-install':
+    if profile=='initial-authentication-config-handoff':
+        from authentication_config_handoff import CM_ID
+        expected={CM_ID}
+    elif profile == 'initial-journal-install':
         expected = {f'{group}/{kind}/ai-operations/{name}' for group, kind, name in [
             ('apps','Deployment','re8ch-release-journal'), ('core','PersistentVolumeClaim','re8ch-release-journal'),
             ('core','Service','re8ch-release-journal'), ('core','ServiceAccount','re8ch-release-journal'),
             ('networking.k8s.io','NetworkPolicy','re8ch-release-journal'),
             ('rbac.authorization.k8s.io','Role','main-tenant-runtime-ai-operations')]}
+    elif profile in WORKER_PROFILES:
+        ns=PROFILES[profile][1]
+        name='tenant-api-cube-maintenance' if profile=='initial-tenant-api-cube-access' else 'tenant-api-aurora-model-read'
+        kinds=('RoleBinding',) if profile=='initial-tenant-api-cube-access' else ('Role','RoleBinding')
+        expected={'rbac.authorization.k8s.io/'+kind+'/'+ns+'/'+name for kind in kinds}
+    elif profile==ROUTE_PROFILE:
+        expected={'rbac.authorization.k8s.io/'+kind+'/tenant-infrastructure/agent-custody-route-release' for kind in ('Role','RoleBinding')}
     elif profile=='initial-projection-consumer':
         expected = {f'{group}/{kind}/api-conformance-runners/release-projection-consumer' for group, kind in
                     [('core','ServiceAccount'), ('rbac.authorization.k8s.io','Role'), ('rbac.authorization.k8s.io','RoleBinding')]}
@@ -128,6 +168,9 @@ def objects(profile):
     state = {'apiVersion':'v1','kind':'ConfigMap','metadata':{
         'namespace':namespace,'name':state_configmap_name('platform-root-'+profile),
         'labels':{'delivery.re8ch.com/state':'accepted','delivery.re8ch.com/authority-domain':'platform-root'}}}
+    if profile=='initial-authentication-config-handoff':
+        from authentication_config_handoff import journal_object
+        state=journal_object()
     return sorted(docs+[state],key=object_identity)
 
 
@@ -137,16 +180,16 @@ def contract(profile):
     result={'apiVersion':'delivery.re8ch.com/v1alpha1','kind':'ReleaseContract','metadata':{'name':name},'spec':{
         'authorityDomain':'platform-root','target':{'cluster':'re8ch','namespace':PROFILES[profile][1]},
         'source':{'renderer':'kustomize','revision':digest(canonical(docs)),'repository':'re8ch/service-backend',
-                  'path':'operations/releases/platform-root-seed/'+PROFILES[profile][0]},
+                  'path':('clusters/re8ch/components/ops' if profile=='initial-authentication-config-handoff' else 'operations/releases/platform-root-seed/'+PROFILES[profile][0])},
         'provenance':{'repository':'re8ch/service-backend','workflow':WORKFLOW,'ref':'refs/heads/main',
             'environment':'release-executor-platform-root','audience':'https://kube-api.re8ch.com/release-executor-platform-root',
             'signer':'https://github.com/re8ch/service-backend/'+WORKFLOW+'@refs/heads/main',
             'issuer':'https://token.actions.githubusercontent.com'},
-        'authorization':{'fieldManager':('re8ch-release/main-tenant-runtime-ai-operations' if profile=='initial-journal-install'
+        'authorization':{'fieldManager':('re8ch-auth-config-self-service' if profile=='initial-authentication-config-handoff' else 're8ch-release/main-tenant-runtime-ai-operations' if profile=='initial-journal-install'
                                          else 're8ch-release/platform-root-'+profile),
             'resources':sorted({object_identity(d).split('/')[0]+'/'+d['kind'] for d in docs}),
             'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile in {'initial-projection-controller','initial-cube-egress-maintenance-access'},'requireExisting':False,
-            'forceConflictObjects':[object_identity(d) for d in docs if d['kind']=='Role' or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY) or (profile=='initial-agent-town-codex-access' and object_identity(d)==SUPERVISOR_BINDING)]},
+            'forceConflictObjects':[object_identity(d) for d in docs if (d['kind']=='Role' and profile not in WORKER_PROFILES|{ROUTE_PROFILE}) or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY) or (profile=='initial-agent-town-codex-access' and object_identity(d)==SUPERVISOR_BINDING)]},
         'inventory':{'digest':digest(canonical([object_identity(d) for d in docs]))},
         'lifecycle':{'prune':False,'healthTimeoutSeconds':300,'protectedKinds':['Namespace','Secret','PersistentVolumeClaim'],
                      'deletionAllowlist':[]}}}
@@ -219,7 +262,7 @@ def owner_target(executor):
 
 def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor):
     if (profile not in PROFILES or not re.fullmatch('sha256:[0-9a-f]{64}',oci_digest)
-            or approval_ref!=('issue://re8ch/service-backend/3797' if profile=='initial-user-hub-access' else 'issue://re8ch/service-backend/4140')
+            or approval_ref!=('issue://re8ch/service-backend/4468' if profile in WORKER_PROFILES else 'issue://re8ch/service-backend/4462' if profile==ROUTE_PROFILE else 'issue://re8ch/service-backend/4459' if profile=='initial-authentication-config-handoff' else 'issue://re8ch/service-backend/3797' if profile=='initial-user-hub-access' else 'issue://re8ch/service-backend/4140')
             or not re.fullmatch(r'audit://[A-Za-z0-9/_:-]+',ownership_ref)):
         raise ValueError('fixed initial profile, digest, owner approval and audited ownership reference required')
     value=validate_bundle(profile,artifact/'release.bundle',artifact/'bundle-metadata.json')
@@ -248,9 +291,16 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     body={'profile':profile,'artifactDigest':oci_digest,'sourceRevision':revision,'publisherRun':publisher_run,
           'approvalRef':approval_ref,'ownershipRef':ownership_ref,'target':target,
           'inventory':[object_identity(d) for d in objects(profile)],
-          'contractDigest':digest(canonical(value)),'runtimeWriter':'bounded-cloud-ssa',
+          'contractDigest':digest(canonical(value)),'runtimeWriter':('typed-authentication-config-reconciler' if profile=='initial-authentication-config-handoff' else 'bounded-cloud-ssa'),
           'publisherRunAttempt':completion['runAttempt'],'publisherReceiptDigest':completion['receiptPredicateDigest'],
           'executionIdentity':'audited-native-owner','ownershipMode':'owner-reviewed-initial-establishment','publisherIdentity':value['spec']['provenance']['signer']}
+    if profile in WORKER_PROFILES:
+        from tenant_api_worker_access import binding
+        body['existingWorkerAccess']=binding(executor,profile)
+        executor.worker_dependencies=body['existingWorkerAccess']
+    if profile==ROUTE_PROFILE:
+        body['existingRoute']=existing_custody_route(executor)
+        executor.custody_route_uid=body['existingRoute']['uid']
     if existing:
         body['existingObjects']=existing
     if profile in {'initial-identity-cli-access','initial-user-hub-access'}:
@@ -258,6 +308,9 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     if profile=='initial-conformance-crd-handoff':
         from crd_ownership_handoff import plan_binding
         body['ownershipHandoff'],observed_stage=plan_binding(executor)
+    if profile=='initial-authentication-config-handoff':
+        from authentication_config_handoff import prepare as handoff_prepare
+        return handoff_prepare(executor,body,revision)
     return {**body,'planHash':digest(canonical(body))}
 
 
@@ -278,6 +331,11 @@ def readback(executor, profile, expected_uids=None):
         if isinstance(desired, list):
             return isinstance(actual, list) and len(actual) == len(desired) and all(contains(a, b) for a, b in zip(actual, desired))
         return actual == desired
+    if profile in WORKER_PROFILES:
+        from tenant_api_worker_access import verify
+        verify(executor,profile,getattr(executor,'worker_dependencies',None))
+    if profile==ROUTE_PROFILE:
+        existing_custody_route(executor,getattr(executor,'custody_route_uid',None))
     identities = []
     for desired in objects(profile):
         meta = desired['metadata']
@@ -316,9 +374,9 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     os.environ['KUBECONFIG']=KUBECONFIG
     os.environ.pop('EXECUTOR_AUDIENCE',None)
     executor=executor or Executor()
-    if profile in EXISTING_TARGETS and type(executor).apply is not Executor.apply:
+    if (profile in EXISTING_TARGETS or profile==ROUTE_PROFILE or profile in WORKER_PROFILES) and type(executor).apply is not Executor.apply:
         raise ValueError('fixed existing-object executor guard is required')
-    if profile in EXISTING_TARGETS:
+    if profile in EXISTING_TARGETS or profile==ROUTE_PROFILE or profile in WORKER_PROFILES:
         executor.initial_profile=profile
     verified_source(revision,publisher_run)
     plan=prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor)
@@ -330,6 +388,9 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     root.mkdir(parents=True,exist_ok=True,mode=0o700)
     with (STATE_ROOT/'native-owner.lock').open('a+') as lock:
         fcntl.flock(lock.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if profile=='initial-authentication-config-handoff':
+            from authentication_config_handoff import execute as auth_handoff_execute
+            return auth_handoff_execute(executor,plan,contract(profile),root)
         if profile=='initial-conformance-crd-handoff':
             from crd_ownership_handoff import execute as handoff_execute
             return handoff_execute(executor,plan,contract(profile),root)
@@ -347,6 +408,10 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
         original_path=root/'original-state.json';atomic_json(original_path,original)
         accepted_before=json.loads(original.get('data',{}).get('accepted-state.json','null'))
         if accepted_before:
+            if profile in WORKER_PROFILES and json.loads(original.get('data',{}).get('initial-existing-worker.json','null'))!=plan['existingWorkerAccess']:
+                raise ValueError('accepted worker dependency identity changed or is missing')
+            if profile==ROUTE_PROFILE and json.loads(original.get('data',{}).get('initial-existing-route.json','null'))!=plan['existingRoute']:
+                raise ValueError('accepted custody route was replaced or its UID binding is missing')
             if profile in EXISTING_TARGETS:
                 target,attribute=EXISTING_TARGETS[profile]
                 bindings=json.loads(original.get('data',{}).get('initial-existing-objects.json','{}'))
@@ -402,9 +467,17 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
             state_patch_value=json.loads(patch.read_text())
             state_patch_value['data']['initial-existing-objects.json']=json.dumps({target:getattr(executor,attribute)},sort_keys=True)
             atomic_json(patch,state_patch_value)
+        if profile in WORKER_PROFILES:
+            patch_value=json.loads(patch.read_text());patch_value['data']['initial-existing-worker.json']=json.dumps(plan['existingWorkerAccess'],sort_keys=True);atomic_json(patch,patch_value)
+        if profile==ROUTE_PROFILE:
+            patch_value=json.loads(patch.read_text());patch_value['data']['initial-existing-route.json']=json.dumps(plan['existingRoute'],sort_keys=True);atomic_json(patch,patch_value)
         executor.command(['kubectl','patch','configmap',state_name,'-n',namespace,'--type=merge','--patch-file',str(patch)])
         confirmed=json.loads(executor.command(['kubectl','get','configmap',state_name,'-n',namespace,'-o','json']).stdout)
         accepted=json.loads(confirmed['data']['accepted-state.json'])
+        if profile in WORKER_PROFILES and json.loads(confirmed['data'].get('initial-existing-worker.json','null'))!=plan['existingWorkerAccess']:
+            raise ValueError('worker dependency identity was not durably read back')
+        if profile==ROUTE_PROFILE and json.loads(confirmed['data'].get('initial-existing-route.json','null'))!=plan['existingRoute']:
+            raise ValueError('custody route UID binding was not durably read back')
         if profile in EXISTING_TARGETS and json.loads(confirmed['data'].get('initial-existing-objects.json','{}'))!={EXISTING_TARGETS[profile][0]:getattr(executor,EXISTING_TARGETS[profile][1])}:
             raise ValueError('existing object identity was not durably read back')
         if accepted['appliedDigest']!=oci_digest:
