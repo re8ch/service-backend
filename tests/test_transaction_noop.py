@@ -147,18 +147,56 @@ def test_terminal_denial_and_expired_completed_proof_block_same_key(tmp_path):
     assert len(calls)==1 and adapter.status(tx['transactionId'])['state']=='Blocked'
 
 
-def test_concurrent_changed_snapshots_cannot_overwrite_cas(tmp_path):
-    tx,_=transaction();barrier=threading.Barrier(2);results=[]
+@pytest.mark.parametrize('write_order',['pending-first','blocked-first'])
+def test_concurrent_changed_snapshots_cannot_overwrite_cas(tmp_path,monkeypatch,write_order):
+    import sqlite3
+    tx,_=transaction();barrier=threading.Barrier(2);results=[];first_snapshots=[]
+    pending_saved=threading.Event();blocked_saved=threading.Event()
+    record=NoopComparison.record
+    def ordered_record(db,request_id,report,*,failed=False):
+        # Pause after the winning snapshot CAS, not before either live read.
+        if report['state']=='Pending':
+            first_snapshots.append((threading.current_thread().name,db.execute(
+                'SELECT live_snapshot FROM release_noop_verifications WHERE request_id=?',(request_id,)).fetchone()[0]))
+            if write_order=='blocked-first':assert blocked_saved.wait(timeout=5)
+            record(db,request_id,report,failed=failed)
+            pending_saved.set()
+        else:
+            if write_order=='pending-first':assert pending_saved.wait(timeout=5)
+            record(db,request_id,report,failed=failed)
+            blocked_saved.set()
+    monkeypatch.setattr(NoopComparison,'record',staticmethod(ordered_record))
     def consumer(current,verification):
         barrier.wait(timeout=5)
         return {'pending':True,'snapshotDigest':threading.current_thread().name,'runRef':'same-run'}
+    adapter=NoopComparison(tmp_path/'db',consumer,now=lambda:NOW)
     def worker():
-        try:NoopComparison(tmp_path/'db',consumer,now=lambda:NOW).for_request('request-concurrent')(tx)
+        try:adapter.for_request('request-concurrent')(tx)
         except Exception as error:results.append(type(error))
     threads=[threading.Thread(target=worker,name=str(i)) for i in range(2)]
     for t in threads:t.start()
     for t in threads:t.join(timeout=8)
-    assert sorted(x.__name__ for x in results)==['ValueError','VerificationPending']
+    assert all(not t.is_alive() for t in threads)
+    expected=[ValueError,VerificationPending] if write_order=='pending-first' else [ValueError,ValueError]
+    assert sorted(x.__name__ for x in results)==sorted(x.__name__ for x in expected)
+    assert len(first_snapshots)==1
+    winner,snapshot=first_snapshots[0]
+    assert snapshot==winner
+    assert adapter.status(tx['transactionId'])['state']=='Blocked'
+    with sqlite3.connect(tmp_path/'db') as db:
+        row=db.execute('SELECT request_id,live_snapshot,failure,report,run_ref FROM release_noop_verifications').fetchall()
+        assert len(row)==1
+        request_id,live_snapshot,failure,report,run_ref=row[0]
+        assert live_snapshot==snapshot and failure==1 and run_ref=='same-run'
+        assert json.loads(report)=={'state':'Blocked','blockers':['live-snapshot-changed']}
+        # Neither a late Pending nor a late success may revive a failed CAS.
+        for state in ['Pending','ProofAvailable']:
+            with pytest.raises(ValueError,match='concurrently blocked'):
+                record(db,request_id,{'state':state})
+        assert db.execute('SELECT request_id,live_snapshot,failure,report,run_ref FROM release_noop_verifications').fetchall()==row
+    with pytest.raises(ValueError,match='key changed or failed'):
+        adapter.for_request('request-concurrent')(tx)
+    assert adapter.status(tx['transactionId'])['state']=='Blocked'
 
 
 def test_actual_local_kubernetes_managed_fields_and_recreated_uid(tmp_path):
