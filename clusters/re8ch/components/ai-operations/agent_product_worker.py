@@ -449,5 +449,5 @@ def loop(c):
                     LOG.exception("product intake unavailable for %s", repository)
         except Exception:
             LOG.exception("product backlog reconciliation unavailable")
-        WAKE.wait(300)
+        WAKE.wait(120)
         WAKE.clear()
