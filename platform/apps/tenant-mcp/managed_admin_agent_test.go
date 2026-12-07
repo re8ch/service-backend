@@ -100,3 +100,25 @@ func TestManagedAdmissionRunsOutsideAuthenticationFlight(t *testing.T) {
 		t.Fatalf("wanted fresh grant check each call, got %d", attests)
 	}
 }
+
+func TestManagedBearerNeverEntersAutoEntitlementSessionGateway(t *testing.T) {
+	subject := "a5881e3d-c8ca-4662-9d0f-bd41b3e79dcd"
+	token := managedFixtureToken(subject, "00000000-0000-4000-8000-000000000001")
+	auto := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("canonical pending session entered auto-entitlement gateway")
+		w.WriteHeader(500)
+	}))
+	defer auto.Close()
+	t.Setenv("PLATFORM_SESSION_URL", auto.URL)
+	user := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]string{"id": subject}) }))
+	defer user.Close()
+	t.Setenv("SUPABASE_USER_URL", user.URL)
+	attest := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]bool{"authorized": false}) }))
+	defer attest.Close()
+	t.Setenv("MANAGED_ADMIN_AGENT_AUTHORIZATION_URL", attest.URL)
+	t.Setenv("TENANT_CONTROL_URL", auto.URL)
+	t.Setenv("TENANT_CLAIM_SERVICE_TOKEN", "test")
+	if _, err := (&server{}).authenticate(context.Background(), token, "admin"); err == nil {
+		t.Fatal("pending managed session admitted")
+	}
+}
