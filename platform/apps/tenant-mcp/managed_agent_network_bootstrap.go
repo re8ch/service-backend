@@ -72,6 +72,24 @@ func manBootstrapSave(ctx context.Context, cm map[string]any, j manBootstrapJour
 		return manBad
 	}
 	ann := object(meta["annotations"])
+	if prior := asString(ann, manBootstrapAnnotation); prior != "" {
+		var old manBootstrapJournal
+		if manDecode(strings.NewReader(prior), 8192, &old) != nil || old.Hash != manBootstrapHash(old.Plan) {
+			return manBad
+		}
+		if old.Hash != j.Hash {
+			// Only an expired, provably undispatched plan can be replaced. Keep
+			// its exact journal; an unknown native request is never reset.
+			if old.Started || old.State != "planned" || old.Plan.Until.After(time.Now()) {
+				return manBad
+			}
+			history := "agent-town.re8ch.com/network-model-plan-" + old.Hash[:32]
+			if existing := asString(ann, history); existing != "" && existing != prior {
+				return manBad
+			}
+			ann[history] = prior
+		}
+	}
 	raw, _ := json.Marshal(j)
 	ann[manBootstrapAnnotation] = string(raw)
 	meta["annotations"] = ann
@@ -162,10 +180,12 @@ func managedNetworkBootstrap(ctx context.Context, id identity, in agentCustodyTa
 			return bad()
 		}
 		if j.Hash != "" {
-			if !matchesPlan() {
+			if matchesPlan() {
+				return manBootstrapReceiptFor(j), nil
+			}
+			if j.Started || j.State != "planned" || j.Plan.Until.After(time.Now()) {
 				return bad()
 			}
-			return manBootstrapReceiptFor(j), nil
 		}
 		until := time.Now().UTC().Add(90 * time.Second)
 		if lease.Before(until) {
