@@ -185,6 +185,8 @@ def objects(profile):
     state = {'apiVersion':'v1','kind':'ConfigMap','metadata':{
         'namespace':namespace,'name':state_configmap_name('platform-root-'+profile),
         'labels':{'delivery.re8ch.com/state':'accepted','delivery.re8ch.com/authority-domain':'platform-root'}}}
+    if profile==ACTIVATION_PROFILE:
+        state['data']={'executor-guard.json':json.dumps({'policy':'typed-json-patch-ownership-v2','guardSourceDigest':digest((ROOT/'operations/releases/network_ownership.py').read_bytes())},sort_keys=True,separators=(',',':'))}
     if profile in AUTH_PROFILES:
         from authentication_config_handoff import journal_object
         state=journal_object(profile)

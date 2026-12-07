@@ -31,6 +31,8 @@ on:
       - operations/releases/platform-root-seed/tenant-api-*.yaml
       - tests/test_tenant_api_worker_access.py
       - tests/test_agent_custody_route_access.py
+      - operations/releases/network_ownership.py
+      - tests/test_jsonpatch_ownership_guard.py
       - operations/releases/cube_network_activation_access.py
       - operations/releases/cube-network-activation-legacy-policy.json
       - operations/releases/platform-root-seed/cube-network-activation-runtime-access.yaml
@@ -75,7 +77,7 @@ jobs:
           set -euo pipefail
           test -f "$HANDOFF_TEST_KUBECONFIG"
           export AUTH_HANDOFF_TEST_KUBECONFIG="$HANDOFF_TEST_KUBECONFIG"
-          python -m pytest -q tests/test_agent_town_immutable_oidc.py tests/test_tenant_api_worker_access.py tests/test_agent_custody_route_initial.py tests/test_agent_custody_route_access.py tests/test_authentication_config_handoff.py tests/test_platform_root_initial_finalize.py tests/test_auth_gateway_rollout_readback.py tests/test_auth_gateway_custody_handoff.py tests/test_crd_ownership_handoff.py tests/test_identity_cli_access.py tests/test_user_hub_access.py tests/test_user_hub_checkpoint.py tests/test_transaction_noop.py tests/test_cube_network_activation_access.py -rs
+          python -m pytest -q tests/test_agent_town_immutable_oidc.py tests/test_tenant_api_worker_access.py tests/test_agent_custody_route_initial.py tests/test_agent_custody_route_access.py tests/test_authentication_config_handoff.py tests/test_platform_root_initial_finalize.py tests/test_auth_gateway_rollout_readback.py tests/test_auth_gateway_custody_handoff.py tests/test_crd_ownership_handoff.py tests/test_identity_cli_access.py tests/test_user_hub_access.py tests/test_user_hub_checkpoint.py tests/test_transaction_noop.py tests/test_cube_network_activation_access.py tests/test_jsonpatch_ownership_guard.py -rs
       - name: Remove only this local test cluster
         if: always()
         run: if [[ -x "$RUNNER_TEMP/kind" ]]; then "$RUNNER_TEMP/kind" delete cluster --name codex-4140-handoff; fi
