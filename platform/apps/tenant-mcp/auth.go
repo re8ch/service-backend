@@ -165,7 +165,16 @@ func (s *server) authenticate(ctx context.Context, bearer, selected string) (res
 	case <-ctx.Done():
 		return identity{}, ctx.Err()
 	case completed := <-result:
-		return completed.Val.(identity), completed.Err
+		id := completed.Val.(identity)
+		if completed.Err != nil {
+			return id, completed.Err
+		}
+		// The managed standing-grant decision is deliberately outside the
+		// in-flight collapse: every native request observes revocation/expiry.
+		if err := managedAdminAgentAdmission(ctx, bearer, id); err != nil {
+			return identity{}, err
+		}
+		return id, nil
 	}
 }
 
