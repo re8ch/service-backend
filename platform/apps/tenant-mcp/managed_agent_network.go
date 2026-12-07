@@ -847,7 +847,7 @@ try:
    if mode==0o644:
     v=json.loads(raw); need(set(v)=={'hostname','port','addresses','expiresAt','policyHash','resolutionHash'})
     need(v['hostname']=='tools.service.re8ch.com' and v['port']==443 and stamp(v['expiresAt'])<=now())
-    need(v['policyHash']=='dfd42002663580035a950c06cc8798c68941af5083728f3ad7a80aa9af9f4fb6' and re.fullmatch('[a-f0-9]{64}',v['resolutionHash']))
+    need(v['policyHash'] in ('dfd42002663580035a950c06cc8798c68941af5083728f3ad7a80aa9af9f4fb6','916556771b6ca6ae0bb86a5ac0ed0feecc6dd4612a811ab70c0a9ba963a2a899') and re.fullmatch('[a-f0-9]{64}',v['resolutionHash']))
     need(isinstance(v['addresses'],list) and 0<len(v['addresses'])<=64)
     for value in v['addresses']:
      ip=ipaddress.ip_address(value);need(ip.version==4 and ip.is_global and str(ip)==value)
