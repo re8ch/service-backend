@@ -1,0 +1,43 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-tenant-api-cube-access
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: cube-trial
+  source:
+    renderer: kustomize
+    revision: sha256:8b7bf3f323d4d9ab1063246a9d2bd964e8cc465b4885835c6d7cfe8c56ad7222
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/tenant-api-cube-access.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-tenant-api-cube-access
+    resources:
+    - core/ConfigMap
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - ssa-state-platform-root-initial-tenant-api-cube-access
+    - tenant-api-cube-maintenance
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:e3d772fd1d60f7bd5806457d3a8e6ac972ebf5c705eaa700ab1bab960b4e4896
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

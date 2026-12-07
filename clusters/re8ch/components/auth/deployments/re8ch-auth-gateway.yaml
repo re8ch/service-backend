@@ -62,7 +62,7 @@ spec:
         - name: ghcr-re8ch
       containers:
         - name: gateway
-          image: ghcr.io/re8ch/service-backend-auth-gateway@sha256:459e5c72a9163514ad85c226cd84f61614a155712b1c5c94bf3ed8a1a97f8138
+          image: ghcr.io/re8ch/service-backend-auth-gateway@sha256:8c4ca8d3897398a4cf32b95b940a1b4b27831edcb342a86df8163c66ac9a0fb3
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -84,7 +84,7 @@ spec:
             - name: HTTP_PROXY
               value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
             - name: NO_PROXY
-              value: "localhost,127.0.0.1,::1,.svc,.cluster.local,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,api.re8ch.com,db-rw.re8ch.com,db-ro.re8ch.com"
+              value: "localhost,127.0.0.1,::1,.svc,.cluster.local,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,api.re8ch.com"
             - name: API_BASE_URL
               value: https://api.re8ch.com/auth
             - name: PUBLIC_API_BASE_URL
@@ -359,6 +359,8 @@ spec:
             - name: AUTH_OIDC_LITELLM_CLIENT_SECRET
               valueFrom:
                 secretKeyRef: {name: litellm-userhub-oidc-client, key: client-secret}
+            - name: MANAGED_ADMIN_AGENT_SESSION_WORKER
+              value: enabled
             - name: AGENT_SESSION_CUSTODY_URL
               value: https://tools.service.re8ch.com/internal/agent-session-custody
             - name: AGENT_SESSION_CUSTODY_SERVICE_TOKEN
