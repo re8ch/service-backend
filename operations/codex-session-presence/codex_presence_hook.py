@@ -8,6 +8,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import urllib.parse
 from hashlib import sha256
 
 
@@ -27,18 +28,34 @@ def get_session_ref(event):
     return raw[:160] if len(raw) >= 8 else ""
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def post(rpc, payload):
-    base = os.environ.get("RE8CH_IDENTITY_URL", "https://api.re8ch.com/identity/rest/v1").rstrip("/")
+    base = os.environ.get("EIGHTI_API_URL", "").rstrip("/")
+    parsed = urllib.parse.urlsplit(base)
     token = os.environ.get("RE8CH_ACCESS_TOKEN", "")
-    if not token:
+    if not token or parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        return False
+    if rpc == "upsert_my_codex_session_agent":
+        path = "/v1/presence/upsert"
+        data = {"sessionRef": payload["p_session_ref"], "displayName": payload["p_display_name"],
+                "reportedState": payload["p_reported_state"], "activityCategory": payload["p_activity_category"]}
+    elif rpc == "end_my_codex_session_agent":
+        path = "/v1/presence/end"
+        data = {"sessionRef": payload["p_session_ref"]}
+    else:
         return False
     request = urllib.request.Request(
-        f"{base}/rpc/{rpc}", data=json.dumps(payload).encode(),
+        base + path, data=json.dumps(data).encode(),
         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, method="POST")
     try:
-        with urllib.request.urlopen(request, timeout=3):
-            return True
-    except (urllib.error.URLError, TimeoutError, OSError):
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=3) as response:
+            value = json.load(response)
+            return response.status == 200 and isinstance(value.get("result"), dict) and not value.get("error")
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
         return False
 
 
