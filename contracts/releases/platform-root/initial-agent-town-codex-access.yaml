@@ -9,7 +9,7 @@ spec:
     namespace: tenant-infrastructure
   source:
     renderer: kustomize
-    revision: sha256:5df3d0804acab04ceebe9350d025e43494c2e3176f54166bc35ad53530194fa2
+    revision: sha256:5e08a903036d25421117aaeafd0d5ff7d5956cb14a930587713b2af5386436ae
     repository: re8ch/service-backend
     path: operations/releases/platform-root-seed/agent-town-codex-runtime-access.yaml
   provenance:
@@ -33,14 +33,16 @@ spec:
     - agent-town-codex
     - agent-town-codex-config
     - agent-town-codex-home
+    - observability-chart-birfucate-metering-agent-town-supervisor
     - ssa-state-agent-runtime-exact-agent-town-codex
     - ssa-state-platform-root-initial-agent-town-codex-access
     allowClusterScoped: false
     requireExisting: false
     forceConflictObjects:
     - rbac.authorization.k8s.io/Role/tenant-infrastructure/agent-runtime-exact-agent-town-codex
+    - rbac.authorization.k8s.io/RoleBinding/tenant-infrastructure/observability-chart-birfucate-metering-agent-town-supervisor
   inventory:
-    digest: sha256:7fd8bbf4ad832983d48f6213f014b2e7f2594c3300600c716324851e98730e76
+    digest: sha256:0b14e67b68f5ff21e949bbfcb9bb6f860758e55b8df787495a7b2810557f4018
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300

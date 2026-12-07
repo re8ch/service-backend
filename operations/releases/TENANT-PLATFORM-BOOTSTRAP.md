@@ -116,12 +116,14 @@ before either `requireExisting` observability release is dispatched. Direct
 
 ## Fixed AgentTown Codex and Cube maintenance custody
 
-`initial-agent-town-codex-access` seeds the six exact objects copied from
+`initial-agent-town-codex-access` seeds the six exact product custody objects copied from
 agent-gitops PR767: one persistent claim, unprivileged runtime ServiceAccount,
 configuration/state and named publisher Role/RoleBinding. It does not change the
 existing supervisor Deployment, expose a network listener or provide credentials.
-The prior observability publisher must complete its explicit supervisor authority
-handoff before the new product exact release writes the workload.
+It also empties the one existing historical supervisor RoleBinding, retaining its
+UID and accepted inventory. This exact handoff prevents old workflow replays from
+writing the supervisor. The observability source fence must merge before the new
+product exact release writes the workload.
 
 `initial-cube-egress-maintenance-access` seeds the five exact objects copied from
 agent-gitops PR764: admission policy/binding and the maintenance release state and

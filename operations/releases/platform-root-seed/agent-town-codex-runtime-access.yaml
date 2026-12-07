@@ -81,3 +81,15 @@ subjects:
 - apiGroup: rbac.authorization.k8s.io
   kind: Group
   name: re8ch:release-executor:agent-runtime
+---
+# Retain the historical Role and accepted state; revoke only its former writer.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: observability-chart-birfucate-metering-agent-town-supervisor
+  namespace: tenant-infrastructure
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: observability-chart-birfucate-metering-agent-town-supervisor
+subjects: []
