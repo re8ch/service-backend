@@ -210,8 +210,12 @@ func (s *server) managedAgentCustody(ctx context.Context, actor string, in manag
 				return bad()
 			}
 			previousRevision = asString(object(current["metadata"]), "resourceVersion")
-			previousHash = rec.Evidence.PlanHash
-			previousExpiry = rec.Evidence.ExpiresAt
+			if rec.Evidence.PlanHash != "" {
+				previousHash = rec.Evidence.PlanHash
+			}
+			if rec.Evidence.ExpiresAt != "" {
+				previousExpiry = rec.Evidence.ExpiresAt
+			}
 			if previousRevision == "" {
 				return bad()
 			}
@@ -228,7 +232,7 @@ func (s *server) managedAgentCustody(ctx context.Context, actor string, in manag
 					return bad()
 				}
 				previousHash = old.Receipt.PlanHash
-				previousExpiry = old.Receipt.Expires.Format(time.RFC3339)
+				previousExpiry = old.Receipt.Expires.Format(time.RFC3339Nano)
 			} else if !managedCustodyMissing(le) {
 				return bad()
 			}
