@@ -176,9 +176,17 @@ func providerGrafana(ctx context.Context, owner string, admin bool) (*grafanaCli
 	if err != nil {
 		return nil, err
 	}
-	orgID, reference, err := providerGrafanaAccess(owner, slice(result["items"]))
+	items := slice(result["items"])
+	orgID, reference, err := providerGrafanaAccess(owner, items)
 	if err != nil {
 		return nil, err
+	}
+	expectedUID, expectedAccountID, err := providerGrafanaMachineIdentity(owner, items, orgID, reference)
+	if err != nil {
+		return nil, err
+	}
+	if admin && expectedAccountID > 0 {
+		return nil, errors.New("Grafana machine binding is read-only")
 	}
 	var authorization string
 	if admin {
@@ -195,20 +203,57 @@ func providerGrafana(ctx context.Context, owner string, admin bool) (*grafanaCli
 		}
 		authorization = "Basic " + base64.StdEncoding.EncodeToString([]byte(username+":"+password))
 	} else {
-		provider, material, materialErr := credentialMaterial(ctx, owner, reference)
+		provider, material, materialErr := credentialMaterialForInstance(ctx, owner, reference, expectedUID)
 		if materialErr != nil {
 			return nil, materialErr
 		}
-		if provider != "grafana" || material["project"] != strconv.Itoa(orgID) || material["username"] == "" || material["password"] == "" {
+		if provider != "grafana" || material["project"] != strconv.Itoa(orgID) {
 			return nil, errors.New("Grafana credential does not match its provider organization")
 		}
-		authorization = "Basic " + base64.StdEncoding.EncodeToString([]byte(material["username"]+":"+material["password"]))
+		if expectedAccountID > 0 {
+			if material["token"] == "" || material["serviceAccountId"] != strconv.Itoa(expectedAccountID) {
+				return nil, errors.New("Grafana machine credential account differs from its service instance")
+			}
+			authorization = "Bearer " + material["token"]
+		} else if material["username"] != "" && material["password"] != "" {
+			authorization = "Basic " + base64.StdEncoding.EncodeToString([]byte(material["username"]+":"+material["password"]))
+		} else {
+			return nil, errors.New("Grafana credential does not match its provider organization")
+		}
 	}
 	base := strings.TrimRight(os.Getenv("GRAFANA_URL"), "/")
 	if base == "" {
 		base = "https://grafana.service.re8ch.com/grafana"
 	}
 	return &grafanaClient{base: base, authorization: authorization, orgID: orgID}, nil
+}
+
+func providerGrafanaMachineIdentity(owner string, items []any, orgID int, reference string) (string, int, error) {
+	for _, raw := range items {
+		instance := object(raw)
+		spec, status := object(instance["spec"]), object(instance["status"])
+		access := object(status["access"])
+		if spec["tenantRef"] != owner || spec["serviceClass"] != "observability.grafana.v1" || status["phase"] != "Ready" || intValue(access["organizationId"]) != orgID {
+			continue
+		}
+		apiReference := asString(access, "apiCredentialRef")
+		if apiReference == "" && asString(status, "humanCredentialRef") == reference {
+			return "", 0, nil
+		}
+		if apiReference != reference {
+			continue
+		}
+		metadata := object(instance["metadata"])
+		if spec["lifecycle"] != "Requested" || intValue(metadata["generation"]) <= 0 || intValue(status["observedGeneration"]) != intValue(metadata["generation"]) {
+			return "", 0, errors.New("Grafana machine service identity is not current")
+		}
+		uid, accountID := asString(metadata, "uid"), intValue(access["serviceAccountId"])
+		if uid == "" || accountID <= 0 || access["authentication"] != "service-account" || access["apiRole"] != "Viewer" {
+			return "", 0, errors.New("Grafana machine service identity is incomplete")
+		}
+		return uid, accountID, nil
+	}
+	return "", 0, errors.New("Grafana credential has no matching service identity")
 }
 
 func providerGrafanaAccess(owner string, items []any) (int, string, error) {
@@ -219,7 +264,10 @@ func providerGrafanaAccess(owner string, items []any) (int, string, error) {
 			continue
 		}
 		orgID := intValue(object(status["access"])["organizationId"])
-		reference := asString(status, "humanCredentialRef")
+		reference := asString(object(status["access"]), "apiCredentialRef")
+		if reference == "" {
+			reference = asString(status, "humanCredentialRef")
+		}
 		if orgID <= 1 || reference == "" {
 			return 0, "", errors.New("Provider Grafana binding is incomplete")
 		}
