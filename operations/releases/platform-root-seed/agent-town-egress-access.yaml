@@ -1,0 +1,94 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agent-town-egress-release-boundary
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - networking.k8s.io
+      apiVersions:
+      - v1
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - networkpolicies
+  matchConditions:
+  - name: release-writer
+    expression: '''re8ch:release-executor:agent-runtime'' in request.userInfo.groups
+      && request.namespace == ''egress-fabric'''
+  validations:
+  - expression: 'object.metadata.name == ''identity-egress-agent-town-codex'' && object.spec.podSelector.matchLabels
+      == {"app.kubernetes.io/name": "identity-egress"} && (!has(object.spec.podSelector.matchExpressions)
+      || size(object.spec.podSelector.matchExpressions) == 0) && object.spec.policyTypes
+      == ["Ingress"] && (!has(object.spec.egress) || size(object.spec.egress) == 0)
+      && object.spec.ingress == [{"from": [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name":
+      "tenant-infrastructure"}}, "podSelector": {"matchLabels": {"app": "agent-town-supervisor"}}}],
+      "ports": [{"protocol": "TCP", "port": 17893}]}]'
+    message: only the exact trusted AgentTown client may reach the existing identity
+      proxy on TCP 17893
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agent-town-egress-release-boundary
+spec:
+  policyName: agent-town-egress-release-boundary
+  validationActions:
+  - Deny
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-state-agent-runtime-exact-agent-town-egress
+  namespace: egress-fabric
+data: {}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-runtime-exact-agent-town-egress
+  namespace: egress-fabric
+rules:
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - networkpolicies
+  verbs:
+  - create
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - networkpolicies
+  resourceNames:
+  - identity-egress-agent-town-codex
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-agent-runtime-exact-agent-town-egress
+  verbs:
+  - get
+  - patch
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-runtime-exact-agent-town-egress
+  namespace: egress-fabric
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agent-runtime-exact-agent-town-egress
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:agent-runtime
