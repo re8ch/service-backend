@@ -9,7 +9,7 @@ spec:
     namespace: kube-system
   source:
     renderer: kustomize
-    revision: sha256:d8223c808ebe3aef04b63df5c80f6eda4fa071b0fc8361162dd9381c3956546e
+    revision: sha256:515aa12e323d501f5c5c303267b5b2c94d1cf7dcc78417e4bcc6ed6dca338e34
     repository: re8ch/service-backend
     path: clusters/re8ch/components/ops
   provenance:
