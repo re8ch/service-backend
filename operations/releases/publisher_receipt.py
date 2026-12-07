@@ -18,7 +18,7 @@ RECEIPT_WORKFLOW = '.github/workflows/platform-root-publisher-receipt.yml'
 ISSUER = 'https://token.actions.githubusercontent.com'
 TYPE = 'https://re8ch.com/attestations/platform-root-publisher-result/v1'
 PROFILES = ('initial-journal-install', 'initial-projection-consumer',
-            'initial-projection-controller', 'initial-broker-network', 'initial-conformance-crd-handoff', 'initial-identity-cli-access', 'initial-user-hub-access','initial-agent-town-codex-access','initial-cube-egress-maintenance-access','initial-authentication-config-handoff','initial-agent-town-immutable-oidc-subject','initial-agent-custody-route-access','initial-tenant-api-cube-access','initial-cube-network-activation-access','initial-network-customer-artifact','initial-tenant-api-aurora-key-read','initial-agent-runtime-metadata-read','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access')
+            'initial-projection-controller', 'initial-broker-network', 'initial-conformance-crd-handoff', 'initial-identity-cli-access', 'initial-user-hub-access','initial-agent-town-codex-access','initial-cube-egress-maintenance-access','initial-authentication-config-handoff','initial-agent-town-immutable-oidc-subject','initial-agent-custody-route-access','initial-tenant-api-cube-access','initial-cube-network-activation-access','initial-network-customer-artifact','initial-tenant-api-aurora-key-read','initial-agent-runtime-metadata-read','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access','initial-agent-town-pump-custody-access','initial-agent-town-pump-api-egress')
 REGISTRY = 'ghcr.io/re8ch/service-backend-release/platform-root-'
 
 

@@ -28,6 +28,8 @@ PROFILES = {
     'initial-agent-town-egress-access': ('agent-town-egress-access.yaml', 'egress-fabric'),
     'initial-cube-network-activation-r2-access': ('cube-network-activation-r2-access.json', 'cube-trial'),
     'initial-cube-network-activation-r3-access': ('cube-network-activation-r3-access.json', 'cube-trial'),
+    'initial-agent-town-pump-custody-access': ('agent-town-pump-custody-access.yaml', 'credential-broker'),
+    'initial-agent-town-pump-api-egress': ('agent-town-pump-api-egress.yaml', 'tenant-infrastructure'),
     'initial-network-customer-artifact': ('network-customer-artifact.yaml', 'ai-operations'),
     'initial-agent-town-immutable-oidc-subject': ('agent-town-immutable-oidc-subject.yaml', 'kube-system'),
     'initial-cube-network-activation-access': ('cube-network-activation-runtime-access.yaml', 'cube-trial'),
@@ -63,7 +65,9 @@ METADATA_PROFILE='initial-agent-runtime-metadata-read'
 EGRESS_PROFILE='initial-agent-town-egress-access'
 R2_PROFILE='initial-cube-network-activation-r2-access'
 R3_PROFILE='initial-cube-network-activation-r3-access'
-EXACT_APPROVALS={METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845'}
+PUMP_CUSTODY_PROFILE='initial-agent-town-pump-custody-access'
+PUMP_EGRESS_PROFILE='initial-agent-town-pump-api-egress'
+EXACT_APPROVALS={METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
 
 def egress_namespace(executor,expected=None):
     value=json.loads(executor.command(['kubectl','get','namespace','egress-fabric','-o','json']).stdout)
@@ -179,6 +183,10 @@ def objects(profile):
         expected={ROLE_ID}
     elif profile==R2_PROFILE:
         expected={'admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/'+n for n in ('cube-network-activation-release-boundary','cube-egress-maintenance-release-boundary')}|{'rbac.authorization.k8s.io/Role/cube-trial/agent-runtime-exact-cube-network-activation'}
+    elif profile==PUMP_CUSTODY_PROFILE:
+        expected={'rbac.authorization.k8s.io/'+kind+'/credential-broker/agent-town-pump-custody-read' for kind in ('Role','RoleBinding')}
+    elif profile==PUMP_EGRESS_PROFILE:
+        expected={'cilium.io/CiliumNetworkPolicy/tenant-infrastructure/agent-town-pump-api-egress'}
     elif profile==R3_PROFILE:
         expected={'admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/'+n for n in ('cube-network-activation-release-boundary','cube-egress-maintenance-release-boundary')}|{'rbac.authorization.k8s.io/Role/cube-trial/agent-runtime-exact-cube-network-activation'}
     elif profile==EGRESS_PROFILE:
@@ -284,7 +292,7 @@ def contract(profile):
                                          else 're8ch-release/platform-root-'+profile),
             'resources':sorted({object_identity(d).split('/')[0]+'/'+d['kind'] for d in docs}),
             'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile in {'initial-projection-controller','initial-cube-egress-maintenance-access',ACTIVATION_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE},'requireExisting':False,
-            'forceConflictObjects':[object_identity(d) for d in docs if (d['kind']=='Role' and profile not in WORKER_PROFILES|{ROUTE_PROFILE,ACTIVATION_PROFILE,METADATA_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE}) or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY) or (profile=='initial-agent-town-codex-access' and object_identity(d)==SUPERVISOR_BINDING)]},
+            'forceConflictObjects':[object_identity(d) for d in docs if (d['kind']=='Role' and profile not in WORKER_PROFILES|{ROUTE_PROFILE,ACTIVATION_PROFILE,METADATA_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE,PUMP_CUSTODY_PROFILE}) or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY) or (profile=='initial-agent-town-codex-access' and object_identity(d)==SUPERVISOR_BINDING)]},
         'inventory':{'digest':digest(canonical([object_identity(d) for d in docs]))},
         'lifecycle':{'prune':False,'healthTimeoutSeconds':300,'protectedKinds':['Namespace','Secret','PersistentVolumeClaim'],
                      'deletionAllowlist':[]}}}
