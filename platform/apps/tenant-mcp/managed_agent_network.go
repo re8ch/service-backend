@@ -96,7 +96,7 @@ func manList(ctx context.Context) ([]managedCustodyMeta, error) {
 	}
 	defer resp.Body.Close()
 	var rows []managedCustodyMeta
-	if resp.StatusCode != http.StatusOK || manDecode(resp.Body, 131072, &rows) != nil || rows == nil || len(rows) > 10 {
+	if resp.StatusCode != http.StatusOK || manDecode(resp.Body, 131072, &rows) != nil || rows == nil || len(rows) > 50 {
 		return nil, manBad
 	}
 	return rows, nil
@@ -827,6 +827,7 @@ root=directory('.re8ch'); os.fchdir(root)
 lock=a['lock']; need(lock=='managed-session.lock'); os.mkdir(lock,0o700)
 try:
  def check():
+  need(now()<lease)
   need(not os.path.lexists(tomb) and not os.path.lexists('session.managed-pending'))
   f=regular('session.json',48000)
   need(f['managedScope']==scope and f['managedRuntimeGeneration']==a['generation'] and f['planHash']==a['plan'])
@@ -835,6 +836,34 @@ try:
   claims=json.loads(base64.urlsafe_b64decode(payload+'='*(-len(payload)%4)))
   need(claims['sub']==scope['userId'] and claims['session_id']==a['sessionId'])
   need(stamp(f['expiresAt'])==lease and datetime.datetime.fromtimestamp(claims['exp'],datetime.timezone.utc)>=lease)
+ check()
+ if a.get('archiveLegacy') is True:
+  name='tools-endpoint.json'
+  if os.path.lexists(name):
+   fd=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+   with os.fdopen(fd,'rb') as f:
+    st=os.fstat(fd); need(st.st_uid==0 and stat.S_ISREG(st.st_mode) and st.st_nlink==1 and st.st_size<=4096)
+    mode=stat.S_IMODE(st.st_mode); need(mode in (0o600,0o644)); raw=f.read(4097); need(len(raw)<=4096)
+   if mode==0o644:
+    v=json.loads(raw); need(set(v)=={'hostname','port','addresses','expiresAt','policyHash','resolutionHash'})
+    need(v['hostname']=='tools.service.re8ch.com' and v['port']==443 and stamp(v['expiresAt'])<=now())
+    need(v['policyHash']=='dfd42002663580035a950c06cc8798c68941af5083728f3ad7a80aa9af9f4fb6' and re.fullmatch('[a-f0-9]{64}',v['resolutionHash']))
+    need(isinstance(v['addresses'],list) and 0<len(v['addresses'])<=64)
+    for value in v['addresses']:
+     ip=ipaddress.ip_address(value);need(ip.version==4 and ip.is_global and str(ip)==value)
+    sha=hashlib.sha256(raw).hexdigest(); archive='tools-endpoint.legacy-0644-'+sha+'.json'
+    if os.path.lexists(archive):
+     fd=os.open(archive,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+     with os.fdopen(fd,'rb') as f:
+      saved=os.fstat(fd);need(saved.st_uid==0 and stat.S_IMODE(saved.st_mode)==0o600 and stat.S_ISREG(saved.st_mode) and saved.st_nlink==1 and saved.st_size<=4096 and f.read(4097)==raw)
+    else:
+     fd=os.open(archive,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+     with os.fdopen(fd,'wb') as f:f.write(raw);f.flush();os.fsync(f.fileno())
+     os.fsync(root)
+    check(); current=os.stat(name,follow_symlinks=False)
+    need(current.st_ino==st.st_ino and current.st_dev==st.st_dev and current.st_size==st.st_size and current.st_mtime_ns==st.st_mtime_ns)
+    os.unlink(name);os.fsync(root)
+  sys.exit(0)
  ep=a['endpoints']; need(len(ep)==2 and ep[0]['expiresAt']==ep[1]['expiresAt']); end=stamp(ep[0]['expiresAt'])
  for item,host in zip(ep,('tools.service.re8ch.com','litellm.service.re8ch.com')):
   need(item['hostname']==host and item['port']==443 and item['policyHash']=='1151257d6ab554611f67eec555d4892c9f1907294f978b40a959107d8bffd1ca')
@@ -896,7 +925,7 @@ func manPublish(ctx context.Context, m managedCustodyMeta, ep [2]manEndpoint) er
 }
 
 func manBatch(ctx context.Context, rows []managedCustodyMeta, one func(context.Context, managedCustodyMeta) error) {
-	if len(rows) > 10 {
+	if len(rows) > 50 {
 		return
 	}
 	counts := make(map[string]int)
