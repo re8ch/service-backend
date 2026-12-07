@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import re
+import socket
 import ssl
 import sys
 import threading
@@ -106,6 +107,20 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise RuntimeError("GitHub redirects are forbidden")
 
 
+def open_json(opener, request, *, empty, timeout=20):
+    for attempt in range(3):
+        try:
+            with opener.open(request, timeout=timeout) as response:
+                raw = response.read()
+            return json.loads(raw) if raw else empty
+        except urllib.error.URLError as exc:
+            # DNS failed before a connection/request existed. Never retry an
+            # unknown HTTP write, timeout, partial response or JSON parse here.
+            if not isinstance(exc.reason, socket.gaierror) or attempt == 2:
+                raise
+            time.sleep(.2 * (attempt + 1))
+
+
 def github_json(path: str, token: str, method: str = "GET", body: dict[str, Any] | None = None) -> Any:
     if not path.startswith("/"):
         raise ValueError("GitHub API path must be absolute")
@@ -115,9 +130,7 @@ def github_json(path: str, token: str, method: str = "GET", body: dict[str, Any]
         "Content-Type": "application/json", "User-Agent": "re8ch-agent-federation",
         "X-GitHub-Api-Version": "2022-11-28",
     })
-    with urllib.request.build_opener(NoRedirect()).open(request, timeout=20) as response:
-        data = response.read()
-    return json.loads(data) if data else {}
+    return open_json(urllib.request.build_opener(NoRedirect()), request, empty={})
 
 
 def installation_token(repository: str, purpose: str) -> str:
@@ -151,12 +164,10 @@ def rpc(name: str, payload: dict[str, Any]) -> Any:
         data=json.dumps(payload, separators=(",", ":")).encode(), method="POST",
         headers={"Authorization": f"Bearer {SERVICE_KEY}", "Content-Type": "application/json", "Accept": "application/json"})
     try:
-        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=20) as response:
-            raw = response.read()
+        return open_json(urllib.request.build_opener(urllib.request.ProxyHandler({})), request, empty=None)
     except urllib.error.HTTPError as exc:
         LOG.error("identity RPC %s returned HTTP %s", name, exc.code)
         raise
-    return json.loads(raw) if raw else None
 
 
 def kube_request(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
