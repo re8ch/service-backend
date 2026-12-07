@@ -7,7 +7,7 @@ import (
 
 func agentTownCredentialClaims() map[string]any {
 	c := releaseClaims()
-	for k, v := range map[string]any{"repository": "8iops/agent-gitops", "repository_id": "1435935941", "repository_owner_id": "334604670", "repository_visibility": "public", "ref": "refs/heads/main", "runner_environment": "github-hosted", "event_name": "workflow_dispatch", "workflow_ref": "8iops/agent-gitops/.github/workflows/agent-town-codex-model-credential.yml@refs/heads/main", "environment": "re8ch-agent-town", "aud": "https://kube-api.re8ch.com/release-executor-agent-runtime", "sub": "repo:8iops/agent-gitops:environment:re8ch-agent-town"} {
+	for k, v := range map[string]any{"repository": "8iops/agent-gitops", "repository_id": "1435935941", "repository_owner_id": "334604670", "repository_visibility": "public", "ref": "refs/heads/main", "runner_environment": "github-hosted", "event_name": "workflow_dispatch", "workflow_ref": "8iops/agent-gitops/.github/workflows/agent-town-codex-model-credential.yml@refs/heads/main", "environment": "re8ch-agent-town", "aud": "https://kube-api.re8ch.com/release-executor-agent-runtime", "sub": "repo:8iops@334604670/agent-gitops@1435935941:environment:re8ch-agent-town"} {
 		c[k] = v
 	}
 	return c
@@ -49,5 +49,21 @@ func TestAgentTownCredentialRejectsOtherProducer(t *testing.T) {
 				t.Fatalf("missing %s accepted", k)
 			}
 		})
+	}
+}
+
+func TestAgentTownCredentialRejectsLegacyAndOtherImmutableSubjects(t *testing.T) {
+	programs, _, audiences := compileConfiguration(t)
+	for _, subject := range []string{
+		"repo:8iops/agent-gitops:environment:re8ch-agent-town",
+		"repo:8iops@1/agent-gitops@1435935941:environment:re8ch-agent-town",
+		"repo:8iops@334604670/agent-gitops@1:environment:re8ch-agent-town",
+		"repo:8iops@334604670/agent-gitops@1435935941:environment:other",
+	} {
+		c := agentTownCredentialClaims()
+		c["sub"] = subject
+		if accepted(programs, audiences, c) {
+			t.Fatal("legacy or foreign immutable subject accepted")
+		}
 	}
 }

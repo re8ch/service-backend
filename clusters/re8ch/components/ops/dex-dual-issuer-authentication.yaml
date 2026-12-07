@@ -53,7 +53,7 @@ jwt:
            claims.runner_environment == 'github-hosted' &&
            claims.workflow_ref == '8iops/agent-gitops/.github/workflows/agent-town-codex-model-credential.yml@refs/heads/main' &&
            claims.environment == 're8ch-agent-town' &&
-           claims.sub == 'repo:8iops/agent-gitops:environment:re8ch-agent-town' &&
+           claims.sub == 'repo:8iops@334604670/agent-gitops@1435935941:environment:re8ch-agent-town' &&
            claims.event_name == 'workflow_dispatch' &&
            claims.aud == 'https://kube-api.re8ch.com/release-executor-agent-runtime') ||
           claims.repository_visibility == 'private' ||
@@ -183,7 +183,7 @@ jwt:
            claims.runner_environment == 'github-hosted' &&
            claims.workflow_ref == '8iops/agent-gitops/.github/workflows/agent-town-codex-model-credential.yml@refs/heads/main' &&
            claims.environment == 're8ch-agent-town' &&
-           claims.sub == 'repo:8iops/agent-gitops:environment:re8ch-agent-town' &&
+           claims.sub == 'repo:8iops@334604670/agent-gitops@1435935941:environment:re8ch-agent-town' &&
            claims.event_name == 'workflow_dispatch' &&
            claims.aud == 'https://kube-api.re8ch.com/release-executor-agent-runtime') ||
           claims.runner_environment == 'self-hosted' ||
@@ -325,7 +325,7 @@ jwt:
            claims.runner_environment == 'github-hosted' &&
            claims.workflow_ref == '8iops/agent-gitops/.github/workflows/agent-town-codex-model-credential.yml@refs/heads/main' &&
            claims.environment == 're8ch-agent-town' &&
-           claims.sub == 'repo:8iops/agent-gitops:environment:re8ch-agent-town' &&
+           claims.sub == 'repo:8iops@334604670/agent-gitops@1435935941:environment:re8ch-agent-town' &&
            claims.event_name == 'workflow_dispatch' &&
            claims.aud == 'https://kube-api.re8ch.com/release-executor-agent-runtime') ||
           (claims.repository_id == '1367237854' &&
@@ -514,7 +514,7 @@ jwt:
            claims.runner_environment == 'github-hosted' &&
            claims.workflow_ref == '8iops/agent-gitops/.github/workflows/agent-town-codex-model-credential.yml@refs/heads/main' &&
            claims.environment == 're8ch-agent-town' &&
-           claims.sub == 'repo:8iops/agent-gitops:environment:re8ch-agent-town' &&
+           claims.sub == 'repo:8iops@334604670/agent-gitops@1435935941:environment:re8ch-agent-town' &&
            claims.event_name == 'workflow_dispatch' &&
            claims.aud == 'https://kube-api.re8ch.com/release-executor-agent-runtime') ? 'github-actions:credential-projector-agent-town-codex-aurora:' + claims.run_id :
           claims.aud == 'https://kube-api.re8ch.com/release-customer-report-re8ch' ? 'pillars-customer-report:re8ch' : claims.aud == 'https://kube-api.re8ch.com/release-executor-platform-root'
@@ -570,7 +570,7 @@ jwt:
            claims.runner_environment == 'github-hosted' &&
            claims.workflow_ref == '8iops/agent-gitops/.github/workflows/agent-town-codex-model-credential.yml@refs/heads/main' &&
            claims.environment == 're8ch-agent-town' &&
-           claims.sub == 'repo:8iops/agent-gitops:environment:re8ch-agent-town' &&
+           claims.sub == 'repo:8iops@334604670/agent-gitops@1435935941:environment:re8ch-agent-town' &&
            claims.event_name == 'workflow_dispatch' &&
            claims.aud == 'https://kube-api.re8ch.com/release-executor-agent-runtime') ? ['re8ch:credential-projector:agent-town-codex-aurora'] :
           claims.aud == 'https://kube-api.re8ch.com/release-customer-report-re8ch' ? [] : claims.aud == 'https://kube-api.re8ch.com/release-executor-platform-root'
