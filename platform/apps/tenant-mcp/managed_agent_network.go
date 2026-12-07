@@ -768,6 +768,7 @@ func (w manEngine) one(ctx context.Context, m managedCustodyMeta) error {
 	if w.publish(ctx, m, endpoints) != nil {
 		return manBad
 	}
+	reportManagedAgentModel(ctx, m)
 	return nil
 }
 
