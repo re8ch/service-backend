@@ -93,3 +93,36 @@ roleRef:
   kind: Role
   name: observability-chart-birfucate-metering-agent-town-supervisor
 subjects: []
+---
+# Empty destination only; protected workflow projects api-key from memory later.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: agent-town-codex-aurora
+  namespace: tenant-infrastructure
+type: Opaque
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-town-codex-model-credential
+  namespace: tenant-infrastructure
+rules:
+- apiGroups: ['']
+  resources: [secrets]
+  resourceNames: [agent-town-codex-aurora]
+  verbs: [patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-town-codex-model-credential
+  namespace: tenant-infrastructure
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agent-town-codex-model-credential
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:credential-projector:agent-town-codex-aurora
