@@ -32,7 +32,7 @@ PROFILES = {
     'release-transaction-journal-access': ('release-transaction-journal-bootstrap.yaml', 'ai-operations'),
 }
 
-PUBLICATION_PROFILES = tuple(PROFILES) + ('initial-journal-install', 'initial-projection-consumer','initial-projection-controller','initial-broker-network','initial-conformance-crd-handoff','initial-identity-cli-access','initial-user-hub-access','initial-agent-town-codex-access','initial-cube-egress-maintenance-access','initial-authentication-config-handoff','initial-agent-custody-route-access')
+PUBLICATION_PROFILES = tuple(PROFILES) + ('initial-journal-install', 'initial-projection-consumer','initial-projection-controller','initial-broker-network','initial-conformance-crd-handoff','initial-identity-cli-access','initial-user-hub-access','initial-agent-town-codex-access','initial-cube-egress-maintenance-access','initial-authentication-config-handoff','initial-agent-custody-route-access','initial-tenant-api-cube-access','initial-tenant-api-aurora-key-read')
 
 
 def source(profile: str) -> list[dict]:
