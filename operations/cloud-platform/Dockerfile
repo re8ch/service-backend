@@ -23,7 +23,7 @@ COPY operations/delivery/network_product.py operations/delivery/prepare_network_
 RUN python /app/prepare_network_product.py --destination /opt/pillars-network --arch "${TARGETARCH:-amd64}"
 ENV NETWORK_PRODUCT_NATIVE_ONLY=true PILLARS_BUNDLE_CACHE_DIR=/opt/pillars-network/bundle-cache
 COPY operations/cloud-platform/stalwart_admin.py operations/cloud-platform/stalwart_bootstrap.py operations/cloud-platform/stalwart_authority.py ./
-COPY operations/cloud-platform/cluster_bindings.py ./
+COPY operations/cloud-platform/cluster_bindings.py operations/cloud-platform/github_authority.py ./
 COPY operations/cloud-platform/transaction_journal_proxy.py operations/cloud-platform/transaction_observer.py operations/cloud-platform/transaction_live_observation.py operations/cloud-platform/transaction_consumer_runtime.py operations/cloud-platform/transaction_noop_readback.py ./
 COPY operations/cloud-platform/cluster_execution_proxy.py ./
 COPY operations/releases/http_stream.py operations/releases/network_ownership.py operations/releases/network-legacy-ownership.json ./
