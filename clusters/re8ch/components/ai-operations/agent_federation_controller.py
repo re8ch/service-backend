@@ -6,14 +6,17 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import importlib.util
 import json
 import logging
 import os
 import re
+import socket
 import ssl
 import sys
 import threading
 import time
+import types
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -38,6 +41,16 @@ ARC_REF = os.getenv("AGENT_FEDERATION_ARC_REF", "main")
 DISPATCH_CONCURRENCY = min(16, max(1, int(os.getenv("AGENT_FEDERATION_DISPATCH_CONCURRENCY", "8"))))
 GITHUB_API = "https://api.github.com"
 _token_cache: dict[tuple[str, str], tuple[str, float]] = {}
+_products = None
+
+
+def product_worker():
+    global _products
+    if _products is None:
+        spec = importlib.util.spec_from_file_location("agent_product_worker", Path(__file__).with_name("agent_product_worker.py"))
+        _products = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_products)
+    return _products
 
 
 def b64url(raw: bytes) -> str:
@@ -94,6 +107,20 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise RuntimeError("GitHub redirects are forbidden")
 
 
+def open_json(opener, request, *, empty, timeout=20):
+    for attempt in range(3):
+        try:
+            with opener.open(request, timeout=timeout) as response:
+                raw = response.read()
+            return json.loads(raw) if raw else empty
+        except urllib.error.URLError as exc:
+            # DNS failed before a connection/request existed. Never retry an
+            # unknown HTTP write, timeout, partial response or JSON parse here.
+            if not isinstance(exc.reason, socket.gaierror) or attempt == 2:
+                raise
+            time.sleep(.2 * (attempt + 1))
+
+
 def github_json(path: str, token: str, method: str = "GET", body: dict[str, Any] | None = None) -> Any:
     if not path.startswith("/"):
         raise ValueError("GitHub API path must be absolute")
@@ -103,9 +130,7 @@ def github_json(path: str, token: str, method: str = "GET", body: dict[str, Any]
         "Content-Type": "application/json", "User-Agent": "re8ch-agent-federation",
         "X-GitHub-Api-Version": "2022-11-28",
     })
-    with urllib.request.build_opener(NoRedirect()).open(request, timeout=20) as response:
-        data = response.read()
-    return json.loads(data) if data else {}
+    return open_json(urllib.request.build_opener(NoRedirect()), request, empty={})
 
 
 def installation_token(repository: str, purpose: str) -> str:
@@ -139,12 +164,10 @@ def rpc(name: str, payload: dict[str, Any]) -> Any:
         data=json.dumps(payload, separators=(",", ":")).encode(), method="POST",
         headers={"Authorization": f"Bearer {SERVICE_KEY}", "Content-Type": "application/json", "Accept": "application/json"})
     try:
-        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=20) as response:
-            raw = response.read()
+        return open_json(urllib.request.build_opener(urllib.request.ProxyHandler({})), request, empty=None)
     except urllib.error.HTTPError as exc:
         LOG.error("identity RPC %s returned HTTP %s", name, exc.code)
         raise
-    return json.loads(raw) if raw else None
 
 
 def kube_request(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
@@ -296,6 +319,15 @@ OBSERVERS = {"arc-copilot": observe_arc, "cube-sandbox": observe_kubernetes, "op
 
 
 def reconcile_dispatch(item: dict[str, Any]) -> None:
+    products = product_worker()
+    if products.is_hosted(item):
+        # Its durable pre-POST intent must never be restored to queued by the
+        # legacy exception handler after an unknown GitHub response.
+        try:
+            products.reconcile_dispatch(types.SimpleNamespace(**globals()), item)
+        except Exception:
+            LOG.exception("hosted product reconciliation failed for %s", item.get("runRef"))
+        return
     token = item["dispatchToken"]
     try:
         if item["state"] == "running":
@@ -309,6 +341,8 @@ def reconcile_dispatch(item: dict[str, Any]) -> None:
                 raise RuntimeError("unsupported elastic executor")
             external_ref = handler(item)
             state, evidence = "running", [external_ref]
+        if state == item["state"] == "running" and external_ref == item.get("externalRef"):
+            return  # Hold the observation lease; let younger queued work advance.
         rpc("update_agent_child_dispatch", {"p_dispatcher_ref": DISPATCHER_REF,
             "p_run_ref": item["runRef"], "p_dispatch_token": token,
             "p_state": state, "p_external_ref": external_ref,
@@ -316,13 +350,8 @@ def reconcile_dispatch(item: dict[str, Any]) -> None:
         LOG.info("reconciled %s through %s to %s", item["runRef"], item["executorKind"], state)
     except Exception:
         LOG.exception("dispatch failed for %s", item.get("runRef"))
-        try:
-            rpc("update_agent_child_dispatch", {"p_dispatcher_ref": DISPATCHER_REF,
-                "p_run_ref": item["runRef"], "p_dispatch_token": token,
-                "p_state": item["state"], "p_external_ref": item.get("externalRef"),
-                "p_evidence_refs": [item["externalRef"]] if item.get("externalRef") else []})
-        except Exception:
-            LOG.exception("could not release dispatch lease for %s", item.get("runRef"))
+        # Leave the bounded lease to expire. Releasing an old failed row here
+        # made it win every subsequent batch and starve all younger work.
 
 
 def dispatch_pending() -> None:
@@ -468,6 +497,9 @@ class WebhookHandler(BaseHTTPRequestHandler):
                              or isinstance(payload.get("installation"), dict))
         if eligible_delivery and event in {"issues", "pull_request"} and repository in REPOSITORIES and isinstance(issue, dict):
             publish_issue(repository, issue, "webhook-" + delivery)
+        if (eligible_delivery and event in {"issues", "pull_request", "discussion", "discussion_comment"}
+                and repository in product_worker().REPOSITORIES):
+            product_worker().WAKE.set()
         self.send_response(202); self.end_headers()
 
     def release_dispatch(self):
@@ -509,7 +541,8 @@ def controller_loop() -> None:
             except Exception:
                 LOG.exception("GitHub intake polling failed for %s", repository)
         try:
-            dispatch_pending()
+            for _ in range(4):
+                dispatch_pending()
         except Exception:
             LOG.exception("dispatch reconciliation failed")
         time.sleep(max(1, POLL_SECONDS - (time.monotonic() - started)))
@@ -517,6 +550,7 @@ def controller_loop() -> None:
 
 def main() -> None:
     logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(message)s")
+    threading.Thread(target=product_worker().loop, args=(types.SimpleNamespace(**globals()),), daemon=True).start()
     threading.Thread(target=controller_loop, daemon=True).start()
     server = ThreadingHTTPServer(("0.0.0.0", int(os.getenv("PORT", "8080"))), WebhookHandler)
     LOG.info("agent federation controller ready for %s", ",".join(REPOSITORIES))
