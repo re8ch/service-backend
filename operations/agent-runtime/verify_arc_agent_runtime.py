@@ -154,14 +154,28 @@ def main() -> None:
             "Copilot CLI must redact the provider key from output")
 
     alias = "agent-federation-default"
+    governance = yaml.safe_load(GOVERNANCE.read_text())["spec"]
+    colleague = governance["github"]["temporaryColleagueAccess"]
+    require(colleague == {
+        "workflow": ".github/workflows/agent-federation-task.yml",
+        "virtualKeySecret": "AGENT_TOWN_COLLEAGUE_API_KEY",
+        "model": "gpt-6.1-sol", "wireAPI": "responses",
+        "expiresAt": "2026-12-09T00:38:00Z",
+        "budgetAuthority": "LiteLLM cumulative virtual-key budget",
+    }, "temporary colleague execution must retain its exact scoped delegation")
     for workflow in (BYOK_SMOKE, FEDERATION_TASK):
         workflow_text = workflow.read_text()
-        require(workflow_text.count(f"COPILOT_PROVIDER_MODEL_ID: {alias}") == 1,
-                f"{workflow.name} must request the stable business alias")
-        require(workflow_text.count(f"COPILOT_PROVIDER_WIRE_MODEL: {alias}") == 1,
-                f"{workflow.name} wire model must use the stable business alias")
-        require(workflow_text.count(f"COPILOT_MODEL: {alias}") == 1,
-                f"{workflow.name} Copilot model must use the stable business alias")
+        model = colleague["model"] if workflow == FEDERATION_TASK else alias
+        for setting in ("COPILOT_PROVIDER_MODEL_ID", "COPILOT_PROVIDER_WIRE_MODEL", "COPILOT_MODEL"):
+            require(workflow_text.count(f"{setting}: {model}") == 1,
+                    f"{workflow.name} must use its reviewed virtual-key model")
+        if workflow == FEDERATION_TASK:
+            require(f"secrets.{colleague['virtualKeySecret']}" in workflow_text
+                    and f"COPILOT_PROVIDER_WIRE_API: {colleague['wireAPI']}" in workflow_text,
+                    "federation must use the scoped colleague key and Responses transport")
+            require(f'AGENT_TOWN_COLLEAGUE_EXPIRES_AT: "{colleague["expiresAt"]}"' in workflow_text
+                    and "Date.now() < Date.parse(process.env.AGENT_TOWN_COLLEAGUE_EXPIRES_AT)" in workflow_text,
+                    "temporary colleague execution must stop at its reviewed deadline")
         require("deepseek" not in workflow_text.lower()
                 and "kimi" not in workflow_text.lower()
                 and "openai/" not in workflow_text.lower(),
@@ -185,7 +199,6 @@ def main() -> None:
     require(router["max_fallbacks"] == 1,
             "fallback attempts must remain bounded")
 
-    governance = yaml.safe_load(GOVERNANCE.read_text())["spec"]
     require(governance["businessAlias"] == alias,
             "governance inventory must name the stable business alias")
     require(governance["github"]["providerCredentialsAllowed"] is False,

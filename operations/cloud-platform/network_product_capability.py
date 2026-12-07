@@ -10,10 +10,12 @@ from runtime import OperationError
 
 TOOL = {
     'name': 'network.product.delivery',
-    'description': 'Plan or reconcile one explicitly bound independent network installation. No default target or legacy SSA fallback. Reconcile requires exact reviewed digest and approval; binding must be deployed separately.',
+    'description': 'Plan, submit an idempotent native delivery, or read its durable job status. Start requires requestID and exact approved digest; status requires jobRef and reads no cluster credentials. No default target or backend SSA fallback.',
     'inputSchema': {'type': 'object', 'additionalProperties': False, 'properties': {
         'installationRef': {'type': 'string', 'pattern': '^[a-z0-9][a-z0-9-]{0,62}$'},
-        'phase': {'enum': ['plan', 'reconcile']},
+        'phase': {'enum': ['plan', 'reconcile', 'start', 'status']},
+        'requestID': {'type': 'string', 'pattern': '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'},
+        'jobRef': {'type': 'string', 'pattern': '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'},
         'expectedDigest': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
         'approve': {'type': 'boolean'}}, 'required': ['installationRef', 'phase']},
     'annotations': {'readOnlyHint': False, 'destructiveHint': True, 'idempotentHint': True},
@@ -46,10 +48,13 @@ def validate_binding(binding, installation_ref):
 def call(service, args):
     if list(Draft202012Validator(TOOL['inputSchema']).iter_errors(args)):
         raise OperationError('INVALID_ARGUMENT', 'invalid network product request')
-    if args['phase'] == 'reconcile' and (args.get('approve') is not True or not args.get('expectedDigest')):
+    phase = args['phase']
+    if phase in ('reconcile', 'start') and (args.get('approve') is not True or not args.get('expectedDigest')):
         raise OperationError('APPROVAL_REQUIRED', 'exact reviewed digest and explicit approval required')
-    if args['phase'] == 'plan' and (args.get('approve') or args.get('expectedDigest')):
-        raise OperationError('INVALID_ARGUMENT', 'plan cannot accept execution approval')
+    if phase in ('plan', 'status') and (args.get('approve') or args.get('expectedDigest')):
+        raise OperationError('INVALID_ARGUMENT', 'read-only phases cannot accept execution approval')
+    if (phase == 'start') != ('requestID' in args) or (phase == 'status') != ('jobRef' in args):
+        raise OperationError('INVALID_ARGUMENT', 'start requires requestID; status requires jobRef; other phases reject them')
     file = os.getenv('NETWORK_PRODUCT_BINDINGS_FILE')
     if not file:
         raise OperationError('NETWORK_PRODUCT_UNCONFIGURED', 'no reviewed network installation binding deployed; no default target')
@@ -75,7 +80,9 @@ def call(service, args):
         if not adapter.exists():
             adapter = Path(__file__).parents[1] / 'delivery/network_product.py'
         base = [sys.executable, str(adapter), '--release-dir', binding['releaseDir'], '--installation-dir', binding['installationDir'],
-                '--kubeconfig', service.kubeconfig, '--config', binding['configFile'], '--state-dir', binding['stateDir']]
+                '--state-dir', binding['stateDir']]
+        if phase != 'status':
+            base += ['--kubeconfig', service.kubeconfig, '--config', binding['configFile']]
         if binding.get('dockerNetwork'):
             base += ['--docker-network', binding['dockerNetwork']]
         with tempfile.TemporaryDirectory(prefix='network-product-receipt-') as tmp:
@@ -84,10 +91,30 @@ def call(service, args):
                 env = dict(os.environ)
                 if hasattr(service.kubeconfig, 'server_override'):
                     env['KUBERNETES_SERVER_OVERRIDE'] = service.kubeconfig.server_override
-                result = subprocess.run([*base[:2], phase, *base[2:], '--receipt', str(receipt), *extra], env=env, capture_output=True, text=True, timeout=1800)
+                try:
+                    result = subprocess.run([*base[:2], phase, *base[2:], '--receipt', str(receipt), *extra], env=env,
+                                            capture_output=True, text=True, timeout=30 if phase in ('start', 'status') else 1800)
+                except subprocess.TimeoutExpired:
+                    recovery = ('read status or retry the same requestID; never create a replacement request' if phase == 'start'
+                                else 'retry the same read-only jobRef status' if phase == 'status'
+                                else 'inspect the retained native checkpoint before any further submission')
+                    raise OperationError('NETWORK_PRODUCT_OUTCOME_UNKNOWN',
+                                         recovery, retryable=phase in ('start', 'status')) from None
                 if result.returncode:
                     raise OperationError('NETWORK_PRODUCT_FAILED', 'native product operation failed; no backend writer fallback')
                 return json.loads(receipt.read_text())
+            if phase in ('start', 'status'):
+                if binding['profile'] != 'customer':
+                    raise OperationError('INVALID_ARGUMENT', 'asynchronous delivery requires the explicit customer profile')
+                extra = (['--request-id', args['requestID'], '--approve', '--expect-digest', args['expectedDigest']]
+                         if phase == 'start' else ['--job-ref', args['jobRef']])
+                # Rust owns submission, idempotency and durable state. Do not plan
+                # on a retry/status read: the active worker owns the writer claim.
+                result = invoke(phase, extra)
+                if result.get('jobRef') != args.get('requestID', args.get('jobRef')):
+                    raise OperationError('NETWORK_PRODUCT_FAILED', 'native job reference differs from the exact request')
+                return {'installationRef': args['installationRef'], 'clusterRef': service.cluster_ref,
+                        'targetUID': binding['targetUID'], 'phase': phase, 'productReceipt': result}
             plan = invoke('plan')
             if plan['targetUID'] != binding['targetUID']:
                 raise OperationError('NETWORK_PRODUCT_TARGET_CHANGED', 'live cluster UID differs from reviewed installation binding')

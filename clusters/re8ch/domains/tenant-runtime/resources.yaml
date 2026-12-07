@@ -1786,13 +1786,17 @@ spec:
         - name: SENTRY_ENVIRONMENT
           value: production
         - name: SENTRY_RELEASE
-          value: re8ch-cloud-platform@5e6ee7f8ba300fba6ffeedfaee74eab9efbe78a9
+          value: re8ch-cloud-platform@7a0ca33c66d289c18e9e26f15e3ae9527810d2e1
         - name: CONFIG_ROOT
           value: /etc/re8ch-platform
         - name: KUBECONFIG
           value: /etc/re8ch-platform/kubeconfig
         - name: KUBERNETES_SERVER_OVERRIDE
           value: https://10.250.0.147:6443
+        - name: NETWORK_PRODUCT_NATIVE_ONLY
+          value: "true"
+        - name: NETWORK_PRODUCT_BINDINGS_FILE
+          value: /etc/re8ch-network-product/bindings.json
         - name: CLUSTER_BINDINGS_FILE
           value: /etc/re8ch-cluster-bindings/cluster-bindings.json
         - name: WORKSPACE_ROOT
@@ -1818,7 +1822,7 @@ spec:
             secretKeyRef:
               key: token
               name: cluster-infra-service-auth
-        image: registry.re8ch.com/functions-shared/re8ch-cloud-platform@sha256:60ec8c028c827ebcf5c98078e49476a9a1779c1cc62819c10128e8d15b4d5835
+        image: registry.re8ch.com/functions-shared/re8ch-cloud-platform@sha256:aa44e35295a61aa9eddc2db71a55be8f98e84ae51559af51595e9024952c8049
         livenessProbe:
           httpGet:
             path: /healthz
@@ -1850,6 +1854,11 @@ spec:
           readOnlyRootFilesystem: true
           runAsNonRoot: true
         volumeMounts:
+        - mountPath: /etc/re8ch-network-product
+          name: network-product-config
+          readOnly: true
+        - mountPath: /var/lib/pillars-network
+          name: network-product-state
         - mountPath: /etc/re8ch-cluster-bindings
           name: cluster-bindings
           readOnly: true
@@ -1884,6 +1893,17 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       serviceAccountName: re8ch-cloud-platform
       volumes:
+      - name: network-product-state
+        persistentVolumeClaim:
+          claimName: network-product-state
+      - name: network-product-config
+        projected:
+          defaultMode: 288
+          sources:
+          - configMap:
+              name: network-product-bindings
+          - secret:
+              name: network-product-customer-re8ch
       - configMap:
           name: cloud-cluster-bindings
         name: cluster-bindings
