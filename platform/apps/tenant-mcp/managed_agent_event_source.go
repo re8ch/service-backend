@@ -22,13 +22,17 @@ import (
 const maeSourceLimit int64 = 64 << 20
 const maeFileLimit int64 = 8 << 20
 
-type maeBoundedOutput struct{ bytes.Buffer }
+// Embedding bytes.Buffer would promote ReadFrom and bypass Write via io.Copy.
+type maeBoundedOutput struct{ buffer bytes.Buffer }
+
+func (b *maeBoundedOutput) Len() int      { return b.buffer.Len() }
+func (b *maeBoundedOutput) Bytes() []byte { return b.buffer.Bytes() }
 
 func (b *maeBoundedOutput) Write(p []byte) (int, error) {
 	if b.Len()+len(p) > 16<<20 {
 		return 0, manBad
 	}
-	return b.Buffer.Write(p)
+	return b.buffer.Write(p)
 }
 
 type maeSource struct{ dir, path, sha string }
@@ -147,6 +151,10 @@ func maeSourceBundle(ctx context.Context, dir, revision string) (maeSource, erro
 		if !ok || len(fields) != 4 || !maeSafePath(string(name)) {
 			return out, manBad
 		}
+		count++
+		if count > 20000 {
+			return out, manBad
+		}
 		// Gitlinks remain explicitly uninitialized, as in a normal nonrecursive
 		// checkout. Never interpret them as an instruction to fetch another repo.
 		if fields[0] == "160000" && fields[1] == "commit" {
@@ -160,8 +168,7 @@ func maeSourceBundle(ctx context.Context, dir, revision string) (maeSource, erro
 			return out, manBad
 		}
 		total += n
-		count++
-		if total > maeSourceLimit || count > 20000 {
+		if total > maeSourceLimit {
 			return out, manBad
 		}
 	}
