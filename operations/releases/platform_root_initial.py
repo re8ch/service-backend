@@ -24,6 +24,8 @@ from unified_bundle import canonical, compile_bundle, digest, object_identity, v
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILES = {
+    'initial-agent-town-codex-access': ('agent-town-codex-runtime-access.yaml', 'tenant-infrastructure'),
+    'initial-cube-egress-maintenance-access': ('cube-egress-maintenance-runtime-access.yaml', 'cube-trial'),
     'initial-journal-install': ('release-transaction-journal-bootstrap.yaml', 'ai-operations'),
     'initial-projection-consumer': ('release-projection-consumer-bootstrap.yaml', 'api-conformance-runners'),
     'initial-conformance-crd-handoff': ('release-projection-controller-bootstrap.yaml', 'api-conformance-system'),
@@ -41,7 +43,10 @@ STATE_ROOT = Path('/var/lib/re8ch-platform-initial')
 
 BROKER_POLICY = 'networking.k8s.io/NetworkPolicy/tenant-infrastructure/agent-federation-controller'
 
-EXISTING_TARGETS={'initial-broker-network':(BROKER_POLICY,'broker_policy_uid'),
+SUPERVISOR_BINDING = 'rbac.authorization.k8s.io/RoleBinding/tenant-infrastructure/observability-chart-birfucate-metering-agent-town-supervisor'
+
+EXISTING_TARGETS={'initial-agent-town-codex-access':(SUPERVISOR_BINDING,'supervisor_binding_uid'),
+                  'initial-broker-network':(BROKER_POLICY,'broker_policy_uid'),
                   'initial-identity-cli-access':('rbac.authorization.k8s.io/Role/supabase-identity/identity-access-domain-supabase-identity','identity_role_uid'),
                   'initial-user-hub-access':('rbac.authorization.k8s.io/Role/auth/auth-gateway-runtime-release','user_hub_role_uid')}
 
@@ -88,8 +93,24 @@ def objects(profile):
     elif profile=='initial-projection-consumer':
         expected = {f'{group}/{kind}/api-conformance-runners/release-projection-consumer' for group, kind in
                     [('core','ServiceAccount'), ('rbac.authorization.k8s.io','Role'), ('rbac.authorization.k8s.io','RoleBinding')]}
-    elif profile in EXISTING_TARGETS:
+    elif profile in EXISTING_TARGETS and profile!='initial-agent-town-codex-access':
         expected = {EXISTING_TARGETS[profile][0]}
+    elif profile=='initial-agent-town-codex-access':
+        expected = {f'{group}/{kind}/tenant-infrastructure/{name}' for group, kind, name in [
+            ('core','PersistentVolumeClaim','agent-town-codex-home'),
+            ('core','ServiceAccount','agent-town-codex'),
+            ('core','ConfigMap','agent-town-codex-config'),
+            ('core','ConfigMap','ssa-state-agent-runtime-exact-agent-town-codex'),
+            ('rbac.authorization.k8s.io','Role','agent-runtime-exact-agent-town-codex'),
+            ('rbac.authorization.k8s.io','RoleBinding','agent-runtime-exact-agent-town-codex'),
+            ('rbac.authorization.k8s.io','RoleBinding','observability-chart-birfucate-metering-agent-town-supervisor')]}
+    elif profile=='initial-cube-egress-maintenance-access':
+        expected = {f'{group}/{kind}/{namespace}/{name}' for group, kind, namespace, name in [
+            ('admissionregistration.k8s.io','ValidatingAdmissionPolicy','_','cube-egress-maintenance-release-boundary'),
+            ('admissionregistration.k8s.io','ValidatingAdmissionPolicyBinding','_','cube-egress-maintenance-release-boundary'),
+            ('core','ConfigMap','cube-trial','ssa-state-agent-runtime-exact-cube-egress-maintenance'),
+            ('rbac.authorization.k8s.io','Role','cube-trial','agent-runtime-exact-cube-egress-maintenance'),
+            ('rbac.authorization.k8s.io','RoleBinding','cube-trial','agent-runtime-exact-cube-egress-maintenance')]}
     elif profile=='initial-conformance-crd-handoff':
         from crd_ownership_handoff import IDENTITY
         expected={IDENTITY}
@@ -121,8 +142,8 @@ def contract(profile):
         'authorization':{'fieldManager':('re8ch-release/main-tenant-runtime-ai-operations' if profile=='initial-journal-install'
                                          else 're8ch-release/platform-root-'+profile),
             'resources':sorted({object_identity(d).split('/')[0]+'/'+d['kind'] for d in docs}),
-            'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile=='initial-projection-controller','requireExisting':False,
-            'forceConflictObjects':[object_identity(d) for d in docs if d['kind']=='Role' or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY)]},
+            'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile in {'initial-projection-controller','initial-cube-egress-maintenance-access'},'requireExisting':False,
+            'forceConflictObjects':[object_identity(d) for d in docs if d['kind']=='Role' or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY) or (profile=='initial-agent-town-codex-access' and object_identity(d)==SUPERVISOR_BINDING)]},
         'inventory':{'digest':digest(canonical([object_identity(d) for d in docs]))},
         'lifecycle':{'prune':False,'healthTimeoutSeconds':300,'protectedKinds':['Namespace','Secret','PersistentVolumeClaim'],
                      'deletionAllowlist':[]}}}
@@ -262,6 +283,8 @@ def readback(executor, profile):
                 raise ValueError('initial CRD schema differs')
         if profile in {'initial-identity-cli-access','initial-user-hub-access'} and desired['kind']=='Role' and live['metadata']['uid']!=getattr(executor,EXISTING_TARGETS[profile][1],None):
             raise ValueError('existing identity Role was replaced')
+        if profile=='initial-agent-town-codex-access' and object_identity(desired)==SUPERVISOR_BINDING and live['metadata']['uid']!=getattr(executor,'supervisor_binding_uid',None):
+            raise ValueError('existing supervisor writer binding was replaced')
         if desired['kind'] in {'Role','RoleBinding'}:
             for field in ['rules','subjects','roleRef']:
                 if live.get(field) != desired.get(field):

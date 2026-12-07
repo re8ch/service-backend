@@ -163,12 +163,21 @@ func TestNetworkProductFrontdoorIsFixedAuthenticatedAndPublished(t *testing.T) {
 		if len(forwarded) != 2 || forwarded["installationRef"] != "probe" || forwarded["phase"] != "plan" {
 			t.Fatal("caller arguments replaced")
 		}
+		ref := "aa967024-33e2-4b85-a580-c797a5796085"
+		call(route, "admin-user", "tools/call", map[string]any{"name": "platform_network_product_delivery", "arguments": map[string]any{"installationRef": "probe", "phase": "start", "requestID": ref, "expectedDigest": strings.Repeat("a", 64), "approve": true}})
+		if forwarded["requestID"] != ref || forwarded["phase"] != "start" || len(forwarded) != 5 {
+			t.Fatal("short native submission lost caller idempotency binding")
+		}
+		call(route, "admin-user", "tools/call", map[string]any{"name": "platform_network_product_delivery", "arguments": map[string]any{"installationRef": "probe", "phase": "status", "jobRef": ref}})
+		if forwarded["jobRef"] != ref || forwarded["phase"] != "status" || len(forwarded) != 3 {
+			t.Fatal("readonly status gained execution arguments")
+		}
 		extra := call(route, "admin-user", "tools/call", map[string]any{"name": "platform_network_product_delivery", "arguments": map[string]any{"installationRef": "probe", "phase": "plan", "url": "https://forbidden.invalid"}})
 		if !networkReplyFailed(extra) {
 			t.Fatal("arbitrary URL accepted")
 		}
 	}
-	if listCalls != 4 || deliveryCalls != 2 {
+	if listCalls != 4 || deliveryCalls != 6 {
 		t.Fatalf("unexpected explicit native calls lists=%d deliveries=%d", listCalls, deliveryCalls)
 	}
 }
@@ -211,6 +220,31 @@ func TestNetworkProductApprovalArgumentsRemainExact(t *testing.T) {
 	for _, in := range []networkProductInput{{InstallationRef: "../path", Phase: "plan"}, {InstallationRef: "lab", Phase: "plan", Approve: true}, {InstallationRef: "lab", Phase: "reconcile", Approve: true, ExpectedDigest: "bad"}, {InstallationRef: "lab", Phase: "reconcile", ExpectedDigest: digest}} {
 		if _, err := networkProductArguments(in); err == nil {
 			t.Fatalf("invalid approval accepted: %#v", in)
+		}
+	}
+}
+
+func TestNetworkProductAsyncArgumentsBindRequestAndReadonlyStatus(t *testing.T) {
+	ref := "aa967024-33e2-4b85-a580-c797a5796085"
+	digest := strings.Repeat("a", 64)
+	start, err := networkProductArguments(networkProductInput{InstallationRef: "customer", Phase: "start", Approve: true, ExpectedDigest: digest, RequestID: ref})
+	if err != nil || start["requestID"] != ref || start["expectedDigest"] != digest {
+		t.Fatalf("native idempotency binding lost: %#v %v", start, err)
+	}
+	status, err := networkProductArguments(networkProductInput{InstallationRef: "customer", Phase: "status", JobRef: ref})
+	if err != nil || status["jobRef"] != ref || len(status) != 3 {
+		t.Fatalf("readonly native status gained execution arguments: %#v %v", status, err)
+	}
+	for _, in := range []networkProductInput{
+		{InstallationRef: "customer", Phase: "start", Approve: true, ExpectedDigest: digest},
+		{InstallationRef: "customer", Phase: "start", Approve: true, ExpectedDigest: digest, RequestID: "../path"},
+		{InstallationRef: "customer", Phase: "status"},
+		{InstallationRef: "customer", Phase: "status", JobRef: ref, Approve: true},
+		{InstallationRef: "customer", Phase: "status", JobRef: ref, ExpectedDigest: digest},
+		{InstallationRef: "customer", Phase: "reconcile", Approve: true, ExpectedDigest: digest, RequestID: ref},
+	} {
+		if _, err := networkProductArguments(in); err == nil {
+			t.Fatalf("invalid async request accepted: %#v", in)
 		}
 	}
 }

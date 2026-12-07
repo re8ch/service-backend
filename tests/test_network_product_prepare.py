@@ -134,3 +134,36 @@ def test_native_metadata_must_match_the_manifest_for_each_program(tmp_path, asse
     with pytest.raises(ValueError, match='declaration'):
         prepare.prepare(tmp_path / 'native', 'amd64', assets.__getitem__)
     assert not (tmp_path / 'native').exists()
+
+
+@pytest.mark.parametrize('phase', ['start', 'status'])
+def test_async_native_contract_uses_stdin_and_readonly_status(tmp_path, assets, monkeypatch, phase):
+    from types import SimpleNamespace
+    root = tmp_path / 'native'; prepare.prepare(root, 'amd64', assets.__getitem__)
+    state = tmp_path / 'state'; state.mkdir(mode=0o700)
+    config = tmp_path / 'customer.json'; config.write_text(json.dumps({'profile': 'customer'}))
+    ref = 'aa967024-33e2-4b85-a580-c797a5796085'
+    credentials = b'synthetic existing caller identity'
+    calls = []
+    def project(*args):
+        assert phase == 'start'; return credentials
+    monkeypatch.setattr(product, 'project_kubeconfig', project)
+    def native(command, **kwargs):
+        calls.append(command)
+        assert command[1] == ('install-start' if phase == 'start' else 'job-status')
+        assert '--kubeconfig' not in command and '--receipt' not in command
+        if phase == 'start':
+            assert kwargs['input'] == credentials and '--credential-stdin' in command
+            assert command[command.index('--timeout') + 1] == '1800'
+        else:
+            assert 'input' not in kwargs and '--config' not in command
+        return SimpleNamespace(returncode=0, stdout=json.dumps({'jobRef': ref, 'status': 'submitted'}).encode())
+    monkeypatch.setattr(product.subprocess, 'run', native)
+    args = ['network_product.py', phase, '--release-dir', str(root), '--installation-dir', str(root), '--state-dir', str(state), '--receipt', str(tmp_path / 'reply.json'), '--arch', 'amd64']
+    args += (['--request-id', ref, '--approve', '--expect-digest', 'a' * 64, '--config', str(config), '--kubeconfig', str(tmp_path / 'caller')] if phase == 'start' else ['--job-ref', ref])
+    monkeypatch.setattr(sys, 'argv', args)
+    with pytest.raises(SystemExit) as result:
+        product.main()
+    assert result.value.code == 0 and len(calls) == 1
+    assert list(state.iterdir()) == []  # The adapter creates no jobs, credentials or queue.
+    assert json.loads((tmp_path / 'reply.json').read_text())['jobRef'] == ref

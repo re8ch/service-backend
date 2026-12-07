@@ -1,0 +1,53 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-agent-town-codex-access
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: tenant-infrastructure
+  source:
+    renderer: kustomize
+    revision: sha256:5e08a903036d25421117aaeafd0d5ff7d5956cb14a930587713b2af5386436ae
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/agent-town-codex-runtime-access.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-agent-town-codex-access
+    resources:
+    - core/ConfigMap
+    - core/PersistentVolumeClaim
+    - core/ServiceAccount
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - agent-runtime-exact-agent-town-codex
+    - agent-town-codex
+    - agent-town-codex-config
+    - agent-town-codex-home
+    - observability-chart-birfucate-metering-agent-town-supervisor
+    - ssa-state-agent-runtime-exact-agent-town-codex
+    - ssa-state-platform-root-initial-agent-town-codex-access
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects:
+    - rbac.authorization.k8s.io/Role/tenant-infrastructure/agent-runtime-exact-agent-town-codex
+    - rbac.authorization.k8s.io/RoleBinding/tenant-infrastructure/observability-chart-birfucate-metering-agent-town-supervisor
+  inventory:
+    digest: sha256:0b14e67b68f5ff21e949bbfcb9bb6f860758e55b8df787495a7b2810557f4018
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

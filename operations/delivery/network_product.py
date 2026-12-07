@@ -17,11 +17,11 @@ import stat
 import subprocess
 import tarfile
 
-RELEASE = 'installer-v0.1.0-candidate.3'
-SOURCE = '9e77eb25e39c74686d67f3755974340064b39c3f'
-MANIFEST_SHA = '66e9a69bd296776bb015e30ff0a6bee92acab71a39d11728ba7f600ad8f94e2f'
-INSTALLER = 'ghcr.io/pillars-infra/pillars-installer@sha256:35bf3309c1fe61695c9b6bba083bc10174d19286200f396e606c7ef0708d356b'
-TASK = 'ghcr.io/pillars-infra/pillars-task@sha256:e9be017febde70eef527010f674a281b61c65b0164df5a81a9017b53d0ad7eb7'
+RELEASE = 'installer-v0.1.0-candidate.7'
+SOURCE = 'ab3a3c9fddaac6dd4b11db6678628ef0cf21541f'
+MANIFEST_SHA = '552d3a882acb93d3133a41add5e7edd68fa37568ffce0f6404f08b2f96be82ae'
+INSTALLER = 'ghcr.io/pillars-infra/pillars-installer@sha256:ab3e27571bb886f39be1e2972fd99ef98c0586f399f55e1882692ac01ccc7ab9'
+TASK = 'ghcr.io/pillars-infra/pillars-task@sha256:546312f9321d172c10c3339cc8b86698cb1543ec48a3eabbfbf2256ec3d9e497'
 NATIVE_PROGRAMS = ('pillars-installer', 'pillars-task', 'pillars-adoption')
 
 
@@ -150,19 +150,40 @@ def project_kubeconfig(path, server_override=''):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('action', choices=['plan', 'reconcile'])
-    for name in ['release-dir', 'installation-dir', 'kubeconfig', 'config', 'state-dir', 'receipt']:
+    p.add_argument('action', choices=['plan', 'reconcile', 'start', 'status'])
+    for name in ['release-dir', 'installation-dir', 'state-dir', 'receipt']:
         p.add_argument('--' + name, type=Path, required=True)
+    for name in ['kubeconfig', 'config']:
+        p.add_argument('--' + name, type=Path)
+    p.add_argument('--request-id')
+    p.add_argument('--job-ref')
     p.add_argument('--expect-digest')
     p.add_argument('--approve', action='store_true')
     p.add_argument('--docker-network', help='explicit isolated runner network; no default platform target')
     p.add_argument('--arch', choices=['amd64', 'arm64'], default='arm64' if platform.machine() in ['arm64', 'aarch64'] else 'amd64')
     a = p.parse_args()
-    if a.action == 'reconcile' and (not a.approve or not a.expect_digest or len(a.expect_digest) != 64 or any(x not in '0123456789abcdef' for x in a.expect_digest)):
+    if a.action in ('reconcile', 'start') and (not a.approve or not a.expect_digest or len(a.expect_digest) != 64 or any(x not in '0123456789abcdef' for x in a.expect_digest)):
         p.error('reconcile requires explicit --approve and reviewed --expect-digest')
-    if a.action == 'plan' and (a.approve or a.expect_digest):
-        p.error('plan does not accept approval')
+    if a.action in ('plan', 'status') and (a.approve or a.expect_digest):
+        p.error('read-only operations do not accept approval')
+    if (a.action == 'start') != bool(a.request_id) or (a.action == 'status') != bool(a.job_ref):
+        p.error('start requires request-id; status requires job-ref; other phases reject them')
+    if a.action != 'status' and (a.config is None or a.kubeconfig is None):
+        p.error('delivery requires the reviewed config and existing caller identity')
     lock_sha = verified_release(a.release_dir.resolve(), a.installation_dir.resolve(), a.arch)
+    if a.action in ('start', 'status') and (a.state_dir.is_symlink() or not a.state_dir.is_dir()
+                                            or stat.S_IMODE(a.state_dir.stat().st_mode) & 0o077):
+        raise ValueError('asynchronous customer state must already exist privately, not a symlink')
+    if a.action == 'status':
+        if a.docker_network or a.config or a.kubeconfig:
+            p.error('native status accepts no Docker execution, config or credentials')
+        result = subprocess.run([str(a.installation_dir.resolve() / 'pillars-installer'), 'job-status',
+                                 '--state-dir', str(a.state_dir.resolve()), '--job-ref', a.job_ref],
+                                capture_output=True, check=False)
+        if result.returncode == 0:
+            json.loads(result.stdout)
+            a.receipt.write_bytes(result.stdout)
+        raise SystemExit(result.returncode)
     config = json.loads(a.config.read_text())
     if 'kubeconfig' in config:
         p.error('credentials belong in caller kubeconfig file')
@@ -174,6 +195,23 @@ def main():
             p.error('adoption requires native runtime; no Docker-host execution')
     effective_server = getattr(a.kubeconfig, 'server_override', os.environ.get('KUBERNETES_SERVER_OVERRIDE', ''))
     projected = project_kubeconfig(a.kubeconfig, effective_server)
+    if a.action == 'start':
+        if adoption or config.get('profile') != 'customer' or a.docker_network:
+            p.error('native asynchronous submission requires the explicit customer profile')
+        # The native launcher owns its durable request and worker. Credentials
+        # travel only through stdin, never a persisted request or Python queue.
+        env = dict(os.environ, PILLARS_PROFILE_LOCK=str(a.installation_dir.resolve() / 'profiles/lock.json'),
+                   PILLARS_PROFILE_LOCK_SHA256=lock_sha,
+                   PILLARS_BUNDLE_CACHE_DIR=str(a.installation_dir.resolve() / 'bundle-cache'))
+        result = subprocess.run([str(a.installation_dir.resolve() / 'pillars-installer'), 'install-start',
+                                 '--credential-stdin', '--config', str(a.config.resolve()),
+                                 '--state-dir', str(a.state_dir.resolve()), '--request-id', a.request_id,
+                                 '--approve', '--expect-digest', a.expect_digest, '--timeout', '1800'],
+                                input=projected, capture_output=True, env=env, check=False)
+        if result.returncode == 0:
+            json.loads(result.stdout)
+            a.receipt.write_bytes(result.stdout)
+        raise SystemExit(result.returncode)
     with tempfile.TemporaryDirectory(prefix='network-product-identity-') as directory:
         private = Path(directory) / 'kubeconfig'
         descriptor = os.open(private, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
