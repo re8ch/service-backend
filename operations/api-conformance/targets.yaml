@@ -10,7 +10,7 @@ spec:
   github: {installationId: "171153917"}
   repository: re8ch/cloud-functions
   commit: 7036d6c546ee28281ed956dd9c649f3972e7ea1c
-  imageDigest: sha256:459e5c72a9163514ad85c226cd84f61614a155712b1c5c94bf3ed8a1a97f8138
+  imageDigest: sha256:8c4ca8d3897398a4cf32b95b940a1b4b27831edcb342a86df8163c66ac9a0fb3
   branch: master
   baseUrl: https://api.re8ch.com/auth
   suspend: true

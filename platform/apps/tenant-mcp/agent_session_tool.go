@@ -12,10 +12,14 @@ import (
 )
 
 func (s *server) registerAgentSessionTool(ms *mcp.Server) {
-	mcp.AddTool(ms, &mcp.Tool{Name: "platform_agent_session_bootstrap", Description: "Plan or apply a bounded normal UserHub login session into one exact Agent-owned Cube Sandbox. Human platform administrator required. Returns custody metadata only; never accepts or returns passwords or session tokens.", Annotations: toolAnnotations("platform_agent_session_bootstrap")}, func(ctx context.Context, _ *mcp.CallToolRequest, in agentCustodyTarget) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(ms, &mcp.Tool{Name: "platform_agent_session_bootstrap", Description: "Plan or apply a bounded normal UserHub login session into one exact Agent-owned Cube Sandbox. Human platform administrator required. Explicit authorize, authorize-recover and authorize-revoke actions manage a bounded Admin-owner grant for a canonical RE8CH Agent; authorize uses one-time-link only. Returns custody metadata only; never accepts or returns passwords or session tokens.", Annotations: toolAnnotations("platform_agent_session_bootstrap")}, func(ctx context.Context, _ *mcp.CallToolRequest, in agentCustodyTarget) (*mcp.CallToolResult, any, error) {
 		id, err := platformIdentity(ctx)
 		if err != nil || id.Tenant != "admin" || id.Token == "" {
 			return nil, nil, errors.New("human platform administrator required")
+		}
+		if _, managed := managedAdminAuthorizeAction(in.Action); managed {
+			receipt, err := managedAdminAuthorize(ctx, id, in)
+			return nil, receipt, err
 		}
 		if _, err = agentCustodyValidateTarget(ctx, in); err != nil {
 			return nil, nil, err

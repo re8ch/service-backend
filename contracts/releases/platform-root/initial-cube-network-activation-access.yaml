@@ -1,0 +1,52 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-cube-network-activation-access
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: cube-trial
+  source:
+    renderer: kustomize
+    revision: sha256:bb5834b082874a052821eb50ae27f031f8cee1a6c4152d00b3aa5e491ee8af97
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/cube-network-activation-runtime-access.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-cube-network-activation-access
+    resources:
+    - admissionregistration.k8s.io/ValidatingAdmissionPolicy
+    - admissionregistration.k8s.io/ValidatingAdmissionPolicyBinding
+    - core/ConfigMap
+    - core/ServiceAccount
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - agent-runtime-cube-network-activation-state
+    - agent-runtime-exact-cube-network-activation
+    - cube-egress-maintenance-release-boundary
+    - cube-network-activation-release-boundary
+    - cube-network-agent-activation
+    - ssa-state-agent-runtime-exact-cube-network-activation
+    - ssa-state-platform-root-initial-cube-network-activation-access
+    allowClusterScoped: true
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:ce79c5af0388cdbfb9eadeb155aecd0f1fa48564fbf4af62ac94bac6b05d2ec2
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

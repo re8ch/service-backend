@@ -4,6 +4,7 @@ Ownership is per object, never inferred from an API group, kind or namespace.
 Legacy bounded SSA objects without a product marker retain their old writer.
 """
 import json
+import re
 from pathlib import Path
 
 LEGACY = json.loads(Path(__file__).with_name("network-legacy-ownership.json").read_text())["releases"]
@@ -26,7 +27,9 @@ def assert_platform_writable(value, resolve=None, depth=0, seen=None):
             assert_platform_writable(item, resolve, depth, seen)
     meta = value.get('metadata') or {}
     if ((meta.get('annotations') or {}).get(ANNOTATION)
+            or (meta.get('labels') or {}).get(ANNOTATION)
             or (meta.get('annotations') or {}).get('delivery.re8ch.com/release-id') in LEGACY_RELEASES
+            or (meta.get('labels') or {}).get('delivery.re8ch.com/release-id') in LEGACY_RELEASES
             or any(item.get('manager') in MANAGERS for item in meta.get('managedFields', []))):
         raise NetworkProductOwned('network product owns this object; use its approved native product operation, no backend SSA fallback')
     owners = meta.get('ownerReferences') or []
@@ -70,6 +73,76 @@ def named_api_path(path):
     if not base or not (len(rest) == 2 or (len(rest) == 4 and rest[0] == 'namespaces')):
         raise NetworkProductOwned('bulk or unknown API mutation target unsupported')
     return '/' + '/'.join(parts)
+
+
+def patch_document(argv):
+    """Read exactly one bounded JSON payload, without echoing private values."""
+    sources=[];types=[]
+    for i,arg in enumerate(argv):
+        if arg in {'-p','--patch','--patch-file','--type'}:
+            if i+1>=len(argv):raise NetworkProductOwned('patch option requires a value')
+            value=argv[i+1]
+            if arg=='--type':types.append(value)
+            else:sources.append(('file' if arg=='--patch-file' else 'inline',value))
+        elif any(arg.startswith(k+'=') for k in ('-p','--patch','--patch-file','--type')):
+            key,value=arg.split('=',1)
+            if key=='--type':types.append(value)
+            else:sources.append(('file' if key=='--patch-file' else 'inline',value))
+    if len(sources)!=1 or len(types)>1:
+        raise NetworkProductOwned('one explicit reviewed patch payload is required')
+    kind,value=sources[0];payload=None
+    if kind=='inline':payload=value
+    else:
+        try:
+            path=Path(value)
+            if not path.is_symlink() and path.is_file() and path.stat().st_size<=4*1024*1024:
+                payload=path.read_text()
+        except (OSError,UnicodeError):pass
+    if payload is None or len(payload.encode())>4*1024*1024:
+        raise NetworkProductOwned('bounded regular JSON patch file or inline payload required')
+    def unique(pairs):
+        result={}
+        for key,value in pairs:
+            if key in result:raise ValueError('duplicate patch key')
+            result[key]=value
+        return result
+    document=None
+    try:document=json.loads(payload,object_pairs_hook=unique)
+    except (ValueError,TypeError):pass
+    patch_type=types[0] if types else 'strategic'
+    if patch_type not in {'json','merge','strategic'}:
+        raise NetworkProductOwned('unsupported bounded patch type')
+    if patch_type=='json':
+        if not isinstance(document,list):raise NetworkProductOwned('JSON Patch must be an operation array')
+    elif not isinstance(document,dict):
+        raise NetworkProductOwned('merge patch must be an object')
+    return patch_type,document
+
+
+def guard_json_patch(document):
+    # Do not implement a second patch engine: bounded callers may change data
+    # and specification fields, but cannot alter ownership metadata. Always
+    # check the real target and ancestry separately, including remove attempts.
+    for operation in document:
+        if (not isinstance(operation,dict) or operation.get('op') not in {'test','add','remove','replace'}
+                or 'from' in operation or set(operation)-{'op','path','value'}):
+            raise NetworkProductOwned('root, move, copy or unknown JSON Patch operation unsupported')
+        path=operation.get('path')
+        if not isinstance(path,str) or not path.startswith('/') or path=='/' or re.search(r'~(?![01])',path):
+            raise NetworkProductOwned('non-root canonical JSON Patch path required')
+        parts=[part.replace('~1','/').replace('~0','~') for part in path[1:].split('/')]
+        if operation['op'] in {'test','add','replace'} and 'value' not in operation:
+            raise NetworkProductOwned('JSON Patch operation value required')
+        if operation['op']=='test':continue
+        if parts[0].lower()=='metadata':
+            lowered=[part.lower() for part in parts]
+            protected={ANNOTATION,'delivery.re8ch.com/release-id'}
+            nested='/'.join(lowered[2:])
+            if (len(parts)==1 or lowered[1] in {'ownerreferences','managedfields'}
+                    or (lowered[1] in {'annotations','labels'} and
+                        (len(parts)==2 or lowered[2] in protected
+                         or any(nested==key or nested.startswith(key+'/') for key in protected)))):
+                raise NetworkProductOwned('JSON Patch cannot change ownership metadata or its parents')
 
 
 def guard_kubectl(argv, stdin, read):
@@ -127,7 +200,14 @@ def guard_kubectl(argv, stdin, read):
         if namespace:
             args += ['--namespace', namespace]
         result = read(args, None)
-        if verb == 'patch' and '-p' in argv:
-            assert_platform_writable(json.loads(argv[argv.index('-p') + 1]))
     if result.strip():
         check_live_ownership(json.loads(result), read)
+    if verb=='patch':
+        patch_type,document=patch_document(argv)
+        if patch_type=='json':
+            live=json.loads(result) if result.strip() else None
+            if not isinstance(live,dict) or not (live.get('metadata') or {}).get('uid'):
+                raise NetworkProductOwned('JSON Patch requires the existing named target identity')
+            guard_json_patch(document)
+        else:
+            assert_platform_writable(document)

@@ -1,0 +1,42 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-authentication-config-handoff
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: kube-system
+  source:
+    renderer: kustomize
+    revision: sha256:515aa12e323d501f5c5c303267b5b2c94d1cf7dcc78417e4bcc6ed6dca338e34
+    repository: re8ch/service-backend
+    path: clusters/re8ch/components/ops
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-auth-config-self-service
+    resources:
+    - core/ConfigMap
+    objectNames:
+    - re8ch-kube-apiserver-authentication-config
+    - ssa-state-platform-root-initial-authentication-config-handoff
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:ce5e0af9fd8dd6e1b996394aff4d7aa323b2345593d6dadec863cba4738dab70
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
