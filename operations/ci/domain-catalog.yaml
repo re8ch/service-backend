@@ -87,6 +87,7 @@ focused_suites:
     - tests/test_tenant_api_worker_access.py
     - tests/test_agent_custody_route_access.py
     - tests/test_jsonpatch_ownership_guard.py
+    - tests/test_network_customer_artifact_projection.py
     - tests/test_cube_network_activation_access.py
     - tests/test_agent_custody_route_initial.py
     - tests/test_platform_root_bootstrap.py
