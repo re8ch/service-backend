@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import http.client
 import importlib.util
 import json
 import logging
@@ -38,7 +39,7 @@ WEBHOOK_SECRET = os.getenv("GITHUB_FEDERATION_WEBHOOK_SECRET", "")
 COLLABORATION_WEBHOOK_SECRET = os.getenv("GITHUB_COLLABORATION_WEBHOOK_SECRET", "")
 ARC_WORKFLOW = os.getenv("AGENT_FEDERATION_ARC_WORKFLOW", "agent-federation-task.yml")
 ARC_REF = os.getenv("AGENT_FEDERATION_ARC_REF", "main")
-DISPATCH_CONCURRENCY = min(16, max(1, int(os.getenv("AGENT_FEDERATION_DISPATCH_CONCURRENCY", "8"))))
+DISPATCH_CONCURRENCY = min(16, max(1, int(os.getenv("AGENT_FEDERATION_DISPATCH_CONCURRENCY", "16"))))
 GITHUB_API = "https://api.github.com"
 _token_cache: dict[tuple[str, str], tuple[str, float]] = {}
 _products = None
@@ -114,9 +115,18 @@ def open_json(opener, request, *, empty, timeout=20):
                 raw = response.read()
             return json.loads(raw) if raw else empty
         except urllib.error.URLError as exc:
-            # DNS failed before a connection/request existed. Never retry an
-            # unknown HTTP write, timeout, partial response or JSON parse here.
-            if not isinstance(exc.reason, socket.gaierror) or attempt == 2:
+            # DNS failed before any request existed. Other transport retries
+            # are safe only for GET; an uncertain HTTP write is never replayed.
+            safe = isinstance(exc.reason, socket.gaierror) or (
+                request.get_method() == "GET" and isinstance(
+                    exc.reason, (TimeoutError, ConnectionError, http.client.HTTPException)))
+            if not safe or attempt == 2:
+                raise
+            time.sleep(.2 * (attempt + 1))
+        except (http.client.HTTPException, TimeoutError, ConnectionError, json.JSONDecodeError):
+            # Parse only a complete response. Never turn a partial body into a
+            # successful observation, and never retry POST on this path.
+            if request.get_method() != "GET" or attempt == 2:
                 raise
             time.sleep(.2 * (attempt + 1))
 

@@ -25,6 +25,10 @@ WAKE = threading.Event()
 _TOKEN = ("", 0)
 _SEEN = {}
 _RUNS = ([], 0)
+_RUNS_LOCK = threading.Lock()
+RUN_PAGE_SIZE = 20
+RUN_RECENT_PAGES = 5
+RUN_RECOVERY_PAGES = 50
 UNIT = re.compile(r"(?m)^#{1,6}\s+(?:\[\s*\]\s*)?(?:\*\*)?(AT-[A-Za-z0-9]+-\d{2}|GB-\d{2})\b([^\n]*)")
 
 
@@ -50,11 +54,31 @@ def token(c):
     return value
 
 
+def run_page(c, delivery, page):
+    value = c.github_json(f"/repos/{HOST}/actions/workflows/{WORKFLOW}/runs?event=workflow_dispatch&per_page={RUN_PAGE_SIZE}&page={page}", delivery)
+    rows = value.get("workflow_runs") if isinstance(value, dict) else None
+    if (not isinstance(rows, list) or len(rows) > RUN_PAGE_SIZE or any(
+            not isinstance(row, dict) or type(row.get("id")) is not int
+            or row["id"] <= 0 or not isinstance(row.get("status"), str)
+            for row in rows)):
+        raise ValueError("invalid complete workflow run page")
+    return rows
+
+
 def runs(c, delivery):
     global _RUNS
-    if _RUNS[1] <= time.time():
-        _RUNS = (c.github_json(f"/repos/{HOST}/actions/workflows/{WORKFLOW}/runs?event=workflow_dispatch&per_page=100", delivery)["workflow_runs"], time.time() + 10)
-    return _RUNS[0]
+    with _RUNS_LOCK:
+        if _RUNS[1] <= time.time():
+            observed = []
+            # Keep the same latest100 coverage, with smaller response bodies.
+            # Publish the cache only after every required page parses fully.
+            for page in range(1, RUN_RECENT_PAGES + 1):
+                rows = run_page(c, delivery, page)
+                observed.extend(rows)
+                if len(rows) < RUN_PAGE_SIZE:
+                    break
+            _RUNS = (observed, time.time() + 10)
+        return _RUNS[0]
 
 
 def public_read(c, repository, path):
@@ -246,13 +270,26 @@ def reconcile_dispatch(c, item):
     """Consume the existing atomic dispatch lease; never repeat a lost POST."""
     delivery = token(c)
     if item["state"] == "running":
-        observed = runs(c, delivery)
-        run = next((r for r in observed if str(r.get("display_title", "")).endswith(" · " + item["runRef"])), None)
-        page = 2
-        while run is None and len(observed) == 100 and page <= 10:
-            observed = c.github_json(f"/repos/{HOST}/actions/workflows/{WORKFLOW}/runs?event=workflow_dispatch&per_page=100&page={page}", delivery)["workflow_runs"]
+        known = re.fullmatch(r"github-actions://8iops/agent-gitops/run/([1-9][0-9]*)", item["externalRef"])
+        if known:
+            # Once acceptance has a run ID, observe only that exact small item.
+            run = c.github_json(f"/repos/{HOST}/actions/runs/{known.group(1)}", delivery)
+            if (not isinstance(run, dict) or run.get("id") != int(known.group(1))
+                    or run.get("path", "").split("@", 1)[0] != ".github/workflows/" + WORKFLOW
+                    or not str(run.get("display_title", "")).endswith(" · " + item["runRef"])
+                    or run.get("html_url") != f"https://github.com/{HOST}/actions/runs/{known.group(1)}"
+                    or not isinstance(run.get("status"), str)):
+                raise ValueError("accepted workflow run identity differs")
+        else:
+            observed = runs(c, delivery)
             run = next((r for r in observed if str(r.get("display_title", "")).endswith(" · " + item["runRef"])), None)
-            page += 1
+            page = RUN_RECENT_PAGES + 1
+            while run is None and len(observed) == RUN_PAGE_SIZE * RUN_RECENT_PAGES and page <= RUN_RECOVERY_PAGES:
+                rows = run_page(c, delivery, page)
+                run = next((r for r in rows if str(r.get("display_title", "")).endswith(" · " + item["runRef"])), None)
+                if len(rows) < RUN_PAGE_SIZE:
+                    break
+                page += 1
         if run is None:
             state, external, evidence = "running", item["externalRef"], [item["externalRef"]]
         else:
@@ -383,7 +420,7 @@ def loop(c):
     while True:
         try:
             observed = runs(c, token(c))
-            active = sum(r["status"] != "completed" for r in observed)
+            active = sum(r["status"] != "completed" for r in {r["id"]: r for r in observed}.values())
             slots = max(0, len(AGENTS) - active)
             board = {}
             for agent in AGENTS:
@@ -412,5 +449,5 @@ def loop(c):
                     LOG.exception("product intake unavailable for %s", repository)
         except Exception:
             LOG.exception("product backlog reconciliation unavailable")
-        WAKE.wait(300)
+        WAKE.wait(120)
         WAKE.clear()
