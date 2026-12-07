@@ -80,11 +80,13 @@ def test_finalization_only_persists_exact_state_and_preserves_original_admission
     assert not a.writes
 
 
-@pytest.mark.parametrize('fault',['wrong-plan','partial','uid','live-uid','restored-writer','plan-tamper','missing-result','foreign-accepted','cm-payload','secret-payload'])
+@pytest.mark.parametrize('fault',['wrong-plan','partial','uid','live-uid','restored-writer','plan-tamper','missing-result','foreign-accepted','cm-payload','secret-payload','cluster','sequence'])
 def test_recovery_faults_preserve_inflight_without_writes(admitted,fault):
     a=admitted
     if fault=='partial':
         p=a.root/'apply-result.json';d=json.loads(p.read_text());d['application']['status']='partial-or-unknown';p.write_text(json.dumps(d))
+    elif fault in {'cluster','sequence'}:
+        p=next((a.root/'apply/state').glob('*.json'));d=json.loads(p.read_text());d['clusterRef' if fault=='cluster' else 'sequence']='foreign' if fault=='cluster' else 99;p.write_text(json.dumps(d))
     elif fault=='uid':
         p=next((a.root/'apply/state').glob('*.json'));d=json.loads(p.read_text());d['objectRefs'][0]['uid']='replacement';p.write_text(json.dumps(d))
     elif fault=='live-uid':next(iter(a.live.values()))['metadata']['uid']='replacement'

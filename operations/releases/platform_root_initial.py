@@ -446,7 +446,15 @@ def finalization(profile, oci_digest, revision, publisher_run, approval_ref, own
         validate_schema(state,'release-accepted-state.schema.json')
         manifest,_=load_archive(artifact/'release.bundle')
         inventory=sorted(plan['inventory']); request_digest=digest(canonical(operation))
-        if (operation['releaseId'] != release or operation['bundle']['reference'] != REGISTRY+profile
+        expected_github={'repository':'re8ch/service-backend','workflow':value['spec']['provenance']['workflow'],
+                         'ref':'refs/heads/main','commit':revision,'runId':publisher_run,
+                         'environment':value['spec']['provenance']['environment'],'audience':value['spec']['provenance']['audience']}
+        if (operation['releaseId'] != release or operation.get('target') != value['spec']['target']['cluster']+'/'+namespace
+                or operation.get('contractDigest') != digest(canonical(value)) or operation.get('github') != expected_github
+                or operation.get('action') != 'force-reconcile' or operation.get('approvalRef') != approval_ref
+                or set(operation.get('forceConflictObjects',[])) != set(value['spec']['authorization']['forceConflictObjects'])
+                or operation.get('previousApprovedDigest') is not None
+                or operation['bundle']['reference'] != REGISTRY+profile
                 or operation['bundle']['digest'] != oci_digest
                 or operation['bundle']['payloadDigest'] != digest((artifact/'release.bundle').read_bytes())
                 or result != store.result(operation['operationId'])
@@ -457,7 +465,9 @@ def finalization(profile, oci_digest, revision, publisher_run, approval_ref, own
                 or result.get('application') != {'status':'complete','attemptedInventory':inventory,'appliedInventory':inventory}
                 or manifest['inventory'] != inventory or result['inventoryDigest'] != manifest['inventoryDigest']):
             raise ValueError('finalization requires the exact complete apply result')
-        if (state.get('releaseId') != release or state.get('lastOperationId') != operation['operationId']
+        if (state.get('releaseId') != release or state.get('clusterRef') != value['spec']['target']['cluster']
+                or state.get('sequence') != operation['sequence'] or state.get('history') != []
+                or state.get('lastOperationId') != operation['operationId']
                 or state.get('requestDigest') != request_digest or state.get('bundleReference') != REGISTRY+profile
                 or state.get('payloadDigest') != operation['bundle']['payloadDigest']
                 or state.get('inventory') != inventory or state.get('inventoryDigest') != manifest['inventoryDigest']
@@ -557,6 +567,8 @@ def main():
     elif args.command=='compile':print(json.dumps(compile_profile(args.profile,args.output)))
     elif args.command=='validate':validate_bundle(args.profile,args.artifact/'release.bundle',args.artifact/'bundle-metadata.json')
     else:
+        if args.command in {'finalize-plan','finalize'} and not args.executor_revision:
+            parser.error('finalization requires the exact reviewed executor revision')
         if args.command in {'apply','finalize'} and not args.plan_hash:parser.error('apply requires --plan-hash')
         if args.artifact:parser.error('native plan/apply accepts only a fixed digest pull, never a local artifact')
         if args.profile not in PROFILES or not re.fullmatch(r'sha256:[0-9a-f]{64}',args.digest or ''):
