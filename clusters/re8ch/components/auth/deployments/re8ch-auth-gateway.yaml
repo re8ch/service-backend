@@ -62,7 +62,7 @@ spec:
         - name: ghcr-re8ch
       containers:
         - name: gateway
-          image: ghcr.io/re8ch/service-backend-auth-gateway@sha256:459e5c72a9163514ad85c226cd84f61614a155712b1c5c94bf3ed8a1a97f8138
+          image: ghcr.io/re8ch/service-backend-auth-gateway@sha256:8c4ca8d3897398a4cf32b95b940a1b4b27831edcb342a86df8163c66ac9a0fb3
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -359,6 +359,8 @@ spec:
             - name: AUTH_OIDC_LITELLM_CLIENT_SECRET
               valueFrom:
                 secretKeyRef: {name: litellm-userhub-oidc-client, key: client-secret}
+            - name: MANAGED_ADMIN_AGENT_SESSION_WORKER
+              value: enabled
             - name: AGENT_SESSION_CUSTODY_URL
               value: https://tools.service.re8ch.com/internal/agent-session-custody
             - name: AGENT_SESSION_CUSTODY_SERVICE_TOKEN
