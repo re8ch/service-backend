@@ -1,0 +1,48 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-agent-town-egress-access
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: egress-fabric
+  source:
+    renderer: kustomize
+    revision: sha256:16259a90fb7f68fb27e9f034368f59b99e2b10588913afe12f4cb2e1ed173c66
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/agent-town-egress-access.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-agent-town-egress-access
+    resources:
+    - admissionregistration.k8s.io/ValidatingAdmissionPolicy
+    - admissionregistration.k8s.io/ValidatingAdmissionPolicyBinding
+    - core/ConfigMap
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - agent-runtime-exact-agent-town-egress
+    - agent-town-egress-release-boundary
+    - ssa-state-agent-runtime-exact-agent-town-egress
+    - ssa-state-platform-root-initial-agent-town-egress-access
+    allowClusterScoped: true
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:152d26426a9b6b7ac7c934031d159d12985c1b67da025606d0b90311d025e32c
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

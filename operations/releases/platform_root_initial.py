@@ -24,6 +24,10 @@ from unified_bundle import canonical, compile_bundle, digest, object_identity, v
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILES = {
+    'initial-agent-runtime-metadata-read': ('agent-runtime-metadata-read.yaml', 're8ch-default'),
+    'initial-agent-town-egress-access': ('agent-town-egress-access.yaml', 'egress-fabric'),
+    'initial-cube-network-activation-r2-access': ('cube-network-activation-r2-access.json', 'cube-trial'),
+    'initial-cube-network-activation-r3-access': ('cube-network-activation-r3-access.json', 'cube-trial'),
     'initial-network-customer-artifact': ('network-customer-artifact.yaml', 'ai-operations'),
     'initial-agent-town-immutable-oidc-subject': ('agent-town-immutable-oidc-subject.yaml', 'kube-system'),
     'initial-cube-network-activation-access': ('cube-network-activation-runtime-access.yaml', 'cube-trial'),
@@ -55,6 +59,18 @@ SUPERVISOR_BINDING = 'rbac.authorization.k8s.io/RoleBinding/tenant-infrastructur
 from tenant_api_worker_access import PROFILES as WORKER_PROFILES
 
 CUSTOMER_ARTIFACT_PROFILE='initial-network-customer-artifact'
+METADATA_PROFILE='initial-agent-runtime-metadata-read'
+EGRESS_PROFILE='initial-agent-town-egress-access'
+R2_PROFILE='initial-cube-network-activation-r2-access'
+R3_PROFILE='initial-cube-network-activation-r3-access'
+EXACT_APPROVALS={METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845'}
+
+def egress_namespace(executor,expected=None):
+    value=json.loads(executor.command(['kubectl','get','namespace','egress-fabric','-o','json']).stdout)
+    uid=value.get('metadata',{}).get('uid')
+    if value.get('kind')!='Namespace' or value.get('metadata',{}).get('name')!='egress-fabric' or not uid or value.get('metadata',{}).get('deletionTimestamp') or (expected and uid!=expected):
+        raise ValueError('the existing egress namespace identity must be preserved')
+    return uid
 
 AUTH_PROFILES={'initial-authentication-config-handoff','initial-agent-town-immutable-oidc-subject'}
 ACTIVATION_PROFILE='initial-cube-network-activation-access'
@@ -82,10 +98,12 @@ class Executor(SharedExecutor):
     """The shared executor with one fixed policy's existing-object precondition."""
     def with_audit(self, objects, operation, *, artifact_digest=None):
         audited=SharedExecutor.with_audit(objects,operation,artifact_digest=artifact_digest)
-        if getattr(self,'initial_profile',None)==ACTIVATION_PROFILE:
+        if getattr(self,'initial_profile',None) in {ACTIVATION_PROFILE,R2_PROFILE,R3_PROFILE}:
             self.activation_audited_objects=audited
             self.activation_audited_operation=operation['operationId']
             self.activation_boundary_complete=False
+            self.activation_r2_complete=False
+            self.activation_r3_complete=False
         return audited
 
     def apply(self, objects, field_manager, dry_run, force_objects=None, require_existing=False):
@@ -96,6 +114,14 @@ class Executor(SharedExecutor):
                 objects=apply_boundary(self,objects,True,field_manager)
             else:
                 objects=apply_reconcile_slice(self,objects,field_manager)
+        if profile==R2_PROFILE:
+            from cube_network_activation_r2_access import apply_slice
+            objects=apply_slice(self,objects,field_manager,dry_run)
+        if profile==R3_PROFILE:
+            from cube_network_activation_r3_access import apply_slice
+            objects=apply_slice(self,objects,field_manager,dry_run)
+        if profile==EGRESS_PROFILE:
+            egress_namespace(self,getattr(self,'egress_namespace_uid',None))
         if profile in WORKER_PROFILES:
             from tenant_api_worker_access import verify
             if not getattr(self,'worker_dependencies',None):raise ValueError('existing worker dependency proof required')
@@ -129,7 +155,16 @@ def objects(profile):
     if profile not in PROFILES:
         raise ValueError('unknown fixed initial profile')
     filename, namespace = PROFILES[profile]
-    if profile==CUSTOMER_ARTIFACT_PROFILE:
+    if profile==METADATA_PROFILE:
+        from agent_runtime_metadata_read import desired_object
+        docs=[desired_object()]
+    elif profile==R2_PROFILE:
+        from cube_network_activation_r2_access import desired_objects
+        docs=desired_objects()
+    elif profile==R3_PROFILE:
+        from cube_network_activation_r3_access import desired_objects
+        docs=desired_objects()
+    elif profile==CUSTOMER_ARTIFACT_PROFILE:
         from network_customer_artifact_projection import secret_object
         docs=[secret_object()]
     elif profile in AUTH_PROFILES:
@@ -139,7 +174,16 @@ def objects(profile):
         docs = [d for d in yaml.safe_load_all((ROOT/'operations/releases/platform-root-seed'/filename).read_text()) if d]
     if profile=='initial-conformance-crd-handoff':
         docs=[d for d in docs if d['kind']=='CustomResourceDefinition' and d['metadata']['name']=='apiconformanceruns.conformance.re8ch.com']
-    if profile==CUSTOMER_ARTIFACT_PROFILE:
+    if profile==METADATA_PROFILE:
+        from agent_runtime_metadata_read import ROLE_ID
+        expected={ROLE_ID}
+    elif profile==R2_PROFILE:
+        expected={'admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/'+n for n in ('cube-network-activation-release-boundary','cube-egress-maintenance-release-boundary')}|{'rbac.authorization.k8s.io/Role/cube-trial/agent-runtime-exact-cube-network-activation'}
+    elif profile==R3_PROFILE:
+        expected={'admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/'+n for n in ('cube-network-activation-release-boundary','cube-egress-maintenance-release-boundary')}|{'rbac.authorization.k8s.io/Role/cube-trial/agent-runtime-exact-cube-network-activation'}
+    elif profile==EGRESS_PROFILE:
+        expected={'admissionregistration.k8s.io/'+k+'/_/agent-town-egress-release-boundary' for k in ('ValidatingAdmissionPolicy','ValidatingAdmissionPolicyBinding')}|{'rbac.authorization.k8s.io/'+k+'/egress-fabric/agent-runtime-exact-agent-town-egress' for k in ('Role','RoleBinding')}|{'core/ConfigMap/egress-fabric/ssa-state-agent-runtime-exact-agent-town-egress'}
+    elif profile==CUSTOMER_ARTIFACT_PROFILE:
         from network_customer_artifact_projection import SECRET_ID
         expected={SECRET_ID}
     elif profile in AUTH_PROFILES:
@@ -209,7 +253,14 @@ def objects(profile):
         state['data']={'executor-guard.json':json.dumps({'policy':'typed-json-patch-ownership-v2','guardSourceDigest':digest((ROOT/'operations/releases/network_ownership.py').read_bytes())},sort_keys=True,separators=(',',':'))}
     if profile==ACTIVATION_PROFILE:
         state['data']['activation-executor.json']=json.dumps({name:digest((ROOT/'operations/releases'/name).read_bytes()) for name in ('cube_network_activation_access.py','activation_zero_write_recovery.py','platform_root_initial.py')},sort_keys=True,separators=(',',':'))
-    if profile==CUSTOMER_ARTIFACT_PROFILE:
+    if profile==R2_PROFILE:
+        state['data']={'r2-executor.json':json.dumps({name:digest((ROOT/'operations/releases'/name).read_bytes()) for name in ('cube_network_activation_r2_access.py','cube-network-activation-r2-access.json','network_ownership.py')},sort_keys=True,separators=(',',':'))}
+    if profile==R3_PROFILE:
+        state['data']={'r3-executor.json':json.dumps({name:digest((ROOT/'operations/releases'/name).read_bytes()) for name in ('cube_network_activation_r3_access.py','cube-network-activation-r3-access.json','network_ownership.py')},sort_keys=True,separators=(',',':'))}
+    if profile==METADATA_PROFILE:
+        from agent_runtime_metadata_read import journal_object
+        state=journal_object()
+    elif profile==CUSTOMER_ARTIFACT_PROFILE:
         from network_customer_artifact_projection import journal_object
         state=journal_object()
     elif profile in AUTH_PROFILES:
@@ -224,7 +275,7 @@ def contract(profile):
     result={'apiVersion':'delivery.re8ch.com/v1alpha1','kind':'ReleaseContract','metadata':{'name':name},'spec':{
         'authorityDomain':'platform-root','target':{'cluster':'re8ch','namespace':PROFILES[profile][1]},
         'source':{'renderer':'kustomize','revision':digest(canonical(docs)),'repository':'re8ch/service-backend',
-                  'path':('operations/releases/network_customer_artifact_projection.py' if profile==CUSTOMER_ARTIFACT_PROFILE else 'clusters/re8ch/components/ops' if profile in AUTH_PROFILES else 'operations/releases/platform-root-seed/'+PROFILES[profile][0])},
+                  'path':('operations/releases/agent_runtime_metadata_read.py' if profile==METADATA_PROFILE else 'operations/releases/cube_network_activation_r3_access.py' if profile==R3_PROFILE else 'operations/releases/cube_network_activation_r2_access.py' if profile==R2_PROFILE else 'operations/releases/network_customer_artifact_projection.py' if profile==CUSTOMER_ARTIFACT_PROFILE else 'clusters/re8ch/components/ops' if profile in AUTH_PROFILES else 'operations/releases/platform-root-seed/'+PROFILES[profile][0])},
         'provenance':{'repository':'re8ch/service-backend','workflow':WORKFLOW,'ref':'refs/heads/main',
             'environment':'release-executor-platform-root','audience':'https://kube-api.re8ch.com/release-executor-platform-root',
             'signer':'https://github.com/re8ch/service-backend/'+WORKFLOW+'@refs/heads/main',
@@ -232,8 +283,8 @@ def contract(profile):
         'authorization':{'fieldManager':('re8ch-auth-config-self-service' if profile in AUTH_PROFILES else 're8ch-release/main-tenant-runtime-ai-operations' if profile=='initial-journal-install'
                                          else 're8ch-release/platform-root-'+profile),
             'resources':sorted({object_identity(d).split('/')[0]+'/'+d['kind'] for d in docs}),
-            'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile in {'initial-projection-controller','initial-cube-egress-maintenance-access',ACTIVATION_PROFILE},'requireExisting':False,
-            'forceConflictObjects':[object_identity(d) for d in docs if (d['kind']=='Role' and profile not in WORKER_PROFILES|{ROUTE_PROFILE,ACTIVATION_PROFILE}) or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY) or (profile=='initial-agent-town-codex-access' and object_identity(d)==SUPERVISOR_BINDING)]},
+            'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile in {'initial-projection-controller','initial-cube-egress-maintenance-access',ACTIVATION_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE},'requireExisting':False,
+            'forceConflictObjects':[object_identity(d) for d in docs if (d['kind']=='Role' and profile not in WORKER_PROFILES|{ROUTE_PROFILE,ACTIVATION_PROFILE,METADATA_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE}) or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY) or (profile=='initial-agent-town-codex-access' and object_identity(d)==SUPERVISOR_BINDING)]},
         'inventory':{'digest':digest(canonical([object_identity(d) for d in docs]))},
         'lifecycle':{'prune':False,'healthTimeoutSeconds':300,'protectedKinds':['Namespace','Secret','PersistentVolumeClaim'],
                      'deletionAllowlist':[]}}}
@@ -306,7 +357,7 @@ def owner_target(executor):
 
 def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor):
     if (profile not in PROFILES or not re.fullmatch('sha256:[0-9a-f]{64}',oci_digest)
-            or approval_ref!=('issue://re8ch/service-backend/4480' if profile==CUSTOMER_ARTIFACT_PROFILE else 'issue://re8ch/service-backend/4471' if profile==ACTIVATION_PROFILE else 'issue://re8ch/service-backend/4472' if profile=='initial-agent-town-immutable-oidc-subject' else 'issue://re8ch/service-backend/4468' if profile in WORKER_PROFILES else 'issue://re8ch/service-backend/4462' if profile==ROUTE_PROFILE else 'issue://re8ch/service-backend/4459' if profile in AUTH_PROFILES else 'issue://re8ch/service-backend/3797' if profile=='initial-user-hub-access' else 'issue://re8ch/service-backend/4140')
+            or approval_ref!=(EXACT_APPROVALS[profile] if profile in EXACT_APPROVALS else 'issue://re8ch/service-backend/4480' if profile==CUSTOMER_ARTIFACT_PROFILE else 'issue://re8ch/service-backend/4471' if profile==ACTIVATION_PROFILE else 'issue://re8ch/service-backend/4472' if profile=='initial-agent-town-immutable-oidc-subject' else 'issue://re8ch/service-backend/4468' if profile in WORKER_PROFILES else 'issue://re8ch/service-backend/4462' if profile==ROUTE_PROFILE else 'issue://re8ch/service-backend/4459' if profile in AUTH_PROFILES else 'issue://re8ch/service-backend/3797' if profile=='initial-user-hub-access' else 'issue://re8ch/service-backend/4140')
             or not re.fullmatch(r'audit://[A-Za-z0-9/_:-]+',ownership_ref)):
         raise ValueError('fixed initial profile, digest, owner approval and audited ownership reference required')
     value=validate_bundle(profile,artifact/'release.bundle',artifact/'bundle-metadata.json')
@@ -335,9 +386,20 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     body={'profile':profile,'artifactDigest':oci_digest,'sourceRevision':revision,'publisherRun':publisher_run,
           'approvalRef':approval_ref,'ownershipRef':ownership_ref,'target':target,
           'inventory':[object_identity(d) for d in objects(profile)],
-          'contractDigest':digest(canonical(value)),'runtimeWriter':('typed-customer-artifact-projection' if profile==CUSTOMER_ARTIFACT_PROFILE else 'typed-authentication-config-reconciler' if profile in AUTH_PROFILES else 'bounded-cloud-ssa'),
+          'contractDigest':digest(canonical(value)),'runtimeWriter':('typed-runtime-metadata-projection' if profile==METADATA_PROFILE else 'typed-activation-r3-authority-projection' if profile==R3_PROFILE else 'typed-activation-r2-authority-projection' if profile==R2_PROFILE else 'typed-customer-artifact-projection' if profile==CUSTOMER_ARTIFACT_PROFILE else 'typed-authentication-config-reconciler' if profile in AUTH_PROFILES else 'bounded-cloud-ssa'),
           'publisherRunAttempt':completion['runAttempt'],'publisherReceiptDigest':completion['receiptPredicateDigest'],
           'executionIdentity':'audited-native-owner','ownershipMode':'owner-reviewed-initial-establishment','publisherIdentity':value['spec']['provenance']['signer']}
+    if profile==R2_PROFILE:
+        from cube_network_activation_r2_access import binding
+        body['existingActivationR2']=binding(executor)
+        executor.activation_r2_binding=body['existingActivationR2']
+    if profile==R3_PROFILE:
+        from cube_network_activation_r3_access import binding
+        body['existingActivationR3']=binding(executor)
+        executor.activation_r3_binding=body['existingActivationR3']
+    if profile==EGRESS_PROFILE:
+        body['existingNamespaceUID']=egress_namespace(executor)
+        executor.egress_namespace_uid=body['existingNamespaceUID']
     if profile==ACTIVATION_PROFILE:
         from cube_network_activation_access import binding
         body['existingActivation']=binding(executor)
@@ -359,6 +421,9 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     if profile in AUTH_PROFILES:
         from authentication_config_handoff import prepare as handoff_prepare
         return handoff_prepare(executor,body,revision,profile)
+    if profile==METADATA_PROFILE:
+        from agent_runtime_metadata_read import prepare as metadata_prepare
+        return metadata_prepare(executor,body,revision)
     if profile==CUSTOMER_ARTIFACT_PROFILE:
         from network_customer_artifact_projection import prepare as customer_prepare
         return customer_prepare(executor,body,revision)
@@ -400,8 +465,8 @@ def readback(executor, profile, expected_uids=None):
                 raise ValueError('fixed broker network policy differs or was replaced')
         if desired['kind']=='ConfigMap' and 'data' in desired:
             actual_data=live.get('data')
-            if profile==ACTIVATION_PROFILE and meta['name']==state_configmap_name('platform-root-'+profile):
-                allowed=set(desired['data'])|{'accepted-state.json','initial-existing-activation.json','last-result.json'}
+            if profile in {ACTIVATION_PROFILE,R2_PROFILE,R3_PROFILE} and meta['name']==state_configmap_name('platform-root-'+profile):
+                allowed=set(desired['data'])|{'accepted-state.json','initial-existing-activation.json','initial-existing-r2.json','initial-existing-r3.json','last-result.json'}
                 exact=isinstance(actual_data,dict) and not set(actual_data)-allowed and all(actual_data.get(k)==v for k,v in desired['data'].items())
             else:
                 exact=actual_data==desired['data']
@@ -431,9 +496,9 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     os.environ['KUBECONFIG']=KUBECONFIG
     os.environ.pop('EXECUTOR_AUDIENCE',None)
     executor=executor or Executor()
-    if (profile in EXISTING_TARGETS or profile in {ROUTE_PROFILE,ACTIVATION_PROFILE} or profile in WORKER_PROFILES) and type(executor).apply is not Executor.apply:
+    if (profile in EXISTING_TARGETS or profile in {ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES) and type(executor).apply is not Executor.apply:
         raise ValueError('fixed existing-object executor guard is required')
-    if profile in EXISTING_TARGETS or profile in {ROUTE_PROFILE,ACTIVATION_PROFILE} or profile in WORKER_PROFILES:
+    if profile in EXISTING_TARGETS or profile in {ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES:
         executor.initial_profile=profile
     verified_source(revision,publisher_run)
     plan=prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor)
@@ -445,6 +510,9 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     root.mkdir(parents=True,exist_ok=True,mode=0o700)
     with (STATE_ROOT/'native-owner.lock').open('a+') as lock:
         fcntl.flock(lock.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if profile==METADATA_PROFILE:
+            from agent_runtime_metadata_read import execute as metadata_execute
+            return metadata_execute(executor,plan,contract(profile),root)
         if profile==CUSTOMER_ARTIFACT_PROFILE:
             from network_customer_artifact_projection import execute as customer_execute
             return customer_execute(executor,plan,contract(profile),root)
@@ -519,6 +587,14 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
                 atomic_json(root/(phase+'-result.json'),result)
                 if result['outcome'] not in ({'previewed'} if phase=='preview' else {'applied'}):
                     raise ValueError('initial executor did not prove '+phase+' success')
+        if profile==R2_PROFILE:
+            from cube_network_activation_r2_access import verify_dependencies
+            verify_dependencies(executor)
+        if profile==R3_PROFILE:
+            from cube_network_activation_r3_access import verify_dependencies
+            verify_dependencies(executor)
+        if profile==EGRESS_PROFILE:
+            egress_namespace(executor,executor.egress_namespace_uid)
         if profile==ACTIVATION_PROFILE:
             from cube_network_activation_access import initialize_state,verify
             initialize_state(executor);verify(executor)
@@ -535,6 +611,10 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
             atomic_json(patch,state_patch_value)
         if profile==ACTIVATION_PROFILE:
             patch_value=json.loads(patch.read_text());patch_value['data']['initial-existing-activation.json']=json.dumps(plan['existingActivation'],sort_keys=True);atomic_json(patch,patch_value)
+        if profile==R2_PROFILE:
+            patch_value=json.loads(patch.read_text());patch_value['data']['initial-existing-r2.json']=json.dumps(plan['existingActivationR2'],sort_keys=True);atomic_json(patch,patch_value)
+        if profile==R3_PROFILE:
+            patch_value=json.loads(patch.read_text());patch_value['data']['initial-existing-r3.json']=json.dumps(plan['existingActivationR3'],sort_keys=True);atomic_json(patch,patch_value)
         if profile in WORKER_PROFILES:
             patch_value=json.loads(patch.read_text());patch_value['data']['initial-existing-worker.json']=json.dumps(plan['existingWorkerAccess'],sort_keys=True);atomic_json(patch,patch_value)
         if profile==ROUTE_PROFILE:
