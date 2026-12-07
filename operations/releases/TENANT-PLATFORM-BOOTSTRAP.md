@@ -134,3 +134,10 @@ maintenance Job and output Secret; this seed performs no certificate renewal.
 Both profiles use immutable signed publication, completed publisher receipts and
 the existing audited native-owner bounded Cloud SSA establishment. They accept no
 caller-supplied YAML, arbitrary object names or commands.
+
+The Codex initial seed also establishes an empty `agent-town-codex-aurora` Secret
+and a separate `agent-town-codex-model-credential` Role/Binding. The dedicated
+`re8ch:credential-projector:agent-town-codex-aurora` group can PATCH only that
+Secret, without GET/list/create/delete. A separately reviewed exact GitHub
+workflow/main/environment authentication mapping is required before projection.
+No key value is stored in this seed or any signed OCI artifact.
