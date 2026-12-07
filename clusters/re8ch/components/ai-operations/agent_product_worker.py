@@ -330,6 +330,9 @@ def intake(c, repository, slots, board):
             issue = discussion_units(c, repository, issue)
             number = int(issue["number"])
             task = c.task_ref(repository, number)
+            row = board.get(task)
+            if row and "executor:managed-cube" in row.get("labels", []):
+                continue
             if _SEEN.get(task) == issue["product_updated"]:
                 continue
             c.rpc("publish_agent_channel_task", {"p_channel_ref": c.CHANNEL_REF,
@@ -343,6 +346,8 @@ def intake(c, repository, slots, board):
             if row is None:
                 bulletin = c.rpc("agent_bulletin_for_agent", {"p_agent_ref": AGENTS[0], "p_channel_ref": c.CHANNEL_REF})
                 row = next((v for v in bulletin if v["taskRef"] == task), None)
+            if row and "executor:managed-cube" in row.get("labels", []):
+                continue
             if row is None or row["state"] in {"completed", "cancelled", "blocked"}:
                 _SEEN[task] = issue["product_updated"]
                 continue
@@ -385,6 +390,8 @@ def loop(c):
                 for row in c.rpc("agent_bulletin_for_agent", {"p_agent_ref": agent, "p_channel_ref": c.CHANNEL_REF}) or []:
                     board[row["taskRef"]] = row
             for row in board.values():
+                if "executor:managed-cube" in row.get("labels", []):
+                    continue
                 if row.get("claimedBy") in AGENTS and row["state"] in {"claimed", "in_progress"}:
                     children = c.rpc("agent_child_runs_for_agent", {"p_agent_ref": row["claimedBy"], "p_task_ref": row["taskRef"]})
                     if any(v["state"] in {"queued", "running"} and v["runRef"].startswith(("product-unit-", "product-review-")) for v in children):
