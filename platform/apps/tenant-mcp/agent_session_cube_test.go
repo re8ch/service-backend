@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -50,9 +51,16 @@ func TestCustodyRevokePendingAndFinalNeverReturnsMaterial(t *testing.T) {
 		if r.Method == "GET" {
 			return custodyResponse(200, string(body)), nil
 		}
-		if strings.HasSuffix(r.URL.Path, "/Remove") {
-			removed++
-			return custodyResponse(200, "{}"), nil
+		if strings.HasSuffix(r.URL.Path, "/process.Process/Start") {
+			raw, _ := io.ReadAll(r.Body)
+			if strings.Contains(string(raw), "; rm ") {
+				removed++
+			}
+			end := []byte(`{"event":{"end":{"exitCode":0}}}`)
+			frame := make([]byte, 5+len(end))
+			binary.BigEndian.PutUint32(frame[1:5], uint32(len(end)))
+			copy(frame[5:], end)
+			return custodyResponse(200, string(frame)), nil
 		}
 		t.Fatal("unexpected request")
 		return nil, nil

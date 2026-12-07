@@ -1,0 +1,26 @@
+# Platform-root initial input only. Preserve the historical domain Role and
+# mutate no HTTPRoute here; reviewed SSA still requires the existing route UID.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-custody-route-release
+  namespace: tenant-infrastructure
+rules:
+- apiGroups: [gateway.networking.k8s.io]
+  resources: [httproutes]
+  resourceNames: [agent-session-custody]
+  verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-custody-route-release
+  namespace: tenant-infrastructure
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agent-custody-route-release
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:agent-runtime
