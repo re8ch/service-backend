@@ -1,0 +1,507 @@
+{
+  "schemaVersion": 1,
+  "organizationRef": "re8ch",
+  "maxAgents": 50,
+  "agents": [
+    {
+      "handle": "aurora",
+      "agentRef": "centurion-aurora",
+      "displayName": "Centurion Aurora",
+      "email": "aurora@re8ch.com",
+      "group": "original",
+      "role": "Retain existing assignment",
+      "retained": true,
+      "existingBinding": {
+        "userId": "a5881e3d-c8ca-4662-9d0f-bd41b3e79dcd",
+        "runtimeUID": "43aafdd3-a1aa-4e90-9f65-9b0ae08eb436",
+        "providerSandboxId": "1ec5b2aff241444abfa0540eff315be1"
+      }
+    },
+    {
+      "handle": "eclipse",
+      "agentRef": "centurion-eclipse",
+      "displayName": "Centurion Eclipse",
+      "email": "eclipse@re8ch.com",
+      "group": "original",
+      "role": "Retain existing assignment",
+      "retained": true,
+      "existingBinding": {
+        "userId": "789281c2-4061-4e77-b9fd-39d7cec19a86",
+        "runtimeUID": "60f6d9f9-df2a-4154-873f-f4ffe5f65b82",
+        "providerSandboxId": "7064d90f5c6b4c79a54171a7abac52c5"
+      }
+    },
+    {
+      "handle": "magnetar",
+      "agentRef": "centurion-magnetar",
+      "displayName": "Centurion Magnetar",
+      "email": "magnetar@re8ch.com",
+      "group": "original",
+      "role": "Retain existing assignment",
+      "retained": true,
+      "existingBinding": {
+        "userId": "01c1f48a-4dbb-41c3-b40f-91eaf95601d3",
+        "runtimeUID": "8dd4d6ec-c251-4454-8144-17aef42a29bf",
+        "providerSandboxId": "6096dc1123dc4d97993f20d5346bf28a"
+      }
+    },
+    {
+      "handle": "nebula",
+      "agentRef": "centurion-nebula",
+      "displayName": "Centurion Nebula",
+      "email": "nebula@re8ch.com",
+      "group": "original",
+      "role": "Retain existing assignment",
+      "retained": true,
+      "existingBinding": {
+        "userId": "684ba73e-9b76-4304-a596-b1b79369503c",
+        "runtimeUID": "9889ac58-f1e1-49c9-99ab-12406d6dc53a",
+        "providerSandboxId": "982e2bf2939f4dba9e61e08ca19ba56a"
+      }
+    },
+    {
+      "handle": "pulsar",
+      "agentRef": "centurion-pulsar",
+      "displayName": "Centurion Pulsar",
+      "email": "pulsar@re8ch.com",
+      "group": "original",
+      "role": "Retain existing assignment",
+      "retained": true,
+      "existingBinding": {
+        "userId": "c0205824-f743-4fb2-829e-fc5787c37332",
+        "runtimeUID": "ca4d67f4-abcd-4b5d-8c92-9e129b04a8b6",
+        "providerSandboxId": "c83a2664474843b58fb30681d53448fa"
+      }
+    },
+    {
+      "handle": "quasar",
+      "agentRef": "centurion-quasar",
+      "displayName": "Centurion Quasar",
+      "email": "quasar@re8ch.com",
+      "group": "original",
+      "role": "Retain existing assignment",
+      "retained": true,
+      "existingBinding": {
+        "userId": "45904ee8-df18-48f2-b5aa-0366a8631a47",
+        "runtimeUID": "300e51ad-005d-4a3f-b649-d32617cbebd3",
+        "providerSandboxId": "431edef4fa4c4263b0490cb9c3439597"
+      }
+    },
+    {
+      "handle": "redshift",
+      "agentRef": "centurion-redshift",
+      "displayName": "Centurion Redshift",
+      "email": "redshift@re8ch.com",
+      "group": "original",
+      "role": "Retain existing assignment",
+      "retained": true,
+      "existingBinding": {
+        "userId": "c5eb8c4e-b5df-4fdb-85d8-ef0efabe1f82",
+        "runtimeUID": "d369edfd-c542-4a9f-a481-e98aca9a9683",
+        "providerSandboxId": "ff4edcd0e5884c06a290626aac548eb5"
+      }
+    },
+    {
+      "handle": "solaris",
+      "agentRef": "centurion-solaris",
+      "displayName": "Centurion Solaris",
+      "email": "solaris@re8ch.com",
+      "group": "original",
+      "role": "Retain existing assignment",
+      "retained": true,
+      "existingBinding": {
+        "userId": "8336188a-26d4-4f98-98e8-04a4afda6bd3",
+        "runtimeUID": "fda6fc44-b8d2-461f-a234-96d2377bf8ad",
+        "providerSandboxId": "0484046c7f5a422480c421fa083325c9"
+      }
+    },
+    {
+      "handle": "supernova",
+      "agentRef": "centurion-supernova",
+      "displayName": "Centurion Supernova",
+      "email": "supernova@re8ch.com",
+      "group": "original",
+      "role": "Retain existing assignment",
+      "retained": true,
+      "existingBinding": {
+        "userId": "89231e9b-a323-4034-80a3-c04e068269f7",
+        "runtimeUID": "a33dfe0d-34e4-44a6-87bf-8639d8bedf1f",
+        "providerSandboxId": "9bd4b8c9cdb641548158f9d780ca6856"
+      }
+    },
+    {
+      "handle": "zenith",
+      "agentRef": "centurion-zenith",
+      "displayName": "Centurion Zenith",
+      "email": "zenith@re8ch.com",
+      "group": "original",
+      "role": "Retain existing assignment",
+      "retained": true,
+      "existingBinding": {
+        "userId": "719d72b1-ce78-467a-9cdf-76c852ebf379",
+        "runtimeUID": "001a4c5c-d93b-4228-b9fd-5f46280de65a",
+        "providerSandboxId": "56b6136589ba49f6ba0c39bd01b5523d"
+      }
+    },
+    {
+      "handle": "orogeny",
+      "agentRef": "centurion-orogeny",
+      "displayName": "Centurion Orogeny",
+      "email": "orogeny@re8ch.com",
+      "group": "geology",
+      "role": "Ceph health and failure evidence",
+      "retained": false
+    },
+    {
+      "handle": "subduction",
+      "agentRef": "centurion-subduction",
+      "displayName": "Centurion Subduction",
+      "email": "subduction@re8ch.com",
+      "group": "geology",
+      "role": "OSD and device reconciliation",
+      "retained": false
+    },
+    {
+      "handle": "volcanism",
+      "agentRef": "centurion-volcanism",
+      "displayName": "Centurion Volcanism",
+      "email": "volcanism@re8ch.com",
+      "group": "geology",
+      "role": "Storage delivery and rollback",
+      "retained": false
+    },
+    {
+      "handle": "seismicity",
+      "agentRef": "centurion-seismicity",
+      "displayName": "Centurion Seismicity",
+      "email": "seismicity@re8ch.com",
+      "group": "geology",
+      "role": "PVC and CSI faults",
+      "retained": false
+    },
+    {
+      "handle": "faulting",
+      "agentRef": "centurion-faulting",
+      "displayName": "Centurion Faulting",
+      "email": "faulting@re8ch.com",
+      "group": "geology",
+      "role": "Storage topology contracts",
+      "retained": false
+    },
+    {
+      "handle": "uplift",
+      "agentRef": "centurion-uplift",
+      "displayName": "Centurion Uplift",
+      "email": "uplift@re8ch.com",
+      "group": "geology",
+      "role": "Backup restore verification",
+      "retained": false
+    },
+    {
+      "handle": "folding",
+      "agentRef": "centurion-folding",
+      "displayName": "Centurion Folding",
+      "email": "folding@re8ch.com",
+      "group": "geology",
+      "role": "Storage policy and capacity",
+      "retained": false
+    },
+    {
+      "handle": "karstification",
+      "agentRef": "centurion-karstification",
+      "displayName": "Centurion Karstification",
+      "email": "karstification@re8ch.com",
+      "group": "geology",
+      "role": "Snapshot restore behavior",
+      "retained": false
+    },
+    {
+      "handle": "erosion",
+      "agentRef": "centurion-erosion",
+      "displayName": "Centurion Erosion",
+      "email": "erosion@re8ch.com",
+      "group": "geology",
+      "role": "Stale storage issue triage",
+      "retained": false
+    },
+    {
+      "handle": "sedimentation",
+      "agentRef": "centurion-sedimentation",
+      "displayName": "Centurion Sedimentation",
+      "email": "sedimentation@re8ch.com",
+      "group": "geology",
+      "role": "Storage receipt consistency",
+      "retained": false
+    },
+    {
+      "handle": "cyclone",
+      "agentRef": "centurion-cyclone",
+      "displayName": "Centurion Cyclone",
+      "email": "cyclone@re8ch.com",
+      "group": "weather",
+      "role": "Alert routing and deduplication",
+      "retained": false
+    },
+    {
+      "handle": "monsoon",
+      "agentRef": "centurion-monsoon",
+      "displayName": "Centurion Monsoon",
+      "email": "monsoon@re8ch.com",
+      "group": "weather",
+      "role": "Monitoring ingestion gaps",
+      "retained": false
+    },
+    {
+      "handle": "blizzard",
+      "agentRef": "centurion-blizzard",
+      "displayName": "Centurion Blizzard",
+      "email": "blizzard@re8ch.com",
+      "group": "weather",
+      "role": "Log pipeline and retention",
+      "retained": false
+    },
+    {
+      "handle": "lightning",
+      "agentRef": "centurion-lightning",
+      "displayName": "Centurion Lightning",
+      "email": "lightning@re8ch.com",
+      "group": "weather",
+      "role": "Trace correlation and sampling",
+      "retained": false
+    },
+    {
+      "handle": "thunderstorm",
+      "agentRef": "centurion-thunderstorm",
+      "displayName": "Centurion Thunderstorm",
+      "email": "thunderstorm@re8ch.com",
+      "group": "weather",
+      "role": "Sentry regression triage",
+      "retained": false
+    },
+    {
+      "handle": "rainbow",
+      "agentRef": "centurion-rainbow",
+      "displayName": "Centurion Rainbow",
+      "email": "rainbow@re8ch.com",
+      "group": "weather",
+      "role": "Dashboard query correctness",
+      "retained": false
+    },
+    {
+      "handle": "halo",
+      "agentRef": "centurion-halo",
+      "displayName": "Centurion Halo",
+      "email": "halo@re8ch.com",
+      "group": "weather",
+      "role": "SLO and error budget evidence",
+      "retained": false
+    },
+    {
+      "handle": "virga",
+      "agentRef": "centurion-virga",
+      "displayName": "Centurion Virga",
+      "email": "virga@re8ch.com",
+      "group": "weather",
+      "role": "Metrics cardinality and gaps",
+      "retained": false
+    },
+    {
+      "handle": "chinook",
+      "agentRef": "centurion-chinook",
+      "displayName": "Centurion Chinook",
+      "email": "chinook@re8ch.com",
+      "group": "weather",
+      "role": "Collector configuration checks",
+      "retained": false
+    },
+    {
+      "handle": "waterspout",
+      "agentRef": "centurion-waterspout",
+      "displayName": "Centurion Waterspout",
+      "email": "waterspout@re8ch.com",
+      "group": "weather",
+      "role": "Observability rollout verification",
+      "retained": false
+    },
+    {
+      "handle": "upwelling",
+      "agentRef": "centurion-upwelling",
+      "displayName": "Centurion Upwelling",
+      "email": "upwelling@re8ch.com",
+      "group": "ocean",
+      "role": "Controlled egress and renewal",
+      "retained": false
+    },
+    {
+      "handle": "downwelling",
+      "agentRef": "centurion-downwelling",
+      "displayName": "Centurion Downwelling",
+      "email": "downwelling@re8ch.com",
+      "group": "ocean",
+      "role": "Ingress route reconciliation",
+      "retained": false
+    },
+    {
+      "handle": "springtide",
+      "agentRef": "centurion-springtide",
+      "displayName": "Centurion Springtide",
+      "email": "springtide@re8ch.com",
+      "group": "ocean",
+      "role": "Public delivery and certificate tests",
+      "retained": false
+    },
+    {
+      "handle": "neaptide",
+      "agentRef": "centurion-neaptide",
+      "displayName": "Centurion Neaptide",
+      "email": "neaptide@re8ch.com",
+      "group": "ocean",
+      "role": "Private service discovery",
+      "retained": false
+    },
+    {
+      "handle": "tsunami",
+      "agentRef": "centurion-tsunami",
+      "displayName": "Centurion Tsunami",
+      "email": "tsunami@re8ch.com",
+      "group": "ocean",
+      "role": "Network recovery and failover",
+      "retained": false
+    },
+    {
+      "handle": "thermocline",
+      "agentRef": "centurion-thermocline",
+      "displayName": "Centurion Thermocline",
+      "email": "thermocline@re8ch.com",
+      "group": "ocean",
+      "role": "TLS and certificate custody",
+      "retained": false
+    },
+    {
+      "handle": "maelstrom",
+      "agentRef": "centurion-maelstrom",
+      "displayName": "Centurion Maelstrom",
+      "email": "maelstrom@re8ch.com",
+      "group": "ocean",
+      "role": "Gateway API generation drift",
+      "retained": false
+    },
+    {
+      "handle": "seiche",
+      "agentRef": "centurion-seiche",
+      "displayName": "Centurion Seiche",
+      "email": "seiche@re8ch.com",
+      "group": "ocean",
+      "role": "Durable network delivery receipts",
+      "retained": false
+    },
+    {
+      "handle": "langmuir",
+      "agentRef": "centurion-langmuir",
+      "displayName": "Centurion Langmuir",
+      "email": "langmuir@re8ch.com",
+      "group": "ocean",
+      "role": "DNS and cross-service resolution",
+      "retained": false
+    },
+    {
+      "handle": "ekman",
+      "agentRef": "centurion-ekman",
+      "displayName": "Centurion Ekman",
+      "email": "ekman@re8ch.com",
+      "group": "ocean",
+      "role": "Network ownership boundaries",
+      "retained": false
+    },
+    {
+      "handle": "bloom",
+      "agentRef": "centurion-bloom",
+      "displayName": "Centurion Bloom",
+      "email": "bloom@re8ch.com",
+      "group": "biosphere",
+      "role": "Agent task result verification",
+      "retained": false
+    },
+    {
+      "handle": "succession",
+      "agentRef": "centurion-succession",
+      "displayName": "Centurion Succession",
+      "email": "succession@re8ch.com",
+      "group": "biosphere",
+      "role": "Recurring event and claim renewal",
+      "retained": false
+    },
+    {
+      "handle": "migration",
+      "agentRef": "centurion-migration",
+      "displayName": "Centurion Migration",
+      "email": "migration@re8ch.com",
+      "group": "biosphere",
+      "role": "Identity migration acceptance",
+      "retained": false
+    },
+    {
+      "handle": "germination",
+      "agentRef": "centurion-germination",
+      "displayName": "Centurion Germination",
+      "email": "germination@re8ch.com",
+      "group": "biosphere",
+      "role": "Fresh identity enrollment",
+      "retained": false
+    },
+    {
+      "handle": "pollination",
+      "agentRef": "centurion-pollination",
+      "displayName": "Centurion Pollination",
+      "email": "pollination@re8ch.com",
+      "group": "biosphere",
+      "role": "Peer mail and customer reports",
+      "retained": false
+    },
+    {
+      "handle": "metamorphosis",
+      "agentRef": "centurion-metamorphosis",
+      "displayName": "Centurion Metamorphosis",
+      "email": "metamorphosis@re8ch.com",
+      "group": "biosphere",
+      "role": "Runtime upgrade compatibility",
+      "retained": false
+    },
+    {
+      "handle": "symbiosis",
+      "agentRef": "centurion-symbiosis",
+      "displayName": "Centurion Symbiosis",
+      "email": "symbiosis@re8ch.com",
+      "group": "biosphere",
+      "role": "Tenant tool discovery and authorization",
+      "retained": false
+    },
+    {
+      "handle": "bioluminescence",
+      "agentRef": "centurion-bioluminescence",
+      "displayName": "Centurion Bioluminescence",
+      "email": "bioluminescence@re8ch.com",
+      "group": "biosphere",
+      "role": "Audit correlation and evidence",
+      "retained": false
+    },
+    {
+      "handle": "phototropism",
+      "agentRef": "centurion-phototropism",
+      "displayName": "Centurion Phototropism",
+      "email": "phototropism@re8ch.com",
+      "group": "biosphere",
+      "role": "Browser workflow acceptance",
+      "retained": false
+    },
+    {
+      "handle": "mycorrhiza",
+      "agentRef": "centurion-mycorrhiza",
+      "displayName": "Centurion Mycorrhiza",
+      "email": "mycorrhiza@re8ch.com",
+      "group": "biosphere",
+      "role": "Secret broker and least-privilege tests",
+      "retained": false
+    }
+  ]
+}
