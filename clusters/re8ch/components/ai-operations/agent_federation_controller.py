@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import http.client
 import importlib.util
 import json
 import logging
@@ -114,9 +115,18 @@ def open_json(opener, request, *, empty, timeout=20):
                 raw = response.read()
             return json.loads(raw) if raw else empty
         except urllib.error.URLError as exc:
-            # DNS failed before a connection/request existed. Never retry an
-            # unknown HTTP write, timeout, partial response or JSON parse here.
-            if not isinstance(exc.reason, socket.gaierror) or attempt == 2:
+            # DNS failed before any request existed. Other transport retries
+            # are safe only for GET; an uncertain HTTP write is never replayed.
+            safe = isinstance(exc.reason, socket.gaierror) or (
+                request.get_method() == "GET" and isinstance(
+                    exc.reason, (TimeoutError, ConnectionError, http.client.HTTPException)))
+            if not safe or attempt == 2:
+                raise
+            time.sleep(.2 * (attempt + 1))
+        except (http.client.HTTPException, TimeoutError, ConnectionError, json.JSONDecodeError):
+            # Parse only a complete response. Never turn a partial body into a
+            # successful observation, and never retry POST on this path.
+            if request.get_method() != "GET" or attempt == 2:
                 raise
             time.sleep(.2 * (attempt + 1))
 
