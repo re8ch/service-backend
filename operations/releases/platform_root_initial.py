@@ -103,7 +103,10 @@ def objects(profile):
             ('core','ConfigMap','ssa-state-agent-runtime-exact-agent-town-codex'),
             ('rbac.authorization.k8s.io','Role','agent-runtime-exact-agent-town-codex'),
             ('rbac.authorization.k8s.io','RoleBinding','agent-runtime-exact-agent-town-codex'),
-            ('rbac.authorization.k8s.io','RoleBinding','observability-chart-birfucate-metering-agent-town-supervisor')]}
+            ('rbac.authorization.k8s.io','RoleBinding','observability-chart-birfucate-metering-agent-town-supervisor'),
+            ('core','Secret','agent-town-codex-aurora'),
+            ('rbac.authorization.k8s.io','Role','agent-town-codex-model-credential'),
+            ('rbac.authorization.k8s.io','RoleBinding','agent-town-codex-model-credential')]}
     elif profile=='initial-cube-egress-maintenance-access':
         expected = {f'{group}/{kind}/{namespace}/{name}' for group, kind, namespace, name in [
             ('admissionregistration.k8s.io','ValidatingAdmissionPolicy','_','cube-egress-maintenance-release-boundary'),
