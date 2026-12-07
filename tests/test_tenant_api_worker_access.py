@@ -69,6 +69,7 @@ def test_real_api_rbac_and_dependency_fencing():
     docs=list(dependencies().values())
     for d in docs:d['metadata'].pop('uid')
     docs[-1]['data']={'key':'cHJpdmF0ZS1tYXJrZXI='}
+    docs[2]['spec']['terminationGracePeriodSeconds']=0
     docs[2]['spec']['containers']=[{'name':'fixture','image':'registry.k8s.io/pause:3.10'}]
     try:
         for ns in ['cube-trial','tenant-infrastructure']:
@@ -98,5 +99,5 @@ def test_real_api_rbac_and_dependency_fencing():
         with pytest.raises(ValueError,match='replaced'):access.verify(e,access.MODEL,proofs[access.MODEL])
     finally:
         for d in reversed(owned):
-            m=d['metadata'];e.command(['kubectl','delete',d['kind'],m['name'],'-n',m['namespace'],'--ignore-not-found','--wait=false'])
-        for ns in namespaces:e.command(['kubectl','delete','namespace',ns,'--wait=false'])
+            m=d['metadata'];e.command(['kubectl','delete',d['kind'],m['name'],'-n',m['namespace'],'--ignore-not-found','--wait=false']+(['--grace-period=0','--force'] if d['kind']=='Pod' else []))
+        for ns in namespaces:e.command(['kubectl','delete','namespace',ns,'--wait=true','--timeout=45s'])
