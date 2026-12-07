@@ -1212,6 +1212,8 @@ def test_grafana_auto_scope_creates_two_native_scoped_vmusers_and_datasources(mo
                 return self.org
             if path == "/api/datasources" and method == "GET":
                 return list(self.datasources.values())
+            if path.startswith("/api/serviceaccounts/search?") and method == "GET":
+                return {"totalCount": 0, "serviceAccounts": []}
             if path == "/api/orgs/17/users" and method == "GET":
                 return list(self.members)
             if path == "/api/orgs/17/users/8" and method == "DELETE":
@@ -1249,7 +1251,8 @@ def test_grafana_auto_scope_creates_two_native_scoped_vmusers_and_datasources(mo
     kube.vmusers[provider.auto_metrics_id("acme", "acme", "app")]["spec"]["targetRefs"][0]["static"]["url"] = "http://unscoped.invalid"
     with pytest.raises(PermissionError, match="VMUser tenant scope"):
         provider.ensure_auto_grafana_scope(kube, value, grafana)
-    assert grafana.members == []
+    # Scope rejection cannot take ownership of an unrelated human account.
+    assert grafana.members == [{"userId": 8, "role": "Viewer"}]
     value["metadata"]["namespace"] = "other"
     with pytest.raises(PermissionError, match="outside the active tenant"):
         provider.ensure_auto_grafana_scope(kube, value, grafana)
