@@ -62,7 +62,7 @@ spec:
         - name: ghcr-re8ch
       containers:
         - name: gateway
-          image: ghcr.io/re8ch/service-backend-auth-gateway@sha256:8c4ca8d3897398a4cf32b95b940a1b4b27831edcb342a86df8163c66ac9a0fb3
+          image: ghcr.io/re8ch/service-backend-auth-gateway@sha256:77db08e130ccbe9328c9ba2499ba4befe74ee84f30c3a1b8aea9c8626b1b58c6
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
