@@ -178,7 +178,6 @@ func TestManPostCommitFences(t *testing.T) {
 					h.fence.Cubelet = "replacement"
 					return
 				}
-				h.w.guard = h.w.guard // The engine already holds its dependency value.
 			}
 			h.w.permit = func(_ context.Context, m managedCustodyMeta) (managedCustodyMeta, error) {
 				if h.f.applies != 0 {
