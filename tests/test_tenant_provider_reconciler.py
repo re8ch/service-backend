@@ -677,7 +677,7 @@ def test_cubesandbox_reconcile_creates_and_reads_back_real_provider_session(monk
         value["status"] = {"phase": prior_phase, "access": {"providerSandboxId": "sb-real-123", "providerState": "unknown", "consumable": False}}
     kube = CubeKube("sandbox.runtime.v1")
     class Cube:
-        def ensure(self, actual):
+        def ensure(self, actual, before_resume=None):
             assert actual is value
             return {"sandboxID": "sb-real-123", "state": "running"}
 
@@ -707,7 +707,7 @@ def test_cubesandbox_admin_adopts_by_instance_uid_without_duplicate_create():
     def open_request(request, timeout):
         calls.append((request.method, request.full_url, request.data))
         if request.full_url.endswith("/v2/sandboxes"):
-            return Response({"sandboxes": [{"sandboxID": "sb-existing", "metadata": {"re8ch.instance_uid": "uid-1"}}]})
+            return Response({"sandboxes": [{"sandboxID": "sb-existing", "metadata": {"re8ch.instance_uid": "uid-1", "re8ch.tenant": "acme"}}]})
         if request.full_url.endswith("/sandboxes/sb-existing"):
             return Response({"sandboxID": "sb-existing", "state": "running"})
         raise AssertionError(request.full_url)
@@ -1458,3 +1458,88 @@ def test_sandbox_failed_observation_invalidates_access(monkeypatch):
     assert kube.status["access"]["consumable"] is False
     # Failure does not mutate the old input snapshot or lose recovery identity.
     assert value["status"]["access"]["providerState"] == "running"
+
+
+@pytest.mark.parametrize('intent,attempted,owner,expected', [
+    ('resume-intent-1', None, 'acme', 'running'),
+    ('', None, 'acme', 'fresh resume'),
+    ('resume-intent-1', 'resume-intent-1', 'acme', 'fresh resume'),
+    ('resume-intent-1', None, 'other', 'ownership'),
+])
+def test_cube_checkpoint_resume_requires_fresh_durable_owned_intent(intent, attempted, owner, expected):
+    calls, admitted = [], []
+    running = False
+    class Response:
+        def __init__(self, value): self.value = value
+        def __enter__(self): return self
+        def __exit__(self, *_): pass
+        def read(self): return json.dumps(self.value).encode()
+    def request(req, timeout):
+        nonlocal running
+        calls.append((req.method, req.full_url))
+        if req.full_url.endswith('/v2/sandboxes'):
+            return Response([{'sandboxID':'sb-original', 'metadata':{'re8ch.instance_uid':'uid-1','re8ch.tenant':owner}}])
+        if req.full_url.endswith('/resume'):
+            assert admitted == [intent]
+            assert json.loads(req.data) == {'timeout':3600}
+            running = True
+            return Response({})
+        return Response({'sandboxID':'sb-original','state':'running' if running else 'paused'})
+    value = instance('sandbox.runtime.v1', {'ttlSeconds':3600}, 'artifact-retained')
+    value['metadata'].update(uid='uid-1', annotations={'tenancy.re8ch.com/last-operation-key':intent})
+    value['status'] = {'resumeAttemptKey':attempted,'access':{'providerSandboxId':'sb-original'}}
+    client = provider.CubeSandboxAdmin('http://cube-api:3000','private',opener=request)
+    if expected == 'running':
+        assert client.ensure(value,before_resume=admitted.append)['state'] == 'running'
+        assert [m for m,_ in calls] == ['GET','GET','POST','GET']
+        # A later timeout pause is not permission to replay the same operation.
+        value['status']['resumeAttemptKey'] = intent
+        running = False
+        with pytest.raises(RuntimeError,match='fresh resume'):
+            client.ensure(value,before_resume=admitted.append)
+        assert sum(m == 'POST' for m,_ in calls) == 1
+    else:
+        with pytest.raises((RuntimeError,PermissionError),match=expected):
+            client.ensure(value,before_resume=admitted.append)
+        assert not admitted and not any(m == 'POST' for m,_ in calls)
+
+
+def test_cube_resume_admission_failure_prevents_provider_write():
+    class Response:
+        def __init__(self,value): self.value=value
+        def __enter__(self): return self
+        def __exit__(self,*_): pass
+        def read(self): return json.dumps(self.value).encode()
+    def request(req,timeout):
+        assert req.method == 'GET'
+        if req.full_url.endswith('/v2/sandboxes'):
+            return Response([{'sandboxID':'sb-original','metadata':{'re8ch.instance_uid':'uid-1','re8ch.tenant':'acme'}}])
+        return Response({'sandboxID':'sb-original','state':'paused'})
+    value=instance('sandbox.runtime.v1',{},'artifact-retained')
+    value['metadata'].update(uid='uid-1',annotations={'tenancy.re8ch.com/last-operation-key':'resume-intent-1'})
+    def deny(_): raise RuntimeError('status admission failed')
+    with pytest.raises(RuntimeError,match='status admission'):
+        provider.CubeSandboxAdmin('http://cube-api:3000','private',opener=request).ensure(value,before_resume=deny)
+
+
+@pytest.mark.parametrize('mode', ['ok', 'conflict', 'wrong-uid', 'wrong-key', 'changed-lifecycle'])
+def test_checkpoint_resume_admission_is_versioned_and_read_back(mode):
+    value = instance('sandbox.runtime.v1', {}, 'artifact-retained')
+    value['metadata'].update(resourceVersion='42', annotations={'tenancy.re8ch.com/last-operation-key':'resume-intent-1'})
+    class Kube:
+        def request(self, method, path, body, content_type):
+            assert method == 'PATCH' and path.endswith('/tenantserviceinstances/access/status')
+            assert content_type == 'application/merge-patch+json'
+            assert body['metadata'] == {'resourceVersion':'42'}
+            if mode == 'conflict':
+                raise urllib.error.HTTPError(path,409,'Conflict',{},None)
+            result = json.loads(json.dumps(value))
+            result['status'] = body['status']
+            if mode == 'wrong-uid': result['metadata']['uid'] = 'replacement'
+            if mode == 'wrong-key': result['metadata']['annotations']['tenancy.re8ch.com/last-operation-key'] = 'newer-intent'
+            if mode == 'changed-lifecycle': result['spec']['lifecycle'] = 'Suspended'
+            return result
+    if mode == 'ok': provider.admit_sandbox_resume(Kube(),value,'resume-intent-1')
+    else:
+        with pytest.raises((RuntimeError,urllib.error.HTTPError)):
+            provider.admit_sandbox_resume(Kube(),value,'resume-intent-1')
