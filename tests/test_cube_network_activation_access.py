@@ -71,7 +71,8 @@ def test_unrelated_denial_does_not_prove_the_new_boundary(monkeypatch):
     with pytest.raises(ValueError,match='legacy boundary retained'):activation.require_active_boundary(Fake())
 
 
-def test_real_api_admission_and_exact_workload_rbac():
+@pytest.mark.parametrize('recover',[False,True])
+def test_real_api_admission_and_exact_workload_rbac(monkeypatch,tmp_path,recover):
     cfg=os.getenv('AUTH_CONFIG_HANDOFF_TEST_KUBECONFIG') or os.getenv('AUTH_HANDOFF_TEST_KUBECONFIG')
     if not cfg:pytest.skip('requires explicit isolated loopback API')
     v=json.loads(subprocess.check_output(['kubectl','--kubeconfig',cfg,'config','view','--minify','-o','json']))
@@ -126,10 +127,58 @@ def test_real_api_admission_and_exact_workload_rbac():
         old_role={'apiVersion':'rbac.authorization.k8s.io/v1','kind':'Role','metadata':{'name':'cube-egress-maintenance','namespace':'cube-trial'},'rules':__import__('tenant_api_worker_access').CUBE_RULES}
         create(old_role)
         e.activation_binding=activation.binding(e);e.initial_profile=activation.PROFILE
-        e.apply(copy.deepcopy(docs),initial.contract(activation.PROFILE)['spec']['authorization']['fieldManager'],True)
-        e.apply(copy.deepcopy(docs),initial.contract(activation.PROFILE)['spec']['authorization']['fieldManager'],False)
+        artifact=tmp_path/'artifact'
+        initial.compile_profile(activation.PROFILE,artifact)
+        proof={'profile':activation.PROFILE,'planHash':'sha256:'+'d'*64,'sourceRevision':'b'*40,'artifactDigest':'sha256:'+'a'*64,'existingActivation':copy.deepcopy(e.activation_binding)}
+        monkeypatch.setattr(initial,'STATE_ROOT',tmp_path/'native-state')
+        monkeypatch.setattr(initial,'verified_source',lambda *args:None)
+        # Only publisher/owner authentication is fixture-provided. Actual initial
+        # execute, request, preview, Shared reconcile, singleton apply, API guard,
+        # state initialization, accepted-state persistence and readback all run.
+        monkeypatch.setattr(initial,'prepare',lambda *args:copy.deepcopy(proof))
+        monkeypatch.setenv('KUBECONFIG',cfg)
+        original_bytes=None
+        if recover:
+            import activation_zero_write_recovery as recovery
+            old={**proof,'sourceRevision':recovery.OLD_SOURCE,'artifactDigest':recovery.OLD_DIGEST,
+                'publisherRun':'1','contractDigest':activation.digest(activation.canonical(initial.contract(activation.PROFILE))),
+                'inventory':sorted(initial.object_identity(d) for d in docs)}
+            old.pop('planHash');old['planHash']=activation.digest(activation.canonical(old))
+            monkeypatch.setattr(recovery,'OLD_PLAN',old['planHash'])
+            monkeypatch.setattr(initial,'prepare',lambda *args:copy.deepcopy(old))
+            fixed_slice=activation.apply_reconcile_slice
+            monkeypatch.setattr(activation,'apply_reconcile_slice',lambda executor,objects,manager:activation.apply_boundary(executor,objects,False,manager))
+            with pytest.raises(ValueError,match='replacement admission boundary'):
+                initial.execute(activation.PROFILE,recovery.OLD_DIGEST,recovery.OLD_SOURCE,'1',
+                    'issue://re8ch/service-backend/4471','audit://fixture',artifact,recovery.OLD_PLAN,executor=e)
+            oldroot=initial.STATE_ROOT/activation.PROFILE
+            original_bytes={str(path.relative_to(oldroot)):path.read_bytes() for path in oldroot.rglob('*') if path.is_file()}
+            original_operation=json.loads((oldroot/'apply-operation.json').read_text())
+            monkeypatch.setattr(recovery,'OLD_OPERATION_DIGEST',activation.digest(original_operation['operationId'].encode()))
+            monkeypatch.setattr(recovery,'OLD_OPERATION_FILE_DIGEST',activation.digest((oldroot/'apply-operation.json').read_bytes()))
+            monkeypatch.setattr(activation,'apply_reconcile_slice',fixed_slice)
+            monkeypatch.setattr(initial,'prepare',lambda *args:copy.deepcopy(proof))
+            new_policy=next(d for d in docs if d['kind']=='ValidatingAdmissionPolicy' and d['metadata']['name']=='cube-network-activation-release-boundary')
+            e.command(['kubectl','create','-f','-'],stdin=json.dumps(new_policy))
+            with pytest.raises(ValueError,match='every new inventory object absent'):
+                recovery.authorize(oldroot,proof,e,docs)
+            e.command(['kubectl','delete','validatingadmissionpolicy',new_policy['metadata']['name']])
+            recovery_plan=recovery.authorize(oldroot,proof,e,docs)
+            recovery.authorize(oldroot,proof,e,docs,recovery_plan['recoveryPlanHash'])
+        result=initial.execute(activation.PROFILE,'sha256:'+'a'*64,'b'*40,'1',
+            'issue://re8ch/service-backend/4471','audit://fixture',artifact,proof['planHash'],executor=e)
+        assert result['outcome']=='applied'
+        if original_bytes is not None:
+            assert all((oldroot/rel).read_bytes()==raw for rel,raw in original_bytes.items())
+            assert json.loads((oldroot/recovery.MARKER).read_text())['consumed'] is True
+            with pytest.raises(ValueError,match='already consumed'):
+                recovery.consume(oldroot,proof,e,docs)
+        assert e.activation_boundary_complete
+        state=json.loads(e.command(['kubectl','get','configmap',initial.state_configmap_name('platform-root-'+activation.PROFILE),'-n','cube-trial','-o','json']).stdout)
+        accepted=json.loads(state['data']['accepted-state.json'])
+        assert len(accepted['objectRefs'])==11 and all(ref.get('uid') for ref in accepted['objectRefs'])
         owned.extend(d for d in docs if d['metadata']['name']!=activation.POLICY)
-        activation.initialize_state(e);activation.verify(e);initial.readback(e,activation.PROFILE)
+        activation.verify(e);initial.readback(e,activation.PROFILE)
         # Preserve the original Pod specification and Cubelet identity throughout bootstrap.
         assert activation.baseline(activation.get(e,'Pod',activation.POD,'cube-trial'))==e.activation_binding['baseline']
         sa='system:serviceaccount:cube-trial:cube-network-agent-activation'
