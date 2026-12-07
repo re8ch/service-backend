@@ -243,20 +243,15 @@ class CloudPlatform:
             return None
         return reviewed_role_takeover_policy(manifest, self.cluster_ref)
 
-    @staticmethod
-    def _github_read(url: str, *, json_body: bool = False, limit: int = 1_048_576) -> Any:
-        request = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "RE8CH-Control-Plane-Reconciler/1.0"})
+    def _github_read(self, url: str, *, json_body: bool = False, limit: int = 1_048_576) -> Any:
+        from github_authority import GitAuthorityReader, GitAuthorityError
         try:
-            with urllib.request.urlopen(request, timeout=15) as response:
-                payload = response.read(limit + 1)
-        except Exception as exc:
-            raise OperationError("GIT_AUTHORITY_UNAVAILABLE", "cannot read the reviewed Git authority", retryable=True) from exc
-        if len(payload) > limit:
-            raise OperationError("GIT_AUTHORITY_INVALID", "reviewed Git payload exceeds the fixed limit")
-        try:
-            return json.loads(payload) if json_body else payload.decode("utf-8")
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise OperationError("GIT_AUTHORITY_INVALID", "reviewed Git payload is invalid") from exc
+            if not hasattr(self, "_git_authority_reader"):
+                paths = {AUTH_CONFIG_PATH, AUTH_RECONCILER_PATH, *(p["path"] for p in PLATFORM_ROOT_PROFILES.values())}
+                self._git_authority_reader = GitAuthorityReader(self.kubeconfig, paths)
+            return self._git_authority_reader.read(url, json_body=json_body, limit=limit)
+        except GitAuthorityError:
+            raise OperationError("GIT_AUTHORITY_UNAVAILABLE", "authenticated reviewed Git authority unavailable", retryable=True) from None
 
     def reconcile_control_plane_authentication_config(self, commit_sha: str, *, apply: bool = False, plan_hash: str = "") -> dict[str, Any]:
         """Apply only the reviewed authentication ConfigMap and reconciler DaemonSet.
