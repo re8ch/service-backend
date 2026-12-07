@@ -120,6 +120,25 @@ def unavailable_sandbox_access(instance: dict[str, Any]) -> dict[str, Any]:
     return access
 
 
+def admit_sandbox_resume(kube, instance: dict[str, Any], key: str) -> None:
+    meta, spec = instance["metadata"], instance["spec"]
+    version = meta.get("resourceVersion")
+    if not version:
+        raise RuntimeError("CubeSandbox resume requires a versioned instance")
+    path = f"/apis/{control.GROUP}/{control.VERSION}/namespaces/{meta['namespace']}/tenantserviceinstances/{meta['name']}/status"
+    admitted = kube.request("PATCH", path, {
+        "metadata": {"resourceVersion": version},
+        "status": {"phase": "Provisioning", "resumeAttemptKey": key,
+                   "access": unavailable_sandbox_access(instance),
+                   "conditions": [control.condition("Ready", False, "CheckpointResumeAdmitted")]},
+    }, "application/merge-patch+json")
+    current_meta = admitted.get("metadata") or {}
+    if (current_meta.get("uid") != meta["uid"] or admitted.get("spec") != spec
+            or (current_meta.get("annotations") or {}).get("tenancy.re8ch.com/last-operation-key") != key
+            or (admitted.get("status") or {}).get("resumeAttemptKey") != key):
+        raise RuntimeError("CubeSandbox resume admission could not be verified")
+
+
 class CubeSandboxAdmin:
     """Bounded CubeAPI client; Cube owns scheduling, isolation and snapshots."""
 
@@ -153,13 +172,23 @@ class CubeSandboxAdmin:
                     return value[key]
         raise RuntimeError("CubeAPI returned an invalid sandbox list")
 
-    def ensure(self, instance: dict[str, Any]) -> dict[str, Any]:
+    def ensure(self, instance: dict[str, Any], before_resume=None) -> dict[str, Any]:
         meta, spec = instance["metadata"], instance["spec"]
         prior_id = str((((instance.get("status") or {}).get("access") or {}).get("providerSandboxId") or ""))
         candidates = self.list()
         sandbox = next((item for item in candidates if item.get("sandboxID") == prior_id), None) if prior_id else None
+        def owned(item):
+            owner = item.get("metadata") or {}
+            return owner.get("re8ch.instance_uid") == meta["uid"] and owner.get("re8ch.tenant") == spec["tenantRef"]
+        if sandbox is not None and not owned(sandbox):
+            raise PermissionError("CubeSandbox instance ownership does not match")
+        if prior_id and sandbox is None:
+            raise RuntimeError("Retained CubeSandbox checkpoint is not observable")
         if sandbox is None:
-            sandbox = next((item for item in candidates if (item.get("metadata") or {}).get("re8ch.instance_uid") == meta["uid"]), None)
+            matches = [item for item in candidates if owned(item)]
+            if len(matches) > 1:
+                raise RuntimeError("CubeSandbox instance ownership is ambiguous")
+            sandbox = next(iter(matches), None)
         if sandbox is None:
             parameters = spec["parameters"]
             sandbox = self.request("POST", "/sandboxes", {
@@ -174,6 +203,19 @@ class CubeSandboxAdmin:
         detail = self.request("GET", "/sandboxes/" + urllib.parse.quote(sandbox_id, safe=""))
         if not isinstance(detail, dict) or detail.get("sandboxID") != sandbox_id:
             raise RuntimeError("CubeSandbox creation could not be read back")
+        if str(detail.get("state", "")).lower() == "paused":
+            key = (meta.get("annotations") or {}).get("tenancy.re8ch.com/last-operation-key", "")
+            attempted = (instance.get("status") or {}).get("resumeAttemptKey")
+            if (spec.get("lifecycle") != "Requested" or not isinstance(key, str)
+                    or not 8 <= len(key) <= 128 or key == attempted or before_resume is None):
+                raise RuntimeError("CubeSandbox checkpoint requires a fresh resume request")
+            # Persist admission before the external side effect. A lost response
+            # can be observed as running, but must never repeat a consumed intent.
+            before_resume(key)
+            self.request("POST", "/sandboxes/" + urllib.parse.quote(sandbox_id, safe="") + "/resume", {"timeout": spec["parameters"]["ttlSeconds"]})
+            detail = self.request("GET", "/sandboxes/" + urllib.parse.quote(sandbox_id, safe=""))
+            if not isinstance(detail, dict) or detail.get("sandboxID") != sandbox_id:
+                raise RuntimeError("CubeSandbox resume could not be read back")
         if str(detail.get("state", "")).lower() not in {"running", "ready"}:
             raise RuntimeError("CubeSandbox is not running")
         return detail
@@ -1594,7 +1636,9 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
             return
         if lifecycle != "Requested":
             raise PermissionError("unsupported provider lifecycle")
-        detail = cubesandbox_factory(kube).ensure(instance)
+        def before_resume(key):
+            admit_sandbox_resume(kube, instance, key)
+        detail = cubesandbox_factory(kube).ensure(instance, before_resume=before_resume)
         digest = hashlib.sha256((tenant + "\n" + meta["uid"]).encode()).hexdigest()[:32]
         access = {"accessRef": f"capability://cubesandbox/{tenant}/{digest}",
                   "runtimeRef": "runtime://cubesandbox/cube-trial/v0.6.0",
@@ -1613,6 +1657,7 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
             "access": access, "humanCredentialRef": None,
             "conditions": [control.condition("Ready", True, "CubeSandboxSessionReady")],
             "observedAt": datetime.now(timezone.utc).isoformat(),
+            "resumeAttemptKey": (meta.get("annotations") or {}).get("tenancy.re8ch.com/last-operation-key") or prior.get("resumeAttemptKey"),
         }, namespace)
         return
     if service_class == "integration.github.enterprise-governance.v1":
