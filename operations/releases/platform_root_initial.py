@@ -24,6 +24,8 @@ from unified_bundle import canonical, compile_bundle, digest, object_identity, v
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILES = {
+    'initial-agent-town-codex-access': ('agent-town-codex-runtime-access.yaml', 'tenant-infrastructure'),
+    'initial-cube-egress-maintenance-access': ('cube-egress-maintenance-runtime-access.yaml', 'cube-trial'),
     'initial-journal-install': ('release-transaction-journal-bootstrap.yaml', 'ai-operations'),
     'initial-projection-consumer': ('release-projection-consumer-bootstrap.yaml', 'api-conformance-runners'),
     'initial-conformance-crd-handoff': ('release-projection-controller-bootstrap.yaml', 'api-conformance-system'),
@@ -90,6 +92,21 @@ def objects(profile):
                     [('core','ServiceAccount'), ('rbac.authorization.k8s.io','Role'), ('rbac.authorization.k8s.io','RoleBinding')]}
     elif profile in EXISTING_TARGETS:
         expected = {EXISTING_TARGETS[profile][0]}
+    elif profile=='initial-agent-town-codex-access':
+        expected = {f'{group}/{kind}/tenant-infrastructure/{name}' for group, kind, name in [
+            ('core','PersistentVolumeClaim','agent-town-codex-home'),
+            ('core','ServiceAccount','agent-town-codex'),
+            ('core','ConfigMap','agent-town-codex-config'),
+            ('core','ConfigMap','ssa-state-agent-runtime-exact-agent-town-codex'),
+            ('rbac.authorization.k8s.io','Role','agent-runtime-exact-agent-town-codex'),
+            ('rbac.authorization.k8s.io','RoleBinding','agent-runtime-exact-agent-town-codex')]}
+    elif profile=='initial-cube-egress-maintenance-access':
+        expected = {f'{group}/{kind}/{namespace}/{name}' for group, kind, namespace, name in [
+            ('admissionregistration.k8s.io','ValidatingAdmissionPolicy','_','cube-egress-maintenance-release-boundary'),
+            ('admissionregistration.k8s.io','ValidatingAdmissionPolicyBinding','_','cube-egress-maintenance-release-boundary'),
+            ('core','ConfigMap','cube-trial','ssa-state-agent-runtime-exact-cube-egress-maintenance'),
+            ('rbac.authorization.k8s.io','Role','cube-trial','agent-runtime-exact-cube-egress-maintenance'),
+            ('rbac.authorization.k8s.io','RoleBinding','cube-trial','agent-runtime-exact-cube-egress-maintenance')]}
     elif profile=='initial-conformance-crd-handoff':
         from crd_ownership_handoff import IDENTITY
         expected={IDENTITY}
@@ -121,7 +138,7 @@ def contract(profile):
         'authorization':{'fieldManager':('re8ch-release/main-tenant-runtime-ai-operations' if profile=='initial-journal-install'
                                          else 're8ch-release/platform-root-'+profile),
             'resources':sorted({object_identity(d).split('/')[0]+'/'+d['kind'] for d in docs}),
-            'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile=='initial-projection-controller','requireExisting':False,
+            'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile in {'initial-projection-controller','initial-cube-egress-maintenance-access'},'requireExisting':False,
             'forceConflictObjects':[object_identity(d) for d in docs if d['kind']=='Role' or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY)]},
         'inventory':{'digest':digest(canonical([object_identity(d) for d in docs]))},
         'lifecycle':{'prune':False,'healthTimeoutSeconds':300,'protectedKinds':['Namespace','Secret','PersistentVolumeClaim'],

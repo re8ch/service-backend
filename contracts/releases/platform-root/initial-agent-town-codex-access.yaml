@@ -1,0 +1,51 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-agent-town-codex-access
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: tenant-infrastructure
+  source:
+    renderer: kustomize
+    revision: sha256:5df3d0804acab04ceebe9350d025e43494c2e3176f54166bc35ad53530194fa2
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/agent-town-codex-runtime-access.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-agent-town-codex-access
+    resources:
+    - core/ConfigMap
+    - core/PersistentVolumeClaim
+    - core/ServiceAccount
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - agent-runtime-exact-agent-town-codex
+    - agent-town-codex
+    - agent-town-codex-config
+    - agent-town-codex-home
+    - ssa-state-agent-runtime-exact-agent-town-codex
+    - ssa-state-platform-root-initial-agent-town-codex-access
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects:
+    - rbac.authorization.k8s.io/Role/tenant-infrastructure/agent-runtime-exact-agent-town-codex
+  inventory:
+    digest: sha256:7fd8bbf4ad832983d48f6213f014b2e7f2594c3300600c716324851e98730e76
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
