@@ -132,6 +132,23 @@ func managedCustodyMissing(err error) bool {
 func managedEvidence(m managedCustodyMeta) managedCustodyEvidence {
 	return managedCustodyEvidence{managedCustodyFence: m.managedCustodyFence, State: m.State, RuntimeGeneration: m.RuntimeGeneration, PlanHash: m.PlanHash, ExpiresAt: m.ExpiresAt, PreviousRevision: m.PreviousRevision, PreviousPlanHash: m.PreviousPlanHash, PreviousExpiresAt: m.PreviousExpiresAt, Revision: m.Revision, SessionID: m.SessionID}
 }
+
+// Closed evidence deliberately omits positive-session fields. Normalize only
+// that closed predecessor, and compare timestamps as instants across JSON/SQL.
+func managedCustodyPredecessor(state, hash, expiry string) (string, string, error) {
+	closed := state == "revoked" || state == "expired"
+	if hash == "" && closed {
+		hash = fmt.Sprintf("%x", sha256.Sum256(nil))
+	}
+	if expiry == "" && closed {
+		expiry = time.Unix(0, 0).UTC().Format(time.RFC3339Nano)
+	}
+	instant, err := time.Parse(time.RFC3339Nano, expiry)
+	if !managedHash(hash) || err != nil {
+		return "", "", managedCustodyError
+	}
+	return hash, instant.UTC().Format(time.RFC3339Nano), nil
+}
 func managedCustodyTargetMatches(m managedCustodyMeta, t agentCustodyTarget) bool {
 	return m.UserID == t.UserID && m.RuntimeUID == t.UID && m.ProviderSandboxID == t.SandboxID && m.ExpectedEmail == t.Email && m.OrganizationRef == "re8ch" && t.Tenant == "re8ch" && m.AgentManaged && t.Managed && m.LoginMethod == "one-time-link" && t.LoginMethod == "one-time-link" && t.Action == "authorize" && m.Purpose == "managed-admin-agent" && managedAdminAgentSubjects[t.UserID] && organizationUser.MatchString(m.AuthorizationID) && organizationUser.MatchString(m.ActorUserID) && m.ActorUserID != t.UserID && !managedAdminAgentSubjects[m.ActorUserID] && m.Version > 0 && m.LoginStarted != nil && m.CustodyRef == "credential://agent-session/"+t.UID
 }
@@ -210,11 +227,9 @@ func (s *server) managedAgentCustody(ctx context.Context, actor string, in manag
 				return bad()
 			}
 			previousRevision = asString(object(current["metadata"]), "resourceVersion")
-			if rec.Evidence.PlanHash != "" {
-				previousHash = rec.Evidence.PlanHash
-			}
-			if rec.Evidence.ExpiresAt != "" {
-				previousExpiry = rec.Evidence.ExpiresAt
+			previousHash, previousExpiry, err = managedCustodyPredecessor(rec.Evidence.State, rec.Evidence.PlanHash, rec.Evidence.ExpiresAt)
+			if err != nil {
+				return bad()
 			}
 			if previousRevision == "" {
 				return bad()
@@ -232,7 +247,7 @@ func (s *server) managedAgentCustody(ctx context.Context, actor string, in manag
 					return bad()
 				}
 				previousHash = old.Receipt.PlanHash
-				previousExpiry = old.Receipt.Expires.Format(time.RFC3339Nano)
+				previousExpiry = old.Receipt.Expires.UTC().Format(time.RFC3339Nano)
 			} else if !managedCustodyMissing(le) {
 				return bad()
 			}
@@ -265,8 +280,12 @@ func (s *server) managedAgentCustody(ctx context.Context, actor string, in manag
 			if m.PreviousRevision != "absent" && !strings.HasPrefix(m.PreviousRevision, "legacy:") {
 				return bad()
 			}
-		} else if asString(object(current["metadata"]), "resourceVersion") != m.PreviousRevision || rec.Evidence.PlanHash != m.PreviousPlanHash || rec.Evidence.ExpiresAt != m.PreviousExpiresAt {
-			return bad()
+		} else {
+			previousHash, previousExpiry, priorErr := managedCustodyPredecessor(rec.Evidence.State, rec.Evidence.PlanHash, rec.Evidence.ExpiresAt)
+			expectedHash, expectedExpiry, expectedErr := managedCustodyPredecessor("", m.PreviousPlanHash, m.PreviousExpiresAt)
+			if priorErr != nil || expectedErr != nil || asString(object(current["metadata"]), "resourceVersion") != m.PreviousRevision || previousHash != expectedHash || previousExpiry != expectedExpiry {
+				return bad()
+			}
 		}
 		var previous *managedCustodyRecord
 		if current != nil {
@@ -324,7 +343,7 @@ func (s *server) managedAgentCustody(ctx context.Context, actor string, in manag
 			}
 			proof.State = "sealed"
 			proof.SessionID = sid
-			proof.ExpiresAt = expiry.Format(time.RFC3339)
+			proof.ExpiresAt = expiry.UTC().Format(time.RFC3339Nano)
 			if rec.Evidence.State != "sealed" {
 				rec.Evidence = proof
 				rec.Meta.ExpiresAt = proof.ExpiresAt
@@ -403,7 +422,7 @@ func (s *server) managedAgentCustody(ctx context.Context, actor string, in manag
 		}
 		rec.Evidence.State = "sealed"
 		rec.Evidence.SessionID = sid
-		rec.Evidence.ExpiresAt = expiry.Format(time.RFC3339)
+		rec.Evidence.ExpiresAt = expiry.UTC().Format(time.RFC3339Nano)
 		rec.Meta.ExpiresAt = rec.Evidence.ExpiresAt
 	}
 	if update() != nil {
