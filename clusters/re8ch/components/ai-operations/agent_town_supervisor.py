@@ -87,7 +87,8 @@ def reconcile_owned(agent: dict[str, Any], task: dict[str, Any]) -> None:
     agent_ref,task_ref=agent["ref"],str(task["taskRef"])
     runs=rpc("agent_child_runs_for_agent",{"p_agent_ref":agent_ref,"p_task_ref":task_ref}) or []
     latest,revision=(runs[0] if runs else None),int(task["claimRevision"])
-    if latest and latest.get("state") in TERMINAL_RUN_STATES:
+    if (latest and latest.get("state") in TERMINAL_RUN_STATES
+            and not str(latest.get("runRef", "")).startswith(("product-unit-", "product-review-"))):
         evidence=latest.get("evidenceRefs") or ([latest["externalRef"]] if latest.get("externalRef") else [])
         rpc("transition_agent_channel_task",{"p_agent_ref":agent_ref,"p_task_ref":task_ref,"p_event_id":stable_id("finish",task_ref,revision,latest["runRef"],latest["state"]),"p_action":"complete" if latest["state"]=="succeeded" else "block","p_expected_revision":revision,"p_evidence_refs":evidence}); return
     if latest:
