@@ -27,6 +27,31 @@ CM_ID='core/ConfigMap/'+NAMESPACE+'/'+NAME
 STATE_ID='core/ConfigMap/'+NAMESPACE+'/'+STATE
 POLICY='issue://re8ch/service-backend/4459'
 OLD={'data':'re8ch-platform-bootstrap','revision':'kubectl-patch'}
+IMMUTABLE_PROFILE='initial-agent-town-immutable-oidc-subject'
+IMMUTABLE_CM_UID='40b86a47-7c1f-4e31-b759-d6fa05e9092b'
+IMMUTABLE_BASELINE='sha256:94c72a8241ebe7f04065828b0ee2e3a34ce624e62f9d9b2c545e43bb68e3db0b'
+IMMUTABLE_OLD_SUB='repo:8iops/agent-gitops:environment:re8ch-agent-town'
+IMMUTABLE_NEW_SUB='repo:8iops@334604670/agent-gitops@1435935941:environment:re8ch-agent-town'
+
+
+def profile_state(profile):
+    require(profile in {PROFILE,IMMUTABLE_PROFILE},'fixed authentication profile required')
+    return 'ssa-state-platform-root-'+profile
+
+
+def validate_immutable_source():
+    text=desired_object()['data'][KEY]
+    require(text.count(IMMUTABLE_NEW_SUB)==5 and IMMUTABLE_OLD_SUB not in text and
+            digest(text.replace(IMMUTABLE_NEW_SUB,IMMUTABLE_OLD_SUB).encode())==IMMUTABLE_BASELINE,
+            'immutable subject update may change only the five exact subject comparisons')
+
+
+def expected_old_owners(profile):
+    if profile==IMMUTABLE_PROFILE:
+        return {k:[{'manager':MANAGER,'operation':op,'apiVersion':'v1','fieldsType':'FieldsV1'}
+                   for op in ('Apply','Update')] for k in OLD}
+    return {k:[{'manager':v,'operation':'Update','apiVersion':'v1','fieldsType':'FieldsV1'}] for k,v in OLD.items()}
+
 
 
 def require(value,message):
@@ -93,25 +118,29 @@ def stable(value):
     return digest(canonical(value))
 
 
-def source_binding(revision):
+def source_binding(revision,profile=PROFILE):
+    profile_state(profile)
+    if profile==IMMUTABLE_PROFILE:validate_immutable_source()
     return {'sourceRevision':revision,'desiredDataDigest':digest(desired_object()['data'][KEY].encode()),
             'desiredDaemonSetDigest':digest(canonical(desired_daemonset())),'fieldManager':MANAGER,
-            'mutationPaths':['/metadata/annotations/gitops.re8ch.com~1revision','/data/'+KEY]}
+            'mutationPaths':['/metadata/annotations/gitops.re8ch.com~1revision','/data/'+KEY],
+            **({'requiredOldDataDigest':IMMUTABLE_BASELINE} if profile==IMMUTABLE_PROFILE else {})}
 
 
-def journal_descriptor():
-    value=source_binding('');value.pop('sourceRevision')
+def journal_descriptor(profile=PROFILE):
+    value=source_binding('',profile);value.pop('sourceRevision')
     return json.dumps(value,sort_keys=True,separators=(',',':'))
 
 
-def journal_object():
-    return {'apiVersion':'v1','kind':'ConfigMap','metadata':{'name':STATE,'namespace':NAMESPACE,
+def journal_object(profile=PROFILE):
+    state=profile_state(profile)
+    return {'apiVersion':'v1','kind':'ConfigMap','metadata':{'name':state,'namespace':NAMESPACE,
             'labels':{'delivery.re8ch.com/state':'accepted','delivery.re8ch.com/authority-domain':'platform-root'}},
-            'data':{'source.json':journal_descriptor()}}
+            'data':{'source.json':journal_descriptor(profile)}}
 
 
-def validate_journal_source(value):
-    require(value.get('data',{}).get('source.json')==journal_descriptor(),'signed source descriptor differs')
+def validate_journal_source(value,profile=PROFILE):
+    require(value.get('data',{}).get('source.json')==journal_descriptor(profile),'signed source descriptor differs')
 
 
 def inspect(executor,binding,revision):
@@ -127,28 +156,34 @@ def inspect(executor,binding,revision):
     return cm,ds
 
 
-def prepare(executor,base,revision):
-    journal=read(executor,'configmap',STATE,missing=True)
+def prepare(executor,base,revision,profile=PROFILE):
+    state=profile_state(profile)
+    require(base.get('profile')==profile,'profile admission differs')
+    journal=read(executor,'configmap',state,missing=True)
     if journal:
-        validate_journal_source(journal)
+        validate_journal_source(journal,profile)
         record=json.loads(journal.get('data',{}).get('handoff.json','null'))
         require(isinstance(record,dict) and record.get('phase') in {'prepared','completed'},'unknown durable handoff state')
         plan=record.get('plan',{})
         require(all(plan.get(k)==v for k,v in base.items()) and
                 plan.get('planHash')==digest(canonical({k:v for k,v in plan.items() if k!='planHash'})),
                 'durable handoff belongs to another signed admission')
-        require(plan['authenticationHandoff']['source']==source_binding(revision),'reviewed source changed')
+        require(plan['authenticationHandoff']['source']==source_binding(revision,profile),'reviewed source changed')
         inspect(executor,plan['authenticationHandoff'],revision)
         return plan
     cm=read(executor,'configmap',NAME);ds=read(executor,'daemonset',DAEMONSET)
     data,rev=values(cm);o=owners(cm)
-    expected={k:[{'manager':v,'operation':'Update','apiVersion':'v1','fieldsType':'FieldsV1'}] for k,v in OLD.items()}
+    expected=expected_old_owners(profile)
     require(o==expected,'exact two retired Update owners required')
+    if profile==IMMUTABLE_PROFILE:
+        validate_immutable_source()
+        require(digest(data.encode())==IMMUTABLE_BASELINE and rev=='43f67d208cca6e60566d85aa1349817c82f57335' and cm['metadata']['uid']==IMMUTABLE_CM_UID,
+                'immutable subject update requires the exact previously accepted source and ConfigMap')
     require(data!=desired_object()['data'][KEY] and rev!=revision,'initial handoff requires the reviewed changed values')
     binding={'object':CM_ID,'uid':cm['metadata']['uid'],'resourceVersion':cm['metadata']['resourceVersion'],
              'oldDataDigest':digest(data.encode()),'oldRevision':rev,'oldOwners':o,'preservedDigest':stable(cm),
              'daemonSetUID':ds['metadata']['uid'],'daemonSetSpecDigest':digest(canonical(ds.get('spec'))),
-             'source':source_binding(revision)}
+             'source':source_binding(revision,profile)}
     value={**base,'authenticationHandoff':binding}
     return {**value,'planHash':digest(canonical(value))}
 
@@ -167,19 +202,23 @@ def patch(cm,binding,revision):
             {'op':'replace','path':'/data/'+KEY,'value':desired_object()['data'][KEY]}]
 
 
-def execute(executor,plan,contract,root):
-    require(contract['metadata']['name']=='platform-root-'+PROFILE and
+def execute(executor,plan,contract,root,profile=PROFILE):
+    state_name=profile_state(profile)
+    state_id='core/ConfigMap/'+NAMESPACE+'/'+state_name
+    approval='issue://re8ch/service-backend/4472' if profile==IMMUTABLE_PROFILE else POLICY
+    require(plan.get('profile')==profile,'profile admission differs')
+    require(contract['metadata']['name']=='platform-root-'+profile and
             contract['spec']['authorization']['fieldManager']==MANAGER and
             not contract['spec']['authorization']['forceConflictObjects'] and
-            set(plan['inventory'])=={CM_ID,STATE_ID} and plan['approvalRef']==POLICY,
+            set(plan['inventory'])=={CM_ID,state_id} and plan['approvalRef']==approval,
             'fixed signed authentication handoff contract required')
     b=plan['authenticationHandoff'];revision=plan['sourceRevision']
-    require(b['source']==source_binding(revision),'fixed verified source differs')
-    journal=read(executor,'configmap',STATE,missing=True)
+    require(b['source']==source_binding(revision,profile),'fixed verified source differs')
+    journal=read(executor,'configmap',state_name,missing=True)
     record=None
     mutated=journal is None
     if journal:
-        validate_journal_source(journal)
+        validate_journal_source(journal,profile)
         record=json.loads(journal.get('data',{}).get('handoff.json','null'))
         require(isinstance(record,dict) and record.get('plan')==plan,'durable admission differs')
         inspect(executor,b,revision)
@@ -195,10 +234,10 @@ def execute(executor,plan,contract,root):
         argv=['kubectl','patch','configmap',NAME,'-n',NAMESPACE,'--type=json','--field-manager='+MANAGER,'--patch-file',str(patch_path),'-o','json']
         executor.command(argv+['--dry-run=server'])
         record={'phase':'prepared','plan':plan,'patchDigest':digest(canonical(p))}
-        state=journal_object()
+        state=journal_object(profile)
         state['data']['handoff.json']=json.dumps(record,sort_keys=True,separators=(',',':'))
         executor.command(['kubectl','create','--field-manager='+MANAGER,'-f','-','-o','json'],stdin=json.dumps(state))
-        durable=read(executor,'configmap',STATE)
+        durable=read(executor,'configmap',state_name)
         require(json.loads(durable['data']['handoff.json'])==record,'prepared admission not durably read back')
         atomic_json(root/'in-flight.json',plan)
         # Exactly one authentication mutation. If the response is lost, retain
@@ -213,7 +252,7 @@ def execute(executor,plan,contract,root):
              'ownershipReturnRequired':True,'ssaOwnershipHandoffComplete':False,
              'futureChangesRequireGuardedCAS':True}
     if record['phase']!='completed':
-        journal=read(executor,'configmap',STATE)
+        journal=read(executor,'configmap',state_name)
         require(json.loads(journal['data']['handoff.json'])==record,'journal changed during handoff')
         record={'phase':'completed','plan':plan,'patchDigest':record['patchDigest'],'receipt':receipt}
         patch_value=[{'op':'test','path':'/metadata/uid','value':journal['metadata']['uid']},
@@ -221,8 +260,8 @@ def execute(executor,plan,contract,root):
                      {'op':'test','path':'/data/handoff.json','value':journal['data']['handoff.json']},
                      {'op':'replace','path':'/data/handoff.json','value':json.dumps(record,sort_keys=True,separators=(',',':'))}]
         path=root/'receipt-patch.json';atomic_json(path,patch_value)
-        executor.command(['kubectl','patch','configmap',STATE,'-n',NAMESPACE,'--type=json','--field-manager='+MANAGER,'--patch-file',str(path),'-o','json'])
-    durable=read(executor,'configmap',STATE)
+        executor.command(['kubectl','patch','configmap',state_name,'-n',NAMESPACE,'--type=json','--field-manager='+MANAGER,'--patch-file',str(path),'-o','json'])
+    durable=read(executor,'configmap',state_name)
     saved=json.loads(durable['data']['handoff.json'])
     require(saved.get('phase')=='completed' and saved.get('plan')==plan and saved.get('receipt',{}).get('planHash')==plan['planHash'],
             'durable completion receipt not proved')
