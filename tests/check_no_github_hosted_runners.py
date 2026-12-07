@@ -15,6 +15,7 @@ ROOTS = (
 
 CLOUD_JOBS = {
     ".github/workflows/gitops-cli-cache.yml": {"warm"},
+    ".github/workflows/secretary-read-tools.yml": {"api"},
     ".github/workflows/crd-handoff-api.yml": {"api-semantics"},
     ".github/workflows/platform-root-publisher-receipt.yml": {"attest"},
     ".github/workflows/platform-root-bootstrap.yml": {"artifact", "bootstrap"},
@@ -67,6 +68,14 @@ CLOUD_JOBS = {
 
 
 def reviewed_cloud_job(path: Path, job_name: str, job: dict) -> bool:
+    if path == Path('.github/workflows/secretary-read-tools.yml') and job_name == 'native':
+        return (job.get('runs-on') == '${{ matrix.runner }}'
+                and job.get('strategy', {}).get('matrix') == {'include': [
+                    {'runner': 'ubuntu-24.04', 'platform': 'linux-amd64'},
+                    {'runner': 'ubuntu-24.04-arm', 'platform': 'linux-arm64'},
+                ]}
+                and job.get('permissions') == {'contents': 'read', 'id-token': 'write', 'attestations': 'write'}
+                and 'environment' not in job)
     if path == Path('.github/workflows/auth-gateway-runtime-release.yml') and job_name == 'verify-accepted':
         return (job.get('runs-on') == 'ubuntu-24.04' and job.get('environment') == 'release-executor-auth-gateway'
                 and job.get('permissions') == {'contents':'read','id-token':'write','packages':'read'}
