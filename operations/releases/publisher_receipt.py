@@ -18,7 +18,7 @@ RECEIPT_WORKFLOW = '.github/workflows/platform-root-publisher-receipt.yml'
 ISSUER = 'https://token.actions.githubusercontent.com'
 TYPE = 'https://re8ch.com/attestations/platform-root-publisher-result/v1'
 PROFILES = ('initial-journal-install', 'initial-projection-consumer',
-            'initial-projection-controller', 'initial-broker-network', 'initial-conformance-crd-handoff', 'initial-identity-cli-access', 'initial-user-hub-access','initial-agent-town-codex-access','initial-cube-egress-maintenance-access')
+            'initial-projection-controller', 'initial-broker-network', 'initial-conformance-crd-handoff', 'initial-identity-cli-access', 'initial-user-hub-access','initial-agent-town-codex-access','initial-cube-egress-maintenance-access','initial-authentication-config-handoff','initial-agent-custody-route-access')
 REGISTRY = 'ghcr.io/re8ch/service-backend-release/platform-root-'
 
 

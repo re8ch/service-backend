@@ -82,6 +82,9 @@ focused_suites:
     - tests/test_identity_cli_access.py
     - tests/test_platform_root_initial.py
     - tests/test_platform_root_initial_finalize.py
+    - tests/test_authentication_config_handoff.py
+    - tests/test_agent_custody_route_access.py
+    - tests/test_agent_custody_route_initial.py
     - tests/test_platform_root_bootstrap.py
     - tests/test_publisher_receipt.py
   unit-evidence-consumers:
