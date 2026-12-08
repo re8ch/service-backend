@@ -55,6 +55,7 @@ def task_score(agent: dict[str, Any], task: dict[str, Any]) -> tuple[int,str]:
     return explicit+sum(term in haystack for term in agent["terms"])*4+priority,str(task.get("taskRef") or "")
 
 def is_claimable(task: dict[str, Any]) -> bool:
+    if "executor:managed-cube" in labels(task): return False
     if task.get("state")=="open": return True
     expires=task.get("claimExpiresAt")
     if not expires: return False
@@ -84,10 +85,12 @@ def heartbeat(agent: dict[str, Any], task: dict[str, Any]|None=None) -> None:
     rpc("record_agent_heartbeat",{"p_agent_ref":agent["ref"],"p_event_id":stable_id("heartbeat",agent["ref"],observed,task.get("taskRef") if task else "idle"),"p_reported_state":"working" if task else "idle","p_activity_category":agent["activity"] if task else "none","p_sandbox_state":"running" if task else "unknown","p_observed_at":observed,"p_public_status_url":task.get("sourceUrl") if task else None,"p_public_work_url":task.get("sourceUrl") if task else None})
 
 def reconcile_owned(agent: dict[str, Any], task: dict[str, Any]) -> None:
+    if "executor:managed-cube" in labels(task): return
     agent_ref,task_ref=agent["ref"],str(task["taskRef"])
     runs=rpc("agent_child_runs_for_agent",{"p_agent_ref":agent_ref,"p_task_ref":task_ref}) or []
     latest,revision=(runs[0] if runs else None),int(task["claimRevision"])
-    if latest and latest.get("state") in TERMINAL_RUN_STATES:
+    if (latest and latest.get("state") in TERMINAL_RUN_STATES
+            and not str(latest.get("runRef", "")).startswith(("product-unit-", "product-review-"))):
         evidence=latest.get("evidenceRefs") or ([latest["externalRef"]] if latest.get("externalRef") else [])
         rpc("transition_agent_channel_task",{"p_agent_ref":agent_ref,"p_task_ref":task_ref,"p_event_id":stable_id("finish",task_ref,revision,latest["runRef"],latest["state"]),"p_action":"complete" if latest["state"]=="succeeded" else "block","p_expected_revision":revision,"p_evidence_refs":evidence}); return
     if latest:
@@ -113,6 +116,8 @@ def run_cycle() -> None:
         if mine: owned[agent["ref"]]=mine[0]
     for agent in AGENTS:
         current=owned.get(agent["ref"])
+        # Native leases still consume capacity; their executor owns presence and renewal.
+        if current and "executor:managed-cube" in labels(current): continue
         try: heartbeat(agent,current)
         except Exception: LOG.exception("heartbeat failed for %s",agent["ref"])
         if current:
