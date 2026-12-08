@@ -618,3 +618,25 @@ and query/retry it instead of generating a replacement. Status accepts no
 execution approval and reads no cluster identity. Persisted progress and
 `executionLiveness: not_inferred` must not be presented as live-worker or
 consumer-traffic verification.
+
+## Governance task metadata reads
+
+The existing Admin Governance service accepts `issue/get`, `pull_request/get` and
+`discussion/get` with `capability: governance`, exact `owner`, `repo` and numeric
+`id`. These operations return repository visibility and bounded item metadata;
+bodies, comments, source and credentials are not projected. Discussion uses one
+fixed server-side GraphQL query. Caller queries, request bodies, redirects and
+mutation options are rejected. Private metadata must remain in the authorized
+private runtime/controller path and must not enter public workflow artifacts.
+
+The existing human-Admin `platform_agent_session_bootstrap` also accepts
+`network-model-plan`, `network-model-apply`, and `network-model-status`. These
+bootstrap only the fixed restricted tools/mail policy to the reviewed model
+policy for an exact canonical runtime with a live managed grant. Plan and status
+use `apply:false`; apply requires `apply:true`, the returned `planHash`, and the
+same bounded `idempotencyKey`. An expired, undispatched plan may be replaced
+with a fresh key while preserving its old journal by hash. The durable intent prevents repeated product
+mutation after an uncertain result; inspect the same operation instead. Expired
+legacy public dial metadata is archived by content hash before the unchanged
+renewal worker publishes fresh0600 metadata from an actual network lease.
+No session, permission, arbitrary network rule or Internet access is created.

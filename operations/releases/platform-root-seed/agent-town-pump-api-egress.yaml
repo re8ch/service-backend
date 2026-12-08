@@ -1,0 +1,47 @@
+{
+  "apiVersion": "v1",
+  "kind": "ServiceAccount",
+  "metadata": {
+    "name": "agent-town-pump",
+    "namespace": "tenant-infrastructure"
+  },
+  "automountServiceAccountToken": false
+}
+
+---
+{
+  "apiVersion": "cilium.io/v2",
+  "kind": "CiliumNetworkPolicy",
+  "metadata": {
+    "name": "agent-town-pump-api-egress",
+    "namespace": "tenant-infrastructure"
+  },
+  "spec": {
+    "endpointSelector": {
+      "matchLabels": {
+        "app": "agent-town-supervisor"
+      }
+    },
+    "egress": [
+      {
+        "toEntities": [
+          "kube-apiserver"
+        ],
+        "toPorts": [
+          {
+            "ports": [
+              {
+                "port": "443",
+                "protocol": "TCP"
+              },
+              {
+                "port": "6443",
+                "protocol": "TCP"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

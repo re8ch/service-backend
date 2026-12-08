@@ -81,7 +81,15 @@
         "repository_custom_property_values",
         "organization",
         "workflow",
-        "workflow_run"
+        "workflow_run",
+        "issue",
+        "pull_request",
+        "discussion"
+      ],
+      "readOnlyMetadataResources": [
+        "issue",
+        "pull_request",
+        "discussion"
       ]
     },
     "parameters": [],
@@ -400,51 +408,133 @@
   {
     "accessUnit": "HarborTenantProject",
     "adapter": "mcp-provider-registry",
-    "bindings": ["registry:opaque-reference"],
-    "meters": {"artifact_storage": "GiB-hour", "pull_bytes": "byte", "push_bytes": "byte", "scans": "scan"},
-    "parameters": ["quotaGiB", "retentionClass", "scannerPolicy"],
-    "plans": ["shared"],
-    "regions": ["loudi"],
+    "bindings": [
+      "registry:opaque-reference"
+    ],
+    "meters": {
+      "artifact_storage": "GiB-hour",
+      "pull_bytes": "byte",
+      "push_bytes": "byte",
+      "scans": "scan"
+    },
+    "parameters": [
+      "quotaGiB",
+      "retentionClass",
+      "scannerPolicy"
+    ],
+    "plans": [
+      "shared"
+    ],
+    "regions": [
+      "loudi"
+    ],
     "serviceClass": "registry.oci.harbor.v1"
   },
   {
     "accessUnit": "TenantObservabilityScope",
     "adapter": "mcp-provider-observability",
-    "bindings": ["observability:opaque-reference"],
-    "meters": {"active_series": "series-hour", "logs": "byte", "queries": "query", "retained_data": "GiB-hour"},
-    "parameters": ["retentionClass", "signalTypes"],
-    "plans": ["shared"],
-    "regions": ["global", "loudi"],
+    "bindings": [
+      "observability:opaque-reference"
+    ],
+    "meters": {
+      "active_series": "series-hour",
+      "logs": "byte",
+      "queries": "query",
+      "retained_data": "GiB-hour"
+    },
+    "parameters": [
+      "retentionClass",
+      "signalTypes"
+    ],
+    "plans": [
+      "shared"
+    ],
+    "regions": [
+      "global",
+      "loudi"
+    ],
     "serviceClass": "observability.stack.v1"
   },
   {
     "accessUnit": "OAuthApplicationRegistration",
     "adapter": "identity-oauth-application-api",
-    "bindings": ["oauth:client-reference"],
-    "meters": {"authorizations": "authorization", "token_exchanges": "request"},
-    "parameters": ["audienceOrgRefs", "clientName", "clientType", "clientUri", "redirectUris", "scopes", "tokenEndpointAuthMethod"],
-    "plans": ["public-pkce", "confidential"],
-    "regions": ["global"],
+    "bindings": [
+      "oauth:client-reference"
+    ],
+    "meters": {
+      "authorizations": "authorization",
+      "token_exchanges": "request"
+    },
+    "parameters": [
+      "audienceOrgRefs",
+      "clientName",
+      "clientType",
+      "clientUri",
+      "redirectUris",
+      "scopes",
+      "tokenEndpointAuthMethod"
+    ],
+    "plans": [
+      "public-pkce",
+      "confidential"
+    ],
+    "regions": [
+      "global"
+    ],
     "serviceClass": "integration.oauth.application.v1"
   },
   {
     "accessUnit": "ManagedMCPWorkload",
     "adapter": "mcp-managed-registration",
-    "bindings": ["mcp:gateway", "access:broker-reference"],
-    "meters": {"requests": "request", "runtime": "second"},
-    "parameters": ["audienceOrgRefs", "authMode", "claimRef", "endpoint", "imageDigest", "meters", "oauthApplicationRef", "serviceName", "tools"],
-    "plans": ["signed-image"],
-    "regions": ["global", "loudi"],
+    "bindings": [
+      "mcp:gateway",
+      "access:broker-reference"
+    ],
+    "meters": {
+      "requests": "request",
+      "runtime": "second"
+    },
+    "parameters": [
+      "audienceOrgRefs",
+      "authMode",
+      "claimRef",
+      "endpoint",
+      "imageDigest",
+      "meters",
+      "oauthApplicationRef",
+      "serviceName",
+      "tools"
+    ],
+    "plans": [
+      "signed-image"
+    ],
+    "regions": [
+      "global",
+      "loudi"
+    ],
     "serviceClass": "integration.mcp.managed.v1"
   },
   {
     "accessUnit": "OutboundMCPConnection",
     "adapter": "mcp-byoc-registration",
-    "bindings": ["mcp:gateway", "access:broker-reference"],
-    "meters": {"requests": "request"},
-    "parameters": ["endpoint", "serviceName", "tlsPolicy"],
-    "plans": ["outbound-only"],
-    "regions": ["global"],
+    "bindings": [
+      "mcp:gateway",
+      "access:broker-reference"
+    ],
+    "meters": {
+      "requests": "request"
+    },
+    "parameters": [
+      "endpoint",
+      "serviceName",
+      "tlsPolicy"
+    ],
+    "plans": [
+      "outbound-only"
+    ],
+    "regions": [
+      "global"
+    ],
     "serviceClass": "integration.mcp.byoc.v1"
   }
 ]

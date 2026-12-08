@@ -6,7 +6,7 @@ metadata:
 rules:
 - apiGroups: [tenancy.re8ch.com]
   resources: [tenantserviceinstances]
-  resourceNames: [centurion-aurora, centurion-eclipse]
+  resourceNames: [centurion-aurora, centurion-bioluminescence, centurion-blizzard, centurion-bloom, centurion-chinook, centurion-cyclone, centurion-downwelling, centurion-eclipse, centurion-ekman, centurion-erosion, centurion-faulting, centurion-folding, centurion-germination, centurion-halo, centurion-karstification, centurion-langmuir, centurion-lightning, centurion-maelstrom, centurion-magnetar, centurion-metamorphosis, centurion-migration, centurion-monsoon, centurion-mycorrhiza, centurion-neaptide, centurion-nebula, centurion-orogeny, centurion-phototropism, centurion-pollination, centurion-pulsar, centurion-quasar, centurion-rainbow, centurion-redshift, centurion-sedimentation, centurion-seiche, centurion-seismicity, centurion-solaris, centurion-springtide, centurion-subduction, centurion-succession, centurion-supernova, centurion-symbiosis, centurion-thermocline, centurion-thunderstorm, centurion-tsunami, centurion-uplift, centurion-upwelling, centurion-virga, centurion-volcanism, centurion-waterspout, centurion-zenith]
   verbs: [get]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
