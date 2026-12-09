@@ -22,7 +22,7 @@ try {
   execFileSync('gh',['api',`repos/${repository}/check-runs`,'--method','POST','--input','-'],{
     input:JSON.stringify({name:'flux-runtime',head_sha:sha,status:'completed',conclusion:'neutral',
       output:{title:'Cloud synchronization and runtime health observed separately',
-        summary:'Public aggregate only. Unknown observations and failed synchronization are not successful health checks; detailed evidence requires authenticated platform inspection.'}}),
+        summary:'Informational cross-repository aggregate; provider results do not determine service-backend reconcile acceptance. Unknown observations and failed synchronization are not successful health checks; detailed evidence requires authenticated platform inspection.'}}),
     encoding:'utf8',timeout:45000,stdio:['pipe','pipe','pipe']});
   console.log('Cloud aggregate published; detailed evidence requires authenticated platform inspection.');
 } catch {
