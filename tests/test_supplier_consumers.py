@@ -53,3 +53,26 @@ def test_supplier_failures_are_separate_from_customer_receipts_and_incidents():
     external = {repo for s in policy['externalStatus'] for repo in (s['repository'], *s.get('aliases', []))}
     assert {'8iops/agent-gitops', 're8ch/identity-gitops', 'biziops/identity-gitops'} <= external
     assert sources.isdisjoint(external)
+
+
+def delivery_validator():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('supplier_delivery_validation', ROOT / 'operations/delivery/validate.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_delivery_validator_accepts_current_supplier_authority():
+    delivery_validator().main()
+
+
+def test_delivery_validator_rejects_premature_repository_handoff(tmp_path, monkeypatch):
+    module = delivery_validator()
+    authority = yaml.safe_load(module.AUTHORITY.read_text())
+    authority['spec']['domains']['identity-access']['repository'] = 'https://github.com/biziops/identity-gitops'
+    path = tmp_path / 'authority.yaml'
+    path.write_text(yaml.safe_dump(authority))
+    monkeypatch.setattr(module, 'AUTHORITY', path)
+    with pytest.raises(AssertionError):
+        module.main()
