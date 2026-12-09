@@ -12,6 +12,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 AUTHORITY = ROOT / "operations/releases/static-domain-authority.yaml"
 CONTRACT_ROOT = ROOT / "contracts/releases/main-domain"
+MAIN_CLUSTER = "re8ch"
 
 
 def profiles() -> dict[str, dict]:
@@ -31,6 +32,8 @@ def validate_contract(path: Path) -> dict[str, str]:
     if contract["metadata"]["name"] in retired_releases():
         raise ValueError("release retired from main execution; preserve historical contract and accepted state")
     spec = contract["spec"]
+    if spec["target"].get("cluster") != MAIN_CLUSTER:
+        raise ValueError("main reconciliation requires the re8ch target; use an independent cluster profile")
     domain = spec.get("authorityDomain")
     profile = profiles().get(domain)
     if profile is None or "bootstrap" not in profile:

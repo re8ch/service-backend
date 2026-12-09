@@ -16,3 +16,14 @@ test('missing, stale, mixed identity and invalid counts publish unavailable',()=
   const duplicate=input();duplicate.domains[1].id='main';bad.push(duplicate);
   for(const x of bad){const out=aggregate(x,identity,now);assert.equal(out.complete,false);assert.deepEqual(out.domains,[]);}
 });
+test('provider failures remain separate from the customer domain',()=>{
+  const x=input();
+  const main=x.domains.find(d=>d.id==='main');
+  main.health={healthy:1,unhealthy:0,unknown:0};
+  const provider=x.domains.find(d=>d.id==='networking');
+  provider.operations.status='failed';provider.sync={synced:0,drifted:0,failed:1,unknown:0};
+  const out=aggregate(x,identity,now);assert.equal(out.complete,true);
+  assert.deepEqual(out.domains.find(d=>d.id==='main').health,main.health);
+  assert.equal(out.domains.find(d=>d.id==='main').operations.status,'succeeded');
+  assert.equal(out.domains.find(d=>d.id==='networking').operations.status,'failed');
+});
