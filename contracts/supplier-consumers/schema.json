@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "kind",
+    "suppliers",
+    "consumers",
+    "dataBoundary",
+    "activation"
+  ],
+  "properties": {
+    "apiVersion": {
+      "const": "delivery.re8ch.com/supplier-consumers/v1alpha1"
+    },
+    "kind": {
+      "const": "SupplierConsumerRegistry"
+    },
+    "suppliers": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "8i",
+        "biziops"
+      ],
+      "properties": {
+        "8i": {
+          "$ref": "#/$defs/supplier"
+        },
+        "biziops": {
+          "$ref": "#/$defs/supplier"
+        }
+      }
+    },
+    "consumers": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "re8ch",
+        "re8ch-atlantic"
+      ],
+      "properties": {
+        "re8ch": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "suppliers"
+          ],
+          "properties": {
+            "suppliers": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "8i",
+                "biziops"
+              ],
+              "properties": {
+                "8i": {
+                  "$ref": "#/$defs/binding"
+                },
+                "biziops": {
+                  "$ref": "#/$defs/binding"
+                }
+              }
+            }
+          }
+        },
+        "re8ch-atlantic": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "suppliers"
+          ],
+          "properties": {
+            "suppliers": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "8i"
+              ],
+              "properties": {
+                "8i": {
+                  "$ref": "#/$defs/binding"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "dataBoundary": {
+      "const": {
+        "publicAllowed": [
+          "product-code",
+          "schema",
+          "synthetic-fixture",
+          "opaque-reference",
+          "sanitized-aggregate"
+        ],
+        "customerPrivate": [
+          "instance-configuration",
+          "identity-mapping",
+          "business-data",
+          "credential-values"
+        ],
+        "extractionState": "planned-reviewed-inventory"
+      }
+    },
+    "activation": {
+      "const": "declaration-only-no-runtime-grant"
+    }
+  },
+  "$defs": {
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "configurationRef",
+        "configurationCustody",
+        "deliveryState",
+        "acceptance"
+      ],
+      "properties": {
+        "configurationRef": {
+          "type": "string",
+          "pattern": "^(modules/8i/components/customers/[a-z0-9-]+\\.json|clusters/re8ch)$"
+        },
+        "configurationCustody": {
+          "const": "supplier-legacy-pending-extraction"
+        },
+        "deliveryState": {
+          "enum": [
+            "legacy-pending-explicit-handoff",
+            "independent-reconciler-pending"
+          ]
+        },
+        "acceptance": {
+          "const": "customer-functional-probe-required"
+        }
+      }
+    },
+    "supplier": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "repository",
+        "domain",
+        "migration",
+        "interfaceRef"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "repository": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+        },
+        "domain": {
+          "enum": [
+            "agent-runtime",
+            "identity-access"
+          ]
+        },
+        "migration": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "independent-repository",
+                "planned"
+              ]
+            },
+            "targetRepository": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+            }
+          }
+        },
+        "interfaceRef": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "revision",
+            "path"
+          ],
+          "properties": {
+            "revision": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{40}$"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    }
+  }
+}

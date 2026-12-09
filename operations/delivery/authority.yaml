@@ -6,13 +6,16 @@ spec:
   writer: bounded-cloud-ssa
   runtimeAuthority: kubernetes
   objectOwnership: single-active-writer
+  supplierConsumersRef: contracts/supplier-consumers/registry.json
   domains:
     agent-runtime:
+      supplier: 8i
       repository: https://github.com/8iops/agent-gitops
       ref: refs/heads/main
       workflow: .github/workflows/static-release.yml
       environment: release-executor-agent-runtime
     identity-access:
+      supplier: biziops
       repository: https://github.com/re8ch/identity-gitops
       ref: refs/heads/main
       workflow: .github/workflows/static-release.yml
