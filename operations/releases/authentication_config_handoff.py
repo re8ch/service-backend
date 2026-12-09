@@ -55,9 +55,11 @@ def validate_supplier_source():
     text=desired_object(SUPPLIER_PROFILE)['data'][KEY]
     old_pair="claims.repository_id == '1423312101' && claims.repository_owner_id == '283958313'"
     new_pair=old_pair.replace('283958313','334604683')
-    require(text.count('biziops/identity-gitops')==12 and text.count(new_pair)==5 and
+    old_multiline=old_pair.replace(' && ', ' &&\n           ')
+    new_multiline=old_multiline.replace('283958313','334604683')
+    require(text.count('biziops/identity-gitops')==12 and text.count(new_pair)==5 and text.count(new_multiline)==1 and
             're8ch/identity-gitops' not in text and old_pair not in text and
-            digest(text.replace('biziops/identity-gitops','re8ch/identity-gitops').replace(new_pair,old_pair).encode())==SUPPLIER_BASELINE,
+            digest(text.replace('biziops/identity-gitops','re8ch/identity-gitops').replace(new_pair,old_pair).replace(new_multiline,old_multiline).encode())==SUPPLIER_BASELINE,
             'supplier handoff may change only the exact repository and owner comparisons')
 
 
