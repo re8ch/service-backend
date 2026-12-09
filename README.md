@@ -11,6 +11,38 @@ artifacts; Headlamp and observability systems expose live state.
 
 The bounded cloud SSA executor is the default platform delivery writer. Product-owned network resources delegate to the pinned independent network product; see [the delivery boundary](operations/delivery/NETWORK-PRODUCT.md).
 
+## Reconciliation boundary
+
+This repository reconciles RE8CH-owned declarations for the `re8ch` target.
+Provider delivery status is displayed independently and never changes this
+repository's reconcile verdict or creates a provider incident here. RE8CH
+consumer failures remain RE8CH incidents, with the failing dependency identified.
+
+### Cluster status
+
+Cluster health is not inferred from a repository workflow. Each row uses the
+provider's customer-specific receipt; `applied` means native reconciliation ran,
+not that workloads or real consumers passed. Missing health evidence is Unknown.
+
+| Cluster | service-backend reconciliation | Pillars Network deployment | Pillars runtime / consumer health |
+| --- | --- | --- | --- |
+| **RE8CH** (`re8ch`) | [![RE8CH main reconcile](https://github.com/re8ch/service-backend/actions/workflows/main-domain-reconcile.yml/badge.svg?branch=main)](https://github.com/re8ch/service-backend/actions/workflows/main-domain-reconcile.yml?query=branch%3Amain) | [![Pillars RE8CH native receipt](https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fre8ch-native.json)](https://pillars-infra.github.io/network-gitops/customer-status/index.json) | [![RE8CH Pillars health not reported](https://img.shields.io/badge/runtime%20%2F%20consumer-unknown-lightgrey)](https://pillars-infra.github.io/network-gitops/#customers) |
+| **Atlantic** (`re8ch-atlantic`) | ![Atlantic independent reconcile not configured](https://img.shields.io/badge/own%20reconcile-not%20configured-lightgrey) | [![Pillars Atlantic native receipt](https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fatlantic-native.json)](https://pillars-infra.github.io/network-gitops/customer-status/index.json) | [![Atlantic Pillars health not reported](https://img.shields.io/badge/runtime%20%2F%20consumer-unknown-lightgrey)](https://pillars-infra.github.io/network-gitops/#customers) |
+
+The provider currently publishes native receipt freshness with
+`verification: not_inferred`; it does not publish cluster-specific workload or
+consumer health in that report. The grey health badges explicitly represent
+that reporting gap. They do not assert an outage. Atlantic has no independent
+service-backend deployment contract yet; it never inherits the main badge.
+
+Other external GitOps workflows are shown separately from cluster health:
+[![8i Agent workflow](https://github.com/8iops/agent-gitops/actions/workflows/agent-runtime-reconcile.yml/badge.svg?branch=main)](https://github.com/8iops/agent-gitops/actions/workflows/agent-runtime-reconcile.yml?query=branch%3Amain)
+[![Identity workflow](https://github.com/re8ch/identity-gitops/actions/workflows/identity-access-reconcile.yml/badge.svg?branch=main)](https://github.com/re8ch/identity-gitops/actions/workflows/identity-access-reconcile.yml?query=branch%3Amain).
+Their repository results are not an Atlantic deployment verdict.
+
+See the [reconciliation and patch ownership contract](contracts/reconciliation/README.md)
+for customer/provider responsibilities and independent Atlantic acceptance.
+
 ## Use the GitOps CLI
 
 `gitops` is the supported command-line entry point for repository delivery.

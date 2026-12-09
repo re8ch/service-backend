@@ -21,7 +21,7 @@ def test_recording_policy_journals_all_states_and_uses_issues_for_incidents():
 def test_recording_policy_has_unique_sources():
     policy = json.loads(POLICY.read_text())
     repositories = [source["repository"] for source in policy["sources"]]
-    assert len(repositories) == len(set(repositories)) == 6
+    assert len(repositories) == len(set(repositories)) == 5
 
 
 def test_observation_workflow_matrix_matches_policy():
@@ -31,3 +31,17 @@ def test_observation_workflow_matrix_matches_policy():
     actual = {(row["owner"] + "/" + row["repo"], row["workflow"]) for row in matrix}
     expected = {(row["repository"], row["workflow"]) for row in policy["sources"]}
     assert actual == expected
+
+
+def test_receipt_selection_excludes_provider_and_unregistered_repositories():
+    import subprocess
+    script = (ROOT / "operations/github-maintenance/receipt_matrix.rb").read_text()
+    definitions = script.split("\nnow = Time.now.to_i", 1)[0]
+    policy = json.loads(POLICY.read_text())
+    program = definitions + '\nputs JSON.generate(receipt_sources(JSON.parse(ARGV[0]), JSON.parse(ARGV[1])))'
+    repos = {"1": "re8ch/service-backend", "2": "pillars-infra/network-gitops", "3": "unknown/repository"}
+    result = subprocess.run(["ruby", "-e", program, json.dumps(repos), json.dumps(policy)],
+                            text=True, capture_output=True, check=True)
+    assert json.loads(result.stdout) == {"1": "re8ch/service-backend"}
+    assert {s["repository"] for s in policy["externalStatus"]}.isdisjoint(
+        s["repository"] for s in policy["sources"])

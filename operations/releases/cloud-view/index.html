@@ -1,1 +1,23 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="0;url=https://flux-status.re8ch.com/"><title>Flux Static GitHub-Ops</title></head><body><a href="https://flux-status.re8ch.com/">打开独立云端 Flux 视图</a></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RE8CH 对账与供应商状态</title></head>
+<body>
+<main>
+<h1>RE8CH 对账与供应商状态</h1>
+<section aria-labelledby="customer"><h2 id="customer">本仓库：RE8CH 对账</h2>
+<p>范围：service-backend 拥有的声明、re8ch 目标集群及对应客户消费证据。</p>
+<a href="https://github.com/re8ch/service-backend/actions/workflows/main-domain-reconcile.yml?query=branch%3Amain"><img alt="RE8CH 对账工作流" src="https://github.com/re8ch/service-backend/actions/workflows/main-domain-reconcile.yml/badge.svg?branch=main"></a>
+</section>
+<section aria-labelledby="provider"><h2 id="provider">外部供应商：按集群展示</h2>
+<p>供应商状态不计入本仓库对账结果。原生回执 applied 仅表示执行过 reconcile；供应商尚未公开工作负载或消费者健康报告（verification: not_inferred），因此健康显示 Unknown。</p>
+<table><caption>Pillars Network 客户部署证据</caption><thead><tr><th scope="col">集群</th><th scope="col">原生部署回执</th><th scope="col">运行与消费健康</th></tr></thead><tbody>
+<tr><th scope="row">RE8CH / re8ch</th><td><a href="https://pillars-infra.github.io/network-gitops/customer-status/index.json"><img alt="Pillars RE8CH 原生回执" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fre8ch-native.json"></a></td><td>Unknown：未公开报告</td></tr>
+<tr><th scope="row">Atlantic / re8ch-atlantic</th><td><a href="https://pillars-infra.github.io/network-gitops/customer-status/index.json"><img alt="Pillars Atlantic 原生回执" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fatlantic-native.json"></a></td><td>Unknown：未公开报告</td></tr>
+</tbody></table>
+<p>Atlantic 尚无 service-backend 独立部署合同，自己的 reconcile 为未配置，不能引用主集群 badge。</p>
+<p><a href="https://pillars-infra.github.io/network-gitops/#customers">供应商报告说明</a> · <a href="https://github.com/re8ch/service-backend#cluster-status">README 各域状态</a></p>
+</section>
+<p>徽章表示 Actions 执行结果，不代表运行时验收。Atlantic 与主集群独立对账，不能相互继承成功。</p>
+<p><a href="https://github.com/re8ch/service-backend/blob/main/contracts/reconciliation/README.md">权责、补丁归属与集群验收标准</a> · <a href="https://flux-status.re8ch.com/">跨域只读观测</a></p>
+</main>
+</body></html>
