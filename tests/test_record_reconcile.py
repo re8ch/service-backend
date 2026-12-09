@@ -85,13 +85,14 @@ def test_healthy_state_is_journaled_then_closes_incident(monkeypatch):
 
 
 @pytest.mark.parametrize("state", ["Healthy", "Failed", "Degraded", "Unknown"])
-def test_provider_status_cannot_open_or_close_customer_incidents(monkeypatch, state):
+@pytest.mark.parametrize("repository", ["pillars-infra/network-gitops", "8iops/agent-gitops", "re8ch/identity-gitops", "biziops/identity-gitops"])
+def test_provider_status_cannot_open_or_close_customer_incidents(monkeypatch, state, repository):
     def forbidden(*args):
         pytest.fail("display-only provider status reached customer governance")
     for name in ("record_wiki", "upsert_incident", "close_incident"):
         monkeypatch.setattr(MODULE, name, forbidden)
     MODULE.record_observation(
-        state=state, source_repository="pillars-infra/network-gitops",
+        state=state, source_repository=repository,
         dedupe_key="provider-run", body="provider failure is not customer acceptance",
         wiki_repository="pillars-infra/network-gitops",
         incident_repository="re8ch/service-backend", project_owner="re8ch", project_number=1,
