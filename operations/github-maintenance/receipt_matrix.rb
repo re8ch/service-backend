@@ -8,6 +8,11 @@ def encode(value)
   Base64.urlsafe_encode64(value, padding: false)
 end
 
+def receipt_sources(repositories, policy)
+  accepted = policy.fetch('sources').map { |source| source.fetch('repository') }
+  repositories.select { |_id, repository| accepted.include?(repository) }
+end
+
 now = Time.now.to_i
 header = encode(JSON.generate(alg: 'RS256', typ: 'JWT'))
 claims = encode(JSON.generate(iss: ENV.fetch('APP_ID'), iat: now - 60, exp: now + 300))
@@ -24,6 +29,8 @@ end
 config, = read_api(URI('https://api.github.com/app/hook/config'), headers)
 abort 'Unexpected receipt endpoint' unless config['url'] == 'https://hooks.re8ch.com/events/github/gitops'
 repos = JSON.parse(File.read('clusters/re8ch/components/gitops-events/repositories.json'))
+policy = JSON.parse(File.read('operations/github-maintenance/gitops-reconcile-recording.json'))
+repos = receipt_sources(repos, policy)
 uri = URI('https://api.github.com/app/hook/deliveries?per_page=100')
 rows = {}
 while uri

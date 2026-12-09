@@ -39,3 +39,12 @@ aggregates. Schema-1 snapshots are Unknown, never current evidence.
 The cluster ConfigMaps remain durable executor records. They are not controllers
 and do not imply that status computation or scheduling runs locally. GitHub
 schedule delay remains possible and is visible through snapshot expiry.
+
+## Ownership of this view
+
+This is a cross-repository observation projection, not the service-backend
+reconcile verdict. The repository Pages entry displays customer and provider
+workflow badges separately and links here for optional detail. Provider-only
+failures do not create service-backend reconcile incidents. Customer consumer
+failures remain actionable under the
+[reconciliation contract](../../../contracts/reconciliation/README.md).

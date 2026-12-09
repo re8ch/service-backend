@@ -230,3 +230,24 @@ def test_private_kubeconfig_initializer_refuses_overwrite_and_keeps_token_out_of
     assert 'PRIVATE-TOKEN' not in capsys.readouterr().out
     with pytest.raises(FileExistsError):
         refresh.initialize()
+
+
+def test_main_profile_rejects_other_clusters_without_rejecting_remote_references(tmp_path, monkeypatch):
+    import copy
+    import pytest
+    entry = profile.replay_matrix()[0]
+    path = Path(entry['contract'])
+    original = yaml.safe_load((ROOT / path).read_text())
+    target = tmp_path / path
+    target.parent.mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(profile, 'CONTRACT_ROOT', tmp_path / 'contracts/releases/main-domain')
+    for cluster in ('re8ch-atlantic', 'unknown', None):
+        contract = copy.deepcopy(original)
+        contract['spec']['target']['cluster'] = cluster
+        target.write_text(yaml.safe_dump(contract))
+        with pytest.raises(ValueError, match='independent cluster profile'):
+            profile.validate_contract(path)
+    original['metadata'].setdefault('annotations', {})['consumer.re8ch.com/remote-cluster'] = 're8ch-atlantic'
+    target.write_text(yaml.safe_dump(original))
+    assert profile.validate_contract(path)['release-id'] == entry['release-id']

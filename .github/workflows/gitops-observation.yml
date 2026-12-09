@@ -19,7 +19,6 @@ jobs:
         include:
           - {owner: re8ch, repo: service-backend, workflow: main-domain-reconcile.yml}
           - {owner: strata-silica, repo: storage-gitops, workflow: storage-reconcile.yml}
-          - {owner: pillars-infra, repo: network-gitops, workflow: networking-reconcile.yml}
           - {owner: 8iops, repo: agent-gitops, workflow: agent-runtime-reconcile.yml}
           - {owner: siren-observer, repo: observability-gitops, workflow: observability-metering-reconcile.yml}
           - {owner: re8ch, repo: identity-gitops, workflow: identity-access-reconcile.yml}

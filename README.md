@@ -11,6 +11,19 @@ artifacts; Headlamp and observability systems expose live state.
 
 The bounded cloud SSA executor is the default platform delivery writer. Product-owned network resources delegate to the pinned independent network product; see [the delivery boundary](operations/delivery/NETWORK-PRODUCT.md).
 
+## Reconciliation boundary
+
+This repository reconciles RE8CH-owned declarations for the `re8ch` target.
+Provider delivery status is displayed independently and never changes this
+repository's reconcile verdict or creates a provider incident here. RE8CH
+consumer failures remain RE8CH incidents, with the failing dependency identified.
+
+[![Pillars Network workflow — external provider](https://github.com/pillars-infra/network-gitops/actions/workflows/networking-reconcile.yml/badge.svg?branch=main)](https://github.com/pillars-infra/network-gitops/actions/workflows/networking-reconcile.yml?query=branch%3Amain)
+
+Badges report workflow execution, not runtime acceptance. See the
+[reconciliation and patch ownership contract](contracts/reconciliation/README.md)
+for customer/provider responsibilities and independent Atlantic acceptance.
+
 ## Use the GitOps CLI
 
 `gitops` is the supported command-line entry point for repository delivery.
