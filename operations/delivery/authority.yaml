@@ -16,7 +16,7 @@ spec:
       environment: release-executor-agent-runtime
     identity-access:
       supplier: biziops
-      repository: https://github.com/re8ch/identity-gitops
+      repository: https://github.com/biziops/identity-gitops
       ref: refs/heads/main
       workflow: .github/workflows/static-release.yml
       environment: release-executor-identity-access

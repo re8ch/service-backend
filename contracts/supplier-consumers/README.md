@@ -8,7 +8,7 @@ and credential custody remain authoritative until an explicit handoff.
 | Supplier | Product source now | Intended repository migration |
 | --- | --- | --- |
 | 8i | `8iops/agent-gitops` | Already independent |
-| biziops | `re8ch/identity-gitops` | `biziops/identity-gitops`, planned |
+| biziops | `biziops/identity-gitops` | Transferred; historical signer remains `re8ch/identity-gitops` |
 
 RE8CH consumes 8i and biziops. Atlantic consumes 8i only. The existing 8i customer
 selection files describe product components, not proof of an installed native

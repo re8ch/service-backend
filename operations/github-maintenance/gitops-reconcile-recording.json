@@ -50,12 +50,12 @@
       "incidentAuthority": "source-repository"
     },
     {
-      "repository": "re8ch/identity-gitops",
+      "repository": "biziops/identity-gitops",
       "workflow": "identity-access-reconcile.yml",
       "mode": "display-only",
       "incidentAuthority": "source-repository",
       "aliases": [
-        "biziops/identity-gitops"
+        "re8ch/identity-gitops"
       ]
     }
   ]

@@ -16,14 +16,14 @@
     },
     "biziops": {
       "name": "biziops",
-      "repository": "re8ch/identity-gitops",
+      "repository": "biziops/identity-gitops",
       "domain": "identity-access",
       "migration": {
-        "state": "planned",
-        "targetRepository": "biziops/identity-gitops"
+        "state": "independent-repository",
+        "previousRepository": "re8ch/identity-gitops"
       },
       "interfaceRef": {
-        "revision": "d99fd093dd438c95479dfe53e6010468ab96269b",
+        "revision": "d626e398fbc8b0f7b43beab58879b79f59a25ade",
         "path": "schemas/release-contract.schema.json"
       }
     }

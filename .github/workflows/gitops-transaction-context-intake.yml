@@ -20,7 +20,6 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - {owner: re8ch, repo: identity-gitops, project: 1}
           - {owner: strata-silica, repo: storage-gitops, project: 1}
           - {owner: pillars-infra, repo: network-gitops, project: 1}
           - {owner: 8iops, repo: agent-gitops, project: 5}
