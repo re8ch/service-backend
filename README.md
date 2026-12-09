@@ -43,12 +43,12 @@ service-backend deployment contract yet; it never inherits the main badge.
 | Atlantic (`re8ch-atlantic`) | Declared customer; independent reconcile pending | No subscription |
 
 [![8i supplier workflow](https://github.com/8iops/agent-gitops/actions/workflows/agent-runtime-reconcile.yml/badge.svg?branch=main)](https://github.com/8iops/agent-gitops/actions/workflows/agent-runtime-reconcile.yml?query=branch%3Amain)
-[![biziops Identity workflow — current repository](https://github.com/re8ch/identity-gitops/actions/workflows/identity-access-reconcile.yml/badge.svg?branch=main)](https://github.com/re8ch/identity-gitops/actions/workflows/identity-access-reconcile.yml?query=branch%3Amain)
+[![biziops Identity workflow — current repository](https://github.com/biziops/identity-gitops/actions/workflows/identity-access-reconcile.yml/badge.svg?branch=main)](https://github.com/biziops/identity-gitops/actions/workflows/identity-access-reconcile.yml?query=branch%3Amain)
 
 These are supplier workflow results, not cluster consumer health. 8i already owns
-its independent repository. Identity's move from `re8ch/identity-gitops` to
-`biziops/identity-gitops` is planned; current delivery still uses its existing
-repository and signed artifact provenance. Customer configuration and data will
+its independent repository. Identity now belongs to `biziops/identity-gitops`.
+Historical accepted artifacts retain the original RE8CH namespace and signer.
+Customer configuration and data will
 move to customer-controlled private custody, not public supplier source. See the
 [supplier/consumer registry and migration boundary](contracts/supplier-consumers/README.md).
 

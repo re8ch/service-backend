@@ -181,6 +181,10 @@
             "targetRepository": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+            },
+            "previousRepository": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
             }
           }
         },

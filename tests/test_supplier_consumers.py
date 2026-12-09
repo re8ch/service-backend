@@ -27,8 +27,8 @@ def test_requested_consumer_matrix_and_actual_delivery_authority():
         assert domain['supplier'] == name
         assert domain['repository'] == 'https://github.com/' + supplier['repository']
     identity = registry['suppliers']['biziops']
-    assert identity['repository'] == 're8ch/identity-gitops'
-    assert identity['migration'] == {'state': 'planned', 'targetRepository': 'biziops/identity-gitops'}
+    assert identity['repository'] == 'biziops/identity-gitops'
+    assert identity['migration'] == {'state': 'independent-repository', 'previousRepository': 're8ch/identity-gitops'}
 
 
 @pytest.mark.parametrize('mutation', ['atlantic-identity', 'credential', 'customer-data', 'runtime-grant'])
@@ -67,10 +67,10 @@ def test_delivery_validator_accepts_current_supplier_authority():
     delivery_validator().main()
 
 
-def test_delivery_validator_rejects_premature_repository_handoff(tmp_path, monkeypatch):
+def test_delivery_validator_rejects_stale_repository_authority(tmp_path, monkeypatch):
     module = delivery_validator()
     authority = yaml.safe_load(module.AUTHORITY.read_text())
-    authority['spec']['domains']['identity-access']['repository'] = 'https://github.com/biziops/identity-gitops'
+    authority['spec']['domains']['identity-access']['repository'] = 'https://github.com/re8ch/identity-gitops'
     path = tmp_path / 'authority.yaml'
     path.write_text(yaml.safe_dump(authority))
     monkeypatch.setattr(module, 'AUTHORITY', path)

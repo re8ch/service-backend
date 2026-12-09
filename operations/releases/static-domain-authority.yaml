@@ -83,12 +83,12 @@ spec:
       stabilityHours: 48
       state: inventory
       source:
-        organization: re8ch
-        repository: re8ch/identity-gitops
+        organization: biziops
+        repository: biziops/identity-gitops
         ref: refs/heads/main
         mappingState: verified
       execution:
-        repository: re8ch/identity-gitops
+        repository: biziops/identity-gitops
         workflow: .github/workflows/static-release.yml
         protectedEnvironment: release-executor-identity-access
         audience: https://kube-api.re8ch.com/release-executor-identity-access

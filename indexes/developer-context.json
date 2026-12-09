@@ -875,7 +875,7 @@
       "environment": "release-executor-identity-access",
       "id": "gitops:identity-access",
       "kind": "gitops-repository",
-      "repository": "https://github.com/re8ch/identity-gitops",
+      "repository": "https://github.com/biziops/identity-gitops",
       "workflow": ".github/workflows/static-release.yml"
     },
     {
