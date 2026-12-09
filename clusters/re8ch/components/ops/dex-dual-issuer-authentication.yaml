@@ -83,9 +83,9 @@ jwt:
            claims.environment == 'release-executor-agent-runtime' &&
            claims.aud == 'https://kube-api.re8ch.com/release-executor-agent-runtime' &&
            claims.event_name == 'workflow_dispatch') ||
-          (claims.repository_id == '1423312101' && claims.repository_owner_id == '283958313' &&
-           claims.repository == 're8ch/identity-gitops' && claims.ref == 'refs/heads/main' &&
-           claims.workflow_ref == 're8ch/identity-gitops/.github/workflows/static-release.yml@refs/heads/main' &&
+          (claims.repository_id == '1423312101' && claims.repository_owner_id == '334604683' &&
+           claims.repository == 'biziops/identity-gitops' && claims.ref == 'refs/heads/main' &&
+           claims.workflow_ref == 'biziops/identity-gitops/.github/workflows/static-release.yml@refs/heads/main' &&
            claims.environment == 'release-executor-identity-access' &&
            claims.aud == 'https://kube-api.re8ch.com/release-executor-identity-access' &&
            claims.event_name == 'workflow_dispatch') ||
@@ -116,8 +116,8 @@ jwt:
             (claims.repository_visibility == 'public' && claims.repository_id == '1435935941' && claims.repository_owner_id == '334604670' &&
              claims.repository == '8iops/agent-gitops' && claims.workflow_ref == '8iops/agent-gitops/.github/workflows/agent-runtime-reconcile.yml@refs/heads/main' &&
              claims.environment == 'release-reconciler-agent-runtime' && claims.aud == 'https://kube-api.re8ch.com/release-reconciler-agent-runtime') ||
-            (claims.repository_visibility == 'public' && claims.repository_id == '1423312101' && claims.repository_owner_id == '283958313' &&
-             claims.repository == 're8ch/identity-gitops' && claims.workflow_ref == 're8ch/identity-gitops/.github/workflows/identity-access-reconcile.yml@refs/heads/main' &&
+            (claims.repository_visibility == 'public' && claims.repository_id == '1423312101' && claims.repository_owner_id == '334604683' &&
+             claims.repository == 'biziops/identity-gitops' && claims.workflow_ref == 'biziops/identity-gitops/.github/workflows/identity-access-reconcile.yml@refs/heads/main' &&
              claims.environment == 'release-reconciler-identity-access' && claims.aud == 'https://kube-api.re8ch.com/release-reconciler-identity-access') ||
             (claims.repository_visibility == 'public' && claims.repository_id == '1423312205' && claims.repository_owner_id == '334604879' &&
              claims.repository == 'siren-observer/observability-gitops' && claims.workflow_ref == 'siren-observer/observability-gitops/.github/workflows/observability-metering-reconcile.yml@refs/heads/main' &&
@@ -219,9 +219,9 @@ jwt:
            claims.environment == 'release-executor-agent-runtime' &&
            claims.aud == 'https://kube-api.re8ch.com/release-executor-agent-runtime' &&
            claims.event_name == 'workflow_dispatch') ||
-          (claims.repository_id == '1423312101' && claims.repository_owner_id == '283958313' &&
-           claims.repository == 're8ch/identity-gitops' && claims.ref == 'refs/heads/main' &&
-           claims.workflow_ref == 're8ch/identity-gitops/.github/workflows/static-release.yml@refs/heads/main' &&
+          (claims.repository_id == '1423312101' && claims.repository_owner_id == '334604683' &&
+           claims.repository == 'biziops/identity-gitops' && claims.ref == 'refs/heads/main' &&
+           claims.workflow_ref == 'biziops/identity-gitops/.github/workflows/static-release.yml@refs/heads/main' &&
            claims.environment == 'release-executor-identity-access' &&
            claims.aud == 'https://kube-api.re8ch.com/release-executor-identity-access' &&
            claims.event_name == 'workflow_dispatch') ||
@@ -253,8 +253,8 @@ jwt:
             (claims.repository_visibility == 'public' && claims.repository_id == '1435935941' && claims.repository_owner_id == '334604670' &&
              claims.repository == '8iops/agent-gitops' && claims.workflow_ref == '8iops/agent-gitops/.github/workflows/agent-runtime-reconcile.yml@refs/heads/main' &&
              claims.environment == 'release-reconciler-agent-runtime' && claims.aud == 'https://kube-api.re8ch.com/release-reconciler-agent-runtime') ||
-            (claims.repository_visibility == 'public' && claims.repository_id == '1423312101' && claims.repository_owner_id == '283958313' &&
-             claims.repository == 're8ch/identity-gitops' && claims.workflow_ref == 're8ch/identity-gitops/.github/workflows/identity-access-reconcile.yml@refs/heads/main' &&
+            (claims.repository_visibility == 'public' && claims.repository_id == '1423312101' && claims.repository_owner_id == '334604683' &&
+             claims.repository == 'biziops/identity-gitops' && claims.workflow_ref == 'biziops/identity-gitops/.github/workflows/identity-access-reconcile.yml@refs/heads/main' &&
              claims.environment == 'release-reconciler-identity-access' && claims.aud == 'https://kube-api.re8ch.com/release-reconciler-identity-access') ||
             (claims.repository_visibility == 'public' && claims.repository_id == '1423312205' && claims.repository_owner_id == '334604879' &&
              claims.repository == 'siren-observer/observability-gitops' && claims.workflow_ref == 'siren-observer/observability-gitops/.github/workflows/observability-metering-reconcile.yml@refs/heads/main' &&
@@ -406,10 +406,10 @@ jwt:
            claims.event_name == 'workflow_dispatch') ||
           (claims.repository_id == '1423312101' &&
            claims.repository_owner_id == '283958313' &&
-           claims.repository == 're8ch/identity-gitops' &&
+           claims.repository == 'biziops/identity-gitops' &&
            claims.aud == 'https://kube-api.re8ch.com/release-executor-identity-access' &&
            claims.ref == 'refs/heads/main' &&
-           claims.workflow_ref == 're8ch/identity-gitops/.github/workflows/static-release.yml@refs/heads/main' &&
+           claims.workflow_ref == 'biziops/identity-gitops/.github/workflows/static-release.yml@refs/heads/main' &&
            claims.environment == 'release-executor-identity-access' &&
            claims.event_name == 'workflow_dispatch') ||
           (claims.repository_id == '1423312205' &&
@@ -443,8 +443,8 @@ jwt:
             (claims.repository_visibility == 'public' && claims.repository_id == '1435935941' && claims.repository_owner_id == '334604670' &&
              claims.repository == '8iops/agent-gitops' && claims.workflow_ref == '8iops/agent-gitops/.github/workflows/agent-runtime-reconcile.yml@refs/heads/main' &&
              claims.environment == 'release-reconciler-agent-runtime' && claims.aud == 'https://kube-api.re8ch.com/release-reconciler-agent-runtime') ||
-            (claims.repository_visibility == 'public' && claims.repository_id == '1423312101' && claims.repository_owner_id == '283958313' &&
-             claims.repository == 're8ch/identity-gitops' && claims.workflow_ref == 're8ch/identity-gitops/.github/workflows/identity-access-reconcile.yml@refs/heads/main' &&
+            (claims.repository_visibility == 'public' && claims.repository_id == '1423312101' && claims.repository_owner_id == '334604683' &&
+             claims.repository == 'biziops/identity-gitops' && claims.workflow_ref == 'biziops/identity-gitops/.github/workflows/identity-access-reconcile.yml@refs/heads/main' &&
              claims.environment == 'release-reconciler-identity-access' && claims.aud == 'https://kube-api.re8ch.com/release-reconciler-identity-access') ||
             (claims.repository_visibility == 'public' && claims.repository_id == '1423312205' && claims.repository_owner_id == '334604879' &&
              claims.repository == 'siren-observer/observability-gitops' && claims.workflow_ref == 'siren-observer/observability-gitops/.github/workflows/observability-metering-reconcile.yml@refs/heads/main' &&

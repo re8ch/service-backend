@@ -32,10 +32,15 @@ IMMUTABLE_CM_UID='40b86a47-7c1f-4e31-b759-d6fa05e9092b'
 IMMUTABLE_BASELINE='sha256:94c72a8241ebe7f04065828b0ee2e3a34ce624e62f9d9b2c545e43bb68e3db0b'
 IMMUTABLE_OLD_SUB='repo:8iops/agent-gitops:environment:re8ch-agent-town'
 IMMUTABLE_NEW_SUB='repo:8iops@334604670/agent-gitops@1435935941:environment:re8ch-agent-town'
+SUPPLIER_PROFILE='initial-identity-supplier-transfer'
+SUPPLIER_BASELINE='sha256:018d5887247fd5a93f85140c82c70be2903ac5f973534d19fbcbadcadbf89017'
+SUPPLIER_OLD_REVISION='800f4679110e2730c240b1dedd08eaba5b7ad2c0'
+FROZEN_SOURCE=ROOT/'operations/releases/platform-root-seed/authentication-before-biziops.yaml'
+
 
 
 def profile_state(profile):
-    require(profile in {PROFILE,IMMUTABLE_PROFILE},'fixed authentication profile required')
+    require(profile in {PROFILE,IMMUTABLE_PROFILE,SUPPLIER_PROFILE},'fixed authentication profile required')
     return 'ssa-state-platform-root-'+profile
 
 
@@ -46,7 +51,19 @@ def validate_immutable_source():
             'immutable subject update may change only the five exact subject comparisons')
 
 
+def validate_supplier_source():
+    text=desired_object(SUPPLIER_PROFILE)['data'][KEY]
+    old_pair="claims.repository_id == '1423312101' && claims.repository_owner_id == '283958313'"
+    new_pair=old_pair.replace('283958313','334604683')
+    require(text.count('biziops/identity-gitops')==12 and text.count(new_pair)==5 and
+            're8ch/identity-gitops' not in text and old_pair not in text and
+            digest(text.replace('biziops/identity-gitops','re8ch/identity-gitops').replace(new_pair,old_pair).encode())==SUPPLIER_BASELINE,
+            'supplier handoff may change only the exact repository and owner comparisons')
+
+
 def expected_old_owners(profile):
+    if profile==SUPPLIER_PROFILE:
+        return {k:[{'manager':MANAGER,'operation':'Update','apiVersion':'v1','fieldsType':'FieldsV1'}] for k in OLD}
     if profile==IMMUTABLE_PROFILE:
         return {k:[{'manager':MANAGER,'operation':op,'apiVersion':'v1','fieldsType':'FieldsV1'}
                    for op in ('Apply','Update')] for k in OLD}
@@ -58,8 +75,9 @@ def require(value,message):
     if not value:raise ValueError(message)
 
 
-def desired_object():
-    text=(ROOT/'clusters/re8ch/components/ops'/KEY).read_text()
+def desired_object(profile=PROFILE):
+    path=ROOT/'clusters/re8ch/components/ops'/KEY if profile==SUPPLIER_PROFILE else FROZEN_SOURCE
+    text=path.read_text()
     require(text and len(text.encode())<524288,'fixed authentication source unavailable')
     return {'apiVersion':'v1','kind':'ConfigMap','metadata':{'name':NAME,'namespace':NAMESPACE},'data':{KEY:text}}
 
@@ -121,10 +139,11 @@ def stable(value):
 def source_binding(revision,profile=PROFILE):
     profile_state(profile)
     if profile==IMMUTABLE_PROFILE:validate_immutable_source()
-    return {'sourceRevision':revision,'desiredDataDigest':digest(desired_object()['data'][KEY].encode()),
+    if profile==SUPPLIER_PROFILE:validate_supplier_source()
+    return {'sourceRevision':revision,'desiredDataDigest':digest(desired_object(profile)['data'][KEY].encode()),
             'desiredDaemonSetDigest':digest(canonical(desired_daemonset())),'fieldManager':MANAGER,
             'mutationPaths':['/metadata/annotations/gitops.re8ch.com~1revision','/data/'+KEY],
-            **({'requiredOldDataDigest':IMMUTABLE_BASELINE} if profile==IMMUTABLE_PROFILE else {})}
+            **({'requiredOldDataDigest':IMMUTABLE_BASELINE} if profile==IMMUTABLE_PROFILE else {'requiredOldDataDigest':SUPPLIER_BASELINE} if profile==SUPPLIER_PROFILE else {})}
 
 
 def journal_descriptor(profile=PROFILE):
@@ -143,7 +162,7 @@ def validate_journal_source(value,profile=PROFILE):
     require(value.get('data',{}).get('source.json')==journal_descriptor(profile),'signed source descriptor differs')
 
 
-def inspect(executor,binding,revision):
+def inspect(executor,binding,revision,profile=PROFILE):
     cm=read(executor,'configmap',NAME);ds=read(executor,'daemonset',DAEMONSET)
     require(cm['metadata']['uid']==binding['uid'] and stable(cm)==binding['preservedDigest'],
             'authentication object was replaced or unrelated fields changed')
@@ -151,7 +170,7 @@ def inspect(executor,binding,revision):
             'original DaemonSet identity or spec changed')
     data,rev=values(cm);o=owners(cm)
     expected={k:[{'manager':MANAGER,'operation':'Update','apiVersion':'v1','fieldsType':'FieldsV1'}] for k in OLD}
-    require(data==desired_object()['data'][KEY] and rev==revision and o==expected,
+    require(data==desired_object(profile)['data'][KEY] and rev==revision and o==expected,
             'exact published values and new Update owner not proved')
     return cm,ds
 
@@ -169,7 +188,7 @@ def prepare(executor,base,revision,profile=PROFILE):
                 plan.get('planHash')==digest(canonical({k:v for k,v in plan.items() if k!='planHash'})),
                 'durable handoff belongs to another signed admission')
         require(plan['authenticationHandoff']['source']==source_binding(revision,profile),'reviewed source changed')
-        inspect(executor,plan['authenticationHandoff'],revision)
+        inspect(executor,plan['authenticationHandoff'],revision,profile)
         return plan
     cm=read(executor,'configmap',NAME);ds=read(executor,'daemonset',DAEMONSET)
     data,rev=values(cm);o=owners(cm)
@@ -179,7 +198,11 @@ def prepare(executor,base,revision,profile=PROFILE):
         validate_immutable_source()
         require(digest(data.encode())==IMMUTABLE_BASELINE and rev=='43f67d208cca6e60566d85aa1349817c82f57335' and cm['metadata']['uid']==IMMUTABLE_CM_UID,
                 'immutable subject update requires the exact previously accepted source and ConfigMap')
-    require(data!=desired_object()['data'][KEY] and rev!=revision,'initial handoff requires the reviewed changed values')
+    if profile==SUPPLIER_PROFILE:
+        validate_supplier_source()
+        require(digest(data.encode())==SUPPLIER_BASELINE and rev==SUPPLIER_OLD_REVISION and cm['metadata']['uid']==IMMUTABLE_CM_UID,
+                'supplier handoff requires the exact accepted authentication baseline')
+    require(data!=desired_object(profile)['data'][KEY] and rev!=revision,'initial handoff requires the reviewed changed values')
     binding={'object':CM_ID,'uid':cm['metadata']['uid'],'resourceVersion':cm['metadata']['resourceVersion'],
              'oldDataDigest':digest(data.encode()),'oldRevision':rev,'oldOwners':o,'preservedDigest':stable(cm),
              'daemonSetUID':ds['metadata']['uid'],'daemonSetSpecDigest':digest(canonical(ds.get('spec'))),
@@ -188,7 +211,7 @@ def prepare(executor,base,revision,profile=PROFILE):
     return {**value,'planHash':digest(canonical(value))}
 
 
-def patch(cm,binding,revision):
+def patch(cm,binding,revision,profile=PROFILE):
     data,rev=values(cm)
     require(cm['metadata']['uid']==binding['uid'] and cm['metadata']['resourceVersion']==binding['resourceVersion'] and
             digest(data.encode())==binding['oldDataDigest'] and rev==binding['oldRevision'] and
@@ -199,13 +222,13 @@ def patch(cm,binding,revision):
             {'op':'test','path':'/metadata/annotations/gitops.re8ch.com~1revision','value':rev},
             {'op':'test','path':'/data/'+KEY,'value':data},
             {'op':'replace','path':'/metadata/annotations/gitops.re8ch.com~1revision','value':revision},
-            {'op':'replace','path':'/data/'+KEY,'value':desired_object()['data'][KEY]}]
+            {'op':'replace','path':'/data/'+KEY,'value':desired_object(profile)['data'][KEY]}]
 
 
 def execute(executor,plan,contract,root,profile=PROFILE):
     state_name=profile_state(profile)
     state_id='core/ConfigMap/'+NAMESPACE+'/'+state_name
-    approval='issue://re8ch/service-backend/4472' if profile==IMMUTABLE_PROFILE else POLICY
+    approval='issue://re8ch/service-backend/4544' if profile==SUPPLIER_PROFILE else 'issue://re8ch/service-backend/4472' if profile==IMMUTABLE_PROFILE else POLICY
     require(plan.get('profile')==profile,'profile admission differs')
     require(contract['metadata']['name']=='platform-root-'+profile and
             contract['spec']['authorization']['fieldManager']==MANAGER and
@@ -221,13 +244,13 @@ def execute(executor,plan,contract,root,profile=PROFILE):
         validate_journal_source(journal,profile)
         record=json.loads(journal.get('data',{}).get('handoff.json','null'))
         require(isinstance(record,dict) and record.get('plan')==plan,'durable admission differs')
-        inspect(executor,b,revision)
+        inspect(executor,b,revision,profile)
     else:
         require(not (root/'in-flight.json').exists(),'unknown local handoff; inspect without retry')
         cm=read(executor,'configmap',NAME);ds=read(executor,'daemonset',DAEMONSET)
         require(ds['metadata']['uid']==b['daemonSetUID'] and digest(canonical(ds.get('spec')))==b['daemonSetSpecDigest'],
                 'DaemonSet changed before preview')
-        p=patch(cm,b,revision);patch_path=root/'authentication-patch.json';atomic_json(patch_path,p)
+        p=patch(cm,b,revision,profile);patch_path=root/'authentication-patch.json';atomic_json(patch_path,p)
         ds_preview=desired_daemonset();ds_preview['metadata'].update(uid=ds['metadata']['uid'],resourceVersion=ds['metadata']['resourceVersion'])
         executor.command(['kubectl','apply','--server-side','--dry-run=server','--field-manager='+MANAGER,'-f','-','-o','json'],
                          stdin=yaml.safe_dump(ds_preview,sort_keys=False))
@@ -243,8 +266,8 @@ def execute(executor,plan,contract,root,profile=PROFILE):
         # Exactly one authentication mutation. If the response is lost, retain
         # the admission and inspect values/owners; never reissue this patch.
         executor.command(argv)
-        inspect(executor,b,revision)
-    cm,ds=inspect(executor,b,revision)
+        inspect(executor,b,revision,profile)
+    cm,ds=inspect(executor,b,revision,profile)
     receipt={**plan,'operationId':'authcfg-'+plan['planHash'].split(':')[-1][:32],'outcome':'authentication-fields-handed-off','authenticationMutation':mutated,
              'consumerVerified':False,'runtimeHealthVerified':False,'objects':[
                  {'object':CM_ID,'uid':cm['metadata']['uid'],'resourceVersion':cm['metadata']['resourceVersion']},

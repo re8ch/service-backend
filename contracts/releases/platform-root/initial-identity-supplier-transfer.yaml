@@ -1,0 +1,42 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-identity-supplier-transfer
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: kube-system
+  source:
+    renderer: kustomize
+    revision: sha256:655d7120b67be7edcf913664097a1d753f72312528fe3665d442d8796bb8c2ca
+    repository: re8ch/service-backend
+    path: clusters/re8ch/components/ops
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-auth-config-self-service
+    resources:
+    - core/ConfigMap
+    objectNames:
+    - re8ch-kube-apiserver-authentication-config
+    - ssa-state-platform-root-initial-identity-supplier-transfer
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:31b742282298b4f63a7f0d7a213106dc0cb72ca6480f779931a18839be854230
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

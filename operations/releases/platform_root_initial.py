@@ -24,6 +24,7 @@ from unified_bundle import canonical, compile_bundle, digest, object_identity, v
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILES = {
+    'initial-identity-supplier-transfer': ('identity-supplier-transfer.yaml', 'kube-system'),
     'initial-agent-event-route-state': ('agent-event-route-state.yaml', 'tenant-infrastructure'),
     'initial-agent-runtime-metadata-read': ('agent-runtime-metadata-read.yaml', 're8ch-default'),
     'initial-agent-town-egress-access': ('agent-town-egress-access.yaml', 'egress-fabric'),
@@ -69,7 +70,7 @@ R3_PROFILE='initial-cube-network-activation-r3-access'
 EVENT_STATE_PROFILE='initial-agent-event-route-state'
 PUMP_CUSTODY_PROFILE='initial-agent-town-pump-custody-access'
 PUMP_EGRESS_PROFILE='initial-agent-town-pump-api-egress'
-EXACT_APPROVALS={EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
+EXACT_APPROVALS={'initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
 
 def egress_namespace(executor,expected=None):
     value=json.loads(executor.command(['kubectl','get','namespace','egress-fabric','-o','json']).stdout)
@@ -78,7 +79,7 @@ def egress_namespace(executor,expected=None):
         raise ValueError('the existing egress namespace identity must be preserved')
     return uid
 
-AUTH_PROFILES={'initial-authentication-config-handoff','initial-agent-town-immutable-oidc-subject'}
+AUTH_PROFILES={'initial-authentication-config-handoff','initial-agent-town-immutable-oidc-subject','initial-identity-supplier-transfer'}
 ACTIVATION_PROFILE='initial-cube-network-activation-access'
 
 ROUTE_PROFILE='initial-agent-custody-route-access'
@@ -175,7 +176,7 @@ def objects(profile):
         docs=[secret_object()]
     elif profile in AUTH_PROFILES:
         from authentication_config_handoff import desired_object
-        docs=[desired_object()]
+        docs=[desired_object(profile)]
     else:
         docs = [d for d in yaml.safe_load_all((ROOT/'operations/releases/platform-root-seed'/filename).read_text()) if d]
     if profile=='initial-conformance-crd-handoff':
