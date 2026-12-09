@@ -119,7 +119,7 @@ metadata:
   namespace: auth
   labels: {networking.re8ch.com/dns-authority: public-edge}
   annotations:
-    external-dns.alpha.kubernetes.io/hostname: auth-origin.re8ch.com,auth.re8ch.com
+    external-dns.alpha.kubernetes.io/hostname: auth-origin.re8ch.com
     external-dns.alpha.kubernetes.io/target: 223.159.210.222
     external-dns.alpha.kubernetes.io/ttl: "60"
     external-dns.alpha.kubernetes.io/cloudflare-proxied: "true"
