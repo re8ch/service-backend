@@ -251,3 +251,39 @@ def test_main_profile_rejects_other_clusters_without_rejecting_remote_references
     original['metadata'].setdefault('annotations', {})['consumer.re8ch.com/remote-cluster'] = 're8ch-atlantic'
     target.write_text(yaml.safe_dump(original))
     assert profile.validate_contract(path)['release-id'] == entry['release-id']
+
+
+def test_denial_probe_separates_discovery_warning_from_authorization(tmp_path):
+    import os
+    import subprocess
+    workflow = yaml.safe_load((ROOT / '.github/workflows/main-domain-reconcile.yml').read_text())
+    script = next(s['run'] for s in workflow['jobs']['reconcile']['steps']
+                  if s.get('name') == 'Acquire exact OIDC identity and prove denials')
+    function = script[script.index('can_i() {'):script.index('prove_patch() {')]
+    bins = tmp_path / 'bin'
+    bins.mkdir()
+    kubectl = bins / 'kubectl'
+    kubectl.write_text('''#!/bin/sh
+case "$PROBE_CASE" in
+  denied) echo "Warning: resource type is absent" >&2; echo no; exit 1 ;;
+  allowed) echo yes; exit 0 ;;
+  unavailable) echo "Error: connection unavailable" >&2; exit 1 ;;
+  forbidden) echo "Error from server (Forbidden)" >&2; exit 1 ;;
+esac
+''')
+    kubectl.chmod(0o755)
+    sleep = bins / 'sleep'
+    sleep.write_text('#!/bin/sh\nexit 0\n')
+    sleep.chmod(0o755)
+    for case, expected in [('denied', 'no'), ('allowed', 'yes'),
+                           ('unavailable', None), ('forbidden', None)]:
+        result = subprocess.run(['bash', '-euo', 'pipefail', '-c', function + '\ncan_i patch absent.example'],
+                                env={**os.environ, 'PATH': str(bins) + os.pathsep + os.environ['PATH'],
+                                     'RUNNER_TEMP': str(tmp_path), 'PROBE_CASE': case},
+                                capture_output=True, text=True)
+        if expected is None:
+            assert result.returncode != 0
+            assert result.stdout == ''
+        else:
+            assert result.returncode == 0
+            assert result.stdout.strip() == expected
