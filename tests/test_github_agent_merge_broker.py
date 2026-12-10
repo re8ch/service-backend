@@ -35,6 +35,8 @@ class FakeAPI:
         self.statuses = []
         self.reviews = []
         self.merge_result = {"merged": True}
+        self.rules = []
+        self.classic_reviews = None  # None means "Branch not protected" (404)
 
     def pages(self, path):
         if path == "/installation/repositories":
@@ -49,6 +51,16 @@ class FakeAPI:
         raise AssertionError(path)
 
     def get(self, path):
+        if "/rules/branches/" in path:
+            if isinstance(self.rules, Exception):
+                raise self.rules
+            return self.rules
+        if path.endswith("/protection/required_pull_request_reviews"):
+            if self.classic_reviews is None:
+                raise RuntimeError("GitHub API GET failed: gh: Branch not protected (HTTP 404)")
+            if isinstance(self.classic_reviews, Exception):
+                raise self.classic_reviews
+            return self.classic_reviews
         if "/check-suites" in path:
             return {"check_suites": self.suites}
         if "/check-runs" in path:
@@ -187,4 +199,35 @@ def test_existing_approval_on_same_sha_is_not_duplicated():
 
 def test_wrong_organization_fails_closed():
     with pytest.raises(ValueError):
-        broker.run(FakeAPI(), "re8ch")
+        broker.run(FakeAPI(), "some-other-org")
+
+
+@pytest.mark.parametrize("setup, reason", [
+    (lambda api: setattr(api, "rules", [{"type": "pull_request",
+                                         "parameters": {"required_approving_review_count": 1}}]),
+     "branch requires 1 human approval(s)"),
+    (lambda api: setattr(api, "classic_reviews", {"required_approving_review_count": 2}),
+     "branch requires 2 human approval(s)"),
+    (lambda api: setattr(api, "classic_reviews", RuntimeError("gh: Resource not accessible (HTTP 403)")),
+     "cannot read the branch review requirement"),
+    (lambda api: setattr(api, "rules", RuntimeError("gh: boom (HTTP 403)")),
+     "cannot read the branch review requirement"),
+])
+def test_branches_that_need_human_review_are_left_to_people(setup, reason):
+    api = FakeAPI()
+    setup(api)
+    decision = broker.evaluate(api, {"full_name": REPO, "default_branch": "main"}, api.pr)
+    assert decision == ("skip", reason)
+    broker.run(api, "pillars-infra", bot_login=BOT)
+    assert api.approvals == [] and api.merges == []
+
+
+def test_zero_approval_ruleset_still_merges():
+    api = FakeAPI()
+    api.rules = [{"type": "pull_request", "parameters": {"required_approving_review_count": 0}}]
+    api.classic_reviews = {"required_approving_review_count": 0}
+    assert broker.run(api, "pillars-infra", bot_login=BOT) == 1
+
+
+def test_every_enterprise_organization_is_allowlisted():
+    assert {"pillars-infra", "re8ch", "8iops", "compocv", "expCEO"} <= broker.ALLOWED_ORGS
