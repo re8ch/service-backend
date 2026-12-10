@@ -1,0 +1,76 @@
+{
+  "apiVersion": "delivery.re8ch.com/supplier-consumers/v1alpha1",
+  "kind": "SupplierConsumerRegistry",
+  "suppliers": {
+    "8i": {
+      "name": "8i",
+      "repository": "8iops/agent-gitops",
+      "domain": "agent-runtime",
+      "migration": {
+        "state": "independent-repository"
+      },
+      "interfaceRef": {
+        "revision": "23fdd191b4ddc3186192ab2199324143e70f576e",
+        "path": "modules/8i/installation.schema.json"
+      }
+    },
+    "biziops": {
+      "name": "biziops",
+      "repository": "biziops/identity-gitops",
+      "domain": "identity-access",
+      "migration": {
+        "state": "independent-repository",
+        "previousRepository": "re8ch/identity-gitops"
+      },
+      "interfaceRef": {
+        "revision": "d626e398fbc8b0f7b43beab58879b79f59a25ade",
+        "path": "schemas/release-contract.schema.json"
+      }
+    }
+  },
+  "consumers": {
+    "re8ch": {
+      "suppliers": {
+        "8i": {
+          "configurationRef": "modules/8i/components/customers/re8ch.json",
+          "configurationCustody": "supplier-legacy-pending-extraction",
+          "deliveryState": "legacy-pending-explicit-handoff",
+          "acceptance": "customer-functional-probe-required"
+        },
+        "biziops": {
+          "configurationRef": "clusters/re8ch",
+          "configurationCustody": "supplier-legacy-pending-extraction",
+          "deliveryState": "legacy-pending-explicit-handoff",
+          "acceptance": "customer-functional-probe-required"
+        }
+      }
+    },
+    "re8ch-atlantic": {
+      "suppliers": {
+        "8i": {
+          "configurationRef": "modules/8i/components/customers/atlantic.json",
+          "configurationCustody": "supplier-legacy-pending-extraction",
+          "deliveryState": "independent-reconciler-pending",
+          "acceptance": "customer-functional-probe-required"
+        }
+      }
+    }
+  },
+  "dataBoundary": {
+    "publicAllowed": [
+      "product-code",
+      "schema",
+      "synthetic-fixture",
+      "opaque-reference",
+      "sanitized-aggregate"
+    ],
+    "customerPrivate": [
+      "instance-configuration",
+      "identity-mapping",
+      "business-data",
+      "credential-values"
+    ],
+    "extractionState": "planned-reviewed-inventory"
+  },
+  "activation": "declaration-only-no-runtime-grant"
+}

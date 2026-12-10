@@ -52,8 +52,9 @@ in a remote URL or command argument.
 ## Runtime health evidence
 
 The existing observation workflow polls the registered source workflows every 15 minutes.
-Display-only providers in the policy are excluded from receipt execution and
-customer incident updates; their workflow badges remain independently visible.
+Pillars Network, 8i and biziops are display-only providers. Their current source
+repositories and migration aliases are in the routing policy and are excluded
+from receipt execution and customer incident updates; their workflow badges remain independently visible.
 It reads completed main-branch runs and their release artifacts, including scheduled
 runs without a webhook delivery. A successful Action with degraded release results
 is Degraded; absent or malformed readback is Unknown. Failed Actions remain Failed,

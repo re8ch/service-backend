@@ -1,0 +1,69 @@
+# Suppliers, consumers and customer-data migration
+
+[registry.json](registry.json) is the reviewed customer relationship declaration;
+[schema.json](schema.json) bounds its public contents. It grants no runtime access,
+installs nothing and makes no health claim. Existing accepted artifacts, writers
+and credential custody remain authoritative until an explicit handoff.
+
+| Supplier | Product source now | Intended repository migration |
+| --- | --- | --- |
+| 8i | `8iops/agent-gitops` | Already independent |
+| biziops | `biziops/identity-gitops` | Transferred; historical signer remains `re8ch/identity-gitops` |
+
+RE8CH consumes 8i and biziops. Atlantic consumes 8i only. The existing 8i customer
+selection files describe product components, not proof of an installed native
+instance. Atlantic's independent reconciler remains pending. A migration target
+is never substituted for a current repository in delivery or signature checks.
+
+## Data ownership
+
+| Content | Authoritative custody |
+| --- | --- |
+| Product code, schemas, generic defaults, synthetic fixtures | Supplier product repository |
+| Public logical selection or sanitized aggregate | Explicitly reviewed public declaration |
+| Instance configuration and customer identity mappings | Customer-controlled private configuration or authenticated runtime |
+| Business records, user content and operational databases | Customer runtime/data systems, never GitOps source |
+| Credentials and private keys | Approved customer secret custody; only opaque references in reviewed configuration |
+
+RE8CH should retain a small map of approved supplier revisions, logical targets,
+capabilities and acceptance evidence. It should not become the supplier product
+source or a warehouse of customer records. Customer data moving out of RE8CH
+also does not mean moving it into a public supplier repository. The public
+[evidence privacy contract](../public-evidence-privacy/README.md) still applies.
+
+Legacy customer profiles currently remain in provider repositories. Extraction
+is planned, not asserted complete. Before moving each profile, identify its
+owner, public disclosure consent, private destination, secret references and
+retention requirements. Product tests use synthetic fixtures rather than copies
+of real customer profiles or data. Do not delete historical evidence to disguise
+an incomplete extraction.
+
+## Consumption and acceptance
+
+Each installation binds its customer, exact cluster/namespace identity, accepted
+product artifact, bounded credential, inventory, writer and revocation/retention
+policy in protected custody. Customer-issued invitation and effective RBAC are
+required; a registry entry, provider badge or active grant does not supply them.
+8i's existing customer-native invitation and legacy SSA are separate writer modes,
+with an explicit handoff per installation. No fallback between credentials or
+cluster targets is allowed. biziops currently uses its existing bounded SSA path;
+this declaration does not invent a native installer for it.
+
+Provider build/reconcile failures belong to that supplier. RE8CH consumer failures
+remain customer incidents linked to the dependency. Provider receipts cannot
+dispatch service-backend reconciliation or open/close its incidents. Cluster
+consumer acceptance requires exact target and identity, fresh deployment
+readback and a real consumer probe; missing evidence remains Unknown.
+
+## Migration sequence
+
+1. Inventory customer-specific data/configuration and choose its protected owner.
+2. Prepare supplier interfaces, immutable artifacts and each consumer's private binding.
+3. Review repository/App/Environment/package access and new execution identities.
+4. Perform one explicit ownership handoff; preserve old artifact digests and
+   signer provenance, then verify effective access and consumer behavior.
+5. Retire the previous writer and remove obsolete customer-specific source.
+
+Repository transfer, issuer changes, data movement and deployment are separate
+execution steps. No new controller, polling loop or repository split is required
+by this declaration. Follow [the reconcile boundary](../reconciliation/README.md).

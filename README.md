@@ -35,10 +35,22 @@ consumer health in that report. The grey health badges explicitly represent
 that reporting gap. They do not assert an outage. Atlantic has no independent
 service-backend deployment contract yet; it never inherits the main badge.
 
-Other external GitOps workflows are shown separately from cluster health:
-[![8i Agent workflow](https://github.com/8iops/agent-gitops/actions/workflows/agent-runtime-reconcile.yml/badge.svg?branch=main)](https://github.com/8iops/agent-gitops/actions/workflows/agent-runtime-reconcile.yml?query=branch%3Amain)
-[![Identity workflow](https://github.com/re8ch/identity-gitops/actions/workflows/identity-access-reconcile.yml/badge.svg?branch=main)](https://github.com/re8ch/identity-gitops/actions/workflows/identity-access-reconcile.yml?query=branch%3Amain).
-Their repository results are not an Atlantic deployment verdict.
+### Independent suppliers and migration
+
+| Consumer cluster | 8i | biziops Identity |
+| --- | --- | --- |
+| RE8CH (`re8ch`) | Declared customer | Declared customer |
+| Atlantic (`re8ch-atlantic`) | Declared customer; independent reconcile pending | No subscription |
+
+[![8i supplier workflow](https://github.com/8iops/agent-gitops/actions/workflows/agent-runtime-reconcile.yml/badge.svg?branch=main)](https://github.com/8iops/agent-gitops/actions/workflows/agent-runtime-reconcile.yml?query=branch%3Amain)
+[![biziops Identity workflow — current repository](https://github.com/biziops/identity-gitops/actions/workflows/identity-access-reconcile.yml/badge.svg?branch=main)](https://github.com/biziops/identity-gitops/actions/workflows/identity-access-reconcile.yml?query=branch%3Amain)
+
+These are supplier workflow results, not cluster consumer health. 8i already owns
+its independent repository. Identity now belongs to `biziops/identity-gitops`.
+Historical accepted artifacts retain the original RE8CH namespace and signer.
+Customer configuration and data will
+move to customer-controlled private custody, not public supplier source. See the
+[supplier/consumer registry and migration boundary](contracts/supplier-consumers/README.md).
 
 See the [reconciliation and patch ownership contract](contracts/reconciliation/README.md)
 for customer/provider responsibilities and independent Atlantic acceptance.
