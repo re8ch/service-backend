@@ -101,6 +101,39 @@ def test_promotion_reuses_one_traceable_pull_request():
     assert f"Closes #{promotion.FACTOR_ISSUE}" in promotion.BODY
 
 
+def _promotion_with_fake_refs(existing):
+    spec = importlib.util.spec_from_file_location("promotion_refs", ROOT / "operations/releases/promote.py")
+    promotion = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(promotion)
+    calls = []
+
+    def api(path, body=None, method=None):
+        calls.append((method or ("POST" if body is not None else "GET"), path, body))
+        if path.endswith("/git/ref/heads/" + promotion.BRANCH) and not existing:
+            raise promotion.urllib.error.HTTPError(path, 404, "Not Found", {}, None)
+        if method == "PATCH" and not existing:
+            raise promotion.urllib.error.HTTPError(path, 422, "Reference does not exist", {}, None)
+        return {}
+
+    promotion.api = api
+    return promotion, calls
+
+
+def test_promotion_recreates_branch_deleted_after_previous_merge():
+    promotion, calls = _promotion_with_fake_refs(existing=False)
+    promotion.reset_promotion_branch("a" * 40)
+    assert calls[-1] == ("POST", "repos/re8ch/service-backend/git/refs",
+                         {"ref": "refs/heads/" + promotion.BRANCH, "sha": "a" * 40})
+    assert not any(method == "PATCH" for method, _, _ in calls)
+
+
+def test_promotion_force_resets_existing_branch_to_main():
+    promotion, calls = _promotion_with_fake_refs(existing=True)
+    promotion.reset_promotion_branch("b" * 40)
+    assert calls[-1] == ("PATCH", "repos/re8ch/service-backend/git/refs/heads/" + promotion.BRANCH,
+                         {"sha": "b" * 40, "force": True})
+
+
 def test_local_chart_edits_select_only_their_deployable_owner():
     spec = importlib.util.spec_from_file_location("chart_impact_guard", ROOT / "operations/ci/impact.py")
     impact = importlib.util.module_from_spec(spec)
