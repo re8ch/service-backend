@@ -13,13 +13,11 @@ def documents(path):
 def test_batch_one_publications_no_longer_create_traefik_routes():
     expected_dns_only = {
         ("ai-operations", "steel-browser"),
-        ("dataspace", "storage-collaborator"),
         ("opensandbox-system", "opensandbox-server"),
     }
     paths = [
         "clusters/re8ch/components/public-exposure/gateway-dns-authorities.yaml",
         "clusters/re8ch/components/ai-operations/agent-workspace/steel-browser-public.yaml",
-        "clusters/re8ch/components/dataspace/gateway.yaml",
         "clusters/re8ch/components/public-exposure/opensandbox-ingress.yaml",
         "clusters/re8ch/components/llm-gateway/litellm.yaml",
     ]

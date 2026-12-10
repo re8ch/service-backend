@@ -201,7 +201,6 @@ domains:
       - platform/apps/access-subscription/**
       - platform/paralus/**
       - platform/secretary-system/**
-      - clusters/re8ch/components/netbird-access/**
       - clusters/re8ch/components/personal-access/**
       - clusters/re8ch/components/re8ch-business-namespaces/**
       - clusters/re8ch/components/auth/deployments/**
@@ -212,7 +211,6 @@ domains:
       - platform/apps/access-subscription
       - platform/paralus
       - platform/secretary-system
-      - clusters/re8ch/components/netbird-access
       - clusters/re8ch/components/personal-access
       - clusters/re8ch/components/re8ch-business-namespaces
       - clusters/re8ch/components/auth/deployments
