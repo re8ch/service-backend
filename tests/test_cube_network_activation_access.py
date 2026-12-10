@@ -77,13 +77,13 @@ def test_real_api_admission_and_exact_workload_rbac():
     v=json.loads(subprocess.check_output(['kubectl','--kubeconfig',cfg,'config','view','--minify','-o','json']))
     assert v['current-context'] in {'kind-auth-config-handoff-4459','kind-codex-4140-handoff'}
     assert v['clusters'][0]['cluster']['server'].startswith('https://127.0.0.1:')
-    class Local(initial.Executor):
-        def command(self,argv,stdin=None,timeout=60):
-            assert '--force-conflicts' not in argv
-            result=subprocess.run(['kubectl','--kubeconfig',cfg,*argv[1:]],input=stdin,text=True,capture_output=True,timeout=timeout)
-            assert result.returncode==0,result.stderr
-            return result
-    e=Local();docs=initial.objects(activation.PROFILE);owned=[];owned_ns=False
+    from ssa_executor import Executor as SharedExecutor
+    def runner(argv,**kwargs):
+        assert argv[0]=='kubectl' and '--force-conflicts' not in argv
+        return subprocess.run(['kubectl','--kubeconfig',cfg,*argv[1:]],**kwargs)
+    e=initial.Executor(runner=runner);e.actions_kube_token=lambda:None
+    assert e.command.__func__ is SharedExecutor.command
+    docs=initial.objects(activation.PROFILE);owned=[];owned_ns=False
     def create(d):
         e.command(['kubectl','create','-f','-'],stdin=json.dumps(d));owned.append(d)
     def dryrun(d,allowed):
@@ -151,6 +151,6 @@ def test_real_api_admission_and_exact_workload_rbac():
             wrong=copy.deepcopy(job);mutate(wrong);dryrun(wrong,False)
         with pytest.raises(ValueError,match='never reset'):activation.initialize_state(e)
     finally:
-        for d in reversed(owned):
+        for d in sorted(reversed(owned),key=lambda value:0 if value['kind']=='Pod' else 1):
             m=d['metadata'];e.command(['kubectl','delete',d['kind'],m['name'],*(['-n',m['namespace']] if m.get('namespace') else []),'--ignore-not-found','--wait=false']+(['--grace-period=0','--force'] if d['kind']=='Pod' else []))
         if owned_ns:e.command(['kubectl','delete','namespace','cube-trial','--wait=true','--timeout=45s'])
