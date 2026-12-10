@@ -142,7 +142,7 @@ R640 公网改动前必须读 `operations/network/manifests/network/public-mesh/
 - `operations/cloud-platform/server.py`、`plugin_capabilities.py`、`plugin-operation-tools.json`：原生工具、Schema 绑定、生成读取工具；`plugin_http_conformance.py` / `plugin_http_transport.py`：真实有限 GET HTTP 检查。
 - `operations/plugin-capabilities/openapi/`、`native-operation-matrix.json`、`mihomos-native-surfaces.json`：原生契约；`generate.py`、`verify.py`、`registry.json` / `registry.runtime.json`：生成与发布。
 - `operations/plugin-capabilities/api-acceptance/`：55 个 cases、raw-envelope verifier、认证主机注入式 runner.cjs；`stagehand/`：管理面目录测试。
-- `platform/cloud-platform/runtime.yaml`：native 部署；`clusters/re8ch/domain-sources/platform-cloud-platform.yaml` 和 `releases/platform-cloud-platform.yaml`：OCI 晋级。
+- `platform/cloud-platform/runtime.yaml`：native 部署。
 - `operations/cloud-platform/anatomy-operation-authority.json` 与 `clusters/re8ch/charts/runtime-anatomy/files/controller.py`：写操作语义审查。
 
 开始工作先运行 doctor，并读取 `operations/workspace-controller/GITOPS-WORKTREE-POLICY.md`。`/Volumes/A1/service-backend` 是只读 main anchor；从当前 github/main 创建任务工作树，一事一分支。不要修改其他人的工作树；产品源在独立仓库，GitLab 为历史只读。

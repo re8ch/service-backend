@@ -66,21 +66,12 @@ The executor has no signature-verification bypass and accepts no raw kubectl
 arguments. Losing its durable state is a fail-closed recovery event; it never
 authorizes inference of inventory from a new bundle or pruning live objects.
 
-## Publication and promotion
+## Publication
 
 Deployable modules publish immutable bundles. Product repositories publish their
 own product images; third-party images are not retagged. Release-managed objects
-are pinned by `sha256` digest. Human-facing codenames and SemVer values are
-metadata only.
-
-```sh
-python operations/releases/allocate_codename.py platform/advanced-fabric
-```
-
-The `re8ch-domain-promoter` GitHub App may only open a PR that changes the
-module's release record. Names and digests are append-only. Registry publication
-is not deployment: only a reviewed accepted operation may advance the digest
-applied by Cloud SSA.
+are pinned by `sha256` digest. Registry publication is not deployment: only a
+reviewed accepted operation may advance the digest applied by Cloud SSA.
 
 ## Verification boundary
 

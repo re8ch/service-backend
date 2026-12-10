@@ -206,13 +206,6 @@
       "url": "https://github.com/orgs/re8ch/projects/2?pane=issue&itemId=284564713"
     },
     {
-      "path": "runbooks/flux-sops-and-commit-verification.md",
-      "sha256": "a091852c436e9b693af662cea445eb752cde6e6ba4f7455089a19b0164d16d22",
-      "itemId": "PVTI_lADOEOzcKc4Bo711zhD2HR0",
-      "draftId": "DI_lADOEOzcKc4Bo711zgLgV3o",
-      "url": "https://github.com/orgs/re8ch/projects/2?pane=issue&itemId=284564765"
-    },
-    {
       "path": "runbooks/git-k8s-workspace-standard.md",
       "sha256": "00daf05f452f95a76530c350a8b82fc33c6973f04923c008ade254bf62161939",
       "itemId": "PVTI_lADOEOzcKc4Bo711zhD2HVY",

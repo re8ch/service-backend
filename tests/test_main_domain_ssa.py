@@ -142,29 +142,6 @@ def test_anycam_orphan_minio_retirement_is_exact_and_preserves_model_store():
                and "delete" in rule["verbs"] for rule in role["rules"])
 
 
-def test_temporary_legacy_domain_is_safe_by_default_and_workflow_is_bound():
-    reconcilers = documents(ROOT / "clusters/re8ch/flux-system/domain-reconcilers.yaml")
-    names = {item["metadata"]["name"] for item in reconcilers}
-    assert {f"reconcile-{domain}" for domain in DOMAINS}.isdisjoint(names)
-    legacy = [item for item in reconcilers if item["metadata"]["name"].startswith("reconcile-main-legacy-")]
-    assert {item["metadata"]["name"].removeprefix("reconcile-main-legacy-") for item in legacy} == DOMAINS
-    state = {item["metadata"]["name"].removeprefix("reconcile-main-legacy-"): item["spec"]["suspend"]
-             for item in legacy}
-    assert state == {domain: False for domain in DOMAINS}
-    assert all(item["spec"]["prune"] is False for item in legacy)
-    assert {item["spec"]["path"] for item in legacy} == {
-        f"./clusters/re8ch/domains/main-legacy/{domain}" for domain in DOMAINS
-    }
-    workflow = (ROOT / ".github/workflows/main-domain-release.yml").read_text()
-    assert "contracts/releases/main-domain/*.yaml" in workflow
-    for domain in DOMAINS:
-        assert f"release-executor-{domain}" in workflow or "needs.validate.outputs.environment" in workflow
-    assert "needs.validate.outputs.environment" in workflow
-    assert "needs.validate.outputs.audience" in workflow
-    assert "state-name --release-id" in workflow
-    assert "cosign verify" in workflow
-
-
 def test_each_main_domain_contract_uses_its_own_protected_execution_profile():
     authority = yaml.load((ROOT / "operations/releases/static-domain-authority.yaml").read_text(), Loader=YAML_SAFE_LOADER)
     profiles = authority["spec"]["domains"]

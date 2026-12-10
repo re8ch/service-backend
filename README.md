@@ -56,8 +56,8 @@ for customer/provider responsibilities and independent Atlantic acceptance.
 
 ## Use the GitOps CLI
 
-`gitops` is the supported command-line entry point for repository delivery.
-Use it instead of the Flux CLI in local automation and GitHub Actions. Published
+`gitops` is the command-line entry point for repository delivery in local
+automation and GitHub Actions. Published
 Linux binaries are commit-addressed, attested, and installed with POSIX shell
 plus an architecture-specific SHA-256 check; using the client does not require
 Go, `actions/setup-go`, or a runtime build.
@@ -76,10 +76,7 @@ kustomization.yaml + reviewed source
 ```
 
 `gitops` transports the immutable artifact; it does not write Kubernetes
-directly. Kubernetes Kustomize configuration is also distinct from the retired
-Flux `Kustomization` custom resource. Flux APIs are not a supported runtime
-entry point, and residual Flux wrapper declarations are retirement debt rather
-than executable desired state.
+directly.
 
 Start with the [GitOps CLI guide](operations/gitops-cli/README.md).
 

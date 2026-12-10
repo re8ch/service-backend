@@ -53,10 +53,7 @@ def test_documentation_routes_kustomize_through_gitops_and_bounded_ssa():
     assert "bounded Cloud SSA executor" in guide
     assert "It neither runs Kustomize" in guide
     assert "nor writes Kubernetes" in guide
-    assert "must not be confused with Flux" in guide
-    assert "`Kustomization` CRs" in guide
     assert "Use the GitOps CLI" in root_readme
-    assert "residual Flux wrapper declarations are retirement debt" in root_readme
 
 
 @pytest.mark.skipif(platform.system() != "Linux", reason="production installer targets Linux runners")
