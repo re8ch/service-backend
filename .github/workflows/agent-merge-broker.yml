@@ -15,8 +15,14 @@ jobs:
     timeout-minutes: 10
     strategy:
       fail-fast: false
+      max-parallel: 5
       matrix:
-        organization: [pillars-infra]
+        # Keep in sync with ALLOWED_ORGS in operations/github-agent-merge/broker.py.
+        organization: [8iops, advanced-fabrics, aesthete-robotics, among-clusters, anycam-app,
+                       anysiteonearth, asymmachine, baozou-ppt-studio, bifurcate-systems, biziops,
+                       compocv, expCEO, farseer-video, garageband-mcp, helio-logistics, jjklive,
+                       lizhang-ledger, motor-muscle-sim, phonaid, pillars-infra, public-edge, re8ch,
+                       rover-apps, siren-observer, strata-silica]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

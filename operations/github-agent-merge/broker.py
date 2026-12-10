@@ -17,7 +17,15 @@ import sys
 import time
 
 TRUSTED_AUTHORS = frozenset({"Woomou"})
-ALLOWED_ORGS = frozenset({"pillars-infra"})
+# Every organization in the re8ch enterprise; the Delivery App is installed on
+# all of their repositories (see operations/github-enterprise-apps).
+ALLOWED_ORGS = frozenset({
+    "8iops", "advanced-fabrics", "aesthete-robotics", "among-clusters", "anycam-app",
+    "anysiteonearth", "asymmachine", "baozou-ppt-studio", "bifurcate-systems", "biziops",
+    "compocv", "expCEO", "farseer-video", "garageband-mcp", "helio-logistics", "jjklive",
+    "lizhang-ledger", "motor-muscle-sim", "phonaid", "pillars-infra", "public-edge", "re8ch",
+    "rover-apps", "siren-observer", "strata-silica",
+})
 AGENT_BRANCH_PREFIXES = ("claude/", "codex/")
 OPT_IN_LABEL = "automerge"
 HOLD_LABELS = frozenset({"hold", "do-not-merge"})
@@ -118,6 +126,29 @@ def checks_state(api: GitHub, repo: str, sha: str) -> tuple[str, str]:
     return "pass", "all checks passed"
 
 
+def required_human_approvals(api: GitHub, repo: dict) -> int | None:
+    """Approvals the default branch demands, or None when it cannot be read.
+
+    The broker's own approval must never stand in for a human review a branch
+    requires, so any repository asking for approvals is left to people.
+    """
+    name, branch = repo["full_name"], repo["default_branch"]
+    count = 0
+    try:
+        for rule in api.get(f"/repos/{name}/rules/branches/{branch}"):
+            if rule.get("type") == "pull_request":
+                count = max(count, rule.get("parameters", {}).get("required_approving_review_count", 0))
+    except RuntimeError:
+        return None
+    try:
+        reviews = api.get(f"/repos/{name}/branches/{branch}/protection/required_pull_request_reviews")
+        count = max(count, reviews.get("required_approving_review_count", 0))
+    except RuntimeError as exc:
+        if "Branch not protected" not in str(exc) and "Not Found" not in str(exc) and "404" not in str(exc):
+            return None
+    return count
+
+
 def evaluate(api: GitHub, repo: dict, pr: dict) -> tuple[str, str]:
     """Return (merge|wait|reject|skip, reason)."""
     full_name = repo["full_name"]
@@ -139,6 +170,11 @@ def evaluate(api: GitHub, repo: dict, pr: dict) -> tuple[str, str]:
     latest = {review["user"]["login"]: review["state"] for review in reviews}
     if "CHANGES_REQUESTED" in latest.values():
         return "reject", "outstanding change request"
+    approvals = required_human_approvals(api, repo)
+    if approvals is None:
+        return "skip", "cannot read the branch review requirement"
+    if approvals > 0:
+        return "skip", f"branch requires {approvals} human approval(s)"
     state, reason = checks_state(api, full_name, pr["head"]["sha"])
     if state == "pending":
         return "wait", reason
