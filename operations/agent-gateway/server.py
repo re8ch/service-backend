@@ -16,7 +16,6 @@ from __future__ import annotations
 import base64
 import json
 import os
-import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -52,9 +51,8 @@ def app_jwt(app_id: str, key_file: str) -> str:
     now = int(time.time())
     unsigned = (_b64url(json.dumps({"alg": "RS256", "typ": "JWT"}).encode()) + "." +
                 _b64url(json.dumps({"iat": now - 60, "exp": now + 540, "iss": str(app_id)}).encode()))
-    signature = subprocess.run(["openssl", "dgst", "-sha256", "-sign", key_file], input=unsigned.encode(),
-                               capture_output=True, check=True, timeout=30).stdout
-    return f"{unsigned}.{_b64url(signature)}"
+    n, d = oidc.rsa_pkcs1.private_key_from_pem(Path(key_file).read_text(encoding="utf-8"))
+    return f"{unsigned}.{_b64url(oidc.rsa_pkcs1.sign(n, d, unsigned.encode()))}"
 
 
 class RestAPI:
@@ -171,7 +169,9 @@ def make_handler(service: Gateway):
 
 def main() -> None:
     key_file = os.environ["GATEWAY_APP_KEY_FILE"]
-    app_id = os.environ["GATEWAY_APP_ID"]
+    app_id = Path(os.environ["GATEWAY_APP_ID_FILE"]).read_text(encoding="utf-8").strip() \
+        if os.environ.get("GATEWAY_APP_ID_FILE") else os.environ["GATEWAY_APP_ID"]
+    oidc.rsa_pkcs1.private_key_from_pem(Path(key_file).read_text(encoding="utf-8"))  # fail fast
     service = Gateway(
         oidc.Verifier(os.environ.get("GATEWAY_OIDC_ISSUER", "https://dex.re8ch.com"),
                       os.environ.get("GATEWAY_OIDC_AUDIENCE", "re8ch-agent-gateway")),

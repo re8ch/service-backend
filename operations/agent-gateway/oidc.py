@@ -7,9 +7,12 @@ import json
 import time
 import urllib.request
 
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
+import importlib.util
+from pathlib import Path
+
+_spec = importlib.util.spec_from_file_location("agent_gateway_rsa", Path(__file__).with_name("rsa_pkcs1.py"))
+rsa_pkcs1 = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(rsa_pkcs1)
 
 LEEWAY = 60
 
@@ -47,7 +50,7 @@ class Verifier:
             if config.get("issuer", "").rstrip("/") != self.issuer:
                 raise InvalidToken("discovery issuer mismatch")
             jwks = self.fetch(config["jwks_uri"])
-            self._keys = {k["kid"]: rsa.RSAPublicNumbers(_int(k["e"]), _int(k["n"])).public_key()
+            self._keys = {k["kid"]: (_int(k["n"]), _int(k["e"]))
                           for k in jwks.get("keys", []) if k.get("kty") == "RSA" and "kid" in k}
             self._loaded = time.time()
         if kid not in self._keys:
@@ -65,10 +68,11 @@ class Verifier:
             raise InvalidToken("only RS256 is accepted")
         key = self._key(header.get("kid", ""))
         try:
-            key.verify(_b64(signature_b64), f"{header_b64}.{payload_b64}".encode(),
-                       padding.PKCS1v15(), hashes.SHA256())
-        except InvalidSignature as exc:
-            raise InvalidToken("bad signature") from exc
+            signature = _b64(signature_b64)
+        except ValueError as exc:
+            raise InvalidToken("malformed signature") from exc
+        if not rsa_pkcs1.verify(key[0], key[1], f"{header_b64}.{payload_b64}".encode(), signature):
+            raise InvalidToken("bad signature")
         now = time.time() if now is None else now
         if claims.get("iss", "").rstrip("/") != self.issuer:
             raise InvalidToken("wrong issuer")
