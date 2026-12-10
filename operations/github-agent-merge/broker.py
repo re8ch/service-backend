@@ -10,13 +10,25 @@ signatures, linear history or conversation resolution.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 
-TRUSTED_AUTHORS = frozenset({"Woomou"})
+
+def _load_identities():
+    path = Path(__file__).resolve().parents[1] / "agent-gateway/identities.py"
+    spec = importlib.util.spec_from_file_location("agent_gateway_identities", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+identities = _load_identities()
+
 # Every organization in the re8ch enterprise; the Delivery App is installed on
 # all of their repositories (see operations/github-enterprise-apps).
 ALLOWED_ORGS = frozenset({
@@ -149,8 +161,9 @@ def required_human_approvals(api: GitHub, repo: dict) -> int | None:
     return count
 
 
-def evaluate(api: GitHub, repo: dict, pr: dict) -> tuple[str, str]:
+def evaluate(api: GitHub, repo: dict, pr: dict, identity_data: dict | None = None) -> tuple[str, str]:
     """Return (merge|wait|reject|skip, reason)."""
+    identity_data = identity_data or identities.load()
     full_name = repo["full_name"]
     chosen, why = selected(pr)
     if not chosen:
@@ -161,8 +174,9 @@ def evaluate(api: GitHub, repo: dict, pr: dict) -> tuple[str, str]:
         return "skip", "non-default base"
     if pr["head"]["repo"] is None or pr["head"]["repo"]["full_name"] != full_name:
         return "reject", "fork or missing head repository"
-    if pr["user"]["login"] not in TRUSTED_AUTHORS:
-        return "reject", "untrusted PR author"
+    author = identities.resolve(identity_data, pr["user"]["login"])
+    if author["merge"] == "never":
+        return "reject", f"author group {author['group']} may not auto-merge"
     commits = api.pages(f"/repos/{full_name}/pulls/{pr['number']}/commits")
     if not commits or any(not commit["commit"]["verification"]["verified"] for commit in commits):
         return "reject", "unsigned commit"
@@ -228,12 +242,13 @@ def run(api: GitHub, organization: str, *, dry_run: bool = False, bot_login: str
     if organization not in ALLOWED_ORGS:
         raise ValueError("organization is not allowlisted")
     merged = 0
+    identity_data = identities.load()
     for repo in api.pages("/installation/repositories"):
         if repo["owner"]["login"] != organization or repo["archived"] or repo["disabled"]:
             continue
         full_name = repo["full_name"]
         for pr in api.pages(f"/repos/{full_name}/pulls?state=open"):
-            decision, reason = evaluate(api, repo, pr)
+            decision, reason = evaluate(api, repo, pr, identity_data)
             if decision == "skip":
                 continue
             print(f"{full_name}#{pr['number']}: {decision}: {reason}")
