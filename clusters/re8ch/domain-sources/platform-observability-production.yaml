@@ -5,12 +5,12 @@ metadata:
   namespace: flux-system
   annotations:
     delivery.re8ch.com/module: platform/observability/production
-    delivery.re8ch.com/codename: spectrum-silver
+    delivery.re8ch.com/codename: viewport-silver
     delivery.re8ch.com/attestation: github-native
 spec:
   interval: 1m
   url: oci://registry.re8ch.com/gitops-controlplane/platform-observability-production
   ref:
-    digest: sha256:bea2e1dcb2ed9e37a697aaf6571738a3b585ceac59f73d3bdb6bf37239d8d277
+    digest: sha256:967b7244ebb6ed6ed44b39de89e065bbff4a8bd553c61c8ff810f8ae7476dfe9
   secretRef:
     name: gitops-oci-reader

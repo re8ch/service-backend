@@ -922,3 +922,11 @@ def test_model_gateway_uses_public_endpoint_and_broker_credentials_only():
     assert env["LITELLM_GATEWAY_URL"]["value"] == "https://litellm.service.re8ch.com/v1"
     assert not any(name == "LITELLM_TENANT_BINDINGS_JSON" or name.startswith("LITELLM_TENANT_") for name in env)
     assert not any(item["name"].startswith("LITELLM_") for item in admin["env"])
+
+
+def test_source_credential_repositories_are_exact_allowlist():
+    runtime = (ROOT / "clusters/re8ch/charts/birfucate-metering/templates/tenant-runtime.yaml").read_text()
+    assert (
+        'name: GITHUB_SOURCE_REPOSITORIES, '
+        'value: "re8ch/mobile-device-remote-operations,compocv/compocv"'
+    ) in runtime
