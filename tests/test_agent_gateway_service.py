@@ -1,8 +1,8 @@
 """OIDC verification and the gateway HTTP service's authorization path."""
 
 import base64
+import importlib.util
 import json
-import sys
 import time
 from pathlib import Path
 
@@ -10,9 +10,11 @@ import pytest
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "operations/agent-gateway"))
-import oidc  # noqa: E402
-import server  # noqa: E402
+SPEC = importlib.util.spec_from_file_location(
+    "agent_gateway_server", Path(__file__).resolve().parents[1] / "operations/agent-gateway/server.py")
+server = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(server)
+oidc = server.oidc
 
 ISSUER = "https://dex.re8ch.com"
 AUD = "re8ch-agent-gateway"

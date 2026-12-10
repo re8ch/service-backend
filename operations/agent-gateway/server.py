@@ -17,16 +17,27 @@ import base64
 import json
 import os
 import subprocess
-import sys
 import time
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import gateway  # noqa: E402
-import oidc  # noqa: E402
+HERE = Path(__file__).resolve().parent
+
+
+def _load(name: str, filename: str):
+    # Unique module names: other services in this repository also have a
+    # top-level `server`/`gateway`, so never touch sys.path.
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(name, HERE / filename)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+gateway = _load("agent_gateway_gateway", "gateway.py")
+oidc = _load("agent_gateway_oidc", "oidc.py")
 
 identities = gateway.identities
 API = "https://api.github.com"
