@@ -23,6 +23,17 @@ identities:
     email: harry@re8ch.com
     github: Woomou
     group: owner
+    # OIDC identities (Dex) that act as this person through the gateway service.
+    # oidc:
+    #   - {issuer: https://dex.re8ch.com, subject: "<sub claim>"}
+
+# Agents get their own entry, e.g.:
+#  - name: claude-code
+#    email: claude@agents.re8ch.com      # label only
+#    github: re8ch-agent-claude-unused   # placeholder; agents call the gateway service with OIDC
+#    group: internal-agent
+#    oidc:
+#      - {issuer: https://dex.re8ch.com, subject: "<sub claim of the agent's Dex client>"}
 
 # Anyone not listed above.
 default_group: external-agent

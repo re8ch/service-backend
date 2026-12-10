@@ -26,6 +26,11 @@ def load(path: Path = PATH) -> dict:
         if login in seen:
             raise ValueError(f"github login {entry['github']} listed twice")
         seen.add(login)
+        for subject in entry.get("oidc", []):
+            key = (subject["issuer"].rstrip("/"), subject["subject"])
+            if key in seen:
+                raise ValueError(f"OIDC subject {key} listed twice")
+            seen.add(key)
     return data
 
 
@@ -37,3 +42,13 @@ def resolve(data: dict, github_login: str) -> dict:
                     "group": entry["group"], "merge": data["groups"][entry["group"]]["merge"]}
     group = data["default_group"]
     return {"name": github_login, "email": "", "group": group, "merge": data["groups"][group]["merge"]}
+
+
+def resolve_oidc(data: dict, issuer: str, subject: str) -> dict | None:
+    """Return the identity bound to a verified OIDC (issuer, subject), or None."""
+    for entry in data["identities"]:
+        for bound in entry.get("oidc", []):
+            if bound["issuer"].rstrip("/") == issuer.rstrip("/") and bound["subject"] == subject:
+                return {"name": entry["name"], "email": entry.get("email", ""),
+                        "group": entry["group"], "merge": data["groups"][entry["group"]]["merge"]}
+    return None

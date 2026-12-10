@@ -27,5 +27,28 @@ gh api -X POST repos/re8ch/service-backend/actions/workflows/agent-gateway.yml/d
   -f inputs[pull_request]=N -f inputs[head_sha]=SHA
 ```
 
-Next: accept Dex/OIDC tokens so callers without a GitHub account can be
-authenticated, and add more actions than `merge`.
+## Gateway service (OIDC callers)
+
+`server.py` serves the same policy over HTTP for callers that have no GitHub
+account of their own (agents):
+
+```
+POST /v1/merge   Authorization: Bearer <Dex ID token, aud re8ch-agent-gateway>
+{"repository": "owner/name", "pull_request": 12, "head_sha": "<40 hex>"}
+```
+
+- `oidc.py` verifies RS256 signature (Dex JWKS from discovery), issuer,
+  audience, expiry and subject. Nothing else is trusted.
+- The verified `(iss, sub)` must be bound to an identity under `oidc:` in
+  `identities.yaml`; unbound tokens are refused before any App token exists.
+- Per request the service mints a Delivery App installation token limited to
+  the one repository and to contents/pull_requests/checks, runs the same
+  `gateway.merge` policy, and never returns the token.
+- 200 merged, 202 waiting for checks, 401 bad token, 403 not allowed,
+  409 refused by policy or GitHub. One JSON audit line per request on stdout.
+
+Environment: `GATEWAY_APP_ID`, `GATEWAY_APP_KEY_FILE`, optional
+`GATEWAY_OIDC_ISSUER` (default `https://dex.re8ch.com`),
+`GATEWAY_OIDC_AUDIENCE` (default `re8ch-agent-gateway`), `PORT`.
+Agents obtain tokens from Dex as their own client (machine authentication /
+token exchange), registered with that audience.
