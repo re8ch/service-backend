@@ -20,20 +20,18 @@ consumer failures remain RE8CH incidents, with the failing dependency identified
 
 ### Cluster status
 
-Cluster health is not inferred from a repository workflow. Each row uses the
-provider's customer-specific receipt; `applied` means native reconciliation ran,
-not that workloads or real consumers passed. Missing health evidence is Unknown.
+Each row uses the provider's customer-specific evidence. `native reconcile
+applied` means the Pillars installer ran on that cluster; it does not prove that
+workloads or real consumers passed. The usage badge carries the cluster's
+reported Pillars version, Kubernetes minor/distribution and node count.
 
-| Cluster | service-backend reconciliation | Pillars Network deployment | Pillars runtime / consumer health |
+| Cluster | service-backend reconciliation | Pillars Network deployment | Cluster (Pillars / Kubernetes / nodes) |
 | --- | --- | --- | --- |
-| **RE8CH** (`re8ch`) | [![RE8CH main reconcile](https://github.com/re8ch/service-backend/actions/workflows/main-domain-reconcile.yml/badge.svg?branch=main)](https://github.com/re8ch/service-backend/actions/workflows/main-domain-reconcile.yml?query=branch%3Amain) | [![Pillars RE8CH native receipt](https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fre8ch-native.json)](https://pillars-infra.github.io/network-gitops/customer-status/index.json) | [![RE8CH Pillars health not reported](https://img.shields.io/badge/runtime%20%2F%20consumer-unknown-lightgrey)](https://pillars-infra.github.io/network-gitops/#customers) |
-| **Atlantic** (`re8ch-atlantic`) | ![Atlantic independent reconcile not configured](https://img.shields.io/badge/own%20reconcile-not%20configured-lightgrey) | [![Pillars Atlantic native receipt](https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fatlantic-native.json)](https://pillars-infra.github.io/network-gitops/customer-status/index.json) | [![Atlantic Pillars health not reported](https://img.shields.io/badge/runtime%20%2F%20consumer-unknown-lightgrey)](https://pillars-infra.github.io/network-gitops/#customers) |
+| **RE8CH** (`re8ch`) | [![RE8CH main reconcile](https://github.com/re8ch/service-backend/actions/workflows/main-domain-reconcile.yml/badge.svg?branch=main)](https://github.com/re8ch/service-backend/actions/workflows/main-domain-reconcile.yml?query=branch%3Amain) | [![Pillars RE8CH native receipt](https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fre8ch-native.json)](https://pillars-infra.github.io/network-gitops/#customers) | [![RE8CH usage](https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fre8ch-usage.json)](https://pillars-infra.github.io/network-gitops/#customers) |
+| **Atlantic** (`re8ch-atlantic`) | — | [![Pillars Atlantic native receipt](https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fatlantic-native.json)](https://pillars-infra.github.io/network-gitops/#customers) | [![Atlantic usage](https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fatlantic-usage.json)](https://pillars-infra.github.io/network-gitops/#customers) |
 
-The provider currently publishes native receipt freshness with
-`verification: not_inferred`; it does not publish cluster-specific workload or
-consumer health in that report. The grey health badges explicitly represent
-that reporting gap. They do not assert an outage. Atlantic has no independent
-service-backend deployment contract yet; it never inherits the main badge.
+Atlantic has no service-backend deployment contract; its network is reconciled
+by the Pillars installer on the cluster itself.
 
 ### Independent suppliers and migration
 
