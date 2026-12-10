@@ -1,0 +1,48 @@
+name: Agent merge broker
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+permissions: {contents: read}
+concurrency:
+  group: agent-merge-broker
+  cancel-in-progress: false
+jobs:
+  merge:
+    # Kill switch: set the repository variable AGENT_MERGE_BROKER_ENABLED=false.
+    if: vars.AGENT_MERGE_BROKER_ENABLED != 'false' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        # Keep in sync with ALLOWED_ORGS in operations/github-agent-merge/broker.py.
+        organization: [8iops, advanced-fabrics, aesthete-robotics, among-clusters, anycam-app,
+                       anysiteonearth, asymmachine, baozou-ppt-studio, bifurcate-systems, biziops,
+                       compocv, expCEO, farseer-video, garageband-mcp, helio-logistics, jjklive,
+                       lizhang-ledger, motor-muscle-sim, phonaid, pillars-infra, public-edge, re8ch,
+                       rover-apps, siren-observer, strata-silica]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: python -m pip install 'PyYAML>=6.0.2'
+      - id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        env:
+          NODE_USE_ENV_PROXY: '1'
+        with:
+          app-id: ${{ vars.RE8CH_ENTERPRISE_DELIVERY_APP_ID }}
+          private-key: ${{ secrets.RE8CH_ENTERPRISE_DELIVERY_APP_PRIVATE_KEY }}
+          owner: ${{ matrix.organization }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-checks: write
+      - name: Approve and merge fully checked agent pull requests
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BROKER_ORGANIZATION: ${{ matrix.organization }}
+          BROKER_DRY_RUN: ${{ vars.AGENT_MERGE_BROKER_DRY_RUN }}
+          BROKER_BOT_LOGIN: ${{ steps.app-token.outputs.app-slug }}[bot]
+        run: python operations/github-agent-merge/broker.py

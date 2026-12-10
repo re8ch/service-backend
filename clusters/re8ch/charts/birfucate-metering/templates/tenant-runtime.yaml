@@ -222,7 +222,7 @@ spec:
             - {name: GITHUB_BILLING_PRIVATE_KEY, valueFrom: {secretKeyRef: {name: github-enterprise-billing-app, key: private-key, optional: true}}}
             - {name: GITHUB_SOURCE_APP_ID, valueFrom: {secretKeyRef: {name: github-source-app, key: app-id, optional: true}}}
             - {name: GITHUB_SOURCE_PRIVATE_KEY, valueFrom: {secretKeyRef: {name: github-source-app, key: private-key, optional: true}}}
-            - {name: GITHUB_SOURCE_REPOSITORIES, value: "re8ch/mobile-device-remote-operations"}
+            - {name: GITHUB_SOURCE_REPOSITORIES, value: "re8ch/mobile-device-remote-operations,compocv/compocv"}
             - {name: GITHUB_SOURCE_GOVERNANCE_FALLBACK_REPOSITORY, value: "re8ch/mobile-device-remote-operations"}
             {{- end }}
             {{- if .Values.tenantPlatform.tenantAPI.enabled }}
