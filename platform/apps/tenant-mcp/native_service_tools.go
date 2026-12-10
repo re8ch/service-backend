@@ -26,6 +26,7 @@ var nativeServiceMCPs = []nativeServiceMCP{
 	{Backend: "pg_billing", Prefix: "pg_billing"},
 	{Backend: "pg_identity", Prefix: "pg_identity"},
 	{Backend: "grafana", Prefix: "grafana"},
+	{Backend: "ops_lens", Prefix: "ops_lens"},
 }
 
 var readOnlySQL = regexp.MustCompile(`(?is)^\s*(select|with|show|explain|values)\b`)
@@ -63,6 +64,12 @@ func validateNativeServiceCall(backend, name string, args map[string]any) error 
 }
 
 func nativeServicePresentation(backend, upstream, discoveredDescription string) nativeServiceToolPresentation {
+	if backend == "ops_lens" {
+		return nativeServiceToolPresentation{
+			Title:       strings.ReplaceAll("Analyze metrics "+upstream, "_", " "),
+			Description: "Read-only statistical analysis of platform observability metrics (correlation, distribution and trend fit, change points, peer comparison, alert backtest). " + discoveredDescription,
+		}
+	}
 	if backend != "grafana" {
 		return nativeServiceToolPresentation{
 			Title:       strings.ReplaceAll(backend+" "+upstream, "_", " "),
