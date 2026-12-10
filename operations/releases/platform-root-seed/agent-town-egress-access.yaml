@@ -20,13 +20,34 @@ spec:
     expression: '''re8ch:release-executor:agent-runtime'' in request.userInfo.groups
       && request.namespace == ''egress-fabric'''
   validations:
-  - expression: 'object.metadata.name == ''identity-egress-agent-town-codex'' && object.spec.podSelector.matchLabels
-      == {"app.kubernetes.io/name": "identity-egress"} && (!has(object.spec.podSelector.matchExpressions)
-      || size(object.spec.podSelector.matchExpressions) == 0) && object.spec.policyTypes
-      == ["Ingress"] && (!has(object.spec.egress) || size(object.spec.egress) == 0)
-      && object.spec.ingress == [{"from": [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name":
-      "tenant-infrastructure"}}, "podSelector": {"matchLabels": {"app": "agent-town-supervisor"}}}],
-      "ports": [{"protocol": "TCP", "port": 17893}]}]'
+  - expression: >-
+      object.metadata.name == 'identity-egress-agent-town-codex' &&
+      has(object.spec.podSelector.matchLabels) &&
+      object.spec.podSelector.matchLabels == {'app.kubernetes.io/name':'identity-egress'} &&
+      (!has(object.spec.podSelector.matchExpressions) || size(object.spec.podSelector.matchExpressions)==0) &&
+      object.spec.policyTypes == ['Ingress'] &&
+      (!has(object.spec.egress) || size(object.spec.egress)==0) &&
+      has(object.spec.ingress) &&
+      size(object.spec.ingress)==1 &&
+      has(object.spec.ingress[0].from) &&
+      size(object.spec.ingress[0].from)==1 &&
+      has(object.spec.ingress[0].from[0].namespaceSelector) &&
+      has(object.spec.ingress[0].from[0].namespaceSelector.matchLabels) &&
+      object.spec.ingress[0].from[0].namespaceSelector.matchLabels == {'kubernetes.io/metadata.name':'tenant-infrastructure'} &&
+      (!has(object.spec.ingress[0].from[0].namespaceSelector.matchExpressions) || size(object.spec.ingress[0].from[0].namespaceSelector.matchExpressions)==0) &&
+      has(object.spec.ingress[0].from[0].podSelector) &&
+      has(object.spec.ingress[0].from[0].podSelector.matchLabels) &&
+      object.spec.ingress[0].from[0].podSelector.matchLabels == {'app':'agent-town-supervisor'} &&
+      (!has(object.spec.ingress[0].from[0].podSelector.matchExpressions) || size(object.spec.ingress[0].from[0].podSelector.matchExpressions)==0) &&
+      !has(object.spec.ingress[0].from[0].ipBlock) &&
+      has(object.spec.ingress[0].ports) &&
+      size(object.spec.ingress[0].ports)==1 &&
+      has(object.spec.ingress[0].ports[0].protocol) &&
+      object.spec.ingress[0].ports[0].protocol == 'TCP' &&
+      has(object.spec.ingress[0].ports[0].port) &&
+      type(object.spec.ingress[0].ports[0].port)==int &&
+      object.spec.ingress[0].ports[0].port==17893 &&
+      !has(object.spec.ingress[0].ports[0].endPort)
     message: only the exact trusted AgentTown client may reach the existing identity
       proxy on TCP 17893
 ---
