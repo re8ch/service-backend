@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -61,23 +63,137 @@ func toolActivityCategory(name string) string {
 	}
 }
 
-func publishMCPSessionPresence(ctx context.Context, id identity, sessionRef, displayName, activity string) error {
-	if id.Service || id.Subject == "" || id.Tenant == "" || sessionRef == "" {
-		return nil
+// presenceUpdate is one heartbeat for a session-scoped temporary Agent. An
+// empty DisplayName or WorkRef keeps whatever the session described earlier.
+type presenceUpdate struct {
+	SessionRef       string
+	ParentSessionRef string
+	Harness          string
+	DisplayName      string
+	ReportedState    string
+	ActivityCategory string
+	WorkRef          string
+}
+
+func harnessLabel(harness string) string {
+	switch harness {
+	case "claude":
+		return "Claude"
+	case "codex":
+		return "Codex"
+	case "gemini":
+		return "Gemini"
+	case "cursor":
+		return "Cursor"
+	default:
+		return "MCP"
 	}
-	if displayName == "" {
-		displayName = "Codex MCP session"
+}
+
+// sessionClient identifies the harness from the MCP initialize clientInfo.
+// It is a self-declared label for coworker display and RSI grouping only,
+// never an authorization input.
+func sessionClient(request mcp.Request) (harness, version string) {
+	harness = "other"
+	if request == nil {
+		return harness, ""
 	}
-	if activity == "" {
-		activity = "coordination"
+	session, ok := request.GetSession().(*mcp.ServerSession)
+	if !ok || session == nil {
+		return harness, ""
+	}
+	params := session.InitializeParams()
+	if params == nil || params.ClientInfo == nil {
+		return harness, ""
+	}
+	name := strings.ToLower(params.ClientInfo.Name)
+	switch {
+	case strings.Contains(name, "claude"), strings.Contains(name, "anthropic"):
+		harness = "claude"
+	case strings.Contains(name, "codex"), strings.Contains(name, "openai"):
+		harness = "codex"
+	case strings.Contains(name, "gemini"), strings.Contains(name, "antigravity"):
+		harness = "gemini"
+	case strings.Contains(name, "cursor"):
+		harness = "cursor"
+	}
+	if clientVersion.MatchString(params.ClientInfo.Version) {
+		version = params.ClientInfo.Version
+	}
+	return harness, version
+}
+
+var clientVersion = regexp.MustCompile(`^[A-Za-z0-9 ._+-]{1,64}$`)
+var activityErrorClass = regexp.MustCompile(`[^a-z0-9_]+`)
+
+func publishMCPSessionPresence(ctx context.Context, id identity, update presenceUpdate) (json.RawMessage, error) {
+	if id.Service || id.Subject == "" || id.Tenant == "" || update.SessionRef == "" {
+		return nil, nil
+	}
+	if update.ActivityCategory == "" {
+		update.ActivityCategory = "coordination"
+	}
+	if update.ReportedState == "" {
+		update.ReportedState = "working"
+	}
+	if update.Harness == "" {
+		update.Harness = "other"
+	}
+	optional := func(value string) any {
+		if value == "" {
+			return nil
+		}
+		return value
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	_, err := identityRPC(requestCtx, id, contextRPCURL("upsert_my_codex_session_agent"), map[string]any{
-		"p_session_ref": sessionRef, "p_display_name": displayName,
-		"p_reported_state": "working", "p_activity_category": activity,
+	data, err := identityRPC(requestCtx, id, contextRPCURL("upsert_my_session_agent"), map[string]any{
+		"p_session_ref": update.SessionRef, "p_harness": update.Harness,
+		"p_display_name": optional(update.DisplayName), "p_reported_state": update.ReportedState,
+		"p_activity_category": update.ActivityCategory, "p_work_ref": optional(update.WorkRef),
+		"p_parent_session_ref": optional(update.ParentSessionRef),
 	})
-	return err
+	if err == nil || update.ParentSessionRef != "" || update.WorkRef != "" {
+		return data, err
+	}
+	// Until the activity-ledger migration is applied, keep the legacy RPC.
+	name := update.DisplayName
+	if name == "" {
+		name = harnessLabel(update.Harness) + " MCP session"
+	}
+	return identityRPC(requestCtx, id, contextRPCURL("upsert_my_codex_session_agent"), map[string]any{
+		"p_session_ref": update.SessionRef, "p_display_name": name,
+		"p_reported_state": update.ReportedState, "p_activity_category": update.ActivityCategory,
+	})
+}
+
+// recordMCPActivity appends one RSI activity event. It never carries tool
+// arguments or results and never fails the tool call.
+func recordMCPActivity(ctx context.Context, id identity, sessionRef, version, tool, activity string, result mcp.Result, callErr error, elapsed time.Duration) {
+	if id.Service || id.Subject == "" || id.Tenant == "" || sessionRef == "" {
+		return
+	}
+	outcome, errorClass := "ok", any(nil)
+	if status, category := observedToolOutcome(ctx, result, callErr); status != "success" {
+		outcome = "tool_error"
+		if callErr != nil {
+			outcome = "protocol_error"
+		}
+		if class := strings.Trim(activityErrorClass.ReplaceAllString(strings.ToLower(category), "_"), "_"); class != "" && len(class) <= 64 {
+			errorClass = class
+		}
+	}
+	var versionValue any
+	if version != "" {
+		versionValue = version
+	}
+	requestCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	_, _ = identityRPC(requestCtx, id, contextRPCURL("record_my_agent_activity"), map[string]any{
+		"p_session_ref": sessionRef, "p_kind": "tool_call", "p_activity_category": activity,
+		"p_tool_name": tool, "p_outcome": outcome, "p_error_class": errorClass,
+		"p_latency_ms": elapsed.Milliseconds(), "p_client_version": versionValue,
+	})
 }
 
 func endMCPSessionPresence(ctx context.Context, id identity, sessionRef string) {
@@ -93,11 +209,17 @@ func agentPresenceObserver(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
 		call, ok := request.(*mcp.CallToolRequest)
 		automatic, _ := ctx.Value(mcpPresenceAutomaticKey{}).(bool)
-		if ok && automatic {
-			if id, present := ctx.Value(identityKey{}).(identity); present {
-				_ = publishMCPSessionPresence(ctx, id, mcpPresenceSessionRef(ctx), "Codex MCP session", toolActivityCategory(call.Params.Name))
-			}
+		id, present := ctx.Value(identityKey{}).(identity)
+		if !ok || !automatic || !present {
+			return next(ctx, method, request)
 		}
-		return next(ctx, method, request)
+		sessionRef := mcpPresenceSessionRef(ctx)
+		harness, version := sessionClient(request)
+		activity := toolActivityCategory(call.Params.Name)
+		_, _ = publishMCPSessionPresence(ctx, id, presenceUpdate{SessionRef: sessionRef, Harness: harness, ActivityCategory: activity})
+		started := time.Now()
+		result, err := next(ctx, method, request)
+		go recordMCPActivity(ctx, id, sessionRef, version, call.Params.Name, activity, result, err, time.Since(started))
+		return result, err
 	}
 }
