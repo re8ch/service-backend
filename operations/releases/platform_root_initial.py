@@ -24,6 +24,7 @@ from unified_bundle import canonical, compile_bundle, digest, object_identity, v
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILES = {
+    'initial-agent-town-immutable-oidc-subject': ('agent-town-immutable-oidc-subject.yaml', 'kube-system'),
     'initial-tenant-api-cube-access': ('tenant-api-cube-access.yaml', 'cube-trial'),
     'initial-tenant-api-aurora-key-read': ('tenant-api-aurora-key-read.yaml', 'tenant-infrastructure'),
     'initial-authentication-config-handoff': ('authentication-config-handoff.yaml', 'kube-system'),
@@ -50,6 +51,8 @@ BROKER_POLICY = 'networking.k8s.io/NetworkPolicy/tenant-infrastructure/agent-fed
 SUPERVISOR_BINDING = 'rbac.authorization.k8s.io/RoleBinding/tenant-infrastructure/observability-chart-birfucate-metering-agent-town-supervisor'
 
 from tenant_api_worker_access import PROFILES as WORKER_PROFILES
+
+AUTH_PROFILES={'initial-authentication-config-handoff','initial-agent-town-immutable-oidc-subject'}
 
 ROUTE_PROFILE='initial-agent-custody-route-access'
 ROUTE_ID='gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/agent-session-custody'
@@ -107,14 +110,14 @@ def objects(profile):
     if profile not in PROFILES:
         raise ValueError('unknown fixed initial profile')
     filename, namespace = PROFILES[profile]
-    if profile=='initial-authentication-config-handoff':
+    if profile in AUTH_PROFILES:
         from authentication_config_handoff import desired_object
         docs=[desired_object()]
     else:
         docs = [d for d in yaml.safe_load_all((ROOT/'operations/releases/platform-root-seed'/filename).read_text()) if d]
     if profile=='initial-conformance-crd-handoff':
         docs=[d for d in docs if d['kind']=='CustomResourceDefinition' and d['metadata']['name']=='apiconformanceruns.conformance.re8ch.com']
-    if profile=='initial-authentication-config-handoff':
+    if profile in AUTH_PROFILES:
         from authentication_config_handoff import CM_ID
         expected={CM_ID}
     elif profile == 'initial-journal-install':
@@ -168,9 +171,9 @@ def objects(profile):
     state = {'apiVersion':'v1','kind':'ConfigMap','metadata':{
         'namespace':namespace,'name':state_configmap_name('platform-root-'+profile),
         'labels':{'delivery.re8ch.com/state':'accepted','delivery.re8ch.com/authority-domain':'platform-root'}}}
-    if profile=='initial-authentication-config-handoff':
+    if profile in AUTH_PROFILES:
         from authentication_config_handoff import journal_object
-        state=journal_object()
+        state=journal_object(profile)
     return sorted(docs+[state],key=object_identity)
 
 
@@ -180,12 +183,12 @@ def contract(profile):
     result={'apiVersion':'delivery.re8ch.com/v1alpha1','kind':'ReleaseContract','metadata':{'name':name},'spec':{
         'authorityDomain':'platform-root','target':{'cluster':'re8ch','namespace':PROFILES[profile][1]},
         'source':{'renderer':'kustomize','revision':digest(canonical(docs)),'repository':'re8ch/service-backend',
-                  'path':('clusters/re8ch/components/ops' if profile=='initial-authentication-config-handoff' else 'operations/releases/platform-root-seed/'+PROFILES[profile][0])},
+                  'path':('clusters/re8ch/components/ops' if profile in AUTH_PROFILES else 'operations/releases/platform-root-seed/'+PROFILES[profile][0])},
         'provenance':{'repository':'re8ch/service-backend','workflow':WORKFLOW,'ref':'refs/heads/main',
             'environment':'release-executor-platform-root','audience':'https://kube-api.re8ch.com/release-executor-platform-root',
             'signer':'https://github.com/re8ch/service-backend/'+WORKFLOW+'@refs/heads/main',
             'issuer':'https://token.actions.githubusercontent.com'},
-        'authorization':{'fieldManager':('re8ch-auth-config-self-service' if profile=='initial-authentication-config-handoff' else 're8ch-release/main-tenant-runtime-ai-operations' if profile=='initial-journal-install'
+        'authorization':{'fieldManager':('re8ch-auth-config-self-service' if profile in AUTH_PROFILES else 're8ch-release/main-tenant-runtime-ai-operations' if profile=='initial-journal-install'
                                          else 're8ch-release/platform-root-'+profile),
             'resources':sorted({object_identity(d).split('/')[0]+'/'+d['kind'] for d in docs}),
             'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile in {'initial-projection-controller','initial-cube-egress-maintenance-access'},'requireExisting':False,
@@ -262,7 +265,7 @@ def owner_target(executor):
 
 def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor):
     if (profile not in PROFILES or not re.fullmatch('sha256:[0-9a-f]{64}',oci_digest)
-            or approval_ref!=('issue://re8ch/service-backend/4468' if profile in WORKER_PROFILES else 'issue://re8ch/service-backend/4462' if profile==ROUTE_PROFILE else 'issue://re8ch/service-backend/4459' if profile=='initial-authentication-config-handoff' else 'issue://re8ch/service-backend/3797' if profile=='initial-user-hub-access' else 'issue://re8ch/service-backend/4140')
+            or approval_ref!=('issue://re8ch/service-backend/4472' if profile=='initial-agent-town-immutable-oidc-subject' else 'issue://re8ch/service-backend/4468' if profile in WORKER_PROFILES else 'issue://re8ch/service-backend/4462' if profile==ROUTE_PROFILE else 'issue://re8ch/service-backend/4459' if profile in AUTH_PROFILES else 'issue://re8ch/service-backend/3797' if profile=='initial-user-hub-access' else 'issue://re8ch/service-backend/4140')
             or not re.fullmatch(r'audit://[A-Za-z0-9/_:-]+',ownership_ref)):
         raise ValueError('fixed initial profile, digest, owner approval and audited ownership reference required')
     value=validate_bundle(profile,artifact/'release.bundle',artifact/'bundle-metadata.json')
@@ -291,7 +294,7 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     body={'profile':profile,'artifactDigest':oci_digest,'sourceRevision':revision,'publisherRun':publisher_run,
           'approvalRef':approval_ref,'ownershipRef':ownership_ref,'target':target,
           'inventory':[object_identity(d) for d in objects(profile)],
-          'contractDigest':digest(canonical(value)),'runtimeWriter':('typed-authentication-config-reconciler' if profile=='initial-authentication-config-handoff' else 'bounded-cloud-ssa'),
+          'contractDigest':digest(canonical(value)),'runtimeWriter':('typed-authentication-config-reconciler' if profile in AUTH_PROFILES else 'bounded-cloud-ssa'),
           'publisherRunAttempt':completion['runAttempt'],'publisherReceiptDigest':completion['receiptPredicateDigest'],
           'executionIdentity':'audited-native-owner','ownershipMode':'owner-reviewed-initial-establishment','publisherIdentity':value['spec']['provenance']['signer']}
     if profile in WORKER_PROFILES:
@@ -308,9 +311,9 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     if profile=='initial-conformance-crd-handoff':
         from crd_ownership_handoff import plan_binding
         body['ownershipHandoff'],observed_stage=plan_binding(executor)
-    if profile=='initial-authentication-config-handoff':
+    if profile in AUTH_PROFILES:
         from authentication_config_handoff import prepare as handoff_prepare
-        return handoff_prepare(executor,body,revision)
+        return handoff_prepare(executor,body,revision,profile)
     return {**body,'planHash':digest(canonical(body))}
 
 
@@ -388,9 +391,9 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     root.mkdir(parents=True,exist_ok=True,mode=0o700)
     with (STATE_ROOT/'native-owner.lock').open('a+') as lock:
         fcntl.flock(lock.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
-        if profile=='initial-authentication-config-handoff':
+        if profile in AUTH_PROFILES:
             from authentication_config_handoff import execute as auth_handoff_execute
-            return auth_handoff_execute(executor,plan,contract(profile),root)
+            return auth_handoff_execute(executor,plan,contract(profile),root,profile)
         if profile=='initial-conformance-crd-handoff':
             from crd_ownership_handoff import execute as handoff_execute
             return handoff_execute(executor,plan,contract(profile),root)
