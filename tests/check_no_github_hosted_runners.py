@@ -64,6 +64,7 @@ CLOUD_JOBS = {
     ".github/workflows/studio-toolkit-release.yml": {"publish"},
     ".github/workflows/workspace-memory-audit.yml": {"audit"},
     ".github/workflows/architecture-ledger-publish.yml": {"publish"},
+    ".github/workflows/agent-town.yml": {"route", "effect"},
     ".github/workflows/reusable-static-site-build.yml": {"build"},
     ".github/workflows/reusable-static-site-select.yml": {"select"},
 }
@@ -252,6 +253,17 @@ def arc_scale_set_smoke(path: Path, job_name: str, document: dict, job: dict) ->
         }
         and job.get('environment') == 'copilot-byok'
     )
+    # Agent town model jobs: BYOK key only, no GitHub token (effects run in `effect`).
+    town_agent = (
+        path == Path('.github/workflows/agent-town.yml')
+        and job_name == 'agent'
+        and job.get('environment') == 'copilot-byok'
+        and job.get('permissions') == {}
+    )
+    if town_agent:
+        return (job.get('runs-on') == {'group': 'RE8CH Self-Hosted',
+                                       'labels': 're8ch-self-hosted-ephemeral'}
+                and document.get('permissions') == {'contents': 'read'})
     federation_task = (
         path == Path('.github/workflows/agent-federation-task.yml')
         and job_name == 'analyze'
