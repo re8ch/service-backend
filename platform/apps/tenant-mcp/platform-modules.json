@@ -44,6 +44,10 @@
     "grafana": {
       "authMode": "none",
       "url": "http://grafana-mcp.observability-system.svc.cluster.local:8000/mcp"
+    },
+    "ops_lens": {
+      "authMode": "none",
+      "url": "http://ops-lens.observability-system.svc.cluster.local:8080/mcp"
     }
   }
 }

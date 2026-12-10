@@ -43,13 +43,17 @@ def graphql(query, variables):
 
 
 def reset_promotion_branch(head):
-    ref = "repos/" + REPO + "/git/refs/heads/" + BRANCH
+    # The singleton branch is deleted when its PR merges. GitHub answers a
+    # PATCH on a missing ref with 422 "Reference does not exist", not 404, so
+    # read the ref first and create it when it is absent.
     try:
-        api(ref, {"sha": head, "force": True}, method="PATCH")
+        api("repos/" + REPO + "/git/ref/heads/" + BRANCH)
     except urllib.error.HTTPError as error:
         if error.code != 404:
             raise
         api("repos/" + REPO + "/git/refs", {"ref": "refs/heads/" + BRANCH, "sha": head})
+        return
+    api("repos/" + REPO + "/git/refs/heads/" + BRANCH, {"sha": head, "force": True}, method="PATCH")
 
 
 def promotion_pull_request():
