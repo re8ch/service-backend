@@ -186,15 +186,16 @@ jobs:
           registry_run docker pull --platform linux/amd64 "$source_content"
           registry_capture local-image.json docker image inspect "$source_content"
           registry_run docker tag "$source_content" "$staging"
-          # `docker push --platform` needs daemon API >= 1.44; the R640 publisher
-          # runs an older daemon. The local image is already linux/amd64 only,
-          # and the receipt below still verifies the pushed manifest.
+          # `docker push --platform` needs daemon API >= 1.44. Older daemons (the
+          # R640 publisher) also recompress layers on push, which changes their
+          # digests. There, copy only the selected single-platform manifest
+          # registry-to-registry, byte for byte; never the index or attestations.
           daemon_api="$(docker version --format '{{.Server.APIVersion}}')"
           if python -c 'import sys; a=tuple(int(x) for x in sys.argv[1].split(".")); sys.exit(0 if a >= (1, 44) else 1)' "$daemon_api"; then
             registry_run docker push --platform linux/amd64 "$staging"
           else
-            echo "Docker daemon API $daemon_api < 1.44; pushing the single-platform local image without --platform."
-            registry_run docker push "$staging"
+            echo "Docker daemon API $daemon_api < 1.44; copying manifest $source_child_digest byte for byte."
+            registry_run docker buildx --builder default imagetools create --tag "$staging" "$source_content"
           fi
           registry_capture promoted-digest.json docker buildx --builder default imagetools inspect "$staging" --format '{{json .Manifest.Digest}}'
           promoted_digest="$(tr -d '\"\n' < promoted-digest.json)"
