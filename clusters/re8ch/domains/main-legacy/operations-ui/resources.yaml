@@ -47,69 +47,6 @@ spec:
 apiVersion: v1
 kind: Secret
 metadata:
-  name: music-control-auth
-  namespace: music-control
-sops:
-  age:
-  - enc: '-----BEGIN AGE ENCRYPTED FILE-----
-
-      YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBTa2s4VzVCcW9lNkk2R05T
-
-      ZkZXeG81UnpGTjVzS3hVREtJaUhETlhuMkdNCkNLQmllSXNGYXl5Y3hVVC9Hdkdo
-
-      M25obUd5YnoxUS8xcUV3ZGRBWGFuZFkKLS0tIHFmempFNWY4Y0djWGxyU0IycG4v
-
-      UjgvUy9vZTUwWFNRY0RzYVVXa2t5NzQKVRvh7maIu5l73Vbr7kThK5I8YyBwvyTv
-
-      J9VZx4mXhAjpp1Kk2ucS470hzgRdvr4md5r1tVbZtWKlLlno1R3pBQ==
-
-      -----END AGE ENCRYPTED FILE-----
-
-      '
-    recipient: age1476pay72mjnw62u77cpxpqyz2969u6zartcrnneyx97kzefhes3quqzmml
-  encrypted_regex: ^(data|stringData)$
-  lastmodified: '2026-12-02T00:51:27Z'
-  mac: ENC[AES256_GCM,data:ZuMuMMKmuhxAo7s9tgDXF3rlEJWaFM+t6pzrzVFgykPb34ZL4rAH7zUdIZNvmcnzED1Ov2CS5nzIFZslRiRLIfFtLsf8b2MzaNZ8ADLUD3QVPV/jW9NmxZWE53q8os0XDi915BY0kQn6A26mLzHm2oY4NS6+B1UDoCqhsWfwfw4=,iv:NbaauY2+oNLeSDQkh2qthTG91+ov2i3s468mrpyAWLE=,tag:93KOgZlGRh9tfP6vah1nqA==,type:str]
-  version: 3.13.3
-stringData:
-  admin-token: ENC[AES256_GCM,data:BbfOck6ECey12K05MD3sG79R3QNHEpHK/SWQHm4tQ6Z9OVW2OYI8imMTdFLJn6jxOLjbs6fW+EcuugpYT89mkQ==,iv:vjx1PZ6Cc+yJizpw96XSTTIHzYpBOEV6L20tKh8Ngpk=,tag:MXRx3JSTl332OSaRGbcJgQ==,type:str]
-  install-token: ENC[AES256_GCM,data:OTNZWNHhKlZ5x/GKMOXuEkClF0pzOgpe1vvAwMhTHc5EJAGdyies/AeIeMJ+dFs89ZMSxEyjthYPXA3i17Pnsw==,iv:uEOi3Yp6/QJesh2DFl4dGsyqcFcPP2mhvfZDs2Q0MiE=,tag:3WIfYFKm4AyYDl91aEfy/A==,type:str]
-type: Opaque
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: music-control-registry
-  namespace: music-control
-sops:
-  age:
-  - enc: '-----BEGIN AGE ENCRYPTED FILE-----
-
-      YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBoS3lnQStUSnFmRkF4d2hu
-
-      L2VPclBuWGxiTlJvY0g1aE55RkNDZS9QTVQwCkw2WEhkSTVWTUh2aVlPMVhEZTNV
-
-      eVJJazltWVdJVm9ydksrYnBVVndTdmsKLS0tIGptTm5ncmp5a1Nrd0F6Qkp5alNZ
-
-      SGRnZHo2TUZYT2tGUGpqeGwxSzFxS28KC/UHfgmiWnNvchZmLiMkwzYJUsWzUKcI
-
-      GPVaDYnAp/CQWLaVo5U6wGbq227NSbvTYZu0vhulZEdOfhkVkp9taw==
-
-      -----END AGE ENCRYPTED FILE-----
-
-      '
-    recipient: age1476pay72mjnw62u77cpxpqyz2969u6zartcrnneyx97kzefhes3quqzmml
-  encrypted_regex: ^(data|stringData)$
-  lastmodified: '2026-12-02T00:51:28Z'
-  mac: ENC[AES256_GCM,data:tqUvCVT9BSc6Nu33c2ZGCk4zqIA5UpEVouVGEHXFjRM6bwYk40MX204ErDFYFLfSWrbScqUv/cby0RgCVyknhnueeqEl7B+gEHI650AEa4OmRwTx0RDO89P71KUQVLl2h3JjUj75g+9YdOjqC/RaXCOT2cmL+R7J/w38XPyLT/s=,iv:lkPkDjsTPmuRkRqLUD+1nOgM1FhcloUqkvA6axZMWz8=,tag:3DXzckeh3segq0yhian1tA==,type:str]
-  version: 3.13.3
-stringData:
-  .dockerconfigjson: ENC[AES256_GCM,data:q9fgwSYDp3JkOu7Ugyr+PHQMud5L8qw9NZIAtY7nEWYn2UzxXqyGnQuuRVpPM2ForgjMPVPATfjzf4lGSzh1EJ6rFUOokBR+5AI6s3F9spV2M2PnbxuKfzOHQKIzIduvQw==,iv:Bs+XHBrCAziOKn5gVWOOykSpTleBC7Yvsyj3WsjEkAM=,tag:NzqX29ZZx3jq5GjPbJMmSg==,type:str]
-type: kubernetes.io/dockerconfigjson
----
-apiVersion: v1
-kind: Secret
-metadata:
   name: studio-config
   namespace: studio-toolkit
 sops:

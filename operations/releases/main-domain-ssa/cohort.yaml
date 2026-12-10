@@ -11,12 +11,12 @@ sourceDomains:
 - delivery-products
 - operations-ui
 - tenant-runtime
-releaseCount: 26
-objectCount: 206
-legacyObjectCount: 58
+releaseCount: 25
+objectCount: 200
+legacyObjectCount: 56
 deferredSSAObjects: []
 remainingCapabilities:
-  approved-secret-injection-required: 22
+  approved-secret-injection-required: 20
   bootstrap-namespace-executor-profile-required: 2
   cloud-helm-rendering-required: 2
   external-authority-cluster-bootstrap-required: 2
@@ -108,12 +108,6 @@ remainingObjects:
 - domain: operations-ui
   identity: batch/Job/flux-system/paralus-helmrelease-retirement
   reason: bootstrap-namespace-executor-profile-required
-- domain: operations-ui
-  identity: core/Secret/music-control/music-control-auth
-  reason: approved-secret-injection-required
-- domain: operations-ui
-  identity: core/Secret/music-control/music-control-registry
-  reason: approved-secret-injection-required
 - domain: operations-ui
   identity: core/Secret/studio-toolkit/studio-config
   reason: approved-secret-injection-required
@@ -238,7 +232,7 @@ legacyShards:
 - domain: delivery-products
   objects: 10
 - domain: operations-ui
-  objects: 15
+  objects: 13
 - domain: tenant-runtime
   objects: 16
 releases:
@@ -311,7 +305,7 @@ releases:
   domain: operations-ui
   namespace: ops
   scope: cluster-bootstrap
-  objects: 2
+  objects: 1
 - name: main-operations-ui-comfy-agent
   domain: operations-ui
   namespace: comfy-agent
@@ -332,11 +326,6 @@ releases:
   namespace: kube-system
   scope: namespaced
   objects: 2
-- name: main-operations-ui-music-control
-  domain: operations-ui
-  namespace: music-control
-  scope: namespaced
-  objects: 5
 - name: main-operations-ui-studio-toolkit
   domain: operations-ui
   namespace: studio-toolkit

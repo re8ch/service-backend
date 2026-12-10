@@ -2286,10 +2286,10 @@ spec:
         resources:
           limits:
             cpu: 250m
-            memory: 768Mi
+            memory: 1536Mi
           requests:
             cpu: 25m
-            memory: 256Mi
+            memory: 512Mi
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
