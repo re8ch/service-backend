@@ -81,9 +81,14 @@ def checkpoint(cm):
         validate_schema(state,'release-accepted-state.schema.json');validate_schema(result,'release-operation-result.schema.json')
     except Exception:
         raise ValueError('invalid executor checkpoint schema') from None
+    refs=state.get('objectRefs')
+    base={'apiVersion':'apps/v1','kind':'Deployment','name':NAME,'namespace':'auth'}
+    require(isinstance(refs,list) and len(refs)==1 and isinstance(refs[0],dict) and
+            {k:v for k,v in refs[0].items() if k!='uid'}==base and
+            ('uid' not in refs[0] or (isinstance(refs[0]['uid'],str) and bool(refs[0]['uid']))),
+            'executor checkpoint object identity differs')
     require(state['releaseId']==result['releaseId']==RELEASE and state.get('blocked') is False and state.get('clusterRef')=='re8ch' and
             state.get('inventory')==['apps/Deployment/auth/'+NAME] and
-            state.get('objectRefs')==[{'apiVersion':'apps/v1','kind':'Deployment','name':NAME,'namespace':'auth'}] and
             state.get('bundleReference')==REFERENCE and type(state.get('sequence')) is int and state['sequence']>0 and
             state.get('appliedDigest')==state.get('healthyDigest')==result.get('approvedDigest')==result.get('observedDigest') and
             state.get('lastOperationId')==result.get('operationId') and state.get('requestDigest')==result.get('requestDigest') and
@@ -95,6 +100,7 @@ def checkpoint(cm):
 def written(executor,before,objects,result,cm,*,timeout=300,clock=time.monotonic,sleep=time.sleep):
     state,accepted=checkpoint(cm)
     require(result==accepted,'executor result differs from persisted checkpoint')
+    require(state['objectRefs'][0].get('uid',before['uid'])==before['uid'],'executor checkpoint target UID differs')
     image,n=desired(objects)
     deadline=clock()+timeout
     while True:
@@ -121,6 +127,7 @@ def accepted_plan(executor):
     require(identity.get('object')=='apps/Deployment/auth/'+NAME and identity.get('journalUID')==cm['metadata']['uid'] and
             identity.get('bundleDigest')==state['appliedDigest'] and identity.get('policyHash')==digest(canonical(custody.policy())) and isinstance(identity.get('sourceRevision'),str) and
             re.fullmatch('[a-f0-9]{40}',identity['sourceRevision']) and re.fullmatch(IMAGE,image),'accepted transition binding differs')
+    require(state['objectRefs'][0].get('uid',identity['uid'])==identity['uid'],'executor checkpoint target UID differs')
     value,t=target(executor);n=value['spec'].get('replicas',1)
     require(converged(value,image,n,identity['uid'],t['generation']),'accepted Deployment is not fully converged')
     return {'profile':'auth-accepted-retirement-get/v1','reference':REFERENCE,'digest':state['appliedDigest'],

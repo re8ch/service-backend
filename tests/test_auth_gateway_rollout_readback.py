@@ -193,3 +193,17 @@ def test_real_stable_preexisting_unsigned_spec_drift_is_rejected(accepted,mode,f
         plan=r.accepted_plan(reader)
         signature=[{'critical':{'image':{'docker-manifest-digest':plan['digest']},'identity':{'docker-reference':r.REFERENCE.removeprefix('oci://')},'type':'cosign container image signature'}}]
         with pytest.raises(ValueError,match='signed declared intent'):r.verify_accepted(reader,plan,bundle,meta,signature)
+
+
+@pytest.mark.parametrize("mode", ["written", "accepted-plan"])
+def test_real_checkpoint_ref_uid_must_match_handoff_target(accepted, mode):
+    e,reader,d,bundle,meta,state,result=accepted
+    state=copy.deepcopy(state)
+    state['objectRefs'][0]['uid']='replaced-target'
+    e.command(['kubectl','patch','configmap',h.JOURNAL,'-n','auth','--type=merge','-p',json.dumps({'data':{'accepted-state.json':json.dumps(state)}})])
+    with pytest.raises(ValueError,match='checkpoint target UID differs'):
+        if mode=='written':
+            _,before=r.target(reader)
+            r.written(reader,before,[d],result,r.get(reader,'configmap',h.JOURNAL),timeout=0)
+        else:
+            r.accepted_plan(reader)
