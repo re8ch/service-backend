@@ -13,6 +13,11 @@ rules:
 - apiGroups: [authentication.k8s.io]
   resources: [selfsubjectreviews]
   verbs: [create]
+# Lets the reconciler keep its own bootstrap objects in sync (named only).
+- apiGroups: [rbac.authorization.k8s.io]
+  resources: [clusterroles, clusterrolebindings]
+  resourceNames: [atlantic-release-reconciler-self-check]
+  verbs: [get, patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
