@@ -1,11 +1,11 @@
 apiVersion: delivery.re8ch.com/v1alpha1
 kind: DomainRelease
 module: platform/scheduling-fabric
-codename: grove-violet
+codename: canopy-bronze
 bundle:
   url: oci://registry.re8ch.com/gitops-controlplane/platform-scheduling-fabric
-  digest: sha256:ad7adb587a6028ff61d7af401e88c86fcd13ffa1e9216e4b4b96e680a716065c
-  signature: cosign-keyless
+  digest: sha256:434ab05b4db1c1b67a60a95ffdd76f6089200626a57c129c4f4a06bae9a90db1
+  signature: github-attestation
   identity: https://github.com/re8ch/service-backend/.github/workflows/domain-oci-release.yml@refs/heads/main
   issuer: https://token.actions.githubusercontent.com
 images: []
