@@ -1,0 +1,156 @@
+import copy
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+import pytest
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'operations/releases'))
+import platform_root_initial as initial
+import cube_network_activation_access as activation
+
+
+def pod():
+    return {'apiVersion':'v1','kind':'Pod','metadata':{'name':activation.POD,'namespace':activation.NAMESPACE,'uid':'original','ownerReferences':[{'apiVersion':'apps/v1','kind':'DaemonSet','name':'cube-recovery-node','uid':'owner','controller':True}]},'spec':{'nodeName':'r640','containers':[{'name':'cubelet','image':'registry.k8s.io/pause:3.10'},{'name':'network-agent','image':activation.OLD}]},'status':{'containerStatuses':[{'name':'cubelet','containerID':'containerd://original','restartCount':0,'ready':True},{'name':'network-agent','containerID':'containerd://old-network','imageID':activation.OLD}]}}
+
+
+def test_baseline_has_only_seven_immutable_fields_and_spec_commitment():
+    p=pod();b=activation.baseline(p)
+    assert set(b)=={'podUID','ownerUID','cubeletID','cubeletRestarts','cubeletImage','podSpecSHA256','networkContainerID'}
+    assert b['podSpecSHA256']==hashlib.sha256(activation.canonical(p['spec'])).hexdigest()
+    for mutate in [lambda p:p['spec'].update(hostNetwork=True),lambda p:p['spec']['containers'][1].update(image='unknown'),lambda p:p['status']['containerStatuses'][0].update(ready=False),lambda p:p['metadata']['ownerReferences'][0].update(name='other')]:
+        p=pod();mutate(p)
+        with pytest.raises(ValueError):activation.baseline(p)
+
+
+def test_profile_permissions_are_independent_and_force_free(tmp_path):
+    docs=initial.objects(activation.PROFILE);c=initial.contract(activation.PROFILE)
+    initial.compile_profile(activation.PROFILE,tmp_path)
+    assert c['spec']['authorization']['forceConflictObjects']==[]
+    assert len(docs)==11 # 10 seed objects and the profile accepted-state CM
+    role=next(d for d in docs if d['kind']=='Role' and d['metadata']['name']=='cube-network-agent-activation')
+    assert role['rules']==[{'apiGroups':[''],'resources':['pods'],'resourceNames':[activation.POD],'verbs':['get','patch']},{'apiGroups':[''],'resources':['configmaps'],'resourceNames':[activation.STATE],'verbs':['get','patch']}]
+    assert not any(d['kind']=='Role' and d['metadata']['name']=='cube-egress-maintenance' for d in docs)
+    for d in docs:
+        if d['kind']=='Role':
+            assert not any(set(r['verbs']) & {'delete','bind','escalate','list','watch'} for r in d['rules'])
+            assert not any('secrets' in r['resources'] for r in d['rules'])
+
+
+def test_stale_policy_or_pod_prevents_any_boundary_write():
+    p=pod();original=json.loads(activation.LEGACY.read_text());original['metadata'].update(uid='policy',resourceVersion='1')
+    class Fake:
+        activation_binding={'baseline':activation.baseline(p),'policy':{'uid':'policy','resourceVersion':'0','specDigest':activation.digest(activation.canonical(original['spec']))}}
+        calls=[]
+        def command(self,argv,*args,**kw):
+            self.calls.append(argv);assert argv[1]=='get'
+            if argv[2:4]==['configmap',activation.STATE]:return SimpleNamespace(stdout='')
+            return SimpleNamespace(stdout=json.dumps(p if argv[2]=='Pod' else original))
+    f=Fake()
+    with pytest.raises(ValueError,match='changed'):activation.apply_boundary(f,initial.objects(activation.PROFILE),False,'manager')
+    assert all(a[1]=='get' for a in f.calls)
+
+
+def test_existing_intent_is_never_adopted_or_reset():
+    class Fake:
+        def command(self,argv,*args,**kw):
+            assert argv[1:4]==['get','configmap',activation.STATE]
+            return SimpleNamespace(stdout=json.dumps({'data':{'phase':'completed'}}))
+    with pytest.raises(ValueError,match='never adopt or reset'):activation.binding(Fake())
+
+
+def test_unrelated_denial_does_not_prove_the_new_boundary(monkeypatch):
+    class Fake:
+        def command(self,argv,stdin=None,timeout=60):
+            assert '--dry-run=server' in argv
+            raise ValueError('Forbidden: unrelated permission is missing')
+    monkeypatch.setattr(activation.time,'sleep',lambda seconds:None)
+    with pytest.raises(ValueError,match='legacy boundary retained'):activation.require_active_boundary(Fake())
+
+
+def test_real_api_admission_and_exact_workload_rbac():
+    cfg=os.getenv('AUTH_CONFIG_HANDOFF_TEST_KUBECONFIG') or os.getenv('AUTH_HANDOFF_TEST_KUBECONFIG')
+    if not cfg:pytest.skip('requires explicit isolated loopback API')
+    v=json.loads(subprocess.check_output(['kubectl','--kubeconfig',cfg,'config','view','--minify','-o','json']))
+    assert v['current-context'] in {'kind-auth-config-handoff-4459','kind-codex-4140-handoff'}
+    assert v['clusters'][0]['cluster']['server'].startswith('https://127.0.0.1:')
+    class Local(initial.Executor):
+        def command(self,argv,stdin=None,timeout=60):
+            assert '--force-conflicts' not in argv
+            result=subprocess.run(['kubectl','--kubeconfig',cfg,*argv[1:]],input=stdin,text=True,capture_output=True,timeout=timeout)
+            assert result.returncode==0,result.stderr
+            return result
+    e=Local();docs=initial.objects(activation.PROFILE);owned=[];owned_ns=False
+    def create(d):
+        e.command(['kubectl','create','-f','-'],stdin=json.dumps(d));owned.append(d)
+    def dryrun(d,allowed):
+        args=['kubectl','--kubeconfig',cfg,'--as=activation-release-fixture','--as-group=re8ch:release-executor:agent-runtime','create','--dry-run=server','-f','-']
+        r=subprocess.run(args,input=json.dumps(d),text=True,capture_output=True)
+        assert (r.returncode==0)==allowed,(r.stdout,r.stderr)
+        return r
+    try:
+        if not e.command(['kubectl','get','namespace','cube-trial','--ignore-not-found','-o','name']).stdout:
+            e.command(['kubectl','create','namespace','cube-trial']);owned_ns=True
+        old=json.loads(activation.LEGACY.read_text());p=pod();p['metadata'].pop('uid');p['metadata']['ownerReferences'][0]['uid']='e1d208ab-85dd-4648-949a-1ce475d37853';p.pop('status');p['spec']['terminationGracePeriodSeconds']=0
+        for d in docs+[old,p]:
+            m=d['metadata'];assert not e.command(['kubectl','get',d['kind'],m['name'],*(['-n',m['namespace']] if m.get('namespace') else []),'--ignore-not-found','-o','name']).stdout
+        create(old)
+        old_binding={'apiVersion':'admissionregistration.k8s.io/v1','kind':'ValidatingAdmissionPolicyBinding','metadata':{'name':activation.POLICY},'spec':{'policyName':activation.POLICY,'validationActions':['Deny']}}
+        create(old_binding)
+        # The isolated API has no r640 kubelet. A non-running orphan Pod is
+        # adopted by an actual DaemonSet so controller ownership is real.
+        node={'apiVersion':'v1','kind':'Node','metadata':{'name':'r640','labels':{'fixture':'activation'}}}
+        assert not e.command(['kubectl','get','node','r640','--ignore-not-found','-o','name']).stdout
+        create(node)
+        p['metadata'].pop('ownerReferences');p['metadata']['labels']={'fixture':'activation'}
+        create(p)
+        ds={'apiVersion':'apps/v1','kind':'DaemonSet','metadata':{'name':'cube-recovery-node','namespace':'cube-trial'},'spec':{'updateStrategy':{'type':'OnDelete'},'selector':{'matchLabels':{'fixture':'activation'}},'template':{'metadata':{'labels':{'fixture':'activation'}},'spec':{'nodeSelector':{'fixture':'activation'},'containers':[{'name':'fixture','image':'registry.k8s.io/pause:3.10'}]}}}}
+        create(ds)
+        import time
+        deadline=time.monotonic()+15
+        while True:
+            observed=json.loads(e.command(['kubectl','get','pod',activation.POD,'-n','cube-trial','-o','json']).stdout)
+            if any(x.get('controller') for x in observed['metadata'].get('ownerReferences',[])):break
+            assert time.monotonic()<deadline,'isolated DaemonSet did not adopt fixture'
+            time.sleep(.2)
+        e.command(['kubectl','patch','pod',activation.POD,'-n','cube-trial','--subresource=status','--type=merge','-p',json.dumps({'status':{'containerStatuses':[{'name':'cubelet','image':'registry.k8s.io/pause:3.10','imageID':'fixture','containerID':'containerd://original','restartCount':0,'ready':True,'started':True,'state':{'running':{}}},{'name':'network-agent','containerID':'containerd://old-network','image':activation.OLD,'imageID':activation.OLD,'restartCount':0,'ready':True,'state':{'running':{}}}]}})])
+        # Reproduce the existing delivery RBAC so a denied same-name Binding is
+        # an admission proof, rather than merely a missing create permission.
+        import yaml
+        legacy_docs=list(yaml.safe_load_all((ROOT/'operations/releases/platform-root-seed/cube-egress-maintenance-runtime-access.yaml').read_text()))
+        for d in legacy_docs:
+            if d['kind'] in {'Role','RoleBinding'}:create(d)
+        old_role={'apiVersion':'rbac.authorization.k8s.io/v1','kind':'Role','metadata':{'name':'cube-egress-maintenance','namespace':'cube-trial'},'rules':__import__('tenant_api_worker_access').CUBE_RULES}
+        create(old_role)
+        e.activation_binding=activation.binding(e);e.initial_profile=activation.PROFILE
+        e.apply(copy.deepcopy(docs),initial.contract(activation.PROFILE)['spec']['authorization']['fieldManager'],True)
+        e.apply(copy.deepcopy(docs),initial.contract(activation.PROFILE)['spec']['authorization']['fieldManager'],False)
+        owned.extend(d for d in docs if d['metadata']['name']!=activation.POLICY)
+        activation.initialize_state(e);activation.verify(e);initial.readback(e,activation.PROFILE)
+        # Preserve the original Pod specification and Cubelet identity throughout bootstrap.
+        assert activation.baseline(activation.get(e,'Pod',activation.POD,'cube-trial'))==e.activation_binding['baseline']
+        sa='system:serviceaccount:cube-trial:cube-network-agent-activation'
+        for verb,resource,want in [('get','pods/'+activation.POD,'yes'),('patch','pods/'+activation.POD,'yes'),('patch','pods/other','no'),('delete','pods/'+activation.POD,'no'),('list','pods','no'),('get','configmaps/'+activation.STATE,'yes'),('patch','configmaps/'+activation.STATE,'yes'),('get','secrets','no')]:
+            r=subprocess.run(['kubectl','--kubeconfig',cfg,'--as='+sa,'auth','can-i',verb,resource,'-n','cube-trial'],text=True,capture_output=True)
+            assert r.stdout.strip()==want,(verb,resource,r.stdout)
+        # Validate the exact published Job and program without scheduling a workload.
+        resources=list(__import__('yaml').safe_load_all((ROOT/'operations/releases/cube-network-activation-release-fixture.yaml').read_text()))
+        code=resources[0];job=resources[1]
+        dryrun(code,True);dryrun(job,True)
+        for name in ['cube-compocv-router','cube-recovery-cubevs-cidr-preflight','cube-recovery-proxy-entrypoint','cube-recovery-redis','cube-recovery-webui-config','cube-trial-values','ssa-state-agent-runtime-domain-cube-trial']:
+            dryrun({'apiVersion':'v1','kind':'ConfigMap','metadata':{'name':name,'namespace':'cube-trial'},'data':{'fixture':'existing accepted inventory'}},True)
+        wrong=copy.deepcopy(code);wrong['data']['activate.py']='arbitrary program';dryrun(wrong,False)
+        wrong=copy.deepcopy(code);wrong['metadata']['name']='unrelated';dryrun(wrong,False)
+        # Exemptions are resource/name pairs; a same-name RoleBinding stays denied.
+        wrong={'apiVersion':'rbac.authorization.k8s.io/v1','kind':'RoleBinding','metadata':{'name':job['metadata']['name'],'namespace':'cube-trial'},'roleRef':{'apiGroup':'rbac.authorization.k8s.io','kind':'Role','name':'cube-egress-maintenance'},'subjects':[{'kind':'ServiceAccount','name':'default','namespace':'cube-trial'}]}
+        assert activation.POLICY in dryrun(wrong,False).stderr
+        for mutate in [lambda d:d['spec']['template']['spec'].update(serviceAccountName='default'),lambda d:d['spec']['template']['spec']['containers'][0].update(image='python:latest'),lambda d:d['spec']['template']['spec']['containers'][0].update(env=[{'name':'INJECT','value':'x'}])]:
+            wrong=copy.deepcopy(job);mutate(wrong);dryrun(wrong,False)
+        with pytest.raises(ValueError,match='never reset'):activation.initialize_state(e)
+    finally:
+        for d in reversed(owned):
+            m=d['metadata'];e.command(['kubectl','delete',d['kind'],m['name'],*(['-n',m['namespace']] if m.get('namespace') else []),'--ignore-not-found','--wait=false']+(['--grace-period=0','--force'] if d['kind']=='Pod' else []))
+        if owned_ns:e.command(['kubectl','delete','namespace','cube-trial','--wait=true','--timeout=45s'])

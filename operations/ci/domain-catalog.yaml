@@ -86,6 +86,7 @@ focused_suites:
     - tests/test_authentication_config_handoff.py
     - tests/test_tenant_api_worker_access.py
     - tests/test_agent_custody_route_access.py
+    - tests/test_cube_network_activation_access.py
     - tests/test_agent_custody_route_initial.py
     - tests/test_platform_root_bootstrap.py
     - tests/test_publisher_receipt.py
