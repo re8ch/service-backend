@@ -130,7 +130,11 @@ func agentCustodyValidateTargetMode(ctx context.Context, t agentCustodyTarget, r
 	if selected == nil || !t.Managed || t.Tenant != selected.Target.Tenant || t.UserID != selected.Target.UserID || t.Email != selected.Target.Email || t.SandboxID != selected.Target.SandboxID || !organizationUser.MatchString(t.UserID) || !organizationUser.MatchString(t.UID) || !tenantName.MatchString(t.Tenant) {
 		return agentCustodyBoundary{}, errors.New("target mismatch")
 	}
-	for _, name := range []string{selected.Name, selected.Mailbox} {
+	names := []string{selected.Name}
+	if selected.Mailbox != "" {
+		names = append(names, selected.Mailbox)
+	}
+	for _, name := range names {
 		if !kubernetesName.MatchString(name) {
 			return agentCustodyBoundary{}, errors.New("invalid target")
 		}
