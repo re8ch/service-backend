@@ -1373,6 +1373,11 @@
       {
         "kind": "Deployment",
         "namespace": "observability-system",
+        "name": "ops-lens"
+      },
+      {
+        "kind": "Deployment",
+        "namespace": "observability-system",
         "name": "re8ch-fair-value-controller"
       }
     ]
