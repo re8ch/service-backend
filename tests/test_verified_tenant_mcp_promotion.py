@@ -176,6 +176,7 @@ if a[:3]==['buildx','imagetools','inspect']:
  elif a[3].endswith(os.environ['SOURCE_DIGEST']): print((root/'index.json').read_text())
  elif a[3].startswith('registry.re8ch.com/'): print((root/'target.json').read_text())
  else: print((root/'manifest.json').read_text())
+elif a[:3]==['buildx','imagetools','create']: pass
 elif a[:2]==['image','inspect']: print((root/'local.json').read_text())
 elif a[0]=='version': print(os.environ['DAEMON_API'])
 elif a[0] not in ['pull','tag','push']: raise SystemExit('unexpected command')
@@ -188,7 +189,8 @@ elif a[0] not in ['pull','tag','push']: raise SystemExit('unexpected command')
     result = subprocess.run(["bash", "-c", shell], cwd=tmp_path, env=env, capture_output=True, text=True)
     assert result.returncode == (1 if corrupt_target else 0), result.stderr
     calls = [json.loads(line) for line in (tmp_path/"commands.jsonl").read_text().splitlines()]
-    manifest_reads = [call for call in calls if call[0] == "buildx"]
+    copies = [call for call in calls if call[:5] == ["buildx", "--builder", "default", "imagetools", "create"]]
+    manifest_reads = [call for call in calls if call[0] == "buildx" and call not in copies]
     assert len(manifest_reads) == 4
     assert all(call[:5] == ["buildx", "--builder", "default", "imagetools", "inspect"] for call in manifest_reads)
     assert "docker buildx imagetools inspect" not in (ROOT / ".github/workflows/tenant-mcp-harbor-promote.yml").read_text()
@@ -196,11 +198,16 @@ elif a[0] not in ['pull','tag','push']: raise SystemExit('unexpected command')
     assert ["tag", promotion.SOURCE_REPOSITORY+"@"+CHILD, promotion.TARGET_REPOSITORY+":promotion-123"] in calls
     pushes = [c for c in calls if c[0] == "push"]
     if daemon_api == "1.41":
-        # Old daemons (R640 publisher) reject `push --platform`; the local image is already single-platform.
-        assert pushes == [["push", promotion.TARGET_REPOSITORY+":promotion-123"]]
+        # Old daemons (R640 publisher) reject `push --platform` and recompress layers on a plain push,
+        # so only the selected single-platform manifest is copied registry-to-registry.
+        assert pushes == []
+        assert copies == [["buildx", "--builder", "default", "imagetools", "create", "--tag",
+                           promotion.TARGET_REPOSITORY+":promotion-123", promotion.SOURCE_REPOSITORY+"@"+CHILD]]
     else:
+        assert copies == []
         assert pushes == [["push", "--platform", "linux/amd64", promotion.TARGET_REPOSITORY+":promotion-123"]]
-    assert not any(c[:3] == ["buildx", "imagetools", "create"] or c[0] == "build" for c in calls)
+    assert not any(c[0] == "build" for c in calls)
+    assert all(c[-1] == promotion.SOURCE_REPOSITORY+"@"+CHILD for c in copies)  # never the index digest
     receipt = tmp_path/"tenant-mcp-harbor-promotion.json"
     if corrupt_target: assert not receipt.exists()
     else: assert json.loads(receipt.read_text())["sourceRevision"] == SOURCE
