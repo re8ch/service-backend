@@ -11,6 +11,15 @@ adapter; backend SSA/native mutation fallback is forbidden. Application-owned
 network objects and unmigrated legacy accepted inventory retain their existing
 writer. Permissions do not override object ownership.
 
+## New tools and daily service operations
+
+Start with [service instance tool development](operations/service-instances/DEVELOPING-TOOLS.md).
+Discover the active organization's existing capabilities before adding executable
+compute. Daily OAuth client registration, lifecycle and authorization-record
+changes belong to the owning service API, with tenant checks and idempotency.
+A missing invocation adapter is an adapter gap, not a reason to run direct SQL in
+a Kubernetes Job. Schema/RLS/function upgrades remain separate versioned migrations.
+
 ## Start work
 
 1. Run `python operations/workspace-controller/workspace.py doctor`.
