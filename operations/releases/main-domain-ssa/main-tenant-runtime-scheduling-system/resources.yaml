@@ -66,7 +66,7 @@ spec:
         whenUnsatisfiable: ScheduleAnyway
       volumes:
       - configMap:
-          name: penrose-controller-source-5f7tbkh9db
+          name: penrose-controller-source-52879hc8gk
         name: source
 ---
 apiVersion: v1
@@ -128,11 +128,14 @@ data:
     \ exc.code == 404: return None\n            raise RuntimeError(f\"{method} {path}:\
     \ {exc.code} {exc.read().decode()[:500]}\")\n        except (OSError, TimeoutError,\
     \ urllib.error.URLError):\n            if attempt + 1 == attempts:\n         \
-    \       raise\n            time.sleep(0.5 * (attempt + 1))\n\ndef items(path):\n\
-    \    value = request(path)\n    return value.get(\"items\", []) if value else\
-    \ []\n\ndef patch(path, body, status=False):\n    return request(path + (\"/status\"\
-    \ if status else \"\"), \"PATCH\", body, \"application/merge-patch+json\")\n\n\
-    def is_leader():\n    path = \"/apis/coordination.k8s.io/v1/namespaces/scheduling-system/leases/penrose-controller\"\
+    \       raise\n            time.sleep(0.5 * (attempt + 1))\n\n# Evicted and completed\
+    \ pods stay as API objects until garbage collected; listing\n# them cluster-wide\
+    \ (13k+ after the R640 eviction storm) OOM-killed the controller.\nACTIVE_PODS\
+    \ = \"fieldSelector=status.phase!%3DSucceeded,status.phase!%3DFailed\"\n\ndef\
+    \ items(path):\n    value = request(path)\n    return value.get(\"items\", [])\
+    \ if value else []\n\ndef patch(path, body, status=False):\n    return request(path\
+    \ + (\"/status\" if status else \"\"), \"PATCH\", body, \"application/merge-patch+json\"\
+    )\n\ndef is_leader():\n    path = \"/apis/coordination.k8s.io/v1/namespaces/scheduling-system/leases/penrose-controller\"\
     \n    lease = request(path)\n    timestamp = now()\n    if lease is None:\n  \
     \      body = {\"apiVersion\": \"coordination.k8s.io/v1\", \"kind\": \"Lease\"\
     , \"metadata\": {\"name\": \"penrose-controller\"},\n                \"spec\"\
@@ -422,17 +425,17 @@ data:
     \        return\n    reservations = {}\n    small_nodes = {n.get(\"metadata\"\
     , {}).get(\"name\") for n in nodes\n                   if 0 < memory(n.get(\"\
     status\", {}).get(\"capacity\", {}).get(\"memory\", \"0\")) <= SMALL_NODE_MEMORY_BYTES}\n\
-    \    for pod in items(\"/api/v1/pods\"):\n        node_name = pod.get(\"spec\"\
-    , {}).get(\"nodeName\")\n        if not node_name or pod.get(\"status\", {}).get(\"\
-    phase\") in (\"Succeeded\", \"Failed\"):\n            continue\n        booked\
-    \ = reservations.setdefault(node_name, {\"cpu\": 0, \"memory\": 0, \"ephemeral-storage\"\
-    : 0, \"pods\": 0})\n        booked[\"pods\"] += 1\n        for resource in (\"\
-    cpu\", \"memory\", \"ephemeral-storage\"):\n            parser = cpu if resource\
-    \ == \"cpu\" else memory\n            containers = pod.get(\"spec\", {}).get(\"\
-    containers\", [])\n            init_containers = pod.get(\"spec\", {}).get(\"\
-    initContainers\", [])\n            default = (SMALL_NODE_DEFAULT_CPU if resource\
-    \ == \"cpu\" else SMALL_NODE_DEFAULT_MEMORY) if node_name in small_nodes else\
-    \ 0\n            normal = sum(parser(c.get(\"resources\", {}).get(\"requests\"\
+    \    for pod in items(\"/api/v1/pods?\" + ACTIVE_PODS):\n        node_name = pod.get(\"\
+    spec\", {}).get(\"nodeName\")\n        if not node_name or pod.get(\"status\"\
+    , {}).get(\"phase\") in (\"Succeeded\", \"Failed\"):\n            continue\n \
+    \       booked = reservations.setdefault(node_name, {\"cpu\": 0, \"memory\": 0,\
+    \ \"ephemeral-storage\": 0, \"pods\": 0})\n        booked[\"pods\"] += 1\n   \
+    \     for resource in (\"cpu\", \"memory\", \"ephemeral-storage\"):\n        \
+    \    parser = cpu if resource == \"cpu\" else memory\n            containers =\
+    \ pod.get(\"spec\", {}).get(\"containers\", [])\n            init_containers =\
+    \ pod.get(\"spec\", {}).get(\"initContainers\", [])\n            default = (SMALL_NODE_DEFAULT_CPU\
+    \ if resource == \"cpu\" else SMALL_NODE_DEFAULT_MEMORY) if node_name in small_nodes\
+    \ else 0\n            normal = sum(parser(c.get(\"resources\", {}).get(\"requests\"\
     , {}).get(resource, default)) for c in containers)\n            init = max((parser(c.get(\"\
     resources\", {}).get(\"requests\", {}).get(resource, default)) for c in init_containers),\
     \ default=0)\n            overhead = parser(pod.get(\"spec\", {}).get(\"overhead\"\
@@ -572,23 +575,24 @@ data:
     \    namespaces = items(\"/api/v1/namespaces\")\n    for ns in [x[\"metadata\"\
     ][\"name\"] for x in namespaces]:\n        services = items(f\"/api/v1/namespaces/{ns}/services\"\
     )\n        slices = items(f\"/apis/discovery.k8s.io/v1/namespaces/{ns}/endpointslices\"\
-    )\n        pods = items(f\"/api/v1/namespaces/{ns}/pods\")\n        pod_metrics\
-    \ = items(f\"/apis/metrics.k8s.io/v1beta1/namespaces/{ns}/pods\")\n        replicasets\
-    \ = items(f\"/apis/apps/v1/namespaces/{ns}/replicasets\")\n        deployments\
-    \ = items(f\"/apis/apps/v1/namespaces/{ns}/deployments\")\n        statefulsets\
-    \ = items(f\"/apis/apps/v1/namespaces/{ns}/statefulsets\")\n        existing =\
-    \ {x.get(\"spec\", {}).get(\"serviceRef\", {}).get(\"name\"): x for x in items(f\"\
-    {GROUP}/namespaces/{ns}/serviceoutcomepolicies\")}\n        for service in services:\n\
-    \            result = score_service(service, slices, pods, pod_metrics, nodes,\
-    \ replicasets, deployments, statefulsets)\n            name = service[\"metadata\"\
-    ][\"name\"]\n            policy = existing.get(name)\n            if not policy\
-    \ and result[\"eligible\"]:\n                body = {\"apiVersion\": \"scheduling.re8ch.com/v1alpha1\"\
-    , \"kind\": \"ServiceOutcomePolicy\", \"metadata\": {\"name\": name},\n      \
-    \                  \"spec\": {\"serviceRef\": {\"name\": name}, \"enrollment\"\
-    : \"Auto\", \"comparisonGroup\": name,\n                        \"desired\": {\"\
-    resilience\": 80, \"efficiency\": 70, \"stability\": 80},\n                  \
-    \      \"observation\": {\"currentWindow\": \"15m\", \"baselineWindow\": \"24h\"\
-    , \"minimumCompleteness\": 0.8}}}\n                policy = request(f\"{GROUP}/namespaces/{ns}/serviceoutcomepolicies\"\
+    )\n        pods = items(f\"/api/v1/namespaces/{ns}/pods?{ACTIVE_PODS}\")\n   \
+    \     pod_metrics = items(f\"/apis/metrics.k8s.io/v1beta1/namespaces/{ns}/pods\"\
+    )\n        replicasets = items(f\"/apis/apps/v1/namespaces/{ns}/replicasets\"\
+    )\n        deployments = items(f\"/apis/apps/v1/namespaces/{ns}/deployments\"\
+    )\n        statefulsets = items(f\"/apis/apps/v1/namespaces/{ns}/statefulsets\"\
+    )\n        existing = {x.get(\"spec\", {}).get(\"serviceRef\", {}).get(\"name\"\
+    ): x for x in items(f\"{GROUP}/namespaces/{ns}/serviceoutcomepolicies\")}\n  \
+    \      for service in services:\n            result = score_service(service, slices,\
+    \ pods, pod_metrics, nodes, replicasets, deployments, statefulsets)\n        \
+    \    name = service[\"metadata\"][\"name\"]\n            policy = existing.get(name)\n\
+    \            if not policy and result[\"eligible\"]:\n                body = {\"\
+    apiVersion\": \"scheduling.re8ch.com/v1alpha1\", \"kind\": \"ServiceOutcomePolicy\"\
+    , \"metadata\": {\"name\": name},\n                        \"spec\": {\"serviceRef\"\
+    : {\"name\": name}, \"enrollment\": \"Auto\", \"comparisonGroup\": name,\n   \
+    \                     \"desired\": {\"resilience\": 80, \"efficiency\": 70, \"\
+    stability\": 80},\n                        \"observation\": {\"currentWindow\"\
+    : \"15m\", \"baselineWindow\": \"24h\", \"minimumCompleteness\": 0.8}}}\n    \
+    \            policy = request(f\"{GROUP}/namespaces/{ns}/serviceoutcomepolicies\"\
     , \"POST\", body)\n            if policy and policy.get(\"spec\", {}).get(\"enrollment\"\
     ) != \"Disabled\":\n                patch(f\"{GROUP}/namespaces/{ns}/serviceoutcomepolicies/{policy['metadata']['name']}\"\
     , {\"status\": result}, True)\n\ndef reconcile_disturbances(nodes):\n    namespace\
@@ -646,7 +650,7 @@ data:
     , \"60\")))\n\nif __name__ == \"__main__\": run()\n"
 kind: ConfigMap
 metadata:
-  name: penrose-controller-source-5f7tbkh9db
+  name: penrose-controller-source-52879hc8gk
   namespace: scheduling-system
 ---
 apiVersion: v1
