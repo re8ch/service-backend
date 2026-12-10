@@ -12,7 +12,8 @@ FROM alpine:3.22
 LABEL org.opencontainers.image.source="https://github.com/re8ch/service-backend"
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=kubectl /bin/kubectl /usr/local/bin/kubectl
-RUN addgroup -S re8ch && adduser -S -G re8ch re8ch \
+RUN apk add --no-cache git \
+    && addgroup -S re8ch && adduser -S -G re8ch re8ch \
     && mkdir -p /var/lib/tenant-platform && chown re8ch:re8ch /var/lib/tenant-platform
 COPY --from=build /tenant-mcp /usr/local/bin/tenant-mcp
 USER re8ch
