@@ -79,7 +79,7 @@ def test_signed_fixed_image_receipt_and_cleanup(source_repo, monkeypatch, tmp_pa
     docker.chmod(0o755)
     monkeypatch.setenv("PATH", str(binary) + os.pathsep + os.environ["PATH"])
     receipt = m.inspect(IMAGE, revision)
-    assert receipt["matched"] and len(receipt["files"]) == 16
+    assert receipt["matched"] and len(receipt["files"]) == 18
     assert all(row["expectedSha256"] == row["actualSha256"] for row in receipt["files"])
     assert receipt["sourceRevision"] == revision
     created = next(args for args in calls if args[:2] == ["docker", "create"])
