@@ -16,6 +16,7 @@ jwt:
   - issuer:
       url: https://token.actions.githubusercontent.com
       audiences:
+        - https://kube-api.re8ch.com/release-customer-report-re8ch
         - https://kube-api.re8ch.com/release-executor-platform-root
         - https://kube-api.re8ch.com/observer
         - https://kube-api.re8ch.com/release-executor-api-conformance
@@ -151,6 +152,16 @@ jwt:
            claims.workflow_ref == 'strata-silica/storage-gitops/.github/workflows/ceph-shadow-compile.yml@refs/heads/main' &&
            claims.environment == 'release-ceph-compiler' &&
            claims.aud == 'https://kube-api.re8ch.com/release-artifact-publisher')
+          || (
+            claims.aud == 'https://kube-api.re8ch.com/release-customer-report-re8ch' &&
+            claims.repository_visibility == 'public' &&
+            claims.repository_id == '1435935851' && claims.repository_owner_id == '334604858' &&
+            claims.repository == 'pillars-infra/network-gitops' && claims.ref == 'refs/heads/main' &&
+            claims.runner_environment == 'github-hosted' &&
+            claims.workflow_ref == 'pillars-infra/network-gitops/.github/workflows/customer-usage.yml@refs/heads/main' &&
+            claims.environment == 'release-customer-report-re8ch' &&
+            claims.event_name in ['schedule', 'workflow_dispatch', 'workflow_run']
+          )
         message: public tokens require the observer or exact protected cloud release route
       - expression: >-
           claims.runner_environment == 'self-hosted' ||
@@ -272,6 +283,16 @@ jwt:
            claims.workflow_ref == 'strata-silica/storage-gitops/.github/workflows/ceph-shadow-compile.yml@refs/heads/main' &&
            claims.environment == 'release-ceph-compiler' &&
            claims.aud == 'https://kube-api.re8ch.com/release-artifact-publisher')
+          || (
+            claims.aud == 'https://kube-api.re8ch.com/release-customer-report-re8ch' &&
+            claims.repository_visibility == 'public' &&
+            claims.repository_id == '1435935851' && claims.repository_owner_id == '334604858' &&
+            claims.repository == 'pillars-infra/network-gitops' && claims.ref == 'refs/heads/main' &&
+            claims.runner_environment == 'github-hosted' &&
+            claims.workflow_ref == 'pillars-infra/network-gitops/.github/workflows/customer-usage.yml@refs/heads/main' &&
+            claims.environment == 'release-customer-report-re8ch' &&
+            claims.event_name in ['schedule', 'workflow_dispatch', 'workflow_run']
+          )
         message: hosted execution is limited to protected cloud release workflows
       - expression: >-
           (claims.repository_id == '1367237854' &&
@@ -429,6 +450,16 @@ jwt:
            claims.workflow_ref == 're8ch/service-backend/.github/workflows/auth-gateway-runtime-release.yml@refs/heads/main' &&
            claims.environment == 'release-executor-auth-gateway' &&
            claims.aud == 'https://kube-api.re8ch.com/release-executor-auth-gateway')
+          || (
+            claims.aud == 'https://kube-api.re8ch.com/release-customer-report-re8ch' &&
+            claims.repository_visibility == 'public' &&
+            claims.repository_id == '1435935851' && claims.repository_owner_id == '334604858' &&
+            claims.repository == 'pillars-infra/network-gitops' && claims.ref == 'refs/heads/main' &&
+            claims.runner_environment == 'github-hosted' &&
+            claims.workflow_ref == 'pillars-infra/network-gitops/.github/workflows/customer-usage.yml@refs/heads/main' &&
+            claims.environment == 'release-customer-report-re8ch' &&
+            claims.event_name in ['schedule', 'workflow_dispatch', 'workflow_run']
+          )
         message: token audience and workflow context must match one reviewed credential contract
       - expression: >-
           claims.aud != 'https://kube-api.re8ch.com/release-executor-platform-root' || (claims.repository_visibility == 'public' && claims.repository_id == '1367237854' &&
@@ -442,7 +473,7 @@ jwt:
     claimMappings:
       username:
         expression: >-
-          claims.aud == 'https://kube-api.re8ch.com/release-executor-platform-root'
+          claims.aud == 'https://kube-api.re8ch.com/release-customer-report-re8ch' ? 'pillars-customer-report:re8ch' : claims.aud == 'https://kube-api.re8ch.com/release-executor-platform-root'
           ? 'github-actions:release-executor-platform-root:' + claims.run_id :
           claims.workflow_ref == 're8ch/service-backend/.github/workflows/tenant-platform-bootstrap.yml@refs/heads/main' &&
           claims.environment == 'platform-bootstrap-tenant-infrastructure'
@@ -487,7 +518,7 @@ jwt:
                                   : 'github-actions:release-artifact-publisher:' + claims.run_id
       groups:
         expression: >-
-          claims.aud == 'https://kube-api.re8ch.com/release-executor-platform-root'
+          claims.aud == 'https://kube-api.re8ch.com/release-customer-report-re8ch' ? [] : claims.aud == 'https://kube-api.re8ch.com/release-executor-platform-root'
           ? ['re8ch:release-executor:platform-root'] :
           claims.workflow_ref == 're8ch/service-backend/.github/workflows/tenant-platform-bootstrap.yml@refs/heads/main' &&
           claims.environment == 'platform-bootstrap-tenant-infrastructure'
