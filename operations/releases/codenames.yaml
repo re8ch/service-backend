@@ -584,6 +584,8 @@ modules:
       quarantined: missing-or-invalid-signature
     - codename: canopy-bronze
       digest: sha256:434ab05b4db1c1b67a60a95ffdd76f6089200626a57c129c4f4a06bae9a90db1
+    - codename: delta-bronze
+      digest: sha256:48674d3bb9d611cfdef64f5778aeb3e113bdec5b7069db96c2712bfd41f870dd
   platform/cloud-platform:
     releases:
     - codename: atoll
