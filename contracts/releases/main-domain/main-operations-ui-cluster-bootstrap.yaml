@@ -25,12 +25,11 @@ spec:
     resources:
     - core/Namespace
     objectNames:
-    - music-control
     - studio-toolkit
     allowClusterScoped: true
     requireExisting: true
   inventory:
-    digest: sha256:37bada3ed30d4aa2f03fd7703dde24b90265062616c7864a0838f0b561030bf0
+    digest: sha256:64ecbe3a95c8afd3f51e682d16ab2babaa3916f850502f238428b52143512c7c
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300
