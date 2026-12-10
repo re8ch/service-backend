@@ -1383,6 +1383,7 @@ rules:
   resources:
   - deployments
   resourceNames:
+  - ops-lens
   - re8ch-fair-value-controller
   - re8ch-grafana
   - re8ch-grafana-postgresql
