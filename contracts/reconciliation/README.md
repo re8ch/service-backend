@@ -15,6 +15,11 @@ provider workflow failing is not itself a failed RE8CH reconciliation. A real
 RE8CH consumer failure is still a customer incident, attributed to its observed
 dependency rather than hidden by a healthy provider badge.
 
+Independent 8i and biziops supplier relationships are declared in
+[the supplier/consumer registry](../supplier-consumers/README.md). RE8CH consumes
+both; Atlantic consumes 8i only. Their provider workflows are display-only in
+customer reconciliation, just like the network provider.
+
 `pillars-infra/network-gitops` owns network delivery. Its status is display-only
 in this repository's README/Pages. Its release receipts must not dispatch a
 customer reconcile or open/close a service-backend reconcile incident. Shared

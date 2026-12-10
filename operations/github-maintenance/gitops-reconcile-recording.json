@@ -32,16 +32,8 @@
       "workflow": "storage-reconcile.yml"
     },
     {
-      "repository": "8iops/agent-gitops",
-      "workflow": "agent-runtime-reconcile.yml"
-    },
-    {
       "repository": "siren-observer/observability-gitops",
       "workflow": "observability-metering-reconcile.yml"
-    },
-    {
-      "repository": "re8ch/identity-gitops",
-      "workflow": "identity-access-reconcile.yml"
     }
   ],
   "externalStatus": [
@@ -50,6 +42,21 @@
       "workflow": "networking-reconcile.yml",
       "mode": "display-only",
       "incidentAuthority": "source-repository"
+    },
+    {
+      "repository": "8iops/agent-gitops",
+      "workflow": "agent-runtime-reconcile.yml",
+      "mode": "display-only",
+      "incidentAuthority": "source-repository"
+    },
+    {
+      "repository": "biziops/identity-gitops",
+      "workflow": "identity-access-reconcile.yml",
+      "mode": "display-only",
+      "incidentAuthority": "source-repository",
+      "aliases": [
+        "re8ch/identity-gitops"
+      ]
     }
   ]
 }

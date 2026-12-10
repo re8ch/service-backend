@@ -14,6 +14,10 @@
 <tr><th scope="row">RE8CH / re8ch</th><td><a href="https://pillars-infra.github.io/network-gitops/customer-status/index.json"><img alt="Pillars RE8CH 原生回执" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fre8ch-native.json"></a></td><td>Unknown：未公开报告</td></tr>
 <tr><th scope="row">Atlantic / re8ch-atlantic</th><td><a href="https://pillars-infra.github.io/network-gitops/customer-status/index.json"><img alt="Pillars Atlantic 原生回执" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fatlantic-native.json"></a></td><td>Unknown：未公开报告</td></tr>
 </tbody></table>
+<h3>应用供应商消费关系</h3>
+<table><thead><tr><th scope="col">消费者集群</th><th scope="col">8i</th><th scope="col">biziops Identity</th></tr></thead><tbody><tr><th scope="row">RE8CH</th><td>已声明消费者</td><td>已声明消费者</td></tr><tr><th scope="row">Atlantic</th><td>已声明消费者；独立对账待建立</td><td>未订阅</td></tr></tbody></table>
+<p>Identity 源码仓库仍为 re8ch/identity-gitops，迁往 biziops 的计划尚未执行。客户实例配置与数据将抽离至客户私有托管，不搬入公开供应商源码。声明不代表部署或消费健康。</p>
+<p><a href="https://github.com/re8ch/service-backend/blob/main/contracts/supplier-consumers/README.md">供应商与客户数据迁移边界</a></p>
 <p>Atlantic 尚无 service-backend 独立部署合同，自己的 reconcile 为未配置，不能引用主集群 badge。</p>
 <p><a href="https://pillars-infra.github.io/network-gitops/#customers">供应商报告说明</a> · <a href="https://github.com/re8ch/service-backend#cluster-status">README 各域状态</a></p>
 </section>
