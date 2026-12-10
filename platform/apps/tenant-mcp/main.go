@@ -910,6 +910,7 @@ func main() {
 	defer stop()
 	go s.watchCatalog(shutdown)
 	go s.runAgentCustodyExpiry(shutdown)
+	startManagedAgentNetwork(shutdown)
 	failures := make(chan error, 2)
 	go func() { failures <- adminServer.ListenAndServe() }()
 	go func() { failures <- httpServer.ListenAndServe() }()
