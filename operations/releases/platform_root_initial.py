@@ -80,11 +80,22 @@ EXISTING_TARGETS={'initial-agent-town-codex-access':(SUPERVISOR_BINDING,'supervi
 
 class Executor(SharedExecutor):
     """The shared executor with one fixed policy's existing-object precondition."""
+    def with_audit(self, objects, operation, *, artifact_digest=None):
+        audited=SharedExecutor.with_audit(objects,operation,artifact_digest=artifact_digest)
+        if getattr(self,'initial_profile',None)==ACTIVATION_PROFILE:
+            self.activation_audited_objects=audited
+            self.activation_audited_operation=operation['operationId']
+            self.activation_boundary_complete=False
+        return audited
+
     def apply(self, objects, field_manager, dry_run, force_objects=None, require_existing=False):
         profile=getattr(self,'initial_profile',None)
         if profile==ACTIVATION_PROFILE:
-            from cube_network_activation_access import apply_boundary
-            objects=apply_boundary(self,objects,dry_run,field_manager)
+            from cube_network_activation_access import apply_boundary,apply_reconcile_slice
+            if dry_run:
+                objects=apply_boundary(self,objects,True,field_manager)
+            else:
+                objects=apply_reconcile_slice(self,objects,field_manager)
         if profile in WORKER_PROFILES:
             from tenant_api_worker_access import verify
             if not getattr(self,'worker_dependencies',None):raise ValueError('existing worker dependency proof required')
@@ -196,6 +207,8 @@ def objects(profile):
         'labels':{'delivery.re8ch.com/state':'accepted','delivery.re8ch.com/authority-domain':'platform-root'}}}
     if profile==ACTIVATION_PROFILE:
         state['data']={'executor-guard.json':json.dumps({'policy':'typed-json-patch-ownership-v2','guardSourceDigest':digest((ROOT/'operations/releases/network_ownership.py').read_bytes())},sort_keys=True,separators=(',',':'))}
+    if profile==ACTIVATION_PROFILE:
+        state['data']['activation-executor.json']=json.dumps({name:digest((ROOT/'operations/releases'/name).read_bytes()) for name in ('cube_network_activation_access.py','activation_zero_write_recovery.py','platform_root_initial.py')},sort_keys=True,separators=(',',':'))
     if profile==CUSTOMER_ARTIFACT_PROFILE:
         from network_customer_artifact_projection import journal_object
         state=journal_object()
@@ -386,7 +399,13 @@ def readback(executor, profile, expected_uids=None):
             if live.get('spec')!=desired['spec'] or live['metadata']['uid']!=getattr(executor,'broker_policy_uid',None):
                 raise ValueError('fixed broker network policy differs or was replaced')
         if desired['kind']=='ConfigMap' and 'data' in desired:
-            if live.get('data')!=desired['data'] or live.get('binaryData'):
+            actual_data=live.get('data')
+            if profile==ACTIVATION_PROFILE and meta['name']==state_configmap_name('platform-root-'+profile):
+                allowed=set(desired['data'])|{'accepted-state.json','initial-existing-activation.json','last-result.json'}
+                exact=isinstance(actual_data,dict) and not set(actual_data)-allowed and all(actual_data.get(k)==v for k,v in desired['data'].items())
+            else:
+                exact=actual_data==desired['data']
+            if not exact or live.get('binaryData'):
                 raise ValueError('initial controller code bytes differ')
         if desired['kind']=='Secret' and live.get('data',{})!=desired.get('data',{}):
             raise ValueError('initial Secret custody changed')
@@ -436,7 +455,10 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
             from crd_ownership_handoff import execute as handoff_execute
             return handoff_execute(executor,plan,contract(profile),root)
         if (root/'in-flight.json').exists():
-            raise ValueError('prior initial outcome requires audited reconciliation; do not retry')
+            if profile!=ACTIVATION_PROFILE or not (root/'zero-write-recovery.json').is_file():
+                raise ValueError('prior initial outcome requires audited reconciliation; do not retry')
+            from activation_zero_write_recovery import consume
+            root=consume(root,plan,executor,objects(profile))
         value=contract(profile);release=value['metadata']['name'];namespace=value['spec']['target']['namespace']
         state_name=state_configmap_name(release)
         original=None
@@ -675,7 +697,7 @@ def environment(values):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command',choices=['generate','check','compile','validate','plan','apply','finalize-plan','finalize'])
+    parser.add_argument('command',choices=['generate','check','compile','validate','plan','apply','finalize-plan','finalize','activation-recover-plan','activation-recover'])
     parser.add_argument('--profile',choices=PROFILES)
     parser.add_argument('--output',type=Path)
     parser.add_argument('--artifact',type=Path)
@@ -701,6 +723,18 @@ def main():
             artifact=Path(temporary)/'artifact'
             artifact.mkdir(mode=0o700)
             subprocess.run(['gitops','artifact','pull',REGISTRY+args.profile+'@'+args.digest,'--output',str(artifact)],check=True)
+            if args.command in {'activation-recover-plan','activation-recover'}:
+                if args.profile!=ACTIVATION_PROFILE or (args.command=='activation-recover' and not args.plan_hash):
+                    parser.error('fixed activation recovery and exact recovery plan hash required')
+                executor=Executor();executor.initial_profile=ACTIVATION_PROFILE
+                verified_source(args.revision,args.publisher_run)
+                plan=prepare(args.profile,args.digest,args.revision,args.publisher_run,args.approval_ref,args.ownership_ref,artifact,executor)
+                root=STATE_ROOT/ACTIVATION_PROFILE
+                from activation_zero_write_recovery import authorize
+                with (STATE_ROOT/'native-owner.lock').open('a+') as lock:
+                    fcntl.flock(lock.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+                    result=authorize(root,plan,executor,objects(ACTIVATION_PROFILE),args.plan_hash if args.command=='activation-recover' else None)
+                print(json.dumps(result,sort_keys=True));return
             if args.command in {'finalize-plan','finalize'}:
                 print(json.dumps(finalization(args.profile,args.digest,args.revision,args.publisher_run,args.approval_ref,args.ownership_ref,
                     artifact,args.executor_revision,args.plan_hash if args.command=='finalize' else None),sort_keys=True))

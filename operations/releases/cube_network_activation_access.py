@@ -120,6 +120,36 @@ def apply_boundary(executor,objects,dry_run,field_manager):
     return [d for d in objects if not (d['kind']=='ValidatingAdmissionPolicy' and d['metadata']['name']==POLICY) and (dry_run or d not in boundary)]
 
 
+def apply_reconcile_slice(executor,objects,field_manager):
+    # Shared reconcile dispatches one identity at a time. The boundary transition
+    # needs the complete inventory from this same validated, audited operation.
+    from unified_bundle import object_identity
+    inventory=getattr(executor,'activation_audited_objects',None)
+    if inventory is None:
+        # Direct batch callers remain supported, but a singleton cannot invent
+        # the missing policy or borrow an earlier operation's desired objects.
+        inventory=objects
+    expected={object_identity(d):d for d in inventory}
+    if len(expected)!=11 or any(object_identity(d) not in expected or canonical(d)!=canonical(expected[object_identity(d)]) for d in objects):
+        raise ValueError('activation reconcile slice lacks its exact validated full inventory')
+    names={POLICY,'cube-network-activation-release-boundary'}
+    boundary=[d for d in inventory if d['kind'] in {'ValidatingAdmissionPolicy','ValidatingAdmissionPolicyBinding'} and d['metadata']['name'] in names]
+    if len(boundary)!=3:
+        raise ValueError('activation reconcile requires all three fixed boundary identities')
+    if not getattr(executor,'activation_boundary_complete',False):
+        apply_boundary(executor,inventory,False,field_manager)
+        executor.activation_boundary_refs={object_identity(d):get(executor,d['kind'],d['metadata']['name'])['metadata']['uid'] for d in boundary}
+        for desired in boundary:
+            desired['metadata']['uid']=executor.activation_boundary_refs[object_identity(desired)]
+        executor.activation_boundary_complete=True
+    refs=executor.activation_boundary_refs
+    for desired in boundary:
+        live=get(executor,desired['kind'],desired['metadata']['name'])
+        if live['metadata']['uid']!=refs[object_identity(desired)] or (normalized_spec(live) if desired['kind']=='ValidatingAdmissionPolicy' else live['spec'])!=desired['spec']:
+            raise ValueError('activation boundary changed during singleton reconciliation')
+    return [d for d in objects if object_identity(d) not in refs]
+
+
 def initialize_state(executor):
     state=get(executor,'ConfigMap',STATE,NAMESPACE)
     if state.get('data') or state.get('binaryData'):
