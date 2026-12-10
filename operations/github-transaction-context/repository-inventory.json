@@ -188,6 +188,21 @@
       "evidence": "catalog membership only; live repository audit pending"
     },
     {
+      "repository": "biziops/identity-gitops",
+      "localAuthority": "repository AGENTS.md and .github creation scaffolding",
+      "approvedProject": "declared by repository-local Issue/PR context",
+      "relationships": "partial",
+      "enforcement": "blocked",
+      "capabilities": {
+        "issueContext": "available",
+        "pullRequestContext": "available",
+        "projectContext": "available",
+        "immutableRevision": "available",
+        "runtimeEvidenceLink": "available"
+      },
+      "evidence": "re8ch/identity-gitops#99; required check waits for approved cross-organization Project-read identity"
+    },
+    {
       "repository": "biziops/re8ch-corporate-site",
       "localAuthority": "gap: repository authority not yet audited",
       "approvedProject": "gap: approved Project and fallback not yet declared",
@@ -531,21 +546,6 @@
         "runtimeEvidenceLink": "missing"
       },
       "evidence": "catalog membership only; live repository audit pending"
-    },
-    {
-      "repository": "re8ch/identity-gitops",
-      "localAuthority": "repository AGENTS.md and .github creation scaffolding",
-      "approvedProject": "declared by repository-local Issue/PR context",
-      "relationships": "partial",
-      "enforcement": "blocked",
-      "capabilities": {
-        "issueContext": "available",
-        "pullRequestContext": "available",
-        "projectContext": "available",
-        "immutableRevision": "available",
-        "runtimeEvidenceLink": "available"
-      },
-      "evidence": "re8ch/identity-gitops#99; required check waits for approved cross-organization Project-read identity"
     },
     {
       "repository": "re8ch/jjklive",

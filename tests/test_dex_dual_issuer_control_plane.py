@@ -103,7 +103,7 @@ def test_all_control_planes_share_supabase_authentication():
     external = {
         'delivery-products': ('re8ch/delivery-products-gitops', '1431915128', '283958313'),
         'agent-runtime': ('8iops/agent-gitops', '1435935941', '334604670'),
-        'identity-access': ('re8ch/identity-gitops', '1423312101', '283958313'),
+        'identity-access': ('biziops/identity-gitops', '1423312101', '334604683'),
         'observability-metering': ('siren-observer/observability-gitops', '1423312205', '334604879'),
         'networking': ('pillars-infra/network-gitops', '1435935851', '334604858'),
     }
@@ -253,7 +253,7 @@ def test_autonomous_domain_reconcilers_are_exact_github_hosted_routes():
     expressions = [' '.join(item['expression'].split()) for item in github['claimValidationRules']]
     routes = {
         'agent-runtime': ('8iops/agent-gitops', 'agent-runtime-reconcile.yml', 'public'),
-        'identity-access': ('re8ch/identity-gitops', 'identity-access-reconcile.yml', 'public'),
+        'identity-access': ('biziops/identity-gitops', 'identity-access-reconcile.yml', 'public'),
         'observability-metering': ('siren-observer/observability-gitops', 'observability-metering-reconcile.yml', 'public'),
     }
     for domain, (repository, workflow, visibility) in routes.items():

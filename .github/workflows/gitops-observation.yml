@@ -19,9 +19,7 @@ jobs:
         include:
           - {owner: re8ch, repo: service-backend, workflow: main-domain-reconcile.yml}
           - {owner: strata-silica, repo: storage-gitops, workflow: storage-reconcile.yml}
-          - {owner: 8iops, repo: agent-gitops, workflow: agent-runtime-reconcile.yml}
           - {owner: siren-observer, repo: observability-gitops, workflow: observability-metering-reconcile.yml}
-          - {owner: re8ch, repo: identity-gitops, workflow: identity-access-reconcile.yml}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - id: app

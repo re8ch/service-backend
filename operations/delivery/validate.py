@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Validate the steady-state delivery authority."""
 
+import json
 from pathlib import Path
 
 import yaml
@@ -18,6 +19,8 @@ def main() -> None:
     assert spec["writer"] == "bounded-cloud-ssa"
     assert spec["runtimeAuthority"] == "kubernetes"
     assert spec["objectOwnership"] == "single-active-writer"
+    assert spec["supplierConsumersRef"] == "contracts/supplier-consumers/registry.json"
+    suppliers = json.loads((ROOT / spec["supplierConsumersRef"]).read_text())["suppliers"]
     assert set(spec["domains"]) == {
         "agent-runtime",
         "identity-access",
@@ -27,7 +30,17 @@ def main() -> None:
     repositories = set()
     environments = set()
     for name, domain in spec["domains"].items():
-        assert set(domain) == ({"repository", "ref", "workflow", "environment", "productOwnership"} if name == "networking" else {"repository", "ref", "workflow", "environment"}), name
+        fields = {"repository", "ref", "workflow", "environment"}
+        if name == "networking":
+            fields.add("productOwnership")
+        if name in {"agent-runtime", "identity-access"}:
+            fields.add("supplier")
+            assert domain["supplier"] in suppliers, name
+            supplier = suppliers[domain["supplier"]]
+            assert supplier["domain"] == name, name
+            # A planned migration destination never becomes current authority.
+            assert domain["repository"] == "https://github.com/" + supplier["repository"], name
+        assert set(domain) == fields, name
         if name == "networking":
             product = domain["productOwnership"]
             assert product["writer"] == "pillars-installer"
