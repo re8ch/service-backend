@@ -424,6 +424,13 @@ domains:
     tests:
       - tests/test_payment_postgrest_resources.py
       - tests/test_supabase_billing_stack.py
+  atlantic:
+    paths:
+      - clusters/re8ch-atlantic/**
+    roots:
+      - clusters/re8ch-atlantic
+    tests:
+      - tests/test_kustomize_render.py
 
 # Inputs of standalone CI checks. Shared/unknown changes enable every check.
 # These declarations narrow execution, not ownership or required status checks.
