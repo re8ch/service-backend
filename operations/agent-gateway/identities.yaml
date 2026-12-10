@@ -1,0 +1,39 @@
+# Who may make the enterprise Apps act, and how far.
+#
+# Authentication is always a token: the caller's GitHub token (github.actor of
+# the gateway dispatch, or the PR author for the scheduled broker). Emails are
+# display labels for people reading history; they never grant anything.
+# Edit this file through a PR; the gateway and the merge broker read it from main.
+apiVersion: coordination.re8ch.com/agent-identities/v1alpha1
+kind: AgentIdentities
+
+groups:
+  owner:
+    description: Enterprise owner. Requests pass directly; GitHub rulesets still apply.
+    merge: direct          # merge now unless a check already failed
+  internal-agent:
+    description: Re8ch-run agents with their own token.
+    merge: when-green      # merge only when every check on the head SHA passed
+  external-agent:
+    description: Outside agents and collaborators. May open PRs only.
+    merge: never
+
+identities:
+  - name: harry
+    email: harry@re8ch.com
+    github: Woomou
+    group: owner
+    # OIDC identities (Dex) that act as this person through the gateway service.
+    # oidc:
+    #   - {issuer: https://dex.re8ch.com, subject: "<sub claim>"}
+
+# Agents get their own entry, e.g.:
+#  - name: claude-code
+#    email: claude@agents.re8ch.com      # label only
+#    github: re8ch-agent-claude-unused   # placeholder; agents call the gateway service with OIDC
+#    group: internal-agent
+#    oidc:
+#      - {issuer: https://dex.re8ch.com, subject: "<sub claim of the agent's Dex client>"}
+
+# Anyone not listed above.
+default_group: external-agent

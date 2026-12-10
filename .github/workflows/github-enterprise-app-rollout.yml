@@ -1,0 +1,65 @@
+name: GitHub enterprise App rollout
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: inventory reads only; plan shows what apply would change; apply installs/widens to all repositories
+        required: true
+        default: inventory
+        type: choice
+        options: [inventory, plan, apply]
+      apps:
+        description: Comma-separated App slugs to install on all repositories (plan/apply)
+        required: false
+        default: re8ch-enterprise-delivery,re8ch-enterprise-collaboration,re8ch-enterprise-security,re8ch-enterprise-governance
+        type: string
+      organizations:
+        description: Comma-separated organizations (empty = every installable enterprise organization)
+        required: false
+        default: ''
+        type: string
+
+permissions: {contents: read}
+
+concurrency:
+  group: github-enterprise-app-rollout
+  cancel-in-progress: false
+
+jobs:
+  rollout:
+    if: github.actor == 'Woomou' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Inventory, plan or apply enterprise App installations
+        env:
+          GOVERNANCE_APP_ID: ${{ vars.RE8CH_ENTERPRISE_GOVERNANCE_APP_ID }}
+          GOVERNANCE_PRIVATE_KEY: ${{ secrets.RE8CH_ENTERPRISE_GOVERNANCE_APP_PRIVATE_KEY }}
+          DELIVERY_APP_ID: ${{ vars.RE8CH_ENTERPRISE_DELIVERY_APP_ID }}
+          DELIVERY_PRIVATE_KEY: ${{ secrets.RE8CH_ENTERPRISE_DELIVERY_APP_PRIVATE_KEY }}
+          ROLLOUT_MODE: ${{ inputs.mode }}
+          ROLLOUT_APPS: ${{ inputs.apps }}
+          ROLLOUT_ORGANIZATIONS: ${{ inputs.organizations }}
+          ROLLOUT_REPORT: ${{ runner.temp }}/enterprise-app-rollout.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GOVERNANCE_KEY_FILE="${RUNNER_TEMP}/governance-app-key.pem"
+          export DELIVERY_KEY_FILE="${RUNNER_TEMP}/delivery-app-key.pem"
+          trap 'shred -u "${GOVERNANCE_KEY_FILE}" "${DELIVERY_KEY_FILE}" 2>/dev/null || true' EXIT
+          umask 077
+          printf '%s' "${GOVERNANCE_PRIVATE_KEY}" > "${GOVERNANCE_KEY_FILE}"
+          printf '%s' "${DELIVERY_PRIVATE_KEY}" > "${DELIVERY_KEY_FILE}"
+          unset GOVERNANCE_PRIVATE_KEY DELIVERY_PRIVATE_KEY
+          python3 operations/github-enterprise-apps/rollout.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: enterprise-app-rollout
+          path: ${{ runner.temp }}/enterprise-app-rollout.json
+          if-no-files-found: ignore
