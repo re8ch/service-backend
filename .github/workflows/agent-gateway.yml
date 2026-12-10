@@ -1,0 +1,75 @@
+name: Agent gateway
+
+# The caller authenticates with its own GitHub token when it dispatches this
+# workflow; GitHub records it as github.actor. identities.yaml maps that login
+# to a group. The App token is minted here and never leaves the job.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Gateway action
+        required: true
+        default: merge
+        type: choice
+        options: [merge]
+      repository:
+        description: owner/name of the target repository
+        required: true
+        type: string
+      pull_request:
+        description: Pull request number
+        required: true
+        type: number
+      head_sha:
+        description: Exact 40-character PR head SHA
+        required: true
+        type: string
+
+permissions: {contents: read}
+
+concurrency:
+  group: agent-gateway-${{ inputs.repository }}-${{ inputs.pull_request }}
+  cancel-in-progress: false
+
+jobs:
+  act:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          persist-credentials: false
+      - run: python -m pip install 'PyYAML>=6.0.2'
+      - name: Resolve the target organization
+        id: target
+        env:
+          REPOSITORY: ${{ inputs.repository }}
+        run: |
+          set -euo pipefail
+          [[ "${REPOSITORY}" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]] || { echo "bad repository" >&2; exit 1; }
+          echo "owner=${REPOSITORY%%/*}" >> "$GITHUB_OUTPUT"
+          echo "name=${REPOSITORY#*/}" >> "$GITHUB_OUTPUT"
+      - id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        env:
+          NODE_USE_ENV_PROXY: '1'
+        with:
+          app-id: ${{ vars.RE8CH_ENTERPRISE_DELIVERY_APP_ID }}
+          private-key: ${{ secrets.RE8CH_ENTERPRISE_DELIVERY_APP_PRIVATE_KEY }}
+          owner: ${{ steps.target.outputs.owner }}
+          repositories: ${{ steps.target.outputs.name }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-checks: write
+      - name: Authorize the caller and act
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GATEWAY_ACTOR: ${{ github.actor }}
+          GATEWAY_ACTION: ${{ inputs.action }}
+          GATEWAY_REPOSITORY: ${{ inputs.repository }}
+          GATEWAY_PULL_REQUEST: ${{ inputs.pull_request }}
+          GATEWAY_HEAD_SHA: ${{ inputs.head_sha }}
+          BROKER_BOT_LOGIN: ${{ steps.app-token.outputs.app-slug }}[bot]
+        run: python operations/agent-gateway/gateway.py
