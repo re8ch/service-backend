@@ -52309,7 +52309,7 @@ spec:
   commit: 7036d6c546ee28281ed956dd9c649f3972e7ea1c
   github:
     installationId: "171153917"
-  imageDigest: sha256:459e5c72a9163514ad85c226cd84f61614a155712b1c5c94bf3ed8a1a97f8138
+  imageDigest: sha256:8c4ca8d3897398a4cf32b95b940a1b4b27831edcb342a86df8163c66ac9a0fb3
   limits:
     maxExamples: 25
     maxRequests: 500
@@ -52455,7 +52455,7 @@ spec:
   commit: 7036d6c546ee28281ed956dd9c649f3972e7ea1c
   github:
     installationId: "171153917"
-  imageDigest: sha256:459e5c72a9163514ad85c226cd84f61614a155712b1c5c94bf3ed8a1a97f8138
+  imageDigest: sha256:8c4ca8d3897398a4cf32b95b940a1b4b27831edcb342a86df8163c66ac9a0fb3
   limits:
     maxExamples: 3
     maxRequests: 200
