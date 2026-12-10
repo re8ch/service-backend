@@ -1,10 +1,10 @@
 apiVersion: delivery.re8ch.com/v1alpha1
 kind: DomainRelease
 module: platform/observability/production
-codename: spectrum-silver
+codename: viewport-silver
 bundle:
   url: oci://registry.re8ch.com/gitops-controlplane/platform-observability-production
-  digest: sha256:bea2e1dcb2ed9e37a697aaf6571738a3b585ceac59f73d3bdb6bf37239d8d277
+  digest: sha256:967b7244ebb6ed6ed44b39de89e065bbff4a8bd553c61c8ff810f8ae7476dfe9
   signature: github-attestation
   identity: https://github.com/re8ch/service-backend/.github/workflows/domain-oci-release.yml@refs/heads/main
   issuer: https://token.actions.githubusercontent.com

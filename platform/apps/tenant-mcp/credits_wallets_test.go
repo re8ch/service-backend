@@ -29,7 +29,7 @@ func TestCreditsWalletsUseCallerToken(t *testing.T) {
 		case "/rpc/credits_wallets":
 			requested = true
 			writeJSON(w, http.StatusOK, map[string]any{"wallets": []map[string]any{{"ownerKind": "personal", "balance": 42}}})
-		case "/rpc/upsert_my_codex_session_agent":
+		case "/rpc/upsert_my_codex_session_agent", "/rpc/upsert_my_session_agent", "/rpc/record_my_agent_activity":
 			writeJSON(w, http.StatusOK, map[string]any{"agent_ref": "codex-fixture"})
 		default:
 			t.Errorf("wallet RPC used unexpected path %q", r.URL.Path)

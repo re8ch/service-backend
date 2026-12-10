@@ -28,10 +28,11 @@ reported Pillars version, Kubernetes minor/distribution and node count.
 | Cluster | service-backend reconciliation | Pillars Network deployment | Cluster (Pillars / Kubernetes / nodes) |
 | --- | --- | --- | --- |
 | **RE8CH** (`re8ch`) | [![RE8CH main reconcile](https://github.com/re8ch/service-backend/actions/workflows/main-domain-reconcile.yml/badge.svg?branch=main)](https://github.com/re8ch/service-backend/actions/workflows/main-domain-reconcile.yml?query=branch%3Amain) | [![Pillars RE8CH native receipt](https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fre8ch-native.json)](https://pillars-infra.github.io/network-gitops/#customers) | [![RE8CH usage](https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fre8ch-usage.json)](https://pillars-infra.github.io/network-gitops/#customers) |
-| **Atlantic** (`re8ch-atlantic`) | — | [![Pillars Atlantic native receipt](https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fatlantic-native.json)](https://pillars-infra.github.io/network-gitops/#customers) | [![Atlantic usage](https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fatlantic-usage.json)](https://pillars-infra.github.io/network-gitops/#customers) |
+| **Atlantic** (`re8ch-atlantic`) | [![Atlantic reconcile](https://github.com/re8ch/service-backend/actions/workflows/atlantic-reconcile.yml/badge.svg?branch=main)](https://github.com/re8ch/service-backend/actions/workflows/atlantic-reconcile.yml?query=branch%3Amain) | [![Pillars Atlantic native receipt](https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fatlantic-native.json)](https://pillars-infra.github.io/network-gitops/#customers) | [![Atlantic usage](https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fatlantic-usage.json)](https://pillars-infra.github.io/network-gitops/#customers) |
 
-Atlantic has no service-backend deployment contract; its network is reconciled
-by the Pillars installer on the cluster itself.
+Atlantic reconciles independently from `clusters/re8ch-atlantic/` through
+`atlantic-reconcile`, triggered only by changes there (plus a daily drift check).
+Its network is reconciled by the Pillars installer on the cluster itself.
 
 ### Independent suppliers and migration
 

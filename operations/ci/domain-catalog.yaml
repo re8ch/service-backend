@@ -139,6 +139,7 @@ domains:
       - .devcontainer/**
       - operations/developer-context/**
       - operations/github-policy-reviewer/**
+      - operations/github-agent-merge/**
       - clusters/re8ch/components/gitops-events/**
       - clusters/re8ch/components/gitops-receipts/**
       - catalogs/**
@@ -166,6 +167,7 @@ domains:
       - clusters/re8ch/flux-federation
     tests:
       - tests/test_github_policy_reviewer.py
+      - tests/test_github_agent_merge_broker.py
       - tests/test_workspace_controller.py
       - tests/test_workspace_mirror.py
       - tests/test_declarations.py
@@ -424,6 +426,14 @@ domains:
     tests:
       - tests/test_payment_postgrest_resources.py
       - tests/test_supabase_billing_stack.py
+  atlantic:
+    theme: waypoints
+    paths:
+      - clusters/re8ch-atlantic/**
+    roots:
+      - clusters/re8ch-atlantic
+    tests:
+      - tests/test_kustomize_render.py
 
 # Inputs of standalone CI checks. Shared/unknown changes enable every check.
 # These declarations narrow execution, not ownership or required status checks.

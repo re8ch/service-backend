@@ -1,0 +1,190 @@
+"""Fail-closed tests for the agent merge broker."""
+
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+PATH = Path(__file__).resolve().parents[1] / "operations/github-agent-merge/broker.py"
+SPEC = importlib.util.spec_from_file_location("github_agent_merge_broker", PATH)
+broker = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(broker)
+
+REPO = "pillars-infra/cluster-website"
+BOT = "re8ch-enterprise-delivery[bot]"
+
+
+class FakeAPI:
+    def __init__(self):
+        self.posts = []
+        self.puts = []
+        self.pr = {
+            "number": 7, "draft": False, "state": "open", "title": "Fix thing",
+            "created_at": "2026-12-11T00:00:00Z", "labels": [],
+            "base": {"ref": "main"},
+            "head": {"sha": "abc", "ref": "claude/fix-thing", "repo": {"full_name": REPO}},
+            "user": {"login": "Woomou"}, "mergeable_state": "clean",
+        }
+        self.commits = [{"commit": {"verification": {"verified": True}}}]
+        self.suites = [
+            {"app": {"slug": "github-actions"}, "status": "completed"},
+            {"app": {"slug": "re8ch-enterprise-governance"}, "status": "queued"},
+        ]
+        self.runs = [{"name": "test", "status": "completed", "conclusion": "success"},
+                     {"name": "lint", "status": "completed", "conclusion": "skipped"}]
+        self.statuses = []
+        self.reviews = []
+        self.merge_result = {"merged": True}
+
+    def pages(self, path):
+        if path == "/installation/repositories":
+            return [{"full_name": REPO, "owner": {"login": "pillars-infra"},
+                     "default_branch": "main", "archived": False, "disabled": False}]
+        if path.endswith("pulls?state=open"):
+            return [self.pr]
+        if path.endswith("/commits"):
+            return self.commits
+        if path.endswith("/reviews"):
+            return self.reviews
+        raise AssertionError(path)
+
+    def get(self, path):
+        if "/check-suites" in path:
+            return {"check_suites": self.suites}
+        if "/check-runs" in path:
+            return {"total_count": len(self.runs), "check_runs": self.runs}
+        if path.endswith("/status"):
+            return {"statuses": self.statuses}
+        if path.endswith("/pulls/7"):
+            return self.pr
+        raise AssertionError(path)
+
+    def request(self, path, *, method="GET", data=None):
+        if method == "POST":
+            self.posts.append((path, data))
+            return {}
+        if method == "PUT":
+            self.puts.append((path, data))
+            return self.merge_result if path.endswith("/merge") else {}
+        raise AssertionError((method, path))
+
+    @property
+    def approvals(self):
+        return [d for p, d in self.posts if p.endswith("/reviews")]
+
+    @property
+    def merges(self):
+        return [d for p, d in self.puts if p.endswith("/merge")]
+
+    @property
+    def checks(self):
+        return [d for p, d in self.posts if p.endswith("/check-runs")]
+
+
+def run(api, **kwargs):
+    return broker.run(api, "pillars-infra", bot_login=BOT, **kwargs)
+
+
+def test_green_agent_pr_is_approved_and_merged_at_exact_sha():
+    api = FakeAPI()
+    assert run(api) == 1
+    assert api.approvals[0]["commit_id"] == "abc"
+    assert api.merges == [{"sha": "abc", "merge_method": "squash", "commit_title": "Fix thing (#7)"}]
+    assert api.checks[0]["conclusion"] == "success"
+
+
+def test_dry_run_writes_nothing():
+    api = FakeAPI()
+    assert run(api, dry_run=True) == 0
+    assert api.posts == [] and api.puts == []
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda api: api.pr.update(draft=True),
+    lambda api: api.pr["head"].update(ref="feature/human"),
+    lambda api: api.pr.update(created_at="2026-12-01T00:00:00Z"),
+    lambda api: api.pr.update(labels=[{"name": "hold"}]),
+    lambda api: api.pr["base"].update(ref="release"),
+])
+def test_unselected_prs_are_untouched(mutate):
+    api = FakeAPI()
+    mutate(api)
+    assert run(api) == 0
+    assert api.posts == [] and api.puts == []
+
+
+def test_label_opts_in_old_human_branch():
+    api = FakeAPI()
+    api.pr.update(created_at="2026-01-01T00:00:00Z", labels=[{"name": "automerge"}])
+    api.pr["head"]["ref"] = "feature/x"
+    assert run(api) == 1
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda api: api.pr["user"].update(login="outsider"),
+    lambda api: api.pr["head"].update(repo={"full_name": "fork/cluster-website"}),
+    lambda api: api.commits[0]["commit"]["verification"].update(verified=False),
+    lambda api: api.reviews.append({"user": {"login": "x"}, "state": "CHANGES_REQUESTED"}),
+    lambda api: api.runs.append({"name": "e2e", "status": "completed", "conclusion": "failure"}),
+    lambda api: api.statuses.append({"state": "error"}),
+])
+def test_untrusted_or_failing_pr_is_rejected(mutate):
+    api = FakeAPI()
+    mutate(api)
+    assert run(api) == 0
+    assert api.merges == [] and api.approvals == []
+    assert api.checks[0]["conclusion"] == "failure"
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda api: api.suites.__setitem__(0, {"app": {"slug": "github-actions"}, "status": "in_progress"}),
+    lambda api: api.suites.pop(0),
+    lambda api: api.runs.append({"name": "build", "status": "queued", "conclusion": None}),
+    lambda api: api.statuses.append({"state": "pending"}),
+])
+def test_running_ci_waits(mutate):
+    api = FakeAPI()
+    mutate(api)
+    assert run(api) == 0
+    assert api.merges == []
+    assert api.checks[0]["status"] == "in_progress"
+
+
+def test_own_previous_failure_does_not_block():
+    api = FakeAPI()
+    api.runs.append({"name": broker.CHECK_NAME, "status": "completed", "conclusion": "failure"})
+    assert run(api) == 1
+
+
+def test_behind_branch_is_updated_not_merged():
+    api = FakeAPI()
+    api.pr["mergeable_state"] = "behind"
+    assert run(api) == 0
+    assert api.merges == []
+    assert api.puts[0][0].endswith("/update-branch")
+
+
+def test_head_change_during_evaluation_aborts():
+    api = FakeAPI()
+    original = api.get
+    api.get = lambda path: {**api.pr, "head": {**api.pr["head"], "sha": "new"}} if path.endswith("/pulls/7") else original(path)
+    assert run(api) == 0
+    assert api.merges == []
+
+
+def test_refused_merge_is_reported_not_counted():
+    api = FakeAPI()
+    api.merge_result = {"merged": False, "message": "Required status check missing"}
+    assert run(api) == 0
+
+
+def test_existing_approval_on_same_sha_is_not_duplicated():
+    api = FakeAPI()
+    api.reviews.append({"user": {"login": BOT}, "state": "APPROVED", "commit_id": "abc"})
+    assert run(api) == 1
+    assert api.approvals == []
+
+
+def test_wrong_organization_fails_closed():
+    with pytest.raises(ValueError):
+        broker.run(FakeAPI(), "re8ch")

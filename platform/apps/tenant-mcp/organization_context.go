@@ -110,7 +110,8 @@ func contextRPCURL(name string) string {
 	environment := "IDENTITY_REST_URL"
 	fallback := "http://supabase-identity-rest-ro.supabase-identity.svc:3000"
 	switch name {
-	case "select_active_organization", "upsert_my_codex_session_agent", "end_my_codex_session_agent", "prune_expired_codex_session_agents":
+	case "select_active_organization", "upsert_my_codex_session_agent", "end_my_codex_session_agent", "prune_expired_codex_session_agents",
+		"upsert_my_session_agent", "record_my_agent_activity":
 		environment = "IDENTITY_REST_RW_URL"
 		fallback = "http://supabase-identity-rest.supabase-identity.svc:3000"
 	}

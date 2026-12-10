@@ -28,6 +28,7 @@ resources:
 - ledger-service-catalog.yaml
 - agent-town-presence.yaml
 - codex-session-presence.yaml
+- agent-activity-ledger.yaml
 - agent-federation-channels.yaml
 - agent-federation-dispatch.yaml
 - agent-session-bootstrap.yaml
