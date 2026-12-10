@@ -1,0 +1,52 @@
+name: Agent gateway key seal
+
+# Encrypts the Delivery App private key to the cluster's SOPS age recipient
+# (.sops.yaml) and prints only the encrypted Secret manifest, which a PR then
+# commits as clusters/re8ch/secrets/agent-gateway-delivery-app.sops.yaml.
+# Only the cluster's age identity can decrypt it. Decision: Neo, 2026-12-10.
+on:
+  workflow_dispatch:
+
+permissions: {contents: read}
+
+jobs:
+  seal:
+    if: github.actor == 'Woomou' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Install pinned sops
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 4 --retry-all-errors --connect-timeout 10 --max-time 600 \
+            https://github.com/getsops/sops/releases/download/v3.13.1/sops-v3.13.1.linux.amd64 -o "$RUNNER_TEMP/sops"
+          echo "620a9d7e3352ababeca6908cea24a6e8b14ce89a448ddbd3f94f1ef3398f470a  $RUNNER_TEMP/sops" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/sops"
+      - name: Encrypt the key to the cluster recipient
+        env:
+          APP_ID: ${{ vars.RE8CH_ENTERPRISE_DELIVERY_APP_ID }}
+          PRIVATE_KEY: ${{ secrets.RE8CH_ENTERPRISE_DELIVERY_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          plain="clusters/re8ch/secrets/agent-gateway-delivery-app.sops.yaml"
+          trap 'shred -u "$plain" 2>/dev/null || true' EXIT
+          python3 - "$plain" <<'PY'
+          import json, os, sys
+          key = os.environ["PRIVATE_KEY"]
+          assert "PRIVATE KEY" in key, "unexpected key material"
+          doc = {"apiVersion": "v1", "kind": "Secret", "type": "Opaque",
+                 "metadata": {"name": "agent-gateway-delivery-app", "namespace": "agent-gateway"},
+                 "stringData": {"app-id": os.environ["APP_ID"], "private-key.pem": key}}
+          open(sys.argv[1], "w").write(json.dumps(doc))
+          PY
+          "$RUNNER_TEMP/sops" --encrypt --input-type json --output-type yaml --in-place "$plain"
+          grep -q 'ENC\[AES256_GCM' "$plain"
+          if grep -q 'PRIVATE KEY' "$plain"; then echo "plaintext leaked" >&2; exit 1; fi
+          echo "----- BEGIN SEALED MANIFEST -----"
+          cat "$plain"
+          echo "----- END SEALED MANIFEST -----"

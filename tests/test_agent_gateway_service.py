@@ -144,3 +144,29 @@ def test_bad_requests_refused_without_minting(service, body):
 def test_committed_identities_still_load():
     data = server.identities.load()
     assert server.identities.resolve_oidc(data, ISSUER, "anything") is None
+
+
+def test_stdlib_rsa_matches_cryptography():
+    from cryptography.hazmat.primitives import serialization
+    rsa_lite = oidc.rsa_pkcs1
+    for fmt in (serialization.PrivateFormat.TraditionalOpenSSL, serialization.PrivateFormat.PKCS8):
+        pem = KEY.private_bytes(serialization.Encoding.PEM, fmt, serialization.NoEncryption()).decode()
+        n, d = rsa_lite.private_key_from_pem(pem)
+        assert n == KEY.public_key().public_numbers().n
+        sig = rsa_lite.sign(n, d, b"hello")
+        assert sig == KEY.sign(b"hello", padding.PKCS1v15(), hashes.SHA256())
+        assert rsa_lite.verify(n, 65537, b"hello", sig)
+        assert not rsa_lite.verify(n, 65537, b"hellO", sig)
+        assert not rsa_lite.verify(n, 65537, b"hello", sig[:-1] + bytes([sig[-1] ^ 1]))
+
+
+def test_app_jwt_is_verifiable(tmp_path):
+    from cryptography.hazmat.primitives import serialization
+    key_file = tmp_path / "k.pem"
+    key_file.write_bytes(KEY.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
+                                           serialization.NoEncryption()))
+    jwt = server.app_jwt("123", str(key_file))
+    head, body, sig = jwt.split(".")
+    KEY.public_key().verify(base64.urlsafe_b64decode(sig + "=" * (-len(sig) % 4)), f"{head}.{body}".encode(),
+                            padding.PKCS1v15(), hashes.SHA256())
+    assert json.loads(base64.urlsafe_b64decode(body + "==="))["iss"] == "123"
