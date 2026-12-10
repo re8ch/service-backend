@@ -425,6 +425,7 @@ domains:
       - tests/test_payment_postgrest_resources.py
       - tests/test_supabase_billing_stack.py
   atlantic:
+    theme: waypoints
     paths:
       - clusters/re8ch-atlantic/**
     roots:
