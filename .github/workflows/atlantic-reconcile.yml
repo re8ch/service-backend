@@ -1,0 +1,67 @@
+name: atlantic-reconcile
+# Atlantic's own reconcile. Independent of main-domain-reconcile (re8ch):
+# it runs only for changes under clusters/re8ch-atlantic/ and a daily drift check.
+on:
+  push:
+    branches: [main]
+    paths: ['clusters/re8ch-atlantic/**', '.github/workflows/atlantic-reconcile.yml']
+  pull_request:
+    paths: ['clusters/re8ch-atlantic/**', '.github/workflows/atlantic-reconcile.yml']
+  schedule:
+    - cron: '41 2 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: atlantic-reconcile
+  cancel-in-progress: false
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415 # v4
+        with: {version: v1.33.1}
+      - run: kubectl kustomize clusters/re8ch-atlantic > "$RUNNER_TEMP/atlantic.yaml"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: atlantic-desired-${{ github.run_id }}
+          path: ${{ runner.temp }}/atlantic.yaml
+          retention-days: 30
+  reconcile:
+    needs: render
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release-reconciler-atlantic
+    permissions: {contents: read, id-token: write}
+    env:
+      EXECUTOR_AUDIENCE: https://kube-api.atlantic.re8ch.com/release-reconciler-atlantic
+      ATLANTIC_API_SERVER: '${{ vars.ATLANTIC_KUBE_API_SERVER }}'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415 # v4
+        with: {version: v1.33.1}
+      - name: Server-side apply Atlantic desired state
+        env:
+          KUBE_API_CA: '${{ secrets.ATLANTIC_KUBE_API_CA_PEM }}'
+        run: |
+          set -euo pipefail
+          if [[ -z "$ATLANTIC_API_SERVER" || -z "$KUBE_API_CA" ]]; then
+            echo "::error::Atlantic executor identity is not bootstrapped (set ATLANTIC_KUBE_API_SERVER and ATLANTIC_KUBE_API_CA_PEM on environment release-reconciler-atlantic)"
+            exit 1
+          fi
+          printf '%s' "$KUBE_API_CA" > "$RUNNER_TEMP/atlantic-ca.crt"
+          curl -fsS --get -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" --data-urlencode "audience=$EXECUTOR_AUDIENCE" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL" > "$RUNNER_TEMP/oidc.json"
+          token="$(jq -r .value "$RUNNER_TEMP/oidc.json")"; echo "::add-mask::$token"; rm "$RUNNER_TEMP/oidc.json"
+          export KUBECONFIG="$RUNNER_TEMP/atlantic.kubeconfig"
+          kubectl config set-cluster re8ch-atlantic --server="$ATLANTIC_API_SERVER" --certificate-authority="$RUNNER_TEMP/atlantic-ca.crt" --embed-certs=true
+          kubectl config set-credentials atlantic-reconciler --token="$token"
+          kubectl config set-context atlantic --cluster=re8ch-atlantic --user=atlantic-reconciler
+          kubectl config use-context atlantic
+          kubectl auth whoami
+          kubectl kustomize clusters/re8ch-atlantic > "$RUNNER_TEMP/atlantic.yaml"
+          kubectl apply --server-side --field-manager=atlantic-reconcile --dry-run=server -f "$RUNNER_TEMP/atlantic.yaml"
+          kubectl apply --server-side --field-manager=atlantic-reconcile -f "$RUNNER_TEMP/atlantic.yaml"
