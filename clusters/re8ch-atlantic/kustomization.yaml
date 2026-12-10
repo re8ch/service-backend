@@ -1,0 +1,11 @@
+# Desired state owned by service-backend for the Atlantic cluster (re8ch-atlantic).
+# Reconciled only by .github/workflows/atlantic-reconcile.yml, and only when files
+# under clusters/re8ch-atlantic/ change (plus a daily drift check). It never
+# shares a writer, identity or verdict with clusters/re8ch.
+#
+# Pillars Network resources are NOT declared here: the Pillars installer on the
+# Atlantic control plane reconciles them itself.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- executor-rbac.yaml
