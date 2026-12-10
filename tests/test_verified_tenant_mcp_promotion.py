@@ -152,8 +152,8 @@ def test_runtime_uses_successful_crypto_verifier_before_policy(monkeypatch, tmp_
     assert not output.exists()
 
 
-@pytest.mark.parametrize("corrupt_target", [False, True])
-def test_actual_copy_step_runs_only_pull_tag_push_and_content_proof(tmp_path, corrupt_target):
+@pytest.mark.parametrize("corrupt_target,daemon_api", [(False, "1.47"), (True, "1.47"), (False, "1.41")])
+def test_actual_copy_step_runs_only_pull_tag_push_and_content_proof(tmp_path, corrupt_target, daemon_api):
     workflow = yaml.safe_load((ROOT / ".github/workflows/tenant-mcp-harbor-promote.yml").read_text())
     shell = next(s["run"] for s in workflow["jobs"]["promote"]["steps"] if s.get("id") == "promotion")
     helper = tmp_path / "operations/releases/verify_tenant_mcp_promotion.py"
@@ -177,13 +177,14 @@ if a[:3]==['buildx','imagetools','inspect']:
  elif a[3].startswith('registry.re8ch.com/'): print((root/'target.json').read_text())
  else: print((root/'manifest.json').read_text())
 elif a[:2]==['image','inspect']: print((root/'local.json').read_text())
+elif a[0]=='version': print(os.environ['DAEMON_API'])
 elif a[0] not in ['pull','tag','push']: raise SystemExit('unexpected command')
 ''')
     docker.chmod(0o755)
     timeout = bin_dir / "timeout"; timeout.write_text('#!/bin/sh\nshift; shift; shift; exec "$@"\n'); timeout.chmod(0o755)
     env = {**os.environ, "PATH": str(bin_dir)+os.pathsep+os.environ["PATH"], "FIXTURE_ROOT": str(tmp_path),
            "SOURCE_REPOSITORY": promotion.SOURCE_REPOSITORY, "TARGET_REPOSITORY": promotion.TARGET_REPOSITORY,
-           "SOURCE_DIGEST": DIGEST, "TARGET_DIGEST": TARGET, "GITHUB_SHA": PROMOTION, "GITHUB_RUN_ID": "123", "GITHUB_OUTPUT": str(tmp_path/"github-output")}
+           "SOURCE_DIGEST": DIGEST, "TARGET_DIGEST": TARGET, "GITHUB_SHA": PROMOTION, "GITHUB_RUN_ID": "123", "GITHUB_OUTPUT": str(tmp_path/"github-output"), "DAEMON_API": daemon_api}
     result = subprocess.run(["bash", "-c", shell], cwd=tmp_path, env=env, capture_output=True, text=True)
     assert result.returncode == (1 if corrupt_target else 0), result.stderr
     calls = [json.loads(line) for line in (tmp_path/"commands.jsonl").read_text().splitlines()]
@@ -193,7 +194,12 @@ elif a[0] not in ['pull','tag','push']: raise SystemExit('unexpected command')
     assert "docker buildx imagetools inspect" not in (ROOT / ".github/workflows/tenant-mcp-harbor-promote.yml").read_text()
     assert ["pull", "--platform", "linux/amd64", promotion.SOURCE_REPOSITORY+"@"+CHILD] in calls
     assert ["tag", promotion.SOURCE_REPOSITORY+"@"+CHILD, promotion.TARGET_REPOSITORY+":promotion-123"] in calls
-    assert ["push", "--platform", "linux/amd64", promotion.TARGET_REPOSITORY+":promotion-123"] in calls
+    pushes = [c for c in calls if c[0] == "push"]
+    if daemon_api == "1.41":
+        # Old daemons (R640 publisher) reject `push --platform`; the local image is already single-platform.
+        assert pushes == [["push", promotion.TARGET_REPOSITORY+":promotion-123"]]
+    else:
+        assert pushes == [["push", "--platform", "linux/amd64", promotion.TARGET_REPOSITORY+":promotion-123"]]
     assert not any(c[:3] == ["buildx", "imagetools", "create"] or c[0] == "build" for c in calls)
     receipt = tmp_path/"tenant-mcp-harbor-promotion.json"
     if corrupt_target: assert not receipt.exists()
