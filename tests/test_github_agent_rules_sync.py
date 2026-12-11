@@ -44,3 +44,23 @@ def test_claude_without_import_gets_block_and_symlinks_are_left_alone():
 def test_service_backend_agents_carries_current_block():
     text = (Path(__file__).resolve().parents[1] / "AGENTS.md").read_text(encoding="utf-8")
     assert sync.upsert(text, RULES) == text
+
+
+def test_empty_repository_is_skipped_not_an_error():
+    class EmptyAPI:
+        def pages(self, path, key=None):
+            return [{"full_name": "re8ch/empty", "owner": {"login": "re8ch"}, "archived": False,
+                     "fork": False, "size": 0, "pushed_at": "2026-12-01T00:00:00Z", "default_branch": "main"}]
+
+    original = sync.sync_repo
+
+    def boom(api, repo, rules, apply):
+        raise sync.rollout.HTTPError(409, '{"message":"Git Repository is empty."}')
+
+    sync.sync_repo = boom
+    try:
+        sync.rollout.Client = lambda token, scheme: EmptyAPI()
+        results = sync.run({"re8ch": "t"}, ["re8ch"], RULES, True, 0)
+    finally:
+        sync.sync_repo = original
+    assert results == [{"repo": "re8ch/empty", "action": "empty"}]
