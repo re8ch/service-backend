@@ -5973,7 +5973,7 @@ data:
         token_endpoint_auth_method, redirect_uris, grant_types,
         client_name, client_uri
       ) values (
-        v_id, v_hash, 'dynamic', p_client_type,
+        v_id, v_hash, 'dynamic', p_client_type::auth.oauth_client_type,
         coalesce(p_token_endpoint_auth_method,
           case when p_client_type = 'public' then 'none' else 'client_secret_basic' end),
         v_redirects, 'authorization_code,refresh_token', btrim(p_name), p_client_uri
@@ -6087,7 +6087,7 @@ data:
     commit;
 kind: ConfigMap
 metadata:
-  name: supabase-oauth-application-runtime-v2
+  name: supabase-oauth-application-runtime-v3
   namespace: supabase-identity
 ---
 apiVersion: v1
@@ -17222,7 +17222,7 @@ spec:
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: supabase-oauth-application-runtime-v2
+  name: supabase-oauth-application-runtime-v3
   namespace: supabase-identity
 spec:
   backoffLimit: 4
@@ -17264,7 +17264,7 @@ spec:
         value: pg-re8ch
       volumes:
       - configMap:
-          name: supabase-oauth-application-runtime-v2
+          name: supabase-oauth-application-runtime-v3
         name: sql
   ttlSecondsAfterFinished: 604800
 ---
