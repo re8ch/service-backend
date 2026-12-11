@@ -9,7 +9,9 @@ def validate(path):
     contract = yaml.safe_load(Path(path).read_text())
     authority = json.loads((ROOT / 'operations/releases/supplier-product-authority.json').read_text())
     if (contract['metadata']['name'] in authority['retiredReleaseIds']
-            or contract['spec'].get('authorityDomain') in authority['retiredAuthorityDomains']):
+            or contract['spec'].get('authorityDomain') in authority['retiredAuthorityDomains']
+            or set(contract['spec'].get('authorization', {}).get('objectNames', []))
+                & set(authority.get('retiredObjectNames', []))):
         raise ValueError('product publication belongs to ' + authority['owner'])
 
 def validate_bootstrap(profile):

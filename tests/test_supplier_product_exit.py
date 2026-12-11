@@ -35,3 +35,13 @@ def test_backend_cannot_regrant_supplier_bootstrap_authority(profile):
 
 def test_unrelated_metal_bootstrap_remains_available():
     guard.validate_bootstrap('tenant-platform-access')
+
+
+@pytest.mark.parametrize('name', ['birfucate-metering', 'birfucate-metering-discovery'])
+def test_backend_cannot_republish_metering_under_another_release_id(tmp_path, name):
+    import yaml
+    path = tmp_path / 'renamed.yaml'
+    path.write_text(yaml.safe_dump({'metadata': {'name': 'renamed-legacy-chart'},
+        'spec': {'authorization': {'objectNames': [name]}}}))
+    with pytest.raises(ValueError, match='biziops/identity-gitops'):
+        guard.validate(path)
