@@ -93,6 +93,20 @@ def superseded_generated_configmap(identity: str, allowed: set[str]) -> bool:
     return False
 
 
+def abort_site(error: BaseException) -> dict:
+    """Locate an abort by code position only: never message text, argv or streams."""
+    frames = []
+    trace = error.__traceback__
+    while trace is not None:
+        code = trace.tb_frame.f_code
+        if Path(code.co_filename).name == Path(__file__).name:
+            frames.append(f"{code.co_name}:{trace.tb_lineno}")
+        trace = trace.tb_next
+    category = getattr(error, "category", None)
+    return {"type": type(error).__name__, "category": category if category in REJECTION_CATEGORIES else None,
+            "frames": frames[-6:]}
+
+
 def rejection_category(message: str) -> str:
     """Map untrusted command diagnostics to one stable, non-sensitive class."""
     value = message.lower()
@@ -1076,6 +1090,7 @@ def main() -> int:
     except Exception as error:
         # Never serialize exception argv, captured streams or rejected input values.
         result = cli_failure_result(operation, started, error)
+        print("Executor abort site: " + json.dumps(abort_site(error), sort_keys=True), file=sys.stderr)
         print(json.dumps(result, sort_keys=True))
         return 1
     print(json.dumps(result, sort_keys=True))
