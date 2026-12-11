@@ -184,6 +184,20 @@ def test_head_change_during_evaluation_aborts():
     assert api.merges == []
 
 
+@pytest.mark.parametrize("changed", [
+    {"labels": [{"name": "hold"}]},
+    {"labels": [{"name": "do-not-merge"}]},
+    {"base": {"ref": "other"}},
+    {"head": {"sha": "abc", "ref": "codex/changed", "repo": None}},
+])
+def test_fresh_hold_or_changed_base_or_repository_stops_all_mutations(changed):
+    api = FakeAPI()
+    get = api.get
+    api.get = lambda path: {**api.pr, **changed} if path.endswith("/pulls/7") else get(path)
+    assert run(api) == 0
+    assert not api.puts and not api.approvals
+
+
 def test_refused_merge_is_reported_not_counted():
     api = FakeAPI()
     api.merge_result = {"merged": False, "message": "Required status check missing"}
@@ -195,6 +209,44 @@ def test_existing_approval_on_same_sha_is_not_duplicated():
     api.reviews.append({"user": {"login": BOT}, "state": "APPROVED", "commit_id": "abc"})
     assert run(api) == 1
     assert api.approvals == []
+
+
+def test_delivery_authored_rules_pr_merges_without_forbidden_self_review():
+    api = FakeAPI()
+    api.pr["user"]["login"] = BOT
+    assert run(api) == 1
+    assert api.approvals == []
+    assert len(api.merges) == 1
+
+
+def test_delivery_authorship_does_not_bypass_ci_or_required_human_review():
+    for failing_ci in (True, False):
+        api = FakeAPI()
+        api.pr["user"]["login"] = BOT
+        if failing_ci:
+            api.runs[0]["conclusion"] = "failure"
+        else:
+            api.rules = [{"type": "pull_request", "parameters": {"required_approving_review_count": 1}}]
+        assert run(api) == 0
+        assert not api.approvals and not api.merges
+
+
+def test_one_review_api_failure_does_not_starve_other_prs_or_report_success(capsys):
+    api = FakeAPI()
+    second = {**api.pr, "number": 8}
+    pages, get, request = api.pages, api.get, api.request
+    api.pages = lambda path: [api.pr, second] if path.endswith("pulls?state=open") else pages(path)
+    api.get = lambda path: second if path.endswith("/pulls/8") else get(path)
+    def failing_review(path, *, method="GET", data=None):
+        if path.endswith("/pulls/7/reviews") and method == "POST":
+            raise RuntimeError("fixture review API refusal")
+        return request(path, method=method, data=data)
+    api.request = failing_review
+    with pytest.raises(RuntimeError, match=r"1 PR API failure.*merged=1"):
+        run(api)
+    assert len(api.merges) == 1
+    assert any(path.endswith("/pulls/8/merge") for path, _ in api.puts)
+    assert "fixture review API refusal" in capsys.readouterr().out
 
 
 def test_wrong_organization_fails_closed():
@@ -231,3 +283,52 @@ def test_zero_approval_ruleset_still_merges():
 
 def test_every_enterprise_organization_is_allowlisted():
     assert {"pillars-infra", "re8ch", "8iops", "compocv", "expCEO"} <= broker.ALLOWED_ORGS
+
+
+def test_read_only_policy_identity_enables_delivery_without_granting_it_administration():
+    delivery, policy = FakeAPI(), FakeAPI()
+    delivery.rules = RuntimeError("Delivery has no administration permission")
+    assert run(delivery, policy_api=policy) == 1
+    assert delivery.approvals and delivery.merges
+    assert not policy.posts and not policy.puts
+
+
+def test_unreadable_governance_never_falls_back_to_delivery(capsys):
+    delivery, policy = FakeAPI(), FakeAPI()
+    policy.rules = RuntimeError("policy identity unavailable")
+    assert run(delivery, policy_api=policy) == 0
+    assert not delivery.approvals and not delivery.merges
+    assert "cannot read the branch review requirement" in capsys.readouterr().out
+
+
+def test_governance_required_human_review_still_blocks():
+    delivery, policy = FakeAPI(), FakeAPI()
+    policy.classic_reviews = {"required_approving_review_count": 1}
+    assert run(delivery, policy_api=policy) == 0
+    assert not delivery.approvals and not delivery.merges
+
+
+@pytest.mark.parametrize("path,method,data", [
+    ("/repos/a/b/pulls/1/merge", "PUT", {}),
+    ("/repos/a/b/rules/branches/main", "POST", None),
+    ("/repos/a/b/rules/branches/main", "GET", {"anything": True}),
+    ("/installation/repositories", "GET", None),
+    ("/repos/a/b/contents/AGENTS.md", "GET", None),
+])
+def test_policy_credential_cannot_be_used_outside_read_only_policy_endpoints(path, method, data):
+    with pytest.raises(ValueError):
+        broker.PolicyGitHub("fixture").request(path, method=method, data=data)
+
+
+@pytest.mark.parametrize("path", [
+    "/repos/a/b/rules/branches/main",
+    "/repos/a/b/branches/main/protection/required_pull_request_reviews",
+])
+def test_policy_client_allows_only_the_expected_reads(monkeypatch, path):
+    calls = []
+    def read(self, requested, *, method="GET", data=None):
+        calls.append((requested, method, data))
+        return {"fixture": True}
+    monkeypatch.setattr(broker.GitHub, "request", read)
+    assert broker.PolicyGitHub("fixture").get(path) == {"fixture": True}
+    assert calls == [(path, "GET", None)]

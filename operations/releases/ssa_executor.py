@@ -15,6 +15,7 @@ import fcntl
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -63,6 +64,47 @@ def accepted_contract_migration(contract_digest: str, manifest: dict, operation:
 
 
 REJECTION_CATEGORIES = {"forbidden", "conflict", "invalid", "not-found", "timeout", "rejected"}
+
+
+GENERATED_SUFFIX = re.compile(r"^(?P<base>[a-z0-9][a-z0-9.-]*)-[a-z0-9]{10}$")
+
+
+def superseded_generated_configmap(identity: str, allowed: set[str]) -> bool:
+    """Allow pruning an older kustomize hash-suffixed ConfigMap.
+
+    A configMapGenerator rename changes only the 10-character content hash, so
+    the stale name can never appear in an allowlist compiled from the new
+    inventory. Only a core ConfigMap in the same namespace whose base name has a
+    currently deletion-authorized hash-suffixed sibling qualifies.
+    """
+    parts = identity.split("/")
+    if len(parts) != 4 or parts[0] != "core" or parts[1] != "ConfigMap":
+        return False
+    stale = GENERATED_SUFFIX.match(parts[3])
+    if not stale:
+        return False
+    for candidate in allowed:
+        other = candidate.split("/")
+        if len(other) != 4 or other[:3] != parts[:3] or other[3] == parts[3]:
+            continue
+        current = GENERATED_SUFFIX.match(other[3])
+        if current and current.group("base") == stale.group("base"):
+            return True
+    return False
+
+
+def abort_site(error: BaseException) -> dict:
+    """Locate an abort by code position only: never message text, argv or streams."""
+    frames = []
+    trace = error.__traceback__
+    while trace is not None:
+        code = trace.tb_frame.f_code
+        if Path(code.co_filename).name == Path(__file__).name:
+            frames.append(f"{code.co_name}:{trace.tb_lineno}")
+        trace = trace.tb_next
+    category = getattr(error, "category", None)
+    return {"type": type(error).__name__, "category": category if category in REJECTION_CATEGORIES else None,
+            "frames": frames[-6:]}
 
 
 def rejection_category(message: str) -> str:
@@ -546,9 +588,15 @@ class Executor:
                 return False, "; ".join(failures)[:512]
             self.sleeper(min(5, max(0, deadline - time.monotonic())))
 
-    def delete_bound(self, ref: dict) -> None:
-        """One CAS deletion; never refresh preconditions or retry a changed name."""
-        if not isinstance(ref.get("uid"), str) or not ref["uid"]:
+    def delete_bound(self, ref: dict, field_manager: str | None = None) -> None:
+        """One CAS deletion; never refresh preconditions or retry a changed name.
+
+        Accepted state written before UIDs were recorded may prune an object
+        only when the live object carries this release's own SSA field
+        manager; its live UID and resourceVersion then bind the deletion.
+        """
+        legacy = not isinstance(ref.get("uid"), str) or not ref["uid"]
+        if legacy and not field_manager:
             raise Rejected("legacy accepted object has no UID; explicit reapply/adoption required")
         api, kind, name = ref["apiVersion"], ref["kind"], ref["name"]
         namespace = ref.get("namespace")
@@ -566,6 +614,8 @@ class Executor:
         path = "/".join(parts)
         argv = ["kubectl", "get", kind + ("." + api.split("/", 1)[0] if "/" in api else ""), name,
                 "--ignore-not-found", "-o", "json"]
+        if legacy:
+            argv.append("--show-managed-fields")  # kubectl strips managedFields from -o json by default.
         if namespace:
             argv += ["--namespace", namespace]
         observed = self.command(argv).stdout.strip()
@@ -578,6 +628,9 @@ class Executor:
             raise Rejected("deletion identity or version is missing")
         if ref.get("uid") and ref["uid"] != uid:
             raise Rejected("deletion target was replaced")
+        if legacy and not any(entry.get("manager") == field_manager and entry.get("operation") == "Apply"
+                              for entry in metadata.get("managedFields") or []):
+            raise Rejected("legacy accepted object has no UID; explicit reapply/adoption required")
         options = {"apiVersion": "v1", "kind": "DeleteOptions", "propagationPolicy": "Background",
                    "preconditions": {"uid": uid, "resourceVersion": version}}
         self.command(["kubectl", "delete", "--raw=" + path, "-f", "-"], json.dumps(options), timeout=120)
@@ -598,9 +651,9 @@ class Executor:
         refs = {f"{ref['apiVersion'].split('/', 1)[0] if '/' in ref['apiVersion'] else 'core'}/{ref['kind']}/{ref.get('namespace', '_')}/{ref['name']}": ref for ref in previous["objectRefs"]}
         for identity in sorted(stale):
             ref = refs[identity]
-            if identity not in allowed or ref["kind"] in PROTECTED_KINDS or ref["kind"] in set(contract["spec"]["lifecycle"]["protectedKinds"]):
+            if (identity not in allowed and not superseded_generated_configmap(identity, allowed)) or ref["kind"] in PROTECTED_KINDS or ref["kind"] in set(contract["spec"]["lifecycle"]["protectedKinds"]):
                 raise Rejected(f"stale object is not deletion-authorized: {identity}")
-            self.delete_bound(ref)
+            self.delete_bound(ref, field_manager)
 
     def retire_existing_objects(self, contract: dict) -> None:
         paths = {
@@ -1039,6 +1092,7 @@ def main() -> int:
     except Exception as error:
         # Never serialize exception argv, captured streams or rejected input values.
         result = cli_failure_result(operation, started, error)
+        print("Executor abort site: " + json.dumps(abort_site(error), sort_keys=True), file=sys.stderr)
         print(json.dumps(result, sort_keys=True))
         return 1
     print(json.dumps(result, sort_keys=True))
