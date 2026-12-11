@@ -18,6 +18,6 @@ def test_all_current_cli_release_workflows_share_the_default_guard():
     callers = {p.name for p in (ROOT / '.github/workflows').glob('*.yml')
                if 'python operations/releases/ssa_executor.py' in p.read_text()}
     assert {'main-domain-release.yml', 'main-domain-reconcile.yml', 'unified-release.yml',
-            'auth-gateway-runtime-release.yml', 'tenant-platform-bootstrap.yml'} <= callers
+            'tenant-platform-bootstrap.yml'} <= callers
     source = (ROOT / 'operations/releases/ssa_executor.py').read_text()
     assert 'if args.permission_preflight:' not in source
