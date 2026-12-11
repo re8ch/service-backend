@@ -12,7 +12,9 @@
     "auth-gateway-runtime",
     "user-hub-runtime",
     "main-commerce-billing-payments",
-    "main-data-storage-supabase-pg-re8ch"
+    "main-data-storage-supabase-pg-re8ch",
+    "observability-chart-birfucate-metering",
+    "domain-platform-birfucate-metering"
   ],
   "retiredAuthorityDomains": [
     "identity-access"
@@ -25,5 +27,9 @@
     "initial-identity-cli-access",
     "initial-user-hub-access",
     "initial-identity-supplier-transfer"
+  ],
+  "retiredObjectNames": [
+    "birfucate-metering",
+    "birfucate-metering-discovery"
   ]
 }
