@@ -2593,7 +2593,7 @@ rules:
   - supabase-identity-kong-config
   - supabase-identity-privacy-v1
   - supabase-multi-organization-memberships-v1
-  - supabase-oauth-application-runtime-v2
+  - supabase-oauth-application-runtime-v3
   - supabase-oauth-client-gitops-cli-v1
   - supabase-oauth-client-tenant-mcp-v1
   - supabase-oauth-client-toolhive-v1
@@ -3068,6 +3068,16 @@ rules:
   - ops-lens
   - re8ch-fair-value-controller
   - re8ch-node-storage-exporter
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - httproutes
+  resourceNames:
+  - ops-lens-public
   verbs:
   - get
   - patch

@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: supabase-oauth-application-runtime-v2
+  name: supabase-oauth-application-runtime-v3
   namespace: supabase-identity
 data:
   migration.sql: |
@@ -212,7 +212,7 @@ data:
         token_endpoint_auth_method, redirect_uris, grant_types,
         client_name, client_uri
       ) values (
-        v_id, v_hash, 'dynamic', p_client_type,
+        v_id, v_hash, 'dynamic', p_client_type::auth.oauth_client_type,
         coalesce(p_token_endpoint_auth_method,
           case when p_client_type = 'public' then 'none' else 'client_secret_basic' end),
         v_redirects, 'authorization_code,refresh_token', btrim(p_name), p_client_uri
@@ -328,7 +328,7 @@ data:
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: supabase-oauth-application-runtime-v2
+  name: supabase-oauth-application-runtime-v3
   namespace: supabase-identity
 spec:
   backoffLimit: 4
@@ -351,4 +351,4 @@ spec:
           resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {cpu: 250m, memory: 128Mi}}
       volumes:
         - name: sql
-          configMap: {name: supabase-oauth-application-runtime-v2}
+          configMap: {name: supabase-oauth-application-runtime-v3}

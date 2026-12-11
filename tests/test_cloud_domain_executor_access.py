@@ -212,12 +212,12 @@ def test_open_oauth_release_has_exact_configmap_and_route_access():
               for group in rule['apiGroups']
               for resource in rule['resources']
               for name in rule['resourceNames']}
-    assert ('', 'configmaps', 'supabase-oauth-application-runtime-v2',
+    assert ('', 'configmaps', 'supabase-oauth-application-runtime-v3',
             ('get', 'patch', 'update')) in grants
     assert ('gateway.networking.k8s.io', 'httproutes', 'supabase-identity-open-oauth',
             ('get', 'patch', 'update')) in grants
     assert not any(resource in {'secrets', 'roles', 'rolebindings'} and
-                   name in {'supabase-oauth-application-runtime-v2', 'supabase-identity-open-oauth'}
+                   name in {'supabase-oauth-application-runtime-v3', 'supabase-identity-open-oauth'}
                    for _, resource, name, _ in grants)
 
     import json
@@ -296,7 +296,7 @@ def test_supabase_identity_root_seed_is_exact_and_source_locked():
             ('get', 'patch', 'update')) in grants
     assert ('batch', 'jobs', 'supabase-agent-directory-v2',
             ('get', 'patch', 'update')) in grants
-    assert ('batch', 'jobs', 'supabase-oauth-application-runtime-v2',
+    assert ('batch', 'jobs', 'supabase-oauth-application-runtime-v3',
             ('get', 'patch', 'update')) in grants
     assert ('', 'configmaps', 'supabase-agent-town-presence-v1',
             ('get', 'patch', 'update')) in grants
@@ -315,7 +315,7 @@ def test_supabase_identity_root_seed_is_exact_and_source_locked():
                                              'supabase-agent-federation-dispatch-v1',
                                              'supabase-agent-town-presence-v1',
                                              'supabase-codex-session-presence-v1',
-                                             'supabase-oauth-application-runtime-v2',
+                                             'supabase-oauth-application-runtime-v3',
                                              'supabase-oauth-client-gitops-cli-v1']
                and rule['verbs'] == ['get', 'patch', 'update'] for rule in job_rules)
     assert any('resourceNames' not in rule and rule['verbs'] == ['create'] for rule in job_rules)
