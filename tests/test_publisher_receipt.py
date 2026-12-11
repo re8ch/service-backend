@@ -229,6 +229,20 @@ def test_first_signature_interruption_recovers_only_after_exact_payload_check(mo
     assert sum(c[:2]==['cosign','sign'] for c in calls)==1
 
 
+def test_wrapped_original_verification_transport_failure_never_recovers(monkeypatch):
+    calls=[]
+    def forbidden(*a,**kw):
+        pytest.fail('transport failure must not compile, pull or sign')
+    monkeypatch.setattr(receipt,'verify_unsigned_compiled_payload',forbidden)
+    def run(argv,**kwargs):
+        calls.append(argv)
+        if len(calls)==1:return SimpleNamespace(returncode=1,stderr='no matching signatures',stdout='')
+        raise subprocess.CalledProcessError(10,argv,stderr='no matching signatures: Rekor request timeout')
+    with pytest.raises(ValueError,match='original signature verification failed'):
+        receipt.ensure_source_signature(PROFILE,DIGEST,REVISION,run=run)
+    assert len(calls)==2 and all(c[:2]==['cosign','verify'] for c in calls)
+
+
 @pytest.mark.parametrize('ordering',[(1,2),(2,1),(1,1,2),(2,1,2,3),(3,2,1,1)])
 def test_receipt_choice_stable_under_shuffle_duplicates_and_later_attempts(tmp_path,ordering):
     first=predicate(tmp_path)

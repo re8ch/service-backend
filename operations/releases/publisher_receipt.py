@@ -132,7 +132,7 @@ def ensure_source_signature(profile, digest, revision, *, run=subprocess.run):
         try:
             original = run(original_args, text=True, capture_output=True, check=True)
         except subprocess.CalledProcessError as error:
-            if not any(reason in (error.stderr or '').lower() for reason in ('no matching signatures', 'no signatures found')):
+            if 'no signatures found' not in (error.stderr or '').lower():
                 raise ValueError('original signature verification failed; no signing attempted') from error
             verify_unsigned_compiled_payload(profile, digest, revision, run=run)
         else:
