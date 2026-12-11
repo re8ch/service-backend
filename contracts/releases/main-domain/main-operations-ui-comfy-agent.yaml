@@ -39,6 +39,7 @@ spec:
     - core/ConfigMap/comfy-agent/comfyui-agent
     - core/Service/comfy-agent/comfyui-agent
     - core/Service/comfy-agent/comfyui-amd
+    - gateway.networking.k8s.io/HTTPRoute/comfy-agent/agent-rendering
   inventory:
     digest: sha256:781e1da3c56489fc0441ba1f595e29d3ea53af54e66f27069dffdf50d9d6ab46
   lifecycle:

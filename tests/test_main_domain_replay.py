@@ -146,6 +146,7 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
                 'core/ConfigMap/comfy-agent/comfyui-agent',
                 'core/Service/comfy-agent/comfyui-agent',
                 'core/Service/comfy-agent/comfyui-amd',
+                'gateway.networking.k8s.io/HTTPRoute/comfy-agent/agent-rendering',
             ]
         if path.stem == 'main-tenant-runtime-ai-operations':
             expected_objects.append('core/ConfigMap/ai-operations/cloud-cluster-bindings')
@@ -178,6 +179,7 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
                     '--force-object', 'core/ConfigMap/comfy-agent/comfyui-agent',
                     '--force-object', 'core/Service/comfy-agent/comfyui-agent',
                     '--force-object', 'core/Service/comfy-agent/comfyui-amd',
+                    '--force-object', 'gateway.networking.k8s.io/HTTPRoute/comfy-agent/agent-rendering',
                 ]
             if release == 'main-tenant-runtime-ai-operations':
                 expected_args += ['--force-object', 'core/ConfigMap/ai-operations/cloud-cluster-bindings']
