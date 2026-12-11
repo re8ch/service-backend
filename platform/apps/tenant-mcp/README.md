@@ -1,5 +1,11 @@
 # Tenant MCP (Go)
 
+This is the legacy shared runtime and its compatibility implementation. New
+services and missing tool discovery must be resolved through the independently
+owned service and PostgreSQL Catalog publication, authenticated by PG Identity.
+Do not publish or restore this shared runtime to add a service/tool. See the
+[dynamic publication authority](../../../operations/toolhive-catalog/DYNAMIC-PROJECTION.md).
+
 This service replaces the `tenant-api` Python profile, including its MCP tools,
 resources, OAuth token exchange, billing read endpoint, usage ingestion, and
 one-time credential redemption and adoption pages. The `admin-api`, cloud,
@@ -139,7 +145,11 @@ bearer to the read-only identity PostgREST endpoint; the RPC applies wallet
 authorization using `auth.uid()`. Results are Credits units, not currency or
 unpriced usage totals.
 
-The public `/tenant-native/mcp` route remains the ToolHive native aggregate.
+The intended public `/tenant-native/mcp` entry is the ToolHive native aggregate.
+The retained legacy route can still point to a catalog-gateway sidecar of
+tenant-api; a URL or Catalog-backed descriptor does not prove independent
+service routing. Verify the active HTTPRoute, backend and same-identity consumer
+authentication before claiming the handoff is complete.
 Reviewed marketplace plugins use `/tenant-plugin/mcp`, which is served by the
 tenant API's bounded `/plugin/mcp` publication surface.
 
@@ -397,13 +407,14 @@ runner publishes one amd64 GHCR image with provenance and SBOM, then attests its
 immutable digest. Its scoped promotion PR updates
 `operations/releases/tenant-mcp-image.yaml`; automatic promotion copies and
 verifies the same artifact to Harbor with `publisher=cloud`, `copy_only=true`.
-Explicit non-copy mode fails closed before the protected Environment. Runtime
-updates are separate reviewed changes in `8iops/agent-gitops`, using the current
-`agent-runtime-exact-tenant-api-manager` contract. Catalog and PG facade writers
-have independent exact contracts. The lock is build evidence, not a deployment.
-Verify the image digest, deployment readiness, tenant ToolHive canary, billing,
-and credential redemption through the runtime before calling the release
-complete. Rollback is a signed PR restoring the previous image digest.
+Explicit non-copy mode fails closed before the protected Environment. These
+steps produce compatibility build evidence, not permission to deploy the shared
+runtime. Do not use `agent-runtime-exact-tenant-api-manager` to fix a missing tool;
+that legacy release is frozen in Agent GitOps. Catalog and PG facade have
+independent exact contracts. Resolve tool publication in its owning service and
+Catalog revision. A canonical migration must separately prove authentication,
+metadata, callbacks, self-service and accepted-state ownership handoff with real
+consumers. Restoring a prior shared image is not the canonical migration path.
 
 The public HTTP routes and ToolHive backend URL do not change during cutover.
 No credentials or submitted workflow records are committed to Git. Reviewed
