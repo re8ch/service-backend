@@ -156,10 +156,7 @@ type platformNodeExecInput struct {
 var platformResourceName = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,252}$`)
 
 var platformPostgresDatabases = map[string]struct{}{
-	"ledger":         {},
-	"re8ch_identity": {},
-	"re8ch_billing":  {},
-	"re8ch_commerce": {},
+	"ledger": {},
 }
 
 const platformPGRe8chExecutorRoleDigest = "sha256:bda0c24c08c00bb7cb3299edeae4df73560c12fd36182c1ff936ce0c04757551"

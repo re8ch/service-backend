@@ -85,15 +85,6 @@ def test_unknown_receipt_blocks_before_any_executor_write(tmp_path,monkeypatch):
         h.execute(NoWrites(),{},desired(synthetic()),tmp_path)
 
 
-def test_workflow_is_default_off_gateway_only_and_stops_on_failed_handoff():
-    import yaml
-    w=yaml.safe_load((ROOT/'.github/workflows/auth-gateway-runtime-release.yml').read_text())
-    inputs=w.get('on',w.get(True))['workflow_dispatch']['inputs']
-    assert inputs['retire_custody_image_intent']['default'] is False
-    text=(ROOT/'.github/workflows/auth-gateway-runtime-release.yml').read_text()
-    assert '"$RETIRE_CUSTODY_IMAGE_INTENT" == true && "$TARGET" != gateway' in text
-    assert text.index('auth_gateway_custody_handoff.py --objects')<text.index('force_args=()')
-    assert '--force-conflicts' not in (ROOT/'operations/releases/auth_gateway_custody_handoff.py').read_text()
 
 
 class Local(h.Executor):
@@ -336,13 +327,6 @@ def test_real_normal_guard_binds_full_retirement_proof_and_actual_target(real,tm
     with pytest.raises(ValueError,match='retired target'):h.guard_normal_release(e)
 
 
-def test_workflow_refreshes_journal_cas_baseline_after_handoff():
-    text=(ROOT/'.github/workflows/auth-gateway-runtime-release.yml').read_text()
-    guard=text.index('--check-normal-release')
-    fresh=text.index('kubectl get configmap "$STATE_CONFIGMAP"',guard)
-    hydrate=text.index('operation_materialize.py hydrate',fresh)
-    request=text.index('operation_materialize.py request',hydrate)
-    assert guard<fresh<hydrate<request
 
 
 def test_real_api_new_sidecar_only_share_keeps_complete_live_order(real,tmp_path):
@@ -415,16 +399,6 @@ def test_compiler_overlay_changes_only_reviewed_proxy_value_and_binds_signed_pay
     with pytest.raises(ValueError):overlay.verify_receipt(full,canonical_archive,canonical)
 
 
-def test_transition_receipt_is_signed_with_bundle_and_verified_before_handoff():
-    text=(ROOT/'.github/workflows/auth-gateway-runtime-release.yml').read_text()
-    render=text.index('materialize_auth_gateway_handoff.py render')
-    compile=text.index('python operations/releases/unified_bundle.py')
-    finalize=text.index('materialize_auth_gateway_handoff.py finalize-receipt')
-    copy_receipt=text.index('cp "$RUNNER_TEMP/custody-transition-receipt.json" "$RUNNER_TEMP/oci/"')
-    sign=text.index('cosign sign --yes "$immutable"')
-    verify=text.index('materialize_auth_gateway_handoff.py verify-receipt')
-    handoff=text.index('auth_gateway_custody_handoff.py --objects')
-    assert render<compile<finalize<copy_receipt<sign<verify<handoff
 
 
 def test_real_compiler_cli_overlay_receipt_keeps_generic_metadata_bytes(tmp_path):

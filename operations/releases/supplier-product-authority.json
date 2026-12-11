@@ -1,0 +1,21 @@
+{
+  "owner": "biziops/identity-gitops",
+  "retiredBuildWorkflows": [
+    "auth-gateway-image-release.yml",
+    "auth-gateway-release.yml",
+    "auth-gateway-sign.yml",
+    "commerce-go-release.yml",
+    "commerce-go-finish-signature.yml",
+    "auth-gateway-runtime-release.yml"
+  ],
+  "retiredReleaseIds": [
+    "auth-gateway-runtime",
+    "user-hub-runtime",
+    "main-commerce-billing-payments",
+    "main-data-storage-supabase-pg-re8ch"
+  ],
+  "retiredAuthorityDomains": [
+    "identity-access"
+  ],
+  "runtimeActivation": "explicit-successor-handoff-required"
+}
