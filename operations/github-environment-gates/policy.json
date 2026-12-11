@@ -1,0 +1,8 @@
+{
+  "apiVersion": "coordination.re8ch.com/environment-gates/v1alpha1",
+  "kind": "EnvironmentGatePolicy",
+  "decision": "Owner decision 2026-12-11: verbal confirmation only; no human reviewer clicks on deployment Environments. Safety comes from CI, contract validation and compile-sign jobs that run before the gated job, and from deploying only reviewed refs.",
+  "humanReviewers": "none",
+  "deploymentRefs": "keep-existing-policy; when an Environment has none, restrict it to the repository default branch",
+  "keepHumanReview": []
+}
