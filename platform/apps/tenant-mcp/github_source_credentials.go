@@ -58,6 +58,9 @@ func (s *server) registerGitHubSourceCredentialTool(ms *mcp.Server) {
 		if err != nil {
 			return nil, nil, err
 		}
+		if id.Service {
+			return nil, nil, errors.New("Re8ch admin organization context required")
+		}
 		input := githubSourceInput{
 			Action: asString(args, "action"), Repository: asString(args, "repository"),
 			Revision: asString(args, "revision"), Purpose: asString(args, "purpose"),

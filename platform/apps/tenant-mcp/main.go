@@ -81,7 +81,11 @@ func (s *server) skillMCP(id identity) *mcp.Server {
 	s.registerKubernetesTools(ms)
 	s.registerSecretTools(ms)
 	s.registerExposureTools(ms)
-	if !id.Service && id.Tenant == "re8ch" && id.Role == "admin" {
+	// The connector discovers the stable tool schema with its service identity,
+	// then invokes it with the authenticated user's organization context. Publish
+	// the schema to that discovery session as well; the tool handler still rejects
+	// service identities and enforces the exact re8ch admin context on every call.
+	if id.Service || (id.Tenant == "re8ch" && id.Role == "admin") {
 		s.registerGitHubSourceCredentialTool(ms)
 	}
 	if !id.Service && id.Tenant == artcTenant() {
