@@ -4,6 +4,7 @@ import json
 import io
 import contextlib
 import sys
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -187,6 +188,45 @@ def test_missing_source_signature_requires_valid_original_before_signing():
         receipt.ensure_source_signature(PROFILE,DIGEST,REVISION,run=run)
     assert len(calls)==2 and all(c[:2]==['cosign','verify'] for c in calls)
     assert '--certificate-github-workflow-sha' not in calls[1]
+
+
+@pytest.mark.parametrize('mismatch', [False, True])
+def test_unsigned_recovery_compares_published_bytes_to_clean_source(monkeypatch, mismatch):
+    import platform_root_initial
+    import platform_root_bootstrap
+    verified=[]
+    monkeypatch.setattr(platform_root_initial, 'verified_source', lambda revision, run_id, **kw: verified.append(revision))
+    def compile_payload(profile, output):
+        output.mkdir()
+        (output/'release.bundle').write_bytes(b'reviewed bundle')
+        (output/'bundle-metadata.json').write_bytes(b'reviewed metadata')
+    monkeypatch.setattr(platform_root_bootstrap, 'compile_profile', compile_payload)
+    def pull(argv, **kw):
+        assert argv[:3]==['gitops','artifact','pull']
+        assert argv[3]=='oci://'+receipt.REGISTRY+PROFILE+'@'+DIGEST
+        output=Path(argv[-1])
+        (output/'release.bundle').write_bytes(b'different' if mismatch else b'reviewed bundle')
+        (output/'bundle-metadata.json').write_bytes(b'reviewed metadata')
+    if mismatch:
+        with pytest.raises(ValueError, match='differs from clean source'):
+            receipt.verify_unsigned_compiled_payload(PROFILE,DIGEST,REVISION,run=pull)
+    else:
+        receipt.verify_unsigned_compiled_payload(PROFILE,DIGEST,REVISION,run=pull)
+    assert verified==[REVISION]
+
+
+def test_first_signature_interruption_recovers_only_after_exact_payload_check(monkeypatch):
+    calls=[]
+    checked=[]
+    monkeypatch.setattr(receipt,'verify_unsigned_compiled_payload',lambda *a,**kw:checked.append(a))
+    def run(argv,**kwargs):
+        calls.append(argv)
+        if len(calls)==1:return SimpleNamespace(returncode=1,stderr='no matching signatures',stdout='')
+        if len(calls)==2:raise subprocess.CalledProcessError(10,argv,stderr='no signatures found')
+        assert checked==[(PROFILE,DIGEST,REVISION)]
+        return SimpleNamespace(returncode=0,stderr='',stdout=claims())
+    receipt.ensure_source_signature(PROFILE,DIGEST,REVISION,run=run)
+    assert sum(c[:2]==['cosign','sign'] for c in calls)==1
 
 
 @pytest.mark.parametrize('ordering',[(1,2),(2,1),(1,1,2),(2,1,2,3),(3,2,1,1)])
