@@ -60,7 +60,7 @@
                   "$ref": "#/$defs/binding"
                 },
                 "biziops": {
-                  "$ref": "#/$defs/binding"
+                  "$ref": "#/$defs/identityBinding"
                 }
               }
             }
@@ -205,6 +205,30 @@
               "minLength": 1
             }
           }
+        }
+      }
+    },
+    "identityBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "configurationRef",
+        "configurationCustody",
+        "deliveryState",
+        "acceptance"
+      ],
+      "properties": {
+        "configurationRef": {
+          "const": "api/identity/source-lock.json"
+        },
+        "configurationCustody": {
+          "const": "supplier-owned-service-customer-api-binding"
+        },
+        "deliveryState": {
+          "const": "external-supplier-authority"
+        },
+        "acceptance": {
+          "const": "customer-functional-probe-required"
         }
       }
     }
