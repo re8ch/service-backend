@@ -52,7 +52,7 @@ def test_cloud_worker_copy_exception_cannot_expand_authority():
     policy = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(policy)
     assert policy.isolated_worker_copy(path, "promote", document, document["jobs"]["promote"])
-    for case in ("runner", "environment", "branch", "contents", "actions", "trigger", "default", "extra_input", "path", "job"):
+    for case in ("runner", "environment", "branch", "contents", "actions", "trigger", "default", "extra_input", "component", "component_default", "path", "job"):
         candidate = copy.deepcopy(document)
         job = candidate["jobs"]["promote"]
         target, name = path, "promote"
@@ -65,6 +65,8 @@ def test_cloud_worker_copy_exception_cannot_expand_authority():
         if case == "trigger": trigger["push"] = {}
         if case == "default": trigger["workflow_dispatch"]["inputs"]["execute"]["default"] = True
         if case == "extra_input": trigger["workflow_dispatch"]["inputs"]["target"] = {"type": "string"}
+        if case == "component": trigger["workflow_dispatch"]["inputs"]["component"]["options"].append("arbitrary")
+        if case == "component_default": trigger["workflow_dispatch"]["inputs"]["component"]["default"] = "source-broker"
         if case == "path": target = Path(".github/workflows/other.yml")
         if case == "job": name = "deploy"
         assert not policy.isolated_worker_copy(target, name, candidate, job), case
@@ -96,7 +98,35 @@ def test_worker_copy_uses_only_the_reviewed_image_project_publisher():
     assert "secrets.HARBOR_USERNAME" not in path.read_text()
     assert "secrets.HARBOR_PASSWORD" not in path.read_text()
     copy_step = next(step for step in steps if step.get("name") == "Verify, copy, sign and prove immutable identity")
-    assert copy_step["env"]["TARGET_REPOSITORY"] == "registry.re8ch.com/image/re8ch-harbor-supply-chain"
+    assert copy_step["env"]["TARGET_REPOSITORY"] == "${{ steps.lock.outputs.target }}"
+
+
+def test_component_locks_cannot_cross_signer_or_target(tmp_path):
+    spec = importlib.util.spec_from_file_location("supply_chain_component", ROOT / "operations/releases/supply_chain_component.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    original = yaml.safe_load((ROOT / "operations/releases/harbor-supply-chain-worker-image.yaml").read_text())
+    directory = tmp_path / "operations/releases"
+    directory.mkdir(parents=True)
+    (directory / "harbor-supply-chain-worker-image.yaml").write_text(yaml.safe_dump(original))
+    worker = module.reviewed_component(tmp_path, "worker")
+    assert worker["source"] == original["spec"]["source"]
+    assert worker["target"] == "registry.re8ch.com/image/re8ch-harbor-supply-chain"
+    broker = copy.deepcopy(original)
+    broker["metadata"]["name"] = "runtime-source-broker"
+    broker["spec"]["signer"] = module.SOURCE_REPOSITORY + "/.github/workflows/source-broker-release.yaml@refs/heads/main"
+    path = directory / "runtime-source-broker-image.yaml"
+    path.write_text(yaml.safe_dump(broker))
+    assert module.reviewed_component(tmp_path, "source-broker")["target"] == "registry.re8ch.com/image/re8ch-runtime-source-broker"
+    for field, value in [("signer", original["spec"]["signer"]), ("source", "ghcr.io/other@sha256:" + "a" * 64),
+                         ("sourceRevision", "main"), ("issuer", "https://unreviewed.example"), ("releaseRun", "")]:
+        changed = copy.deepcopy(broker)
+        changed["spec"][field] = value
+        path.write_text(yaml.safe_dump(changed))
+        with pytest.raises(ValueError):
+            module.reviewed_component(tmp_path, "source-broker")
+    with pytest.raises(ValueError):
+        module.reviewed_component(tmp_path, "../../worker")
 
 
 @pytest.mark.parametrize("publisher,allowed", [("robot$image+github-tenant-mcp", True), ("admin", False)])
