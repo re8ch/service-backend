@@ -86,7 +86,7 @@ class Client:
                 message = exc.read().decode(errors="replace")[:300]
                 if exc.code < 500 or attempt == attempts - 1:
                     raise HTTPError(exc.code, message) from None
-            except urllib.error.URLError as exc:
+            except (urllib.error.URLError, ConnectionError) as exc:
                 if attempt == attempts - 1:
                     raise RuntimeError(f"{method} {path}: {exc}") from None
             time.sleep(attempt + 1)
