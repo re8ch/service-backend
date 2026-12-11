@@ -140,6 +140,8 @@ domains:
       - operations/developer-context/**
       - operations/github-policy-reviewer/**
       - operations/github-agent-merge/**
+      - operations/github-agent-rules/**
+      - contracts/agent-operating-rules/**
       - clusters/re8ch/components/gitops-events/**
       - clusters/re8ch/components/gitops-receipts/**
       - catalogs/**
@@ -168,6 +170,7 @@ domains:
     tests:
       - tests/test_github_policy_reviewer.py
       - tests/test_github_agent_merge_broker.py
+      - tests/test_github_agent_rules_sync.py
       - tests/test_workspace_controller.py
       - tests/test_workspace_mirror.py
       - tests/test_declarations.py
