@@ -229,11 +229,17 @@ def approve_and_merge(api: GitHub, repo: str, pr: dict, bot_login: str) -> str:
     fresh = api.get(f"/repos/{repo}/pulls/{number}")
     if fresh["state"] != "open" or fresh["draft"] or fresh["head"]["sha"] != sha:
         return "PR changed while evaluating"
+    if (not selected(fresh)[0] or fresh["base"]["ref"] != pr["base"]["ref"]
+            or fresh["head"]["repo"] is None or fresh["head"]["repo"]["full_name"] != repo):
+        return "PR eligibility changed while evaluating"
     if fresh.get("mergeable_state") == "behind":
         api.request(f"/repos/{repo}/pulls/{number}/update-branch", method="PUT", data={"expected_head_sha": sha})
         return "branch behind base; requested update, will merge after checks rerun"
     reviews = api.pages(f"/repos/{repo}/pulls/{number}/reviews")
-    if not any(r["user"]["login"] == bot_login and r["state"] == "APPROVED" and r.get("commit_id") == sha for r in reviews):
+    # Rules-sync PRs are authored by Delivery itself. GitHub forbids self-review;
+    # evaluate() already required zero human approvals before reaching this path.
+    own_pr = fresh["user"]["login"].casefold() == bot_login.casefold()
+    if not own_pr and not any(r["user"]["login"] == bot_login and r["state"] == "APPROVED" and r.get("commit_id") == sha for r in reviews):
         api.request(
             f"/repos/{repo}/pulls/{number}/reviews",
             method="POST",
@@ -251,30 +257,45 @@ def approve_and_merge(api: GitHub, repo: str, pr: dict, bot_login: str) -> str:
     return "merged" if result.get("merged") else f"GitHub refused merge: {result.get('message', 'unknown')}"
 
 
+def process_pr(api: GitHub, repo: dict, pr: dict, identity_data: dict, *,
+               dry_run: bool, bot_login: str, policy_api: GitHub | None) -> int:
+    full_name = repo["full_name"]
+    decision, reason = evaluate(api, repo, pr, identity_data, policy_api=policy_api)
+    if decision == "skip":
+        if selected(pr)[0]:
+            print(f"{full_name}#{pr['number']}: skip: {reason}")
+        return 0
+    print(f"{full_name}#{pr['number']}: {decision}: {reason}")
+    if dry_run:
+        return 0
+    publish_check(api, full_name, pr["head"]["sha"], decision, reason)
+    if decision == "merge":
+        outcome = approve_and_merge(api, full_name, pr, bot_login)
+        print(f"{full_name}#{pr['number']}: {outcome}")
+        return int(outcome == "merged")
+    return 0
+
+
 def run(api: GitHub, organization: str, *, dry_run: bool = False, bot_login: str = "",
         policy_api: GitHub | None = None) -> int:
     if organization not in ALLOWED_ORGS:
         raise ValueError("organization is not allowlisted")
     merged = 0
+    failures = 0
     identity_data = identities.load()
     for repo in api.pages("/installation/repositories"):
         if repo["owner"]["login"] != organization or repo["archived"] or repo["disabled"]:
             continue
         full_name = repo["full_name"]
         for pr in api.pages(f"/repos/{full_name}/pulls?state=open"):
-            decision, reason = evaluate(api, repo, pr, identity_data, policy_api=policy_api)
-            if decision == "skip":
-                if selected(pr)[0]:
-                    print(f"{full_name}#{pr['number']}: skip: {reason}")
-                continue
-            print(f"{full_name}#{pr['number']}: {decision}: {reason}")
-            if dry_run:
-                continue
-            publish_check(api, full_name, pr["head"]["sha"], decision, reason)
-            if decision == "merge":
-                outcome = approve_and_merge(api, full_name, pr, bot_login)
-                print(f"{full_name}#{pr['number']}: {outcome}")
-                merged += outcome == "merged"
+            try:
+                merged += process_pr(api, repo, pr, identity_data, dry_run=dry_run,
+                                     bot_login=bot_login, policy_api=policy_api)
+            except (RuntimeError, subprocess.TimeoutExpired) as exc:
+                failures += 1
+                print(f"{full_name}#{pr['number']}: API failure; no further action on this PR: {exc}")
+    if failures:
+        raise RuntimeError(f"{organization}: {failures} PR API failure(s); merged={merged}; inspect individual outcomes")
     return merged
 
 

@@ -184,6 +184,20 @@ def test_head_change_during_evaluation_aborts():
     assert api.merges == []
 
 
+@pytest.mark.parametrize("changed", [
+    {"labels": [{"name": "hold"}]},
+    {"labels": [{"name": "do-not-merge"}]},
+    {"base": {"ref": "other"}},
+    {"head": {"sha": "abc", "ref": "codex/changed", "repo": None}},
+])
+def test_fresh_hold_or_changed_base_or_repository_stops_all_mutations(changed):
+    api = FakeAPI()
+    get = api.get
+    api.get = lambda path: {**api.pr, **changed} if path.endswith("/pulls/7") else get(path)
+    assert run(api) == 0
+    assert not api.puts and not api.approvals
+
+
 def test_refused_merge_is_reported_not_counted():
     api = FakeAPI()
     api.merge_result = {"merged": False, "message": "Required status check missing"}
@@ -195,6 +209,44 @@ def test_existing_approval_on_same_sha_is_not_duplicated():
     api.reviews.append({"user": {"login": BOT}, "state": "APPROVED", "commit_id": "abc"})
     assert run(api) == 1
     assert api.approvals == []
+
+
+def test_delivery_authored_rules_pr_merges_without_forbidden_self_review():
+    api = FakeAPI()
+    api.pr["user"]["login"] = BOT
+    assert run(api) == 1
+    assert api.approvals == []
+    assert len(api.merges) == 1
+
+
+def test_delivery_authorship_does_not_bypass_ci_or_required_human_review():
+    for failing_ci in (True, False):
+        api = FakeAPI()
+        api.pr["user"]["login"] = BOT
+        if failing_ci:
+            api.runs[0]["conclusion"] = "failure"
+        else:
+            api.rules = [{"type": "pull_request", "parameters": {"required_approving_review_count": 1}}]
+        assert run(api) == 0
+        assert not api.approvals and not api.merges
+
+
+def test_one_review_api_failure_does_not_starve_other_prs_or_report_success(capsys):
+    api = FakeAPI()
+    second = {**api.pr, "number": 8}
+    pages, get, request = api.pages, api.get, api.request
+    api.pages = lambda path: [api.pr, second] if path.endswith("pulls?state=open") else pages(path)
+    api.get = lambda path: second if path.endswith("/pulls/8") else get(path)
+    def failing_review(path, *, method="GET", data=None):
+        if path.endswith("/pulls/7/reviews") and method == "POST":
+            raise RuntimeError("fixture review API refusal")
+        return request(path, method=method, data=data)
+    api.request = failing_review
+    with pytest.raises(RuntimeError, match=r"1 PR API failure.*merged=1"):
+        run(api)
+    assert len(api.merges) == 1
+    assert any(path.endswith("/pulls/8/merge") for path, _ in api.puts)
+    assert "fixture review API refusal" in capsys.readouterr().out
 
 
 def test_wrong_organization_fails_closed():

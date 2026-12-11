@@ -15,6 +15,12 @@ ruleset/classic review-policy checks. The policy client only permits GET on
 those two policy endpoints. It cannot publish checks, approve or merge; those
 writes retain the Delivery identity. Missing/unreadable policy fails closed.
 Selected PRs that are skipped include their reason in the run log.
+For a PR authored by Delivery (such as managed-rule distribution), the broker
+omits the self-review GitHub forbids. It can still merge only after the same
+zero-human-review policy, verified commits and exact-head checks pass.
+An individual PR API failure does not starve later PRs. The run still fails and
+reports its partial merge count, so partial progress is never reported as a
+fully successful organization sweep.
 
 For each open PR, the broker:
 
