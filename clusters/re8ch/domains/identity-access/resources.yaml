@@ -2,6 +2,11 @@
 apiVersion: v1
 kind: Namespace
 metadata:
+  name: agent-gateway
+---
+apiVersion: v1
+kind: Namespace
+metadata:
   labels:
     app.kubernetes.io/part-of: re8ch-saas
     saas.re8ch.com/layer: prod
@@ -98,6 +103,13 @@ spec:
     limits.memory: 12288Mi
     requests.cpu: 1500m
     requests.memory: 4096Mi
+---
+apiVersion: v1
+automountServiceAccountToken: false
+kind: ServiceAccount
+metadata:
+  name: agent-gateway
+  namespace: agent-gateway
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -627,6 +639,893 @@ subjects:
 - kind: ServiceAccount
   name: secretary-cluster-observer
   namespace: re8ch-secretary
+---
+apiVersion: v1
+data:
+  broker.py: |
+    #!/usr/bin/env python3
+    """Approve and merge agent-authored PRs once every check on the exact head passed.
+
+    Runs only from this repository's protected default branch with a short-lived
+    Enterprise Delivery App installation token. It never checks out or executes PR
+    content. GitHub still evaluates every ruleset atomically at merge time, so this
+    broker only removes the human click; it cannot bypass required checks,
+    signatures, linear history or conversation resolution.
+    """
+
+    from __future__ import annotations
+
+    import importlib.util
+    import json
+    import os
+    import re
+    import subprocess
+    import sys
+    import time
+    from pathlib import Path
+
+
+    def _load_identities():
+        path = Path(__file__).resolve().parents[1] / "agent-gateway/identities.py"
+        spec = importlib.util.spec_from_file_location("agent_gateway_identities", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+
+    identities = _load_identities()
+
+    # Every organization in the re8ch enterprise; the Delivery App is installed on
+    # all of their repositories (see operations/github-enterprise-apps).
+    ALLOWED_ORGS = frozenset({
+        "8iops", "advanced-fabrics", "aesthete-robotics", "among-clusters", "anycam-app",
+        "anysiteonearth", "asymmachine", "baozou-ppt-studio", "bifurcate-systems", "biziops",
+        "compocv", "expCEO", "farseer-video", "garageband-mcp", "helio-logistics", "jjklive",
+        "lizhang-ledger", "motor-muscle-sim", "phonaid", "pillars-infra", "public-edge", "re8ch",
+        "rover-apps", "siren-observer", "strata-silica",
+    })
+    AGENT_BRANCH_PREFIXES = ("claude/", "codex/")
+    OPT_IN_LABEL = "automerge"
+    HOLD_LABELS = frozenset({"hold", "do-not-merge"})
+    # Agent-branch PRs opened before rollout need the opt-in label so the broker
+    # never sweeps up an old backlog.
+    ROLLOUT_CUTOFF = "2026-12-10T18:00:00Z"
+    CHECK_NAME = "agent-merge-broker"
+    ACTIONS_APP_SLUG = "github-actions"
+    PASSING = frozenset({"success", "neutral", "skipped"})
+
+
+    class GitHub:
+        def __init__(self, token: str):
+            if not token:
+                raise ValueError("installation token is required")
+            self.token = token
+
+        def request(self, path: str, *, method: str = "GET", data: dict | None = None) -> object:
+            command = ["gh", "api", path, "-X", method, "-H", "Accept: application/vnd.github+json"]
+            if data is not None:
+                command.extend(["--input", "-"])
+            attempts = 3 if method == "GET" else 1
+            for attempt in range(attempts):
+                result = subprocess.run(
+                    command,
+                    input=None if data is None else json.dumps(data),
+                    text=True,
+                    capture_output=True,
+                    timeout=45,
+                    env={**os.environ, "GH_TOKEN": self.token},
+                    check=False,
+                )
+                if result.returncode == 0:
+                    return json.loads(result.stdout) if result.stdout.strip() else {}
+                if attempt == attempts - 1:
+                    raise RuntimeError(f"GitHub API {method} {path} failed: {result.stderr.strip()[:300]}")
+                time.sleep(attempt + 1)
+            raise AssertionError("unreachable")
+
+        def get(self, path: str) -> object:
+            return self.request(path)
+
+        def pages(self, path: str) -> list:
+            results = []
+            for page in range(1, 101):
+                join = "&" if "?" in path else "?"
+                value = self.get(f"{path}{join}per_page=100&page={page}")
+                items = value["repositories"] if isinstance(value, dict) and "repositories" in value else value
+                if not isinstance(items, list):
+                    raise ValueError(f"expected a list from {path}")
+                results.extend(items)
+                if len(items) < 100:
+                    return results
+            raise ValueError(f"pagination limit exceeded for {path}")
+
+
+    class PolicyGitHub(GitHub):
+        """The governance credential can only read the two branch policy surfaces."""
+
+        def request(self, path: str, *, method: str = "GET", data: dict | None = None) -> object:
+            if method != "GET" or data is not None or not re.fullmatch(
+                r"/repos/[^/]+/[^/]+/(?:rules/branches/[^?]+|branches/[^?]+/protection/required_pull_request_reviews)", path
+            ):
+                raise ValueError("governance policy identity is read-only and branch-policy scoped")
+            return super().request(path)
+
+
+    def labels(pr: dict) -> set[str]:
+        return {label["name"] for label in pr.get("labels", [])}
+
+
+    def selected(pr: dict) -> tuple[bool, str]:
+        names = labels(pr)
+        if names & HOLD_LABELS:
+            return False, "held by label"
+        if OPT_IN_LABEL in names:
+            return True, "opted in by label"
+        if not pr["head"]["ref"].startswith(AGENT_BRANCH_PREFIXES):
+            return False, "not an agent branch"
+        if pr["created_at"] < ROLLOUT_CUTOFF:
+            return False, "predates broker rollout"
+        return True, "agent branch"
+
+
+    def checks_state(api: GitHub, repo: str, sha: str) -> tuple[str, str]:
+        """Return (pass|pending|fail, reason) for every check on the exact head."""
+        suites = api.get(f"/repos/{repo}/commits/{sha}/check-suites?per_page=100")["check_suites"]
+        actions = [suite for suite in suites if suite.get("app", {}).get("slug") == ACTIONS_APP_SLUG]
+        if not actions:
+            return "pending", "no GitHub Actions check suite yet"
+        if any(suite["status"] != "completed" for suite in actions):
+            return "pending", "GitHub Actions still running"
+        checks = api.get(f"/repos/{repo}/commits/{sha}/check-runs?filter=latest&per_page=100")
+        if checks["total_count"] > 100:
+            return "fail", "more than 100 check runs"
+        runs = [run for run in checks["check_runs"] if run["name"] != CHECK_NAME]
+        if any(run["status"] != "completed" for run in runs):
+            return "pending", "checks still running"
+        failed = sorted(run["name"] for run in runs if run["conclusion"] not in PASSING)
+        if failed:
+            return "fail", "failed checks: " + ", ".join(failed)
+        if not any(run["conclusion"] == "success" for run in runs):
+            return "pending", "no successful check yet"
+        status = api.get(f"/repos/{repo}/commits/{sha}/status")
+        if any(entry["state"] in ("failure", "error") for entry in status["statuses"]):
+            return "fail", "failed commit status"
+        if any(entry["state"] == "pending" for entry in status["statuses"]):
+            return "pending", "commit status pending"
+        return "pass", "all checks passed"
+
+
+    def required_human_approvals(api: GitHub, repo: dict) -> int | None:
+        """Approvals the default branch demands, or None when it cannot be read.
+
+        The broker's own approval must never stand in for a human review a branch
+        requires, so any repository asking for approvals is left to people.
+        """
+        name, branch = repo["full_name"], repo["default_branch"]
+        count = 0
+        try:
+            for rule in api.get(f"/repos/{name}/rules/branches/{branch}"):
+                if rule.get("type") == "pull_request":
+                    count = max(count, rule.get("parameters", {}).get("required_approving_review_count", 0))
+        except RuntimeError:
+            return None
+        try:
+            reviews = api.get(f"/repos/{name}/branches/{branch}/protection/required_pull_request_reviews")
+            count = max(count, reviews.get("required_approving_review_count", 0))
+        except RuntimeError as exc:
+            if "Branch not protected" not in str(exc) and "Not Found" not in str(exc) and "404" not in str(exc):
+                return None
+        return count
+
+
+    def evaluate(api: GitHub, repo: dict, pr: dict, identity_data: dict | None = None,
+                 *, policy_api: GitHub | None = None) -> tuple[str, str]:
+        """Return (merge|wait|reject|skip, reason)."""
+        identity_data = identity_data or identities.load()
+        full_name = repo["full_name"]
+        chosen, why = selected(pr)
+        if not chosen:
+            return "skip", why
+        if pr["draft"]:
+            return "skip", "draft"
+        if pr["base"]["ref"] != repo["default_branch"]:
+            return "skip", "non-default base"
+        if pr["head"]["repo"] is None or pr["head"]["repo"]["full_name"] != full_name:
+            return "reject", "fork or missing head repository"
+        author = identities.resolve(identity_data, pr["user"]["login"])
+        if author["merge"] == "never":
+            return "reject", f"author group {author['group']} may not auto-merge"
+        commits = api.pages(f"/repos/{full_name}/pulls/{pr['number']}/commits")
+        if not commits or any(not commit["commit"]["verification"]["verified"] for commit in commits):
+            return "reject", "unsigned commit"
+        reviews = api.pages(f"/repos/{full_name}/pulls/{pr['number']}/reviews")
+        latest = {review["user"]["login"]: review["state"] for review in reviews}
+        if "CHANGES_REQUESTED" in latest.values():
+            return "reject", "outstanding change request"
+        approvals = required_human_approvals(policy_api if policy_api is not None else api, repo)
+        if approvals is None:
+            return "skip", "cannot read the branch review requirement"
+        if approvals > 0:
+            return "skip", f"branch requires {approvals} human approval(s)"
+        state, reason = checks_state(api, full_name, pr["head"]["sha"])
+        if state == "pending":
+            return "wait", reason
+        if state == "fail":
+            return "reject", reason
+        return "merge", reason
+
+
+    def publish_check(api: GitHub, repo: str, sha: str, decision: str, reason: str) -> None:
+        data: dict = {"name": CHECK_NAME, "head_sha": sha, "output": {"title": "Agent merge broker", "summary": reason}}
+        if decision == "wait":
+            data["status"] = "in_progress"
+        else:
+            data["status"] = "completed"
+            data["conclusion"] = "success" if decision == "merge" else "failure"
+        runs = api.get(f"/repos/{repo}/commits/{sha}/check-runs?filter=latest&per_page=100")["check_runs"]
+        existing = next((run for run in runs if run["name"] == CHECK_NAME), None)
+        if existing and existing["status"] == data["status"] and existing.get("conclusion") == data.get("conclusion"):
+            return
+        api.request(f"/repos/{repo}/check-runs", method="POST", data=data)
+
+
+    def approve_and_merge(api: GitHub, repo: str, pr: dict, bot_login: str) -> str:
+        number, sha = pr["number"], pr["head"]["sha"]
+        fresh = api.get(f"/repos/{repo}/pulls/{number}")
+        if fresh["state"] != "open" or fresh["draft"] or fresh["head"]["sha"] != sha:
+            return "PR changed while evaluating"
+        if (not selected(fresh)[0] or fresh["base"]["ref"] != pr["base"]["ref"]
+                or fresh["head"]["repo"] is None or fresh["head"]["repo"]["full_name"] != repo):
+            return "PR eligibility changed while evaluating"
+        if fresh.get("mergeable_state") == "behind":
+            api.request(f"/repos/{repo}/pulls/{number}/update-branch", method="PUT", data={"expected_head_sha": sha})
+            return "branch behind base; requested update, will merge after checks rerun"
+        reviews = api.pages(f"/repos/{repo}/pulls/{number}/reviews")
+        # Rules-sync PRs are authored by Delivery itself. GitHub forbids self-review;
+        # evaluate() already required zero human approvals before reaching this path.
+        own_pr = fresh["user"]["login"].casefold() == bot_login.casefold()
+        if not own_pr and not any(r["user"]["login"] == bot_login and r["state"] == "APPROVED" and r.get("commit_id") == sha for r in reviews):
+            api.request(
+                f"/repos/{repo}/pulls/{number}/reviews",
+                method="POST",
+                data={"commit_id": sha, "event": "APPROVE",
+                      "body": "Agent merge broker: trusted author, verified commits, every check on this exact head passed."},
+            )
+        try:
+            result = api.request(
+                f"/repos/{repo}/pulls/{number}/merge",
+                method="PUT",
+                data={"sha": sha, "merge_method": "squash", "commit_title": f"{fresh['title']} (#{number})"},
+            )
+        except RuntimeError as exc:
+            return f"GitHub refused merge: {exc}"
+        return "merged" if result.get("merged") else f"GitHub refused merge: {result.get('message', 'unknown')}"
+
+
+    def process_pr(api: GitHub, repo: dict, pr: dict, identity_data: dict, *,
+                   dry_run: bool, bot_login: str, policy_api: GitHub | None) -> int:
+        full_name = repo["full_name"]
+        decision, reason = evaluate(api, repo, pr, identity_data, policy_api=policy_api)
+        if decision == "skip":
+            if selected(pr)[0]:
+                print(f"{full_name}#{pr['number']}: skip: {reason}")
+            return 0
+        print(f"{full_name}#{pr['number']}: {decision}: {reason}")
+        if dry_run:
+            return 0
+        publish_check(api, full_name, pr["head"]["sha"], decision, reason)
+        if decision == "merge":
+            outcome = approve_and_merge(api, full_name, pr, bot_login)
+            print(f"{full_name}#{pr['number']}: {outcome}")
+            return int(outcome == "merged")
+        return 0
+
+
+    def run(api: GitHub, organization: str, *, dry_run: bool = False, bot_login: str = "",
+            policy_api: GitHub | None = None) -> int:
+        if organization not in ALLOWED_ORGS:
+            raise ValueError("organization is not allowlisted")
+        merged = 0
+        failures = 0
+        identity_data = identities.load()
+        for repo in api.pages("/installation/repositories"):
+            if repo["owner"]["login"] != organization or repo["archived"] or repo["disabled"]:
+                continue
+            full_name = repo["full_name"]
+            for pr in api.pages(f"/repos/{full_name}/pulls?state=open"):
+                try:
+                    merged += process_pr(api, repo, pr, identity_data, dry_run=dry_run,
+                                         bot_login=bot_login, policy_api=policy_api)
+                except (RuntimeError, subprocess.TimeoutExpired) as exc:
+                    failures += 1
+                    print(f"{full_name}#{pr['number']}: API failure; no further action on this PR: {exc}")
+        if failures:
+            raise RuntimeError(f"{organization}: {failures} PR API failure(s); merged={merged}; inspect individual outcomes")
+        return merged
+
+
+    def main() -> None:
+        organization = os.environ["BROKER_ORGANIZATION"]
+        dry_run = os.environ.get("BROKER_DRY_RUN", "false").lower() == "true"
+        bot_login = os.environ.get("BROKER_BOT_LOGIN", "re8ch-enterprise-delivery[bot]")
+        policy = PolicyGitHub(os.environ.get("GH_POLICY_TOKEN", ""))
+        merged = run(GitHub(os.environ["GH_TOKEN"]), organization, dry_run=dry_run,
+                     bot_login=bot_login, policy_api=policy)
+        print(f"{organization}: merged={merged} dry_run={dry_run}")
+
+
+    if __name__ == "__main__":
+        try:
+            main()
+        except (RuntimeError, subprocess.TimeoutExpired, KeyError, ValueError) as exc:
+            print(f"agent merge broker failed: {exc}", file=sys.stderr)
+            raise SystemExit(1) from None
+kind: ConfigMap
+metadata:
+  name: agent-gateway-broker-code-5k942m96f7
+  namespace: agent-gateway
+---
+apiVersion: v1
+data:
+  gateway.py: |
+    #!/usr/bin/env python3
+    """Agent gateway: act through the enterprise Apps for a token-authenticated caller.
+
+    The caller proves who it is with its own GitHub token: GitHub authenticates the
+    workflow_dispatch and records it as github.actor. The gateway resolves that
+    login in identities.yaml and applies the group's policy. The App token that
+    performs the action is minted inside the job and never returned to the caller.
+
+    Supported action: merge (repository, pull_request, head_sha).
+    """
+
+    from __future__ import annotations
+
+    import importlib.util
+    import json
+    import os
+    import re
+    import sys
+    from pathlib import Path
+
+    ROOT = Path(__file__).resolve().parents[1]
+
+
+    def _load(name: str, relative: str):
+        spec = importlib.util.spec_from_file_location(name, ROOT / relative)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+
+    broker = _load("github_agent_merge_broker", "github-agent-merge/broker.py")
+    identities = broker.identities
+
+    REPO_PATTERN = re.compile(r"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$")
+    SHA_PATTERN = re.compile(r"^[0-9a-f]{40}$")
+
+
+    def merge(api, caller: dict, repository: str, number: int, head_sha: str, bot_login: str) -> tuple[str, str]:
+        """Return (outcome, reason); outcome is merged|refused|waiting."""
+        if caller["merge"] == "never":
+            return "refused", f"group {caller['group']} may not merge"
+        org = repository.split("/")[0]
+        if org not in broker.ALLOWED_ORGS:
+            return "refused", "organization is not in the enterprise allowlist"
+        pr = api.get(f"/repos/{repository}/pulls/{number}")
+        repo = api.get(f"/repos/{repository}")
+        if pr["state"] != "open" or pr["draft"]:
+            return "refused", "PR is not open and ready"
+        if pr["head"]["sha"] != head_sha:
+            return "refused", "head SHA changed; re-request with the current SHA"
+        if pr["base"]["ref"] != repo["default_branch"]:
+            return "refused", "PR does not target the default branch"
+        if pr["head"]["repo"] is None or pr["head"]["repo"]["full_name"] != repository:
+            return "refused", "fork PRs are not merged by the gateway"
+        approvals = broker.required_human_approvals(api, repo)
+        if approvals is None:
+            return "refused", "cannot read the branch review requirement"
+        if approvals > 0 and caller["group"] != "owner":
+            return "refused", f"branch requires {approvals} human approval(s)"
+        state, reason = broker.checks_state(api, repository, head_sha)
+        if state == "fail":
+            return "refused", reason
+        if caller["merge"] == "when-green" and state != "pass":
+            return "waiting", reason
+        outcome = broker.approve_and_merge(api, repository, pr, bot_login)
+        return ("merged" if outcome == "merged" else "refused"), outcome
+
+
+    def main() -> None:
+        actor = os.environ["GATEWAY_ACTOR"]
+        action = os.environ.get("GATEWAY_ACTION", "merge")
+        repository = os.environ["GATEWAY_REPOSITORY"]
+        head_sha = os.environ["GATEWAY_HEAD_SHA"].strip().lower()
+        number = int(os.environ["GATEWAY_PULL_REQUEST"])
+        if action != "merge":
+            raise ValueError("only the merge action is supported")
+        if not REPO_PATTERN.match(repository) or not SHA_PATTERN.match(head_sha):
+            raise ValueError("repository must be owner/name and head_sha a 40-character SHA")
+        caller = identities.resolve(identities.load(), actor)
+        api = broker.GitHub(os.environ["GH_TOKEN"])
+        outcome, reason = merge(api, caller, repository, number, head_sha,
+                               os.environ.get("BROKER_BOT_LOGIN", "re8ch-enterprise-delivery[bot]"))
+        record = {"caller": actor, "identity": caller["name"], "email": caller["email"], "group": caller["group"],
+                  "action": action, "repository": repository, "pull_request": number, "head_sha": head_sha,
+                  "outcome": outcome, "reason": reason}
+        print(json.dumps(record))
+        summary = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary:
+            with open(summary, "a", encoding="utf-8") as fh:
+                fh.write(f"### Agent gateway\n\n`{json.dumps(record)}`\n")
+        if outcome == "refused":
+            raise SystemExit(1)
+
+
+    if __name__ == "__main__":
+        try:
+            main()
+        except (RuntimeError, KeyError, ValueError) as exc:
+            print(f"agent gateway failed: {exc}", file=sys.stderr)
+            raise SystemExit(1) from None
+  identities.py: |
+    """Resolve a token-authenticated caller to its group and merge policy."""
+
+    from __future__ import annotations
+
+    from pathlib import Path
+
+    import yaml
+
+    PATH = Path(__file__).with_name("identities.yaml")
+    MERGE_POLICIES = ("direct", "when-green", "never")
+
+
+    def load(path: Path = PATH) -> dict:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        groups = data["groups"]
+        for name, group in groups.items():
+            if group.get("merge") not in MERGE_POLICIES:
+                raise ValueError(f"group {name}: merge must be one of {MERGE_POLICIES}")
+        if data.get("default_group") not in groups:
+            raise ValueError("default_group must name a group")
+        seen = set()
+        for entry in data["identities"]:
+            if entry["group"] not in groups:
+                raise ValueError(f"identity {entry['name']}: unknown group {entry['group']}")
+            login = entry["github"].lower()
+            if login in seen:
+                raise ValueError(f"github login {entry['github']} listed twice")
+            seen.add(login)
+            for subject in entry.get("oidc", []):
+                key = (subject["issuer"].rstrip("/"), subject["subject"])
+                if key in seen:
+                    raise ValueError(f"OIDC subject {key} listed twice")
+                seen.add(key)
+        return data
+
+
+    def resolve(data: dict, github_login: str) -> dict:
+        """Return {name, email, group, merge} for a GitHub login proven by its token."""
+        for entry in data["identities"]:
+            if entry["github"].lower() == (github_login or "").lower():
+                return {"name": entry["name"], "email": entry.get("email", ""),
+                        "group": entry["group"], "merge": data["groups"][entry["group"]]["merge"]}
+        group = data["default_group"]
+        return {"name": github_login, "email": "", "group": group, "merge": data["groups"][group]["merge"]}
+
+
+    def resolve_oidc(data: dict, issuer: str, subject: str) -> dict | None:
+        """Return the identity bound to a verified OIDC (issuer, subject), or None."""
+        for entry in data["identities"]:
+            for bound in entry.get("oidc", []):
+                if bound["issuer"].rstrip("/") == issuer.rstrip("/") and bound["subject"] == subject:
+                    return {"name": entry["name"], "email": entry.get("email", ""),
+                            "group": entry["group"], "merge": data["groups"][entry["group"]]["merge"]}
+        return None
+  identities.yaml: |
+    # Who may make the enterprise Apps act, and how far.
+    #
+    # Authentication is always a token: the caller's GitHub token (github.actor of
+    # the gateway dispatch, or the PR author for the scheduled broker). Emails are
+    # display labels for people reading history; they never grant anything.
+    # Edit this file through a PR; the gateway and the merge broker read it from main.
+    apiVersion: coordination.re8ch.com/agent-identities/v1alpha1
+    kind: AgentIdentities
+
+    groups:
+      owner:
+        description: Enterprise owner. Requests pass directly; GitHub rulesets still apply.
+        merge: direct          # merge now unless a check already failed
+      internal-agent:
+        description: Re8ch-run agents with their own token.
+        merge: when-green      # merge only when every check on the head SHA passed
+      external-agent:
+        description: Outside agents and collaborators. May open PRs only.
+        merge: never
+
+    identities:
+      - name: harry
+        email: harry@re8ch.com
+        github: Woomou
+        group: owner
+        # OIDC identities (Dex) that act as this person through the gateway service.
+        # oidc:
+        #   - {issuer: https://dex.re8ch.com, subject: "<sub claim>"}
+      - name: delivery-app
+        github: re8ch-enterprise-delivery[bot]
+        group: internal-agent
+        # Opens PRs only from reviewed main-branch workflows (agent-rules-sync);
+        # its PRs merge when every check passed.
+
+    # Agents get their own entry, e.g.:
+    #  - name: claude-code
+    #    email: claude@agents.re8ch.com      # label only
+    #    github: re8ch-agent-claude-unused   # placeholder; agents call the gateway service with OIDC
+    #    group: internal-agent
+    #    oidc:
+    #      - {issuer: https://dex.re8ch.com, subject: "<sub claim of the agent's Dex client>"}
+
+    # Anyone not listed above.
+    default_group: external-agent
+  oidc.py: |
+    """Verify OIDC ID tokens (RS256) issued by Re8ch Dex, using its JWKS."""
+
+    from __future__ import annotations
+
+    import base64
+    import json
+    import time
+    import urllib.request
+
+    import importlib.util
+    from pathlib import Path
+
+    _spec = importlib.util.spec_from_file_location("agent_gateway_rsa", Path(__file__).with_name("rsa_pkcs1.py"))
+    rsa_pkcs1 = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(rsa_pkcs1)
+
+    LEEWAY = 60
+
+
+    class InvalidToken(ValueError):
+        pass
+
+
+    def _b64(segment: str) -> bytes:
+        return base64.urlsafe_b64decode(segment + "=" * (-len(segment) % 4))
+
+
+    def _int(segment: str) -> int:
+        return int.from_bytes(_b64(segment), "big")
+
+
+    class Verifier:
+        """Verify tokens from exactly one issuer for exactly one audience."""
+
+        def __init__(self, issuer: str, audience: str, fetch=None, ttl: int = 300):
+            self.issuer = issuer.rstrip("/")
+            self.audience = audience
+            self.fetch = fetch or self._fetch
+            self.ttl = ttl
+            self._keys: dict = {}
+            self._loaded = 0.0
+
+        def _fetch(self, url: str) -> dict:
+            with urllib.request.urlopen(url, timeout=10) as resp:
+                return json.loads(resp.read())
+
+        def _key(self, kid: str):
+            if kid not in self._keys or time.time() - self._loaded > self.ttl:
+                config = self.fetch(f"{self.issuer}/.well-known/openid-configuration")
+                if config.get("issuer", "").rstrip("/") != self.issuer:
+                    raise InvalidToken("discovery issuer mismatch")
+                jwks = self.fetch(config["jwks_uri"])
+                self._keys = {k["kid"]: (_int(k["n"]), _int(k["e"]))
+                              for k in jwks.get("keys", []) if k.get("kty") == "RSA" and "kid" in k}
+                self._loaded = time.time()
+            if kid not in self._keys:
+                raise InvalidToken("unknown signing key")
+            return self._keys[kid]
+
+        def verify(self, token: str, now: float | None = None) -> dict:
+            try:
+                header_b64, payload_b64, signature_b64 = token.split(".")
+                header = json.loads(_b64(header_b64))
+                claims = json.loads(_b64(payload_b64))
+            except (ValueError, json.JSONDecodeError) as exc:
+                raise InvalidToken("malformed token") from exc
+            if header.get("alg") != "RS256":
+                raise InvalidToken("only RS256 is accepted")
+            key = self._key(header.get("kid", ""))
+            try:
+                signature = _b64(signature_b64)
+            except ValueError as exc:
+                raise InvalidToken("malformed signature") from exc
+            if not rsa_pkcs1.verify(key[0], key[1], f"{header_b64}.{payload_b64}".encode(), signature):
+                raise InvalidToken("bad signature")
+            now = time.time() if now is None else now
+            if claims.get("iss", "").rstrip("/") != self.issuer:
+                raise InvalidToken("wrong issuer")
+            audience = claims.get("aud")
+            if self.audience not in (audience if isinstance(audience, list) else [audience]):
+                raise InvalidToken("wrong audience")
+            if not isinstance(claims.get("exp"), (int, float)) or claims["exp"] < now - LEEWAY:
+                raise InvalidToken("expired")
+            if isinstance(claims.get("nbf"), (int, float)) and claims["nbf"] > now + LEEWAY:
+                raise InvalidToken("not yet valid")
+            if not claims.get("sub"):
+                raise InvalidToken("missing subject")
+            return claims
+  rsa_pkcs1.py: |
+    """Minimal RSASSA-PKCS1-v1_5 / SHA-256 for the gateway, standard library only.
+
+    The gateway pod image ships Python and PyYAML but not `cryptography` or the
+    openssl CLI, so RS256 signing (GitHub App JWT) and verification (Dex ID tokens)
+    are done here. Verification rebuilds the full expected encoding and compares
+    it in constant time, which rules out the classic lenient-parsing forgeries.
+    """
+
+    from __future__ import annotations
+
+    import base64
+    import hashlib
+    import hmac
+
+    SHA256_DIGEST_INFO = bytes.fromhex("3031300d060960864801650304020105000420")
+
+
+    def _encode(message: bytes, k: int) -> bytes:
+        t = SHA256_DIGEST_INFO + hashlib.sha256(message).digest()
+        if k < len(t) + 11:
+            raise ValueError("modulus too short")
+        return b"\x00\x01" + b"\xff" * (k - len(t) - 3) + b"\x00" + t
+
+
+    def verify(n: int, e: int, message: bytes, signature: bytes) -> bool:
+        k = (n.bit_length() + 7) // 8
+        if len(signature) != k or n.bit_length() < 2048:
+            return False
+        s = int.from_bytes(signature, "big")
+        if s >= n:
+            return False
+        em = pow(s, e, n).to_bytes(k, "big")
+        return hmac.compare_digest(em, _encode(message, k))
+
+
+    def sign(n: int, d: int, message: bytes) -> bytes:
+        k = (n.bit_length() + 7) // 8
+        return pow(int.from_bytes(_encode(message, k), "big"), d, n).to_bytes(k, "big")
+
+
+    def _der(data: bytes, pos: int) -> tuple[int, int, int]:
+        """Return (tag, content_start, content_end) of the DER element at pos."""
+        tag = data[pos]
+        length = data[pos + 1]
+        pos += 2
+        if length & 0x80:
+            count = length & 0x7F
+            length = int.from_bytes(data[pos:pos + count], "big")
+            pos += count
+        return tag, pos, pos + length
+
+
+    def _children(data: bytes, start: int, end: int) -> list[tuple[int, int, int]]:
+        items = []
+        while start < end:
+            tag, cs, ce = _der(data, start)
+            items.append((tag, cs, ce))
+            start = ce
+        return items
+
+
+    def private_key_from_pem(pem: str) -> tuple[int, int]:
+        """Return (n, d) from a PKCS#1 or PKCS#8 RSA private key PEM."""
+        body = "".join(line for line in pem.strip().splitlines() if not line.startswith("-----"))
+        der = base64.b64decode(body)
+        tag, cs, ce = _der(der, 0)
+        fields = _children(der, cs, ce)
+        if "BEGIN PRIVATE KEY" in pem:  # PKCS#8: version, algorithm, OCTET STRING(PKCS#1)
+            _, os_start, os_end = fields[2]
+            der = der[os_start:os_end]
+            tag, cs, ce = _der(der, 0)
+            fields = _children(der, cs, ce)
+        ints = [int.from_bytes(der[s:e], "big") for t, s, e in fields if t == 0x02]
+        if len(ints) < 4:
+            raise ValueError("not an RSA private key")
+        return ints[1], ints[3]
+  server.py: |
+    #!/usr/bin/env python3
+    """Agent gateway HTTP service: OIDC caller -> identity group -> act via the Delivery App.
+
+    POST /v1/merge  Authorization: Bearer <Dex ID token>
+                    {"repository": "owner/name", "pull_request": 12, "head_sha": "<40 hex>"}
+    GET  /healthz
+
+    The caller only ever presents its own short-lived OIDC token. The App private
+    key stays in the pod; installation tokens are minted per request, scoped to the
+    one target repository, and never returned. Every request writes one JSON audit
+    line to stdout.
+    """
+
+    from __future__ import annotations
+
+    import base64
+    import json
+    import os
+    import time
+    import urllib.error
+    import urllib.request
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from pathlib import Path
+
+    HERE = Path(__file__).resolve().parent
+
+
+    def _load(name: str, filename: str):
+        # Unique module names: other services in this repository also have a
+        # top-level `server`/`gateway`, so never touch sys.path.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(name, HERE / filename)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+
+    gateway = _load("agent_gateway_gateway", "gateway.py")
+    oidc = _load("agent_gateway_oidc", "oidc.py")
+
+    identities = gateway.identities
+    API = "https://api.github.com"
+    MAX_BODY = 4096
+
+
+    def _b64url(raw: bytes) -> str:
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+    def app_jwt(app_id: str, key_file: str) -> str:
+        now = int(time.time())
+        unsigned = (_b64url(json.dumps({"alg": "RS256", "typ": "JWT"}).encode()) + "." +
+                    _b64url(json.dumps({"iat": now - 60, "exp": now + 540, "iss": str(app_id)}).encode()))
+        n, d = oidc.rsa_pkcs1.private_key_from_pem(Path(key_file).read_text(encoding="utf-8"))
+        return f"{unsigned}.{_b64url(oidc.rsa_pkcs1.sign(n, d, unsigned.encode()))}"
+
+
+    class RestAPI:
+        """Same get/request/pages surface the broker functions expect, over urllib."""
+
+        def __init__(self, token: str, scheme: str = "token"):
+            self.auth = f"{scheme} {token}"
+
+        def request(self, path: str, *, method: str = "GET", data: dict | None = None):
+            req = urllib.request.Request(f"{API}{path}", method=method,
+                                         data=None if data is None else json.dumps(data).encode(),
+                                         headers={"Accept": "application/vnd.github+json", "Authorization": self.auth,
+                                                  "X-GitHub-Api-Version": "2022-11-28",
+                                                  "User-Agent": "re8ch-agent-gateway"})
+            try:
+                with urllib.request.urlopen(req, timeout=45) as resp:
+                    text = resp.read().decode()
+                    return json.loads(text) if text.strip() else {}
+            except urllib.error.HTTPError as exc:
+                raise RuntimeError(f"GitHub API {method} {path} failed: {exc.read().decode(errors='replace')[:300]}"
+                                   f" (HTTP {exc.code})") from None
+
+        def get(self, path: str):
+            return self.request(path)
+
+        def pages(self, path: str) -> list:
+            results = []
+            for page in range(1, 101):
+                join = "&" if "?" in path else "?"
+                items = self.get(f"{path}{join}per_page=100&page={page}")
+                results.extend(items)
+                if len(items) < 100:
+                    return results
+            raise ValueError("pagination limit exceeded")
+
+
+    def repo_token(app_id: str, key_file: str, repository: str) -> str:
+        jwt = RestAPI(app_jwt(app_id, key_file), "Bearer")
+        installation = jwt.get(f"/repos/{repository}/installation")
+        owner, name = repository.split("/")
+        token = jwt.request(f"/app/installations/{installation['id']}/access_tokens", method="POST",
+                            data={"repositories": [name],
+                                  "permissions": {"contents": "write", "pull_requests": "write", "checks": "write"}})
+        return token["token"]
+
+
+    class Gateway:
+        def __init__(self, verifier, identity_path: Path, token_for, api_for=RestAPI, bot_login: str = ""):
+            self.verifier = verifier
+            self.identity_path = identity_path
+            self.token_for = token_for
+            self.api_for = api_for
+            self.bot_login = bot_login
+
+        def handle_merge(self, bearer: str, body: dict) -> tuple[int, dict]:
+            try:
+                claims = self.verifier.verify(bearer)
+            except oidc.InvalidToken as exc:
+                return 401, {"error": f"invalid token: {exc}"}
+            caller = identities.resolve_oidc(identities.load(self.identity_path), claims["iss"], claims["sub"])
+            record = {"issuer": claims["iss"], "subject": claims["sub"], "action": "merge"}
+            if caller is None:
+                return 403, {"error": "token is valid but not bound to any identity", **record}
+            repository = str(body.get("repository", ""))
+            head_sha = str(body.get("head_sha", "")).lower()
+            number = body.get("pull_request")
+            if (not gateway.REPO_PATTERN.match(repository) or not gateway.SHA_PATTERN.match(head_sha)
+                    or not isinstance(number, int) or number <= 0):
+                return 400, {"error": "need repository owner/name, integer pull_request, 40-hex head_sha"}
+            record.update(identity=caller["name"], email=caller["email"], group=caller["group"],
+                          repository=repository, pull_request=number, head_sha=head_sha)
+            if caller["merge"] == "never":
+                return 403, {**record, "outcome": "refused", "reason": f"group {caller['group']} may not merge"}
+            if repository.split("/")[0] not in gateway.broker.ALLOWED_ORGS:
+                return 403, {**record, "outcome": "refused", "reason": "organization is not in the enterprise allowlist"}
+            api = self.api_for(self.token_for(repository))
+            outcome, reason = gateway.merge(api, caller, repository, number, head_sha, self.bot_login)
+            status = {"merged": 200, "waiting": 202}.get(outcome, 409)
+            return status, {**record, "outcome": outcome, "reason": reason}
+
+
+    def make_handler(service: Gateway):
+        class Handler(BaseHTTPRequestHandler):
+            def _send(self, status: int, payload: dict) -> None:
+                body = json.dumps(payload).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):  # audit lines only
+                return
+
+            def do_GET(self):
+                self._send(200, {"ok": True}) if self.path == "/healthz" else self._send(404, {"error": "not found"})
+
+            def do_POST(self):
+                if self.path != "/v1/merge":
+                    return self._send(404, {"error": "not found"})
+                auth = self.headers.get("Authorization", "")
+                length = int(self.headers.get("Content-Length") or 0)
+                if not auth.startswith("Bearer ") or length > MAX_BODY:
+                    return self._send(401 if not auth.startswith("Bearer ") else 413, {"error": "bad request"})
+                try:
+                    body = json.loads(self.rfile.read(length) or b"{}")
+                    status, payload = service.handle_merge(auth[7:].strip(), body if isinstance(body, dict) else {})
+                except (ValueError, RuntimeError) as exc:
+                    status, payload = 502, {"error": str(exc)[:300]}
+                print(json.dumps({"ts": int(time.time()), "status": status, **payload}), flush=True)
+                self._send(status, payload)
+        return Handler
+
+
+    def main() -> None:
+        key_file = os.environ["GATEWAY_APP_KEY_FILE"]
+        app_id = Path(os.environ["GATEWAY_APP_ID_FILE"]).read_text(encoding="utf-8").strip() \
+            if os.environ.get("GATEWAY_APP_ID_FILE") else os.environ["GATEWAY_APP_ID"]
+        oidc.rsa_pkcs1.private_key_from_pem(Path(key_file).read_text(encoding="utf-8"))  # fail fast
+        service = Gateway(
+            oidc.Verifier(os.environ.get("GATEWAY_OIDC_ISSUER", "https://dex.re8ch.com"),
+                          os.environ.get("GATEWAY_OIDC_AUDIENCE", "re8ch-agent-gateway")),
+            Path(os.environ.get("GATEWAY_IDENTITIES", identities.PATH)),
+            lambda repository: repo_token(app_id, key_file, repository),
+            bot_login=os.environ.get("GATEWAY_BOT_LOGIN", "re8ch-enterprise-delivery[bot]"),
+        )
+        port = int(os.environ.get("PORT", "8080"))
+        ThreadingHTTPServer(("0.0.0.0", port), make_handler(service)).serve_forever()
+
+
+    if __name__ == "__main__":
+        main()
+kind: ConfigMap
+metadata:
+  name: agent-gateway-code-kfb4tgh2cg
+  namespace: agent-gateway
 ---
 apiVersion: v1
 data:
@@ -7842,6 +8741,31 @@ metadata:
   namespace: supabase-pg-re8ch
 ---
 apiVersion: v1
+kind: Secret
+metadata:
+  name: agent-gateway-delivery-app
+  namespace: agent-gateway
+sops:
+  age:
+  - enc: |
+      -----BEGIN AGE ENCRYPTED FILE-----
+      YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBYZkNLeGJ4c0dXL1dSUE9v
+      aWtBZU9ucGdWM2J0eG5xbzV1S1J5bDFOd0ZRCjRHSDhaQXVrVXpsRW9xUEdnWmZ1
+      OHV5VFhGR2NQclN2MThKclJWeGo4WGMKLS0tIG84NHk5d3dPcll1a1dXblcxV3ZO
+      Z1R6NlFVa3AvbDB0TmpQdzZURWpJZW8KdV5En28ui0tigyf9n03EupGHXH/qXzVQ
+      fNE5zQW14wbT6nzjhaLRPw+LYe2lIXHEID4yxe4DTek4yjm6WOqYMg==
+      -----END AGE ENCRYPTED FILE-----
+    recipient: age1476pay72mjnw62u77cpxpqyz2969u6zartcrnneyx97kzefhes3quqzmml
+  encrypted_regex: ^(data|stringData)$
+  lastmodified: "2026-12-11T12:51:52Z"
+  mac: ENC[AES256_GCM,data:wtcl+0Vu1VTK8G4nMeXc1rcIdiH9tX+dZRUCHvmO9LQ9AyfBr6iqnI3K0H21KiAwNjSgMv25QrHFyE/6Nrs9mjHccpLBEbamzLQC+rkerH4NhkT6XGdKt/5cBTJU7hXpB0146MJP5yexYdFL3R17TVI3VgxHGNjL/TOylTgaIiE=,iv:PnEJRBAPVEs9x3ed5WIufrEFGnYniFF2LF8JKl4ZyQs=,tag:dQYb1krQh/mVy9q/n6fipw==,type:str]
+  version: 3.13.1
+stringData:
+  app-id: ENC[AES256_GCM,data:2GwLVf7YBw==,iv:RYVyIhZJsH9TSWUbyl9VQxfK8jiut1EN87n9sD3x6kw=,tag:ZvIw7JbbBsakgLXZ62ea9w==,type:str]
+  private-key.pem: ENC[AES256_GCM,data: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,iv:rLVUrN0NZ9tDR+y2z5T2R/3AXjWo/kop/Bk+BkBolHw=,tag:jKQ+fuNxr4PFfHdyJ9xynQ==,type:str]
+type: Opaque
+---
+apiVersion: v1
 data:
   .dockerconfigjson: ENC[AES256_GCM,data:DV3SaHt1+tSMh6uQjOX5S0tVi9uk6CDkwINhW7GnRNjODMVGdLPOV7t4aeuiuW+T6E6uA7pD4uevb2eRN0DBBneq/DzanZHx7C9fVLdxgxDhLoHkbtQDoCLZx56rVVVkfAkLxdfCLR3hCvPdEyQ5srjlRAWlyJNSOIe10+QKazGBqYjffIPmMz7Okh2jzKS67bL+96V4zlBYEe5gAQcMl00rY2c1NaGAr+lKyYibyZrWXITmGBVn+5ymneGHCiO+R1YVq4k/agramrmLwtV0URQ3VtiQG+/5AIQHa7xDIXvvW1cy,iv:M4EXvpwH5SEb6M/AzCmx65TsDuqCiPZSRn4rFn06Zf0=,tag:YO1ZilCHEECqQ/W9QV8F5A==,type:str]
 kind: Secret
@@ -7970,6 +8894,19 @@ sops:
 stringData:
   STALWART_RECOVERY_ADMIN: ENC[AES256_GCM,data:UT77DBQviwIFAIz0SwcyqGwCrp4CkVfRusuA9K3UEjg7H5+xDHryWOKDUD1C++sT233/muPhwpTNc9IZCHMEG1fmIB5yng==,iv:sm4duuG4Rk9FnDS4B9qUb8qiZu4FMLmyfmPoVi8SD1Y=,tag:aCzdw9P5dQoFR4yRheFe3g==,type:str]
 type: Opaque
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-gateway
+  namespace: agent-gateway
+spec:
+  ports:
+  - name: http
+    port: 8080
+    targetPort: http
+  selector:
+    app.kubernetes.io/name: agent-gateway
 ---
 apiVersion: v1
 kind: Service
@@ -9212,6 +10149,104 @@ spec:
     requests:
       storage: 20Gi
   storageClassName: rbd-r640
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-gateway
+  namespace: agent-gateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent-gateway
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent-gateway
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - command:
+        - python3
+        - /app/agent-gateway/server.py
+        env:
+        - name: PORT
+          value: "8080"
+        - name: PYTHONDONTWRITEBYTECODE
+          value: "1"
+        - name: GATEWAY_APP_ID_FILE
+          value: /secrets/app-id
+        - name: GATEWAY_APP_KEY_FILE
+          value: /secrets/private-key.pem
+        - name: GATEWAY_OIDC_ISSUER
+          value: https://dex.re8ch.com
+        - name: GATEWAY_OIDC_AUDIENCE
+          value: re8ch-agent-gateway
+        - name: HTTPS_PROXY
+          value: http://identity-egress-control-plane.egress-fabric.svc.cluster.local:17893
+        - name: NO_PROXY
+          value: localhost,127.0.0.1,::1,.svc,.cluster.local,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+        image: registry.re8ch.com/helm/connectool-ci-tools@sha256:b4769df9cbd6fc7c9e64b4a77a52752de8f5454a45fa0cd2ba2dded71d0c884d
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 30
+        name: gateway
+        ports:
+        - containerPort: 8080
+          name: http
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 10
+        resources:
+          limits:
+            cpu: 250m
+            memory: 128Mi
+          requests:
+            cpu: 10m
+            memory: 48Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /app/agent-gateway
+          name: gateway-code
+          readOnly: true
+        - mountPath: /app/github-agent-merge
+          name: broker-code
+          readOnly: true
+        - mountPath: /secrets
+          name: app-key
+          readOnly: true
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      securityContext:
+        runAsGroup: 65534
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: agent-gateway
+      volumes:
+      - configMap:
+          defaultMode: 292
+          name: agent-gateway-code-kfb4tgh2cg
+        name: gateway-code
+      - configMap:
+          defaultMode: 292
+          name: agent-gateway-broker-code-5k942m96f7
+        name: broker-code
+      - name: app-key
+        secret:
+          defaultMode: 288
+          secretName: agent-gateway-delivery-app
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -18534,6 +19569,33 @@ ports:
 - name: anytls
   port: 24443
   protocol: TCP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: agent-gateway
+  namespace: agent-gateway
+spec:
+  hostnames:
+  - api.re8ch.com
+  parentRefs:
+  - name: re8ch-gateway-canary
+    namespace: kube-system
+    sectionName: api-https
+  rules:
+  - backendRefs:
+    - name: agent-gateway
+      port: 8080
+    filters:
+    - type: URLRewrite
+      urlRewrite:
+        path:
+          replacePrefixMatch: /
+          type: ReplacePrefixMatch
+    matches:
+    - path:
+        type: PathPrefix
+        value: /agent-gateway/
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
