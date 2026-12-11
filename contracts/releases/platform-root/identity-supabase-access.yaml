@@ -9,7 +9,7 @@ spec:
     namespace: supabase-identity
   source:
     renderer: kustomize
-    revision: sha256:1142a291bc3adb81046ab264b23ead5659b4264411f9170f5545c5fc1225db4c
+    revision: sha256:5e9e5702df16dc6c59aa06f3b253fa439361d85a3eebca1ffda2675f4c7278e4
     repository: re8ch/service-backend
     path: operations/releases/platform-root-seed/identity-access-supabase-identity-executor-access.yaml
   provenance:
