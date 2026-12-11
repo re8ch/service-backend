@@ -34,6 +34,9 @@ PROFILES = {
 
 PUBLICATION_PROFILES = tuple(PROFILES) + ('initial-identity-supplier-transfer','initial-journal-install', 'initial-projection-consumer','initial-projection-controller','initial-broker-network','initial-conformance-crd-handoff','initial-identity-cli-access','initial-user-hub-access','initial-agent-town-codex-access','initial-cube-egress-maintenance-access','initial-authentication-config-handoff','initial-agent-town-immutable-oidc-subject','initial-agent-custody-route-access','initial-tenant-api-cube-access','initial-cube-network-activation-access','initial-network-customer-artifact','initial-tenant-api-aurora-key-read','initial-agent-runtime-metadata-read','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access','initial-agent-town-pump-custody-access','initial-agent-town-pump-api-egress','initial-agent-event-route-state')
 
+from independent_runtime_bootstrap import PROFILES as INDEPENDENT_RUNTIME_PROFILES
+PUBLICATION_PROFILES += tuple(INDEPENDENT_RUNTIME_PROFILES)
+
 
 def source(profile: str) -> list[dict]:
     if profile not in PROFILES:

@@ -21,6 +21,9 @@ PROFILES = ('initial-identity-supplier-transfer', 'initial-journal-install', 'in
             'initial-projection-controller', 'initial-broker-network', 'initial-conformance-crd-handoff', 'initial-identity-cli-access', 'initial-user-hub-access','initial-agent-town-codex-access','initial-cube-egress-maintenance-access','initial-authentication-config-handoff','initial-agent-town-immutable-oidc-subject','initial-agent-custody-route-access','initial-tenant-api-cube-access','initial-cube-network-activation-access','initial-network-customer-artifact','initial-tenant-api-aurora-key-read','initial-agent-runtime-metadata-read','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access','initial-agent-town-pump-custody-access','initial-agent-town-pump-api-egress','initial-agent-event-route-state')
 REGISTRY = 'ghcr.io/re8ch/service-backend-release/platform-root-'
 
+from independent_runtime_bootstrap import PROFILES as INDEPENDENT_RUNTIME_PROFILES
+PROFILES += tuple(INDEPENDENT_RUNTIME_PROFILES)
+
 
 def bindings(profile, digest, revision, publisher_run):
     if (profile not in PROFILES or not isinstance(digest, str) or not re.fullmatch(r'sha256:[0-9a-f]{64}', digest)
