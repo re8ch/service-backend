@@ -26,7 +26,8 @@ def executor(managers):
             return SimpleNamespace(stdout='')
         if argv[2].startswith('--raw='):
             return SimpleNamespace(stdout=json.dumps({'resources': [{'name': 'configmaps', 'kind': 'ConfigMap', 'namespaced': True}]}))
-        return SimpleNamespace(stdout='' if state['deleted'] else json.dumps(live))
+        shown = live if '--show-managed-fields' in argv else {'metadata': {k: v for k, v in live['metadata'].items() if k != 'managedFields'}}
+        return SimpleNamespace(stdout='' if state['deleted'] else json.dumps(shown))
     item = module.Executor.__new__(module.Executor)
     item.command = command; item.sleeper = lambda _: None
     return item, state
