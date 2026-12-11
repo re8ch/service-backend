@@ -49,6 +49,8 @@ jobs:
         env:
           DELIVERY_APP_ID: ${{ vars.RE8CH_ENTERPRISE_DELIVERY_APP_ID }}
           DELIVERY_PRIVATE_KEY: ${{ secrets.RE8CH_ENTERPRISE_DELIVERY_APP_PRIVATE_KEY }}
+          COLLABORATION_APP_ID: ${{ vars.RE8CH_ENTERPRISE_COLLABORATION_APP_ID }}
+          COLLABORATION_PRIVATE_KEY: ${{ secrets.RE8CH_ENTERPRISE_COLLABORATION_APP_PRIVATE_KEY }}
           RULES_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'apply' }}
           RULES_ORGANIZATIONS: ${{ inputs.organizations }}
           RULES_LIMIT: ${{ inputs.limit }}
@@ -57,10 +59,12 @@ jobs:
         run: |
           set -euo pipefail
           export DELIVERY_KEY_FILE="${RUNNER_TEMP}/delivery-app-key.pem"
-          trap 'shred -u "${DELIVERY_KEY_FILE}" 2>/dev/null || true' EXIT
+          export CONTEXT_KEY_FILE="${RUNNER_TEMP}/rule-context-app-key.pem"
+          trap 'shred -u "${DELIVERY_KEY_FILE}" "${CONTEXT_KEY_FILE}" 2>/dev/null || true' EXIT
           umask 077
           printf '%s' "${DELIVERY_PRIVATE_KEY}" > "${DELIVERY_KEY_FILE}"
-          unset DELIVERY_PRIVATE_KEY
+          printf '%s' "${COLLABORATION_PRIVATE_KEY}" > "${CONTEXT_KEY_FILE}"
+          unset DELIVERY_PRIVATE_KEY COLLABORATION_PRIVATE_KEY
           python3 operations/github-agent-rules/sync.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
