@@ -2,6 +2,10 @@
 
 ## Runtime authority
 
+- [Atlantic service contract](ATLANTIC-SERVICE-CONTRACT.md) defines the exclusive
+  mail ownership and reviewed writer handoff. Older shared-platform proposals
+  are historical consumer context, not mail-service objectives.
+
 - `re8ch-atlantic` is the only Kubernetes runtime authority for Stalwart.
 - Select the authenticated `re8ch-atlantic` cluster binding explicitly before
   reading Pods, Services, Endpoints, Routes, Events, logs, or managed fields.

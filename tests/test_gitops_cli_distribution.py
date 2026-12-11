@@ -56,7 +56,7 @@ def test_documentation_routes_kustomize_through_gitops_and_bounded_ssa():
     assert "must not be confused with Flux" in guide
     assert "`Kustomization` CRs" in guide
     assert "Use the GitOps CLI" in root_readme
-    assert "residual Flux wrapper declarations are retirement debt" in root_readme
+    assert "flux" not in root_readme.lower()
 
 
 @pytest.mark.skipif(platform.system() != "Linux", reason="production installer targets Linux runners")
