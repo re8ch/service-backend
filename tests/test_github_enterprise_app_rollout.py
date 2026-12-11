@@ -97,3 +97,31 @@ class ApplyTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClientRetryTest(unittest.TestCase):
+    def test_get_retries_a_dropped_connection(self):
+        import http.client
+        from unittest import mock
+
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                return b'{"ok": true}'
+
+        calls = []
+
+        def urlopen(req, timeout):
+            calls.append(req)
+            if len(calls) == 1:
+                raise http.client.RemoteDisconnected("closed")
+            return Response()
+
+        with mock.patch.object(rollout.urllib.request, "urlopen", urlopen), mock.patch.object(rollout.time, "sleep"):
+            self.assertEqual(rollout.Client("t").request("/x"), {"ok": True})
+        self.assertEqual(len(calls), 2)
