@@ -73,6 +73,15 @@ Product source stays in its own repository. This repository stores reviewed
 references and platform contracts. Generated module MEMORY supplements the
 product repository's root instructions.
 
+Public domain/path routing reaches independently owned services. PG Identity
+authenticates callers; PostgreSQL Catalog registers and publishes service
+interfaces. A missing tool descriptor, Catalog revision or service binding is
+not authorization to publish or restore the legacy shared tenant-api/tenant-mcp.
+Resolve the independent service owner and publication gap first. Existing shared
+producer paths describe compatibility custody, not the target architecture.
+Canonical migration requires real-consumer authentication and explicit
+route/writer/accepted-state handoff; preserve active sessions during that work.
+
 ## Critical infrastructure context
 
 - `operations/delivery/authority.yaml` defines repository delivery

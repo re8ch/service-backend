@@ -15,6 +15,7 @@ import fcntl
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -63,6 +64,33 @@ def accepted_contract_migration(contract_digest: str, manifest: dict, operation:
 
 
 REJECTION_CATEGORIES = {"forbidden", "conflict", "invalid", "not-found", "timeout", "rejected"}
+
+
+GENERATED_SUFFIX = re.compile(r"^(?P<base>[a-z0-9][a-z0-9.-]*)-[a-z0-9]{10}$")
+
+
+def superseded_generated_configmap(identity: str, allowed: set[str]) -> bool:
+    """Allow pruning an older kustomize hash-suffixed ConfigMap.
+
+    A configMapGenerator rename changes only the 10-character content hash, so
+    the stale name can never appear in an allowlist compiled from the new
+    inventory. Only a core ConfigMap in the same namespace whose base name has a
+    currently deletion-authorized hash-suffixed sibling qualifies.
+    """
+    parts = identity.split("/")
+    if len(parts) != 4 or parts[0] != "core" or parts[1] != "ConfigMap":
+        return False
+    stale = GENERATED_SUFFIX.match(parts[3])
+    if not stale:
+        return False
+    for candidate in allowed:
+        other = candidate.split("/")
+        if len(other) != 4 or other[:3] != parts[:3] or other[3] == parts[3]:
+            continue
+        current = GENERATED_SUFFIX.match(other[3])
+        if current and current.group("base") == stale.group("base"):
+            return True
+    return False
 
 
 def rejection_category(message: str) -> str:
@@ -598,7 +626,7 @@ class Executor:
         refs = {f"{ref['apiVersion'].split('/', 1)[0] if '/' in ref['apiVersion'] else 'core'}/{ref['kind']}/{ref.get('namespace', '_')}/{ref['name']}": ref for ref in previous["objectRefs"]}
         for identity in sorted(stale):
             ref = refs[identity]
-            if identity not in allowed or ref["kind"] in PROTECTED_KINDS or ref["kind"] in set(contract["spec"]["lifecycle"]["protectedKinds"]):
+            if (identity not in allowed and not superseded_generated_configmap(identity, allowed)) or ref["kind"] in PROTECTED_KINDS or ref["kind"] in set(contract["spec"]["lifecycle"]["protectedKinds"]):
                 raise Rejected(f"stale object is not deletion-authorized: {identity}")
             self.delete_bound(ref)
 
