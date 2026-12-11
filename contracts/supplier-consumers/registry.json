@@ -25,7 +25,8 @@
       "interfaceRef": {
         "revision": "d626e398fbc8b0f7b43beab58879b79f59a25ade",
         "path": "schemas/release-contract.schema.json"
-      }
+      },
+      "apiContractRef": "contracts/supplier-consumers/biziops-api-registration.md"
     }
   },
   "consumers": {

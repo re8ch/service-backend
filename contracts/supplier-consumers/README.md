@@ -15,6 +15,10 @@ selection files describe product components, not proof of an installed native
 instance. Atlantic's independent reconciler remains pending. A migration target
 is never substituted for a current repository in delivery or signature checks.
 
+The [biziops API registration contract](biziops-api-registration.md) defines the
+required independent installation, identity, usage and Credits boundaries. Its
+publication and commercial readiness require runtime acceptance.
+
 ## Data ownership
 
 | Content | Authoritative custody |
