@@ -13,18 +13,29 @@ jobs:
   seal:
     if: github.actor == 'Woomou' && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: main
           persist-credentials: false
       - name: Install pinned sops
+        timeout-minutes: 20
         run: |
           set -euo pipefail
-          curl -fsSL --retry 4 --retry-all-errors --connect-timeout 10 --max-time 600 \
-            https://github.com/getsops/sops/releases/download/v3.13.1/sops-v3.13.1.linux.amd64 -o "$RUNNER_TEMP/sops"
-          echo "620a9d7e3352ababeca6908cea24a6e8b14ce89a448ddbd3f94f1ef3398f470a  $RUNNER_TEMP/sops" | sha256sum --check
+          sum=620a9d7e3352ababeca6908cea24a6e8b14ce89a448ddbd3f94f1ef3398f470a
+          # Prefer an identical binary already on the runner (r640's GitHub
+          # release downloads can stall); otherwise download and verify.
+          for candidate in "$(command -v sops || true)" /usr/local/bin/sops /usr/bin/sops "$HOME/.local/bin/sops"; do
+            if [[ -n "$candidate" && -x "$candidate" ]] && echo "$sum  $candidate" | sha256sum --check --status; then
+              cp "$candidate" "$RUNNER_TEMP/sops"; echo "using runner sops at $candidate"; break
+            fi
+          done
+          if [[ ! -x "$RUNNER_TEMP/sops" ]]; then
+            curl -fSL --retry 6 --retry-all-errors --connect-timeout 20 --speed-limit 1024 --speed-time 60 --max-time 1080 \
+              https://github.com/getsops/sops/releases/download/v3.13.1/sops-v3.13.1.linux.amd64 -o "$RUNNER_TEMP/sops"
+          fi
+          echo "$sum  $RUNNER_TEMP/sops" | sha256sum --check
           chmod +x "$RUNNER_TEMP/sops"
       - name: Encrypt the key to the cluster recipient
         env:
