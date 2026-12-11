@@ -12,4 +12,4 @@ resources:
 - pillars-customer-rbac.yaml
 # Pillars customer opt-in (usage report + Hubble flow events), pinned by commit.
 # Atlantic is a Pillars customer: it applies the published overlay itself.
-- https://github.com/pillars-infra/network-gitops//customers/access/overlays/atlantic?ref=198107a7f4913085df5d37dd5635cc1f71436282
+- https://github.com/pillars-infra/network-gitops//customers/access/overlays/atlantic?ref=335f5714d4b737eb01c96816916ee5042e615859
