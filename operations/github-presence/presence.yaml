@@ -1,0 +1,166 @@
+apiVersion: governance.re8ch.com/v1alpha1
+kind: GitHubPresence
+metadata:
+  name: re8ch-enterprise
+spec:
+  enterprise: re8ch
+  readme: {minBytes: 600}
+  community: [SECURITY.md, SUPPORT.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md]
+  organizations:
+    re8ch:
+      name: RE8CH
+      description: One self-operated cluster, many independent products. Platform desired state and shared services.
+      blog: https://re8ch.com
+      email: contact@re8ch.com
+      location: Austin, Texas
+    8iops:
+      name: 8iops
+      description: "8i: a place for your AI agents to work. Identity, work orders and receipts on your own infrastructure."
+      blog: https://8iops.github.io/agent-gitops/
+      email: contact@re8ch.com
+    pillars-infra:
+      name: Pillars Cloud
+      description: Open-source network infrastructure for clusters you own. Installation, public edge, fabric and federation.
+      blog: https://cluster.re8ch.com
+      email: contact@re8ch.com
+    strata-silica:
+      name: Strata Silica
+      description: Storage and registry for clusters you own. Block, file and object storage with signed OCI artifacts.
+      blog: https://image.re8ch.com
+      email: contact@re8ch.com
+    siren-observer:
+      name: Siren
+      description: Correlation and notification, with evidence you can inspect.
+      blog: https://observable.re8ch.com
+      email: contact@re8ch.com
+    biziops:
+      name: biziops
+      description: Identity, brand, payments and the corporate site behind RE8CH products.
+      blog: https://re8ch.com
+      email: contact@re8ch.com
+    bifurcate-systems:
+      name: Bifurcate Systems
+      description: Tenant-aware task orchestration. Source, CLI, chart and releases.
+      email: contact@re8ch.com
+    among-clusters:
+      name: Among Clusters
+      description: Now part of Pillars Cloud. Private, least-privilege collaboration between Kubernetes clusters.
+      blog: https://github.com/pillars-infra/among-clusters
+    advanced-fabrics:
+      name: Advanced Fabrics
+      description: Now part of Pillars Cloud. Observable, programmable cloud-native network fabrics.
+      blog: https://github.com/pillars-infra/advanced-fabrics-core
+    public-edge:
+      name: Public Edge
+      description: Now part of Pillars Cloud. Region- and capacity-aware public delivery for Kubernetes.
+      blog: https://github.com/pillars-infra/public-edge-manager
+    aesthete-robotics:
+      name: Aesthete
+      description: Research into home robots that assist with makeup, from simulation to hardware.
+      blog: https://aesthete.re8ch.com
+      email: contact@re8ch.com
+    anycam-app:
+      name: Anycam
+      description: Cross-platform camera app, backend and website.
+      blog: https://anycam.re8ch.com
+      email: contact@re8ch.com
+    anysiteonearth:
+      name: Any Site on Earth
+      description: Pick any square kilometre on Earth and explore it as a 3D Gaussian scene.
+      blog: https://anysiteonearth.re8ch.com
+      email: contact@re8ch.com
+    asymmachine:
+      name: asymmachine
+      description: Machine-verified mathematics in Lean 4 and Mathlib.
+      email: contact@re8ch.com
+    baozou-ppt-studio:
+      name: Baozou PPT Studio
+      description: AI-directed scenes rendered through pluggable engine adapters.
+      email: contact@re8ch.com
+    compocv:
+      name: CompoCV
+      description: CompoCV product API, frontend and data projection.
+      blog: https://compocv.re8ch.com
+      email: contact@re8ch.com
+    expCEO:
+      name: expCEO
+      description: Open research notebooks and publishing automation.
+      blog: https://expceo.github.io/tangle-body/
+      email: contact@re8ch.com
+    farseer-video:
+      name: Farseer
+      description: Independent video creation product.
+      email: contact@re8ch.com
+    garageband-mcp:
+      name: GarageBand MCP
+      description: MCP server and UI agent that lets AI drive GarageBand on macOS.
+      email: contact@re8ch.com
+    helio-logistics:
+      name: Helio Logistics
+      description: Real-time NASA/JPL data rendered as an explorable near-Earth asteroid map.
+      email: contact@re8ch.com
+    jjklive:
+      name: JJKLive
+      description: Browser, Cocos Creator and WeChat mini-game.
+      email: contact@re8ch.com
+    lizhang-ledger:
+      name: Ledger
+      description: Financial product, dashboard and website.
+      blog: https://ledger.re8ch.com
+      email: contact@re8ch.com
+    motor-muscle-sim:
+      name: Motor Muscle Simulator
+      description: Simulating humanoid robots driven by thousands of millimetre-scale motor units.
+      email: contact@re8ch.com
+    phonaid:
+      name: Phonaid
+      description: Voice product services, clients and website.
+      blog: https://phonaid.com
+      email: contact@re8ch.com
+    rover-apps:
+      name: Rover
+      description: Rover app.
+      email: contact@re8ch.com
+  repositories:
+    re8ch/service-backend:
+      description: Desired state, delivery and governance for the RE8CH cluster.
+      topics: [gitops, kubernetes, platform-engineering, server-side-apply]
+    8iops/agent-gitops:
+      description: 8i product source, API, native CLI and GitOps delivery.
+      homepage: https://8iops.github.io/agent-gitops/
+      topics: [ai-agents, gitops, kubernetes]
+    8iops/re8ch-plugin:
+      description: Plugin that connects AI clients to RE8CH tenant tools over MCP.
+      topics: [mcp, ai-agents]
+    pillars-infra/network-gitops:
+      description: Pillars Network installer, dependency ordering and reconcile for clusters you own.
+      homepage: https://pillars-infra.github.io/network-gitops/
+      topics: [kubernetes, networking, gitops, installer]
+    pillars-infra/among-clusters:
+      description: Cluster enrollment and private, least-privilege federation between Kubernetes clusters.
+      topics: [kubernetes, multi-cluster, federation]
+    pillars-infra/connectool:
+      description: Provider-neutral contract for distributing AI tools through OIDC, MCP workloads and plugin marketplaces.
+      topics: [mcp, oidc, kubernetes]
+    pillars-infra/advanced-fabrics-core:
+      description: Advanced Fabric core. Observable, programmable network fabric with a native management API.
+      topics: [kubernetes, networking, cilium, frr]
+    pillars-infra/public-edge-manager:
+      description: PublicEdge health authority, DNS and public service intent for Kubernetes.
+      topics: [kubernetes, dns, edge]
+    strata-silica/storage-gitops:
+      description: Storage and registry delivery for clusters you own.
+      homepage: https://strata-silica.github.io/storage-gitops/
+      topics: [kubernetes, storage, ceph, oci, gitops]
+    siren-observer/observability-gitops:
+      description: Siren product integration, releases and customer evidence.
+      homepage: https://siren-observer.github.io/observability-gitops/
+      topics: [observability, alerting, gitops]
+    biziops/identity-gitops:
+      description: Identity and access delivery for RE8CH products.
+      topics: [identity, oauth, gitops]
+    re8ch/delivery-products-gitops:
+      description: Rollbackable static release packages for RE8CH product sites.
+    re8ch/tool-distribution:
+      description: Public, machine-readable catalog of RE8CH platform tools and MCP endpoints.
+      homepage: https://re8ch.github.io/tool-distribution/
