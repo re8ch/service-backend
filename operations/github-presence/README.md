@@ -1,0 +1,23 @@
+# GitHub presence
+
+What every enterprise organization shows on GitHub: its profile README, public
+profile fields, community files, and the description, homepage and topics of
+its main repositories.
+
+- `presence.yaml`: organization fields and curated repository fields.
+- `profiles/<org>.md`: the organization's `profile/README.md`. `<!-- repositories -->`
+  becomes a table of the organization's public repositories. Organizations
+  without a file keep their hand-maintained profile.
+- `community/`: added to `<org>/.github` only when the file is missing.
+
+`.github/workflows/github-presence.yml` (dispatch by Woomou, from `main`):
+
+| Mode | Identity | Effect |
+| --- | --- | --- |
+| `plan` | Governance App | Read only: profile, community, settings and README gaps |
+| `content` | Delivery App | One PR per organization in `<org>/.github`, merged by agent-merge-broker |
+| `settings` | Governance App | Creates a missing public `.github`, writes declared fields, reads them back |
+
+Run `plan` first; its summary is the list of changes `settings` will make.
+Reports name public repositories only and count private ones.
+Tests: `python -m pytest -q tests/test_github_presence.py`.
