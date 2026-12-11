@@ -574,9 +574,15 @@ class Executor:
                 return False, "; ".join(failures)[:512]
             self.sleeper(min(5, max(0, deadline - time.monotonic())))
 
-    def delete_bound(self, ref: dict) -> None:
-        """One CAS deletion; never refresh preconditions or retry a changed name."""
-        if not isinstance(ref.get("uid"), str) or not ref["uid"]:
+    def delete_bound(self, ref: dict, field_manager: str | None = None) -> None:
+        """One CAS deletion; never refresh preconditions or retry a changed name.
+
+        Accepted state written before UIDs were recorded may prune an object
+        only when the live object carries this release's own SSA field
+        manager; its live UID and resourceVersion then bind the deletion.
+        """
+        legacy = not isinstance(ref.get("uid"), str) or not ref["uid"]
+        if legacy and not field_manager:
             raise Rejected("legacy accepted object has no UID; explicit reapply/adoption required")
         api, kind, name = ref["apiVersion"], ref["kind"], ref["name"]
         namespace = ref.get("namespace")
@@ -606,6 +612,9 @@ class Executor:
             raise Rejected("deletion identity or version is missing")
         if ref.get("uid") and ref["uid"] != uid:
             raise Rejected("deletion target was replaced")
+        if legacy and not any(entry.get("manager") == field_manager and entry.get("operation") == "Apply"
+                              for entry in metadata.get("managedFields") or []):
+            raise Rejected("legacy accepted object has no UID; explicit reapply/adoption required")
         options = {"apiVersion": "v1", "kind": "DeleteOptions", "propagationPolicy": "Background",
                    "preconditions": {"uid": uid, "resourceVersion": version}}
         self.command(["kubectl", "delete", "--raw=" + path, "-f", "-"], json.dumps(options), timeout=120)
@@ -628,7 +637,7 @@ class Executor:
             ref = refs[identity]
             if (identity not in allowed and not superseded_generated_configmap(identity, allowed)) or ref["kind"] in PROTECTED_KINDS or ref["kind"] in set(contract["spec"]["lifecycle"]["protectedKinds"]):
                 raise Rejected(f"stale object is not deletion-authorized: {identity}")
-            self.delete_bound(ref)
+            self.delete_bound(ref, field_manager)
 
     def retire_existing_objects(self, contract: dict) -> None:
         paths = {
