@@ -31,7 +31,7 @@ source or a warehouse of customer records. Customer data moving out of RE8CH
 also does not mean moving it into a public supplier repository. The public
 [evidence privacy contract](../public-evidence-privacy/README.md) still applies.
 
-Legacy customer profiles currently remain in provider repositories. Extraction
+Legacy 8i customer profiles currently remain in the provider repository. Extraction
 is planned, not asserted complete. Before moving each profile, identify its
 owner, public disclosure consent, private destination, secret references and
 retention requirements. Product tests use synthetic fixtures rather than copies
@@ -46,8 +46,11 @@ policy in protected custody. Customer-issued invitation and effective RBAC are
 required; a registry entry, provider badge or active grant does not supply them.
 8i's existing customer-native invitation and legacy SSA are separate writer modes,
 with an explicit handoff per installation. No fallback between credentials or
-cluster targets is allowed. biziops currently uses its existing bounded SSA path;
-this declaration does not invent a native installer for it.
+cluster targets is allowed. biziops owns its service installation and bounded delivery. Its `clusters/re8ch`
+root consumes RE8CH metal/cluster resources; it is not a RE8CH-controlled IdP
+profile or a logical biziops tenant inside PG Identity. The customer binding
+references only the supplier API contract, never its deployment root. This
+declaration grants no customer control over the IdP and invents no native installer.
 
 Provider build/reconcile failures belong to that supplier. RE8CH consumer failures
 remain customer incidents linked to the dependency. Provider receipts cannot
