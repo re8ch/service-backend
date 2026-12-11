@@ -1,0 +1,59 @@
+name: GitHub presence
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: plan reads only; content opens .github PRs; settings writes organization and repository fields
+        required: true
+        default: plan
+        type: choice
+        options: [plan, content, settings]
+      organizations:
+        description: Comma-separated organizations (empty = all)
+        required: false
+        default: ''
+        type: string
+
+permissions: {contents: read}
+
+concurrency:
+  group: github-presence
+  cancel-in-progress: false
+
+jobs:
+  presence:
+    if: github.ref == 'refs/heads/main' && github.actor == 'Woomou'
+    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Run
+        env:
+          PRESENCE_MODE: ${{ inputs.mode }}
+          PRESENCE_ORGANIZATIONS: ${{ inputs.organizations }}
+          PRESENCE_REPORT: ${{ runner.temp }}/github-presence.json
+          DELIVERY_APP_ID: ${{ vars.RE8CH_ENTERPRISE_DELIVERY_APP_ID }}
+          DELIVERY_PRIVATE_KEY: ${{ secrets.RE8CH_ENTERPRISE_DELIVERY_APP_PRIVATE_KEY }}
+          GOVERNANCE_APP_ID: ${{ vars.RE8CH_ENTERPRISE_GOVERNANCE_APP_ID }}
+          GOVERNANCE_PRIVATE_KEY: ${{ secrets.RE8CH_ENTERPRISE_GOVERNANCE_APP_PRIVATE_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DELIVERY_KEY_FILE="${RUNNER_TEMP}/delivery-app-key.pem" GOVERNANCE_KEY_FILE="${RUNNER_TEMP}/governance-app-key.pem"
+          trap 'shred -u "${DELIVERY_KEY_FILE}" "${GOVERNANCE_KEY_FILE}" 2>/dev/null || true' EXIT
+          umask 077
+          printf '%s' "${DELIVERY_PRIVATE_KEY}" > "${DELIVERY_KEY_FILE}"
+          printf '%s' "${GOVERNANCE_PRIVATE_KEY}" > "${GOVERNANCE_KEY_FILE}"
+          unset DELIVERY_PRIVATE_KEY GOVERNANCE_PRIVATE_KEY
+          python3 -m pip install --quiet 'PyYAML>=6.0.2'
+          python3 operations/github-presence/sync.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: github-presence
+          path: ${{ runner.temp }}/github-presence.json
+          if-no-files-found: ignore
