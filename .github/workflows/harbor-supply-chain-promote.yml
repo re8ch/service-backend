@@ -3,10 +3,16 @@ on:
   workflow_dispatch:
     inputs:
       execute:
-        description: Verify and copy the reviewed immutable worker; never deploy
+        description: Verify and copy the reviewed immutable component; never deploy
         required: true
         default: false
         type: boolean
+      component:
+        description: Exact separately reviewed platform component
+        required: true
+        default: worker
+        type: choice
+        options: [worker, source-broker]
 
 permissions: {contents: read}
 concurrency:
@@ -32,19 +38,12 @@ jobs:
         with: {persist-credentials: false}
       - name: Read and validate reviewed source lock
         id: lock
+        env:
+          PROMOTION_COMPONENT: ${{ inputs.component || 'worker' }}
         run: |
           set -euo pipefail
           python -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
-          python - <<'PY' >> "$GITHUB_OUTPUT"
-          import re,yaml
-          spec=yaml.safe_load(open('operations/releases/harbor-supply-chain-worker-image.yaml'))['spec']
-          source=spec['source'];revision=spec['sourceRevision'];signer=spec['signer'];issuer=spec['issuer']
-          assert re.fullmatch(r'ghcr\.io/re8ch/harbor-supply-chain-worker@sha256:[0-9a-f]{64}',source)
-          assert re.fullmatch(r'[0-9a-f]{40}',revision)
-          assert re.fullmatch(r'https://github\.com/re8ch/harbor-supply-chain-worker/\.github/workflows/release\.yaml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+',signer)
-          assert issuer == 'https://token.actions.githubusercontent.com'
-          print('source='+source);print('revision='+revision);print('signer='+signer);print('issuer='+issuer)
-          PY
+          python operations/releases/supply_chain_component.py --component "$PROMOTION_COMPONENT" >> "$GITHUB_OUTPUT"
       - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62 # v3.10.0
         with: {install-dir: '${{ runner.temp }}/supply-chain-cosign'}
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
@@ -78,7 +77,7 @@ jobs:
           SOURCE_REVISION: ${{ steps.lock.outputs.revision }}
           SIGNER: ${{ steps.lock.outputs.signer }}
           ISSUER: ${{ steps.lock.outputs.issuer }}
-          TARGET_REPOSITORY: registry.re8ch.com/image/re8ch-harbor-supply-chain
+          TARGET_REPOSITORY: ${{ steps.lock.outputs.target }}
         run: |
           set -euo pipefail
           retry() { for attempt in 1 2 3; do timeout --signal=TERM --kill-after=30s 8m "$@" && return 0; status=$?; [[ "$attempt" -lt 3 ]] && sleep "$((attempt*5))"; done; return "$status"; }
