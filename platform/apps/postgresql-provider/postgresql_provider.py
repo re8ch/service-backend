@@ -222,20 +222,108 @@ class Pigsty:
                 cursor.execute(sql.SQL("COMMENT ON ROLE {} IS {}").format(sql.Identifier(role), sql.Literal(marker)))
             cursor.execute(sql.SQL("ALTER ROLE {} LOGIN PASSWORD {} NOINHERIT CONNECTION LIMIT 4").format(
                 sql.Identifier(role), sql.Literal(password)))
-            cursor.execute(sql.SQL("REVOKE ALL ON DATABASE re8ch_billing FROM {} CASCADE").format(sql.Identifier(role)))
-            cursor.execute(sql.SQL("REVOKE ALL ON SCHEMA bifurcate,bifurcate_api,tenant_runtime FROM {} CASCADE").format(sql.Identifier(role)))
-            for schema in ("bifurcate", "bifurcate_api", "tenant_runtime"):
-                cursor.execute(sql.SQL("REVOKE ALL ON ALL TABLES IN SCHEMA {} FROM {} CASCADE").format(sql.Identifier(schema), sql.Identifier(role)))
-                cursor.execute(sql.SQL("REVOKE ALL ON ALL FUNCTIONS IN SCHEMA {} FROM {} CASCADE").format(sql.Identifier(schema), sql.Identifier(role)))
-                cursor.execute(sql.SQL("REVOKE ALL ON ALL SEQUENCES IN SCHEMA {} FROM {} CASCADE").format(sql.Identifier(schema), sql.Identifier(role)))
+            actual = self.checked_independent_acl(cursor, name)
             cursor.execute(sql.SQL("GRANT CONNECT ON DATABASE re8ch_billing TO {}").format(sql.Identifier(role)))
             cursor.execute(sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(sql.Identifier(profile["schema"]), sql.Identifier(role)))
-            cursor.execute(sql.SQL("GRANT " + profile["grants"] + " ON {}.{} TO {}").format(
-                sql.Identifier(profile["schema"]), sql.Identifier(profile["table"]), sql.Identifier(role)))
+            required = set(profile["grants"].split(", "))
+            if not required <= actual['relation']:
+                if name == 'catalog-read-adapter':
+                    self.grant_catalog_reader(cursor)
+                else:
+                    cursor.execute(sql.SQL("GRANT " + profile["grants"] + " ON {}.{} TO {}").format(
+                        sql.Identifier(profile["schema"]), sql.Identifier(profile["table"]), sql.Identifier(role)))
+            actual = self.checked_independent_acl(cursor, name)
+            if actual != {'database': {'CONNECT'}, 'schema': {'USAGE'}, 'relation': required}:
+                raise PermissionError('independent runtime exact grants were not established')
             # Business-object ACLs enforce this profile. PUBLIC database defaults
             # remain owner-governed; a session can change its read-only default.
             cursor.execute(sql.SQL("ALTER ROLE {} SET default_transaction_read_only TO {}").format(
                 sql.Identifier(role), sql.Literal("on" if name == "catalog-read-adapter" else "off")))
+
+    @staticmethod
+    def checked_independent_acl(cursor, name: str):
+        """Reject foreign ACLs; never sweep objects belonging to another owner."""
+        profile = INDEPENDENT_RUNTIME_PROFILES[name]
+        relation = profile['schema'] + '.' + profile['table']
+        cursor.execute("""WITH target AS (
+          SELECT r.oid AS role_oid,d.oid AS db_oid,%s::regnamespace::oid AS schema_oid,
+                 %s::regclass::oid AS relation_oid
+          FROM pg_roles r CROSS JOIN pg_database d WHERE r.rolname=%s AND d.datname=current_database()
+        ) SELECT EXISTS(SELECT FROM pg_shdepend s CROSS JOIN target t
+          WHERE s.refclassid='pg_authid'::regclass AND s.refobjid=t.role_oid
+            AND s.deptype IN ('a','i') AND NOT (s.objsubid=0 AND (
+              (s.dbid=0 AND s.classid='pg_database'::regclass AND s.objid=t.db_oid) OR
+              (s.dbid=t.db_oid AND s.classid='pg_namespace'::regclass AND s.objid=t.schema_oid) OR
+              (s.dbid=t.db_oid AND s.classid='pg_class'::regclass AND s.objid=t.relation_oid))))""",
+                       (profile['schema'], relation, profile['role']))
+        if cursor.fetchone()[0]:
+            raise PermissionError('independent runtime has an unexpected ACL dependency')
+        cursor.execute("""WITH target AS (SELECT oid FROM pg_roles WHERE rolname=%s), entries AS (
+          SELECT 'database' AS kind,a.* FROM pg_database d CROSS JOIN LATERAL aclexplode(d.datacl) a
+            WHERE d.datname=current_database()
+          UNION ALL SELECT 'schema',a.* FROM pg_namespace n CROSS JOIN LATERAL aclexplode(n.nspacl) a
+            WHERE n.oid=%s::regnamespace
+          UNION ALL SELECT 'relation',a.* FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
+            WHERE c.oid=%s::regclass
+        ) SELECT e.kind,e.privilege_type,e.is_grantable,e.grantor=t.oid
+          FROM entries e CROSS JOIN target t WHERE e.grantee=t.oid OR e.grantor=t.oid""",
+                       (profile['role'], profile['schema'], relation))
+        allowed = {'database': {'CONNECT'}, 'schema': {'USAGE'},
+                   'relation': set(profile['grants'].split(', '))}
+        actual = {kind: set() for kind in allowed}
+        for kind, privilege, grantable, outward in cursor.fetchall():
+            if grantable or outward or privilege not in allowed[kind]:
+                raise PermissionError('independent runtime direct ACL exceeds its fixed profile')
+            actual[kind].add(privilege)
+        return actual
+
+    @staticmethod
+    def grant_catalog_reader(cursor):
+        """Reuse the existing Catalog handoff's transaction-local owner window."""
+        cursor.execute("SELECT has_table_privilege(current_user,'bifurcate.active_mcp_catalog',"
+                       "'SELECT WITH GRANT OPTION')")
+        if cursor.fetchone()[0]:
+            cursor.execute('GRANT SELECT ON bifurcate.active_mcp_catalog TO mcp_catalog_reader')
+            return
+        cursor.execute("SELECT pg_get_userbyid(relowner) FROM pg_class "
+                       "WHERE oid='bifurcate.active_mcp_catalog'::regclass")
+        if cursor.fetchone() != ('re8ch_catalog_owner',):
+            raise PermissionError('Catalog reader target owner differs from the accepted handoff')
+        cursor.execute("SELECT oid,rolname,rolcanlogin,rolsuper,rolcreatedb,rolcreaterole,rolreplication,rolbypassrls "
+                       "FROM pg_roles WHERE rolname IN ('re8ch_catalog_owner','re8ch_catalog_migrator')")
+        roles = cursor.fetchall()
+        if len(roles) != 2 or any(any(row[2:]) for row in roles):
+            raise PermissionError('Catalog owner roles differ from the accepted handoff')
+        ids = {row[1]: row[0] for row in roles}
+        cursor.execute("SELECT current_user::regrole::oid,"
+                       "pg_has_role(current_user,'re8ch_catalog_owner','USAGE'),"
+                       "pg_has_role(current_user,'re8ch_catalog_owner','SET')")
+        executor, inherits, may_set = cursor.fetchone()
+        if inherits or may_set:
+            raise PermissionError('Catalog executor already has unexpected persistent owner access')
+        snapshot_sql = """SELECT roleid,member,grantor,admin_option,inherit_option,set_option
+          FROM pg_auth_members WHERE roleid IN ('re8ch_catalog_owner'::regrole,'re8ch_catalog_migrator'::regrole)
+            OR member IN ('re8ch_catalog_owner'::regrole,'re8ch_catalog_migrator'::regrole)
+          ORDER BY roleid,member,grantor"""
+        cursor.execute(snapshot_sql)
+        before = cursor.fetchall()
+        owner, migrator = ids['re8ch_catalog_owner'], ids['re8ch_catalog_migrator']
+        expected = {(owner, executor, 10, True, False, False),
+                    (migrator, executor, 10, True, False, False),
+                    (owner, migrator, executor, False, True, True)}
+        if set(before) != expected:
+            raise PermissionError('Catalog administration memberships differ from the accepted handoff')
+        cursor.execute('GRANT re8ch_catalog_owner TO CURRENT_USER '
+                       'WITH ADMIN FALSE, INHERIT TRUE, SET TRUE GRANTED BY CURRENT_USER')
+        cursor.execute('GRANT SELECT ON bifurcate.active_mcp_catalog TO mcp_catalog_reader')
+        cursor.execute('REVOKE re8ch_catalog_owner FROM CURRENT_USER GRANTED BY CURRENT_USER RESTRICT')
+        cursor.execute(snapshot_sql)
+        if cursor.fetchall() != before:
+            raise PermissionError('Catalog temporary owner membership was not restored')
+        cursor.execute("SELECT pg_has_role(current_user,'re8ch_catalog_owner','USAGE'),"
+                       "pg_has_role(current_user,'re8ch_catalog_owner','SET')")
+        if cursor.fetchone() != (False, False):
+            raise PermissionError('Catalog temporary owner authority survived cleanup')
 
     @staticmethod
     def checked_independent_role(cursor, name: str):
