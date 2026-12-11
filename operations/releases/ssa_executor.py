@@ -614,6 +614,8 @@ class Executor:
         path = "/".join(parts)
         argv = ["kubectl", "get", kind + ("." + api.split("/", 1)[0] if "/" in api else ""), name,
                 "--ignore-not-found", "-o", "json"]
+        if legacy:
+            argv.append("--show-managed-fields")  # kubectl strips managedFields from -o json by default.
         if namespace:
             argv += ["--namespace", namespace]
         observed = self.command(argv).stdout.strip()
