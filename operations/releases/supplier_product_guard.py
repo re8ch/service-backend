@@ -12,7 +12,18 @@ def validate(path):
             or contract['spec'].get('authorityDomain') in authority['retiredAuthorityDomains']):
         raise ValueError('product publication belongs to ' + authority['owner'])
 
+def validate_bootstrap(profile):
+    authority = json.loads((ROOT / 'operations/releases/supplier-product-authority.json').read_text())
+    if profile in authority['retiredBootstrapProfiles']:
+        raise ValueError('product bootstrap belongs to ' + authority['owner'])
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('--contract', required=True, type=Path)
-    validate(parser.parse_args().contract)
+    selection = parser.add_mutually_exclusive_group(required=True)
+    selection.add_argument('--contract', type=Path)
+    selection.add_argument('--bootstrap-profile')
+    args = parser.parse_args()
+    if args.bootstrap_profile:
+        validate_bootstrap(args.bootstrap_profile)
+    else:
+        validate(args.contract)
