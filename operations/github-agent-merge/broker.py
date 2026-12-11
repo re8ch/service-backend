@@ -13,6 +13,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -94,6 +95,17 @@ class GitHub:
         raise ValueError(f"pagination limit exceeded for {path}")
 
 
+class PolicyGitHub(GitHub):
+    """The governance credential can only read the two branch policy surfaces."""
+
+    def request(self, path: str, *, method: str = "GET", data: dict | None = None) -> object:
+        if method != "GET" or data is not None or not re.fullmatch(
+            r"/repos/[^/]+/[^/]+/(?:rules/branches/[^?]+|branches/[^?]+/protection/required_pull_request_reviews)", path
+        ):
+            raise ValueError("governance policy identity is read-only and branch-policy scoped")
+        return super().request(path)
+
+
 def labels(pr: dict) -> set[str]:
     return {label["name"] for label in pr.get("labels", [])}
 
@@ -161,7 +173,8 @@ def required_human_approvals(api: GitHub, repo: dict) -> int | None:
     return count
 
 
-def evaluate(api: GitHub, repo: dict, pr: dict, identity_data: dict | None = None) -> tuple[str, str]:
+def evaluate(api: GitHub, repo: dict, pr: dict, identity_data: dict | None = None,
+             *, policy_api: GitHub | None = None) -> tuple[str, str]:
     """Return (merge|wait|reject|skip, reason)."""
     identity_data = identity_data or identities.load()
     full_name = repo["full_name"]
@@ -184,7 +197,7 @@ def evaluate(api: GitHub, repo: dict, pr: dict, identity_data: dict | None = Non
     latest = {review["user"]["login"]: review["state"] for review in reviews}
     if "CHANGES_REQUESTED" in latest.values():
         return "reject", "outstanding change request"
-    approvals = required_human_approvals(api, repo)
+    approvals = required_human_approvals(policy_api if policy_api is not None else api, repo)
     if approvals is None:
         return "skip", "cannot read the branch review requirement"
     if approvals > 0:
@@ -238,7 +251,8 @@ def approve_and_merge(api: GitHub, repo: str, pr: dict, bot_login: str) -> str:
     return "merged" if result.get("merged") else f"GitHub refused merge: {result.get('message', 'unknown')}"
 
 
-def run(api: GitHub, organization: str, *, dry_run: bool = False, bot_login: str = "") -> int:
+def run(api: GitHub, organization: str, *, dry_run: bool = False, bot_login: str = "",
+        policy_api: GitHub | None = None) -> int:
     if organization not in ALLOWED_ORGS:
         raise ValueError("organization is not allowlisted")
     merged = 0
@@ -248,8 +262,10 @@ def run(api: GitHub, organization: str, *, dry_run: bool = False, bot_login: str
             continue
         full_name = repo["full_name"]
         for pr in api.pages(f"/repos/{full_name}/pulls?state=open"):
-            decision, reason = evaluate(api, repo, pr, identity_data)
+            decision, reason = evaluate(api, repo, pr, identity_data, policy_api=policy_api)
             if decision == "skip":
+                if selected(pr)[0]:
+                    print(f"{full_name}#{pr['number']}: skip: {reason}")
                 continue
             print(f"{full_name}#{pr['number']}: {decision}: {reason}")
             if dry_run:
@@ -266,7 +282,9 @@ def main() -> None:
     organization = os.environ["BROKER_ORGANIZATION"]
     dry_run = os.environ.get("BROKER_DRY_RUN", "false").lower() == "true"
     bot_login = os.environ.get("BROKER_BOT_LOGIN", "re8ch-enterprise-delivery[bot]")
-    merged = run(GitHub(os.environ["GH_TOKEN"]), organization, dry_run=dry_run, bot_login=bot_login)
+    policy = PolicyGitHub(os.environ.get("GH_POLICY_TOKEN", ""))
+    merged = run(GitHub(os.environ["GH_TOKEN"]), organization, dry_run=dry_run,
+                 bot_login=bot_login, policy_api=policy)
     print(f"{organization}: merged={merged} dry_run={dry_run}")
 
 

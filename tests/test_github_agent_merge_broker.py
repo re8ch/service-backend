@@ -231,3 +231,52 @@ def test_zero_approval_ruleset_still_merges():
 
 def test_every_enterprise_organization_is_allowlisted():
     assert {"pillars-infra", "re8ch", "8iops", "compocv", "expCEO"} <= broker.ALLOWED_ORGS
+
+
+def test_read_only_policy_identity_enables_delivery_without_granting_it_administration():
+    delivery, policy = FakeAPI(), FakeAPI()
+    delivery.rules = RuntimeError("Delivery has no administration permission")
+    assert run(delivery, policy_api=policy) == 1
+    assert delivery.approvals and delivery.merges
+    assert not policy.posts and not policy.puts
+
+
+def test_unreadable_governance_never_falls_back_to_delivery(capsys):
+    delivery, policy = FakeAPI(), FakeAPI()
+    policy.rules = RuntimeError("policy identity unavailable")
+    assert run(delivery, policy_api=policy) == 0
+    assert not delivery.approvals and not delivery.merges
+    assert "cannot read the branch review requirement" in capsys.readouterr().out
+
+
+def test_governance_required_human_review_still_blocks():
+    delivery, policy = FakeAPI(), FakeAPI()
+    policy.classic_reviews = {"required_approving_review_count": 1}
+    assert run(delivery, policy_api=policy) == 0
+    assert not delivery.approvals and not delivery.merges
+
+
+@pytest.mark.parametrize("path,method,data", [
+    ("/repos/a/b/pulls/1/merge", "PUT", {}),
+    ("/repos/a/b/rules/branches/main", "POST", None),
+    ("/repos/a/b/rules/branches/main", "GET", {"anything": True}),
+    ("/installation/repositories", "GET", None),
+    ("/repos/a/b/contents/AGENTS.md", "GET", None),
+])
+def test_policy_credential_cannot_be_used_outside_read_only_policy_endpoints(path, method, data):
+    with pytest.raises(ValueError):
+        broker.PolicyGitHub("fixture").request(path, method=method, data=data)
+
+
+@pytest.mark.parametrize("path", [
+    "/repos/a/b/rules/branches/main",
+    "/repos/a/b/branches/main/protection/required_pull_request_reviews",
+])
+def test_policy_client_allows_only_the_expected_reads(monkeypatch, path):
+    calls = []
+    def read(self, requested, *, method="GET", data=None):
+        calls.append((requested, method, data))
+        return {"fixture": True}
+    monkeypatch.setattr(broker.GitHub, "request", read)
+    assert broker.PolicyGitHub("fixture").get(path) == {"fixture": True}
+    assert calls == [(path, "GET", None)]
