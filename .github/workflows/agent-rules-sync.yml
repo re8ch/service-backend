@@ -1,0 +1,74 @@
+name: Agent rules sync
+
+# Keeps contracts/agent-operating-rules/owner-approval.md identical in every
+# enterprise repository's AGENTS.md / CLAUDE.md through broker-merged PRs.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: plan reads only; apply opens or updates one PR per repository that needs the block
+        required: true
+        default: plan
+        type: choice
+        options: [plan, apply]
+      organizations:
+        description: Comma-separated organizations (empty = every organization with the Delivery App)
+        required: false
+        default: ''
+        type: string
+      limit:
+        description: Maximum repositories to change in this run (0 = no limit)
+        required: false
+        default: '0'
+        type: string
+  push:
+    branches: [main]
+    paths:
+      - contracts/agent-operating-rules/**
+      - operations/github-agent-rules/**
+
+permissions: {contents: read}
+
+concurrency:
+  group: agent-rules-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_dispatch' || github.actor == 'Woomou')
+    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Plan or apply agent rules
+        env:
+          DELIVERY_APP_ID: ${{ vars.RE8CH_ENTERPRISE_DELIVERY_APP_ID }}
+          DELIVERY_PRIVATE_KEY: ${{ secrets.RE8CH_ENTERPRISE_DELIVERY_APP_PRIVATE_KEY }}
+          COLLABORATION_APP_ID: ${{ vars.RE8CH_ENTERPRISE_COLLABORATION_APP_ID }}
+          COLLABORATION_PRIVATE_KEY: ${{ secrets.RE8CH_ENTERPRISE_COLLABORATION_APP_PRIVATE_KEY }}
+          RULES_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'apply' }}
+          RULES_ORGANIZATIONS: ${{ inputs.organizations }}
+          RULES_LIMIT: ${{ inputs.limit }}
+          RULES_REPORT: ${{ runner.temp }}/agent-rules-sync.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DELIVERY_KEY_FILE="${RUNNER_TEMP}/delivery-app-key.pem"
+          export CONTEXT_KEY_FILE="${RUNNER_TEMP}/rule-context-app-key.pem"
+          trap 'shred -u "${DELIVERY_KEY_FILE}" "${CONTEXT_KEY_FILE}" 2>/dev/null || true' EXIT
+          umask 077
+          printf '%s' "${DELIVERY_PRIVATE_KEY}" > "${DELIVERY_KEY_FILE}"
+          printf '%s' "${COLLABORATION_PRIVATE_KEY}" > "${CONTEXT_KEY_FILE}"
+          unset DELIVERY_PRIVATE_KEY COLLABORATION_PRIVATE_KEY
+          python3 operations/github-agent-rules/sync.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: agent-rules-sync
+          path: ${{ runner.temp }}/agent-rules-sync.json
+          if-no-files-found: ignore

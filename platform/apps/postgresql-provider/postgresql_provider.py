@@ -23,6 +23,16 @@ PROVIDER_NAME = "re8ch-postgresql-provider"
 SERVICE_CLASS = "database.postgresql.shared.v1"
 CATALOG_RUNTIME_PROFILE = "mcp-catalog-runtime-v1"
 CATALOG_RUNTIME_ROLE = "mcp_catalog_runtime"
+# Platform-only, fixed consumers of the same adopted database. No tenant may
+# supply a schema, grant list, role or projection destination.
+INDEPENDENT_RUNTIME_PROFILES = {
+    "catalog-read-adapter": {"profile": "catalog-read-adapter-v1", "role": "mcp_catalog_reader",
+                             "key": "CATALOG_DATABASE_URL", "schema": "bifurcate",
+                             "table": "active_mcp_catalog", "grants": "SELECT"},
+    "runtime-source-broker": {"profile": "runtime-source-broker-v1", "role": "runtime_source_broker",
+                              "key": "SOURCE_OPERATION_DATABASE_URL", "schema": "tenant_runtime",
+                              "table": "operations", "grants": "SELECT, INSERT, UPDATE"},
+}
 ADOPTED_RE8CH_AUTHORITY = ("re8ch", "pg-re8ch")
 RE8CH_DATABASE_BINDING = ("re8ch-default", "re8ch-commerce-db-credentials", "re8ch_commerce")
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
@@ -200,6 +210,55 @@ class Pigsty:
             if row != (database,):
                 raise RuntimeError("PostgreSQL authority returned a different database identity")
 
+    def ensure_independent_runtime(self, name: str, password: str) -> None:
+        from psycopg import sql
+        profile = INDEPENDENT_RUNTIME_PROFILES[name]
+        role, marker = profile["role"], PROVIDER_NAME + "/" + profile["profile"]
+        with self.connect("re8ch_billing") as connection, connection.transaction(), connection.cursor() as cursor:
+            current = self.checked_independent_role(cursor, name)
+            if current is None:
+                cursor.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {} NOINHERIT CONNECTION LIMIT 4").format(
+                    sql.Identifier(role), sql.Literal(password)))
+                cursor.execute(sql.SQL("COMMENT ON ROLE {} IS {}").format(sql.Identifier(role), sql.Literal(marker)))
+            cursor.execute(sql.SQL("ALTER ROLE {} LOGIN PASSWORD {} NOINHERIT CONNECTION LIMIT 4").format(
+                sql.Identifier(role), sql.Literal(password)))
+            cursor.execute(sql.SQL("REVOKE ALL ON DATABASE re8ch_billing FROM {} CASCADE").format(sql.Identifier(role)))
+            cursor.execute(sql.SQL("REVOKE ALL ON SCHEMA bifurcate,bifurcate_api,tenant_runtime FROM {} CASCADE").format(sql.Identifier(role)))
+            for schema in ("bifurcate", "bifurcate_api", "tenant_runtime"):
+                cursor.execute(sql.SQL("REVOKE ALL ON ALL TABLES IN SCHEMA {} FROM {} CASCADE").format(sql.Identifier(schema), sql.Identifier(role)))
+                cursor.execute(sql.SQL("REVOKE ALL ON ALL FUNCTIONS IN SCHEMA {} FROM {} CASCADE").format(sql.Identifier(schema), sql.Identifier(role)))
+                cursor.execute(sql.SQL("REVOKE ALL ON ALL SEQUENCES IN SCHEMA {} FROM {} CASCADE").format(sql.Identifier(schema), sql.Identifier(role)))
+            cursor.execute(sql.SQL("GRANT CONNECT ON DATABASE re8ch_billing TO {}").format(sql.Identifier(role)))
+            cursor.execute(sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(sql.Identifier(profile["schema"]), sql.Identifier(role)))
+            cursor.execute(sql.SQL("GRANT " + profile["grants"] + " ON {}.{} TO {}").format(
+                sql.Identifier(profile["schema"]), sql.Identifier(profile["table"]), sql.Identifier(role)))
+            # Business-object ACLs enforce this profile. PUBLIC database defaults
+            # remain owner-governed; a session can change its read-only default.
+            cursor.execute(sql.SQL("ALTER ROLE {} SET default_transaction_read_only TO {}").format(
+                sql.Identifier(role), sql.Literal("on" if name == "catalog-read-adapter" else "off")))
+
+    @staticmethod
+    def checked_independent_role(cursor, name: str):
+        profile = INDEPENDENT_RUNTIME_PROFILES[name]
+        cursor.execute("SELECT rolsuper,rolcreatedb,rolcreaterole,rolreplication,rolbypassrls,"
+                       "shobj_description(oid,'pg_authid'),"
+                       "EXISTS(SELECT 1 FROM pg_auth_members WHERE member=pg_roles.oid),"
+                       "EXISTS(SELECT 1 FROM pg_shdepend WHERE refclassid='pg_authid'::regclass "
+                       "AND refobjid=pg_roles.oid AND deptype='o') "
+                       "FROM pg_roles WHERE rolname=%s", (profile["role"],))
+        current = cursor.fetchone()
+        if current is not None and (any(current[:5]) or current[5] != PROVIDER_NAME + "/" + profile["profile"] or any(current[6:])):
+            raise PermissionError("independent runtime role ownership or privilege mismatch")
+        return current
+
+    def suspend_independent_runtime(self, name: str) -> None:
+        from psycopg import sql
+        profile = INDEPENDENT_RUNTIME_PROFILES[name]
+        with self.connect("re8ch_billing") as connection, connection.transaction(), connection.cursor() as cursor:
+            if self.checked_independent_role(cursor, name) is None:
+                raise PermissionError("independent runtime role has not been provisioned")
+            cursor.execute(sql.SQL("ALTER ROLE {} NOLOGIN").format(sql.Identifier(profile["role"])))
+
     def login(self, role: str, enabled: bool) -> None:
         from psycopg import sql
         with self.connect("postgres") as connection, connection.cursor() as cursor:
@@ -295,6 +354,72 @@ def project_catalog_runtime_credential(kube: control.Kubernetes, reference: str,
                "tenant-infrastructure", "api/v1")
 
 
+def independent_runtime_credential(kube: control.Kubernetes, name: str, rotation: str) -> tuple[str, str, str]:
+    profile = INDEPENDENT_RUNTIME_PROFILES[name]
+    secret_name, reference = "postgresql-" + name, "credential://postgresql/platform/" + name
+    try:
+        current = kube.get("secrets", secret_name, "credential-broker", "api/v1")
+        labels = current.get("metadata", {}).get("labels", {})
+        if (labels.get("credentials.re8ch.com/provider") != "postgresql"
+                or labels.get("credentials.re8ch.com/tenant") != "platform"
+                or labels.get("credentials.re8ch.com/type") != profile["profile"]):
+            raise PermissionError("independent runtime credential ownership mismatch")
+        password = base64.b64decode(current["data"]["password"]).decode()
+        if labels.get("credentials.re8ch.com/rotation") != rotation:
+            password = secrets.token_urlsafe(36)
+    except urllib.error.HTTPError as exc:
+        if exc.code != 404:
+            raise
+        password = secrets.token_urlsafe(36)
+        value = {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": secret_name, "namespace": "credential-broker",
+                 "labels": {"credentials.re8ch.com/provider": "postgresql", "credentials.re8ch.com/tenant": "platform",
+                            "credentials.re8ch.com/type": profile["profile"]}},
+                 "type": "Opaque", "stringData": {"username": profile["role"], "password": password}}
+        try:
+            kube.create("secrets", value, "credential-broker", "api/v1")
+        except urllib.error.HTTPError as create_exc:
+            if create_exc.code != 409:
+                raise
+            return independent_runtime_credential(kube, name, rotation)
+    database_url = ("postgresql://" + profile["role"] + ":" + urllib.parse.quote(password, safe="")
+                    + "@pg-re8ch-primary.pigsty-external.svc.cluster.local:5432/re8ch_billing")
+    return reference, password, database_url
+
+
+def reconcile_independent_runtime(kube: control.Kubernetes, instance: dict[str, Any], pigsty_factory) -> None:
+    spec, meta = instance["spec"], instance["metadata"]
+    name = meta["name"]
+    profile = INDEPENDENT_RUNTIME_PROFILES[name]
+    if spec.get("tenantRef") != "platform" or spec.get("parameters") != {"profile": profile["profile"]}:
+        raise PermissionError("independent runtime profile is fixed and platform-owned")
+    rotation = meta.get("annotations", {}).get("credentials.re8ch.com/rotation")
+    if not rotation or len(rotation) > 64:
+        raise PermissionError("independent runtime requires a reviewed rotation identifier")
+    lifecycle = spec.get("lifecycle")
+    if lifecycle not in {"Requested", "Suspended"}:
+        raise PermissionError("independent runtime credential may be requested or suspended, not deleted")
+    pigsty = pigsty_factory(kube)
+    reference = "credential://postgresql/platform/" + name
+    access = {"accessRef": reference, "databaseRef": "pigsty://pg-re8ch/re8ch_billing",
+              "bindingType": "access:broker-reference", "credentialMaterialReturned": False,
+              "privilegeProfile": profile["profile"]}
+    if lifecycle == "Suspended":
+        pigsty.suspend_independent_runtime(name)
+        status(kube, instance, "Suspended", "IndependentRuntimeLoginRevoked", access)
+        return
+    reference, password, database_url = independent_runtime_credential(kube, name, rotation)
+    pigsty.ensure_independent_runtime(name, password)
+    # No consumer projection is published until the existing database accepted
+    # the role and bounded grants. GitOps precreates this exact empty projection.
+    kube.patch("secrets", "postgresql-" + name,
+               {"metadata": {"labels": {"credentials.re8ch.com/rotation": rotation}},
+                "stringData": {"password": password, profile["key"]: database_url}}, "credential-broker", "api/v1")
+    kube.patch("secrets", name + "-database",
+               {"metadata": {"labels": {"credentials.re8ch.com/rotation": rotation}},
+                "stringData": {profile["key"]: database_url}}, "tenant-infrastructure", "api/v1")
+    status(kube, instance, "Ready", "IndependentRuntimeCredentialReady", access)
+
+
 def status(kube: control.Kubernetes, instance: dict[str, Any], phase: str, reason: str, access: dict[str, Any] | None) -> None:
     meta = instance["metadata"]
     kube.patch_status("tenantserviceinstances", meta["name"], {
@@ -318,6 +443,9 @@ def reconcile(kube: control.Kubernetes, instance: dict[str, Any], pigsty_factory
     if meta.get("labels", {}).get("tenancy.re8ch.com/tenant") != tenant:
         raise PermissionError("service instance tenant label does not match")
     lifecycle = spec.get("lifecycle")
+    if name in INDEPENDENT_RUNTIME_PROFILES:
+        reconcile_independent_runtime(kube, instance, pigsty_factory)
+        return
     if tenant == "platform" and name == "mcp-catalog-runtime":
         if spec.get("parameters") != {"profile": CATALOG_RUNTIME_PROFILE}:
             raise PermissionError("Catalog runtime profile is fixed and accepts no privilege input")

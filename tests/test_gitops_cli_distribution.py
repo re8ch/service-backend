@@ -54,6 +54,7 @@ def test_documentation_routes_kustomize_through_gitops_and_bounded_ssa():
     assert "It neither runs Kustomize" in guide
     assert "nor writes Kubernetes" in guide
     assert "Use the GitOps CLI" in root_readme
+    assert "flux" not in root_readme.lower()
 
 
 @pytest.mark.skipif(platform.system() != "Linux", reason="production installer targets Linux runners")

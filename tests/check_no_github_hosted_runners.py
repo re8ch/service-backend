@@ -144,11 +144,14 @@ def isolated_worker_copy(path: Path, job_name: str, document: dict, job: dict) -
         and job.get('permissions') == {'contents': 'read', 'id-token': 'write', 'packages': 'read'}
         and job.get('environment') == 'production'
         and job.get('if') == "github.ref == 'refs/heads/main'"
-        and set(inputs) == {'execute'}
+        and set(inputs) == {'execute', 'component'}
         and isinstance(inputs['execute'], dict)
         and inputs['execute'].get('type') == 'boolean'
         and inputs['execute'].get('required') is True
         and inputs['execute'].get('default') is False
+        and inputs['component'] == {'description': 'Exact separately reviewed platform component',
+                                    'required': True, 'default': 'worker', 'type': 'choice',
+                                    'options': ['worker', 'source-broker']}
     )
 
 

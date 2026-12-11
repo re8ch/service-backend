@@ -11,6 +11,14 @@ artifacts; Headlamp and observability systems expose live state.
 
 The bounded cloud SSA executor is the default platform delivery writer. Product-owned network resources delegate to the pinned independent network product; see [the delivery boundary](operations/delivery/NETWORK-PRODUCT.md).
 
+## The cluster at a glance
+
+One self-operated cluster runs every RE8CH product. Each product and platform
+layer has its own GitHub organization; the
+[RE8CH organization profile](https://github.com/re8ch) maps them all.
+Organization profiles, community files and repository metadata are declared in
+[`operations/github-presence/`](operations/github-presence/README.md).
+
 ## Reconciliation boundary
 
 This repository reconciles RE8CH-owned declarations for the `re8ch` target.
@@ -56,15 +64,9 @@ for customer/provider responsibilities and independent Atlantic acceptance.
 
 ## Use the GitOps CLI
 
-`gitops` is the command-line entry point for repository delivery in local
-automation and GitHub Actions. Published
-Linux binaries are commit-addressed, attested, and installed with POSIX shell
-plus an architecture-specific SHA-256 check; using the client does not require
-Go, `actions/setup-go`, or a runtime build.
-
-Repository configuration remains declarative. Existing Kubernetes
-`kustomization.yaml` files, rendered YAML, and `ReleaseContract` documents enter
-the delivery path as follows:
+`gitops` is the command-line entry point for repository delivery, locally and
+in GitHub Actions. Published Linux binaries are commit-addressed, attested and
+installed with a SHA-256 check; no Go toolchain or runtime build is needed.
 
 ```text
 kustomization.yaml + reviewed source
@@ -75,8 +77,7 @@ kustomization.yaml + reviewed source
   → Kubernetes readback and receipt
 ```
 
-`gitops` transports the immutable artifact; it does not write Kubernetes
-directly.
+`gitops` transports the immutable artifact; it never writes Kubernetes directly.
 
 Start with the [GitOps CLI guide](operations/gitops-cli/README.md).
 

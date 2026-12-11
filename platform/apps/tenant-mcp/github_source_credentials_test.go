@@ -52,7 +52,7 @@ func TestGitHubSourcePlanBoundaries(t *testing.T) {
 	}
 }
 
-func TestGitHubSourceToolOnlyPublishedToRe8chAdmin(t *testing.T) {
+func TestGitHubSourceToolPublishedForDiscoveryAndRe8chAdmin(t *testing.T) {
 	for _, test := range []struct {
 		id   identity
 		want bool
@@ -60,7 +60,8 @@ func TestGitHubSourceToolOnlyPublishedToRe8chAdmin(t *testing.T) {
 		{identity{Subject: "admin", Tenant: "re8ch", Role: "admin"}, true},
 		{identity{Subject: "member", Tenant: "re8ch", Role: "member"}, false},
 		{identity{Subject: "admin", Tenant: "other", Role: "admin"}, false},
-		{identity{Tenant: "re8ch", Role: "admin", Service: true}, false},
+		{identity{Tenant: "re8ch", Role: "admin", Service: true}, true},
+		{identity{Service: true}, true},
 	} {
 		left, right := mcp.NewInMemoryTransports()
 		serverSession, err := (&server{}).skillMCP(test.id).Connect(context.Background(), left, nil)

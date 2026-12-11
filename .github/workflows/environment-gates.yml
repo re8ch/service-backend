@@ -1,0 +1,67 @@
+name: Environment gates
+
+# Declared in operations/github-environment-gates/policy.json: deployment
+# Environments carry no human reviewer rule. Safety stays in the release
+# workflows' own validation/compile-sign jobs and in reviewed deployment refs.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: plan reads only; apply removes human reviewer rules and reads back
+        required: true
+        default: plan
+        type: choice
+        options: [plan, apply]
+      organizations:
+        description: Comma-separated organizations (empty = every organization with the Governance App)
+        required: false
+        default: ''
+        type: string
+  push:
+    branches: [main]
+    paths:
+      - operations/github-environment-gates/**
+      - .github/workflows/environment-gates.yml
+  schedule:
+    - cron: '23 3 * * *'
+
+permissions: {contents: read}
+
+concurrency:
+  group: environment-gates
+  cancel-in-progress: false
+
+jobs:
+  gates:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_dispatch' || github.actor == 'Woomou')
+    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Plan or apply Environment gates
+        env:
+          GOVERNANCE_APP_ID: ${{ vars.RE8CH_ENTERPRISE_GOVERNANCE_APP_ID }}
+          GOVERNANCE_PRIVATE_KEY: ${{ secrets.RE8CH_ENTERPRISE_GOVERNANCE_APP_PRIVATE_KEY }}
+          GATES_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'apply' }}
+          GATES_ORGANIZATIONS: ${{ inputs.organizations }}
+          GATES_REPORT: ${{ runner.temp }}/environment-gates.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GOVERNANCE_KEY_FILE="${RUNNER_TEMP}/governance-app-key.pem"
+          trap 'shred -u "${GOVERNANCE_KEY_FILE}" 2>/dev/null || true' EXIT
+          umask 077
+          printf '%s' "${GOVERNANCE_PRIVATE_KEY}" > "${GOVERNANCE_KEY_FILE}"
+          unset GOVERNANCE_PRIVATE_KEY
+          python3 operations/github-environment-gates/gates.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: environment-gates
+          path: ${{ runner.temp }}/environment-gates.json
+          if-no-files-found: ignore
