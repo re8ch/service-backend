@@ -33,7 +33,7 @@ def test_other_objects_are_not_authorized(identity):
 def test_prune_deletes_superseded_and_rejects_unrelated(monkeypatch):
     executor = module.Executor.__new__(module.Executor)
     deleted = []
-    monkeypatch.setattr(executor, 'delete_bound', lambda ref: deleted.append(ref['name']), raising=False)
+    monkeypatch.setattr(executor, 'delete_bound', lambda ref, manager=None: deleted.append(ref['name']), raising=False)
     contract = {'spec': {'lifecycle': {'prune': True, 'deletionAllowlist': [NEW], 'protectedKinds': []}}}
     ref = lambda name: {'apiVersion': 'v1', 'kind': 'ConfigMap', 'namespace': 'scheduling-system', 'name': name}
     previous = {'inventory': [OLD], 'objectRefs': [ref('penrose-controller-source-5f7tbkh9db')]}
