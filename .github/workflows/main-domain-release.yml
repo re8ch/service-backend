@@ -294,6 +294,7 @@ jobs:
               takeover_args+=(--force-object core/ConfigMap/comfy-agent/comfyui-agent)
               takeover_args+=(--force-object core/Service/comfy-agent/comfyui-agent)
               takeover_args+=(--force-object core/Service/comfy-agent/comfyui-amd)
+              takeover_args+=(--force-object gateway.networking.k8s.io/HTTPRoute/comfy-agent/agent-rendering)
             fi
             if [[ "$RELEASE_ID" == main-tenant-runtime-ai-operations ]]; then
               takeover_args+=(--force-object core/ConfigMap/ai-operations/cloud-cluster-bindings)

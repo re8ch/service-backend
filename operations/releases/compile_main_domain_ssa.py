@@ -289,6 +289,9 @@ def compile_outputs() -> dict[Path, str]:
                     "core/ConfigMap/comfy-agent/comfyui-agent",
                     "core/Service/comfy-agent/comfyui-agent",
                     "core/Service/comfy-agent/comfyui-amd",
+                    # Seeded by platform ownership because publishers never
+                    # receive create; the executor must adopt it on first apply.
+                    "gateway.networking.k8s.io/HTTPRoute/comfy-agent/agent-rendering",
                 ])
         if cluster:
             # Cluster bootstrap remains update-only by default. The sole creation
