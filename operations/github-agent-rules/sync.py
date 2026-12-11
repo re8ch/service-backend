@@ -147,7 +147,12 @@ def run(tokens: dict[str, str], orgs: list[str], rules: str, apply: bool, limit:
                 continue
             try:
                 results.append(sync_repo(api, repo, rules, apply))
-            except (rollout.HTTPError, RuntimeError, KeyError) as exc:
+            except rollout.HTTPError as exc:
+                if exc.status == 409 and "empty" in str(exc).lower():
+                    results.append({"repo": repo["full_name"], "action": "empty"})
+                else:
+                    results.append({"repo": repo["full_name"], "action": "error", "error": str(exc)[:200]})
+            except (RuntimeError, KeyError) as exc:
                 results.append({"repo": repo["full_name"], "action": "error", "error": str(exc)[:200]})
     return results
 
