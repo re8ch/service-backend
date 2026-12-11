@@ -17,5 +17,13 @@
   "retiredAuthorityDomains": [
     "identity-access"
   ],
-  "runtimeActivation": "explicit-successor-handoff-required"
+  "runtimeActivation": "explicit-successor-handoff-required",
+  "retiredBootstrapProfiles": [
+    "auth-gateway-runtime-access",
+    "identity-supabase-access",
+    "identity-pg-re8ch-access",
+    "initial-identity-cli-access",
+    "initial-user-hub-access",
+    "initial-identity-supplier-transfer"
+  ]
 }

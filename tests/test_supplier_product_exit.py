@@ -24,3 +24,14 @@ def test_retired_supplier_workflows_are_not_executable_backend_paths():
     retired = json.loads((ROOT / 'operations/releases/supplier-product-authority.json').read_text())
     for name in retired['retiredBuildWorkflows']:
         assert not (ROOT / '.github/workflows' / name).exists()
+
+@pytest.mark.parametrize('profile', [
+    'auth-gateway-runtime-access', 'identity-supabase-access', 'identity-pg-re8ch-access',
+    'initial-identity-cli-access', 'initial-user-hub-access', 'initial-identity-supplier-transfer',
+])
+def test_backend_cannot_regrant_supplier_bootstrap_authority(profile):
+    with pytest.raises(ValueError, match='biziops/identity-gitops'):
+        guard.validate_bootstrap(profile)
+
+def test_unrelated_metal_bootstrap_remains_available():
+    guard.validate_bootstrap('tenant-platform-access')
