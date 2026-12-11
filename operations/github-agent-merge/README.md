@@ -7,7 +7,16 @@ a green PR. This workflow closes it with the existing Enterprise Delivery App.
 
 Every five minutes, from `main` only, it mints a one-hour
 `re8ch-enterprise-delivery` installation token for each allowlisted
-organization (every re8ch enterprise organization) and, for each open PR:
+organization (every re8ch enterprise organization).
+
+The Delivery App deliberately has no administration permission. A separate
+Governance App installation token is narrowed to `administration:read` for the
+ruleset/classic review-policy checks. The policy client only permits GET on
+those two policy endpoints. It cannot publish checks, approve or merge; those
+writes retain the Delivery identity. Missing/unreadable policy fails closed.
+Selected PRs that are skipped include their reason in the run log.
+
+For each open PR, the broker:
 
 - selects it when the head branch starts with `claude/` or `codex/` and the PR
   was opened after the rollout cutoff, or when it carries the `automerge` label;
