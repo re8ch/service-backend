@@ -350,3 +350,17 @@ def test_context_tokens_keep_existing_context_owner_permissions_bounded(monkeypa
     assert list(tokens) == ["re8ch"]
     assert calls == [("POST", "/app/installations/1/access_tokens", {"permissions": {"issues": "write", "organization_projects": "write"}})]
     assert "::add-mask::" in capsys.readouterr().out
+
+
+def test_empty_repository_is_skipped_not_an_error(monkeypatch):
+    """Retain the independently merged empty-repository acceptance case."""
+    class EmptyAPI:
+        def pages(self, path, key=None):
+            return [{"full_name": "re8ch/empty", "owner": {"login": "re8ch"}, "archived": False,
+                     "fork": False, "size": 0, "pushed_at": "2026-12-01T00:00:00Z", "default_branch": "main"}]
+    def boom(api, repo, rules, apply, **kwargs):
+        raise sync.rollout.HTTPError(409, '{"message":"Git Repository is empty."}')
+    monkeypatch.setattr(sync, "sync_repo", boom)
+    monkeypatch.setattr(sync.rollout, "Client", lambda *args: EmptyAPI())
+    assert sync.run({"re8ch": "fixture"}, ["re8ch"], RULES, True, 0) == [
+        {"repo": "re8ch/empty", "action": "empty"}]
