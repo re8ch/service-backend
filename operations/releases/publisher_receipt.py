@@ -6,6 +6,7 @@ import hashlib
 import os
 import re
 import subprocess
+import tempfile
 import urllib.request
 from pathlib import Path
 
@@ -94,6 +95,27 @@ def source_signature_args(profile, digest, revision):
             REGISTRY+profile+'@'+digest]
 
 
+def verify_unsigned_compiled_payload(profile, digest, revision, *, run=subprocess.run):
+    """Recover an interrupted first signature only for exact clean-source bytes."""
+    from platform_root_initial import verified_source
+    from platform_root_bootstrap import compile_profile
+    verified_source(revision, '1', run=run)
+    with tempfile.TemporaryDirectory(prefix='publisher-signature-recovery-') as directory:
+        expected = Path(directory) / 'compiled'
+        observed = Path(directory) / 'published'
+        observed.mkdir()
+        compile_profile(profile, expected)
+        run(['gitops', 'artifact', 'pull', 'oci://'+REGISTRY+profile+'@'+digest,
+             '--output', str(observed)], check=True, text=True, capture_output=True)
+        names = {'release.bundle', 'bundle-metadata.json'}
+        if {p.name for p in observed.iterdir()} != names:
+            raise ValueError('unsigned published payload inventory differs; no signing attempted')
+        for name in names:
+            candidate = observed / name
+            if candidate.is_symlink() or not candidate.is_file() or candidate.read_bytes() != (expected / name).read_bytes():
+                raise ValueError('unsigned published payload differs from clean source; no signing attempted')
+
+
 def ensure_source_signature(profile, digest, revision, *, run=subprocess.run):
     """Sign cached bytes only when cosign explicitly reports no source-matching signature."""
     args = source_signature_args(profile, digest, revision)
@@ -107,11 +129,17 @@ def ensure_source_signature(profile, digest, revision, *, run=subprocess.run):
         original_args = args[:]
         index = original_args.index('--certificate-github-workflow-sha')
         del original_args[index:index+2]
-        original = run(original_args, text=True, capture_output=True, check=True)
-        original_claims = json.loads(original.stdout)
-        if not any(c.get('critical', {}).get('identity', {}).get('docker-reference') == REGISTRY+profile
-                   and c.get('critical', {}).get('image', {}).get('docker-manifest-digest') == digest for c in original_claims):
-            raise ValueError('existing publisher signature subject differs; no signing attempted')
+        try:
+            original = run(original_args, text=True, capture_output=True, check=True)
+        except subprocess.CalledProcessError as error:
+            if 'no signatures found' not in (error.stderr or '').lower():
+                raise ValueError('original signature verification failed; no signing attempted') from error
+            verify_unsigned_compiled_payload(profile, digest, revision, run=run)
+        else:
+            original_claims = json.loads(original.stdout)
+            if not any(c.get('critical', {}).get('identity', {}).get('docker-reference') == REGISTRY+profile
+                       and c.get('critical', {}).get('image', {}).get('docker-manifest-digest') == digest for c in original_claims):
+                raise ValueError('existing publisher signature subject differs; no signing attempted')
         run(['cosign', 'sign', '--yes', REGISTRY+profile+'@'+digest], check=True)
         result = run(args, text=True, capture_output=True, check=True)
     claims = json.loads(result.stdout)
