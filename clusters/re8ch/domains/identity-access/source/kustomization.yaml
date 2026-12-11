@@ -24,6 +24,22 @@ resources:
 - ../../../../../platform/apps/access-subscription
 - ../../../../../platform/secretary-system
 - ../../../../../platform/stalwart
+- ../../../components/agent-gateway/runtime.yaml
+- ../../../secrets/agent-gateway-delivery-app.sops.yaml
+configMapGenerator:
+- name: agent-gateway-code
+  namespace: agent-gateway
+  files:
+  - server.py=../../../../../operations/agent-gateway/server.py
+  - gateway.py=../../../../../operations/agent-gateway/gateway.py
+  - oidc.py=../../../../../operations/agent-gateway/oidc.py
+  - rsa_pkcs1.py=../../../../../operations/agent-gateway/rsa_pkcs1.py
+  - identities.py=../../../../../operations/agent-gateway/identities.py
+  - identities.yaml=../../../../../operations/agent-gateway/identities.yaml
+- name: agent-gateway-broker-code
+  namespace: agent-gateway
+  files:
+  - broker.py=../../../../../operations/github-agent-merge/broker.py
 patches:
   - target: {group: policy, version: v1, kind: PodDisruptionBudget, name: re8ch-auth-gateway, namespace: auth}
     patch: |-
