@@ -26,6 +26,11 @@ identities:
     # OIDC identities (Dex) that act as this person through the gateway service.
     # oidc:
     #   - {issuer: https://dex.re8ch.com, subject: "<sub claim>"}
+  - name: delivery-app
+    github: re8ch-enterprise-delivery[bot]
+    group: internal-agent
+    # Opens PRs only from reviewed main-branch workflows (agent-rules-sync);
+    # its PRs merge when every check passed.
 
 # Agents get their own entry, e.g.:
 #  - name: claude-code
