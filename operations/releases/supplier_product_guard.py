@@ -1,4 +1,4 @@
-"""Reject backend publication of product contracts owned by the IdP supplier."""
+"""Reject backend publication of product contracts owned by independent suppliers."""
 import argparse
 import json
 from pathlib import Path
@@ -13,6 +13,10 @@ def validate(path):
             or set(contract['spec'].get('authorization', {}).get('objectNames', []))
                 & set(authority.get('retiredObjectNames', []))):
         raise ValueError('product publication belongs to ' + authority['owner'])
+    for supplier in authority.get('additionalSupplierAuthorities', []):
+        if (contract['metadata']['name'] in supplier.get('releaseIds', [])
+                or contract['spec'].get('target', {}).get('namespace') in supplier.get('namespaces', [])):
+            raise ValueError('product publication belongs to ' + supplier['owner'])
 
 def validate_bootstrap(profile):
     authority = json.loads((ROOT / 'operations/releases/supplier-product-authority.json').read_text())
