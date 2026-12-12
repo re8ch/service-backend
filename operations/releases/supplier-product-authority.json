@@ -47,16 +47,22 @@
       "owner": "strata-silica/storage-gitops",
       "namespaces": [
         "rook-ceph",
-        "harbor"
+        "harbor",
+        "cloud-disk"
       ],
       "releaseIds": [
         "rook-ceph",
         "ceph-csi-drivers",
-        "rook-ceph-cluster"
+        "rook-ceph-cluster",
+        "main-data-storage-cloud-disk",
+        "main-data-storage-toolhive-system"
       ],
       "sourceCustody": "supplier-owned-product-and-customer-installation",
       "customer": "re8ch",
-      "platformFallback": "forbidden"
+      "platformFallback": "forbidden",
+      "objectNames": [
+        "cloud-disk-mcp"
+      ]
     }
   ]
 }

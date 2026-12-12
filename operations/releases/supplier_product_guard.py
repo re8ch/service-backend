@@ -15,7 +15,9 @@ def validate(path):
         raise ValueError('product publication belongs to ' + authority['owner'])
     for supplier in authority.get('additionalSupplierAuthorities', []):
         if (contract['metadata']['name'] in supplier.get('releaseIds', [])
-                or contract['spec'].get('target', {}).get('namespace') in supplier.get('namespaces', [])):
+                or contract['spec'].get('target', {}).get('namespace') in supplier.get('namespaces', [])
+                or set(contract['spec'].get('authorization', {}).get('objectNames', []))
+                    & set(supplier.get('objectNames', []))):
             raise ValueError('product publication belongs to ' + supplier['owner'])
 
 def validate_bootstrap(profile):
