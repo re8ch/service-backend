@@ -48,7 +48,7 @@ def test_stalwart_provider_can_read_only_the_existing_recovery_credential():
 def tenant_chart_documents(provider_enabled=False, tenant_go_enabled=False, postgresql_provider_enabled=False, extra_values=None):
     chart = ROOT / "clusters/re8ch/charts/birfucate-metering"
     image = "registry.re8ch.com/image/re8ch-ai-operations@sha256:2bc3b066876bc6f866b616f713d3413d8207161459749a9fde6d0787978de0a6"
-    command = ["helm", "template", "birfucate", str(chart), "--namespace", "observability-ai", "--kube-version", "1.35.0", "--include-crds", "--set", "tenantPlatform.enabled=true", "--set-string", f"tenantPlatform.image={image}"]
+    command = ["helm", "template", "--kube-version", "1.35.0", "birfucate", str(chart), "--namespace", "observability-ai", "--kube-version", "1.35.0", "--include-crds", "--set", "tenantPlatform.enabled=true", "--set-string", f"tenantPlatform.image={image}"]
     if provider_enabled:
         command.extend(["--set", "tenantPlatform.provider.enabled=true", "--set-string", "tenantPlatform.provider.image=registry.re8ch.com/image/re8ch-ai-operations@sha256:" + "3" * 64])
     if tenant_go_enabled:
@@ -97,7 +97,7 @@ def test_go_tenant_api_requires_verified_image_and_isolates_admin_port():
     policy = next(item for item in docs if item["kind"] == "NetworkPolicy" and item["metadata"]["name"] == "tenant-api")
     assert any(rule.get("ports") == [{"protocol": "TCP", "port": 19450}] and rule["from"][0]["podSelector"]["matchLabels"] == {"app": "admin-api"} for rule in policy["spec"]["ingress"])
     chart = ROOT / "clusters/re8ch/charts/birfucate-metering"
-    invalid = subprocess.run(["helm", "template", "birfucate", str(chart), "--set", "tenantPlatform.enabled=true", "--set", "tenantPlatform.tenantAPI.enabled=true"], capture_output=True, text=True)
+    invalid = subprocess.run(["helm", "template", "--kube-version", "1.35.0", "birfucate", str(chart), "--set", "tenantPlatform.enabled=true", "--set", "tenantPlatform.tenantAPI.enabled=true"], capture_output=True, text=True)
     assert invalid.returncode != 0 and "must be pinned" in invalid.stderr
 
 
@@ -146,7 +146,7 @@ def test_provider_worker_requires_explicit_signed_image_rollout():
     assert container["env"][1]["valueFrom"]["secretKeyRef"] == {"name": "tenant-provider-identity", "key": "service-role-key"}
     assert {item["name"]: item.get("value") for item in container["env"]}["STALWART_URL"] == "https://stalwart-admin.service.re8ch.com"
     chart = ROOT / "clusters/re8ch/charts/birfucate-metering"
-    invalid = subprocess.run(["helm", "template", "birfucate", str(chart), "--set", "tenantPlatform.enabled=true", "--set", "tenantPlatform.provider.enabled=true"], capture_output=True, text=True)
+    invalid = subprocess.run(["helm", "template", "--kube-version", "1.35.0", "birfucate", str(chart), "--set", "tenantPlatform.enabled=true", "--set", "tenantPlatform.provider.enabled=true"], capture_output=True, text=True)
     assert invalid.returncode != 0 and "must be pinned" in invalid.stderr
 
 
@@ -196,7 +196,7 @@ def test_postgresql_provider_has_independent_image_and_narrow_credentials():
     assert not any(item.get("kind") == "Service" and item["metadata"]["name"] == "postgresql-provider" for item in docs)
     assert not any(item.get("kind") == "NetworkPolicy" and item["metadata"]["name"] == "postgresql-provider" for item in docs)
     chart = ROOT / "clusters/re8ch/charts/birfucate-metering"
-    invalid = subprocess.run(["helm", "template", "birfucate", str(chart), "--set", "tenantPlatform.enabled=true",
+    invalid = subprocess.run(["helm", "template", "--kube-version", "1.35.0", "birfucate", str(chart), "--set", "tenantPlatform.enabled=true",
                               "--set", "tenantPlatform.postgresqlProvider.enabled=true"], capture_output=True, text=True)
     assert invalid.returncode != 0 and "must be pinned" in invalid.stderr
 
@@ -770,7 +770,7 @@ def test_database_metrics_bindings_limit_provider_reads_to_pinned_re8ch_credenti
         json.dump(release["spec"]["values"], values)
         values.flush()
         docs = [item for item in yaml.load_all(subprocess.run(
-            ["helm", "template", "birfucate", str(ROOT / "clusters/re8ch/charts/birfucate-metering"), "-f", values.name],
+            ["helm", "template", "--kube-version", "1.35.0", "birfucate", str(ROOT / "clusters/re8ch/charts/birfucate-metering"), "-f", values.name],
             check=True, capture_output=True, text=True).stdout, Loader=YAML_SAFE_LOADER) if item]
     roles = [item for item in docs if item["kind"] == "Role" and item["metadata"]["name"].startswith("tenant-provider-database-metrics-")]
     assert {(item["metadata"]["namespace"], item["rules"][0]["resourceNames"][0]) for item in roles} == {
@@ -786,7 +786,7 @@ def test_tenant_provider_reads_the_native_harbor_admin_authority():
         json.dump(release["spec"]["values"], values)
         values.flush()
         docs = [item for item in yaml.load_all(subprocess.run(
-            ["helm", "template", "birfucate", str(ROOT / "clusters/re8ch/charts/birfucate-metering"), "-f", values.name],
+            ["helm", "template", "--kube-version", "1.35.0", "birfucate", str(ROOT / "clusters/re8ch/charts/birfucate-metering"), "-f", values.name],
             check=True, capture_output=True, text=True).stdout, Loader=YAML_SAFE_LOADER) if item]
     role = next(item for item in docs if item.get("kind") == "Role"
                 and item["metadata"]["name"] == "tenant-provider-harbor-admin-read")
@@ -839,7 +839,7 @@ def test_source_credential_governance_fallback_is_repository_exact():
 def test_tenant_api_ops_admin_access_is_secret_exact():
     chart = ROOT / "clusters/re8ch/charts/birfucate-metering"
     rendered = subprocess.check_output([
-        "helm", "template", "birfucate", str(chart),
+        "helm", "template", "--kube-version", "1.35.0", "birfucate", str(chart),
         "--set", "tenantPlatform.enabled=true",
         "--set", "tenantPlatform.tenantAPI.enabled=true",
         "--set", "tenantPlatform.tenantAPI.image=registry.example/tenant@sha256:" + "1" * 64,
@@ -867,7 +867,7 @@ def test_shared_session_authority_is_opt_in_and_only_on_go_tenant():
     tenant_image = "registry.re8ch.com/image/re8ch-tenant-mcp@sha256:" + "2" * 64
     endpoint = "https://api.re8ch.com/auth/v2/platform/session"
     rendered = subprocess.check_output([
-        "helm", "template", "birfucate", str(chart),
+        "helm", "template", "--kube-version", "1.35.0", "birfucate", str(chart),
         "--set", "tenantPlatform.enabled=true", "--set", "tenantPlatform.image=" + image,
         "--set", "tenantPlatform.tenantAPI.enabled=true", "--set", "tenantPlatform.tenantAPI.image=" + tenant_image,
         "--set", "tenantPlatform.tenantAPI.platformSessionURL=" + endpoint,
@@ -890,7 +890,7 @@ def test_production_controller_rollout_fits_single_r640_worker():
     with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml") as values:
         yaml.safe_dump(release["spec"]["values"], values)
         values.flush()
-        rendered = subprocess.run(["helm", "template", "birfucate", str(ROOT / "clusters/re8ch/charts/birfucate-metering"), "-f", values.name], check=True, capture_output=True, text=True).stdout
+        rendered = subprocess.run(["helm", "template", "--kube-version", "1.35.0", "birfucate", str(ROOT / "clusters/re8ch/charts/birfucate-metering"), "-f", values.name], check=True, capture_output=True, text=True).stdout
     controller = next(item for item in yaml.load_all(rendered, Loader=YAML_SAFE_LOADER) if item and item["kind"] == "Deployment" and item["metadata"]["name"] == "tenant-control-controller")
     assert controller["spec"]["replicas"] == 1
     assert controller["spec"]["strategy"]["rollingUpdate"] == {"maxUnavailable": 1, "maxSurge": 0}
