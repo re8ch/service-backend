@@ -138,12 +138,13 @@ and visibility owner.
 
 ## Build and rollout
 
-`tenant_credits_wallets_list` reads the signed-in user's authorized personal
-and organization Credits balances through the existing Identity Credits Ledger
-`api.credits_wallets()` RPC. The tenant MCP forwards the verified Supabase
-bearer to the read-only identity PostgREST endpoint; the RPC applies wallet
-authorization using `auth.uid()`. Results are Credits units, not currency or
-unpriced usage totals.
+`tenant_credits_wallets_list` forwards the verified PG Identity caller session to
+biziops Billing (`BIZIOPS_BILLING_API_URL`, default
+`https://api.re8ch.com/payment`). Wallet enumeration and native position reads
+come from that authority; the Identity Credits RPC is not a balance source.
+The adapter returns personal and active-organization wallets, preserving exact
+atom strings and separate units. Provider failures fail closed without a legacy
+ledger fallback. Identity and organization rules remain PG Identity-owned.
 
 The intended public `/tenant-native/mcp` entry is the ToolHive native aggregate.
 The retained legacy route can still point to a catalog-gateway sidecar of

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -26,9 +27,7 @@ func TestCreditsWalletsUseCallerToken(t *testing.T) {
 			return
 		}
 		switch r.URL.Path {
-		case "/rpc/credits_wallets":
-			requested = true
-			writeJSON(w, http.StatusOK, map[string]any{"wallets": []map[string]any{{"ownerKind": "personal", "balance": 42}}})
+
 		case "/rpc/upsert_my_codex_session_agent", "/rpc/upsert_my_session_agent", "/rpc/record_my_agent_activity":
 			writeJSON(w, http.StatusOK, map[string]any{"agent_ref": "codex-fixture"})
 		default:
@@ -37,6 +36,25 @@ func TestCreditsWalletsUseCallerToken(t *testing.T) {
 		}
 	}))
 	defer identityREST.Close()
+	billing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer "+token {
+			t.Error("native Billing did not use caller token and GET")
+			w.WriteHeader(403)
+			return
+		}
+		switch r.URL.Path {
+		case "/v1/credits/wallets":
+			writeJSON(w, 200, map[string]any{"wallets": []map[string]any{{"id": "wallet-1", "ownerKind": "personal", "ownerRef": "user-1"}, {"id": "foreign-org", "ownerKind": "organization", "ownerRef": "elsewhere"}}})
+		case "/v1/credit-ledger/wallets/wallet-1":
+			requested = true
+			writeJSON(w, 200, map[string]string{"id": "wallet-1", "owner_kind": "personal", "owner_ref": "user-1", "unit": "MODEL", "balance": "9223372036854775807"})
+		default:
+			t.Errorf("unexpected native path %s", r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	defer billing.Close()
+	t.Setenv("BIZIOPS_BILLING_API_URL", billing.URL)
 	t.Setenv("SUPABASE_USER_URL", goTrue.URL)
 	t.Setenv("TENANT_CONTROL_URL", control.URL)
 	t.Setenv("TENANT_CLAIM_SERVICE_TOKEN", "claim-secret")
@@ -47,7 +65,21 @@ func TestCreditsWalletsUseCallerToken(t *testing.T) {
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	response := httptest.NewRecorder()
 	s.handler().ServeHTTP(response, req)
-	if response.Code != http.StatusOK || !requested || !strings.Contains(response.Body.String(), `"balance":42`) {
+	if response.Code != http.StatusOK || !requested || !strings.Contains(response.Body.String(), `"balance":"9223372036854775807"`) {
 		t.Fatalf("wallets were not returned through caller-scoped RPC: status=%d body=%s", response.Code, response.Body.String())
+	}
+}
+
+func TestNativeWalletFailureIsClosed(t *testing.T) {
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadGateway) }))
+	defer provider.Close()
+	t.Setenv("BIZIOPS_BILLING_API_URL", provider.URL)
+	_, err := nativeCreditsWallets(context.Background(), identity{Subject: "user-1", Token: "caller", Tenant: "acme"})
+	if err == nil || !strings.Contains(err.Error(), "HTTP 502") {
+		t.Fatalf("provider outage did not fail closed: %v", err)
+	}
+	_, err = nativeCreditsWallets(context.Background(), identity{Subject: "service", Token: "service", Service: true})
+	if err == nil || !strings.Contains(err.Error(), "authenticated user") {
+		t.Fatal("service credential admitted")
 	}
 }
