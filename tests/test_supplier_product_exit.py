@@ -48,7 +48,7 @@ def test_backend_cannot_republish_metering_under_another_release_id(tmp_path, na
         guard.validate(path)
 
 
-@pytest.mark.parametrize('namespace', ['rook-ceph', 'harbor'])
+@pytest.mark.parametrize('namespace', ['rook-ceph', 'harbor', 'cloud-disk'])
 def test_backend_cannot_republish_invited_storage_supplier_under_renamed_contract(tmp_path, namespace):
     import yaml
     path = tmp_path / 'renamed-storage.yaml'
@@ -63,4 +63,17 @@ def test_storage_boundary_preserves_customer_application_publication(tmp_path):
     path = tmp_path / 'customer-app.yaml'
     path.write_text(yaml.safe_dump({'metadata': {'name': 'customer-app'},
         'spec': {'target': {'namespace': 'customer-app'}, 'authorization': {'objectNames': ['fixture']}}}))
+    guard.validate(path)
+
+
+def test_shared_toolhive_namespace_protects_only_storage_service(tmp_path):
+    import yaml
+    path = tmp_path / 'shared.yaml'
+    contract = {'metadata': {'name': 'renamed-storage-mcp'},
+        'spec': {'target': {'namespace': 'toolhive-system'}, 'authorization': {'objectNames': ['cloud-disk-mcp']}}}
+    path.write_text(yaml.safe_dump(contract))
+    with pytest.raises(ValueError, match='strata-silica/storage-gitops'):
+        guard.validate(path)
+    contract['spec']['authorization']['objectNames'] = ['unrelated-mcp']
+    path.write_text(yaml.safe_dump(contract))
     guard.validate(path)
