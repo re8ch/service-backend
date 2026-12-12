@@ -1,0 +1,62 @@
+{
+  "owner": "biziops/identity-gitops",
+  "retiredBuildWorkflows": [
+    "auth-gateway-image-release.yml",
+    "auth-gateway-release.yml",
+    "auth-gateway-sign.yml",
+    "commerce-go-release.yml",
+    "commerce-go-finish-signature.yml",
+    "auth-gateway-runtime-release.yml",
+    "payment-registry-release.yml",
+    "commerce-go-scan.yml",
+    "product-api-image-scan.yml"
+  ],
+  "retiredReleaseIds": [
+    "auth-gateway-runtime",
+    "user-hub-runtime",
+    "main-commerce-billing-payments",
+    "main-data-storage-supabase-pg-re8ch",
+    "observability-chart-birfucate-metering",
+    "domain-platform-birfucate-metering",
+    "main-commerce-billing-cluster-bootstrap",
+    "domain-platform-hyperswitch"
+  ],
+  "retiredAuthorityDomains": [
+    "identity-access"
+  ],
+  "runtimeActivation": "successor-runtime-accepted-independently",
+  "retiredBootstrapProfiles": [
+    "auth-gateway-runtime-access",
+    "identity-supabase-access",
+    "identity-pg-re8ch-access",
+    "initial-identity-cli-access",
+    "initial-user-hub-access",
+    "initial-identity-supplier-transfer"
+  ],
+  "retiredObjectNames": [
+    "birfucate-metering",
+    "birfucate-metering-discovery",
+    "hyperswitch-hyperswitch-server",
+    "hyperswitch-control-center",
+    "hyperswitch-superposition",
+    "hyperswitch-redis-master",
+    "hyperswitch-redis-replicas"
+  ],
+  "additionalSupplierAuthorities": [
+    {
+      "owner": "strata-silica/storage-gitops",
+      "namespaces": [
+        "rook-ceph",
+        "harbor"
+      ],
+      "releaseIds": [
+        "rook-ceph",
+        "ceph-csi-drivers",
+        "rook-ceph-cluster"
+      ],
+      "sourceCustody": "supplier-owned-product-and-customer-installation",
+      "customer": "re8ch",
+      "platformFallback": "forbidden"
+    }
+  ]
+}

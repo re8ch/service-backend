@@ -46,24 +46,6 @@ def test_observed_new_image_requires_old_replicas_gone():
     assert not r.converged(v,image,1,'fixture-uid',3)
 
 
-def test_modes_are_default_off_gateway_only_and_mutually_exclusive(tmp_path):
-    workflow=yaml.safe_load((ROOT/'.github/workflows/auth-gateway-runtime-release.yml').read_text())
-    inputs=workflow.get('on',workflow.get(True))['workflow_dispatch']['inputs']
-    assert inputs['verify_accepted']['default'] is False
-    script=workflow['jobs']['select']['steps'][0]['run']
-    for target,execute,retire,adopt,valid in [('gateway','false','false','false',True),('user-hub','false','false','false',False),
-        ('gateway','true','false','false',False),('gateway','false','true','false',False),('gateway','false','false','true',False)]:
-        run=subprocess.run(['bash','-c',script],env={**os.environ,'TARGET':target,'VERIFY_ACCEPTED':'true',
-            'EXECUTE':execute,'RETIRE_CUSTODY_IMAGE_INTENT':retire,'ADOPT_ONCE':adopt,'GITHUB_OUTPUT':str(tmp_path/'out')},capture_output=True,text=True)
-        assert (run.returncode==0)==valid
-    assert '!inputs.verify_accepted' in workflow['jobs']['compile-sign']['if']
-    assert '!inputs.verify_accepted' in workflow['jobs']['execute']['if']
-    verify=workflow['jobs']['verify-accepted']
-    assert verify['environment']=='release-executor-auth-gateway' and verify['needs']=='select'
-    body=next(s['run'] for s in verify['steps'] if s.get('name')=='Verify exact accepted transition using fixed GET snapshots')
-    assert body.index('accepted-plan')<body.index('flux pull')<body.index('cosign verify')<body.index('verify-receipt')<body.index('verify-accepted')
-    assert 'ssa_executor.py' not in body and 'kubectl patch' not in body and 'apply' not in body
-    assert 'kubectl rollout status' not in (ROOT/'.github/workflows/auth-gateway-runtime-release.yml').read_text()
 
 
 class GetOnly:
@@ -169,11 +151,6 @@ def test_real_written_does_not_override_generic_application_unknown(accepted):
     assert 'application' not in r.written(reader,before,[d],result,cm,timeout=0)
 
 
-def test_readonly_mode_reuses_exact_protected_identity_acquisition():
-    workflow=yaml.safe_load((ROOT/'.github/workflows/auth-gateway-runtime-release.yml').read_text())
-    def acquisition(job):return next(s for s in workflow['jobs'][job]['steps'] if s.get('name')=='Acquire bounded identity and prove denials')
-    assert acquisition('verify-accepted')==acquisition('execute')
-    assert workflow['jobs']['verify-accepted']['permissions']==workflow['jobs']['execute']['permissions']
 
 
 @pytest.mark.parametrize('mode',['written','verify-accepted'])

@@ -73,12 +73,10 @@ focused_suites:
     - tests/test_user_hub_*.py
     tests:
     - tests/test_user_hub_payload.py
-    - tests/test_user_hub_runtime.py
     - tests/test_user_hub_access.py
     - tests/test_user_hub_checkpoint.py
     - tests/test_auth_gateway_rollout_readback.py
     - tests/test_auth_gateway_custody_handoff.py
-    - tests/test_auth_gateway_runtime_release.py
     - tests/test_identity_cli_access.py
     - tests/test_platform_root_initial.py
     - tests/test_platform_root_initial_finalize.py
@@ -367,14 +365,12 @@ domains:
       - platform/adapter/**
       - platform/connectool/**
       - platform/external-projects/**
-      - platform/hyperswitch/**
       - clusters/re8ch/domains/delivery-products/**
     roots:
       - platform/adapter
       - platform/connectool
       - platform/external-projects
       - platform/external-projects/ontology-microscope
-      - platform/hyperswitch
       - clusters/re8ch/domains/delivery-products
     tests:
       - tests/test_public_sites.py
@@ -384,7 +380,6 @@ domains:
       - tests/test_adapter_chart.py
       - tests/test_connectool_chart.py
       - tests/test_connectool_delivery.py
-      - tests/test_hyperswitch_gitops.py
       - tests/test_ontology_neuronpedia_gitops.py
       - tests/test_public_sites.py
     submodules:
@@ -484,12 +479,6 @@ validation_units:
   tests/test_user_hub_payload.py:
     sources: [operations/releases/prepare_user_hub.py, operations/releases/user_hub_image.py]
     data: [operations/releases/user-hub/payload-lock.json]
-    helpers: []
-    tools: [python, git]
-    reuse: never
-  tests/test_user_hub_runtime.py:
-    sources: [operations/releases/materialize_user_hub.py, operations/releases/user_hub_image.py, operations/releases/verify_user_hub_public.py, operations/releases/unified_bundle.py]
-    data: [operations/releases/user-hub/**, contracts/releases/user-hub-runtime.yaml, .github/workflows/auth-gateway-runtime-release.yml, .github/workflows/user-hub-release.yml]
     helpers: []
     tools: [python, git]
     reuse: never

@@ -49,7 +49,9 @@ func TestPostgresSQLUsesOpsAdminModuleAndRetainsCallerAndDatabaseGuards(t *testi
 	}{
 		{"tenant admin is insufficient", false, "re8ch_identity", false},
 		{"database remains bounded", true, "postgres", false},
-		{"system read", true, "re8ch_identity", true},
+		{"supplier identity denied", true, "re8ch_identity", false},
+		{"supplier billing denied", true, "re8ch_billing", false},
+		{"system read", true, "ledger", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
