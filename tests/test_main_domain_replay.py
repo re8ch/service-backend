@@ -196,7 +196,7 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
 def test_retired_identity_contracts_cannot_publish_or_replay():
     import pytest
     retired = {"main-commerce-billing-payments", "main-data-storage-supabase-pg-re8ch",
-               "main-data-storage-toolhive-system", "main-operations-ui-supabase-pg-re8ch"}
+               "main-data-storage-toolhive-system", "main-data-storage-cloud-disk", "main-operations-ui-supabase-pg-re8ch"}
     assert set(profile.retired_releases()) == retired
     assert retired.isdisjoint({entry["release-id"] for entry in profile.replay_matrix()})
     for name in retired:
@@ -289,3 +289,15 @@ esac
         else:
             assert result.returncode == 0
             assert result.stdout.strip() == expected
+
+
+def test_customer_domain_replay_excludes_supplier_storage_internals():
+    import supplier_product_guard
+    entries = profile.replay_matrix()
+    for entry in entries:
+        supplier_product_guard.validate_value(yaml.safe_load((ROOT / entry['contract']).read_text()), only_owner='strata-silica/storage-gitops')
+        assert entry['namespace'] not in {'cloud-disk','harbor','rook-ceph'}
+        assert entry['release-id'] != 'main-data-storage-cluster-bootstrap'
+    for name in ['main-data-storage-cloud-disk','main-data-storage-toolhive-system','main-data-storage-cluster-bootstrap']:
+        contract = yaml.safe_load((ROOT/'contracts/releases/main-domain'/f'{name}.yaml').read_text())
+        assert profile.replay_provenance(contract) is None
