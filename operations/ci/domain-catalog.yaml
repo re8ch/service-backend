@@ -336,14 +336,12 @@ domains:
       - platform/adapter/**
       - platform/connectool/**
       - platform/external-projects/**
-      - platform/hyperswitch/**
       - clusters/re8ch/domains/delivery-products/**
     roots:
       - platform/adapter
       - platform/connectool
       - platform/external-projects
       - platform/external-projects/ontology-microscope
-      - platform/hyperswitch
       - clusters/re8ch/domains/delivery-products
     tests:
       - tests/test_public_sites.py
