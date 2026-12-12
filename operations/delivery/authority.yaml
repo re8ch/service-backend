@@ -34,7 +34,8 @@ spec:
         adapter: operations/delivery/network_product.py
         scope:
           installationAnnotation: infra.pillars.io/installation
-          fieldManagers: [pillars-installer]
+          fieldManagers:
+          - pillars-installer
         platformWrites: deny
         fallback: forbidden
         legacyAcceptedObjects: bounded-cloud-ssa-until-explicit-migration
@@ -43,3 +44,20 @@ spec:
       ref: refs/heads/main
       workflow: .github/workflows/static-release.yml
       environment: release-executor-observability-metering
+    storage:
+      supplier: strata-silica
+      repository: https://github.com/strata-silica/storage-gitops
+      ref: refs/heads/main
+      workflow: .github/workflows/ceph-static-release.yml
+      environment: release-executor-ceph-infra
+      customer: re8ch
+      resourceClass: metal-machine-cluster
+      tenantRequired: false
+      platformWrites: deny
+      fallback: forbidden
+      serviceScope:
+      - rook-ceph
+      - ceph-csi
+      - harbor
+      - rclone-storage
+      preserveLegacyFieldManagers: true

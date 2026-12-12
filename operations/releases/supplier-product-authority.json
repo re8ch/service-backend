@@ -41,5 +41,22 @@
     "hyperswitch-superposition",
     "hyperswitch-redis-master",
     "hyperswitch-redis-replicas"
+  ],
+  "additionalSupplierAuthorities": [
+    {
+      "owner": "strata-silica/storage-gitops",
+      "namespaces": [
+        "rook-ceph",
+        "harbor"
+      ],
+      "releaseIds": [
+        "rook-ceph",
+        "ceph-csi-drivers",
+        "rook-ceph-cluster"
+      ],
+      "sourceCustody": "supplier-owned-product-and-customer-installation",
+      "customer": "re8ch",
+      "platformFallback": "forbidden"
+    }
   ]
 }

@@ -46,3 +46,21 @@ def test_backend_cannot_republish_metering_under_another_release_id(tmp_path, na
         'spec': {'authorization': {'objectNames': [name]}}}))
     with pytest.raises(ValueError, match='biziops/identity-gitops'):
         guard.validate(path)
+
+
+@pytest.mark.parametrize('namespace', ['rook-ceph', 'harbor'])
+def test_backend_cannot_republish_invited_storage_supplier_under_renamed_contract(tmp_path, namespace):
+    import yaml
+    path = tmp_path / 'renamed-storage.yaml'
+    path.write_text(yaml.safe_dump({'metadata': {'name': 'new-backend-name'},
+        'spec': {'target': {'namespace': namespace}, 'authorization': {'objectNames': ['fixture']}}}))
+    with pytest.raises(ValueError, match='strata-silica/storage-gitops'):
+        guard.validate(path)
+
+
+def test_storage_boundary_preserves_customer_application_publication(tmp_path):
+    import yaml
+    path = tmp_path / 'customer-app.yaml'
+    path.write_text(yaml.safe_dump({'metadata': {'name': 'customer-app'},
+        'spec': {'target': {'namespace': 'customer-app'}, 'authorization': {'objectNames': ['fixture']}}}))
+    guard.validate(path)
