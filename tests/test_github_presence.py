@@ -63,3 +63,29 @@ def test_undeclared_or_uninstalled_orgs_are_errors():
     results = sync.run("plan", {"z": "t"}, spec, [])
     assert {r["organization"]: r["error"] for r in results} == {
         "a": "App not installed", "z": "not declared in presence.yaml"}
+
+
+class FakeApi:
+    def __init__(self, repos):
+        self.repos, self.calls = repos, []
+
+    def pages(self, path):
+        return [{"name": ".github"}]
+
+    def request(self, path, *, method="GET", data=None):
+        self.calls.append((method, path, data))
+        if path == "/orgs/o":
+            return {"name": "O"}
+        name = path.removeprefix("/repos/")
+        if method == "PATCH":
+            self.repos[name].update(data)
+        return self.repos.get(name, {})
+
+
+def test_settings_archives_last_and_leaves_archived_repositories_alone():
+    api = FakeApi({"o/stub": {"archived": False, "description": "old"}, "o/done": {"archived": True}})
+    spec = {"repositories": {"o/stub": {"archived": True, "description": "x"}, "o/done": {"archived": True, "topics": ["t"]}}}
+    result = sync.apply_settings(api, "o", {"name": "O"}, spec)
+    assert result["changed"] == ["o/stub:description", "o/stub:archived"]
+    assert api.repos["o/stub"]["archived"] is True
+    assert not any(path.startswith("/repos/o/done") and method != "GET" for method, path, _ in api.calls)
