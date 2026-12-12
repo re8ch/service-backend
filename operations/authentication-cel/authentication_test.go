@@ -206,3 +206,44 @@ func TestExistingReviewedReleaseRoutesRemainAccepted(t *testing.T) {
 		})
 	}
 }
+
+func TestInvitedStoragePublisherTrust(t *testing.T) {
+	programs, mappings, audiences := compileConfiguration(t)
+	base := func() map[string]any {
+		claims := releaseClaims()
+		for key, value := range map[string]any{
+			"repository": "strata-silica/storage-gitops", "repository_id": "1440886799", "repository_owner_id": "334604832",
+			"workflow_ref": "strata-silica/storage-gitops/.github/workflows/storage-static-release.yml@refs/heads/main",
+			"environment":  "release-executor-data-storage", "aud": "https://kube-api.re8ch.com/release-executor-data-storage",
+			"sub": "repo:strata-silica/storage-gitops:environment:release-executor-data-storage",
+		} {
+			claims[key] = value
+		}
+		return claims
+	}
+	if !accepted(programs, audiences, base()) {
+		t.Fatalf("invited publisher denied: %v", gateResults(programs, base()))
+	}
+	groups, _, err := mappings["groups"].Eval(map[string]any{"claims": base()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	actual, err := groups.ConvertToNative(reflect.TypeOf([]string{}))
+	if err != nil || !reflect.DeepEqual(actual, []string{"strata-silica:storage-publisher:re8ch"}) {
+		t.Fatalf("publisher must receive only its supplier installation group: %v (%v)", groups, err)
+	}
+	for key, value := range map[string]any{
+		"repository_id": "999", "repository_owner_id": "999", "repository": "attacker/fork",
+		"workflow_ref": "strata-silica/storage-gitops/.github/workflows/validate.yml@refs/heads/main",
+		"environment":  "release-executor-ceph-runtime", "aud": "https://kube-api.re8ch.com/release-executor-ceph-runtime",
+		"ref": "refs/heads/feature", "event_name": "pull_request_target", "runner_environment": "self-hosted",
+	} {
+		t.Run(key, func(t *testing.T) {
+			claims := base()
+			claims[key] = value
+			if accepted(programs, audiences, claims) {
+				t.Fatalf("uninvited storage identity accepted for %s", key)
+			}
+		})
+	}
+}
