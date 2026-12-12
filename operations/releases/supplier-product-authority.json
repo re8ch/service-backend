@@ -6,7 +6,10 @@
     "auth-gateway-sign.yml",
     "commerce-go-release.yml",
     "commerce-go-finish-signature.yml",
-    "auth-gateway-runtime-release.yml"
+    "auth-gateway-runtime-release.yml",
+    "payment-registry-release.yml",
+    "commerce-go-scan.yml",
+    "product-api-image-scan.yml"
   ],
   "retiredReleaseIds": [
     "auth-gateway-runtime",
@@ -14,12 +17,14 @@
     "main-commerce-billing-payments",
     "main-data-storage-supabase-pg-re8ch",
     "observability-chart-birfucate-metering",
-    "domain-platform-birfucate-metering"
+    "domain-platform-birfucate-metering",
+    "main-commerce-billing-cluster-bootstrap",
+    "domain-platform-hyperswitch"
   ],
   "retiredAuthorityDomains": [
     "identity-access"
   ],
-  "runtimeActivation": "explicit-successor-handoff-required",
+  "runtimeActivation": "successor-runtime-accepted-independently",
   "retiredBootstrapProfiles": [
     "auth-gateway-runtime-access",
     "identity-supabase-access",
@@ -30,6 +35,11 @@
   ],
   "retiredObjectNames": [
     "birfucate-metering",
-    "birfucate-metering-discovery"
+    "birfucate-metering-discovery",
+    "hyperswitch-hyperswitch-server",
+    "hyperswitch-control-center",
+    "hyperswitch-superposition",
+    "hyperswitch-redis-master",
+    "hyperswitch-redis-replicas"
   ]
 }
