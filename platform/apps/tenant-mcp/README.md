@@ -138,13 +138,14 @@ and visibility owner.
 
 ## Build and rollout
 
-`tenant_credits_wallets_list` forwards the verified PG Identity caller session to
-biziops Billing (`BIZIOPS_BILLING_API_URL`, default
-`https://api.re8ch.com/payment`). Wallet enumeration and native position reads
-come from that authority; the Identity Credits RPC is not a balance source.
-The adapter returns personal and active-organization wallets, preserving exact
-atom strings and separate units. Provider failures fail closed without a legacy
-ledger fallback. Identity and organization rules remain PG Identity-owned.
+`tenant_credits_wallets_list` keeps the existing verified PG Identity bearer and
+`api.credits_wallets()` compatibility entry. That supplier-owned RPC now reads
+the native Billing/GnuCash wallet projection through a private readonly FDW
+mapping. PG Identity enforces the caller and active organization; native Billing
+provides exact atom strings, units and wallet identifiers. Historical Identity
+Credits tables are not the current balance source. The shared runtime remains
+frozen; this read handoff does not publish a replacement binary or new tool.
+New consumers call the independent biziops native APIs directly.
 
 The intended public `/tenant-native/mcp` entry is the ToolHive native aggregate.
 The retained legacy route can still point to a catalog-gateway sidecar of
