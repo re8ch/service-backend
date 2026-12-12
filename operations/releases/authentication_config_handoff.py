@@ -36,6 +36,7 @@ SUPPLIER_PROFILE='initial-identity-supplier-transfer'
 SUPPLIER_BASELINE='sha256:018d5887247fd5a93f85140c82c70be2903ac5f973534d19fbcbadcadbf89017'
 SUPPLIER_OLD_REVISION='800f4679110e2730c240b1dedd08eaba5b7ad2c0'
 FROZEN_SOURCE=ROOT/'operations/releases/platform-root-seed/authentication-before-biziops.yaml'
+FROZEN_SUPPLIER_SOURCE=ROOT/'operations/releases/platform-root-seed/authentication-after-biziops.yaml'
 
 
 
@@ -78,7 +79,8 @@ def require(value,message):
 
 
 def desired_object(profile=PROFILE):
-    path=ROOT/'clusters/re8ch/components/ops'/KEY if profile==SUPPLIER_PROFILE else FROZEN_SOURCE
+    # Retired one-time handoff evidence must not track evolving customer trust.
+    path=FROZEN_SUPPLIER_SOURCE if profile==SUPPLIER_PROFILE else FROZEN_SOURCE
     text=path.read_text()
     require(text and len(text.encode())<524288,'fixed authentication source unavailable')
     return {'apiVersion':'v1','kind':'ConfigMap','metadata':{'name':NAME,'namespace':NAMESPACE},'data':{KEY:text}}
