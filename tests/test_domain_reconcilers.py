@@ -8,7 +8,6 @@ YAML_SAFE_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 ROOT = Path(__file__).resolve().parents[1]
 DOMAINS = ROOT / "clusters/re8ch/domains"
-RECONCILERS = ROOT / "clusters/re8ch/flux-system/domain-reconcilers.yaml"
 AUTHORITY = ROOT / "operations/releases/runtime-authority.yaml"
 DELIVERY_AUTHORITY = ROOT / "operations/delivery/authority.yaml"
 FEDERATION_REGISTRATIONS = ROOT / "clusters/re8ch/flux-federation/registrations.yaml"
