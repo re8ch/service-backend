@@ -1,9 +1,7 @@
 # Native GitOps CLI
 
-`gitops` is the supported transport client for immutable Cloud SSA artifacts.
-It replaces the Flux CLI in delivery workflows. New automation should use
-`gitops artifact` commands and ReleaseContracts, not Flux CLI commands or Flux
-custom resources.
+`gitops` is the transport client for immutable Cloud SSA artifacts. Automation
+uses `gitops artifact` commands and ReleaseContracts.
 
 ## How repository configuration is used
 
@@ -22,12 +20,7 @@ reviewed source. The delivery workflow:
 A repository Kustomization is therefore used through the GitOps delivery path,
 while `gitops` itself owns artifact transport only. It neither runs Kustomize
 nor writes Kubernetes. This makes the same reviewed configuration usable across
-clusters without a developer kubeconfig or a long-running Flux controller.
-
-Kubernetes `kustomization.yaml` files must not be confused with Flux
-`Kustomization` CRs. The latter are retired runtime objects. Files under
-`clusters/re8ch/domain-sources/` that still declare Flux APIs are migration
-residue and are not a supported execution entry point.
+clusters without a developer kubeconfig or a long-running controller.
 
 ## Install in CI
 
@@ -70,12 +63,9 @@ The setup action pins architecture-specific SHA-256 values and does not install
 Go or compile this client at runtime. Repository checkout remains required for
 the reviewed release engine, contracts, schemas, keys, and desired state.
 
-## Migration rule
+## Rules
 
-- Replace `flux push artifact` and `flux pull artifact` with `gitops artifact
-  push` and `gitops artifact pull`.
 - Keep `kustomization.yaml`, manifests, and ReleaseContracts declarative.
-- Do not add Flux controllers, Flux CRs, or Flux CLI compatibility layers.
 - Treat a successful artifact command as transport evidence only; runtime
   success requires Cloud SSA acceptance plus Kubernetes readback or a cluster
   receipt.

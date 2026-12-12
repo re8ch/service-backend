@@ -9,7 +9,6 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = (
     "operations/releases/helmrelease_inventory.py",
-    "operations/flux-lightweight/inventory.py",
     "operations/ci/impact.py",
     "operations/releases/compile_main_domain_ssa.py",
     "operations/releases/unified_bundle.py",
@@ -17,11 +16,7 @@ TARGETS = (
     "operations/delivery/validate.py",
     "tests/test_domain_reconcilers.py",
     "tests/test_main_domain_ssa.py",
-    "tests/test_flux_controller_ha.py",
-    "tests/test_flux_fast_reconcile.py",
-    "tests/test_flux_image_controller_retirement.py",
     "tests/test_tenant_infrastructure_gitops.py",
-    "tests/test_release_codenames.py",
 )
 
 
@@ -84,7 +79,6 @@ def test_both_parsers_reject_invalid_documents(source):
     "operations/releases/helmrelease-inventory.yaml",
     "operations/releases/helmrelease-classifications.yaml",
     "operations/ci/domain-catalog.yaml",
-    "clusters/re8ch/flux-federation/controllers.yaml",
     "clusters/re8ch/domains/identity-access/resources.yaml",
 ])
 def test_reviewed_gitops_documents_have_identical_data_and_output(path):

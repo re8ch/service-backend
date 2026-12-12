@@ -66,7 +66,6 @@ def wait_healthy(binary, operation):
 def journey(binary):
     v1 = str(ROOT / "fixtures/release-v1.json")
     v2 = str(ROOT / "fixtures/release-v2.json")
-    flux = str(ROOT / "fixtures/flux-compatible.json")
     target = SCENARIO["target"]
 
     before = mutations()
@@ -81,11 +80,6 @@ def journey(binary):
     unknown_plan = invoke(binary, "apply", "--plan", "plan_unknown", "--output", "json", success=False)
     assert "plan" in unknown_plan["error"]
     assert mutations() == before, "rejected input performed a delivery mutation"
-
-    flux_plan = invoke(binary, "plan", "--file", flux, "--target", target, "--output", "json")
-    assert flux_plan["releaseId"] == "demo-flux"
-    assert flux_plan["changes"][0]["object"].startswith("kustomize.toolkit.fluxcd.io/Kustomization/")
-    assert mutations() == before, "Flux-compatible planning performed a delivery mutation"
 
     operation1 = invoke(binary, "apply", "--plan", plan1["planId"], "--output", "json")
     duplicate = invoke(binary, "apply", "--plan", plan1["planId"], "--output", "json")

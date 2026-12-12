@@ -53,17 +53,6 @@ def test_opentelemetry_admission_is_fail_open():
     }
 
 
-def test_production_reconciliation_is_enabled_from_verified_oci_source():
-    resources = yaml_documents(ROOT / "platform" / "observability-source" / "source.yaml")
-    production = next(doc for doc in resources if doc["metadata"]["name"] == "observability-production")
-
-    assert production["spec"]["suspend"] is False
-    assert production["spec"]["wait"] is False
-    source = yaml_documents(ROOT / "clusters/re8ch/domain-sources/platform-observability-production.yaml")[0]
-    assert production["spec"]["sourceRef"] == {"kind": "OCIRepository", "name": source["metadata"]["name"]}
-    assert production["spec"]["path"] == "./"
-
-
 def test_retention_and_r640_storage_placement_are_explicit():
     resources = yaml_documents(OBSERVABILITY / "production" / "storage.yaml")
     metrics = next(doc for doc in resources if doc["kind"] == "VMCluster")
