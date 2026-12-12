@@ -7,7 +7,7 @@ on:
         description: Reviewed fixed access profile
         required: true
         type: choice
-        options: [initial-identity-supplier-transfer, auth-gateway-runtime-access, identity-supabase-access, identity-pg-re8ch-access, tenant-platform-access, tenant-mailbox-access, tenant-toolhive-access, release-transaction-journal-access, initial-journal-install, initial-projection-consumer, initial-projection-controller, initial-broker-network, initial-conformance-crd-handoff, initial-identity-cli-access, initial-user-hub-access, initial-agent-town-codex-access, initial-cube-egress-maintenance-access, initial-authentication-config-handoff, initial-agent-town-immutable-oidc-subject, initial-agent-custody-route-access, initial-tenant-api-cube-access, initial-cube-network-activation-access, initial-network-customer-artifact, initial-tenant-api-aurora-key-read, initial-agent-runtime-metadata-read, initial-agent-town-egress-access, initial-cube-network-activation-r2-access, initial-cube-network-activation-r3-access, initial-agent-town-pump-custody-access, initial-agent-town-pump-api-egress, initial-agent-event-route-state]
+        options: [initial-independent-runtime-projection-access, initial-independent-runtime-custody-access, initial-independent-runtime-inventory, initial-identity-supplier-transfer, auth-gateway-runtime-access, identity-supabase-access, identity-pg-re8ch-access, tenant-platform-access, tenant-mailbox-access, tenant-toolhive-access, release-transaction-journal-access, initial-journal-install, initial-projection-consumer, initial-projection-controller, initial-broker-network, initial-conformance-crd-handoff, initial-identity-cli-access, initial-user-hub-access, initial-agent-town-codex-access, initial-cube-egress-maintenance-access, initial-authentication-config-handoff, initial-agent-town-immutable-oidc-subject, initial-agent-custody-route-access, initial-tenant-api-cube-access, initial-cube-network-activation-access, initial-network-customer-artifact, initial-tenant-api-aurora-key-read, initial-agent-runtime-metadata-read, initial-agent-town-egress-access, initial-cube-network-activation-r2-access, initial-cube-network-activation-r3-access, initial-agent-town-pump-custody-access, initial-agent-town-pump-api-egress, initial-agent-event-route-state]
       accepted_digest:
         description: Signed immutable OCI digest; leave empty to publish only
         type: string
@@ -37,6 +37,9 @@ jobs:
         username: '${{ github.actor }}'
         password: '${{ secrets.GITHUB_TOKEN }}'
     - run: python -m pip install --disable-pip-version-check 'PyYAML>=6.0.2' 'jsonschema>=4.23'
+    - name: Reject retired IdP supplier bootstrap
+      env: {PROFILE: '${{ inputs.profile }}'}
+      run: python operations/releases/supplier_product_guard.py --bootstrap-profile "$PROFILE"
     - id: artifact
       env:
         PROFILE: ${{ inputs.profile }}
@@ -124,6 +127,9 @@ jobs:
         username: '${{ github.actor }}'
         password: '${{ secrets.GITHUB_TOKEN }}'
     - run: python -m pip install --disable-pip-version-check 'PyYAML>=6.0.2' 'jsonschema>=4.23'
+    - name: Reject retired IdP supplier bootstrap
+      env: {PROFILE: '${{ inputs.profile }}'}
+      run: python operations/releases/supplier_product_guard.py --bootstrap-profile "$PROFILE"
     - name: Pull the verified digest without rendering or signing
       env: {PROFILE: '${{ inputs.profile }}', DIGEST: '${{ needs.artifact.outputs.digest }}'}
       run: |

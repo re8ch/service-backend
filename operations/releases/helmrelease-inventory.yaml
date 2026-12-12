@@ -4,7 +4,7 @@ source: git
 scanRoots:
 - clusters/re8ch
 - platform
-releaseCount: 17
+releaseCount: 16
 classificationComplete: true
 missingClassifications: []
 staleClassifications: []
@@ -311,58 +311,6 @@ releases:
     rollbackOwner: scheduling platform owner via helm-controller
     evidence: The chart version is declared but the HelmRepository artifact digest,
       rendered inventory and ownership conflicts are unproven.
-- id: helmrelease:flux-system:hyperswitch
-  apiVersion: helm.toolkit.fluxcd.io/v2
-  namespace: flux-system
-  name: hyperswitch
-  releaseName: hyperswitch
-  targetNamespace: payments
-  storageNamespace: payments
-  suspended: false
-  chart:
-    mode: template
-    chart: hyperswitch-stack
-    version: 0.2.26
-    sourceRef:
-      kind: HelmRepository
-      name: hyperswitch
-      namespace: flux-system
-  values:
-    inlinePresent: true
-    inlineSha256: sha256:7eff180b7e704a11bfd00d0751f701857d7ed1fd50760521a24f58f6eb5d99b4
-    references:
-    - kind: Secret
-      name: hyperswitch-runtime-values
-      valuesKey: values.yaml
-      optional: false
-  lifecycle:
-    install:
-      crds: null
-      remediation:
-        retries: 3
-    upgrade:
-      crds: null
-      cleanupOnFail: true
-      remediation:
-        retries: 3
-        strategy: rollback
-    rollback:
-      cleanupOnFail: true
-    testsEnabled: false
-    postRenderers: true
-    dependsOn: []
-  maxHistory: null
-  serviceAccountName: null
-  declarationSha256: sha256:8dc83d8d38ab54345e3ded492c102eebdfa9c9ce54b7f21b948fbabb8650b6bd
-  occurrences:
-  - file: platform/hyperswitch/release.yaml
-    document: 2
-  classification:
-    id: helmrelease:flux-system:hyperswitch
-    disposition: retain-helm-lifecycle
-    rollbackOwner: commerce platform owner via helm-controller
-    evidence: Payment infrastructure consumes secret values and post-rendering; release-specific
-      rollback and deletion semantics must remain intact.
 - id: helmrelease:flux-system:incidentrelay
   apiVersion: helm.toolkit.fluxcd.io/v2
   namespace: flux-system

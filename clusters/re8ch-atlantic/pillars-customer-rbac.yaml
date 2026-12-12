@@ -1,0 +1,71 @@
+# Lets atlantic-reconcile keep the Pillars customer opt-in objects in sync.
+# Named get/patch only: the objects are created once by the bootstrap apply.
+# bind/escalate are limited to the named Pillars roles so the reconciler can
+# patch their bindings without holding broader rights itself.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: atlantic-release-reconciler-pillars-customer
+rules:
+- apiGroups: [rbac.authorization.k8s.io]
+  resources: [clusterroles, clusterrolebindings]
+  resourceNames: [pillars-usage-reader, pillars-network-flows]
+  verbs: [get, patch]
+- apiGroups: [rbac.authorization.k8s.io]
+  resources: [clusterroles]
+  resourceNames: [pillars-usage-reader, pillars-network-flows]
+  verbs: [bind, escalate]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: atlantic-release-reconciler-pillars-customer
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: atlantic-release-reconciler-pillars-customer
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-reconciler:atlantic
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: atlantic-release-reconciler-pillars-customer
+  namespace: kube-system
+rules:
+- apiGroups: [rbac.authorization.k8s.io]
+  resources: [roles, rolebindings]
+  resourceNames: [pillars-runtime-report-reader, pillars-network-flows-writer, pillars-network-flows-reader]
+  verbs: [get, patch]
+- apiGroups: [rbac.authorization.k8s.io]
+  resources: [roles]
+  resourceNames: [pillars-runtime-report-reader, pillars-network-flows-writer, pillars-network-flows-reader]
+  verbs: [bind, escalate]
+- apiGroups: [""]
+  resources: [serviceaccounts]
+  resourceNames: [pillars-network-flows]
+  verbs: [get, patch]
+- apiGroups: [""]
+  resources: [configmaps]
+  resourceNames: [pillars-network-flows, pillars-network-flows-collector]
+  verbs: [get, patch]
+- apiGroups: [batch]
+  resources: [cronjobs]
+  resourceNames: [pillars-network-flows]
+  verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: atlantic-release-reconciler-pillars-customer
+  namespace: kube-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: atlantic-release-reconciler-pillars-customer
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-reconciler:atlantic

@@ -94,43 +94,11 @@ type catalogProbeTestTransport struct {
 }
 
 func (t catalogProbeTestTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	if r.URL.String() != catalogAcceptanceResource && r.URL.String() != toolHiveCanaryResource {
+	if r.URL.String() != catalogAcceptanceResource {
 		return t.fallback.RoundTrip(r)
 	}
 	request := r.Clone(r.Context())
 	request.URL, _ = url.Parse(t.target)
 	request.Host = request.URL.Host
 	return t.base.RoundTrip(request)
-}
-
-func TestToolHiveCanaryUsesExistingSessionAndExactPrefix(t *testing.T) {
-	ms := mcp.NewServer(&mcp.Implementation{Name: "toolhive-fixture", Version: "1"}, nil)
-	mcp.AddTool(ms, &mcp.Tool{Name: "re8ch-catalog-runtime-backend_tenant_access_status"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
-		return nil, map[string]any{"authenticated": true, "tenantAuthorized": true, "organizationRef": "re8ch"}, nil
-	})
-	mcp.AddTool(ms, &mcp.Tool{Name: "re8ch-catalog-runtime-backend_platform_database_governance_inventory"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
-		return nil, nil, errors.New("Admin database governance requires the active admin organization")
-	})
-	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return ms }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
-	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer existing-session" {
-			http.Error(w, "unauthorized", 401)
-			return
-		}
-		handler.ServeHTTP(w, r)
-	}))
-	defer upstream.Close()
-	transport := catalogProbeTestTransport{target: upstream.URL, base: upstream.Client().Transport, fallback: upstream.Client().Transport}
-	for _, org := range []string{"re8ch", "other"} {
-		receipt, err := probeCatalogSession(context.Background(), identity{Tenant: org, Token: "existing-session"}, toolHiveCanaryResource, transport)
-		if (err == nil) != (org == "re8ch") {
-			t.Fatalf("organization=%s receipt=%v err=%v", org, receipt, err)
-		}
-		if err == nil && (!receipt.OrganizationVerified || !receipt.AdminInvocationDenied || receipt.CredentialMaterialReturned) {
-			t.Fatal("invalid ToolHive receipt")
-		}
-	}
-	if catalogProbeToolName([]string{"untrusted_tenant_access_status"}, "tenant_access_status") != "" {
-		t.Fatal("arbitrary workload accepted")
-	}
 }

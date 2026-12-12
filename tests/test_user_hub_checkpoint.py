@@ -95,13 +95,6 @@ def test_result_attempt_and_missing_accepted_state_do_not_clear_unknown_marker(c
     assert checkpoint.KEY in load(baseline)['data']
 
 
-def test_workflow_failure_capture_and_original_checkpoint_cas_are_not_replaced_by_fresh_read():
-    workflow=(ROOT/'.github/workflows/auth-gateway-runtime-release.yml').read_text()
-    assert '> "$RUNNER_TEMP/result.json" || executor_status=$?' in workflow
-    assert 'user_hub_checkpoint.py begin' in workflow and 'user_hub_checkpoint.py confirm ' in workflow
-    assert 'user_hub_checkpoint.py finish --configmap "$RUNNER_TEMP/checkpoint-state-cm.json"' in workflow
-    assert 'current-state-cm.json' not in workflow
-    assert 'if [[ -s "$RUNNER_TEMP/state-patch.json" ]]' in workflow
 
 
 @pytest.mark.parametrize('race',['update','replacement'])

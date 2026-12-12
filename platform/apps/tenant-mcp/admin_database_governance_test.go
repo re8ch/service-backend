@@ -66,7 +66,7 @@ func TestAdminDatabaseGovernanceIsOrganizationBoundInventoryFirstAndIdempotent(t
 		t.Fatal("ungoverned postgres database should remain denied")
 	}
 	input := map[string]any{
-		"database": "re8ch_billing", "sql": "select 1", "readOnly": false,
+		"database": "ledger", "sql": "select 1", "readOnly": false,
 		"approvalId": "re8ch/service-backend#3414", "inventoryHash": inventoryHash,
 		"idempotencyKey": "issue-3414-write-1", "planHash": "reviewed-plan", "apply": true,
 	}
@@ -85,7 +85,7 @@ func TestAdminDatabaseGovernanceIsOrganizationBoundInventoryFirstAndIdempotent(t
 		t.Fatal("cross-organization database governance reached the backend")
 	}
 	withoutInventory := map[string]any{
-		"database": "re8ch_billing", "sql": "select 1", "readOnly": false,
+		"database": "ledger", "sql": "select 1", "readOnly": false,
 		"approvalId": "re8ch/service-backend#3414", "idempotencyKey": "issue-3414-write-2",
 	}
 	if _, err = s.callAdminDatabaseSQL(adminContext, withoutInventory); err == nil || calls.Load() != 1 {

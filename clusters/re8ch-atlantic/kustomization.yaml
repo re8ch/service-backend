@@ -9,3 +9,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
 - executor-rbac.yaml
+- pillars-customer-rbac.yaml
+# Pillars customer opt-in (usage report + Hubble flow events), pinned by commit.
+# Atlantic is a Pillars customer: it applies the published overlay itself.
+- https://github.com/pillars-infra/network-gitops//customers/access/overlays/atlantic?ref=335f5714d4b737eb01c96816916ee5042e615859

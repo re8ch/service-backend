@@ -23,8 +23,8 @@
         "previousRepository": "re8ch/identity-gitops"
       },
       "interfaceRef": {
-        "revision": "d626e398fbc8b0f7b43beab58879b79f59a25ade",
-        "path": "schemas/release-contract.schema.json"
+        "revision": "64d51a12fe4f182d93a517b3c5baa58e38c082c6",
+        "path": "api/identity/source-lock.json"
       }
     }
   },
@@ -38,9 +38,9 @@
           "acceptance": "customer-functional-probe-required"
         },
         "biziops": {
-          "configurationRef": "clusters/re8ch",
-          "configurationCustody": "supplier-legacy-pending-extraction",
-          "deliveryState": "legacy-pending-explicit-handoff",
+          "configurationRef": "api/identity/source-lock.json",
+          "configurationCustody": "supplier-owned-service-customer-api-binding",
+          "deliveryState": "external-supplier-authority",
           "acceptance": "customer-functional-probe-required"
         }
       }

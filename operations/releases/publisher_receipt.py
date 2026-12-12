@@ -6,6 +6,7 @@ import hashlib
 import os
 import re
 import subprocess
+import tempfile
 import urllib.request
 from pathlib import Path
 
@@ -20,6 +21,9 @@ TYPE = 'https://re8ch.com/attestations/platform-root-publisher-result/v1'
 PROFILES = ('initial-identity-supplier-transfer', 'initial-journal-install', 'initial-projection-consumer',
             'initial-projection-controller', 'initial-broker-network', 'initial-conformance-crd-handoff', 'initial-identity-cli-access', 'initial-user-hub-access','initial-agent-town-codex-access','initial-cube-egress-maintenance-access','initial-authentication-config-handoff','initial-agent-town-immutable-oidc-subject','initial-agent-custody-route-access','initial-tenant-api-cube-access','initial-cube-network-activation-access','initial-network-customer-artifact','initial-tenant-api-aurora-key-read','initial-agent-runtime-metadata-read','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access','initial-agent-town-pump-custody-access','initial-agent-town-pump-api-egress','initial-agent-event-route-state')
 REGISTRY = 'ghcr.io/re8ch/service-backend-release/platform-root-'
+
+from independent_runtime_bootstrap import PROFILES as INDEPENDENT_RUNTIME_PROFILES
+PROFILES += tuple(INDEPENDENT_RUNTIME_PROFILES)
 
 
 def bindings(profile, digest, revision, publisher_run):
@@ -91,6 +95,27 @@ def source_signature_args(profile, digest, revision):
             REGISTRY+profile+'@'+digest]
 
 
+def verify_unsigned_compiled_payload(profile, digest, revision, *, run=subprocess.run):
+    """Recover an interrupted first signature only for exact clean-source bytes."""
+    from platform_root_initial import verified_source
+    from platform_root_bootstrap import compile_profile
+    verified_source(revision, '1', run=run)
+    with tempfile.TemporaryDirectory(prefix='publisher-signature-recovery-') as directory:
+        expected = Path(directory) / 'compiled'
+        observed = Path(directory) / 'published'
+        observed.mkdir()
+        compile_profile(profile, expected)
+        run(['gitops', 'artifact', 'pull', 'oci://'+REGISTRY+profile+'@'+digest,
+             '--output', str(observed)], check=True, text=True, capture_output=True)
+        names = {'release.bundle', 'bundle-metadata.json'}
+        if {p.name for p in observed.iterdir()} != names:
+            raise ValueError('unsigned published payload inventory differs; no signing attempted')
+        for name in names:
+            candidate = observed / name
+            if candidate.is_symlink() or not candidate.is_file() or candidate.read_bytes() != (expected / name).read_bytes():
+                raise ValueError('unsigned published payload differs from clean source; no signing attempted')
+
+
 def ensure_source_signature(profile, digest, revision, *, run=subprocess.run):
     """Sign cached bytes only when cosign explicitly reports no source-matching signature."""
     args = source_signature_args(profile, digest, revision)
@@ -104,11 +129,17 @@ def ensure_source_signature(profile, digest, revision, *, run=subprocess.run):
         original_args = args[:]
         index = original_args.index('--certificate-github-workflow-sha')
         del original_args[index:index+2]
-        original = run(original_args, text=True, capture_output=True, check=True)
-        original_claims = json.loads(original.stdout)
-        if not any(c.get('critical', {}).get('identity', {}).get('docker-reference') == REGISTRY+profile
-                   and c.get('critical', {}).get('image', {}).get('docker-manifest-digest') == digest for c in original_claims):
-            raise ValueError('existing publisher signature subject differs; no signing attempted')
+        try:
+            original = run(original_args, text=True, capture_output=True, check=True)
+        except subprocess.CalledProcessError as error:
+            if 'no signatures found' not in (error.stderr or '').lower():
+                raise ValueError('original signature verification failed; no signing attempted') from error
+            verify_unsigned_compiled_payload(profile, digest, revision, run=run)
+        else:
+            original_claims = json.loads(original.stdout)
+            if not any(c.get('critical', {}).get('identity', {}).get('docker-reference') == REGISTRY+profile
+                       and c.get('critical', {}).get('image', {}).get('docker-manifest-digest') == digest for c in original_claims):
+                raise ValueError('existing publisher signature subject differs; no signing attempted')
         run(['cosign', 'sign', '--yes', REGISTRY+profile+'@'+digest], check=True)
         result = run(args, text=True, capture_output=True, check=True)
     claims = json.loads(result.stdout)
