@@ -670,18 +670,6 @@
   },
   {
     "domain": "main",
-    "namespace": "cloud-disk",
-    "name": "ssa-state-main-data-storage-cloud-disk",
-    "workloads": [
-      {
-        "kind": "Deployment",
-        "namespace": "cloud-disk",
-        "name": "cloud-disk"
-      }
-    ]
-  },
-  {
-    "domain": "main",
     "namespace": "comfy-agent",
     "name": "ssa-state-main-operations-ui-comfy-agent",
     "workloads": [
@@ -746,12 +734,6 @@
     "domain": "main",
     "namespace": "ops",
     "name": "ssa-state-main-commerce-billing-cluster-bootstrap",
-    "workloads": []
-  },
-  {
-    "domain": "main",
-    "namespace": "ops",
-    "name": "ssa-state-main-data-storage-cluster-bootstrap",
     "workloads": []
   },
   {
