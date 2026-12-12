@@ -216,9 +216,6 @@ rules:
   - cloud-disk
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - cilium.io
   resources:
@@ -227,9 +224,6 @@ rules:
   - cloud-disk-entrypoints
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - ''
   resources:
@@ -238,9 +232,6 @@ rules:
   - ssa-state-main-data-storage-cloud-disk
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - ''
   resources:
@@ -249,9 +240,6 @@ rules:
   - cloud-disk-workspace
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - ''
   resources:
@@ -260,9 +248,6 @@ rules:
   - cloud-disk
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - ''
   resources:
@@ -272,9 +257,6 @@ rules:
   - cloud-disk-web
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - gateway.networking.k8s.io
   resources:
@@ -283,9 +265,6 @@ rules:
   - cloud-disk-public
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - networking.k8s.io
   resources:
@@ -294,9 +273,6 @@ rules:
   - cloud-disk-deny-ingress
   verbs:
   - get
-  - patch
-  - update
-  - delete
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

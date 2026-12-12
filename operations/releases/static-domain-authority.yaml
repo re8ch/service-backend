@@ -31,6 +31,10 @@ spec:
     - networking
   # Retained contracts and accepted state are audit history, never another writer.
   retiredReleases:
+    main-data-storage-cloud-disk:
+      destinationRepository: strata-silica/storage-gitops
+      reason: invited storage supplier owns file-service delivery; retain accepted state and field manager
+      acceptedDigest: sha256:167c204f03928f4eefa72aa8837350692521cef0c0945d2ea84ed04d667d0589
     main-data-storage-toolhive-system:
       destinationRepository: strata-silica/storage-gitops
       reason: storage authority migration completed; preserve the accepted external bundle and field manager

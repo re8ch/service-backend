@@ -26,6 +26,18 @@
         "revision": "64d51a12fe4f182d93a517b3c5baa58e38c082c6",
         "path": "api/identity/source-lock.json"
       }
+    },
+    "strata-silica": {
+      "name": "Strata Silica",
+      "repository": "strata-silica/storage-gitops",
+      "domain": "storage",
+      "migration": {
+        "state": "independent-repository"
+      },
+      "interfaceRef": {
+        "revision": "614701c06e49559b4132481f4b89a7d9dcd3f899",
+        "path": "schemas/storage-installation.schema.json"
+      }
     }
   },
   "consumers": {
@@ -42,6 +54,13 @@
           "configurationCustody": "supplier-owned-service-customer-api-binding",
           "deliveryState": "external-supplier-authority",
           "acceptance": "customer-functional-probe-required"
+        },
+        "strata-silica": {
+          "configurationRef": "customers/customers.json",
+          "configurationCustody": "supplier-service-installation;customer-infrastructure-invitation",
+          "deliveryState": "invited-supplier-runtime-pending",
+          "acceptance": "scoped-execution-receipt-and-independent-functional-observation",
+          "tenantRequired": false
         }
       }
     },
