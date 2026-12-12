@@ -15,7 +15,6 @@ resources:
 - platform-stalwart.yaml
 - platform-apps-access-subscription.yaml
 - platform-birfucate-metering.yaml
-- platform-hyperswitch.yaml
 - platform-public-edge-manager.yaml
 - platform-adapter.yaml
 - platform-runtime-anatomy.yaml

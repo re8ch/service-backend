@@ -10,6 +10,7 @@ spec.loader.exec_module(guard)
     'contracts/releases/auth-gateway-runtime.yaml',
     'contracts/releases/user-hub-runtime.yaml',
     'contracts/releases/main-domain/main-commerce-billing-payments.yaml',
+    'contracts/releases/main-domain/main-commerce-billing-cluster-bootstrap.yaml',
     'contracts/releases/main-domain/main-data-storage-supabase-pg-re8ch.yaml',
 ])
 def test_supplier_products_cannot_use_generic_backend_publication(path):
