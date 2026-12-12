@@ -14,6 +14,7 @@ resources:
 - ../../../../../platform/stalwart
 - ../../../components/agent-gateway/runtime.yaml
 - ../../../secrets/agent-gateway-delivery-app.sops.yaml
+- ../../../components/auth/dependency-policy.yaml
 configMapGenerator:
 - name: agent-gateway-code
   namespace: agent-gateway
