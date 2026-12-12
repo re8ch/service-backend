@@ -208,7 +208,7 @@ func TestExistingReviewedReleaseRoutesRemainAccepted(t *testing.T) {
 }
 
 func TestInvitedStoragePublisherTrust(t *testing.T) {
-	programs, _, audiences := compileConfiguration(t)
+	programs, mappings, audiences := compileConfiguration(t)
 	base := func() map[string]any {
 		claims := releaseClaims()
 		for key, value := range map[string]any{
@@ -223,6 +223,14 @@ func TestInvitedStoragePublisherTrust(t *testing.T) {
 	}
 	if !accepted(programs, audiences, base()) {
 		t.Fatalf("invited publisher denied: %v", gateResults(programs, base()))
+	}
+	groups, _, err := mappings["groups"].Eval(map[string]any{"claims": base()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	actual, err := groups.ConvertToNative(reflect.TypeOf([]string{}))
+	if err != nil || !reflect.DeepEqual(actual, []string{"strata-silica:storage-publisher:re8ch"}) {
+		t.Fatalf("publisher must receive only its supplier installation group: %v (%v)", groups, err)
 	}
 	for key, value := range map[string]any{
 		"repository_id": "999", "repository_owner_id": "999", "repository": "attacker/fork",
