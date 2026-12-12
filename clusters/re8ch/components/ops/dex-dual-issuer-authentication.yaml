@@ -173,6 +173,13 @@ jwt:
             claims.environment == 'release-customer-report-re8ch' &&
             claims.event_name in ['schedule', 'workflow_dispatch', 'workflow_run']
           )
+          || (claims.repository_visibility == 'public' &&
+              claims.repository_id == '1440886799' && claims.repository_owner_id == '334604832' &&
+              claims.repository == 'strata-silica/storage-gitops' && claims.ref == 'refs/heads/main' &&
+              claims.runner_environment == 'github-hosted' && claims.event_name == 'workflow_dispatch' &&
+              claims.workflow_ref == 'strata-silica/storage-gitops/.github/workflows/storage-static-release.yml@refs/heads/main' &&
+              claims.environment == 'release-executor-data-storage' &&
+              claims.aud == 'https://kube-api.re8ch.com/release-executor-data-storage')
         message: public tokens require the observer or exact protected cloud release route
       - expression: >-
           (claims.repository_visibility == 'public' &&
@@ -315,6 +322,13 @@ jwt:
             claims.environment == 'release-customer-report-re8ch' &&
             claims.event_name in ['schedule', 'workflow_dispatch', 'workflow_run']
           )
+          || (claims.repository_visibility == 'public' &&
+              claims.repository_id == '1440886799' && claims.repository_owner_id == '334604832' &&
+              claims.repository == 'strata-silica/storage-gitops' && claims.ref == 'refs/heads/main' &&
+              claims.runner_environment == 'github-hosted' && claims.event_name == 'workflow_dispatch' &&
+              claims.workflow_ref == 'strata-silica/storage-gitops/.github/workflows/storage-static-release.yml@refs/heads/main' &&
+              claims.environment == 'release-executor-data-storage' &&
+              claims.aud == 'https://kube-api.re8ch.com/release-executor-data-storage')
         message: hosted execution is limited to protected cloud release workflows
       - expression: >-
           (claims.repository_visibility == 'public' &&
