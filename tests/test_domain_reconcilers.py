@@ -33,7 +33,8 @@ def test_every_domain_has_one_desired_state_reconciler():
         domain for domain, item in transition.items()
         if item["spec"]["suspend"] is False
     }
-    assert set(legacy) | transitioned | set(delivery["domains"]) == set(domain_names)
+    # Storage is an independent supplier product, not another customer Flux domain.
+    assert set(legacy) | transitioned | (set(delivery["domains"]) - {"storage"}) == set(domain_names)
     assert MAIN_DOMAINS <= transitioned
     assert MAIN_DOMAINS.isdisjoint(legacy)
     for domain, item in legacy.items():

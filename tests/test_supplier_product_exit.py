@@ -77,3 +77,13 @@ def test_shared_toolhive_namespace_protects_only_storage_service(tmp_path):
     contract['spec']['authorization']['objectNames'] = ['unrelated-mcp']
     path.write_text(yaml.safe_dump(contract))
     guard.validate(path)
+
+
+def test_customer_cannot_rename_supplier_namespace_bootstrap(tmp_path):
+    import yaml
+    path=tmp_path/'renamed-namespace.yaml'
+    path.write_text(yaml.safe_dump({'metadata':{'name':'renamed-infrastructure'},'spec':{
+        'target':{'namespace':'cluster-bootstrap'},
+        'authorization':{'resources':['core/Namespace'],'objectNames':['cloud-disk']}}}))
+    with pytest.raises(ValueError,match='strata-silica/storage-gitops'):
+        guard.validate(path)

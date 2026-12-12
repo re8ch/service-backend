@@ -12,6 +12,8 @@ def inventory(root=ROOT):
     ops = root / 'clusters/re8ch/components/ops'
     paths = sorted(ops.glob('*executor-rbac.yaml'))
     retired = yaml.safe_load((root / 'operations/releases/static-domain-authority.yaml').read_text())['spec'].get('retiredReleases', {})
+    suppliers = json.loads((root / "operations/releases/supplier-product-authority.json").read_text()).get("additionalSupplierAuthorities", [])
+    storage = next(s for s in suppliers if s["owner"] == "strata-silica/storage-gitops")
     entries = {}
     for path in paths:
         docs = [d for d in yaml.safe_load_all(path.read_text()) if d]
@@ -21,6 +23,8 @@ def inventory(root=ROOT):
             if cm['kind'] != 'ConfigMap' or meta.get('labels', {}).get('delivery.re8ch.com/state') != 'accepted':
                 continue
             ns, name = meta['namespace'], meta['name']
+            if ns in storage["namespaces"] or name.removeprefix("ssa-state-") in storage["releaseIds"]:
+                continue  # Customer observers consume supplier receipts, not internal release state.
             if name.removeprefix('ssa-state-') in retired:
                 continue
             writers = [r for r in roles if r['metadata'].get('namespace') == ns and any(
