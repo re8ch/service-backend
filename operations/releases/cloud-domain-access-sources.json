@@ -26,6 +26,12 @@
     },
     {
       "repository": "pillars-infra/network-gitops",
+      "revision": "6b4e555e6b71b1886ede5b18b3d7ef273e7bd4d5",
+      "path": "contracts/networking-native-hotcheck-subject.yaml",
+      "sha256": "5e7e29f92619975e5bdc2e524b2c6ea3a24378b199e2f4e9ea3a052f20eaa57b"
+    },
+    {
+      "repository": "pillars-infra/network-gitops",
       "revision": "91c02084d3e3f47b4b87fda307a0345c02bd01f5",
       "path": "operations/releases/native-authority.json",
       "sha256": "b3089530406699c0498376536f24bf93b93560dd826be71bc89a94f69e70b37e"

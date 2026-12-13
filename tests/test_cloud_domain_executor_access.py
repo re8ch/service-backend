@@ -10,7 +10,7 @@ IDENTITY_ROOT_SEED = ROOT / 'operations/releases/platform-root-seed/identity-acc
 def test_cloud_domain_adoption_is_named_and_non_destructive():
     docs = list(yaml.safe_load_all(PATH.read_text()))
     states = [d for d in docs if d['kind'] == 'ConfigMap']
-    assert len(states) == 82
+    assert len(states) == 83
     for d in docs:
         if d['kind'] == 'ConfigMap':
             assert 'data' not in d
@@ -458,3 +458,16 @@ def test_gitops_cli_root_delivery_is_existing_namespace_role_only(tmp_path):
     assert auth['objectNames']==['identity-access-domain-supabase-identity']
     assert auth['forceConflictObjects']==['rbac.authorization.k8s.io/Role/supabase-identity/identity-access-domain-supabase-identity']
     assert metadata['payloadDigest'].startswith('sha256:')
+
+
+def test_hotcheck_executor_only_manages_its_subject_and_state():
+    name = 'networking-native-hotcheck-subject'
+    docs = [d for d in yaml.safe_load_all(PATH.read_text()) if d['metadata']['name'] in (name, 'ssa-state-' + name)]
+    assert [d['kind'] for d in docs] == ['ConfigMap', 'Role', 'RoleBinding']
+    assert all(d['metadata']['namespace'] == 'regional-routing' for d in docs)
+    assert docs[1]['rules'] == [
+        {'apiGroups': [''], 'resources': [resource], 'resourceNames': [target], 'verbs': ['get', 'patch']}
+        for resource, target in [('serviceaccounts', 'pillars-hotcheck'), ('configmaps', 'ssa-state-' + name)]
+    ]
+    assert docs[2]['roleRef']['name'] == name
+    assert docs[2]['subjects'] == [{'apiGroup': 'rbac.authorization.k8s.io', 'kind': 'Group', 'name': 're8ch:release-executor:networking'}]
