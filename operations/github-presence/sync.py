@@ -133,15 +133,18 @@ def plan_org(api, login: str, org: dict, spec: dict) -> dict:
         if r.get("archived") or r.get("fork"):
             continue
         name = r["full_name"]
-        issues = []
-        gap = readme_gap(readme_size(api, name), spec["readme"]["minBytes"])
-        if gap:
-            issues.append(f"readme:{gap}")
         want = curated.get(name, {})
-        if settings_diff(r, want, REPO_FIELDS) or (want.get("topics") and sorted(r.get("topics") or []) != sorted(want["topics"])):
-            issues.append("settings")
-        elif not r.get("description"):
-            issues.append("description:missing")
+        if want.get("archived"):
+            issues = ["archive"]
+        else:
+            issues = []
+            gap = readme_gap(readme_size(api, name), spec["readme"]["minBytes"])
+            if gap:
+                issues.append(f"readme:{gap}")
+            if settings_diff(r, want, REPO_FIELDS) or (want.get("topics") and sorted(r.get("topics") or []) != sorted(want["topics"])):
+                issues.append("settings")
+            elif not r.get("description"):
+                issues.append("description:missing")
         if not issues:
             continue
         if r.get("private"):
@@ -204,13 +207,20 @@ def apply_settings(api, login: str, org: dict, spec: dict) -> dict:
         if name.split("/")[0] != login:
             continue
         repo = api.request(f"/repos/{name}")
-        patch = settings_diff(repo, desired, REPO_FIELDS)
+        patch = {} if repo.get("archived") else settings_diff(repo, desired, REPO_FIELDS)
         if patch:
             api.request(f"/repos/{name}", method="PATCH", data=patch)
             result["changed"].append(f"{name}:{','.join(sorted(patch))}")
+        if repo.get("archived"):
+            continue
         if desired.get("topics") and sorted(repo.get("topics") or []) != sorted(desired["topics"]):
             api.request(f"/repos/{name}/topics", method="PUT", data={"names": desired["topics"]})
             result["changed"].append(f"{name}:topics")
+        if desired.get("archived"):
+            api.request(f"/repos/{name}", method="PATCH", data={"archived": True})
+            if not api.request(f"/repos/{name}").get("archived"):
+                raise RuntimeError(f"{name}: archive did not read back")
+            result["changed"].append(f"{name}:archived")
     if result["changed"]:
         result["action"] = "update"
     return result
