@@ -43,3 +43,26 @@ def test_record_controls_progression(monkeypatch):
             select(hashes[step], False)
     with pytest.raises(ValueError, match='outside'):
         select('unknown')
+
+
+def test_private_installation_receipt():
+    payload = json.dumps({'targetUID': 'lab', 'runtimeReceipt': {'outcome': 'applied'}}, indent=2)
+    response = {'exitCode': 0, 'stdout': 'pillars-installer\nlab\nrecord\n' + payload}
+
+    def read(argv):
+        assert argv[:6] == ['get', 'configmap', 'pillars-network-installation', '-n', 'kube-system', '-o']
+        assert argv[6].endswith(r'{.data.installation\.json}')
+        return response
+
+    service = SimpleNamespace(_kubectl=read)
+    record = release.installation_record(service)
+    assert record['metadata']['uid'] == 'record'
+    assert record['data'] == {'installation.json': payload}
+    for bad in ('[REDACTED]', 'other\nlab\nrecord\n' + payload,
+                'pillars-installer\nwrong\nrecord\n' + payload,
+                'pillars-installer\nlab\nrecord\nnull'):
+        with pytest.raises(ValueError):
+            release.installation_record(SimpleNamespace(_kubectl=lambda _: dict(response, stdout=bad)))
+    for change in [{'exitCode': 1}, {'truncated': True}]:
+        with pytest.raises(ValueError):
+            release.installation_record(SimpleNamespace(_kubectl=lambda _: response | change))

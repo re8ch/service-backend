@@ -60,15 +60,32 @@ def select(supplier, config, recipe, catalog, record, manifest):
     raise ValueError('record outside approved release sequence')
 
 
+def installation_record(service):
+    # Generic response formatting redacts every data field. Request only the
+    # fixed native receipt and its ownership proof, never other ConfigMap keys.
+    projection = (r'{.metadata.annotations.infra\.pillars\.io/managed-by}{"\n"}'
+                  r'{.metadata.annotations.infra\.pillars\.io/installation}{"\n"}'
+                  r'{.metadata.uid}{"\n"}{.data.installation\.json}')
+    response = service._kubectl(['get', 'configmap', 'pillars-network-installation',
+                                 '-n', 'kube-system', '-o', 'jsonpath=' + projection])
+    if response['exitCode'] or response.get('truncated'):
+        raise ValueError('native record unavailable')
+    manager, target, uid, payload = response['stdout'].split('\n', 3)
+    live = json.loads(payload)
+    if (not uid or not target or manager != 'pillars-installer' or not isinstance(live, dict)
+            or live.get('targetUID') != target or not isinstance(live.get('runtimeReceipt'), dict)):
+        raise ValueError('invalid native record')
+    return {'kind': 'ConfigMap', 'metadata': {
+        'namespace': 'kube-system', 'name': 'pillars-network-installation', 'uid': uid,
+        'annotations': {'infra.pillars.io/installation': target, 'infra.pillars.io/managed-by': manager}},
+        'data': {'installation.json': payload}}
+
+
 def materialize(service, config, directory):
     import stage_customer_upgrade as supplier
     customer = config['customer']
-    response = service._kubectl(['get', 'configmap', 'pillars-network-installation',
-                                 '-n', 'kube-system', '-o', 'json'])
-    if response['exitCode']:
-        raise ValueError('native record unavailable')
     files = select(supplier, config, json.loads(Path(customer['recipeFile']).read_bytes()),
-                   Path(customer['catalogFile']).read_bytes(), service._json_stdout(response),
+                   Path(customer['catalogFile']).read_bytes(), installation_record(service),
                    Path(__file__).with_name('publicedge-0.8.19.json').read_bytes())
     selected = json.loads(files.pop('config.json'))
     for key, name in [('recipeFile', 'recipe.json'), ('catalogFile', 'catalog.json'),
