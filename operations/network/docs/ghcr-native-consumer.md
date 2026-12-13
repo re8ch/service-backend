@@ -89,7 +89,14 @@ strategy, privileges and startup-only lifecycle remain unchanged.
    available on all nodes, but writes require the reviewed selected-node list.
    Widen that list through GitOps after the canary; Pod Ready alone is not an
    activation receipt.
-3. Run `/config/install.sh --check` through that existing installer Pod. Review
+3. For K3s implicit endpoints, verification requires an existing hosts root,
+   no GHCR or default namespace, and no durable GHCR override. An
+   `implicit-endpoint` result is read-only and has no activation fingerprint.
+   In that case use `/config/install.sh --verify` to refresh only the Pod
+   readiness marker. Do not activate or synthesize files. A real native pull
+   remains a separate acceptance requirement.
+
+   Run `/config/install.sh --check` through that existing installer Pod. Review
    the two-file change metadata, source SHA and node-bound fingerprint. Run the
    same reviewed helper with `--expected-state <fingerprint>` once. If the
    response is unknown, read back and check again instead of blindly replaying.
