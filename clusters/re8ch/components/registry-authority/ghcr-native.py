@@ -235,6 +235,20 @@ def activate(root, check=False, expected=None):
     registry = root / REGISTRIES.lstrip("/")
     hosts = root / HOSTS_DIR.lstrip("/") / "ghcr.io" / "hosts.toml"
     before_registry, before_hosts = read_file(root, registry), read_file(root, hosts)
+    if check and before_hosts is None and before_registry is not None:
+        # A missing file in an existing namespace may hide CA/client certificates.
+        directory = hosts.parent.parent
+        default = directory / "_default"
+        scoped_path(root, default)
+        if directory.is_dir() and not hosts.parent.exists() and not default.exists():
+            raw = before_registry.decode()
+            if without_ghcr_mirror(raw) != raw or re.search(r"ghcr|[*&]|<<:|\\", raw, re.I):
+                raise ValueError("implicit endpoint requires review")
+            if (read_file(root, registry) != before_registry or read_file(root, config) != config_bytes
+                    or not directory.is_dir() or hosts.parent.exists() or default.exists()):
+                raise ValueError("target changed while checking")
+            return {"registry": "ghcr.io", "state": "implicit-endpoint", "checkOnly": True,
+                    "durableChanged": False, "effectiveChanged": False, "restarted": False}
     if before_registry is None or before_hosts is None:
         raise ValueError("existing durable and active GHCR files are required")
     targets = [(registry, before_registry, without_ghcr_mirror(before_registry.decode()).encode()),
@@ -276,6 +290,7 @@ if __name__ == "__main__":
     except (OSError, UnicodeError, ValueError) as error:
         # Exception text can contain source snippets; never log it or auth data.
         reason = {
+            "implicit endpoint requires review": "implicit-policy-conflict",
             "active containerd configuration is missing": "missing-config",
             "active hosts-dir is not the reviewed K3s path": "unexpected-hosts-dir",
             "existing durable and active GHCR files are required": "missing-registry-or-hosts",

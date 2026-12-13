@@ -341,3 +341,41 @@ def test_selected_startup_waits_for_reviewed_activation(tmp_path):
     assert result.returncode == 77 and not marker.exists()
     assert json.loads(result.stderr)["reason"] == "missing-registry-or-hosts"
     assert "opaque-" not in result.stderr
+    assert run("--verify").returncode != 0 and not marker.exists()
+    hosts.parent.rename(tmp_path / "previous-hosts")
+    durable.write_text("mirrors: {}\n")
+    assert run("--verify").returncode == 0 and marker.exists()
+    assert not hosts.parent.exists()
+
+
+def test_implicit_endpoint_is_read_only(tmp_path):
+    durable, hosts = sandbox(tmp_path, registry="mirrors: {}\n")
+    hosts.unlink()
+    hosts.parent.rmdir()
+    before = durable.read_bytes()
+    result = native.activate(tmp_path, check=True)
+    assert result["state"] == "implicit-endpoint" and "fingerprint" not in result
+    assert not result["durableChanged"] and not result["effectiveChanged"]
+    with pytest.raises(ValueError):
+        native.activate(tmp_path, expected="invalid")
+    assert durable.read_bytes() == before and not hosts.parent.exists()
+
+
+@pytest.mark.parametrize("case", ["default", "root", "mirror", "config", "link"])
+def test_implicit_endpoint_rejects_ambiguous_state(tmp_path, case):
+    durable, hosts = sandbox(tmp_path, registry="mirrors: {}\n")
+    hosts.unlink()
+    hosts.parent.rmdir()
+    base = hosts.parent.parent
+    if case == "default":
+        (base / "_default").mkdir()
+    elif case == "root":
+        base.rmdir()
+    elif case == "mirror":
+        durable.write_text(REGISTRY)
+    elif case == "config":
+        durable.write_text("configs:\n  ghcr.io: {}\n")
+    else:
+        (base / "_default").symlink_to(base / "gone")
+    with pytest.raises(ValueError):
+        native.activate(tmp_path, check=True)
