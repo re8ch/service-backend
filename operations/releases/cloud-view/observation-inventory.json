@@ -733,12 +733,6 @@
   {
     "domain": "main",
     "namespace": "ops",
-    "name": "ssa-state-main-commerce-billing-cluster-bootstrap",
-    "workloads": []
-  },
-  {
-    "domain": "main",
-    "namespace": "ops",
     "name": "ssa-state-main-data-storage-ops",
     "workloads": [
       {
