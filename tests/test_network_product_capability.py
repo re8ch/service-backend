@@ -163,3 +163,57 @@ def test_async_timeout_is_unknown_and_never_automatically_reenters(tmp_path, mon
                          'approve': True, 'expectedDigest': 'a' * 64})
     assert error.value.code == 'NETWORK_PRODUCT_OUTCOME_UNKNOWN' and error.value.retryable is True
     assert len(calls) == 1
+
+
+def test_mounted_revision_selects_only_matching_customer_artifacts(tmp_path):
+    import hashlib
+    import json
+    from network_product_capability import revision_config
+    sha = lambda raw: 'sha256:' + hashlib.sha256(raw).hexdigest()
+    revision = sha(b'new')[7:]
+    root = tmp_path / 'revisions' / 'lab' / revision
+    root.mkdir(parents=True)
+    binding = {'configFile': str(tmp_path / 'lab.json')}
+    active = {'profile': 'customer', 'customer': {'targetUID': 'one', 'recipeSha256': sha(b'old')}}
+    customer = dict(active['customer'], recipeSha256=sha(b'new'), catalogSha256=sha(b'catalog'))
+    for field, name, data in [('recipeFile', 'recipe.json', b'new'), ('catalogFile', 'catalog.json', b'catalog'),
+                              ('baselineRecipeFile', 'baseline-recipe.json', b'old')]:
+        (root / name).write_bytes(data)
+        customer[field] = str(root / name)
+    config = root / 'config.json'
+    config.write_text(json.dumps(dict(active, customer=customer)))
+    assert revision_config(binding, 'lab', active, revision) == str(config)
+    for change in [{'targetUID': 'two'}, {'recipeFile': '/tmp/other'}, {'catalogSha256': sha(b'bad')}]:
+        config.write_text(json.dumps(dict(active, customer=customer | change)))
+        with pytest.raises(ValueError):
+            revision_config(binding, 'lab', active, revision)
+    config.write_text(json.dumps(dict(active, customer=customer)))
+    (root / 'baseline-recipe.json').write_bytes(b'stale')
+    with pytest.raises(ValueError):
+        revision_config(binding, 'lab', active, revision)
+
+
+def test_revision_dispatch_passes_selected_path_to_native_plan(tmp_path, monkeypatch):
+    import json
+    from pathlib import Path
+    from types import SimpleNamespace
+    import network_product_capability as capability
+    target = 'aa967024-33e2-4b85-a580-c797a57960ea'
+    config = tmp_path / 'lab.json'
+    config.write_text(json.dumps({'profile': 'customer', 'customer': {'targetUID': target}}))
+    binding = dict(clusterRef='re8ch', targetUID=target, profile='customer', releaseDir=str(tmp_path),
+                   installationDir=str(tmp_path), stateDir=str(tmp_path), configFile=str(config))
+    bindings = tmp_path / 'bindings.json'
+    bindings.write_text(json.dumps({'installations': {'lab': binding}}))
+    monkeypatch.setenv('NETWORK_PRODUCT_BINDINGS_FILE', str(bindings))
+    monkeypatch.delenv('NETWORK_PRODUCT_NATIVE_ONLY', raising=False)
+    monkeypatch.setattr(capability, 'revision_config', lambda *args: '/mounted/reviewed/config.json')
+    def native(command, **kwargs):
+        assert Path(command[1]).is_file()
+        assert command[command.index('--config') + 1] == '/mounted/reviewed/config.json'
+        Path(command[command.index('--receipt') + 1]).write_text(json.dumps(
+            {'targetUID': target, 'profile': 'customer', 'digest': 'b' * 64}))
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(capability.subprocess, 'run', native)
+    result = call(service(), dict(installationRef='lab', phase='plan', recipeRevision='a' * 64))
+    assert result['productReceipt']['digest'] == 'b' * 64
