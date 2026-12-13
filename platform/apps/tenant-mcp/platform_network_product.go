@@ -20,6 +20,7 @@ var networkJobRef = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 type networkProductInput struct {
 	InstallationRef string `json:"installationRef"`
 	Phase           string `json:"phase"`
+	RecipeRevision  string `json:"recipeRevision,omitempty"`
 	ExpectedDigest  string `json:"expectedDigest,omitempty"`
 	Approve         bool   `json:"approve,omitempty"`
 	RequestID       string `json:"requestID,omitempty"`
@@ -34,6 +35,12 @@ func networkProductArguments(in networkProductInput) (map[string]any, error) {
 		return nil, errors.New("start requires requestID; status requires jobRef; other phases reject them")
 	}
 	args := map[string]any{"installationRef": in.InstallationRef, "phase": in.Phase}
+	if in.RecipeRevision != "" {
+		if in.Phase == "status" || !networkPlanDigest.MatchString(in.RecipeRevision) {
+			return nil, errors.New("recipeRevision requires a customer plan or submission and an exact digest")
+		}
+		args["recipeRevision"] = in.RecipeRevision
+	}
 	if in.Phase == "plan" || in.Phase == "status" {
 		if in.Approve || in.ExpectedDigest != "" {
 			return nil, errors.New("plan does not accept execution approval")
@@ -107,7 +114,7 @@ func (s *server) registerNetworkProductTools(ms *mcp.Server, id identity) {
 		value, err := s.networkProductCapabilities(ctx)
 		return nil, value, err
 	})
-	mcp.AddTool(ms, &mcp.Tool{Name: "platform_network_product_delivery", Description: "Plan, submit an idempotent native delivery, or read its durable job status. Start requires requestID, exact approved digest and approval; status requires jobRef. Human Re8ch Admin required. No endpoint, credentials or backend Kubernetes fallback.", Annotations: toolAnnotations("platform_network_product_delivery"), InputSchema: json.RawMessage(`{"type":"object","properties":{"installationRef":{"type":"string","pattern":"^[a-z0-9][a-z0-9-]{0,62}$"},"phase":{"type":"string","enum":["plan","reconcile","start","status"]},"expectedDigest":{"type":"string","pattern":"^[0-9a-f]{64}$"},"approve":{"type":"boolean"},"requestID":{"type":"string","pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},"jobRef":{"type":"string","pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"}},"required":["installationRef","phase"],"additionalProperties":false}`)}, func(ctx context.Context, _ *mcp.CallToolRequest, in networkProductInput) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(ms, &mcp.Tool{Name: "platform_network_product_delivery", Description: "Plan, submit an idempotent native delivery, or read its durable job status. Start requires requestID, exact approved digest and approval; status requires jobRef. Human Re8ch Admin required. No endpoint, credentials or backend Kubernetes fallback.", Annotations: toolAnnotations("platform_network_product_delivery"), InputSchema: json.RawMessage(`{"type":"object","properties":{"installationRef":{"type":"string","pattern":"^[a-z0-9][a-z0-9-]{0,62}$"},"phase":{"type":"string","enum":["plan","reconcile","start","status"]},"recipeRevision":{"type":"string","pattern":"^[0-9a-f]{64}$"},"expectedDigest":{"type":"string","pattern":"^[0-9a-f]{64}$"},"approve":{"type":"boolean"},"requestID":{"type":"string","pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},"jobRef":{"type":"string","pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"}},"required":["installationRef","phase"],"additionalProperties":false}`)}, func(ctx context.Context, _ *mcp.CallToolRequest, in networkProductInput) (*mcp.CallToolResult, any, error) {
 		caller, err := networkProductAdmin(ctx)
 		if err != nil {
 			return nil, nil, err
