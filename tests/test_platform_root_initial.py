@@ -19,7 +19,7 @@ def test_fixed_initial_profile_roundtrip(profile, tmp_path):
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -313,3 +313,18 @@ def test_prepare_requires_completed_proof_after_artifact_signature(monkeypatch,t
 def test_native_source_verification_has_no_anonymous_api_fallback():
     source=(ROOT/'operations/releases/platform_root_initial.py').read_text()
     assert 'api.github.com' not in source and 'urllib.request' not in source
+
+def test_installation_verifier_has_no_operator_or_issuance_rights():
+    docs = initial.objects('initial-installation-reviewer')
+    by_kind = {d['kind']: d for d in docs}
+    assert len(docs) == len(by_kind) == 4
+    account = by_kind['ServiceAccount']
+    assert account['automountServiceAccountToken'] is False
+    assert by_kind['ClusterRole']['rules'] == [
+        {'apiGroups': ['authentication.k8s.io'], 'resources': ['tokenreviews'], 'verbs': ['create']}
+    ]
+    binding = by_kind['ClusterRoleBinding']
+    assert binding['subjects'] == [{'kind': 'ServiceAccount', 'namespace': 'auth',
+                                    'name': 'biziops-installation-reviewer'}]
+    assert binding['roleRef'] == {'kind': 'ClusterRole', 'apiGroup': 'rbac.authorization.k8s.io',
+                                  'name': by_kind['ClusterRole']['metadata']['name']}
