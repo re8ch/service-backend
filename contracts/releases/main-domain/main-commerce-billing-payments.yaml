@@ -25,29 +25,14 @@ spec:
     resources:
     - apps/Deployment
     - core/Service
-    - core/ServiceAccount
     - gateway.networking.k8s.io/HTTPRoute
     objectNames:
-    - commerce-api
-    - commerce-db-ro
-    - commerce-db-rw
-    - commerce-postgrest-ro
-    - commerce-postgrest-rw
-    - commerce-public-api
-    - commerce-user-data-ro
-    - nuclio-payment-registry-api
-    - payment-postgrest
-    - payment-postgrest-ro
-    - payment-postgrest-rw
-    - payment-registry-api
     - re8ch-catalog
     - re8ch-catalog-db-ro
     - re8ch-catalog-db-rw
-    - re8ch-payment-registry-auth-center
-    - re8ch-payment-registry-public
     allowClusterScoped: false
   inventory:
-    digest: sha256:06b7481245e1e84f29f88cb4c8fb73a7509a7fb6fdc12f6936a97f5570ef0efa
+    digest: sha256:bb8c756d833e10a68847283cc13c9e8588432a51dc9be9411365310fa40c5257
   lifecycle:
     prune: true
     healthTimeoutSeconds: 300
@@ -58,28 +43,7 @@ spec:
     - PersistentVolumeClaim
     - StorageClass
     deletionAllowlist:
-    - apps/Deployment/payments/commerce-api
-    - apps/Deployment/payments/commerce-postgrest-ro
-    - apps/Deployment/payments/commerce-postgrest-rw
-    - apps/Deployment/payments/nuclio-payment-registry-api
-    - apps/Deployment/payments/payment-postgrest
-    - apps/Deployment/payments/payment-postgrest-ro
     - apps/Deployment/payments/re8ch-catalog
-    - core/Service/payments/commerce-api
-    - core/Service/payments/commerce-postgrest-ro
-    - core/Service/payments/commerce-postgrest-rw
-    - core/Service/payments/nuclio-payment-registry-api
-    - core/Service/payments/payment-postgrest
-    - core/Service/payments/payment-postgrest-ro
     - core/Service/payments/re8ch-catalog
-    - core/ServiceAccount/payments/payment-registry-api
-    - gateway.networking.k8s.io/HTTPRoute/payments/commerce-db-ro
-    - gateway.networking.k8s.io/HTTPRoute/payments/commerce-db-rw
-    - gateway.networking.k8s.io/HTTPRoute/payments/commerce-public-api
-    - gateway.networking.k8s.io/HTTPRoute/payments/commerce-user-data-ro
-    - gateway.networking.k8s.io/HTTPRoute/payments/payment-postgrest-ro
-    - gateway.networking.k8s.io/HTTPRoute/payments/payment-postgrest-rw
     - gateway.networking.k8s.io/HTTPRoute/payments/re8ch-catalog-db-ro
     - gateway.networking.k8s.io/HTTPRoute/payments/re8ch-catalog-db-rw
-    - gateway.networking.k8s.io/HTTPRoute/payments/re8ch-payment-registry-auth-center
-    - gateway.networking.k8s.io/HTTPRoute/payments/re8ch-payment-registry-public

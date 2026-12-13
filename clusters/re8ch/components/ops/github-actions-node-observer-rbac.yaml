@@ -1448,7 +1448,6 @@ rules:
   resources:
   - configmaps
   resourceNames:
-  - ssa-state-main-commerce-billing-cluster-bootstrap
   - ssa-state-main-data-storage-ops
   - ssa-state-main-operations-ui-cluster-bootstrap
   - ssa-state-main-tenant-runtime-cluster-bootstrap

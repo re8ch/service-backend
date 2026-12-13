@@ -35,7 +35,8 @@ def test_generated_partition_is_current_complete_and_excludes_autonomous_domains
     cohort = yaml.load((ROOT / "operations/releases/main-domain-ssa/cohort.yaml").read_text(), Loader=YAML_SAFE_LOADER)
     assert set(cohort["sourceDomains"]) == DOMAINS
     assert set(cohort["autonomousDomainsExcluded"]) == AUTONOMOUS
-    assert cohort["releaseCount"] == 25
+    assert cohort["releaseCount"] == 24
+    assert not (ROOT / "operations/releases/main-domain-ssa/main-commerce-billing-cluster-bootstrap").exists()
     source = {compiler.identity(item) for domain in DOMAINS
               for item in documents(ROOT / f"clusters/re8ch/domains/{domain}/resources.yaml")}
     ssa = {compiler.identity(item) for path in (ROOT / "operations/releases/main-domain-ssa").glob("main-*/resources.yaml")
@@ -251,7 +252,10 @@ def test_old_native_hint_does_not_block_eligible_namespaced_workload():
 def test_cluster_bootstrap_has_no_rbac_mutation_or_deletion_authority():
     rbac = documents(ROOT / 'clusters/re8ch/components/ops/github-actions-main-domain-executor-rbac.yaml')
     roles = [item for item in rbac if item['kind'] == 'ClusterRole']
-    assert len(roles) == 4
+    assert {role['metadata']['name'] for role in roles} == {
+        'main-data-storage-cluster-bootstrap', 'main-operations-ui-cluster-bootstrap',
+        'main-tenant-runtime-cluster-bootstrap',
+    }
     for role in roles:
         assert role['metadata']['name'].endswith('-cluster-bootstrap')
         for rule in role['rules']:
