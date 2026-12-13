@@ -379,3 +379,18 @@ def test_implicit_endpoint_rejects_ambiguous_state(tmp_path, case):
         (base / "_default").symlink_to(base / "gone")
     with pytest.raises(ValueError):
         native.activate(tmp_path, check=True)
+
+
+def test_implicit_endpoint_with_installer_mirror_prefix(tmp_path):
+    config = next(o for o in yaml.safe_load_all((BASE / "node-installer.yaml").read_text())
+                  if o["kind"] == "ConfigMap")
+    prefix = config["data"]["registries-prefix.yaml"]
+    durable, hosts = sandbox(tmp_path, registry=prefix)
+    hosts.unlink()
+    hosts.parent.rmdir()
+    assert native.activate(tmp_path, check=True)["state"] == "implicit-endpoint"
+    assert durable.read_text() == prefix
+    for line in ('  "*": {}', '  ghcr.io: {}', '  <<: *other', '  example.org: &alias {}'):
+        durable.write_text(prefix + "\n" + line + "\n")
+        with pytest.raises(ValueError):
+            native.activate(tmp_path, check=True)

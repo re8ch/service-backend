@@ -321,7 +321,9 @@ data:
             scoped_path(root, default)
             if directory.is_dir() and not hosts.parent.exists() and not default.exists():
                 raw = before_registry.decode()
-                if without_ghcr_mirror(raw) != raw or re.search(r"ghcr|[*&]|<<:|\\", raw, re.I):
+                # The reviewed rewrite expression is a regex key, not a YAML alias.
+                policy = raw.replace('rewrite: {"^(.*)$":', 'rewrite: {"regex":')
+                if without_ghcr_mirror(raw) != raw or re.search(r"ghcr|[*&]|<<:|\\", policy, re.I):
                     raise ValueError("implicit endpoint requires review")
                 if (read_file(root, registry) != before_registry or read_file(root, config) != config_bytes
                         or not directory.is_dir() or hosts.parent.exists() or default.exists()):
