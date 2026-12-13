@@ -3,96 +3,6 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: ssa-state-main-commerce-billing-cluster-bootstrap
-  namespace: ops
-  annotations:
-    kustomize.toolkit.fluxcd.io/ssa: Merge
-  labels:
-    delivery.re8ch.com/state: accepted
-    delivery.re8ch.com/cohort: main-domain
-    delivery.re8ch.com/authority-domain: commerce-billing
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: main-commerce-billing-cluster-bootstrap
-  namespace: ops
-  labels:
-    delivery.re8ch.com/rbac-profile: commerce-billing
-rules:
-- apiGroups:
-  - ''
-  resources:
-  - configmaps
-  resourceNames:
-  - ssa-state-main-commerce-billing-cluster-bootstrap
-  verbs:
-  - get
-  - patch
-  - update
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: main-commerce-billing-cluster-bootstrap
-  namespace: ops
-  labels:
-    delivery.re8ch.com/rbac-profile: commerce-billing
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: main-commerce-billing-cluster-bootstrap
-subjects:
-- apiGroup: rbac.authorization.k8s.io
-  kind: Group
-  name: re8ch:release-executor:commerce-billing
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: main-commerce-billing-cluster-bootstrap
-  labels:
-    delivery.re8ch.com/rbac-profile: commerce-billing
-rules:
-- apiGroups:
-  - ''
-  resources:
-  - namespaces
-  resourceNames:
-  - payments
-  verbs:
-  - get
-  - patch
-  - update
-- apiGroups:
-  - ''
-  resources:
-  - persistentvolumes
-  resourceNames:
-  - hyperswitch-superposition-local-key-r640
-  verbs:
-  - get
-  - patch
-  - update
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: main-commerce-billing-cluster-bootstrap
-  labels:
-    delivery.re8ch.com/rbac-profile: commerce-billing
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: main-commerce-billing-cluster-bootstrap
-subjects:
-- apiGroup: rbac.authorization.k8s.io
-  kind: Group
-  name: re8ch:release-executor:commerce-billing
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
   name: ssa-state-main-commerce-billing-payments
   namespace: payments
   annotations:
@@ -115,12 +25,6 @@ rules:
   resources:
   - deployments
   resourceNames:
-  - commerce-api
-  - commerce-postgrest-ro
-  - commerce-postgrest-rw
-  - nuclio-payment-registry-api
-  - payment-postgrest
-  - payment-postgrest-ro
   - re8ch-catalog
   verbs:
   - get
@@ -135,22 +39,8 @@ rules:
 - apiGroups:
   - ''
   resources:
-  - serviceaccounts
-  resourceNames:
-  - payment-registry-api
-  verbs:
-  - get
-- apiGroups:
-  - ''
-  resources:
   - services
   resourceNames:
-  - commerce-api
-  - commerce-postgrest-ro
-  - commerce-postgrest-rw
-  - nuclio-payment-registry-api
-  - payment-postgrest
-  - payment-postgrest-ro
   - re8ch-catalog
   verbs:
   - get
@@ -159,16 +49,8 @@ rules:
   resources:
   - httproutes
   resourceNames:
-  - commerce-db-ro
-  - commerce-db-rw
-  - commerce-public-api
-  - commerce-user-data-ro
-  - payment-postgrest-ro
-  - payment-postgrest-rw
   - re8ch-catalog-db-ro
   - re8ch-catalog-db-rw
-  - re8ch-payment-registry-auth-center
-  - re8ch-payment-registry-public
   verbs:
   - get
 ---

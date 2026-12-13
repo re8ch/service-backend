@@ -10,7 +10,6 @@ spec.loader.exec_module(guard)
     'contracts/releases/auth-gateway-runtime.yaml',
     'contracts/releases/user-hub-runtime.yaml',
     'contracts/releases/main-domain/main-commerce-billing-payments.yaml',
-    'contracts/releases/main-domain/main-commerce-billing-cluster-bootstrap.yaml',
     'contracts/releases/main-domain/main-data-storage-supabase-pg-re8ch.yaml',
 ])
 def test_supplier_products_cannot_use_generic_backend_publication(path):
@@ -87,3 +86,10 @@ def test_customer_cannot_rename_supplier_namespace_bootstrap(tmp_path):
         'authorization':{'resources':['core/Namespace'],'objectNames':['cloud-disk']}}}))
     with pytest.raises(ValueError,match='strata-silica/storage-gitops'):
         guard.validate(path)
+
+
+def test_retired_payment_bootstrap_cannot_be_reintroduced():
+    name = 'main-commerce-billing-cluster-bootstrap'
+    assert not (ROOT / 'contracts/releases/main-domain' / (name + '.yaml')).exists()
+    with pytest.raises(ValueError, match='biziops/identity-gitops'):
+        guard.validate_value({'metadata': {'name': name}, 'spec': {'authorityDomain': 'commerce-billing'}})

@@ -10,7 +10,9 @@ import main_domain_profile as profile
 def test_replay_matrix_is_exact_and_excludes_external_authorities():
     entries = profile.replay_matrix()
     assert entries
-    assert {entry['domain'] for entry in entries} == {'data-storage', 'commerce-billing', 'operations-ui', 'tenant-runtime'}
+    assert {entry['domain'] for entry in entries} == {'data-storage', 'operations-ui', 'tenant-runtime'}
+    assert 'main-commerce-billing-payments' in profile.retired_releases()
+    assert not any(entry['release-id'].startswith('main-commerce-billing-') for entry in entries)
     for entry in entries:
         contract = yaml.safe_load((ROOT / entry['contract']).read_text())
         assert entry['environment'] == 'release-reconciler-' + entry['domain']
