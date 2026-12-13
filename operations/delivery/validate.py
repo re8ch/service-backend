@@ -26,6 +26,7 @@ def main() -> None:
         "identity-access",
         "networking",
         "observability-metering",
+        "storage",
     }
     repositories = set()
     environments = set()
@@ -33,13 +34,21 @@ def main() -> None:
         fields = {"repository", "ref", "workflow", "environment"}
         if name == "networking":
             fields.add("productOwnership")
-        if name in {"agent-runtime", "identity-access"}:
+        if name in {"agent-runtime", "identity-access", "storage"}:
             fields.add("supplier")
             assert domain["supplier"] in suppliers, name
             supplier = suppliers[domain["supplier"]]
             assert supplier["domain"] == name, name
             # A planned migration destination never becomes current authority.
             assert domain["repository"] == "https://github.com/" + supplier["repository"], name
+        if name == "storage":
+            fields.update({"customer","resourceClass","tenantRequired","platformWrites","fallback",
+                           "serviceScope","preserveLegacyFieldManagers","reconcileRepository","reconcileWorkflow","customerDomainReplay"})
+            assert domain['customer']=='re8ch' and domain['tenantRequired'] is False
+            assert domain['platformWrites']=='deny' and domain['fallback']=='forbidden'
+            assert domain['customerDomainReplay']=='deny'
+            assert domain['reconcileRepository']=='strata-silica/storage-gitops'
+            assert domain['reconcileWorkflow']=='.github/workflows/customer-reconcile.yml'
         assert set(domain) == fields, name
         if name == "networking":
             product = domain["productOwnership"]
@@ -53,7 +62,7 @@ def main() -> None:
             assert product["legacyAcceptedObjects"] == "bounded-cloud-ssa-until-explicit-migration"
         assert domain["repository"].startswith("https://github.com/")
         assert domain["ref"] == "refs/heads/main"
-        assert domain["workflow"] == ".github/workflows/static-release.yml"
+        assert domain["workflow"] == (".github/workflows/ceph-static-release.yml" if name == "storage" else ".github/workflows/static-release.yml")
         assert domain["repository"] not in repositories
         assert domain["environment"] not in environments
         repositories.add(domain["repository"])

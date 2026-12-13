@@ -21,7 +21,7 @@ def test_requested_consumer_matrix_and_actual_delivery_authority():
     authority = yaml.safe_load((ROOT / 'operations/delivery/authority.yaml').read_text())['spec']
     assert authority['supplierConsumersRef'] == str(REGISTRY.relative_to(ROOT))
     assert {c: set(v['suppliers']) for c, v in registry['consumers'].items()} == {
-        're8ch': {'8i', 'biziops'}, 're8ch-atlantic': {'8i'}}
+        're8ch': {'8i', 'biziops', 'strata-silica'}, 're8ch-atlantic': {'8i'}}
     for name, supplier in registry['suppliers'].items():
         domain = authority['domains'][supplier['domain']]
         assert domain['supplier'] == name

@@ -55,6 +55,9 @@ spec:
       tenantRequired: false
       platformWrites: deny
       fallback: forbidden
+      reconcileRepository: strata-silica/storage-gitops
+      reconcileWorkflow: .github/workflows/customer-reconcile.yml
+      customerDomainReplay: deny
       serviceScope:
       - rook-ceph
       - ceph-csi

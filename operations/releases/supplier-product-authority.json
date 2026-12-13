@@ -55,14 +55,18 @@
         "ceph-csi-drivers",
         "rook-ceph-cluster",
         "main-data-storage-cloud-disk",
-        "main-data-storage-toolhive-system"
+        "main-data-storage-toolhive-system",
+        "main-data-storage-harbor",
+        "main-data-storage-cluster-bootstrap"
       ],
       "sourceCustody": "supplier-owned-product-and-customer-installation",
       "customer": "re8ch",
       "platformFallback": "forbidden",
       "objectNames": [
         "cloud-disk-mcp"
-      ]
+      ],
+      "reconciliationOwner": "strata-silica/storage-gitops",
+      "customerDomainReplay": "forbidden"
     }
   ]
 }

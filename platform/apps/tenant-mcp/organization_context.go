@@ -123,7 +123,7 @@ func contextRPCURL(name string) string {
 }
 
 func (s *server) registerOrganizationContextTools(ms *mcp.Server) {
-	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("tenant_credits_wallets_list"), Name: "tenant_credits_wallets_list", Description: "Read Credits wallet balances authorized for the signed-in user, including personal and active organization wallets. Balances are Credits units, not currency."},
+	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("tenant_credits_wallets_list"), Name: "tenant_credits_wallets_list", Description: "Read Credits wallet balances authorized for the signed-in user, including personal and active organization wallets. Balances are exact atom strings in each Credit unit, not cash."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 			id, ok := ctx.Value(identityKey{}).(identity)
 			if !ok {

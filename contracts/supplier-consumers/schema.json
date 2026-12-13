@@ -22,13 +22,17 @@
       "additionalProperties": false,
       "required": [
         "8i",
-        "biziops"
+        "biziops",
+        "strata-silica"
       ],
       "properties": {
         "8i": {
           "$ref": "#/$defs/supplier"
         },
         "biziops": {
+          "$ref": "#/$defs/supplier"
+        },
+        "strata-silica": {
           "$ref": "#/$defs/supplier"
         }
       }
@@ -53,7 +57,8 @@
               "additionalProperties": false,
               "required": [
                 "8i",
-                "biziops"
+                "biziops",
+                "strata-silica"
               ],
               "properties": {
                 "8i": {
@@ -61,6 +66,9 @@
                 },
                 "biziops": {
                   "$ref": "#/$defs/identityBinding"
+                },
+                "strata-silica": {
+                  "$ref": "#/$defs/storageBinding"
                 }
               }
             }
@@ -162,7 +170,8 @@
         "domain": {
           "enum": [
             "agent-runtime",
-            "identity-access"
+            "identity-access",
+            "storage"
           ]
         },
         "migration": {
@@ -229,6 +238,34 @@
         },
         "acceptance": {
           "const": "customer-functional-probe-required"
+        }
+      }
+    },
+    "storageBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "configurationRef",
+        "configurationCustody",
+        "deliveryState",
+        "acceptance",
+        "tenantRequired"
+      ],
+      "properties": {
+        "configurationRef": {
+          "const": "customers/customers.json"
+        },
+        "configurationCustody": {
+          "const": "supplier-service-installation;customer-infrastructure-invitation"
+        },
+        "deliveryState": {
+          "const": "invited-supplier-runtime-pending"
+        },
+        "acceptance": {
+          "const": "scoped-execution-receipt-and-independent-functional-observation"
+        },
+        "tenantRequired": {
+          "const": false
         }
       }
     }

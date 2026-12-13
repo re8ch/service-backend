@@ -232,6 +232,11 @@
       "type": "governed-by"
     },
     {
+      "from": "gitops:storage",
+      "to": "service-backend-context",
+      "type": "governed-by"
+    },
+    {
       "from": "headlamp-advanced-fabric",
       "to": "service-backend-context",
       "type": "context-provided-by"
@@ -895,6 +900,15 @@
       "kind": "gitops-repository",
       "repository": "https://github.com/siren-observer/observability-gitops",
       "workflow": ".github/workflows/static-release.yml"
+    },
+    {
+      "declaration": "operations/delivery/authority.yaml",
+      "domain": "storage",
+      "environment": "release-executor-ceph-infra",
+      "id": "gitops:storage",
+      "kind": "gitops-repository",
+      "repository": "https://github.com/strata-silica/storage-gitops",
+      "workflow": ".github/workflows/ceph-static-release.yml"
     },
     {
       "catalog": "platform",
