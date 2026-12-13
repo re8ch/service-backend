@@ -293,3 +293,47 @@ def test_unselected_node_startup_cannot_activate_shared_config(tmp_path):
     assert json.loads(result.stdout)["state"] == "not-selected" and not marker.exists()
     subprocess.run(["/bin/sh", str(install), "--check"], env=env, check=True)
     assert marker.exists()
+
+
+def test_selected_startup_waits_for_reviewed_activation(tmp_path):
+    import os
+
+    durable, hosts = sandbox(tmp_path)
+    before = durable.read_bytes(), hosts.read_bytes()
+    mount = tmp_path / "config"
+    mount.mkdir()
+    state = tmp_path / "state"
+    state.mkdir()
+    marker = state / "installed"
+    marker.touch()
+    config = next(o for o in yaml.safe_load_all((BASE / "node-installer.yaml").read_text())
+                  if o["kind"] == "ConfigMap")
+    for name, value in config["data"].items():
+        (mount / name).write_text(value)
+    script = mount / "install.sh"
+    script.write_text(script.read_text().replace("/config/", str(mount) + "/")
+                      .replace("/state/", str(state) + "/"))
+    for name, body in (("chroot", 'shift 4; exec "$PYTHON" "$HELPER" --root "$ROOT" "$@"'),
+                       ("sleep", 'exit 77')):
+        stub = tmp_path / name
+        stub.write_text("#!/bin/sh\n" + body + "\n")
+        stub.chmod(0o755)
+    env = dict(os.environ, NODE_NAME="r640", ROOT=str(tmp_path), PYTHON=sys.executable,
+               HELPER=str(mount / "ghcr-native.py"), PATH=str(tmp_path) + ":" + os.environ["PATH"])
+
+    def run(*args):
+        return subprocess.run(["/bin/sh", str(script), *args], env=env, timeout=5,
+                              capture_output=True, text=True)
+
+    assert run().returncode == 77 and not marker.exists()
+    assert before == (durable.read_bytes(), hosts.read_bytes())
+    fingerprint = json.loads(run("--check").stdout)["fingerprint"]
+    assert run("--expected-state", "stale").returncode != 0
+    assert not marker.exists() and before == (durable.read_bytes(), hosts.read_bytes())
+    assert run("--expected-state", fingerprint).returncode == 0 and marker.exists()
+    assert run().returncode == 0
+    hosts.unlink()
+    result = run()
+    assert result.returncode == 77 and not marker.exists()
+    assert json.loads(result.stderr)["reason"] == "missing-registry-or-hosts"
+    assert "opaque-" not in result.stderr

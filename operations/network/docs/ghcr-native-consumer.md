@@ -78,6 +78,11 @@ strategy, privileges and startup-only lifecycle remain unchanged.
 2. Read the exact R640 installer Pod UID and mounted helper SHA after ConfigMap
    refresh. Do not assume a mounted update executed: the existing Pod sleeps
    after startup and this change deliberately does not trigger a fleet rollout.
+   On selected nodes startup only verifies the two files. A nonzero verification
+   keeps the installer running but unready for diagnosis. Use the explicit
+   fingerprinted activation below to repair drift. Only a successful follow-up
+   verification restores the readiness marker. Missing files and conflicting
+   backups require separate review before activation.
    The initial reviewed activation-node list contains only `r640`. A future
    restart of another installer Pod therefore cannot activate the shared new
    ConfigMap accidentally; its startup reports `not-selected`. `--check` is
