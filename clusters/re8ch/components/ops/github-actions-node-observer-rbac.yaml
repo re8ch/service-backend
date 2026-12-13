@@ -1798,6 +1798,7 @@ rules:
   - configmaps
   resourceNames:
   - ssa-state-networking-helm-public-edge-manager-regional-routing
+  - ssa-state-networking-native-hotcheck-subject
   - ssa-state-networking-native-regional-routing
   verbs:
   - get

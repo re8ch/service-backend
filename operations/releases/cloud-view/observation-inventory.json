@@ -1199,6 +1199,12 @@
   {
     "domain": "networking",
     "namespace": "regional-routing",
+    "name": "ssa-state-networking-native-hotcheck-subject",
+    "workloads": []
+  },
+  {
+    "domain": "networking",
+    "namespace": "regional-routing",
     "name": "ssa-state-networking-native-regional-routing",
     "workloads": [
       {
