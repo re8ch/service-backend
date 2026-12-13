@@ -20,6 +20,8 @@ COPY operations/cloud-platform/anatomy_diff_operation.py ./
 COPY operations/cloud-platform/cilium_cidr_operation.py ./
 COPY operations/cloud-platform/network_native_mutations.py operations/cloud-platform/network_product_capability.py ./
 COPY operations/delivery/network_product.py operations/delivery/prepare_network_product.py ./
+COPY operations/cloud-platform/network_customer_release.py ./
+RUN python /app/network_customer_release.py
 RUN python /app/prepare_network_product.py --destination /opt/pillars-network --arch "${TARGETARCH:-amd64}"
 ENV NETWORK_PRODUCT_NATIVE_ONLY=true PILLARS_BUNDLE_CACHE_DIR=/opt/pillars-network/bundle-cache
 COPY operations/cloud-platform/stalwart_admin.py operations/cloud-platform/stalwart_bootstrap.py operations/cloud-platform/stalwart_authority.py ./

@@ -123,6 +123,12 @@ def call(service, args):
         if binding.get('dockerNetwork'):
             base += ['--docker-network', binding['dockerNetwork']]
         with tempfile.TemporaryDirectory(prefix='network-product-receipt-') as tmp:
+            if (phase != 'status' and 'recipeRevision' not in args and
+                    args['installationRef'] == 'pillars-re8ch-network' and
+                    binding['clusterRef'] == 're8ch' and binding['profile'] == 'customer' and
+                    os.getenv('NETWORK_PRODUCT_NATIVE_ONLY') == 'true'):
+                from network_customer_release import materialize
+                base[base.index('--config') + 1] = materialize(service, config, Path(tmp))
             receipt = Path(tmp) / 'receipt.json'
             def invoke(phase, extra=()):
                 env = dict(os.environ)
