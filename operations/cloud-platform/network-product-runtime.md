@@ -131,3 +131,20 @@ leave a fail-closed writer claim; no remote PID inference, claim stealing or
 automatic write retry is added. The image uses native `tini` as PID 1 to reap
 completed orphan workers. Follow the product's explicit recovery contract for a
 terminated worker, and do not roll the runtime while a delivery is active.
+
+## Reviewed customer revisions
+
+The admin delivery operation accepts an optional recipeRevision on plan, start
+and reconcile for native customers. Supply the 64 lowercase hex digits of the
+canonical staged recipe SHA-256. Status continues to use the job reference alone.
+
+The customer authority mounts a read-only revisions/<installationRef>/<digest>/
+directory beside the active config. Place the staged recipe.json, baseline-recipe.json
+and catalog.json there. Set only the three artifact paths in the staged config.json
+to their absolute paths in that directory. Preserve the active record, settings
+and target. The adapter checks file commitments before invoking native planning.
+The native writer still verifies the live record and validates the transition.
+
+Submit the plan digest with the same revision. After a committed native receipt,
+promote that exact revision through customer artifact custody before the next
+scheduled apply or policy transition. Selection alone does not promote a revision.
