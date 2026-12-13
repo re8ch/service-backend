@@ -293,6 +293,10 @@ def test_unselected_node_startup_cannot_activate_shared_config(tmp_path):
     assert json.loads(result.stdout)["state"] == "not-selected" and not marker.exists()
     subprocess.run(["/bin/sh", str(install), "--check"], env=env, check=True)
     assert marker.exists()
+    marker.unlink()
+    denied = subprocess.run(["/bin/sh", str(install), "--expected-state", "ignored"],
+                            env=env, capture_output=True)
+    assert denied.returncode != 0 and not marker.exists()
 
 
 def test_selected_startup_waits_for_reviewed_activation(tmp_path):
