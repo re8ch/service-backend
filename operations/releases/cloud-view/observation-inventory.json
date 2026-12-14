@@ -815,7 +815,13 @@
     "domain": "main",
     "namespace": "tenant-infrastructure",
     "name": "ssa-state-main-tenant-runtime-tenant-infrastructure",
-    "workloads": []
+    "workloads": [
+      {
+        "kind": "Deployment",
+        "namespace": "tenant-infrastructure",
+        "name": "tenant-provider-reconciler"
+      }
+    ]
   },
   {
     "domain": "networking",
