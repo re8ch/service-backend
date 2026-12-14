@@ -150,3 +150,26 @@ def test_declared_pages_use_supported_fields_and_unique_domains():
         domains.append(pages["cname"])
         assert repo.get("homepage") == f"https://{pages['cname']}/", name
     assert len(domains) == len(set(domains))
+
+
+def test_localized_profiles_render_to_their_own_readme(tmp_path):
+    (tmp_path / "zh").mkdir()
+    (tmp_path / "zh" / "org.md").write_text("# 组织\n", encoding="utf-8")
+    (tmp_path / "org.md").write_text("# Org\n", encoding="utf-8")
+    assert sync.localized_profiles("org", tmp_path) == {"profile/README.zh.md": "# 组织\n"}
+    assert sync.localized_profiles("other", tmp_path) == {}
+
+
+def test_pillars_profile_keeps_customer_badges_in_both_languages():
+    spec = sync.load()
+    org = spec["organizations"]["pillars-infra"]
+    pages = {"profile/README.md": org["profile"], **org["localizedProfiles"]}
+    assert set(pages) == {"profile/README.md", "profile/README.zh.md"}
+    for path, text in pages.items():
+        for badge in ("re8ch-native", "re8ch-usage", "atlantic-native", "atlantic-usage",
+                      "re8ch-delivery", "atlantic-delivery"):
+            assert f"customer-status%2F{badge}.json" in text, (path, badge)
+    # The Chinese page is Simplified Chinese and links back to English only by its label.
+    zh = pages["profile/README.zh.md"]
+    for traditional in ("叢集", "產品", "客戶", "設定", "驗證", "創生雲"):
+        assert traditional not in zh

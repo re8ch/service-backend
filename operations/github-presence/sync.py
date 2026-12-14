@@ -44,9 +44,22 @@ def load(path: Path = HERE / "presence.yaml") -> dict:
     for login, org in spec["organizations"].items():
         profile = HERE / "profiles" / f"{login}.md"
         org["profile"] = profile.read_text(encoding="utf-8") if profile.exists() else None
+        org["localizedProfiles"] = localized_profiles(login)
     spec["communityFiles"] = {name: (HERE / "community" / name).read_text(encoding="utf-8")
                               for name in spec["community"]}
     return spec
+
+
+def localized_profiles(login: str, root: Path = HERE / "profiles") -> dict[str, str]:
+    """`profiles/<lang>/<org>.md` -> {"profile/README.<lang>.md": text}.
+
+    Localized pages are complete translations maintained beside the English
+    template, so a sync never leaves one stale or drops sections from it.
+    """
+    pages = {}
+    for path in sorted(root.glob(f"*/{login}.md")):
+        pages[f"profile/README.{path.parent.name}.md"] = path.read_text(encoding="utf-8")
+    return pages
 
 
 def repository_table(repos: list[dict]) -> str:
@@ -167,6 +180,11 @@ def desired_content(api, login: str, org: dict, repos: list[dict], spec: dict) -
         text = render_profile(org["profile"], repos)
         if not current or current["text"] != text:
             changes["profile/README.md"] = text
+    for path, template in (org.get("localizedProfiles") or {}).items():
+        current = read_text(api, repo, path)
+        text = render_profile(template, repos)
+        if not current or current["text"] != text:
+            changes[path] = text
     present = {name for name in spec["communityFiles"] if read_text(api, repo, name)}
     changes.update(community_changes(present, spec["communityFiles"]))
     return changes
