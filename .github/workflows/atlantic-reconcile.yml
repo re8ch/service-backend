@@ -28,19 +28,21 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415 # v4
         with: {version: v1.33.1}
-      - name: Render Atlantic and staged mail separately
+      - name: Render Atlantic and its mail preflight inventory
         run: |
           set -euo pipefail
           kubectl kustomize clusters/re8ch-atlantic > "$RUNNER_TEMP/atlantic.yaml"
           kubectl kustomize clusters/re8ch-atlantic/mail-system > "$RUNNER_TEMP/mail.yaml"
+          cp clusters/re8ch-atlantic/mail-system/tls-reloader.yaml "$RUNNER_TEMP/reloader.yaml"
           cd "$RUNNER_TEMP"
-          sha256sum atlantic.yaml mail.yaml > SHA256SUMS
+          sha256sum atlantic.yaml mail.yaml reloader.yaml > SHA256SUMS
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: atlantic-desired-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/atlantic.yaml
             ${{ runner.temp }}/mail.yaml
+            ${{ runner.temp }}/reloader.yaml
             ${{ runner.temp }}/SHA256SUMS
           retention-days: 30
   reconcile:
@@ -99,6 +101,21 @@ jobs:
               exit 1
             fi
             exit 0
+          fi
+          # #4950: only the reviewed obsolete reload arguments can change ownership.
+          kubectl get cronjob -n mail-system stalwart-tls-reloader -o json > current.json
+          args='.spec.jobTemplate.spec.template.spec.containers[] | select(.name=="reload") | .args[0]'
+          old=$(jq -ej "$args" current.json | sha256sum | cut -d' ' -f1)
+          if [[ "$old" == 7532165d6b6c9e26f21608f4bdbb1cc90d139784bd8b3f750ca121c573ac06d4 ]]; then
+            echo 'b7747458a437bbddeb5bb13d1db7b8123ef71e620451d85e34ab6806b4b24683  reloader.yaml' | sha256sum -c -
+            rv=$(jq -er '.metadata.resourceVersion' current.json)
+            kubectl create --dry-run=client -f reloader.yaml -o json |
+              jq --arg rv "$rv" '{apiVersion,kind,metadata:{name:.metadata.name,namespace:.metadata.namespace,resourceVersion:$rv},
+                spec:{jobTemplate:{spec:{template:{spec:{containers:[
+                .spec.jobTemplate.spec.template.spec.containers[] | select(.name=="reload") | {name,args}]}}}}}}' > args.json
+            transfer=(kubectl apply --server-side --field-manager=atlantic-reconcile --force-conflicts -f args.json)
+            "${transfer[@]}" --dry-run=server
+            "${transfer[@]}"
           fi
           kubectl apply --server-side --field-manager=atlantic-reconcile --dry-run=server -f atlantic.yaml
           kubectl apply --server-side --field-manager=atlantic-reconcile -f atlantic.yaml
