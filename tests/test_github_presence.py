@@ -234,7 +234,7 @@ def test_site_checker_reads_static_html():
 
 
 def test_content_pr_merges_itself_only_where_no_ci_can_report(monkeypatch):
-    def api_for(workflows, merge_error=None):
+    def api_for(workflows, merge_error=None, mergeable=True):
         calls = []
 
         class Api:
@@ -245,7 +245,8 @@ def test_content_pr_merges_itself_only_where_no_ci_can_report(monkeypatch):
                         raise sync.rollout.HTTPError(403, "Forbidden")
                     return {"total_count": workflows}
                 if path.endswith("/pulls/7") and method == "GET":
-                    return {"head": {"sha": "abc"}}
+                    pending = sum(1 for _, p, _ in calls if p.endswith("/pulls/7")) < 2
+                    return {"head": {"sha": "abc"}, "mergeable": None if pending else mergeable}
                 if path.endswith("/merge"):
                     if merge_error:
                         raise sync.rollout.HTTPError(405, merge_error)
@@ -262,6 +263,7 @@ def test_content_pr_merges_itself_only_where_no_ci_can_report(monkeypatch):
         return Api(), calls
 
     spec = {"managedFiles": {"docs/design/wiki.md": "new"}, "communityFiles": {}}
+    monkeypatch.setattr(sync.time, "sleep", lambda _: None)
     monkeypatch.setattr(sync, "org_repos", lambda api, login: [{"name": ".github", "default_branch": "main"}])
 
     api, calls = api_for(0)
@@ -274,4 +276,10 @@ def test_content_pr_merges_itself_only_where_no_ci_can_report(monkeypatch):
         assert not any(path.endswith("/merge") for _, path, _ in calls)
 
     api, _ = api_for(0, merge_error="Review required")
+    result = sync.apply_content(api, "o", {}, spec)
+    assert result["action"] == "pr-open" and "Review required" in result["reason"]
+    assert "(HTTP 405: Review required)" in sync.markdown([result], "content")
+
+    api, calls = api_for(0, mergeable=False)
     assert sync.apply_content(api, "o", {}, spec)["action"] == "pr-open"
+    assert not any(path.endswith("/merge") for _, path, _ in calls)
