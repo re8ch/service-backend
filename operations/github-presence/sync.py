@@ -21,6 +21,7 @@ import importlib.util
 import json
 import os
 import sys
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -282,7 +283,7 @@ def apply_content(api, login: str, org: dict, spec: dict) -> dict:
                  "Community files are only added when missing.")})
     result = {"organization": login, "action": "update", "files": sorted(changes), "pr": pr["html_url"]}
     if not has_workflows(api, repo):
-        result["action"] = merge_without_ci(api, repo, pr["number"])
+        result["action"], result["reason"] = merge_without_ci(api, repo, pr["number"])
     return result
 
 
@@ -293,20 +294,28 @@ def has_workflows(api, repo: str) -> bool:
         return True  # unreadable: leave the PR to agent-merge-broker
 
 
-def merge_without_ci(api, repo: str, number: int) -> str:
+def merge_without_ci(api, repo: str, number: int, attempts: int = 10, wait: float = 3.0) -> tuple[str, str]:
     """Merge a generated `.github` PR where no CI can ever report.
 
     The content is rendered from this repository and gated by its own CI, so a
     repository without workflows has nothing further to wait for. Repositories
-    with workflows go through agent-merge-broker instead.
+    with workflows go through agent-merge-broker instead. The branch was just
+    rewritten, so wait (bounded) for GitHub to compute mergeability first.
     """
-    head = api.request(f"/repos/{repo}/pulls/{number}")["head"]["sha"]
+    for attempt in range(attempts):
+        pull = api.request(f"/repos/{repo}/pulls/{number}")
+        if pull.get("mergeable") is not None:
+            break
+        if attempt + 1 < attempts:
+            time.sleep(wait)
+    if pull.get("mergeable") is False:
+        return "pr-open", f"not mergeable ({pull.get('mergeable_state')})"
     try:
         api.request(f"/repos/{repo}/pulls/{number}/merge", method="PUT",
-                    data={"merge_method": "squash", "sha": head})
-    except rollout.HTTPError:
-        return "pr-open"
-    return "merged"
+                    data={"merge_method": "squash", "sha": pull["head"]["sha"]})
+    except rollout.HTTPError as exc:
+        return "pr-open", str(exc)
+    return "merged", ""
 
 
 def apply_settings(api, login: str, org: dict, spec: dict) -> dict:
@@ -366,6 +375,8 @@ def markdown(results: list[dict], mode: str) -> str:
         lines += ["| organization | action | detail |", "|---|---|---|"]
         for r in results:
             detail = r.get("pr") or r.get("error") or ", ".join(r.get("changed", []))
+            if r.get("reason"):
+                detail += f" ({r['reason']})"
             lines.append(f"| {r['organization']} | {r['action']} | {detail} |")
     return "\n".join(lines) + "\n"
 
