@@ -25,7 +25,7 @@ its main repositories.
 | Mode | Identity | Effect |
 | --- | --- | --- |
 | `plan` | Governance App | Read only: profile, community, settings and README gaps |
-| `content` | Delivery App | One PR per organization in `<org>/.github`, merged by agent-merge-broker |
+| `content` | Delivery App | One PR per organization in `<org>/.github`, merged by agent-merge-broker; content mode squash-merges it itself when `.github` has no workflows (no CI could ever report) |
 | `settings` | Governance App | Creates a missing public `.github`, writes declared fields, reads them back |
 
 Run `plan` first; its summary is the list of changes `settings` will make.
