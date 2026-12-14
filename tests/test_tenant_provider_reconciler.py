@@ -1543,3 +1543,60 @@ def test_checkpoint_resume_admission_is_versioned_and_read_back(mode):
     else:
         with pytest.raises((RuntimeError,urllib.error.HTTPError)):
             provider.admit_sandbox_resume(Kube(),value,'resume-intent-1')
+
+
+@pytest.mark.parametrize("fault", ["read", "probe", "disabled", "scope", "missing", "identity"])
+def test_harbor_existing_binding_failure_never_issues_another_robot(fault, monkeypatch):
+    kube = FakeKube("registry.harbor.v1")
+    harbor = FakeHarbor()
+    value = instance("registry.harbor.v1", {"project": "acme", "quotaGiB": 10,
+                                            "robotDurationDays": 90}, "build-push")
+    value["status"]["access"] = provider.reconcile_harbor_robot(kube, value, harbor)
+    robot = harbor.robot_items[0]
+    if fault == "read":
+        def fail(_):
+            raise TimeoutError("unavailable")
+        monkeypatch.setattr(harbor, "robot", fail)
+    elif fault == "probe":
+        harbor.probe_error = RuntimeError("credential denied")
+    elif fault == "disabled":
+        robot["disable"] = True
+    elif fault == "scope":
+        robot["permissions"][0]["access"].pop(0)
+    elif fault == "missing":
+        kube.secrets.clear()
+    else:
+        robot["name"] = "other"
+    before = repr(kube.secrets)
+    for _ in range(3):
+        with pytest.raises((TimeoutError, PermissionError, RuntimeError)):
+            provider.reconcile_harbor_robot(kube, value, harbor)
+    assert len(harbor.robot_items) == 1
+    assert repr(kube.secrets) == before
+    assert robot["disable"] == (fault == "disabled")
+
+
+def test_harbor_robot_bounded_rotation_and_retry_slot(monkeypatch):
+    kube = FakeKube("registry.harbor.v1")
+    harbor = FakeHarbor()
+    value = instance("registry.harbor.v1", {"project": "acme", "quotaGiB": 10,
+                                            "robotDurationDays": 90}, "pull")
+    first = provider.reconcile_harbor_robot(kube, value, harbor)
+    harbor.robot_items[0]["expires_at"] = 1
+    attempted = []
+    create = harbor.create_robot
+
+    def interrupted(project, name, *args, **kwargs):
+        attempted.append(name)
+        raise TimeoutError("ambiguous create")
+    monkeypatch.setattr(harbor, "create_robot", interrupted)
+    for _ in range(2):
+        with pytest.raises(TimeoutError):
+            provider.reconcile_harbor_robot(kube, value, harbor)
+    assert len(set(attempted)) == 1 and not harbor.robot_items[0]["disable"]
+    monkeypatch.setattr(harbor, "create_robot", create)
+    second = provider.reconcile_harbor_robot(kube, value, harbor)
+    assert first["robotId"] != second["robotId"]
+    assert harbor.robot_items[0]["disable"]
+    assert provider.reconcile_harbor_robot(kube, value, harbor) == second
+    assert len(harbor.robot_items) == 2
