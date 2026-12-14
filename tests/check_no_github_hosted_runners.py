@@ -14,6 +14,7 @@ ROOTS = (
 )
 
 CLOUD_JOBS = {
+    ".github/workflows/agent-merge-broker.yml": {"merge"},
     ".github/workflows/cloud-release-pages.yml": {"validate", "deploy"},
     ".github/workflows/gitops-cli-cache.yml": {"warm"},
     ".github/workflows/secretary-read-tools.yml": {"api"},
@@ -30,6 +31,7 @@ CLOUD_JOBS = {
     ".github/workflows/k6-contracts.yml": {"contracts"},
     ".github/workflows/node-contract-observer.yml": {"flux", "diagnostics-e2e", "diagnostics", "diagnostics-retention"},
     ".github/workflows/github-diagnostics.yml": {"query"},
+    ".github/workflows/github-presence.yml": {"presence"},
     ".github/workflows/ci.yml": {
         "impact", "contract", "k6-contracts", "schema", "unit", "render",
         "secret-scan", "dependency-review", "supply-chain", "policy",

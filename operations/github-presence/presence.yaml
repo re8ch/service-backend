@@ -138,16 +138,36 @@ spec:
       topics: [kubernetes, networking, gitops, installer]
     pillars-infra/among-clusters:
       description: Cluster enrollment and private, least-privilege federation between Kubernetes clusters.
+      homepage: https://amocls.org/
       topics: [kubernetes, multi-cluster, federation]
     pillars-infra/connectool:
       description: Provider-neutral contract for distributing AI tools through OIDC, MCP workloads and plugin marketplaces.
       topics: [mcp, oidc, kubernetes]
     pillars-infra/advanced-fabrics-core:
       description: Advanced Fabric core. Observable, programmable network fabric with a native management API.
+      homepage: https://advfab.org/
       topics: [kubernetes, networking, cilium, frr]
     pillars-infra/public-edge-manager:
       description: PublicEdge health authority, DNS and public service intent for Kubernetes.
+      homepage: https://pbedge.org/
       topics: [kubernetes, dns, edge]
+    # Product sites. Each deploys _site/ (static pages plus the product repository's
+    # Wiki, Discussions and Releases rendered at build time) from its pages workflow.
+    # Cloudflare proxies pbedge.org, amocls.org and advfab.org: it terminates TLS with the
+    # zone's universal certificate and redirects HTTP (Always Use HTTPS). GitHub never issued
+    # an origin certificate for the DNS-only setup, so HTTPS is not enforced at the origin.
+    pillars-infra/public-edge-website:
+      description: Source of pbedge.org, the Public Edge product site.
+      homepage: https://pbedge.org/
+      pages: {cname: pbedge.org, build_type: workflow}
+    pillars-infra/among-clusters-website:
+      description: Source of amocls.org, the Among Clusters product site.
+      homepage: https://amocls.org/
+      pages: {cname: amocls.org, build_type: workflow}
+    pillars-infra/advanced-fabrics-website:
+      description: Source of advfab.org, the AdvFab product site.
+      homepage: https://advfab.org/
+      pages: {cname: advfab.org, build_type: workflow}
     strata-silica/storage-gitops:
       description: Storage and registry delivery for clusters you own.
       homepage: https://strata-silica.github.io/storage-gitops/
@@ -168,3 +188,9 @@ spec:
     pillars-infra/among-clusters-community-profile: {archived: true}
     pillars-infra/public-edge-community-profile: {archived: true}
     pillars-infra/advanced-fabrics-community: {archived: true}
+    pillars-infra/public-edge-product-prd: {archived: true}
+    pillars-infra/public-edge-product-assets: {archived: true}
+    pillars-infra/among-clusters-product-prd: {archived: true}
+    pillars-infra/among-clusters-product-assets: {archived: true}
+    pillars-infra/advanced-fabrics-product-prd: {archived: true}
+    pillars-infra/advanced-fabrics-product-assets: {archived: true}

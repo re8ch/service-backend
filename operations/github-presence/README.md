@@ -5,9 +5,14 @@ profile fields, community files, and the description, homepage and topics of
 its main repositories.
 
 - `presence.yaml`: organization fields and curated repository fields.
+  A repository's `pages` block (`cname`, `build_type`, `https_enforced`) sets its
+  GitHub Pages custom domain and source; HTTPS is enforced on the first run after
+  GitHub has issued the certificate (reported as `pages:https-pending` until then).
 - `profiles/<org>.md`: the organization's `profile/README.md`. `<!-- repositories -->`
   becomes a table of the organization's public repositories. Organizations
   without a file keep their hand-maintained profile.
+- `profiles/<lang>/<org>.md`: a complete translation rendered to `profile/README.<lang>.md`
+  (for example `profiles/zh/pillars-infra.md`). Keep it in step with the English page.
 - `community/`: added to `<org>/.github` only when the file is missing.
 
 `.github/workflows/github-presence.yml` (dispatch by Woomou, from `main`):
