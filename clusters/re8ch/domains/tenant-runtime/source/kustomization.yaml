@@ -6,3 +6,4 @@ resources:
 - ../../../../../platform/cloud-platform
 - ../../../../../platform/runtime-anatomy
 - ../../../../../platform/scheduling-fabric
+- provider-image.yaml

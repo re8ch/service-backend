@@ -12,7 +12,7 @@ sourceDomains:
 - operations-ui
 - tenant-runtime
 releaseCount: 24
-objectCount: 177
+objectCount: 178
 legacyObjectCount: 46
 deferredSSAObjects: []
 remainingCapabilities:
@@ -325,4 +325,4 @@ releases:
   domain: tenant-runtime
   namespace: tenant-infrastructure
   scope: namespaced
-  objects: 2
+  objects: 3
