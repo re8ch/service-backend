@@ -280,7 +280,33 @@ def apply_content(api, login: str, org: dict, spec: dict) -> dict:
                  "(`.github/DISCUSSION_TEMPLATE/`) and community files from `re8ch/service-backend` "
                  "`operations/github-presence/` (edit there; profile and design files are regenerated). "
                  "Community files are only added when missing.")})
-    return {"organization": login, "action": "update", "files": sorted(changes), "pr": pr["html_url"]}
+    result = {"organization": login, "action": "update", "files": sorted(changes), "pr": pr["html_url"]}
+    if not has_workflows(api, repo):
+        result["action"] = merge_without_ci(api, repo, pr["number"])
+    return result
+
+
+def has_workflows(api, repo: str) -> bool:
+    try:
+        return api.request(f"/repos/{repo}/actions/workflows?per_page=1")["total_count"] > 0
+    except rollout.HTTPError:
+        return True  # unreadable: leave the PR to agent-merge-broker
+
+
+def merge_without_ci(api, repo: str, number: int) -> str:
+    """Merge a generated `.github` PR where no CI can ever report.
+
+    The content is rendered from this repository and gated by its own CI, so a
+    repository without workflows has nothing further to wait for. Repositories
+    with workflows go through agent-merge-broker instead.
+    """
+    head = api.request(f"/repos/{repo}/pulls/{number}")["head"]["sha"]
+    try:
+        api.request(f"/repos/{repo}/pulls/{number}/merge", method="PUT",
+                    data={"merge_method": "squash", "sha": head})
+    except rollout.HTTPError:
+        return "pr-open"
+    return "merged"
 
 
 def apply_settings(api, login: str, org: dict, spec: dict) -> dict:

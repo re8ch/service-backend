@@ -231,3 +231,47 @@ def test_site_checker_reads_static_html():
     locked = good.replace('<html lang="zh-CN">', '<html lang="en" data-theme-lock="dark">').replace("light dark", "dark")
     failed = {rule for rule, ok, _ in check.check_page(locked) if not ok}
     assert failed == {"color-scheme", "no-theme-lock"}
+
+
+def test_content_pr_merges_itself_only_where_no_ci_can_report(monkeypatch):
+    def api_for(workflows, merge_error=None):
+        calls = []
+
+        class Api:
+            def request(self, path, method="GET", data=None):
+                calls.append((method, path, data))
+                if path.endswith("/actions/workflows?per_page=1"):
+                    if workflows is None:
+                        raise sync.rollout.HTTPError(403, "Forbidden")
+                    return {"total_count": workflows}
+                if path.endswith("/pulls/7") and method == "GET":
+                    return {"head": {"sha": "abc"}}
+                if path.endswith("/merge"):
+                    if merge_error:
+                        raise sync.rollout.HTTPError(405, merge_error)
+                    return {"merged": True}
+                if "/contents/" in path and method == "GET":
+                    raise sync.rollout.HTTPError(404, "Not Found")
+                if path.startswith("/orgs/"):
+                    return [{"name": ".github", "default_branch": "main"}]
+                if "/git/ref/heads/" in path:
+                    return {"object": {"sha": "base"}}
+                if "/pulls?state=open" in path:
+                    return [{"number": 7, "html_url": "https://github.com/o/.github/pull/7"}]
+                return {}
+        return Api(), calls
+
+    spec = {"managedFiles": {"docs/design/wiki.md": "new"}, "communityFiles": {}}
+    monkeypatch.setattr(sync, "org_repos", lambda api, login: [{"name": ".github", "default_branch": "main"}])
+
+    api, calls = api_for(0)
+    assert sync.apply_content(api, "o", {}, spec)["action"] == "merged"
+    assert ("PUT", "/repos/o/.github/pulls/7/merge", {"merge_method": "squash", "sha": "abc"}) in calls
+
+    for workflows in (2, None):
+        api, calls = api_for(workflows)
+        assert sync.apply_content(api, "o", {}, spec)["action"] == "update"
+        assert not any(path.endswith("/merge") for _, path, _ in calls)
+
+    api, _ = api_for(0, merge_error="Review required")
+    assert sync.apply_content(api, "o", {}, spec)["action"] == "pr-open"
