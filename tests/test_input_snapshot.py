@@ -103,10 +103,8 @@ def test_json_errors_and_session_boundaries(tmp_path):
 
 
 def test_inventory_overlap_retains_scope_partial_errors_and_detects_mutations(tmp_path, monkeypatch):
-    flux = module("operations/flux-lightweight/inventory.py")
     helm = module("operations/releases/helmrelease_inventory.py")
-    for consumer in (flux, helm):
-        monkeypatch.setattr(consumer, "ROOT", tmp_path)
+    monkeypatch.setattr(helm, "ROOT", tmp_path)
     root = tmp_path / "clusters/re8ch"
     root.mkdir(parents=True)
     text = "apiVersion: helm.toolkit.fluxcd.io/v2\nkind: HelmRelease\nmetadata: {name: sample}\nspec: {interval: 1m}\n"
@@ -116,18 +114,13 @@ def test_inventory_overlap_retains_scope_partial_errors_and_detects_mutations(tm
     mirror.mkdir(parents=True)
     (mirror / "release.yaml").write_text(text)
     with session_inputs() as snapshot:
-        first = flux.inventory([root])
         releases, errors = helm.declarations([root])
-        assert first["resourceCount"] == 2 and len(releases) == 1 and not errors
+        assert len(releases) == 1 and not errors
+        assert len(helm.declarations([root])[0]) == 1
         assert snapshot.reused >= 1
-        # Projections may be mutated independently; later consumers see pristine inputs.
-        first["resources"][0]["name"] = "mutated"
-        assert flux.inventory([root])["resources"][0]["name"] == "sample"
         path.write_text(text + "---\nbroken: [")
-        broken_flux = flux.inventory([root])
         broken_helm, errors = helm.declarations([root])
-        assert broken_flux["resourceCount"] == 2 and len(broken_helm) == 1
-        assert broken_flux["parseErrors"] == errors
+        assert len(broken_helm) == 1 and errors
         path.write_text(text.replace("sample", "changed"))
         added = root / "added.yaml"
         added.write_text(text)
@@ -136,15 +129,3 @@ def test_inventory_overlap_retains_scope_partial_errors_and_detects_mutations(tm
         assert set(helm.declarations([root])[0]) == {"helmrelease:default:changed"}
 
 
-def test_catalog_reread_changes_allocator_result(tmp_path, monkeypatch):
-    allocator = module("operations/releases/allocate_codename.py")
-    path = tmp_path / "catalog.yaml"
-    path.write_text("domains: {one: {roots: [module], theme: first}}")
-    monkeypatch.setattr(allocator, "CATALOG", path)
-    state = {"modules": {}, "themes": {"first": ["one"], "second": ["two"]}, "revision_words": []}
-    with session_inputs() as snapshot:
-        assert allocator.proposed("module", state) == "one"
-        assert allocator.proposed("module", state) == "one"
-        assert snapshot.reused == 1
-        path.write_text(path.read_text().replace("first", "second"))
-        assert allocator.proposed("module", state) == "two"

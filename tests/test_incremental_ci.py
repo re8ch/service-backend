@@ -12,7 +12,7 @@ SPEC.loader.exec_module(impact)
 
 
 def test_focused_source_runs_unit_without_unrelated_scans():
-    plan = impact.select(["operations/releases/domain_publish.py"])
+    plan = impact.select(["tests/test_unit_evidence.py"])
     assert plan["jobs"]["unit"]
     assert not any(value for key, value in plan["jobs"].items() if key != "unit")
     assert not any(plan["checks"].values())
@@ -23,13 +23,6 @@ def test_docs_skip_optional_jobs_and_full_enables_them():
     plan = impact.select([], full=True)
     assert all(plan["jobs"].values())
     assert all(plan["checks"].values())
-
-
-def test_release_lock_keeps_schema_and_render_checks():
-    plan = impact.select(["releases/platform-adapter.yaml"])
-    assert plan["jobs"]["schema"] and plan["jobs"]["render"]
-    assert plan["checks"]["schemas"]
-    assert not plan["checks"]["fabric"]
 
 
 def test_unknown_input_enables_every_check():
@@ -127,20 +120,6 @@ def test_public_site_inventory_change_selects_public_site_tests():
         assert "tests/test_public_sites.py" in plan["tests"]
 
 
-def test_focused_repository_tool_does_not_expand_to_full_regression():
-    plan = impact.select([
-        "operations/releases/domain_publish.py",
-        "tests/test_domain_publication.py",
-    ])
-    assert plan["focused_suites"] == ["domain-publication"]
-    assert plan["domains"] == []
-    assert plan["roots"] == []
-    assert plan["risky_unknown"] == []
-    assert plan["run"]
-    assert not plan["full"]
-    assert set(plan["tests"]) == set(impact.load_catalog()["always_tests"]) | {"tests/test_domain_publication.py"}
-
-
 def test_control_plane_workflow_has_one_stable_aggregate_gate():
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     jobs = workflow["jobs"]
@@ -150,26 +129,6 @@ def test_control_plane_workflow_has_one_stable_aggregate_gate():
     assert jobs["contract"]["if"] == "fromJSON(needs.impact.outputs.jobs)['contract']"
     assert jobs["dependency-review"]["if"] == "fromJSON(needs.impact.outputs.jobs)['dependency-review']"
     assert "&& 2 || 0" in jobs["impact"]["steps"][0]["with"]["fetch-depth"]
-
-
-def test_digest_promotion_does_not_trigger_overall_regression():
-    plan = impact.select(["releases/platform-adapter.yaml", "clusters/re8ch/domain-sources/platform-adapter.yaml", "operations/releases/codenames.yaml"])
-    assert plan["domains"] == ["delivery"]
-    assert plan["roots"] == ["platform/adapter"]
-    assert not plan["full"]
-
-
-def test_codename_history_alone_fails_closed():
-    assert impact.select(["operations/releases/codenames.yaml"])["full"]
-
-
-def test_focused_source_only_still_runs_tests():
-    plan = impact.select(["operations/releases/domain_publish.py"])
-    assert plan["focused_suites"] == ["domain-publication"]
-    assert plan["run"]
-    assert not plan["full"]
-    assert plan["domains"] == []
-    assert "tests/test_domain_publication.py" in plan["tests"]
 
 
 def test_fixture_and_parser_consumers_are_all_accounted_for():

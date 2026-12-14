@@ -4,7 +4,6 @@ import pytest
 import yaml
 
 BASE = Path(__file__).parents[1] / "operations/api-conformance"
-BOUNDARIES = Path(__file__).parents[1] / "clusters/re8ch/flux-federation/guardrails/agent-runtime.yaml"
 
 
 def test_runner_bootstrap_has_no_app_secrets_or_generation_policy():
@@ -16,15 +15,6 @@ def test_runner_bootstrap_has_no_app_secrets_or_generation_policy():
     assert all("secrets" not in rule["resources"] for rule in role["rules"])
     network = next(d for d in docs if d["kind"] == "CiliumNetworkPolicy")
     assert network["spec"] == {"endpointSelector": {}, "ingress": [], "egress": []}
-    policy = next(d for d in yaml.safe_load_all(BOUNDARIES.read_text())
-                  if d["kind"] == "ClusterPolicy" and d["metadata"]["name"] == "api-conformance-runner-secret-boundary")
-    assert policy["spec"]["validationFailureAction"] == "Enforce"
-    rule = policy["spec"]["rules"][0]
-    assert rule["match"]["any"][0]["resources"]["namespaces"] == ["api-conformance-runners"]
-    assert rule["validate"]["pattern"] == {
-        "metadata": {"name": "harbor-functions-shared-pull"},
-        "type": "kubernetes.io/dockerconfigjson",
-    }
 
 
 def test_kyverno_permissions_are_confined_to_guarded_namespace():

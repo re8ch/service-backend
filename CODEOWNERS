@@ -10,8 +10,6 @@
 /.github/dependabot.yml @Woomou
 
 # Flux source ownership and cluster bootstrap authority.
-/clusters/re8ch/flux-federation/ @Woomou
-/clusters/re8ch/domain-sources/ @Woomou
 /clusters/re8ch/namespaces.yaml @Woomou
 
 # Network, routing, Kubernetes-system, and host-operation authority.

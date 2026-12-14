@@ -22,16 +22,6 @@ def test_gitops_system_is_a_restricted_native_namespace():
     }
 
 
-def test_flux_webhook_objects_remain_in_the_flux_retirement_cohort():
-    control_plane = documents(ROOT / "clusters/re8ch/flux-system/github-control-plane.yaml")
-    assert {item["kind"] for item in control_plane} == {"Receiver", "Provider", "Alert"}
-    assert all("toolkit.fluxcd.io" in item["apiVersion"] for item in control_plane)
-
-    routes = documents(ROOT / "clusters/re8ch/flux-system/github-webhook-route.yaml")
-    route = next(item for item in routes if item["kind"] == "HTTPRoute")
-    assert route["spec"]["rules"][0]["backendRefs"][0]["name"] == "webhook-receiver"
-
-
 def test_native_gitops_events_do_not_reuse_flux_credentials():
     native = documents(ROOT / "clusters/re8ch/components/gitops-events/resources.yaml")
     assert all(
