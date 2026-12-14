@@ -1,0 +1,12 @@
+# Existing Deployment only. Leave scheduling, mounts and environment to their owner.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tenant-provider-reconciler
+  namespace: tenant-infrastructure
+spec:
+  template:
+    spec:
+      containers:
+        - name: reconciler
+          image: registry.re8ch.com/image/re8ch-ai-operations@sha256:16ad5b369573ba7baa592e8bc0b12902429b8832f8e65da9b3d61a1417968f86

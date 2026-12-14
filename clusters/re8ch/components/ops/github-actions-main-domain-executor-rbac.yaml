@@ -2088,6 +2088,16 @@ metadata:
     delivery.re8ch.com/rbac-profile: tenant-runtime
 rules:
 - apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - tenant-provider-reconciler
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
   - batch
   resources:
   - jobs
