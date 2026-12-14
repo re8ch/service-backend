@@ -264,7 +264,7 @@ class PromotionBroker:
         self._audit(row["id"], "consumed", identity, request)
         self.db.commit()
         return {
-            "username": "oauth2accesstoken",
+            "tokenType": "Bearer",
             "token": token,
             "expiresAt": expires_at,
             "registry": "registry.re8ch.com",

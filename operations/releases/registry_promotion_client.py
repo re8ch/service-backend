@@ -4,7 +4,8 @@
 from __future__ import annotations
 
 import argparse
-import base64
+import re
+import time
 import json
 import os
 import tempfile
@@ -16,6 +17,24 @@ from pathlib import Path
 AUDIENCE = "https://registry.re8ch.com/promotion-executor"
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        raise RuntimeError("promotion redirects are not permitted")
+
+
+def open_request(request, timeout):
+    return urllib.request.build_opener(NoRedirect()).open(request, timeout=timeout)
+
+
+def check_broker(endpoint):
+    if endpoint.rstrip("/") != AUDIENCE:
+        raise RuntimeError("unexpected promotion endpoint")
+    with open_request(urllib.request.Request(AUDIENCE + "/healthz"), timeout=10) as response:
+        if (response.status != 200 or response.headers.get_content_type() != "application/json"
+                or json.loads(response.read(1024)) != {"status": "ok"}):
+            raise RuntimeError("promotion service unavailable")
+
+
 def github_oidc() -> str:
     endpoint = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL")
     bearer = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
@@ -24,7 +43,7 @@ def github_oidc() -> str:
     separator = "&" if "?" in endpoint else "?"
     request = urllib.request.Request(endpoint + separator + urllib.parse.urlencode({"audience": AUDIENCE}),
                                      headers={"Authorization": "Bearer " + bearer})
-    with urllib.request.urlopen(request, timeout=10) as response:
+    with open_request(request, timeout=10) as response:
         value = json.load(response)
     token = value.get("value")
     if not isinstance(token, str) or token.count(".") != 2:
@@ -36,7 +55,7 @@ def call(endpoint: str, path: str, token: str, body: dict) -> dict:
     request = urllib.request.Request(
         endpoint.rstrip("/") + path, data=json.dumps(body, separators=(",", ":")).encode(),
         headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"}, method="POST")
-    with urllib.request.urlopen(request, timeout=15) as response:
+    with open_request(request, timeout=15) as response:
         value = json.load(response)
     if not isinstance(value, dict):
         raise RuntimeError("registry promotion broker response is invalid")
@@ -50,21 +69,23 @@ def authorize(endpoint: str, body: dict, token: str) -> str:
         raise RuntimeError("registry promotion plan is invalid")
     created = call(endpoint, "/v1/registry-promotions", token, {**body, "planHash": plan_hash})
     reference = created.get("sessionRef")
-    if not isinstance(reference, str) or not reference.startswith("promotion://"):
+    if not isinstance(reference, str) or not re.fullmatch(r"promotion://[a-f0-9]{32}", reference):
         raise RuntimeError("registry promotion session is invalid")
     return reference.removeprefix("promotion://")
 
 
-def write_docker_config(directory: Path, registry: str, username: str, token: str) -> None:
+def write_docker_config(directory: Path, registry: str, token: str) -> None:
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    encoded = base64.b64encode((username + ":" + token).encode()).decode()
-    payload = json.dumps({"auths": {registry: {"auth": encoded}}}, separators=(",", ":")) + "\n"
+    stat = directory.lstat()
+    if directory.is_symlink() or stat.st_uid != os.geteuid() or stat.st_mode & 0o077:
+        raise RuntimeError("private runner directory required")
+    payload = json.dumps({"auths": {registry: {"registrytoken": token}}}, separators=(",", ":")) + "\n"
     handle, temporary = tempfile.mkstemp(prefix="config.", dir=directory)
     try:
         os.fchmod(handle, 0o600)
         with os.fdopen(handle, "w") as stream:
             stream.write(payload)
-        os.replace(temporary, directory / "config.json")
+        os.link(temporary, directory / "config.json")
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
@@ -80,6 +101,7 @@ def main() -> None:
     parser.add_argument("--docker-config", type=Path, required=True)
     parser.add_argument("--ttl-seconds", type=int, default=600)
     args = parser.parse_args()
+    check_broker(args.endpoint)
     token = github_oidc()
     body = {"bindingRef": args.binding_ref, "source": args.source,
             "targetRepository": args.target_repository, "idempotencyKey": args.idempotency_key,
@@ -88,10 +110,13 @@ def main() -> None:
     exchanged = call(args.endpoint, f"/v1/registry-promotions/{session}/exchange", token, {})
     if exchanged.get("registry") != "registry.re8ch.com" or exchanged.get("repository") != args.target_repository:
         raise RuntimeError("registry promotion exchange target mismatch")
-    username, secret = exchanged.get("username"), exchanged.get("token")
-    if not isinstance(username, str) or not isinstance(secret, str):
-        raise RuntimeError("registry promotion exchange omitted bounded credential")
-    write_docker_config(args.docker_config, exchanged["registry"], username, secret)
+    secret = exchanged.get("token")
+    expires = exchanged.get("expiresAt")
+    if (exchanged.get("tokenType") != "Bearer" or not isinstance(secret, str)
+            or not secret or type(expires) is not int or expires <= time.time()
+            or expires > time.time() + args.ttl_seconds):
+        raise RuntimeError("registry promotion exchange omitted bounded bearer")
+    write_docker_config(args.docker_config, exchanged["registry"], secret)
 
 
 if __name__ == "__main__":
