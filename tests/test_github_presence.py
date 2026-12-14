@@ -304,3 +304,20 @@ def test_contact_selector_is_bounded_and_idempotent(monkeypatch):
     for selectors in [["email:o", "o"], ["email:unknown"]]:
         with pytest.raises(ValueError):
             sync.run("settings", {"o": "t"}, spec, selectors)
+
+
+def test_organization_contact_addresses_are_dedicated():
+    orgs = sync.load()["organizations"]
+    for login, org in orgs.items():
+        assert org["email"] == f"github-{login.lower()}@re8ch.com"
+
+
+def test_email_selector_requires_readback(monkeypatch):
+    class StaleAPI:
+        def request(self, path, method="GET", data=None):
+            return {"email": "old"}
+    monkeypatch.setattr(sync.rollout, "Client", lambda *_: StaleAPI())
+    spec = {"organizations": {"o": {"email": "new"}}}
+    result = sync.run("settings", {"o": "t"}, spec, ["email:o"])
+    assert result[0]["action"] == "error"
+    assert "did not read back" in result[0]["error"]
