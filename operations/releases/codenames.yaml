@@ -708,6 +708,29 @@ modules:
       digest: sha256:1ed5ec6e35c803dbf49187c1909b94147f59f33b19b8deb3038e07afe1809ea9
     - codename: grove-umber
       digest: sha256:35dc55142fc8f4f97d21e8ebf10f6acd20331fd8bbb1a7e347919beb4ddffd44
+    - codename: reef-umber
+      digest: sha256:7a311c12464bb8dc13719a5e65b402ef5e8578b29e8332cc160cf1990520635e
+      quarantined: missing-or-invalid-signature
+    - codename: tundra-umber
+      digest: sha256:2bb40154a3cf85713b1dbe920de54610a3148997243410d5214b6d3074a034e6
+      quarantined: missing-or-invalid-signature
+    - codename: wetland-umber
+      digest: sha256:79452f117dd9c2aa6c3da02f0c7299bc1f8ca540e93db0413fc5ee94e1635ffa
+      quarantined: missing-or-invalid-signature
+    - codename: atoll-violet
+      digest: sha256:de7e150e9f26fef2f1df967a83e76ccf33e2906f84aaf37eba9695229dc7f3ff
+      quarantined: missing-or-invalid-signature
+    - codename: canopy-violet
+      digest: sha256:fa1cc20cd09cbaa21ddbcff545bf31c796d1865d52f9ae3e2e279bf6a891f164
+      quarantined: missing-or-invalid-signature
+    - codename: delta-violet
+      digest: sha256:64bb7eb8885ce123aca156e9da886476b736d2255f47727b4a0064aedd567b59
+      quarantined: missing-or-invalid-signature
+    - codename: grove-violet
+      digest: sha256:4b3f0ca42ce56595797d8d54c8756cfe93a2d3370465e1d0c5c91d76d7c8f140
+      quarantined: missing-or-invalid-signature
+    - codename: reef-violet
+      digest: sha256:c864ced96c61d1922c35813247800a221a10393beef2a29c357a37ce0345a7cc
   platform/advanced-fabric:
     releases:
     - codename: bora
