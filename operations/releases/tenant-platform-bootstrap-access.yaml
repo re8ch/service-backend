@@ -70,7 +70,9 @@ spec:
       (object.metadata.namespace == 're8ch-default' &&
       object.metadata.name == 'tenant-api-mailbox-adoption-read' &&
       object.roleRef == {'apiGroup':'rbac.authorization.k8s.io','kind':'Role','name':'tenant-api-mailbox-adoption-read'} &&
-      object.subjects == [{'apiGroup':'','kind':'ServiceAccount','name':'tenant-api','namespace':'tenant-infrastructure'}]) ||
+      object.subjects.size() == 1 && object.subjects[0].kind == 'ServiceAccount' &&
+      object.subjects[0].name == 'tenant-api' && object.subjects[0].namespace == 'tenant-infrastructure' &&
+      (!has(object.subjects[0].apiGroup) || object.subjects[0].apiGroup == '')) ||
       (object.metadata.namespace in ['supabase-pg-re8ch','toolhive-system'] &&
       object.roleRef == {'apiGroup':'rbac.authorization.k8s.io','kind':'Role','name':'pg-re8ch-mcp-upstream-credential'} &&
       object.subjects.size() == 1 && object.subjects[0].kind == 'ServiceAccount' &&
