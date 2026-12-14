@@ -322,7 +322,8 @@ def test_mailbox_adoption_grant_is_exact_and_read_only():
             'centurion-magnetar-mail', 'centurion-nebula-mail',
             'centurion-pulsar-mail', 'centurion-quasar-mail',
             'centurion-redshift-mail', 'centurion-solaris-mail',
-            'centurion-supernova-mail', 'centurion-zenith-mail'],
+            'centurion-supernova-mail', 'centurion-zenith-mail',
+            'town-test-courier-mail', 'town-test-host-mail', 'town-test-scout-mail'],
         'verbs': ['get']}]
     assert binding['roleRef']['name'] == role['metadata']['name']
     assert binding['subjects'] == [{'kind': 'ServiceAccount', 'name': 'tenant-api',
