@@ -472,27 +472,27 @@ spec:
               name: ledger-wechat-auth
               optional: true
         - name: SMTP_HOST
-          value: smtp.feishu.cn
+          value: mail.re8ch.com
         - name: SMTP_PORT
           value: '465'
         - name: SMTP_USER
           valueFrom:
             secretKeyRef:
               key: SMTP_USER
-              name: ledger-wechat-auth
-              optional: true
+              name: ledger-stalwart-smtp
+              optional: false
         - name: SMTP_PASSWORD
           valueFrom:
             secretKeyRef:
               key: SMTP_PASSWORD
-              name: ledger-wechat-auth
-              optional: true
+              name: ledger-stalwart-smtp
+              optional: false
         - name: SMTP_FROM
           valueFrom:
             secretKeyRef:
               key: SMTP_FROM
-              name: ledger-wechat-auth
-              optional: true
+              name: ledger-stalwart-smtp
+              optional: false
         - name: WECHAT_INVITE_TEMPLATE_ID
           valueFrom:
             secretKeyRef:
@@ -909,13 +909,13 @@ data:
     \     name: ledger-wechat-auth\n        optional: true\n  - name: TENCENT_SMS_TEMPLATE_ID\n\
     \    valueFrom:\n      secretKeyRef:\n        key: TENCENT_SMS_TEMPLATE_ID\n \
     \       name: ledger-wechat-auth\n        optional: true\n  - name: SMTP_HOST\n\
-    \    value: smtp.feishu.cn\n  - name: SMTP_PORT\n    value: \"465\"\n  - name:\
+    \    value: mail.re8ch.com\n  - name: SMTP_PORT\n    value: \"465\"\n  - name:\
     \ SMTP_USER\n    valueFrom:\n      secretKeyRef:\n        key: SMTP_USER\n   \
-    \     name: ledger-wechat-auth\n        optional: true\n  - name: SMTP_PASSWORD\n\
+    \     name: ledger-stalwart-smtp\n        optional: false\n  - name: SMTP_PASSWORD\n\
     \    valueFrom:\n      secretKeyRef:\n        key: SMTP_PASSWORD\n        name:\
-    \ ledger-wechat-auth\n        optional: true\n  - name: SMTP_FROM\n    valueFrom:\n\
-    \      secretKeyRef:\n        key: SMTP_FROM\n        name: ledger-wechat-auth\n\
-    \        optional: true\n  - name: WECHAT_INVITE_TEMPLATE_ID\n    valueFrom:\n\
+    \ ledger-stalwart-smtp\n        optional: false\n  - name: SMTP_FROM\n    valueFrom:\n\
+    \      secretKeyRef:\n        key: SMTP_FROM\n        name: ledger-stalwart-smtp\n\
+    \        optional: false\n  - name: WECHAT_INVITE_TEMPLATE_ID\n    valueFrom:\n\
     \      secretKeyRef:\n        key: WECHAT_INVITE_TEMPLATE_ID\n        name: ledger-wechat-auth\n\
     \        optional: true\n  eventTimeout: 30s\n  handler: handler:handler\n  image:\
     \ registry.re8ch.com/ledger/processor-ledger-wechat-auth:identity-20260528165957\n\
