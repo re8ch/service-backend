@@ -328,3 +328,11 @@ def test_mailbox_adoption_grant_is_exact_and_read_only():
     assert binding['roleRef']['name'] == role['metadata']['name']
     assert binding['subjects'] == [{'kind': 'ServiceAccount', 'name': 'tenant-api',
         'namespace': 'tenant-infrastructure'}]
+    policy = docs('operations/releases/tenant-platform-bootstrap-access.yaml')[0]
+    predicate, = [v['expression'] for v in policy['spec']['validations']
+                  if 'bootstrap bindings' in v['message']]
+    mailbox = predicate.split("object.metadata.name == 'tenant-api-mailbox-adoption-read'")[1].split(
+        "object.metadata.namespace in")[0]
+    assert "object.subjects.size() == 1 && object.subjects[0].kind == 'ServiceAccount'" in mailbox
+    assert "object.subjects[0].name == 'tenant-api' && object.subjects[0].namespace == 'tenant-infrastructure'" in mailbox
+    assert "(!has(object.subjects[0].apiGroup) || object.subjects[0].apiGroup == '')" in mailbox
