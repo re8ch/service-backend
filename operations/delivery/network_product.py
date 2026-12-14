@@ -17,11 +17,11 @@ import stat
 import subprocess
 import tarfile
 
-RELEASE = 'installer-v0.1.0-candidate.7'
-SOURCE = 'ab3a3c9fddaac6dd4b11db6678628ef0cf21541f'
-MANIFEST_SHA = '552d3a882acb93d3133a41add5e7edd68fa37568ffce0f6404f08b2f96be82ae'
-INSTALLER = 'ghcr.io/pillars-infra/pillars-installer@sha256:ab3e27571bb886f39be1e2972fd99ef98c0586f399f55e1882692ac01ccc7ab9'
-TASK = 'ghcr.io/pillars-infra/pillars-task@sha256:546312f9321d172c10c3339cc8b86698cb1543ec48a3eabbfbf2256ec3d9e497'
+RELEASE = 'installer-v0.1.0-candidate.10'
+SOURCE = '68e3439ce4a1c285205abeb0de05b99b2b5e2dc7'
+MANIFEST_SHA = 'b6cc154b7d282df945c1ebb153d9c75a47a3d78c4981ceb9e98282c2af197e50'
+INSTALLER = 'ghcr.io/pillars-infra/pillars-installer@sha256:4e493ba48fca0b44f6c416f9329a110d83bc8e12d5f83998c90da933492254a6'
+TASK = 'ghcr.io/pillars-infra/pillars-task@sha256:6f83b9619052840118621fe6f32e45fce6ed05f16369f0d123826ea20fc106ec'
 NATIVE_PROGRAMS = ('pillars-installer', 'pillars-task', 'pillars-adoption')
 
 

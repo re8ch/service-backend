@@ -12,7 +12,7 @@ import network_customer_release as release
 def test_record_controls_progression(monkeypatch):
     encode = lambda x: json.dumps(x, sort_keys=True).encode()
     digest = lambda b: 'sha256:' + hashlib.sha256(b).hexdigest()
-    recipes = [{'step': i} for i in range(3)]
+    recipes = [{'step': i} for i in range(6)]
     hashes = [digest(encode(r)) for r in recipes]
     monkeypatch.setattr(release, 'BASE', hashes[0])
 
@@ -27,7 +27,8 @@ def test_record_controls_progression(monkeypatch):
 
     def advance(cfg, recipe, *args):
         i = recipe['step']
-        return ['policy-only', 'image-only'][i], generation(i + 1)
+        assert args[-2:] == ((b'manifest', None) if i < 2 else (b'api', 'verify'))
+        return ['policy-only', 'image-only', 'policy-only', 'api-image', 'installation-verifier'][i], generation(i + 1)
 
     supplier = SimpleNamespace(encode=encode, digest=digest, verify_record=verify,
                                successor=advance, prepare=None, stage=advance)
@@ -35,9 +36,9 @@ def test_record_controls_progression(monkeypatch):
     def select(sha, applied=True):
         record = {'data': {'installation.json': encode({'recipeSha256': sha})}, 'approved': applied}
         return release.select(supplier, json.loads(generation(0)['config.json']), recipes[0],
-                              generation(0)['catalog.json'], record, b'manifest')
+                              generation(0)['catalog.json'], record, b'manifest', b'api', 'verify')
 
-    for step, successor in enumerate([1, 2, 2]):
+    for step, successor in enumerate([1, 2, 3, 4, 5, 5]):
         assert select(hashes[step]) == generation(successor)
         with pytest.raises(ValueError, match='not applied'):
             select(hashes[step], False)
