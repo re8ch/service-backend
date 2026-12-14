@@ -1,9 +1,5 @@
 # RE8CH Service Backend
 
-[![Control plane CI](https://github.com/re8ch/service-backend/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/re8ch/service-backend/actions/workflows/ci.yml?query=branch%3Amain)
-[![Cloud replay](https://github.com/re8ch/service-backend/actions/workflows/main-domain-reconcile.yml/badge.svg?branch=main)](https://github.com/re8ch/service-backend/actions/workflows/main-domain-reconcile.yml?query=branch%3Amain)
-[![Security checks](https://github.com/re8ch/service-backend/actions/workflows/github-security-checks.yml/badge.svg?branch=main)](https://github.com/re8ch/service-backend/actions/workflows/github-security-checks.yml?query=branch%3Amain)
-
 GitHub-first collaboration and desired state for the RE8CH platform. GitHub
 stores reviewed intent and delivery evidence; Kubernetes owns runtime state;
 GitHub Actions and the bounded cloud SSA executor apply accepted immutable
@@ -48,11 +44,9 @@ Its network is reconciled by the Pillars installer on the cluster itself.
 | --- | --- | --- |
 | RE8CH (`re8ch`) | Declared customer | Declared customer |
 | Atlantic (`re8ch-atlantic`) | Declared customer; independent reconcile pending | No subscription |
+| Supplier workflow | [![8i agent-runtime-reconcile](https://github.com/8iops/agent-gitops/actions/workflows/agent-runtime-reconcile.yml/badge.svg?branch=main)](https://github.com/8iops/agent-gitops/actions/workflows/agent-runtime-reconcile.yml?query=branch%3Amain) | [![biziops identity-access-reconcile](https://github.com/biziops/identity-gitops/actions/workflows/identity-access-reconcile.yml/badge.svg?branch=main)](https://github.com/biziops/identity-gitops/actions/workflows/identity-access-reconcile.yml?query=branch%3Amain) |
 
-[![8i supplier workflow](https://github.com/8iops/agent-gitops/actions/workflows/agent-runtime-reconcile.yml/badge.svg?branch=main)](https://github.com/8iops/agent-gitops/actions/workflows/agent-runtime-reconcile.yml?query=branch%3Amain)
-[![biziops Identity workflow — current repository](https://github.com/biziops/identity-gitops/actions/workflows/identity-access-reconcile.yml/badge.svg?branch=main)](https://github.com/biziops/identity-gitops/actions/workflows/identity-access-reconcile.yml?query=branch%3Amain)
-
-These are supplier workflow results, not cluster consumer health. 8i already owns
+Supplier workflow rows show each supplier's own `main` result, not cluster consumer health. 8i already owns
 its independent repository. Identity now belongs to `biziops/identity-gitops`.
 Historical accepted artifacts retain the original RE8CH namespace and signer.
 Customer configuration and data will
