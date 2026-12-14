@@ -31,3 +31,5 @@ its main repositories.
 Run `plan` first; its summary is the list of changes `settings` will make.
 Reports name public repositories only and count private ones.
 Tests: `python -m pytest -q tests/test_github_presence.py`.
+
+For public email only, run plan first, then settings with the organizations input set to `email:pillars-infra,email:siren-observer` (one selector per intended organization). This scope skips repository creation, other profile fields and Pages.
