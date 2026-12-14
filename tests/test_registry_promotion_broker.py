@@ -1,5 +1,4 @@
 import importlib.util
-import base64
 import sqlite3
 import sys
 import json
@@ -115,6 +114,7 @@ def test_plan_apply_exchange_is_single_use_and_secret_free_at_rest(service):
     created = authorize(service)
     assert created["credentialMaterialReturned"] is False
     result = broker.exchange(claims(), created["sessionRef"])
+    assert result["tokenType"] == "Bearer"
     assert result["token"] == "bounded-registry-token"
     assert result["reusableProviderCredentialReturned"] is False
     assert provider.calls == [{
@@ -209,13 +209,26 @@ def test_general_purpose_or_material_requests_are_rejected(service):
 
 def test_client_writes_only_isolated_owner_readable_docker_config(tmp_path):
     target = tmp_path / "docker"
-    CLIENT.write_docker_config(target, "registry.re8ch.com", "oauth2accesstoken", "ephemeral")
+    CLIENT.write_docker_config(target, "registry.re8ch.com", "ephemeral")
     config = target / "config.json"
     assert config.stat().st_mode & 0o777 == 0o600
     value = json.loads(config.read_text())
     assert set(value) == {"auths"}
-    encoded = value["auths"]["registry.re8ch.com"]["auth"]
-    assert base64.b64decode(encoded).decode() == "oauth2accesstoken:ephemeral"
+    assert value["auths"]["registry.re8ch.com"] == {"registrytoken": "ephemeral"}
+    with pytest.raises(FileExistsError):
+        CLIENT.write_docker_config(target, "registry.re8ch.com", "replacement")
+    assert json.loads(config.read_text()) == value
+
+
+def test_reject_redirects_and_untrusted_endpoints(monkeypatch, tmp_path):
+    with pytest.raises(RuntimeError, match="redirects"):
+        CLIENT.NoRedirect().redirect_request()
+    monkeypatch.setattr(sys, "argv", ["client", "--endpoint", "https://example.invalid",
+        "--binding-ref", request()["bindingRef"], "--source", request()["source"],
+        "--target-repository", request()["targetRepository"], "--idempotency-key",
+        request()["idempotencyKey"], "--docker-config", str(tmp_path)])
+    with pytest.raises(RuntimeError, match="unexpected promotion endpoint"):
+        CLIENT.main()
 
 
 def test_unknown_provider_outcome_is_terminal_not_replayed():
@@ -365,3 +378,20 @@ def test_native_harbor_grant(tmp_path):
     assert broker.exchange(claims(), session["sessionRef"])["repository"] == body["targetRepository"]
     with pytest.raises(BROKER.Denied, match="session_replay"):
         broker.exchange(claims(), session["sessionRef"])
+
+
+def test_harbor_ui_is_not_a_broker(monkeypatch):
+    from email.message import Message
+    from io import BytesIO
+
+    def response(request, timeout):
+        assert request.full_url == CLIENT.AUDIENCE + "/healthz"
+        result = BytesIO(b'{"status":"ok"}')
+        result.status = 200
+        result.headers = Message()
+        result.headers["Content-Type"] = "text/html"
+        return result
+
+    monkeypatch.setattr(CLIENT, "open_request", response)
+    with pytest.raises(RuntimeError, match="unavailable"):
+        CLIENT.check_broker(CLIENT.AUDIENCE)
