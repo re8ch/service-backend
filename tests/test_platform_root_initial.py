@@ -15,6 +15,8 @@ from unified_bundle import validate_schema
 
 @pytest.mark.parametrize('profile', initial.PROFILES)
 def test_fixed_initial_profile_roundtrip(profile, tmp_path):
+    import publisher_receipt
+    assert profile in publisher_receipt.PROFILES
     metadata = root.compile_profile(profile, tmp_path)
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
