@@ -3,7 +3,6 @@ data:
   config.json: '{"@type":"RocksDb","path":"/var/lib/stalwart/database"}'
 kind: ConfigMap
 metadata:
-  labels: {}
   name: stalwart-config
   namespace: mail-system
 ---
@@ -13,14 +12,12 @@ data:
     {"@type":"RocksDb","path":"/var/lib/stalwart-idp"}
 kind: ConfigMap
 metadata:
-  labels: {}
   name: stalwart-idp-config
   namespace: mail-system
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  labels: {}
   name: stalwart
   namespace: mail-system
 spec:
@@ -75,7 +72,6 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  labels: {}
   name: stalwart-direct-mail
   namespace: mail-system
 spec:
@@ -109,7 +105,6 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  labels: {}
   name: stalwart-headless
   namespace: mail-system
 spec:
@@ -124,7 +119,6 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  labels: {}
   name: stalwart-idp
   namespace: mail-system
 spec:
@@ -139,7 +133,6 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  labels: {}
   name: stalwart-webmail
   namespace: mail-system
 spec:
@@ -158,7 +151,6 @@ spec:
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  labels: {}
   name: stalwart-flk
   namespace: mail-system
 spec:
