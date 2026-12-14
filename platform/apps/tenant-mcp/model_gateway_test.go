@@ -3,11 +3,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -250,5 +253,174 @@ func TestModelGatewayAuthenticatedSDKCallsUseTenantKeyOnce(t *testing.T) {
 	}
 	if posts != 2 {
 		t.Fatalf("expected one POST per call, got %d", posts)
+	}
+}
+
+func TestModelGatewayUpstreamFailuresHTTPToMCP(t *testing.T) {
+	for _, status := range []int{402, 404, 429, 500} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			modelGatewayFixture(t)
+			s := testServer(t)
+			posts := 0
+			gateway := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") != "Bearer test-tenant-key" {
+					t.Error("wrong tenant credential")
+				}
+				if r.URL.Path == "/v1/models" {
+					writeJSON(w, 200, map[string]any{"data": []any{map[string]any{"id": "research-model"}, map[string]any{"id": "not-approved"}}, "private_config": "must-not-return"})
+					return
+				}
+				if r.URL.Path != "/v1/chat/completions" || r.Method != "POST" {
+					t.Errorf("unexpected gateway route: %s", r.URL.Path)
+				}
+				posts++
+				var payload map[string]any
+				if json.NewDecoder(r.Body).Decode(&payload) != nil || payload["max_tokens"] != float64(512) || payload["stream"] != false {
+					t.Error("unbounded SDK payload")
+				}
+				w.WriteHeader(status)
+				_, _ = w.Write([]byte(`{"api_key":"must-not-return","prompt":"must-not-return"}`))
+			}))
+			defer gateway.Close()
+			// Trust only this test server's certificate. Production clients still use
+			// normal system roots; no TLS verification bypass is added to runtime code.
+			oldTransport := http.DefaultTransport
+			http.DefaultTransport = gateway.Client().Transport
+			defer func() { http.DefaultTransport = oldTransport }()
+			t.Setenv("LITELLM_GATEWAY_URL", gateway.URL)
+			goTrue := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]string{"id": "user-1"}) }))
+			defer goTrue.Close()
+			control := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v1/capabilities" {
+					writeJSON(w, 200, map[string]any{"tenantRef": "re8ch", "grants": []any{map[string]any{"consumableRef": modelGatewayCapability, "roleRef": "operator", "lifecycle": "Active"}}})
+					return
+				}
+				if r.URL.Path == "/v1/services" {
+					writeJSON(w, 200, modelGatewayServices("re8ch", "credential://litellm/re8ch/0123456789abcdef0123456789abcdef", []any{"research-model"}))
+					return
+				}
+				writeJSON(w, 200, map[string]string{"tenantRef": "re8ch", "role": "operator", "defaultNamespace": "re8ch"})
+			}))
+			defer control.Close()
+			t.Setenv("SUPABASE_USER_URL", goTrue.URL)
+			t.Setenv("TENANT_CONTROL_URL", control.URL)
+			t.Setenv("TENANT_CLAIM_SERVICE_TOKEN", "test-control")
+			req := httptest.NewRequest("POST", "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"model_gateway_chat","arguments":{"model":"research-model","messages":[{"role":"user","content":"private-prompt"}],"max_output_tokens":512}}}`))
+			req.Header.Set("Authorization", "Bearer "+fixtureToken())
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json, text/event-stream")
+			recorder := httptest.NewRecorder()
+			s.handler().ServeHTTP(recorder, req)
+			body := recorder.Body.String()
+			for _, secret := range []string{"must-not-return", "test-tenant-key", "private-prompt", "INVALID_ARGUMENT"} {
+				if strings.Contains(body, secret) {
+					t.Fatalf("unsafe result: %s", body)
+				}
+			}
+			var envelope struct {
+				Result struct {
+					IsError    bool `json:"isError"`
+					Structured struct {
+						Error modelGatewayFailure `json:"error"`
+					} `json:"structuredContent"`
+				} `json:"result"`
+			}
+			if err := json.Unmarshal(recorder.Body.Bytes(), &envelope); err != nil {
+				t.Fatalf("invalid response: %s", body)
+			}
+			f := envelope.Result.Structured.Error
+			if recorder.Code != 200 || !envelope.Result.IsError || f.Status != status || f.Category != "upstream_http" || f.Outcome != "upstream_error" || f.Stage != "model_gateway.upstream" || f.RetrySafe || !f.QuotaMaybeConsumed || !strings.HasPrefix(f.OperationID, "op_") {
+				t.Fatalf("lost typed failure: %s", body)
+			}
+			if posts != 1 {
+				t.Fatalf("retried upstream: %d", posts)
+			}
+		})
+	}
+}
+
+func TestModelGatewayTimeoutAndInvalidResponseRemainUnknown(t *testing.T) {
+	for _, mode := range []string{"timeout", "json", "large", "truncated"} {
+		t.Run(mode, func(t *testing.T) {
+			var calls atomic.Int32
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if mode == "timeout" {
+					time.Sleep(60 * time.Millisecond)
+					return
+				}
+				if mode == "json" {
+					_, _ = w.Write([]byte("private-invalid-json"))
+					return
+				}
+				if mode == "large" {
+					_, _ = w.Write([]byte(strings.Repeat("s", modelGatewayMaxResponse+1)))
+					return
+				}
+				w.Header().Set("Content-Length", "1000")
+				_, _ = w.Write([]byte("short"))
+			}))
+			defer upstream.Close()
+			client := &modelGatewayClient{base: upstream.URL, token: "private-key", http: &http.Client{Timeout: 20 * time.Millisecond}}
+			_, err := client.request(context.Background(), http.MethodPost, "/chat/completions", map[string]any{"prompt": "private-prompt"})
+			result := modelGatewayFailureResult(err)
+			if result == nil || !result.IsError {
+				t.Fatalf("missing typed unknown: %v", err)
+			}
+			raw, _ := json.Marshal(result)
+			for _, secret := range []string{"private-key", "private-prompt", "private-invalid-json"} {
+				if strings.Contains(string(raw), secret) {
+					t.Fatal("leaked provider content")
+				}
+			}
+			var failure *modelGatewayFailure
+			if !errors.As(err, &failure) || failure.Outcome != "unknown" || failure.RetrySafe || !failure.QuotaMaybeConsumed || failure.OperationID == "" {
+				t.Fatalf("unsafe unknown: %s", raw)
+			}
+			if mode == "timeout" && failure.Category != "upstream_timeout" {
+				t.Fatalf("timeout classification: %s", raw)
+			}
+			if calls.Load() != 1 {
+				t.Fatalf("retried uncertain request: %d", calls.Load())
+			}
+		})
+	}
+}
+func TestModelGatewayCallerErrorsAreNotUpstreamFailures(t *testing.T) {
+	_, err := modelGatewayPayload(map[string]any{"model": "outside"}, modelGatewayBinding{Models: []string{"allowed"}})
+	if err == nil || modelGatewayFailureResult(err) != nil {
+		t.Fatal("caller argument error became upstream failure")
+	}
+}
+
+func TestModelGatewaySafeProviderErrorEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, id string
+		want           bool
+	}{
+		{"known", `{"error":{"code":"model_not_found","type":"invalid_request_error","param":"model","message":"private-message","api_key":"private-key"}}`, "req_0123456789abcdef", true},
+		{"unknown", `{"error":{"code":"private-key","type":"private-prompt","param":"private-message"}}`, "private-key", false},
+		{"oversized", strings.Repeat("x", 8193), "", false},
+		{"malformed", `{"error":"private-message"}`, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := gatewayFailure(context.Background(), 404, "upstream_http", "upstream_error", true)
+			r := &http.Response{Header: http.Header{}, Body: io.NopCloser(strings.NewReader(tc.body))}
+			r.Header.Set("X-Request-ID", tc.id)
+			readModelGatewayError(r, f)
+			if tc.want {
+				if f.ProviderCode != "model_not_found" || f.ProviderType != "invalid_request_error" || f.ProviderParameter != "model" || f.UpstreamRequestID != tc.id {
+					t.Fatalf("lost finite evidence: %+v", f)
+				}
+			} else if f.ProviderCode != "" || f.ProviderType != "" || f.ProviderParameter != "" || f.UpstreamRequestID != "" {
+				t.Fatalf("unreviewed evidence accepted: %+v", f)
+			}
+			raw, _ := json.Marshal(f)
+			for _, secret := range []string{"private-message", "private-key", "private-prompt"} {
+				if strings.Contains(string(raw), secret) {
+					t.Fatal("private upstream error escaped")
+				}
+			}
+		})
 	}
 }

@@ -81,6 +81,13 @@ func (s *server) skillMCP(id identity) *mcp.Server {
 	s.registerKubernetesTools(ms)
 	s.registerSecretTools(ms)
 	s.registerExposureTools(ms)
+	// The connector discovers the stable tool schema with its service identity,
+	// then invokes it with the authenticated user's organization context. Publish
+	// the schema to that discovery session as well; the tool handler still rejects
+	// service identities and enforces the exact re8ch admin context on every call.
+	if id.Service || (id.Tenant == "re8ch" && id.Role == "admin") {
+		s.registerGitHubSourceCredentialTool(ms)
+	}
 	if !id.Service && id.Tenant == artcTenant() {
 		s.registerArtcTools(ms)
 	}
@@ -88,6 +95,7 @@ func (s *server) skillMCP(id identity) *mcp.Server {
 	// entry points to that discovery session too; each call still requires an
 	// authenticated platform administrator and the backend's own authorization.
 	s.registerPlatformTools(ms)
+	s.registerNetworkProductTools(ms, id)
 	s.registerNativeServiceInstanceTools(ms)
 	_, _ = s.registerCatalogProjection(ms, id)
 	if id.PlatformAdmin && id.Tenant == "admin" && !id.Service {
@@ -145,6 +153,9 @@ func (s *server) registerTenantAccessStatusTool(ms *mcp.Server) {
 					status["reason"] = "no single active runtime tenant resolved"
 				}
 			}
+			if caller.Token != "" {
+				status["nativeAuthCompatibility"] = describeNativeAuthCompatibility(caller.Token)
+			}
 			appendCatalogSessionAcceptance(ctx, caller, status)
 			return nil, status, nil
 		})
@@ -166,6 +177,7 @@ func (s *server) pluginMCP(id identity) *mcp.Server {
 	s.registerBYOCTools(ms)
 	s.registerServiceTools(ms)
 	s.registerServiceInstanceInvocationTools(ms)
+	s.registerNetworkProductTools(ms, id)
 	s.registerModelGatewayTools(ms)
 	s.registerHarborTools(ms, true)
 	s.registerGrafanaTools(ms)
@@ -521,6 +533,9 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /self-service/capabilities", s.selfServiceCapabilitiesHTTP)
 	mux.HandleFunc("POST /internal/usage-events", s.receiveUsageHTTP)
 	mux.HandleFunc("POST /internal/agent-session-custody", s.agentSessionCustodyHTTP)
+	mux.HandleFunc("POST /internal/managed-agent-session-custody", s.managedAgentCustodyHTTP)
+	mux.HandleFunc("POST /internal/managed-agent-event", s.managedAgentEventHTTP)
+	mux.HandleFunc("POST /internal/source-credentials/revoke", s.githubSourceRevokeHTTP)
 	mux.HandleFunc("POST /v1/collaboration/resolve", s.collaborationBrokerResolveHTTP)
 	mux.Handle("GET /internal/mcp/catalog", s.diagnostics().http(http.HandlerFunc(s.mcpCatalogHTTP)))
 	mux.HandleFunc("GET /internal/mcp/catalog/events", s.mcpCatalogEventsHTTP)
@@ -900,6 +915,7 @@ func main() {
 	defer stop()
 	go s.watchCatalog(shutdown)
 	go s.runAgentCustodyExpiry(shutdown)
+	startManagedAgentNetwork(shutdown)
 	failures := make(chan error, 2)
 	go func() { failures <- adminServer.ListenAndServe() }()
 	go func() { failures <- httpServer.ListenAndServe() }()

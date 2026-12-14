@@ -6,7 +6,7 @@ on:
         description: Exact tenant cutover bootstrap profile
         required: true
         type: choice
-        options: [seed-access, tenant-plugin-route, pg-re8ch-exact-access, pg-re8ch-credential-access, pg-re8ch-admin-credential-access, catalog-runtime-exact-access, tenant-service-api-exact-access, doubao-auth-exact-access, agent-domain-access, agent-federation-access, toolhive-domain-access, mailbox-adoption-read]
+        options: [eighti-runtime-exact-access, seed-access, tenant-plugin-route, pg-re8ch-exact-access, pg-re8ch-credential-access, pg-re8ch-admin-credential-access, catalog-runtime-exact-access, tenant-service-api-exact-access, doubao-auth-exact-access, agent-domain-access, agent-federation-access, toolhive-domain-access, mailbox-adoption-read]
       execute: {description: Apply after the bounded server-side preview, default: false, type: boolean}
 permissions: {contents: read}
 concurrency:
@@ -42,7 +42,7 @@ jobs:
       run: |
         set -euo pipefail
         case '${{ inputs.target }}' in
-          seed-access|tenant-plugin-route|pg-re8ch-exact-access|pg-re8ch-credential-access|pg-re8ch-admin-credential-access|catalog-runtime-exact-access|tenant-service-api-exact-access|doubao-auth-exact-access|agent-domain-access|agent-federation-access|toolhive-domain-access|mailbox-adoption-read) ;;
+          eighti-runtime-exact-access|seed-access|tenant-plugin-route|pg-re8ch-exact-access|pg-re8ch-credential-access|pg-re8ch-admin-credential-access|catalog-runtime-exact-access|tenant-service-api-exact-access|doubao-auth-exact-access|agent-domain-access|agent-federation-access|toolhive-domain-access|mailbox-adoption-read) ;;
           *) exit 1;;
         esac
         source_path="operations/releases/tenant-platform-bootstrap/${{ inputs.target }}"
@@ -120,6 +120,7 @@ jobs:
           test "$(kubectl auth can-i create roles -n "$ns")" = yes
           test "$(kubectl auth can-i create rolebindings -n "$ns")" = yes
           case '${{ inputs.target }}' in
+            eighti-runtime-exact-access) role=agent-runtime-exact-eighti-runtime ;;
             pg-re8ch-exact-access) role=agent-runtime-exact-pg-re8ch-mcp ;;
             catalog-runtime-exact-access) role=agent-runtime-exact-catalog-runtime-manager ;;
             tenant-service-api-exact-access) role=agent-runtime-exact-tenant-service-api-manager ;;
@@ -199,6 +200,9 @@ jobs:
           tenant-plugin-route)
             kubectl get httproute/tenant-plugin-mcp -n "$ns" -o name
             exit 0 ;;
+          eighti-runtime-exact-access)
+            state=ssa-state-agent-runtime-exact-eighti-runtime
+            role=agent-runtime-exact-eighti-runtime ;;
           pg-re8ch-exact-access)
             state=ssa-state-agent-runtime-exact-pg-re8ch-mcp
             role=agent-runtime-exact-pg-re8ch-mcp ;;

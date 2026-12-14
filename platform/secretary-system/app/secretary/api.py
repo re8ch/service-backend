@@ -11,7 +11,8 @@ import urllib.request
 import uuid
 from typing import Any
 
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Query, Request, Security
+from fastapi.security import APIKeyHeader
 from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -20,10 +21,12 @@ from .interaction import InteractionObservation, TopologyDeclaration
 from .ledger import PostgresLedger
 from .model import FactEvent, utc_now
 from .policy import delivery_is_ack, evaluate_resolution
+from .read_contract import DiscrepancyRead, EventPage, InteractionRead, install_read_reference
 
 
 app = FastAPI(title="RE8CH Secretary", version="0.3.0")
 ledger: PostgresLedger | None = None
+query_token_header = APIKeyHeader(name="X-Secretary-Query-Token", scheme_name="SecretaryQueryToken", auto_error=False)
 
 
 def db() -> PostgresLedger:
@@ -358,20 +361,20 @@ async def declare_topology(request: Request, x_secretary_timestamp: str | None =
     return {"declaration_id": declaration.declaration_id, "inserted": inserted}
 
 
-@app.get("/v1/interactions/{interaction_id}")
-async def get_interaction(interaction_id: str, x_secretary_query_token: str | None = Header(None)) -> dict[str, Any]:
+@app.get("/v1/interactions/{interaction_id}", operation_id="secretary_get_interaction", response_model=InteractionRead, tags=["evidence-read"], responses={401: {"description": "Missing or invalid instance query token"}})
+async def get_interaction(interaction_id: str, x_secretary_query_token: str | None = Security(query_token_header)) -> dict[str, Any]:
     verify_query_token(x_secretary_query_token)
     return {"interaction_id": interaction_id, "observations": await run_in_threadpool(db().interaction, interaction_id)}
 
 
-@app.get("/v1/topology")
-async def get_topology(x_secretary_query_token: str | None = Header(None)) -> dict[str, Any]:
+@app.get("/v1/topology", operation_id="secretary_get_topology", tags=["evidence-read"], responses={401: {"description": "Missing or invalid instance query token"}})
+async def get_topology(x_secretary_query_token: str | None = Security(query_token_header)) -> dict[str, Any]:
     verify_query_token(x_secretary_query_token)
     return await run_in_threadpool(db().topology)
 
 
-@app.get("/v1/discrepancies")
-async def get_discrepancies(x_secretary_query_token: str | None = Header(None)) -> dict[str, Any]:
+@app.get("/v1/discrepancies", operation_id="secretary_get_discrepancies", response_model=DiscrepancyRead, tags=["evidence-read"], responses={401: {"description": "Missing or invalid instance query token"}})
+async def get_discrepancies(x_secretary_query_token: str | None = Security(query_token_header)) -> dict[str, Any]:
     verify_query_token(x_secretary_query_token)
     return {"items": await run_in_threadpool(db().discrepancies)}
 
@@ -443,9 +446,9 @@ def incident_events(incident_id: str) -> list[dict[str, Any]]:
     return [event.to_dict() for event in db().events(incident_id)]
 
 
-@app.get("/v1/event-stream")
-def event_stream(after_seq: int = 0, incident_id: str | None = None, limit: int = 100,
-                 x_secretary_query_token: str | None = Header(None)) -> dict[str, Any]:
+@app.get("/v1/event-stream", operation_id="secretary_list_events", response_model=EventPage, tags=["evidence-read"], responses={401: {"description": "Missing or invalid instance query token"}})
+def event_stream(after_seq: int = Query(0, ge=0, le=9223372036854775807), incident_id: str | None = None, limit: int = Query(100, ge=1, le=1000),
+                 x_secretary_query_token: str | None = Security(query_token_header)) -> dict[str, Any]:
     verify_query_token(x_secretary_query_token)
     items = db().stream(after_seq=after_seq, incident_id=incident_id, limit=limit)
     return {"items": items, "next_after_seq": items[-1]["seq"] if items else after_seq}
@@ -558,3 +561,6 @@ async def voice_event(token: str, request: Request) -> dict[str, Any]:
     if inserted and delivery_is_ack(event):
         await run_in_threadpool(restate_signal, incident_id, "acknowledge", event.to_dict())
     return {"event_id": event.event_id, "inserted": inserted}
+
+
+install_read_reference(app)

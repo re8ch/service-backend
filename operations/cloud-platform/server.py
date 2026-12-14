@@ -59,6 +59,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
     "node.ssh.exec": {"name": {"type": "string"}, "argv": {"type": "array", "items": {"type": "string"}}, "timeout": {"type": "integer", "minimum": 1, "maximum": 3600}},
     "kubectl.exec": {"argv": {"type": "array", "items": {"type": "string"}}, "stdin": {"type": "string"}, "timeout": {"type": "integer", "minimum": 1, "maximum": 3600}},
     "reconcile_control_plane_authentication_config": {"commitSha": {"type": "string", "pattern": "^[0-9a-f]{40}$"}, "apply": {"type": "boolean", "default": False}, "planHash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+    "platform-root.access.apply": {"profile": {"type": "string", "enum": ["release-transaction-journal-access"]}, "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}, "apply": {"type": "boolean", "default": False}, "planHash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
     **{f"kube.{resource}": {"namespace": {"type": "string"}, "name": {"type": "string"}, "labels": {"type": "string"}, "fields": {"type": "string"}} for resource in ("nodes", "namespaces", "pods", "deployments", "services", "endpoints", "secrets")},
     **{f"kube.resource.{verb}": {"resource": {"type": "string"}, "namespace": {"type": "string"}, "name": {"type": "string"}, "manifest": {"type": "object"}, "resourceVersion": {"type": "string"}, **({"dryRun": {"type": "boolean", "default": False}} if verb == "apply" else {})} for verb in ("get", "list", "watch", "apply", "patch", "delete")},
     "kube.events.query": {"namespace": {"type": "string"}, "involvedObject": {"type": "string"}, "reason": {"type": "string"}, "type": {"type": "string"}},
@@ -73,7 +74,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
     "workspace.memory-audit": {},
 }
 
-CLUSTER_TOOLS = {name for name in SCHEMAS if name.startswith("kube.")} | {"kubectl.exec", "nodes.list", "nodes.get", "credentials.litellm-openoauth.project", "credentials.harbor-openoauth.project", "credentials.grafana-openoauth.project", "credentials.agent-federation-webhook.project", "credentials.agent-federation-collaboration-webhook.project", "harbor.openoauth.reconcile", "harbor.openoauth.identity-migrate"}
+CLUSTER_TOOLS = {name for name in SCHEMAS if name.startswith("kube.")} | {"kubectl.exec", "nodes.list", "nodes.get", "credentials.litellm-openoauth.project", "credentials.harbor-openoauth.project", "credentials.grafana-openoauth.project", "credentials.agent-federation-webhook.project", "credentials.agent-federation-collaboration-webhook.project", "harbor.openoauth.reconcile", "harbor.openoauth.identity-migrate", "platform-root.access.apply"}
 for cluster_tool in CLUSTER_TOOLS:
     SCHEMAS[cluster_tool] = {**SCHEMAS[cluster_tool], "clusterRef": {"type": "string"},
                             "clusterBindingDigest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
@@ -83,6 +84,7 @@ MIHOMOS_BY_NAME = {tool["name"]: tool for tool in MIHOMOS_TOOLS}
 from anatomy_diff_operation import TOOL as ANATOMY_DIFF_TOOL, DELETE_TOOL as ANATOMY_DIFF_DELETE_TOOL
 from cilium_cidr_operation import TOOL as CILIUM_CIDR_TOOL, DELETE_TOOL as CILIUM_CIDR_DELETE_TOOL
 from network_native_mutations import BY_NAME as NETWORK_MUTATIONS
+from network_product_capability import TOOL as NETWORK_PRODUCT_TOOL
 from stalwart_admin import TOOLS as STALWART_ADMIN_TOOLS, BY_NAME as STALWART_ADMIN_BY_NAME
 
 GENERATED_PLUGIN_TOOLS = {
@@ -92,7 +94,7 @@ GENERATED_PLUGIN_TOOLS = {
 }
 PRIVILEGED_TOOLS = {*STALWART_ADMIN_BY_NAME, *MIHOMOS_BY_NAME, ANATOMY_DIFF_TOOL["name"], ANATOMY_DIFF_DELETE_TOOL["name"], CILIUM_CIDR_TOOL["name"], CILIUM_CIDR_DELETE_TOOL["name"], *NETWORK_MUTATIONS, "plugin.operation.read", "plugin.operation.http-check", *GENERATED_PLUGIN_TOOLS}
 
-WRITE_TOOLS = {"credentials.stalwart.authority.ensure", "credentials.stalwart.ensure", "credentials.webmail-session.ensure", "credentials.litellm-openoauth.project", "credentials.harbor-openoauth.project", "credentials.grafana-openoauth.project", "credentials.agent-federation-webhook.project", "credentials.agent-federation-collaboration-webhook.project", "credentials.ledger-postgrest.project", "harbor.openoauth.reconcile", "harbor.openoauth.identity-migrate", "node.ssh.exec", "kubectl.exec", "reconcile_control_plane_authentication_config", "kube.resource.apply", "kube.resource.patch", "kube.resource.delete", "workspace.index", "workspace.sync"}
+WRITE_TOOLS = {"credentials.stalwart.authority.ensure", "credentials.stalwart.ensure", "credentials.webmail-session.ensure", "credentials.litellm-openoauth.project", "credentials.harbor-openoauth.project", "credentials.grafana-openoauth.project", "credentials.agent-federation-webhook.project", "credentials.agent-federation-collaboration-webhook.project", "credentials.ledger-postgrest.project", "harbor.openoauth.reconcile", "harbor.openoauth.identity-migrate", "platform-root.access.apply", "node.ssh.exec", "kubectl.exec", "reconcile_control_plane_authentication_config", "kube.resource.apply", "kube.resource.patch", "kube.resource.delete", "workspace.index", "workspace.sync"}
 
 
 PRIVILEGED_TOOLS |= {"clusters.list", "clusters.resolve"}
@@ -110,6 +112,7 @@ REQUIRED = {
     "credentials.ledger-postgrest.project": ["credentialRef"],
     "credentials.agent-federation-webhook.project": ["credentialRef"],
     "credentials.agent-federation-collaboration-webhook.project": ["credentialRef"],
+    "platform-root.access.apply": ["profile", "digest"],
     "harbor.openoauth.identity-migrate": ["bindings"],
     **{f"kube.resource.{verb}": ["resource"] for verb in ("get", "list", "watch", "apply", "patch", "delete")},
 }
@@ -129,6 +132,7 @@ def tool_list(identity: Identity) -> list[dict[str, Any]]:
                        if name == "plugin.operation.http-check" else f"RE8CH typed operation {name}")
         result.append({"name": name, "description": description, "inputSchema": schema(properties, REQUIRED.get(name))})
     if writable:
+        result.append(NETWORK_PRODUCT_TOOL)
         result.extend(STALWART_ADMIN_TOOLS)
         result.extend(MIHOMOS_TOOLS)
         result.append(ANATOMY_DIFF_TOOL)
@@ -139,13 +143,27 @@ def tool_list(identity: Identity) -> list[dict[str, Any]]:
 
 
 @observation.observed_phase("cloud.auth")
-def authenticate(header: str) -> Identity | None:
+def authenticate(header: str, *, native_gitops: bool = False) -> Identity | None:
     if not header.startswith("Bearer "):
         return None
     token = header.removeprefix("Bearer ")
+    if native_gitops:
+        from native_gitops_auth import ISSUER as NATIVE_ISSUER, claimed_issuer, verify as verify_native
+        try:
+            native = verify_native(token)
+            return Identity(native["sub"], tuple(native["groups"]))
+        except ValueError:
+            if claimed_issuer(token) == NATIVE_ISSUER:
+                return None  # Never downgrade a rejected native identity to another realm.
     if SERVICE_TOKEN and token == SERVICE_TOKEN:
         return Identity("service:toolhive", (ADMIN_GROUP,))
     try:
+        encoded = token.split(".")[1]
+        token_claims = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
+        audience = token_claims.get("aud", [])
+        audiences = {audience} if isinstance(audience, str) else set(audience)
+        if OAUTH_AUDIENCE not in audiences:
+            return None
         request = urllib.request.Request(
             DEX_USERINFO,
             headers={
@@ -156,12 +174,6 @@ def authenticate(header: str) -> Identity | None:
         )
         with urllib.request.urlopen(request, timeout=5) as response:
             claims = json.load(response)
-        encoded = token.split(".")[1]
-        token_claims = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
-        audience = token_claims.get("aud", [])
-        audiences = {audience} if isinstance(audience, str) else set(audience)
-        if OAUTH_AUDIENCE not in audiences:
-            return None
         return Identity(str(claims["sub"]), tuple(claims.get("groups", [])))
     except Exception:
         return None
@@ -169,8 +181,11 @@ def authenticate(header: str) -> Identity | None:
 
 @observation.observed_phase("cloud.dispatch")
 def dispatch(service: CloudPlatform, name: str, args: dict[str, Any], identity: Identity, *, _bound=False) -> Any:
-    if name in WRITE_TOOLS | PRIVILEGED_TOOLS and ADMIN_GROUP not in identity.groups:
+    if (name in WRITE_TOOLS | PRIVILEGED_TOOLS or name == NETWORK_PRODUCT_TOOL["name"]) and ADMIN_GROUP not in identity.groups:
         raise OperationError("AUTHORIZATION_DENIED", name)
+    if name == NETWORK_PRODUCT_TOOL["name"]:
+        from network_product_capability import call
+        return call(service, args)
     if name == "clusters.list":
         return service.cluster_bindings().list()
     if name == "clusters.resolve":
@@ -231,6 +246,12 @@ def dispatch(service: CloudPlatform, name: str, args: dict[str, Any], identity: 
             raise OperationError("INVALID_ARGUMENT", "target overrides are forbidden")
         return service.project_agent_federation_collaboration_webhook_credential(
             args.get("credentialRef", ""), apply=args.get("apply", False), plan_hash=args.get("planHash", ""))
+    if name == "platform-root.access.apply":
+        if set(args) - {"profile", "digest", "apply", "planHash"} or not isinstance(args.get("apply", False), bool):
+            raise OperationError("INVALID_ARGUMENT", "only fixed profile, digest, boolean apply and planHash are accepted")
+        return service.apply_platform_root_access(
+            args.get("profile", ""), args.get("digest", ""), apply=args.get("apply", False),
+            plan_hash=args.get("planHash", ""))
     if name == "harbor.openoauth.reconcile":
         if set(args) - {"apply", "planHash"} or not isinstance(args.get("apply", False), bool):
             raise OperationError("INVALID_ARGUMENT", "only boolean apply and planHash are accepted")
@@ -374,7 +395,7 @@ class Handler(BaseHTTPRequestHandler):
             from transaction_api import ProtectedResumeDispatcher, reviewed_lock, MAX_BODY
             from transaction_oidc import verify, require_environment
             claims = None
-            identity = authenticate(self.headers.get("Authorization", ""))
+            identity = authenticate(self.headers.get("Authorization", ""), native_gitops=True)
             if identity is None or ADMIN_GROUP not in identity.groups or identity.subject == "service:toolhive":
                 try:
                     claims = verify(self.headers.get("Authorization", ""))
@@ -408,7 +429,7 @@ class Handler(BaseHTTPRequestHandler):
             from transaction_api import ProtectedResumeDispatcher, reviewed_lock, MAX_BODY
             from transaction_oidc import verify, require_environment
             claims = None
-            identity = authenticate(self.headers.get("Authorization", ""))
+            identity = authenticate(self.headers.get("Authorization", ""), native_gitops=True)
             if identity is None or ADMIN_GROUP not in identity.groups or identity.subject == "service:toolhive":
                 try:
                     claims = verify(self.headers.get("Authorization", ""))
@@ -418,7 +439,8 @@ class Handler(BaseHTTPRequestHandler):
             if size <= 0 or size > MAX_BODY:
                 return self.reply(413, {"error": "invalid_transaction_body_size"})
             body = json.loads(self.rfile.read(size))
-            if not isinstance(body, dict) or set(body) != {"inputs", "transactionDigest", "attempt"}:
+            if not isinstance(body, dict) or set(body) not in ({"inputs", "transactionDigest", "attempt"},
+                                                           {"inputs", "transactionDigest", "attempt", "verification"}):
                 raise ValueError("unsupported observation request")
             inputs = body["inputs"]
             validator = ProtectedResumeDispatcher(WORKSPACE_ROOT, None, self.server.service.cluster_bindings().resolve)
@@ -426,7 +448,11 @@ class Handler(BaseHTTPRequestHandler):
             if claims is not None:
                 require_environment(claims, provenance["environment"], provenance.get("workflow"))
             from transaction_consumer_runtime import collect
-            report = collect(self.server.service, inputs, body["transactionDigest"], body["attempt"])
+            if "verification" in body:
+                report = collect(self.server.service, inputs, body["transactionDigest"], body["attempt"],
+                                 verification=body["verification"], repository_root=WORKSPACE_ROOT)
+            else:
+                report = collect(self.server.service, inputs, body["transactionDigest"], body["attempt"])
             return self.reply(202 if report.get("pending") else 200, report)
         except ValueError:
             return self.reply(400, {"error": "invalid_transaction_consumer"})
@@ -466,7 +492,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(503, {"error": "transaction_store_unavailable"})
                 status, result = intake.request(self.path, body, claims)
                 return self.reply(status, result)
-            identity = authenticate(self.headers.get("Authorization", ""))
+            identity = authenticate(self.headers.get("Authorization", ""), native_gitops=True)
             if identity is None:
                 return self.reply(401, {"error": "unauthenticated"})
             # This host has no verified active-organization claim: Admin-only.
@@ -583,9 +609,30 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> None:
     observation.initialize("cloud-platform")
-    confidential_nodes = Path(os.getenv("NODE_INVENTORY_PATH", "/etc/re8ch-platform/infrastructure/compat-nodes.yaml"))
-    inventory = Inventory([confidential_nodes, ROOT / "inventory/devices.yaml", ROOT / "inventory/cloud-providers.yaml"])
-    service = CloudPlatform(inventory, OperationRunner(), kubeconfig=os.getenv("KUBECONFIG", "/etc/re8ch-platform/kubeconfig"), ssh_config=os.getenv("SSH_CONFIG", "/etc/re8ch-platform/ssh_config"))
+    service = None
+    if os.getenv("GITOPS_TRANSACTION_ROLE") == "journal":
+        # The durable journal has no node inventory, kubeconfig, SSH material or
+        # service-account token. Runtime reads stay behind the existing main API.
+        import sys
+        intent_path = str(WORKSPACE_ROOT / "operations/gitops-intent")
+        if intent_path not in sys.path:
+            sys.path.insert(0, intent_path)
+        from cloud_operations import Store
+        from release_transaction import Transactions
+        database = os.getenv("GITOPS_TRANSACTION_DATABASE", "")
+        if not database or not Path(database).is_absolute() or not Path(database).parent.is_dir():
+            raise RuntimeError("durable transaction journal storage is unavailable")
+        store = Store(Path(database))
+        try:
+            Transactions(store)  # Migrate the actual journal schema before readiness.
+        finally:
+            store.connection.close()
+        if not Path(database).is_file():
+            raise RuntimeError("durable transaction journal storage is unavailable")
+    else:
+        confidential_nodes = Path(os.getenv("NODE_INVENTORY_PATH", "/etc/re8ch-platform/infrastructure/compat-nodes.yaml"))
+        inventory = Inventory([confidential_nodes, ROOT / "inventory/devices.yaml", ROOT / "inventory/cloud-providers.yaml"])
+        service = CloudPlatform(inventory, OperationRunner(), kubeconfig=os.getenv("KUBECONFIG", "/etc/re8ch-platform/kubeconfig"), ssh_config=os.getenv("SSH_CONFIG", "/etc/re8ch-platform/ssh_config"))
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     server.service = service
     server.serve_forever()

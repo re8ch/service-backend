@@ -1,0 +1,15 @@
+{
+  "id": 47377616748,
+  "run_attempt": 1,
+  "head_sha": "6b832b03c9017f8492a9b27b3e6b60fbfc562831",
+  "head_branch": "main",
+  "event": "push",
+  "status": "completed",
+  "conclusion": "success",
+  "name": "tenant-go-release",
+  "path": ".github/workflows/tenant-go-release.yml",
+  "repository": {
+    "full_name": "re8ch/service-backend",
+    "id": 1367237854
+  }
+}

@@ -425,43 +425,6 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: github-actions-release-observer
-  namespace: cloud-disk
-rules:
-- apiGroups:
-  - ''
-  resources:
-  - configmaps
-  resourceNames:
-  - ssa-state-main-data-storage-cloud-disk
-  verbs:
-  - get
-- apiGroups:
-  - apps
-  resources:
-  - deployments
-  resourceNames:
-  - cloud-disk
-  verbs:
-  - get
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: github-actions-release-observer
-  namespace: cloud-disk
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: github-actions-release-observer
-subjects:
-- apiGroup: rbac.authorization.k8s.io
-  kind: Group
-  name: re8ch:credential-contract:node-observer
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: github-actions-release-observer
   namespace: codex-archive
 rules:
 - apiGroups:
@@ -1259,43 +1222,6 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: github-actions-release-observer
-  namespace: music-control
-rules:
-- apiGroups:
-  - ''
-  resources:
-  - configmaps
-  resourceNames:
-  - ssa-state-main-operations-ui-music-control
-  verbs:
-  - get
-- apiGroups:
-  - apps
-  resources:
-  - deployments
-  resourceNames:
-  - music-control
-  verbs:
-  - get
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: github-actions-release-observer
-  namespace: music-control
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: github-actions-release-observer
-subjects:
-- apiGroup: rbac.authorization.k8s.io
-  kind: Group
-  name: re8ch:credential-contract:node-observer
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: github-actions-release-observer
   namespace: nuclio
 rules:
 - apiGroups:
@@ -1383,6 +1309,7 @@ rules:
   resources:
   - deployments
   resourceNames:
+  - ops-lens
   - re8ch-fair-value-controller
   - re8ch-grafana
   - re8ch-grafana-postgresql
@@ -1521,8 +1448,6 @@ rules:
   resources:
   - configmaps
   resourceNames:
-  - ssa-state-main-commerce-billing-cluster-bootstrap
-  - ssa-state-main-data-storage-cluster-bootstrap
   - ssa-state-main-data-storage-ops
   - ssa-state-main-operations-ui-cluster-bootstrap
   - ssa-state-main-tenant-runtime-cluster-bootstrap

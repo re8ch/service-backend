@@ -17,7 +17,8 @@ from pathlib import Path
 
 import yaml
 
-from contract import ContractError, sanitized_summary, schema_digest, validate_document, validate_target
+from contract import (ContractError, sanitized_summary, schema_digest, validate_document, validate_target,
+                      failure_class, project_failure_receipt)
 from request_budget import initialize as initialize_budget, take as take_budget
 
 MAX_SCHEMA_BYTES = 4 * 1024 * 1024
@@ -144,18 +145,50 @@ def parse_document(raw: bytes) -> dict:
         return document
 
 
-def main() -> int:
+def emit(summary):
+    text = json.dumps(summary, separators=(",", ":"), sort_keys=True)
+    if summary.get("status") == "failed" and len(text.encode()) <= 4096:
+        try:
+            Path("/dev/termination-log").write_text(text)
+        except OSError:
+            pass  # Stdout remains the compatibility path outside Kubernetes.
+    print(text, flush=True)
+
+
+def record_failure(observation, exc):
+    if "errorClass" not in observation:
+        observation["errorClass"] = failure_class(exc)
+        observation["failureStage"] = observation["stage"]
+
+
+def receipt(observation, expected_schema):
+    return project_failure_receipt({"version": 1,
+        "stage": observation.get("failureStage", observation["stage"]),
+        "errorClass": observation.get("errorClass", "IncompleteReport"),
+        "engineStarted": observation["engineStarted"], "reportAvailable": observation["reportAvailable"],
+        "expectedSchemaSha256": expected_schema,
+        "observedSchemaSha256": observation.get("observedSchemaSha256")}, expected_schema)
+
+
+def execute(observation) -> int:
     target_name = os.environ["TARGET_NAME"]
     run_id = os.environ["RUN_ID"]
     mode = os.getenv("RUN_MODE", "read")
     seed = int(os.getenv("SEED", str(int(time.time()))))
+    observation["stage"] = "target_validation"
     target = validate_target(json.loads(os.environ["TARGET_JSON"]))
+    observation["expectedSchemaSha256"] = target["schema"]["sha256"]
+    observation["stage"] = "schema_fetch"
     raw = fetch_schema(target)
+    observation["stage"] = "schema_digest"
     digest = schema_digest(raw)
+    observation["observedSchemaSha256"] = digest
     if digest != target["schema"]["sha256"]:
         raise ContractError("schema digest drift")
+    observation["stage"] = "schema_validation"
     document = parse_document(raw)
     validate_document(document, target)
+    observation["stage"] = "operation_selection"
     configured = target["operations"]
     operation_ids = configured.get("readOperationIds", []) if mode == "read" else configured.get("mutationOperationIds", [])
     if mode == "mutation" and not operation_ids:
@@ -167,6 +200,7 @@ def main() -> int:
     report = None
     exit_code = 1
     audit_refs: list[str] = []
+    observation["stage"] = "budget"
     with scoped_budget_environment(), tempfile.TemporaryDirectory(prefix="re8ch-schemathesis-") as directory:
         limits = target.get("limits", {})
         reserved = sum(len(target.get("lifecycle", {}).get(key, [])) for key in ("cleanup", "reversal")) if mode == "mutation" else 0
@@ -187,6 +221,7 @@ def main() -> int:
         schema_path.write_text(json.dumps(document, separators=(",", ":"), sort_keys=True))
         try:
             if mode == "mutation":
+                observation["stage"] = "setup"
                 lifecycle["setup"] = "running"
                 lifecycle["setup"] = run_steps(target, "setup", variables)
             pattern = "^(?:" + "|".join(re.escape(item) for item in operation_ids) + ")$"
@@ -212,15 +247,24 @@ def main() -> int:
                 command += ["--exclude-checks", ",".join(excluded_checks)]
             if authorization := os.getenv("AUTHORIZATION"):
                 command += ["--header", "Authorization:" + authorization]
+            observation["stage"] = "engine"
             completed = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                        timeout=effective_timeout, check=False,
                                        env={**os.environ, "SCHEMATHESIS_HOOKS": "budget_hooks",
                                             "PYTHONPATH": str(Path(__file__).parent)})
+            observation["engineStarted"] = True
             exit_code = completed.returncode
+            if exit_code:
+                observation.update(errorClass="EngineExit", failureStage="engine")
+            observation["stage"] = "engine_report"
             if report_path.exists():
                 report = json.loads(report_path.read_text())
+                observation["reportAvailable"] = isinstance(report, dict)
             lifecycle["test"] = "passed" if exit_code == 0 else "failed"
-        except Exception:
+        except Exception as exc:
+            if isinstance(exc, subprocess.TimeoutExpired) and observation["stage"] == "engine":
+                observation["engineStarted"] = True
+            record_failure(observation, exc)
             # A write may already have succeeded. Preserve compensation status
             # even when setup, the subprocess, or report parsing fails. Never
             # print exception text, request data, or the command containing auth.
@@ -231,19 +275,54 @@ def main() -> int:
         finally:
             if mode == "mutation":
                 try:
+                    observation["stage"] = "reversal"
                     lifecycle["reversal"] = run_steps(target, "reversal", variables)
-                except Exception:
+                except Exception as exc:
+                    record_failure(observation, exc)
                     lifecycle["reversal"] = "failed"
                     exit_code = 1
                 try:
+                    observation["stage"] = "cleanup"
                     lifecycle["cleanup"] = run_steps(target, "cleanup", variables)
-                except Exception:
+                except Exception as exc:
+                    record_failure(observation, exc)
                     lifecycle["cleanup"] = "failed"
                     exit_code = 1
-    print(json.dumps(sanitized_summary(target=target_name, run_id=run_id, mode=mode, seed=seed,
+    observation["stage"] = "summary"
+    summary = sanitized_summary(target=target_name, run_id=run_id, mode=mode, seed=seed,
                                        schema_sha256=digest, exit_code=exit_code, report=report,
-                                       lifecycle=lifecycle, audit_refs=audit_refs), separators=(",", ":"), sort_keys=True))
-    return exit_code
+                                       lifecycle=lifecycle, audit_refs=audit_refs)
+    if summary["status"] == "failed":
+        if "errorClass" not in observation:
+            observation.update(errorClass="IncompleteReport", failureStage="engine_report")
+        summary["failureEvidence"] = receipt(observation, digest)
+    emit(summary)
+    return exit_code if exit_code else (0 if summary["status"] == "passed" else 1)
+
+
+def main() -> int:
+    observation = {"stage": "initialization", "engineStarted": False, "reportAvailable": False}
+    try:
+        return execute(observation)
+    except Exception as exc:
+        record_failure(observation, exc)
+        # A bound v1 failure is possible before the engine exists. Do not turn
+        # zero synthetic counters into a claim that it ran or checked cases.
+        expected = observation.get("expectedSchemaSha256")
+        if expected is None:
+            try:
+                expected = json.loads(os.environ.get("TARGET_JSON", "{}"))["schema"]["sha256"]
+            except (ValueError, KeyError, TypeError):
+                expected = None
+        if not isinstance(expected, str) or not re.fullmatch(r"[a-f0-9]{64}", expected):
+            emit({"version": 1, "status": "failed", "reason": failure_class(exc)})
+            return 1
+        summary = sanitized_summary(target=os.environ.get("TARGET_NAME", "unknown"),
+            run_id=os.environ.get("RUN_ID", "unknown"), mode=os.getenv("RUN_MODE", "read"), seed=0,
+            schema_sha256=expected, exit_code=1, report=None, lifecycle={}, audit_refs=[])
+        summary["failureEvidence"] = receipt(observation, expected)
+        emit(summary)
+        return 1
 
 
 if __name__ == "__main__":

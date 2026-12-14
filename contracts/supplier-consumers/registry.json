@@ -1,0 +1,95 @@
+{
+  "apiVersion": "delivery.re8ch.com/supplier-consumers/v1alpha1",
+  "kind": "SupplierConsumerRegistry",
+  "suppliers": {
+    "8i": {
+      "name": "8i",
+      "repository": "8iops/agent-gitops",
+      "domain": "agent-runtime",
+      "migration": {
+        "state": "independent-repository"
+      },
+      "interfaceRef": {
+        "revision": "23fdd191b4ddc3186192ab2199324143e70f576e",
+        "path": "modules/8i/installation.schema.json"
+      }
+    },
+    "biziops": {
+      "name": "biziops",
+      "repository": "biziops/identity-gitops",
+      "domain": "identity-access",
+      "migration": {
+        "state": "independent-repository",
+        "previousRepository": "re8ch/identity-gitops"
+      },
+      "interfaceRef": {
+        "revision": "64d51a12fe4f182d93a517b3c5baa58e38c082c6",
+        "path": "api/identity/source-lock.json"
+      }
+    },
+    "strata-silica": {
+      "name": "Strata Silica",
+      "repository": "strata-silica/storage-gitops",
+      "domain": "storage",
+      "migration": {
+        "state": "independent-repository"
+      },
+      "interfaceRef": {
+        "revision": "614701c06e49559b4132481f4b89a7d9dcd3f899",
+        "path": "schemas/storage-installation.schema.json"
+      }
+    }
+  },
+  "consumers": {
+    "re8ch": {
+      "suppliers": {
+        "8i": {
+          "configurationRef": "modules/8i/components/customers/re8ch.json",
+          "configurationCustody": "supplier-legacy-pending-extraction",
+          "deliveryState": "legacy-pending-explicit-handoff",
+          "acceptance": "customer-functional-probe-required"
+        },
+        "biziops": {
+          "configurationRef": "api/identity/source-lock.json",
+          "configurationCustody": "supplier-owned-service-customer-api-binding",
+          "deliveryState": "external-supplier-authority",
+          "acceptance": "customer-functional-probe-required"
+        },
+        "strata-silica": {
+          "configurationRef": "customers/customers.json",
+          "configurationCustody": "supplier-service-installation;customer-infrastructure-invitation",
+          "deliveryState": "invited-supplier-runtime-pending",
+          "acceptance": "scoped-execution-receipt-and-independent-functional-observation",
+          "tenantRequired": false
+        }
+      }
+    },
+    "re8ch-atlantic": {
+      "suppliers": {
+        "8i": {
+          "configurationRef": "modules/8i/components/customers/atlantic.json",
+          "configurationCustody": "supplier-legacy-pending-extraction",
+          "deliveryState": "independent-reconciler-pending",
+          "acceptance": "customer-functional-probe-required"
+        }
+      }
+    }
+  },
+  "dataBoundary": {
+    "publicAllowed": [
+      "product-code",
+      "schema",
+      "synthetic-fixture",
+      "opaque-reference",
+      "sanitized-aggregate"
+    ],
+    "customerPrivate": [
+      "instance-configuration",
+      "identity-mapping",
+      "business-data",
+      "credential-values"
+    ],
+    "extractionState": "planned-reviewed-inventory"
+  },
+  "activation": "declaration-only-no-runtime-grant"
+}

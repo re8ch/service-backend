@@ -12,3 +12,6 @@ contracts/infrastructure/trust/
 clusters/re8ch/components/ai-operations/nodes.json
 clusters/re8ch/components/ai-operations/ssh_config.template
 .re8ch/task-context.json
+
+# Public, checksum-verified GitOps CLI Actions cache only.
+.gitops-cli-cache/

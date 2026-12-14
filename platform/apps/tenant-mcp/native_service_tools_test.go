@@ -18,6 +18,9 @@ func TestNativeServiceToolPublicationIsReadOnly(t *testing.T) {
 		{"pg_re8ch", "create_migration", false},
 		{"grafana", "search_dashboards", true},
 		{"grafana", "update_dashboard", false},
+		{"ops_lens", "get_correlations", true},
+		{"ops_lens", "search_root_cause", true},
+		{"ops_lens", "generate_alert_rule", true},
 	} {
 		if got := nativeServiceToolAllowed(tc.backend, tc.name); got != tc.want {
 			t.Fatalf("nativeServiceToolAllowed(%q, %q) = %v, want %v", tc.backend, tc.name, got, tc.want)
@@ -86,5 +89,12 @@ func TestLegacyGrafanaToolsUseMonitoringCompatibilityMetadata(t *testing.T) {
 		if strings.Contains(presentation.Description, "service://admin") {
 			t.Fatalf("%s description exposes an internal administrator service reference", test.name)
 		}
+	}
+}
+
+func TestOpsLensToolsArePresentedAsMetricAnalysis(t *testing.T) {
+	presentation := nativeServicePresentation("ops_lens", "get_peer_comparison", "provider description")
+	if presentation.Title != "Analyze metrics get peer comparison" || !strings.HasSuffix(presentation.Description, "provider description") {
+		t.Fatalf("unexpected ops-lens presentation: %+v", presentation)
 	}
 }

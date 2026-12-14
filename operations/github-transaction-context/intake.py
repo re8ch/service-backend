@@ -25,6 +25,7 @@ query($owner: String!, $repo: String!, $number: Int!, $projectOwner: String!, $p
   repository(owner: $owner, name: $repo) {
     issue(number: $number) {
       id number title body issueType { name }
+      labels(first:100) { nodes { name } }
       comments(last: 50) { nodes { body } }
       projectItems(first: 20) {
         nodes {
@@ -43,7 +44,7 @@ query($owner: String!, $repo: String!, $number: Int!, $projectOwner: String!, $p
   }
   organization(login: $projectOwner) {
     projectV2(number: $project) {
-      id
+      id number title url
       fields(first: 50) {
         nodes {
           ... on ProjectV2Field { id name dataType }
@@ -154,7 +155,16 @@ def reconcile(
     today: dt.date,
     project_owner: str | None = None,
     project_number: int = PROJECT_NUMBER,
-) -> None:
+    *, optional_project_fields: bool = False,
+    verify: bool = False, preserve_existing_type: bool = False,
+    expected_project_id: str | None = None,
+    allowed_project_ids: set[str] | None = None,
+    allowed_project_numbers: set[int] | None = None,
+    expected_project_label: str | None = None,
+    allowed_project_labels: set[str] | None = None,
+) -> dict[str, Any] | None:
+    if optional_project_fields and not verify:
+        raise ValueError("optional Project bindings require native read-back")
     owner, repo = repository.split("/", 1)
     project_owner = project_owner or owner
     data = request(token, QUERY, {
@@ -165,9 +175,45 @@ def reconcile(
     project = data["organization"]["projectV2"]
     if not issue or not project:
         raise RuntimeError("Issue or approved Project was not found")
+    if expected_project_id and project["id"] != expected_project_id:
+        raise RuntimeError("native Project does not match the repository declaration")
+    def verify_parity(value: dict, *, require_membership: bool) -> None:
+        allowed = [node for node in value["projectItems"]["nodes"]
+                   if (node["project"].get("owner") or {}).get("login") == project_owner
+                   and (node["project"]["id"] in (allowed_project_ids or {project["id"]})
+                        or node["project"]["number"] in (allowed_project_numbers or set()))]
+        if len(allowed) > 1 or any(node["project"]["id"] != project["id"] for node in allowed):
+            raise RuntimeError("Issue has conflicting approved Project memberships; preserve its context")
+        if require_membership and len(allowed) != 1:
+            raise RuntimeError("native Project membership read-back is incomplete")
+        if expected_project_label:
+            labels = {node["name"] for node in value.get("labels", {}).get("nodes", [])}
+            if labels & (allowed_project_labels or {expected_project_label}) != {expected_project_label}:
+                raise RuntimeError("Issue requirement label does not match its selected Project")
+    if verify:
+        verify_parity(issue, require_membership=False)
 
     issue_types = {node["name"]: node["id"] for node in data["repository"]["issueTypes"]["nodes"]}
     selected_type = native_issue_type(work_type(issue.get("body") or ""))
+    if preserve_existing_type and issue.get("issueType"):
+        selected_type = issue["issueType"]["name"]
+    fields = {node["name"]: node for node in project["fields"]["nodes"] if node.get("name")}
+    desired = desired_fields(issue.get("body") or "", today)
+    present_item = next((node for node in issue["projectItems"]["nodes"]
+                         if node["project"]["id"] == project["id"]), None)
+    present_values = current_fields(present_item or {})
+    supported = {}
+    for name, value in desired.items():
+        if present_values.get(name):
+            supported[name] = value
+            continue
+        field = fields.get(name)
+        if (not field or ("options" not in field and field.get("dataType") != "DATE")
+                or ("options" in field and value not in {option["name"] for option in field["options"]})):
+            if optional_project_fields:
+                continue
+            raise RuntimeError(f"approved Project does not provide the required binding: {name}")
+        supported[name] = value
     if (issue.get("issueType") or {}).get("name") != selected_type:
         mutation(token, "mutation($id:ID!,$type:ID!){updateIssue(input:{id:$id,issueTypeId:$type}){issue{id}}}", id=issue["id"], type=issue_types[selected_type])
 
@@ -181,8 +227,7 @@ def reconcile(
         item = result["addProjectV2ItemById"]["item"]
 
     existing = current_fields(item)
-    fields = {node["name"]: node for node in project["fields"]["nodes"] if node.get("name")}
-    for name, value in desired_fields(issue.get("body") or "", today).items():
+    for name, value in supported.items():
         if existing.get(name):
             continue
         field = fields[name]
@@ -193,9 +238,35 @@ def reconcile(
             field_value = {"date": value}
         mutation(token, "mutation($project:ID!,$item:ID!,$field:ID!,$value:ProjectV2FieldValue!){updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,fieldId:$field,value:$value}){projectV2Item{id}}}", project=project["id"], item=item["id"], field=field["id"], value=field_value)
 
+    if verify:
+        fresh = request(token, QUERY, {
+            "owner": owner, "repo": repo, "number": number,
+            "projectOwner": project_owner, "project": project_number,
+        })["repository"]["issue"]
+        if not isinstance(fresh, dict):
+            raise RuntimeError("native Issue read-back is unavailable")
+        verify_parity(fresh, require_membership=True)
+        actual = next((node for node in fresh["projectItems"]["nodes"]
+                       if node["project"]["id"] == project["id"]
+                       and node["project"]["number"] == project_number
+                       and (node["project"].get("owner") or {}).get("login") == project_owner), None)
+        if ((fresh.get("issueType") or {}).get("name") != selected_type or actual is None
+                or any(not current_fields(actual).get(name) for name in supported)):
+            raise RuntimeError("native Issue type, Project membership or field read-back is incomplete")
+
     already_commented = any(MARKER in node.get("body", "") for node in issue["comments"]["nodes"])
     if not already_commented:
-        mutation(token, "mutation($subject:ID!,$body:String!){addComment(input:{subjectId:$subject,body:$body}){commentEdge{node{id}}}}", subject=issue["id"], body=next_action(issue))
+        comment = next_action(issue)
+        if optional_project_fields:
+            comment = (f"{MARKER}\nNative Issue type and Project [{project['title']}]({project['url']}) "
+                       "were read back. The repository permits optional Project fields; only existing supported "
+                       "bindings were filled, and no field schema was created. Delivery and runtime acceptance remain pending.")
+        mutation(token, "mutation($subject:ID!,$body:String!){addComment(input:{subjectId:$subject,body:$body}){commentEdge{node{id}}}}", subject=issue["id"], body=comment)
+    if verify:
+        return {"verified": True, "issueType": selected_type,
+                "project": {"id": project["id"], "number": project_number, "owner": project_owner,
+                            "title": project["title"], "url": project["url"]},
+                "verifiedFields": sorted(supported), "optionalProjectFields": optional_project_fields}
 
 
 def scan(

@@ -21,7 +21,7 @@ class ExistingRunner(Runner):
                 if self.fault in {'deleted-after-get','version-changed'}:
                     return subprocess.CompletedProcess(argv,1,'','resourceVersion precondition failed')
                 self.written=True
-            return subprocess.CompletedProcess(argv,0,'','')
+            return subprocess.CompletedProcess(argv,0,json.dumps(item),'')
         return super().__call__(argv,**kwargs)
 
 def fixture(tmp_path):
@@ -100,7 +100,7 @@ class MovingVersionRunner(Runner):
                 return subprocess.CompletedProcess(argv, 1, '', 'error: Operation cannot be fulfilled on deployments.apps "demo": the object has been modified; please apply your changes to the latest version and try again')
             if '--dry-run=server' not in argv:
                 self.writes += 1
-            return subprocess.CompletedProcess(argv, 0, '', '')
+            return subprocess.CompletedProcess(argv, 0, json.dumps(item), '')
         return super().__call__(argv, **kwargs)
 
 

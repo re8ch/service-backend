@@ -32,7 +32,7 @@ def test_existing_server_routes_authenticate_and_use_request_connections(tmp_pat
     identities = {'Bearer admin': server_module.Identity('human', (server_module.ADMIN_GROUP,)),
                   'Bearer observer': server_module.Identity('observer', ()),
                   'Bearer service': server_module.Identity('service:toolhive', (server_module.ADMIN_GROUP,))}
-    monkeypatch.setattr(server_module, 'authenticate', identities.get)
+    monkeypatch.setattr(server_module, 'authenticate', lambda header, **kwargs: identities.get(header))
     httpd = ThreadingHTTPServer(('127.0.0.1', 0), server_module.Handler)
     httpd.transaction_api_factory = lambda: TransactionAPI(db)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
@@ -179,7 +179,7 @@ def test_journal_observer_hop_calls_existing_main_route_with_original_workflow_p
             raise ValueError('workflow identity verification failed')
         return claims
     monkeypatch.setattr(transaction_oidc, 'verify', verified)
-    monkeypatch.setattr(server_module, 'authenticate', lambda _: None)
+    monkeypatch.setattr(server_module, 'authenticate', lambda _, **kwargs: None)
     monkeypatch.setattr(ProtectedResumeDispatcher, 'validate_inputs',
                         lambda *args: ('', {'environment': claims['environment']}, ''))
     import transaction_api

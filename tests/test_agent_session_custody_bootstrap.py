@@ -21,7 +21,7 @@ def test_custody_runtime_read_grants_are_exact_and_never_list_secrets():
     docs = list(yaml.safe_load_all((BOOTSTRAP / "resources.yaml").read_text()))
     assert [d["kind"] for d in docs] == ["Role", "RoleBinding", "Role", "RoleBinding"]
     assert docs[0]["rules"] == [{"apiGroups": ["tenancy.re8ch.com"], "resources": ["tenantserviceinstances"],
-                                "resourceNames": ["centurion-aurora", "centurion-eclipse"], "verbs": ["get"]}]
+                                "resourceNames": json.loads((ROOT / "operations/releases/agent-runtime-metadata-read.json").read_text())["newRules"][0]["resourceNames"], "verbs": ["get"]}]
     assert docs[2]["rules"] == [{"apiGroups": [""], "resources": ["secrets"],
                                 "resourceNames": ["cube-recovery-secret"], "verbs": ["get"]}]
     for binding in (docs[1], docs[3]):

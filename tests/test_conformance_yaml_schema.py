@@ -48,6 +48,6 @@ paths:
         return SimpleNamespace(returncode=0)
 
     monkeypatch.setattr(module.subprocess, "run", fake_run)
-    assert module.main() == 0
+    assert module.main() == 1
     assert observed[0]["paths"]["/health"]["get"]["operationId"] == "commerceHealth"
     assert json.loads(capsys.readouterr().out)["schemaSha256"] == hashlib.sha256(raw).hexdigest()

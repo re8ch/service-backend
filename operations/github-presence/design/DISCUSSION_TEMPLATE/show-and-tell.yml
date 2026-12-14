@@ -1,0 +1,40 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Show how you run this project. Posts in this category can appear on the product website, so leave out anything private.
+  - type: textarea
+    id: what
+    attributes:
+      label: What you built
+      description: One or two sentences first, then the detail. Diagrams, tables and screenshots of results are welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Setup
+      description: Versions, cluster size and the configuration that matters.
+    validations:
+      required: false
+  - type: textarea
+    id: lessons
+    attributes:
+      label: What you learned
+      description: What worked, what did not, and what you would change in the project.
+    validations:
+      required: false
+  - type: input
+    id: link
+    attributes:
+      label: Link
+      description: Repository, post or demo, if public.
+    validations:
+      required: false
+  - type: checkboxes
+    id: public
+    attributes:
+      label: Publishing
+      options:
+        - label: This post contains no secrets, customer names or private addresses, and may be shown on the product website.
+          required: true

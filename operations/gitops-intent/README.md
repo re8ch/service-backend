@@ -31,6 +31,51 @@ the current accepted-state sequence and signed history before pulling the
 immutable artifact. It never rebuilds current `main` as a substitute for the
 requested rollback, and bounded Cloud SSA remains the only cluster writer.
 
+## Ephemeral browser login
+
+Use the dedicated public GoTrue CLI client and your normal administrator login.
+On macOS, `--existing-browser` opens a tab in an already running Chrome window;
+it refuses to start a browser or create a window. Omit that option to use the
+normal default-browser opener.
+
+```sh
+operations/gitops-intent/gitops login --existing-browser -- transaction status txn_<digest>
+operations/gitops-intent/gitops login --existing-browser -- transaction resume txn_<digest> \
+  --digest sha256:<transaction-digest> --idempotency-key <stable-request-key>
+```
+
+The issuer is `https://db-rw.re8ch.com/auth/v1`; `auth.re8ch.com` is its
+existing User Hub login and consent UI. The adapter uses PKCE S256 and a fresh
+random state/verifier. GoTrue requires an exact registered redirect, so it binds
+only `127.0.0.1:43821/callback/gitops`; an occupied port fails without selecting
+another callback. It requests only `openid`, with no offline access.
+
+The fixed native client is `2892bd14-c8f5-5c34-8eff-dddc446e55f5`.
+Its access-token hook preserves `aud=authenticated` for GoTrue/PostgREST
+compatibility and adds a signed `resource_audience` of
+`https://operate.tools.re8ch.com/v1/gitops` and `token_use=access` only for that
+client. The existing signature-verifying identity RPC also checks the real
+OAuth session and current platform-administrator membership; neither generic
+DB tokens nor ID tokens can authorize these commands. These tokens are accepted
+only at transaction/observation/consumer and fixed dispatch routes, not general
+MCP or Kubernetes endpoints. The legacy client/issuer remains compatible there.
+
+The access token lasts about five minutes and is passed only in memory as
+`GITOPS_TOKEN` to the fixed intent client child process. It is never printed,
+placed in command arguments, written to a file or clipboard, or exported to the
+parent shell; refresh tokens are discarded. Nothing is cached between commands.
+The environment of the child is still visible to privileged local processes;
+run this on your trusted workstation and close the login window afterward.
+
+The default API origin is `https://operate.tools.re8ch.com`.
+`GITOPS_CLOUD_URL`, when set for this adapter, must name that reviewed HTTPS
+origin (no userinfo, extra port, query or path). Additional hosts require an
+explicit reviewed allowlist change. Redirects and inherited HTTP proxies are
+disabled for credential-bearing requests. The adapter can run only existing
+intent commands, never an arbitrary executable. Login expires after ten
+minutes; interruption, denial and timeout close the callback listener. A resume
+request asks for the existing protected workflow approval and does not bypass it.
+
 ## Resumable transaction protocol
 
 `Coordinator.transactions` extends the existing SQLite connection with an
@@ -70,8 +115,10 @@ verification job. It checks unchanged flat source and the original cosign
 workflow SHA, then enters the original protected execute Environment. Reuse does
 not render, build, push, sign or request a second compile/sign approval. API resume
 cannot select reset, takeover, an arbitrary workflow, source or mutable tag.
-Unified release remains an existing separate delivery path and is not a supported
-transaction dispatcher target in this implementation.
+Unified release transaction dispatch is supported only for the reviewed
+`api-conformance-runner-projection` sandbox contract, preserving its original
+workflow signer, protected Environment and executor authority. Other unified
+contracts remain outside this opt-in transaction path.
 
 The compiler reads the selected reviewed graph from
 `operations/releases/transaction-closures/{releaseId}.json`, with exactly
@@ -135,3 +182,14 @@ uv run --no-project --with pyyaml --with jsonschema --with pytest \
 The recovery test asserts one signing stage across two attempts, and the
 concurrency test uses independent SQLite connections. These are local protocol
 measurements, not production deployment latency or cluster fencing evidence.
+
+Completed sandbox transactions accept `transaction resume` as a verified no-op only
+when the accepted artifact and owned projection still match. A consumer proof
+keeps its original timestamp and expires after 60 seconds. If a fresh probe is
+needed, the journal reserves one verification Run per idempotency key through
+the existing conformance controller; execution attempts and approvals stay fixed.
+`disposition: verification-pending` means verification is incomplete. Read
+`noopVerification.state`, `elapsedSeconds` and blockers in status; poll a known
+Pending request with the same key. OutcomeUnknown, drift or HTTP409 requires
+inspection and must not trigger an automatic new key or execution retry. Only
+`disposition: no-op` proves completion. Different keys are not coalesced.

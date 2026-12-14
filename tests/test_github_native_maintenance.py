@@ -37,7 +37,7 @@ def test_dependabot_updates_are_bounded_and_grouped():
     assert config["version"] == 2
     for item in config["updates"]:
         assert item["schedule"]["interval"] == "weekly"
-        assert item["open-pull-requests-limit"] <= 5
+        assert item["open-pull-requests-limit"] == 1
         assert item["groups"]
         assert set(item["labels"]) == {"dependencies", "automation/dependabot"}
 

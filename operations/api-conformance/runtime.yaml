@@ -123,7 +123,10 @@ spec:
       rules: {dns: [{matchPattern: '*'}]}
   - toFQDNs: [{matchName: api.github.com}]
     toPorts: [{ports: [{port: "443", protocol: TCP}]}]
-  - toEntities: [host]
+  - toEndpoints:
+    - matchLabels:
+        'k8s:io.kubernetes.pod.namespace': egress-fabric
+        'k8s:app.kubernetes.io/name': identity-egress
     toPorts: [{ports: [{port: "17893", protocol: TCP}]}]
 ---
 # Clone only the existing shared-runtime pull credential through the established

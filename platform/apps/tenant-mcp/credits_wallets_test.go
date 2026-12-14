@@ -28,8 +28,8 @@ func TestCreditsWalletsUseCallerToken(t *testing.T) {
 		switch r.URL.Path {
 		case "/rpc/credits_wallets":
 			requested = true
-			writeJSON(w, http.StatusOK, map[string]any{"wallets": []map[string]any{{"ownerKind": "personal", "balance": 42}}})
-		case "/rpc/upsert_my_codex_session_agent":
+			writeJSON(w, http.StatusOK, map[string]any{"wallets": []map[string]any{{"ownerKind": "personal", "balance": "9223372036854775807", "unit": "CREDITS"}}})
+		case "/rpc/upsert_my_codex_session_agent", "/rpc/upsert_my_session_agent", "/rpc/record_my_agent_activity":
 			writeJSON(w, http.StatusOK, map[string]any{"agent_ref": "codex-fixture"})
 		default:
 			t.Errorf("wallet RPC used unexpected path %q", r.URL.Path)
@@ -47,7 +47,7 @@ func TestCreditsWalletsUseCallerToken(t *testing.T) {
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	response := httptest.NewRecorder()
 	s.handler().ServeHTTP(response, req)
-	if response.Code != http.StatusOK || !requested || !strings.Contains(response.Body.String(), `"balance":42`) {
+	if response.Code != http.StatusOK || !requested || !strings.Contains(response.Body.String(), `"balance":"9223372036854775807"`) {
 		t.Fatalf("wallets were not returned through caller-scoped RPC: status=%d body=%s", response.Code, response.Body.String())
 	}
 }

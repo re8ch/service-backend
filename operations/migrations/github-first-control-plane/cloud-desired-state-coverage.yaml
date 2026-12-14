@@ -84,7 +84,6 @@ spec:
       currentAuthorities:
         - clusters/re8ch/secrets
         - clusters/re8ch/flux-system
-        - clusters/re8ch/flux-federation/secrets
       evidence:
         filesContainingSecrets: 67
         sopsEncryptedFiles: 54
@@ -98,7 +97,6 @@ spec:
         - clusters/re8ch/charts
         - clusters/re8ch/components
         - clusters/re8ch/domains
-        - clusters/re8ch/domain-sources
       evidence:
         filesWithNonDigestImages: 115
         filesWithLatestImages: 6

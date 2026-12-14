@@ -27,6 +27,12 @@
         "chore(gitops): promote attested domain OCI digests"
       ],
       "reason": "reviewed domain promotion branch predates the assigned factor Issue"
+    },
+    {
+      "authors": ["app/re8ch-enterprise-delivery", "re8ch-enterprise-delivery", "re8ch-enterprise-delivery[bot]"],
+      "headPrefix": "codex/agent-operating-rules",
+      "titlePrefixes": ["docs(agents): sync owner approval rules"],
+      "reason": "generated agent-rules block from contracts/agent-operating-rules (#4625)"
     }
   ]
 }

@@ -22,6 +22,13 @@ MATERIALIZE_SPEC = importlib.util.spec_from_file_location(
 materialize = importlib.util.module_from_spec(MATERIALIZE_SPEC)
 MATERIALIZE_SPEC.loader.exec_module(materialize)
 
+@pytest.fixture(autouse=True)
+def legacy_unowned_metadata(monkeypatch):
+    # Legacy executor fakes predate ownership preflights; their objects are unowned.
+    # Dedicated ownership tests exercise both owned/refused and actual live reads.
+    monkeypatch.setattr(executor.Executor, "_network_owner_read", lambda self, args, body: "{}")
+
+
 NOW = dt.datetime(2026, 10, 23, tzinfo=dt.timezone.utc)
 
 
@@ -188,6 +195,9 @@ class Runner:
         self.calls.append((argv, kwargs.get("input")))
         if self.conflict and "--dry-run=server" in argv and "--force-conflicts" not in argv:
             return subprocess.CompletedProcess(argv, 1, "", "field manager conflict")
+        if argv[:2] == ["kubectl", "apply"]:
+            body=json.loads(kwargs["input"]);body["metadata"].setdefault("uid","fixture-uid")
+            return subprocess.CompletedProcess(argv,0,json.dumps(body),"")
         if argv[:2] == ["kubectl", "get"]:
             body = self.live or {"metadata": {"generation": 2}, "spec": {"replicas": 1},
                                  "status": {"observedGeneration": 2, "availableReplicas": 1}}
@@ -259,6 +269,7 @@ def test_reconcile_dry_runs_applies_persists_and_is_idempotent(tmp_path):
     assert "--field-manager=re8ch-release/demo" in apply_calls[1][0]
     persisted = json.loads((tmp_path / "state/state/demo.json").read_text())
     assert persisted["inventory"] == ["apps/Deployment/demo/demo"]
+    assert persisted["objectRefs"][0]["uid"] == "fixture-uid"
     assert persisted["bundleReference"] == "oci://registry.example/releases/demo"
     assert persisted["payloadDigest"] == operation["bundle"]["payloadDigest"]
     count = len(runner.calls)
@@ -618,6 +629,9 @@ spec:
             assert evidence.read(key, subject="test", tenant=None, operator=True)["admission"] == "pending"
             if deny:
                 return subprocess.CompletedProcess(argv, 1, "", "forbidden: sensitive raw diagnostic")
+        if argv[:2]==["kubectl","apply"]:
+            obj=json.loads(kwargs["input"]);obj["metadata"]["uid"]="fixture-job-uid"
+            return subprocess.CompletedProcess(argv,0,json.dumps(obj),"")
         return subprocess.CompletedProcess(argv, 0, "{}", "")
     instance = executor.Executor(runner=run, now=lambda: NOW)
     instance.apply_only = True
@@ -1151,3 +1165,38 @@ def test_blocked_reset_does_not_bypass_authorization(tmp_path, fault):
         instance.reconcile(value, reset, bundle_path, tmp_path / 'state')
     assert store.state() == before
     assert not any(call[0][0] == 'kubectl' for call in runner.calls)
+
+
+def test_first_rejected_execution_persists_failure_without_inventing_accepted_state(tmp_path):
+    _, operation, _ = prepare(tmp_path)
+    root = tmp_path / 'executor-state'
+    result = executor.cli_failure_result(operation, NOW.isoformat(),
+                                        executor.Rejected('field manager conflict fixture-secret'))
+    result_path = tmp_path / 'result.json'
+    result_path.write_text(json.dumps(result))
+    cm = tmp_path / 'state-cm.json'
+    cm.write_text(json.dumps({'metadata': {'name': 'ssa-state-demo', 'namespace': 'auth',
+                                          'resourceVersion': '73'}, 'data': {}}))
+    patch_path = tmp_path / 'state-patch.json'
+    materialize.state_patch(cm, root, 'demo', result_path, patch_path)
+    patch = json.loads(patch_path.read_text())
+    assert patch['metadata']['resourceVersion'] == '73'
+    assert set(patch['data']) == {'last-result.json'}
+    assert json.loads(patch['data']['last-result.json']) == result
+    assert not (root / 'state/demo.json').exists()
+    assert 'fixture-secret' not in json.dumps(patch)
+
+
+def test_repeated_ssa_receipts_cannot_replace_bound_uid():
+    item={"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"demo","namespace":"demo"}}
+    calls=[]
+    def run(argv,**kwargs):
+        obj=json.loads(kwargs["input"]);obj["metadata"]["uid"]="first" if not calls else "replacement"
+        calls.append(obj)
+        return subprocess.CompletedProcess(argv,0,json.dumps(obj),"")
+    instance=executor.Executor(runner=run)
+    instance.apply([item],"reviewed",False)
+    assert executor.object_ref(item)["uid"]=="first"
+    with pytest.raises(executor.Rejected,match="server object identity"):
+        instance.apply([item],"reviewed",False)
+    assert item["metadata"]["uid"]=="first"

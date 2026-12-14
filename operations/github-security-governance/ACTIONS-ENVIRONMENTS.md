@@ -46,7 +46,7 @@ baseline does not weaken or bypass the existing gate.
 | --- | --- |
 | Pages or preview | Explicit publication branch; no production secret; admin bypass may remain when documented |
 | Production application | Protected/default or explicit release refs; least-privilege secrets; reviewer decision based on blast radius |
-| Tier 3 executor | Exact reviewed ref policy, required reviewer or narrow App gate, admin bypass disabled by default, immutable artifact/revision evidence |
+| Tier 3 executor | Exact reviewed ref policy, no human reviewer (validation and compile-sign jobs before the gated job are the gate), admin bypass disabled by default, immutable artifact/revision evidence |
 | Tier 3 reconciler | Exact main/release ref policy, no arbitrary dispatch input, admin bypass disabled by default, runtime readback required |
 | Recovery | Manual trigger, incident/approval evidence, protected ref, bounded credentials, explicit post-recovery revocation |
 
@@ -54,6 +54,16 @@ An Environment with neither protection rules nor a deployment branch policy is
 unprotected regardless of its name. `can_admins_bypass` is an explicit risk
 decision, not a convenience default. Environment changes use one canary at a
 time because a wrong ref rule can stop production delivery.
+
+## Human reviewers
+
+Owner decision 2026-12-11: deployment Environments carry no human reviewer
+rule anywhere in the enterprise. `operations/github-environment-gates/policy.json`
+declares this and the `Environment gates` workflow applies it with the
+Enterprise Governance App on every change to that path and daily, keeping each
+Environment's wait timer, admin-bypass setting and deployment ref policy. An
+Environment without a ref policy is restricted to its default branch when its
+reviewer rule is removed. Exceptions go in `keepHumanReview` with a reason.
 
 ## Maintenance
 

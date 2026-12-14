@@ -1,0 +1,1259 @@
+{
+  "identityRole": "member",
+  "runtimeRole": "operator",
+  "tenantFixture": {
+    "apiVersion": "tenancy.re8ch.com/v1alpha1",
+    "kind": "Tenant",
+    "metadata": {
+      "name": "${TENANT}",
+      "labels": {
+        "testing.re8ch.com/purpose": "native-api-acceptance"
+      }
+    },
+    "spec": {
+      "displayName": "Disposable native API acceptance",
+      "lifecycle": "Active",
+      "deletionPolicy": "RevokeThenDelete",
+      "hostingMode": "platform-managed",
+      "byocAllowed": false,
+      "namespacePolicy": {
+        "defaultNamespace": "${TENANT}-default",
+        "allowedPrefixes": [
+          "${TENANT}-"
+        ],
+        "maxNamespaces": 2,
+        "allowCreate": true,
+        "allowDelete": true
+      },
+      "grants": [
+        {
+          "name": "accept-compute",
+          "consumableRef": "compute.workload.v1",
+          "roleRef": "operator",
+          "lifecycle": "Active"
+        },
+        {
+          "name": "accept-storage",
+          "consumableRef": "storage.volume.v1",
+          "roleRef": "operator",
+          "lifecycle": "Active"
+        },
+        {
+          "name": "accept-network",
+          "consumableRef": "network.tenant.v1",
+          "roleRef": "operator",
+          "lifecycle": "Active"
+        }
+      ],
+      "nativeAccess": true
+    }
+  },
+  "namespace": [
+    {
+      "action": "tool",
+      "name": "tenant_namespace_create",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "ttlSeconds": 3600
+      }
+    }
+  ],
+  "resources": [
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_apply",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "object": {
+          "apiVersion": "v1",
+          "kind": "ConfigMap",
+          "metadata": {
+            "name": "acceptance-config"
+          },
+          "data": {
+            "message": "native-api-fixture-v1"
+          }
+        },
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_apply",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "object": {
+          "apiVersion": "v1",
+          "kind": "ServiceAccount",
+          "metadata": {
+            "name": "acceptance-sa"
+          },
+          "automountServiceAccountToken": false
+        },
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_apply",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "object": {
+          "apiVersion": "rbac.authorization.k8s.io/v1",
+          "kind": "Role",
+          "metadata": {
+            "name": "acceptance-reader"
+          },
+          "rules": [
+            {
+              "apiGroups": [
+                ""
+              ],
+              "resources": [
+                "configmaps"
+              ],
+              "resourceNames": [
+                "acceptance-config"
+              ],
+              "verbs": [
+                "get"
+              ]
+            }
+          ]
+        },
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_apply",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "object": {
+          "apiVersion": "rbac.authorization.k8s.io/v1",
+          "kind": "RoleBinding",
+          "metadata": {
+            "name": "acceptance-reader"
+          },
+          "roleRef": {
+            "apiGroup": "rbac.authorization.k8s.io",
+            "kind": "Role",
+            "name": "acceptance-reader"
+          },
+          "subjects": [
+            {
+              "kind": "ServiceAccount",
+              "name": "acceptance-sa",
+              "namespace": "${TENANT}-probe"
+            }
+          ]
+        },
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_apply",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "object": {
+          "apiVersion": "v1",
+          "kind": "PersistentVolumeClaim",
+          "metadata": {
+            "name": "acceptance-data"
+          },
+          "spec": {
+            "accessModes": [
+              "ReadWriteOnce"
+            ],
+            "storageClassName": "rbd-r640",
+            "resources": {
+              "requests": {
+                "storage": "128Mi"
+              }
+            }
+          }
+        },
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_apply",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "object": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "acceptance-web"
+          },
+          "spec": {
+            "selector": {
+              "app": "acceptance-web"
+            },
+            "ports": [
+              {
+                "name": "http",
+                "port": 8080,
+                "targetPort": 8000
+              }
+            ]
+          }
+        },
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_apply",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "object": {
+          "apiVersion": "apps/v1",
+          "kind": "Deployment",
+          "metadata": {
+            "name": "acceptance-web"
+          },
+          "spec": {
+            "replicas": 1,
+            "selector": {
+              "matchLabels": {
+                "app": "acceptance-web"
+              }
+            },
+            "template": {
+              "metadata": {
+                "labels": {
+                  "app": "acceptance-web"
+                }
+              },
+              "spec": {
+                "automountServiceAccountToken": false,
+                "serviceAccountName": "acceptance-sa",
+                "nodeSelector": {
+                  "kubernetes.io/hostname": "${NODE}"
+                },
+                "securityContext": {
+                  "runAsNonRoot": true,
+                  "runAsUser": 65532,
+                  "runAsGroup": 65532,
+                  "fsGroup": 65532
+                },
+                "containers": [
+                  {
+                    "name": "fixture",
+                    "image": "python:3.13-alpine@sha256:540c7d91f98ff6880174c40e99067bf5941eb54d818a7a5e094d188b196a934d",
+                    "command": [
+                      "python3",
+                      "-c",
+                      "from pathlib import Path; from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler; import os; os.chdir('/data'); Path('ready').write_text('native-http-and-storage-ok'); ThreadingHTTPServer(('0.0.0.0',8000),SimpleHTTPRequestHandler).serve_forever()"
+                    ],
+                    "securityContext": {
+                      "allowPrivilegeEscalation": false,
+                      "readOnlyRootFilesystem": true,
+                      "capabilities": {
+                        "drop": [
+                          "ALL"
+                        ]
+                      }
+                    },
+                    "resources": {
+                      "requests": {
+                        "cpu": "10m",
+                        "memory": "24Mi"
+                      },
+                      "limits": {
+                        "cpu": "100m",
+                        "memory": "64Mi"
+                      }
+                    },
+                    "ports": [
+                      {
+                        "name": "http",
+                        "containerPort": 8000
+                      }
+                    ],
+                    "volumeMounts": [
+                      {
+                        "name": "data",
+                        "mountPath": "/data"
+                      }
+                    ],
+                    "readinessProbe": {
+                      "httpGet": {
+                        "path": "/ready",
+                        "port": "http"
+                      },
+                      "periodSeconds": 3
+                    },
+                    "livenessProbe": {
+                      "httpGet": {
+                        "path": "/ready",
+                        "port": "http"
+                      },
+                      "initialDelaySeconds": 10,
+                      "periodSeconds": 10
+                    }
+                  }
+                ],
+                "volumes": [
+                  {
+                    "name": "data",
+                    "persistentVolumeClaim": {
+                      "claimName": "acceptance-data"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_apply",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "object": {
+          "apiVersion": "apps/v1",
+          "kind": "StatefulSet",
+          "metadata": {
+            "name": "acceptance-stateful"
+          },
+          "spec": {
+            "serviceName": "acceptance-web",
+            "replicas": 1,
+            "selector": {
+              "matchLabels": {
+                "app": "acceptance-stateful"
+              }
+            },
+            "template": {
+              "metadata": {
+                "labels": {
+                  "app": "acceptance-stateful"
+                }
+              },
+              "spec": {
+                "automountServiceAccountToken": false,
+                "serviceAccountName": "acceptance-sa",
+                "nodeSelector": {
+                  "kubernetes.io/hostname": "${NODE}"
+                },
+                "securityContext": {
+                  "runAsNonRoot": true,
+                  "runAsUser": 65532,
+                  "runAsGroup": 65532,
+                  "fsGroup": 65532
+                },
+                "containers": [
+                  {
+                    "name": "fixture",
+                    "image": "python:3.13-alpine@sha256:540c7d91f98ff6880174c40e99067bf5941eb54d818a7a5e094d188b196a934d",
+                    "command": [
+                      "python3",
+                      "-c",
+                      "import time; time.sleep(3600)"
+                    ],
+                    "securityContext": {
+                      "allowPrivilegeEscalation": false,
+                      "readOnlyRootFilesystem": true,
+                      "capabilities": {
+                        "drop": [
+                          "ALL"
+                        ]
+                      }
+                    },
+                    "resources": {
+                      "requests": {
+                        "cpu": "10m",
+                        "memory": "24Mi"
+                      },
+                      "limits": {
+                        "cpu": "100m",
+                        "memory": "64Mi"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_apply",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "object": {
+          "apiVersion": "apps/v1",
+          "kind": "DaemonSet",
+          "metadata": {
+            "name": "acceptance-daemon"
+          },
+          "spec": {
+            "selector": {
+              "matchLabels": {
+                "app": "acceptance-daemon"
+              }
+            },
+            "template": {
+              "metadata": {
+                "labels": {
+                  "app": "acceptance-daemon"
+                }
+              },
+              "spec": {
+                "automountServiceAccountToken": false,
+                "serviceAccountName": "acceptance-sa",
+                "nodeSelector": {
+                  "kubernetes.io/hostname": "${NODE}"
+                },
+                "securityContext": {
+                  "runAsNonRoot": true,
+                  "runAsUser": 65532,
+                  "runAsGroup": 65532,
+                  "fsGroup": 65532
+                },
+                "containers": [
+                  {
+                    "name": "fixture",
+                    "image": "python:3.13-alpine@sha256:540c7d91f98ff6880174c40e99067bf5941eb54d818a7a5e094d188b196a934d",
+                    "command": [
+                      "python3",
+                      "-c",
+                      "import time; time.sleep(3600)"
+                    ],
+                    "securityContext": {
+                      "allowPrivilegeEscalation": false,
+                      "readOnlyRootFilesystem": true,
+                      "capabilities": {
+                        "drop": [
+                          "ALL"
+                        ]
+                      }
+                    },
+                    "resources": {
+                      "requests": {
+                        "cpu": "10m",
+                        "memory": "24Mi"
+                      },
+                      "limits": {
+                        "cpu": "100m",
+                        "memory": "64Mi"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_apply",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "object": {
+          "apiVersion": "batch/v1",
+          "kind": "CronJob",
+          "metadata": {
+            "name": "acceptance-cron"
+          },
+          "spec": {
+            "schedule": "0 0 * * *",
+            "suspend": true,
+            "jobTemplate": {
+              "spec": {
+                "template": {
+                  "spec": {
+                    "automountServiceAccountToken": false,
+                    "serviceAccountName": "acceptance-sa",
+                    "nodeSelector": {
+                      "kubernetes.io/hostname": "${NODE}"
+                    },
+                    "securityContext": {
+                      "runAsNonRoot": true,
+                      "runAsUser": 65532,
+                      "runAsGroup": 65532,
+                      "fsGroup": 65532
+                    },
+                    "containers": [
+                      {
+                        "name": "fixture",
+                        "image": "python:3.13-alpine@sha256:540c7d91f98ff6880174c40e99067bf5941eb54d818a7a5e094d188b196a934d",
+                        "command": [
+                          "python3",
+                          "-c",
+                          "print('synthetic fixture')"
+                        ],
+                        "securityContext": {
+                          "allowPrivilegeEscalation": false,
+                          "readOnlyRootFilesystem": true,
+                          "capabilities": {
+                            "drop": [
+                              "ALL"
+                            ]
+                          }
+                        },
+                        "resources": {
+                          "requests": {
+                            "cpu": "10m",
+                            "memory": "24Mi"
+                          },
+                          "limits": {
+                            "cpu": "100m",
+                            "memory": "64Mi"
+                          }
+                        }
+                      }
+                    ],
+                    "restartPolicy": "Never"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_apply",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "object": {
+          "apiVersion": "policy/v1",
+          "kind": "PodDisruptionBudget",
+          "metadata": {
+            "name": "acceptance-web"
+          },
+          "spec": {
+            "maxUnavailable": 1,
+            "selector": {
+              "matchLabels": {
+                "app": "acceptance-web"
+              }
+            }
+          }
+        },
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_apply",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "object": {
+          "apiVersion": "autoscaling/v2",
+          "kind": "HorizontalPodAutoscaler",
+          "metadata": {
+            "name": "acceptance-web"
+          },
+          "spec": {
+            "scaleTargetRef": {
+              "apiVersion": "apps/v1",
+              "kind": "Deployment",
+              "name": "acceptance-web"
+            },
+            "minReplicas": 1,
+            "maxReplicas": 1,
+            "metrics": [
+              {
+                "type": "Resource",
+                "resource": {
+                  "name": "cpu",
+                  "target": {
+                    "type": "Utilization",
+                    "averageUtilization": 80
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_secret_upsert",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "name": "acceptance-secret",
+        "values": {
+          "fixture": "synthetic-not-a-credential"
+        },
+        "apply": true
+      }
+    }
+  ],
+  "consumer": [
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_apply",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "object": {
+          "apiVersion": "batch/v1",
+          "kind": "Job",
+          "metadata": {
+            "name": "acceptance-consumer"
+          },
+          "spec": {
+            "backoffLimit": 0,
+            "activeDeadlineSeconds": 120,
+            "template": {
+              "spec": {
+                "automountServiceAccountToken": false,
+                "serviceAccountName": "acceptance-sa",
+                "nodeSelector": {
+                  "kubernetes.io/hostname": "${NODE}"
+                },
+                "securityContext": {
+                  "runAsNonRoot": true,
+                  "runAsUser": 65532,
+                  "runAsGroup": 65532,
+                  "fsGroup": 65532
+                },
+                "containers": [
+                  {
+                    "name": "fixture",
+                    "image": "python:3.13-alpine@sha256:540c7d91f98ff6880174c40e99067bf5941eb54d818a7a5e094d188b196a934d",
+                    "command": [
+                      "python3",
+                      "-c",
+                      "import os,time,urllib.request; from pathlib import Path\nassert os.environ['FIXTURE_SECRET']=='synthetic-not-a-credential'\nfor attempt in range(30):\n try:\n  assert urllib.request.urlopen('http://acceptance-web:8080/ready',timeout=3).read()==b'native-http-and-storage-ok';break\n except Exception:\n  if attempt==29:raise\n  time.sleep(2)\nassert Path('/data/ready').read_text()=='native-http-and-storage-ok'\nPath('/data/job-result').write_text('http-storage-secret-ok')\nprint('http-storage-secret-ok')"
+                    ],
+                    "securityContext": {
+                      "allowPrivilegeEscalation": false,
+                      "readOnlyRootFilesystem": true,
+                      "capabilities": {
+                        "drop": [
+                          "ALL"
+                        ]
+                      }
+                    },
+                    "resources": {
+                      "requests": {
+                        "cpu": "10m",
+                        "memory": "24Mi"
+                      },
+                      "limits": {
+                        "cpu": "100m",
+                        "memory": "64Mi"
+                      }
+                    },
+                    "volumeMounts": [
+                      {
+                        "name": "data",
+                        "mountPath": "/data"
+                      }
+                    ],
+                    "env": [
+                      {
+                        "name": "FIXTURE_SECRET",
+                        "valueFrom": {
+                          "secretKeyRef": {
+                            "name": "acceptance-secret",
+                            "key": "fixture"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "volumes": [
+                  {
+                    "name": "data",
+                    "persistentVolumeClaim": {
+                      "claimName": "acceptance-data"
+                    }
+                  }
+                ],
+                "restartPolicy": "Never"
+              }
+            }
+          }
+        },
+        "apply": true
+      }
+    }
+  ],
+  "exposure": [
+    {
+      "action": "tool",
+      "name": "tenant_exposure_create",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "name": "acceptance-web",
+        "service": "acceptance-web",
+        "port": 8080,
+        "healthPath": "/ready",
+        "apply": true
+      }
+    }
+  ],
+  "denials": [
+    {
+      "expect": "denied",
+      "case": "foreign-organization",
+      "request": {
+        "action": "tool",
+        "name": "tenant_organization_context_select",
+        "arguments": {
+          "tenantRef": "re8ch"
+        }
+      }
+    },
+    {
+      "expect": "denied",
+      "case": "foreign-namespace",
+      "request": {
+        "action": "tool",
+        "name": "tenant_kubernetes_get",
+        "arguments": {
+          "namespace": "kube-system",
+          "kind": "configmap"
+        },
+        "tenant": "${TENANT}"
+      }
+    },
+    {
+      "expect": "denied",
+      "case": "secret-read",
+      "request": {
+        "action": "tool",
+        "name": "tenant_kubernetes_get",
+        "arguments": {
+          "namespace": "${TENANT}-probe",
+          "kind": "secret",
+          "name": "acceptance-secret"
+        },
+        "tenant": "${TENANT}"
+      }
+    },
+    {
+      "expect": "denied",
+      "case": "host-network",
+      "request": {
+        "action": "tool",
+        "name": "tenant_kubernetes_apply",
+        "arguments": {
+          "namespace": "${TENANT}-probe",
+          "object": {
+            "apiVersion": "apps/v1",
+            "kind": "Deployment",
+            "metadata": {
+              "name": "must-deny-privileged"
+            },
+            "spec": {
+              "replicas": 1,
+              "selector": {
+                "matchLabels": {
+                  "app": "acceptance-web"
+                }
+              },
+              "template": {
+                "metadata": {
+                  "labels": {
+                    "app": "acceptance-web"
+                  }
+                },
+                "spec": {
+                  "automountServiceAccountToken": false,
+                  "serviceAccountName": "acceptance-sa",
+                  "nodeSelector": {
+                    "kubernetes.io/hostname": "${NODE}"
+                  },
+                  "securityContext": {
+                    "runAsNonRoot": true,
+                    "runAsUser": 65532,
+                    "runAsGroup": 65532,
+                    "fsGroup": 65532
+                  },
+                  "containers": [
+                    {
+                      "name": "fixture",
+                      "image": "python:3.13-alpine@sha256:540c7d91f98ff6880174c40e99067bf5941eb54d818a7a5e094d188b196a934d",
+                      "command": [
+                        "python3",
+                        "-c",
+                        "from pathlib import Path; from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler; import os; os.chdir('/data'); Path('ready').write_text('native-http-and-storage-ok'); ThreadingHTTPServer(('0.0.0.0',8000),SimpleHTTPRequestHandler).serve_forever()"
+                      ],
+                      "securityContext": {
+                        "allowPrivilegeEscalation": false,
+                        "readOnlyRootFilesystem": true,
+                        "capabilities": {
+                          "drop": [
+                            "ALL"
+                          ]
+                        }
+                      },
+                      "resources": {
+                        "requests": {
+                          "cpu": "10m",
+                          "memory": "24Mi"
+                        },
+                        "limits": {
+                          "cpu": "100m",
+                          "memory": "64Mi"
+                        }
+                      },
+                      "ports": [
+                        {
+                          "name": "http",
+                          "containerPort": 8000
+                        }
+                      ],
+                      "volumeMounts": [
+                        {
+                          "name": "data",
+                          "mountPath": "/data"
+                        }
+                      ],
+                      "readinessProbe": {
+                        "httpGet": {
+                          "path": "/ready",
+                          "port": "http"
+                        },
+                        "periodSeconds": 3
+                      },
+                      "livenessProbe": {
+                        "httpGet": {
+                          "path": "/ready",
+                          "port": "http"
+                        },
+                        "initialDelaySeconds": 10,
+                        "periodSeconds": 10
+                      }
+                    }
+                  ],
+                  "volumes": [
+                    {
+                      "name": "data",
+                      "persistentVolumeClaim": {
+                        "claimName": "acceptance-data"
+                      }
+                    }
+                  ],
+                  "hostNetwork": true
+                }
+              }
+            }
+          },
+          "apply": true
+        },
+        "tenant": "${TENANT}"
+      }
+    },
+    {
+      "expect": "denied",
+      "case": "host-path",
+      "request": {
+        "action": "tool",
+        "name": "tenant_kubernetes_apply",
+        "arguments": {
+          "namespace": "${TENANT}-probe",
+          "object": {
+            "apiVersion": "apps/v1",
+            "kind": "Deployment",
+            "metadata": {
+              "name": "must-deny-hostpath"
+            },
+            "spec": {
+              "replicas": 1,
+              "selector": {
+                "matchLabels": {
+                  "app": "acceptance-web"
+                }
+              },
+              "template": {
+                "metadata": {
+                  "labels": {
+                    "app": "acceptance-web"
+                  }
+                },
+                "spec": {
+                  "automountServiceAccountToken": false,
+                  "serviceAccountName": "acceptance-sa",
+                  "nodeSelector": {
+                    "kubernetes.io/hostname": "${NODE}"
+                  },
+                  "securityContext": {
+                    "runAsNonRoot": true,
+                    "runAsUser": 65532,
+                    "runAsGroup": 65532,
+                    "fsGroup": 65532
+                  },
+                  "containers": [
+                    {
+                      "name": "fixture",
+                      "image": "python:3.13-alpine@sha256:540c7d91f98ff6880174c40e99067bf5941eb54d818a7a5e094d188b196a934d",
+                      "command": [
+                        "python3",
+                        "-c",
+                        "from pathlib import Path; from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler; import os; os.chdir('/data'); Path('ready').write_text('native-http-and-storage-ok'); ThreadingHTTPServer(('0.0.0.0',8000),SimpleHTTPRequestHandler).serve_forever()"
+                      ],
+                      "securityContext": {
+                        "allowPrivilegeEscalation": false,
+                        "readOnlyRootFilesystem": true,
+                        "capabilities": {
+                          "drop": [
+                            "ALL"
+                          ]
+                        }
+                      },
+                      "resources": {
+                        "requests": {
+                          "cpu": "10m",
+                          "memory": "24Mi"
+                        },
+                        "limits": {
+                          "cpu": "100m",
+                          "memory": "64Mi"
+                        }
+                      },
+                      "ports": [
+                        {
+                          "name": "http",
+                          "containerPort": 8000
+                        }
+                      ],
+                      "volumeMounts": [
+                        {
+                          "name": "data",
+                          "mountPath": "/data"
+                        }
+                      ],
+                      "readinessProbe": {
+                        "httpGet": {
+                          "path": "/ready",
+                          "port": "http"
+                        },
+                        "periodSeconds": 3
+                      },
+                      "livenessProbe": {
+                        "httpGet": {
+                          "path": "/ready",
+                          "port": "http"
+                        },
+                        "initialDelaySeconds": 10,
+                        "periodSeconds": 10
+                      }
+                    }
+                  ],
+                  "volumes": [
+                    {
+                      "name": "data",
+                      "hostPath": {
+                        "path": "/etc"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "apply": true
+        },
+        "tenant": "${TENANT}"
+      }
+    },
+    {
+      "expect": "denied",
+      "case": "rbac-escalation",
+      "request": {
+        "action": "tool",
+        "name": "tenant_kubernetes_apply",
+        "arguments": {
+          "namespace": "${TENANT}-probe",
+          "object": {
+            "apiVersion": "rbac.authorization.k8s.io/v1",
+            "kind": "Role",
+            "metadata": {
+              "name": "must-deny-admin"
+            },
+            "rules": [
+              {
+                "apiGroups": [
+                  "*"
+                ],
+                "resources": [
+                  "*"
+                ],
+                "verbs": [
+                  "*"
+                ]
+              }
+            ]
+          },
+          "apply": true
+        },
+        "tenant": "${TENANT}"
+      }
+    },
+    {
+      "expect": "denied",
+      "case": "public-port-bypass",
+      "request": {
+        "action": "tool",
+        "name": "tenant_kubernetes_apply",
+        "arguments": {
+          "namespace": "${TENANT}-probe",
+          "object": {
+            "apiVersion": "v1",
+            "kind": "Service",
+            "metadata": {
+              "name": "must-deny-nodeport"
+            },
+            "spec": {
+              "type": "NodePort",
+              "ports": [
+                {
+                  "port": 8080,
+                  "targetPort": 8000
+                }
+              ]
+            }
+          },
+          "apply": true
+        },
+        "tenant": "${TENANT}"
+      }
+    },
+    {
+      "expect": "denied",
+      "case": "foreign-SA-binding",
+      "request": {
+        "action": "tool",
+        "name": "tenant_kubernetes_apply",
+        "arguments": {
+          "namespace": "${TENANT}-probe",
+          "object": {
+            "apiVersion": "rbac.authorization.k8s.io/v1",
+            "kind": "RoleBinding",
+            "metadata": {
+              "name": "must-deny-binding"
+            },
+            "roleRef": {
+              "apiGroup": "rbac.authorization.k8s.io",
+              "kind": "Role",
+              "name": "acceptance-reader"
+            },
+            "subjects": [
+              {
+                "kind": "ServiceAccount",
+                "namespace": "kube-system",
+                "name": "default"
+              }
+            ]
+          },
+          "apply": true
+        },
+        "tenant": "${TENANT}"
+      }
+    }
+  ],
+  "teardown": [
+    {
+      "action": "tool",
+      "tenant": "${TENANT}",
+      "name": "tenant_exposure_delete",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "name": "acceptance-web",
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_delete",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "kind": "CronJob",
+        "name": "acceptance-cron",
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_delete",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "kind": "HorizontalPodAutoscaler",
+        "name": "acceptance-web",
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_delete",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "kind": "PodDisruptionBudget",
+        "name": "acceptance-web",
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_delete",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "kind": "Job",
+        "name": "acceptance-consumer",
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_delete",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "kind": "DaemonSet",
+        "name": "acceptance-daemon",
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_delete",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "kind": "StatefulSet",
+        "name": "acceptance-stateful",
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_delete",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "kind": "Deployment",
+        "name": "acceptance-web",
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_delete",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "kind": "PersistentVolumeClaim",
+        "name": "acceptance-data",
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_delete",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "kind": "Service",
+        "name": "acceptance-web",
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_delete",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "kind": "RoleBinding",
+        "name": "acceptance-reader",
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_delete",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "kind": "Role",
+        "name": "acceptance-reader",
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_delete",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "kind": "ServiceAccount",
+        "name": "acceptance-sa",
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_kubernetes_delete",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "kind": "ConfigMap",
+        "name": "acceptance-config",
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_secret_delete",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "name": "acceptance-secret",
+        "apply": true
+      }
+    },
+    {
+      "action": "tool",
+      "name": "tenant_namespace_delete",
+      "tenant": "${TENANT}",
+      "arguments": {
+        "namespace": "${TENANT}-probe",
+        "apply": true
+      }
+    }
+  ]
+}

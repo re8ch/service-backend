@@ -82,14 +82,6 @@ def test_live_nodes_receive_optional_mihomos_placement():
         assert "networking.re8ch.com/mihomo-exit" not in labels
 
 
-def test_control_plane_proxy_uses_the_r640_node_local_endpoint():
-    proxy = yaml.safe_load(
-        (ROOT / "clusters/re8ch/flux-system/service-backend-control-plane-proxy.yaml").read_text()
-    )
-    assert proxy["stringData"]["address"] == "http://10.250.0.128:17891"
-
-
-
 def test_retired_kagent_namespace_and_legacy_restart_rbac_are_absent():
     root = yaml.safe_load((ROOT / "clusters/re8ch/kustomization.yaml").read_text())
     assert "components/toolhive/retire-kagent-legacy-mcp.yaml" not in root["resources"]

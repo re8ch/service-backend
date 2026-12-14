@@ -34,7 +34,10 @@ func (s *server) registerCatalogSessionProbe(ms *mcp.Server) {
 			return nil, nil, errors.New("an authenticated organization user session is required")
 		}
 		result, err := probeCatalogSession(ctx, id, catalogAcceptanceResource, http.DefaultTransport)
-		return nil, result, err
+		if err != nil {
+			return nil, result, err
+		}
+		return nil, result, nil
 	})
 }
 
@@ -64,7 +67,9 @@ func probeCatalogSession(ctx context.Context, id identity, endpoint string, base
 	hash := sha256.Sum256(raw)
 	receipt.ToolsSHA256 = hex.EncodeToString(hash[:])
 	receipt.ToolCount = len(names)
-	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "tenant_access_status", Arguments: map[string]any{}})
+	statusTool, adminTool := "tenant_access_status", "platform_database_governance_inventory"
+
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: statusTool, Arguments: map[string]any{}})
 	if err != nil || result.IsError {
 		return receipt, errors.New("Catalog read-only invocation failed")
 	}
@@ -84,7 +89,7 @@ func probeCatalogSession(ctx context.Context, id identity, endpoint string, base
 	receipt.AuthenticatedInvocation = true
 	receipt.OrganizationVerified = true
 	if expected != "admin" {
-		denied, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "platform_database_governance_inventory", Arguments: map[string]any{}})
+		denied, err := session.CallTool(ctx, &mcp.CallToolParams{Name: adminTool, Arguments: map[string]any{}})
 		if err != nil || !catalogAdminDenied(denied) {
 			return receipt, errors.New("Catalog Admin denial was not verified")
 		}

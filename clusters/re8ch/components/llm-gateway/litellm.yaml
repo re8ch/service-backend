@@ -11,22 +11,30 @@ metadata:
 data:
   config.yaml: |
     model_list:
-      - model_name: deepseek-v4-flash
+      - model_name: agent-federation-primary
         litellm_params:
           model: deepseek/deepseek-v4-flash
           api_key: os.environ/DEEPSEEK_API_KEY
           api_base: https://api.deepseek.com
           timeout: 120
-      - model_name: kimi-k2-5
+      - model_name: agent-federation-fallback
         litellm_params:
-          model: openai/kimi-k2.5
+          model: openai/kimi-k2.6
           api_key: os.environ/KIMI_API_KEY
           api_base: https://api.moonshot.cn/v1
           timeout: 120
     router_settings:
       routing_strategy: simple-shuffle
-      num_retries: 2
+      model_group_alias:
+        agent-federation-default: agent-federation-primary
+      fallbacks:
+        - agent-federation-primary:
+            - agent-federation-fallback
+      num_retries: 1
+      max_fallbacks: 1
       retry_after: 1
+      allowed_fails: 1
+      cooldown_time: 300
       timeout: 120
     litellm_settings:
       telemetry: false

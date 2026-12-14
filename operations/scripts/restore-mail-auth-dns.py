@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Repair only the dangling auth frontend record. Run on the approved R640 host."""
+"""Restore the EdgeOne frontend after verifying origin-only external-dns ownership."""
 import argparse
 import base64
 import json
@@ -8,8 +8,8 @@ import tempfile
 import urllib.request
 
 NAME = "auth.re8ch.com"
-OLD = "auth.re8ch.com.eo.dnse1.com"
-TARGET = "223.159.210.222"
+OLD = "223.159.210.222"
+TARGET = "auth.re8ch.com.eo.dnse1.com"
 BASE = "https://api.cloudflare.com/client/v4"
 
 
@@ -17,8 +17,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--execute", action="store_true")
     args = parser.parse_args()
+    ingress = json.loads(subprocess.check_output([
+        "kubectl", "--request-timeout=10s", "-n", "auth", "get", "ingress",
+        "re8ch-user-center-origin-dns", "-o", "json"], text=True))
+    hosts = ingress["metadata"]["annotations"]["external-dns.alpha.kubernetes.io/hostname"]
+    if hosts != "auth-origin.re8ch.com":
+        raise RuntimeError("external-dns must own only the origin before frontend restoration")
     secret = json.loads(subprocess.check_output([
-        "sudo", "-n", "k3s", "kubectl", "-n", "qianwen-ops", "get", "secret",
+        "kubectl", "--request-timeout=10s", "-n", "qianwen-ops", "get", "secret",
         "cloudflare-pg-dns-controller-secret", "-o", "json"], text=True))["data"]
     token = base64.b64decode(secret["CF_API_TOKEN"]).decode()
     zone = base64.b64decode(secret["CF_ZONE_ID"]).decode()
@@ -38,18 +44,18 @@ def main():
     if len(records) != 1:
         raise RuntimeError("expected exactly one auth frontend record")
     record = records[0]
-    if record["type"] == "A" and record["content"] == TARGET:
+    if record["type"] == "CNAME" and record["content"].rstrip(".") == TARGET and not record["proxied"]:
         print(json.dumps({"state": "already-restored", "name": NAME}))
         return
-    if record["type"] != "CNAME" or record["content"].rstrip(".") != OLD:
+    if record["type"] != "A" or record["content"] != OLD or record.get("comment") != "managed by public-edge external-dns; mail SSO recovery #3700":
         raise RuntimeError("auth frontend record differs from approved preflight")
-    desired = {"type": "A", "name": NAME, "content": TARGET, "proxied": True, "ttl": 1,
-               "comment": "managed by public-edge external-dns; mail SSO recovery #3700"}
+    desired = {"type": "CNAME", "name": NAME, "content": TARGET, "proxied": False, "ttl": 60,
+               "comment": "EdgeOne User Hub frontend; origin-only external-dns; recovery #4533"}
     print(json.dumps({"old": {k: record.get(k) for k in ("id", "type", "name", "content", "comment")},
                       "desired": desired, "execute": args.execute}))
     if not args.execute:
         return
-    with tempfile.NamedTemporaryFile(mode="w", prefix="auth-dns-3700-", suffix=".json", delete=False) as snapshot:
+    with tempfile.NamedTemporaryFile(mode="w", prefix="auth-dns-4533-", suffix=".json", delete=False) as snapshot:
         json.dump(record, snapshot)
         snapshot_path = snapshot.name
     call("PUT", path + "/" + record["id"], desired)

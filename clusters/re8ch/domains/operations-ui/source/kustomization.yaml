@@ -4,7 +4,6 @@ resources:
 - ../../../components/gitops-receipts
 - ../../../components/ops/paralus-helmrelease-retirement.yaml
 - ../../../components/studio-toolkit/runtime.yaml
-- ../../../components/music-control/runtime.yaml
 - ../../../components/agent-rendering/runtime.yaml
 - ../../../secrets/studio-config.sops.yaml
 - ../../../secrets/studio-db-bootstrap.sops.yaml
@@ -12,7 +11,5 @@ resources:
 - ../../../secrets/studio-registry-reader-supabase-pg-re8ch.sops.yaml
 - ../../../secrets/studio-retention.sops.yaml
 - ../../../secrets/studio-worker.sops.yaml
-- ../../../secrets/music-control-auth.sops.yaml
-- ../../../secrets/music-control-registry.sops.yaml
 - ../../../../../platform/headlamp
 

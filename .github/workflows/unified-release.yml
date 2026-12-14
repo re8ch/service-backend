@@ -25,6 +25,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - run: python -m pip install --disable-pip-version-check 'PyYAML>=6.0.2'
+      - name: Reject supplier-owned product publication
+        env: {CONTRACT: '${{ inputs.contract }}'}
+        run: python operations/releases/supplier_product_guard.py --contract "$CONTRACT"
       - name: Validate bounded sandbox transaction selection
         env:
           CONTRACT: '${{ inputs.contract }}'
@@ -57,9 +60,7 @@ jobs:
       - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415 # v4
         with: {version: v1.33.1}
       - uses: ./.github/actions/setup-gitops-cli
-      - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62 # v3.10.0
-        with:
-          install-dir: ${{ runner.temp }}/cosign-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+      - uses: ./.github/actions/setup-cosign
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
@@ -196,9 +197,7 @@ jobs:
       - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415 # v4
         with: {version: v1.33.1}
       - uses: ./.github/actions/setup-gitops-cli
-      - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62 # v3.10.0
-        with:
-          install-dir: ${{ runner.temp }}/cosign-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+      - uses: ./.github/actions/setup-cosign
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io

@@ -1,7 +1,8 @@
 # Stalwart 作为 Re8ch Org 基础服务
 
-状态：目标产品契约。它扩展现有 `collaboration.stalwart.v1` 用户绑定，但不把 Re8ch
-Admin 身份、恢复管理员或平台 Secret 暴露给租户。
+状态：历史消费者方案，服务目标已由 [Atlantic 独有邮件服务契约](ATLANTIC-SERVICE-CONTRACT.md)
+取代。下文不再授权平台产品扩展或决定邮件运行时所有权；已有用户绑定和消费者在审查交接前
+保持兼容。邮件服务整顿只以 Atlantic 的运行、数据、交付和真实收发验收为目标。
 
 ## 所有权与产品边界
 

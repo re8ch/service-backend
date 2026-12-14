@@ -13,6 +13,7 @@ import yaml
 from cloud_operations import GitHubDispatcher, Store
 from plan import canonical, digest, validate
 from release_transaction import Transactions
+from transaction_noop import VerificationPending
 
 ROUTE = re.compile(r'^/v1/gitops/transactions/(txn_[0-9a-f]{64})(/resume|/dispatch-claim)?$')
 MAX_BODY = 16 * 1024
@@ -122,9 +123,20 @@ class TransactionAPI:
                     validator = getattr(self.dispatch, 'validate_inputs', None)
                     if validator:
                         validator(current['inputs'])
+                compare = self.compare
+                if method == 'POST' and isinstance(body, dict) and compare is not None and hasattr(compare, 'for_request'):
+                    compare = compare.for_request(body.get('idempotencyKey'))
                 result = journal.request('admin', method, match[1], body,
-                                         dispatch=self.dispatch, compare=self.compare)
+                                         dispatch=self.dispatch, compare=compare)
+            if self.compare is not None and hasattr(self.compare, 'status'):
+                view = self.compare.status(match[1])
+                if view:
+                    result['noopVerification'] = view
             return 200, result
+        except VerificationPending as pending:
+            with contextlib.closing(Store(self.database).connection) as pending_connection:
+                pending_journal = Transactions(type('RequestStore', (), {'connection': pending_connection})())
+                return 202, {**pending_journal.status('admin', match[1]), 'noopVerification': pending.report, 'disposition': 'verification-pending'}
         except ValueError as error:
             # Journal messages are fixed protocol text; never return adapter diagnostics.
             message = str(error)
@@ -146,7 +158,9 @@ def configured_api(service, repository_root, authorization=""):
     if authorization:
         broker = DeliveryAppBroker(authorization)
         dispatch = ProtectedResumeDispatcher(repository_root, broker, metadata_binding)
-    return TransactionAPI(database, dispatch, refresh=RuntimeObserver(authorization))
+    from transaction_noop import NoopComparison
+    return TransactionAPI(database, dispatch, compare=NoopComparison(database, RuntimeConsumer(authorization)),
+                          refresh=RuntimeObserver(authorization))
 
 
 
@@ -321,14 +335,17 @@ class RuntimeConsumer:
     def __init__(self, authorization):
         self.authorization = authorization
 
-    def __call__(self, transaction):
+    def __call__(self, transaction, verification=None):
         from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
         class NoRedirect(HTTPRedirectHandler):
             def redirect_request(self, *args, **kwargs):
                 return None
+        body = {'inputs': transaction['inputs'], 'transactionDigest': transaction['transactionDigest'],
+                'attempt': transaction['attempts'][-1]}
+        if verification is not None:
+            body['verification'] = verification
         req = urllib.request.Request(self.ORIGIN + '/v1/gitops/transaction-consumers', method='POST',
-            data=json.dumps({'inputs': transaction['inputs'], 'transactionDigest': transaction['transactionDigest'],
-                             'attempt': transaction['attempts'][-1]}).encode(),
+            data=json.dumps(body).encode(),
             headers={'Authorization': self.authorization, 'Content-Type': 'application/json'})
         with build_opener(ProxyHandler({}), NoRedirect()).open(req, timeout=10) as response:
             if response.status not in {200, 202}:

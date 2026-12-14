@@ -1084,6 +1084,10 @@ data:
                     raise
                 time.sleep(0.5 * (attempt + 1))
 
+    # Evicted and completed pods stay as API objects until garbage collected; listing
+    # them cluster-wide (13k+ after the R640 eviction storm) OOM-killed the controller.
+    ACTIVE_PODS = "fieldSelector=status.phase!%3DSucceeded,status.phase!%3DFailed"
+
     def items(path):
         value = request(path)
         return value.get("items", []) if value else []
@@ -1463,7 +1467,7 @@ data:
         reservations = {}
         small_nodes = {n.get("metadata", {}).get("name") for n in nodes
                        if 0 < memory(n.get("status", {}).get("capacity", {}).get("memory", "0")) <= SMALL_NODE_MEMORY_BYTES}
-        for pod in items("/api/v1/pods"):
+        for pod in items("/api/v1/pods?" + ACTIVE_PODS):
             node_name = pod.get("spec", {}).get("nodeName")
             if not node_name or pod.get("status", {}).get("phase") in ("Succeeded", "Failed"):
                 continue
@@ -1607,7 +1611,7 @@ data:
         for ns in [x["metadata"]["name"] for x in namespaces]:
             services = items(f"/api/v1/namespaces/{ns}/services")
             slices = items(f"/apis/discovery.k8s.io/v1/namespaces/{ns}/endpointslices")
-            pods = items(f"/api/v1/namespaces/{ns}/pods")
+            pods = items(f"/api/v1/namespaces/{ns}/pods?{ACTIVE_PODS}")
             pod_metrics = items(f"/apis/metrics.k8s.io/v1beta1/namespaces/{ns}/pods")
             replicasets = items(f"/apis/apps/v1/namespaces/{ns}/replicasets")
             deployments = items(f"/apis/apps/v1/namespaces/{ns}/deployments")
@@ -1686,7 +1690,7 @@ data:
     if __name__ == "__main__": run()
 kind: ConfigMap
 metadata:
-  name: penrose-controller-source-5f7tbkh9db
+  name: penrose-controller-source-52879hc8gk
   namespace: scheduling-system
 ---
 apiVersion: v1
@@ -1786,13 +1790,17 @@ spec:
         - name: SENTRY_ENVIRONMENT
           value: production
         - name: SENTRY_RELEASE
-          value: re8ch-cloud-platform@ced909cedbd9b044fa398678069705ea52f2cd42
+          value: re8ch-cloud-platform@b24e55f82de525dde09997dda7953290cfc906dc
         - name: CONFIG_ROOT
           value: /etc/re8ch-platform
         - name: KUBECONFIG
           value: /etc/re8ch-platform/kubeconfig
         - name: KUBERNETES_SERVER_OVERRIDE
           value: https://10.250.0.147:6443
+        - name: NETWORK_PRODUCT_NATIVE_ONLY
+          value: "true"
+        - name: NETWORK_PRODUCT_BINDINGS_FILE
+          value: /etc/re8ch-network-product/bindings.json
         - name: CLUSTER_BINDINGS_FILE
           value: /etc/re8ch-cluster-bindings/cluster-bindings.json
         - name: WORKSPACE_ROOT
@@ -1818,7 +1826,7 @@ spec:
             secretKeyRef:
               key: token
               name: cluster-infra-service-auth
-        image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:d32564bb98a91b969e47b0898fbc0f1a125505785e583ed3622600c787b2e673
+        image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:aad56049e64da267e0b3c43388355e7625a70717952f3403dac868c8f3877852
         livenessProbe:
           httpGet:
             path: /healthz
@@ -1850,6 +1858,11 @@ spec:
           readOnlyRootFilesystem: true
           runAsNonRoot: true
         volumeMounts:
+        - mountPath: /etc/re8ch-network-product
+          name: network-product-config
+          readOnly: true
+        - mountPath: /var/lib/pillars-network
+          name: network-product-state
         - mountPath: /etc/re8ch-cluster-bindings
           name: cluster-bindings
           readOnly: true
@@ -1884,6 +1897,17 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       serviceAccountName: re8ch-cloud-platform
       volumes:
+      - name: network-product-state
+        persistentVolumeClaim:
+          claimName: network-product-state
+      - name: network-product-config
+        projected:
+          defaultMode: 288
+          sources:
+          - configMap:
+              name: network-product-bindings
+          - secret:
+              name: network-product-customer-re8ch
       - configMap:
           name: cloud-cluster-bindings
         name: cluster-bindings
@@ -1977,7 +2001,7 @@ spec:
           value: re8ch-cloud-platform-tool
         - name: HYPOTHESIS_STORAGE_DIRECTORY
           value: /tmp/hypothesis
-        image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:d32564bb98a91b969e47b0898fbc0f1a125505785e583ed3622600c787b2e673
+        image: registry.re8ch.com/functions-shared/re8ch-cloud-platform@sha256:6f69ea82d698e50461fccde6cd0ab8ca979bf7be0bd6c3c42995a33062347835
         livenessProbe:
           httpGet:
             path: /healthz
@@ -2266,10 +2290,10 @@ spec:
         resources:
           limits:
             cpu: 250m
-            memory: 768Mi
+            memory: 1536Mi
           requests:
             cpu: 25m
-            memory: 256Mi
+            memory: 512Mi
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
@@ -2299,8 +2323,20 @@ spec:
         whenUnsatisfiable: ScheduleAnyway
       volumes:
       - configMap:
-          name: penrose-controller-source-5f7tbkh9db
+          name: penrose-controller-source-52879hc8gk
         name: source
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tenant-provider-reconciler
+  namespace: tenant-infrastructure
+spec:
+  template:
+    spec:
+      containers:
+      - image: registry.re8ch.com/image/re8ch-ai-operations@sha256:16ad5b369573ba7baa592e8bc0b12902429b8832f8e65da9b3d61a1417968f86
+        name: reconciler
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

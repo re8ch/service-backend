@@ -1,6 +1,8 @@
 import datetime as dt
 import importlib.util
+import copy
 from pathlib import Path
+import pytest
 
 
 SCRIPT = Path(__file__).parents[1] / "operations/github-transaction-context/intake.py"
@@ -136,3 +138,108 @@ def test_scan_reconciles_only_unmarked_open_issues(monkeypatch):
     result = MODULE.scan("token", "re8ch/service-backend", dt.date(2026, 11, 26), "re8ch", 2)
     assert result == [1]
     assert reconciled == [1]
+
+
+class NativeOwner:
+    def __init__(self):
+        self.data = graph_data(item=False, marker=False)
+        self.data["organization"]["projectV2"].update(number=2, title="Approved Project", url="https://github.com/orgs/re8ch/projects/2")
+        self.data["repository"]["issue"]["labels"] = {"nodes": [{"name": "project:other"}]}
+        self.calls, self.reads, self.drift = [], 0, False
+
+    def request(self, *_args, **_kwargs):
+        self.reads += 1
+        value = copy.deepcopy(self.data)
+        if self.drift and self.reads > 1:
+            value["repository"]["issue"]["projectItems"]["nodes"] = []
+        return value
+
+    def mutation(self, _token, query, **variables):
+        self.calls.append(query)
+        issue = self.data["repository"]["issue"]
+        if "addProjectV2ItemById" in query:
+            item = {"id": "item", "project": {"id": "project", "number": 2, "owner": {"login": "re8ch"}},
+                    "fieldValues": {"nodes": []}}
+            issue["projectItems"]["nodes"].append(item)
+            return {"addProjectV2ItemById": {"item": {"id": "item"}}}
+        if "updateProjectV2ItemFieldValue" in query:
+            field = next(f for f in self.data["organization"]["projectV2"]["fields"]["nodes"] if f["id"] == variables["field"])
+            value = variables["value"]
+            node = {"field": {"name": field["name"]}}
+            if "date" in value:
+                node["date"] = value["date"]
+            else:
+                node["name"] = next(o["name"] for o in field["options"] if o["id"] == value["singleSelectOptionId"])
+            issue["projectItems"]["nodes"][0]["fieldValues"]["nodes"].append(node)
+        return {}
+
+    def install(self, monkeypatch):
+        monkeypatch.setattr(MODULE, "request", self.request)
+        monkeypatch.setattr(MODULE, "mutation", self.mutation)
+
+
+def test_verified_context_requires_native_membership_type_and_fields(monkeypatch):
+    owner = NativeOwner()
+    owner.install(monkeypatch)
+    report = MODULE.reconcile("fixture", "re8ch/service-backend", 3105, dt.date(2026, 12, 11), verify=True)
+    assert report["verified"] is True and report["project"]["id"] == "project"
+    assert len(report["verifiedFields"]) == 6 and owner.reads == 2
+
+
+def test_failed_membership_readback_does_not_publish_completion_marker(monkeypatch):
+    owner = NativeOwner()
+    owner.drift = True
+    owner.install(monkeypatch)
+    with pytest.raises(RuntimeError, match="read-back"):
+        MODULE.reconcile("fixture", "re8ch/service-backend", 3105, dt.date(2026, 12, 11), verify=True)
+    assert not any("addComment" in query for query in owner.calls)
+
+
+def test_declared_optional_bindings_do_not_create_fields_or_overwrite_native_type(monkeypatch):
+    owner = NativeOwner()
+    owner.data["organization"]["projectV2"]["fields"]["nodes"] = [{"id": "custom", "name": "Custom Status", "options": []}]
+    owner.data["repository"]["issue"]["issueType"] = {"name": "Bug"}
+    owner.install(monkeypatch)
+    report = MODULE.reconcile("fixture", "re8ch/service-backend", 3105, dt.date(2026, 12, 11),
+                              verify=True, optional_project_fields=True, preserve_existing_type=True)
+    assert report["issueType"] == "Bug" and report["verifiedFields"] == []
+    assert not any("updateIssue" in query or "updateProjectV2ItemFieldValue" in query for query in owner.calls)
+
+
+def test_strict_missing_binding_is_rejected_before_any_native_write(monkeypatch):
+    owner = NativeOwner()
+    owner.data["organization"]["projectV2"]["fields"]["nodes"] = []
+    owner.install(monkeypatch)
+    with pytest.raises(RuntimeError, match="required binding"):
+        MODULE.reconcile("fixture", "re8ch/service-backend", 3105, dt.date(2026, 12, 11), verify=True)
+    assert owner.calls == []
+
+
+def test_declared_project_id_is_verified_before_any_native_write(monkeypatch):
+    owner = NativeOwner()
+    owner.install(monkeypatch)
+    with pytest.raises(RuntimeError, match="repository declaration"):
+        MODULE.reconcile("fixture", "re8ch/service-backend", 3105, dt.date(2026, 12, 11),
+                         verify=True, expected_project_id="different-project")
+    assert owner.calls == []
+
+
+def test_conflicting_approved_membership_is_preserved_without_adding_another(monkeypatch):
+    owner = NativeOwner()
+    owner.data["repository"]["issue"]["projectItems"]["nodes"] = [{
+        "id": "other-item", "project": {"id": "other-project", "number": 3, "owner": {"login": "re8ch"}}}]
+    owner.install(monkeypatch)
+    with pytest.raises(RuntimeError, match="conflicting approved"):
+        MODULE.reconcile("fixture", "re8ch/service-backend", 3105, dt.date(2026, 12, 11),
+                         verify=True, allowed_project_ids={"project", "other-project"})
+    assert owner.calls == []
+
+
+def test_requirement_label_parity_is_verified_before_native_writes(monkeypatch):
+    owner = NativeOwner()
+    owner.data["repository"]["issue"]["labels"]["nodes"] = [{"name": "project:governance"}]
+    owner.install(monkeypatch)
+    with pytest.raises(RuntimeError, match="requirement label"):
+        MODULE.reconcile("fixture", "re8ch/service-backend", 3105, dt.date(2026, 12, 11), verify=True,
+                         expected_project_label="project:other", allowed_project_labels={"project:other", "project:governance"})
+    assert owner.calls == []

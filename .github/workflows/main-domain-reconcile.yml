@@ -98,7 +98,7 @@ jobs:
           can_i() {
             local attempt output status
             for attempt in 1 2 3 4 5; do
-              if output="$(kubectl auth can-i "$@" 2>&1)"; then
+              if output="$(kubectl auth can-i "$@" 2>"$RUNNER_TEMP/can-i.stderr")"; then
                 status=0
               else
                 status=$?
@@ -109,6 +109,7 @@ jobs:
               fi
               printf 'kubectl auth can-i attempt %s/5 failed (status %s): %s\n' \
                 "$attempt" "$status" "$output" >&2
+              cat "$RUNNER_TEMP/can-i.stderr" >&2
               sleep $((attempt * 2))
             done
             return 1

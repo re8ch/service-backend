@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -196,6 +198,13 @@ func cubeAgentCustodySink(ctx context.Context, action string, t agentCustodyTarg
 }
 
 func cubeCustodyCleanup(ctx context.Context, base string, t agentCustodyTarget, receipt agentCustodyReceipt) error {
+	locked := false
+	startedIO := false
+	defer func() {
+		if locked && !startedIO {
+			_ = cubeCustodyCommand(ctx, base, "set -eu; test ! -e "+managedCubeLock+"/owner; test ! -L "+managedCubeLock+"/owner; rmdir "+managedCubeLock)
+		}
+	}()
 	for _, path := range []string{"/root/.re8ch/session.pending", agentCustodyPrivatePath, agentCustodyBackupPath} {
 		raw, err := cubeCustodyRequest(ctx, "GET", base+"/files?path="+url.QueryEscape(path), nil, "")
 		if errors.Is(err, agentCustodyHTTPStatus(404)) {
@@ -205,22 +214,38 @@ func cubeCustodyCleanup(ctx context.Context, base string, t agentCustodyTarget, 
 			return err
 		}
 		var saved struct {
-			Session agentCustodySession `json:"session"`
-			Ref     string              `json:"custodyRef"`
-			UID     string              `json:"runtimeUID"`
-			User    string              `json:"userId"`
+			Session      agentCustodySession `json:"session"`
+			Ref          string              `json:"custodyRef"`
+			UID          string              `json:"runtimeUID"`
+			User         string              `json:"userId"`
+			Expires      time.Time           `json:"expiresAt"`
+			PlanHash     string              `json:"planHash"`
+			ManagedScope json.RawMessage     `json:"managedScope"`
 		}
-		if json.Unmarshal(raw, &saved) != nil || saved.Ref != receipt.Ref || saved.UID != t.UID || saved.User != t.UserID || saved.Session.Access == "" || saved.Session.Refresh == "" {
+		if json.Unmarshal(raw, &saved) != nil || saved.Ref != receipt.Ref || saved.UID != t.UID || saved.User != t.UserID || saved.Session.Access == "" || saved.Session.Refresh == "" || len(saved.ManagedScope) > 0 || !saved.Expires.Equal(receipt.Expires) || saved.PlanHash != receipt.PlanHash {
 			return errors.New("private custody mismatch")
 		}
+		if !locked {
+			if err := cubeCustodyCommand(ctx, base, "set -eu; test ! -L "+managedCubeLock+"; mkdir -m 700 "+managedCubeLock); err != nil {
+				return err
+			}
+			locked = true
+		}
+		digest := fmt.Sprintf("%x", sha256.Sum256(raw))
+		if err := cubeCustodyCommand(ctx, base, "set -eu; test ! -L "+path+"; test $(sha256sum "+path+" | cut -d ' ' -f 1) = "+digest); err != nil {
+			return err
+		}
+		startedIO = true
 		if err := cubeCustodyLogout(ctx, t, saved.Session); err != nil {
 			return err
 		}
-		payload, _ := json.Marshal(map[string]string{"path": path})
-		_, err = cubeCustodyRequest(ctx, "POST", base+"/filesystem.Filesystem/Remove", payload, "application/json")
+		err = cubeCustodyCommand(ctx, base, "set -eu; test ! -L "+path+"; test $(sha256sum "+path+" | cut -d ' ' -f 1) = "+digest+"; rm "+path)
 		if err != nil && !errors.Is(err, agentCustodyHTTPStatus(404)) {
 			return err
 		}
+	}
+	if locked {
+		return cubeCustodyCommand(ctx, base, "rmdir "+managedCubeLock)
 	}
 	return nil
 }

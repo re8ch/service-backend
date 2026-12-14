@@ -6,6 +6,20 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1] / 'clusters/re8ch/components/ops'
 
 
+def test_github_authentication_rules_and_mappings_with_real_cel():
+    import os
+    import shutil
+    import subprocess
+
+    assert shutil.which('go'), 'Go is required for the pinned real CEL authorization regression'
+    module = Path(__file__).resolve().parents[1] / 'operations/authentication-cel'
+    result = subprocess.run(['go', 'test', '-count=1', './...'], cwd=module,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, timeout=180, check=False,
+                            env={**os.environ, 'AUTHENTICATION_CONFIG_FIXTURE': str(ROOT / 'dex-dual-issuer-authentication.yaml')})
+    assert result.returncode == 0, result.stdout
+
+
 def test_all_control_planes_share_supabase_authentication():
     auth = yaml.safe_load((ROOT / 'dex-dual-issuer-authentication.yaml').read_text())
     assert auth['apiVersion'] == 'apiserver.config.k8s.io/v1'
@@ -25,6 +39,8 @@ def test_all_control_planes_share_supabase_authentication():
     }
     github = auth['jwt'][1]
     assert github['issuer']['audiences'] == [
+        'https://kube-api.re8ch.com/release-customer-report-re8ch',
+        'https://kube-api.re8ch.com/siren-customer-report-re8ch',
         'https://kube-api.re8ch.com/release-executor-platform-root',
         'https://kube-api.re8ch.com/observer',
         'https://kube-api.re8ch.com/release-executor-api-conformance',
@@ -88,7 +104,7 @@ def test_all_control_planes_share_supabase_authentication():
     external = {
         'delivery-products': ('re8ch/delivery-products-gitops', '1431915128', '283958313'),
         'agent-runtime': ('8iops/agent-gitops', '1435935941', '334604670'),
-        'identity-access': ('re8ch/identity-gitops', '1423312101', '283958313'),
+        'identity-access': ('biziops/identity-gitops', '1423312101', '334604683'),
         'observability-metering': ('siren-observer/observability-gitops', '1423312205', '334604879'),
         'networking': ('pillars-infra/network-gitops', '1435935851', '334604858'),
     }
@@ -238,7 +254,7 @@ def test_autonomous_domain_reconcilers_are_exact_github_hosted_routes():
     expressions = [' '.join(item['expression'].split()) for item in github['claimValidationRules']]
     routes = {
         'agent-runtime': ('8iops/agent-gitops', 'agent-runtime-reconcile.yml', 'public'),
-        'identity-access': ('re8ch/identity-gitops', 'identity-access-reconcile.yml', 'public'),
+        'identity-access': ('biziops/identity-gitops', 'identity-access-reconcile.yml', 'public'),
         'observability-metering': ('siren-observer/observability-gitops', 'observability-metering-reconcile.yml', 'public'),
     }
     for domain, (repository, workflow, visibility) in routes.items():

@@ -174,7 +174,7 @@ def test_execute_persists_readback_then_replays_without_object_writes(tmp_path, 
             if '--dry-run=server' not in argv:
                 writes.append(object_identity(desired))
                 value.update(desired)
-            return SimpleNamespace(stdout='{}')
+            return SimpleNamespace(stdout=json.dumps(value))
         if argv[1] == 'patch':
             value = live['core/ConfigMap/' + namespace + '/' + state_name]
             patch = json.loads(argv[-1])

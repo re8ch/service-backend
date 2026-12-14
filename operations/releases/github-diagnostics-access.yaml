@@ -8,7 +8,7 @@ metadata:
 rules:
   - apiGroups: [batch]
     resources: [jobs]
-    resourceNames: [supabase-oauth-application-runtime-v2]
+    resourceNames: [supabase-oauth-application-runtime-v3]
     verbs: [get]
   - apiGroups: ['']
     resources: [pods, events]

@@ -112,6 +112,33 @@ def secret_value(kube, namespace: str, name: str, key: str) -> str:
     return base64.b64decode(encoded).decode()
 
 
+def unavailable_sandbox_access(instance: dict[str, Any]) -> dict[str, Any]:
+    # Keep the provider ID for adoption, cleanup and credential revocation. An
+    # old successful observation is not a currently consumable capability.
+    access = dict((instance.get("status") or {}).get("access") or {})
+    access.update(accessRef=None, providerState="unknown", consumable=False)
+    return access
+
+
+def admit_sandbox_resume(kube, instance: dict[str, Any], key: str) -> None:
+    meta, spec = instance["metadata"], instance["spec"]
+    version = meta.get("resourceVersion")
+    if not version:
+        raise RuntimeError("CubeSandbox resume requires a versioned instance")
+    path = f"/apis/{control.GROUP}/{control.VERSION}/namespaces/{meta['namespace']}/tenantserviceinstances/{meta['name']}/status"
+    admitted = kube.request("PATCH", path, {
+        "metadata": {"resourceVersion": version},
+        "status": {"phase": "Provisioning", "resumeAttemptKey": key,
+                   "access": unavailable_sandbox_access(instance),
+                   "conditions": [control.condition("Ready", False, "CheckpointResumeAdmitted")]},
+    }, "application/merge-patch+json")
+    current_meta = admitted.get("metadata") or {}
+    if (current_meta.get("uid") != meta["uid"] or admitted.get("spec") != spec
+            or (current_meta.get("annotations") or {}).get("tenancy.re8ch.com/last-operation-key") != key
+            or (admitted.get("status") or {}).get("resumeAttemptKey") != key):
+        raise RuntimeError("CubeSandbox resume admission could not be verified")
+
+
 class CubeSandboxAdmin:
     """Bounded CubeAPI client; Cube owns scheduling, isolation and snapshots."""
 
@@ -145,13 +172,23 @@ class CubeSandboxAdmin:
                     return value[key]
         raise RuntimeError("CubeAPI returned an invalid sandbox list")
 
-    def ensure(self, instance: dict[str, Any]) -> dict[str, Any]:
+    def ensure(self, instance: dict[str, Any], before_resume=None) -> dict[str, Any]:
         meta, spec = instance["metadata"], instance["spec"]
         prior_id = str((((instance.get("status") or {}).get("access") or {}).get("providerSandboxId") or ""))
         candidates = self.list()
         sandbox = next((item for item in candidates if item.get("sandboxID") == prior_id), None) if prior_id else None
+        def owned(item):
+            owner = item.get("metadata") or {}
+            return owner.get("re8ch.instance_uid") == meta["uid"] and owner.get("re8ch.tenant") == spec["tenantRef"]
+        if sandbox is not None and not owned(sandbox):
+            raise PermissionError("CubeSandbox instance ownership does not match")
+        if prior_id and sandbox is None:
+            raise RuntimeError("Retained CubeSandbox checkpoint is not observable")
         if sandbox is None:
-            sandbox = next((item for item in candidates if (item.get("metadata") or {}).get("re8ch.instance_uid") == meta["uid"]), None)
+            matches = [item for item in candidates if owned(item)]
+            if len(matches) > 1:
+                raise RuntimeError("CubeSandbox instance ownership is ambiguous")
+            sandbox = next(iter(matches), None)
         if sandbox is None:
             parameters = spec["parameters"]
             sandbox = self.request("POST", "/sandboxes", {
@@ -166,6 +203,19 @@ class CubeSandboxAdmin:
         detail = self.request("GET", "/sandboxes/" + urllib.parse.quote(sandbox_id, safe=""))
         if not isinstance(detail, dict) or detail.get("sandboxID") != sandbox_id:
             raise RuntimeError("CubeSandbox creation could not be read back")
+        if str(detail.get("state", "")).lower() == "paused":
+            key = (meta.get("annotations") or {}).get("tenancy.re8ch.com/last-operation-key", "")
+            attempted = (instance.get("status") or {}).get("resumeAttemptKey")
+            if (spec.get("lifecycle") != "Requested" or not isinstance(key, str)
+                    or not 8 <= len(key) <= 128 or key == attempted or before_resume is None):
+                raise RuntimeError("CubeSandbox checkpoint requires a fresh resume request")
+            # Persist admission before the external side effect. A lost response
+            # can be observed as running, but must never repeat a consumed intent.
+            before_resume(key)
+            self.request("POST", "/sandboxes/" + urllib.parse.quote(sandbox_id, safe="") + "/resume", {"timeout": spec["parameters"]["ttlSeconds"]})
+            detail = self.request("GET", "/sandboxes/" + urllib.parse.quote(sandbox_id, safe=""))
+            if not isinstance(detail, dict) or detail.get("sandboxID") != sandbox_id:
+                raise RuntimeError("CubeSandbox resume could not be read back")
         if str(detail.get("state", "")).lower() not in {"running", "ready"}:
             raise RuntimeError("CubeSandbox is not running")
         return detail
@@ -712,6 +762,12 @@ def oauth_web_identity(identity_user_ref: str, email: str) -> dict[str, Any]:
     }
 
 
+class GrafanaHTTPError(RuntimeError):
+    def __init__(self, status: int):
+        self.status = status
+        super().__init__(f"Grafana API returned HTTP {status}")
+
+
 class GrafanaAdmin:
     def __init__(self, base_url: str, username: str, password: str, opener=urllib.request.urlopen):
         self.base_url = base_url.rstrip("/")
@@ -730,7 +786,7 @@ class GrafanaAdmin:
         except urllib.error.HTTPError as exc:
             if exc.code == 404 and missing_ok:
                 return None
-            raise RuntimeError(f"Grafana API returned HTTP {exc.code}") from None
+            raise GrafanaHTTPError(exc.code) from None
         except urllib.error.URLError as exc:
             raise RuntimeError("Grafana API is unreachable") from exc
         return json.loads(raw) if raw else {}
@@ -891,13 +947,13 @@ def ensure_auto_grafana_scope(kube, instance: dict[str, Any], client: GrafanaAdm
     try:
         databases = database_bindings(kube, tenant)
     except Exception:
-        revoke_grafana(instance, client)
+        revoke_grafana(instance, client, kube=kube)
         raise
     org = auto_org(client, tenant, namespace, create=True)
     org_id = int(org["id"])
     prior_org = ((instance.get("status") or {}).get("access") or {}).get("organizationId")
     if prior_org and int(prior_org) != org_id:
-        revoke_grafana(instance, client)
+        revoke_grafana(instance, client, kube=kube)
         raise PermissionError("Grafana tenant organization identity has changed")
     sources = [(kind, None) for kind in ("app", "kube")]
     sources += [("db-" + hashlib.sha256(db.encode()).hexdigest()[:8], db) for db in databases]
@@ -905,7 +961,7 @@ def ensure_auto_grafana_scope(kube, instance: dict[str, Any], client: GrafanaAdm
     existing = client.request("GET", "/api/datasources", org_id=org_id)
     extras = {item.get("uid") for item in existing} - expected_uids
     if extras:
-        revoke_grafana(instance, client)
+        revoke_grafana(instance, client, kube=kube)
         managed_prefix = auto_metrics_id(tenant, namespace, "db-")
         if any(not isinstance(uid, str) or not uid.startswith(managed_prefix) for uid in extras):
             raise PermissionError("Grafana tenant organization has an undeclared datasource")
@@ -917,7 +973,7 @@ def ensure_auto_grafana_scope(kube, instance: dict[str, Any], client: GrafanaAdm
         try:
             username, password = auto_vmuser(kube, tenant, namespace, kind, database)
         except PermissionError:
-            revoke_grafana(instance, client)
+            revoke_grafana(instance, client, kube=kube)
             raise
         credential_hash = hashlib.sha256(password.encode()).hexdigest()
         desired = {"uid": uid, "name": f"Tenant {tenant} {namespace} {database or kind}", "type": "prometheus", "access": "proxy",
@@ -931,7 +987,7 @@ def ensure_auto_grafana_scope(kube, instance: dict[str, Any], client: GrafanaAdm
               or datasource.get("type") != "prometheus" or datasource.get("access") != "proxy"
               or datasource.get("url") != METRICS_AUTH_URL or not datasource.get("basicAuth")
               or datasource.get("basicAuthUser") != username):
-            revoke_grafana(instance, client)
+            revoke_grafana(instance, client, kube=kube)
             raise PermissionError("Grafana datasource tenant boundary has drifted")
         elif (datasource.get("jsonData") or {}).get("re8chCredentialHash") != credential_hash:
             client.request("PUT", f"/api/datasources/uid/{uid}", desired, org_id=org_id)
@@ -1033,53 +1089,61 @@ def reconcile_harbor_robot(kube, instance: dict[str, Any], client: HarborClient)
     except urllib.error.HTTPError as exc:
         if exc.code != 404:
             raise
+    previous = (instance.get("status") or {}).get("access") or {}
+    if existing is None and (previous.get("robotId") or previous.get("robotCredentialRef")):
+        raise RuntimeError("existing Harbor binding missing; restore it before reconciliation")
     old_id = None
-    old_material = None
-    if existing:
+    expected_access = ({("repository", "list"), ("repository", "pull")} if plan == "pull" else
+                       {("repository", "list"), ("repository", "pull"), ("repository", "push"),
+                        ("artifact", "read"), ("artifact", "create"), ("scan", "create")})
+
+    def verify_scope(row):
+        permissions = row.get("permissions") or []
+        access = {(entry.get("resource"), entry.get("action"))
+                  for permission in permissions for entry in permission.get("access") or []}
+        if (row.get("disable") or row.get("description") != description or row.get("level") != "project"
+                or not permissions or any(item.get("namespace") != project for item in permissions)
+                or access != expected_access):
+            raise PermissionError("Harbor robot scope or status mismatch; review the existing binding")
+
+    if existing is not None:
         labels = existing.get("metadata", {}).get("labels", {})
         if any(labels.get(f"credentials.re8ch.com/{key}") != value for key, value in
-               {"provider": "harbor", "tenant": tenant, "project": project, "type": "robot", "instance-uid": meta["uid"]}.items()):
+               {"provider": "harbor", "tenant": tenant, "project": project, "type": "robot",
+                "instance-uid": meta["uid"], "plan": plan}.items()):
             raise PermissionError("tenant robot credential ownership does not match")
         data = existing.get("data") or {}
-        old_id = int(base64.b64decode(data["robot_id"]).decode())
-        if not data.get("username") or not data.get("password"):
+        if not all(data.get(key) for key in ("username", "password", "project", "robot_id")):
             raise RuntimeError("tenant robot credential is incomplete")
-        old_material = {key: base64.b64decode(data[key]).decode()
+        old_material = {key: base64.b64decode(data[key], validate=True).decode()
                         for key in ("username", "password", "project", "robot_id")}
-        try:
-            robot = client.robot(old_id)
-        except Exception:
-            robot = None
-        expected_access = ({("repository", "list"), ("repository", "pull")} if plan == "pull" else
-                           {("repository", "list"), ("repository", "pull"), ("repository", "push"),
-                            ("artifact", "read"), ("artifact", "create"), ("scan", "create")})
-        permissions = (robot.get("permissions") or []) if robot else []
-        actual_access = {(entry.get("resource"), entry.get("action"))
-                         for permission in permissions for entry in permission.get("access") or []}
-        reusable = (robot and not robot.get("disable") and robot.get("description") == description
-                and robot.get("level") == "project"
-                and permissions and all(permission.get("namespace") == project for permission in permissions)
-                and actual_access == expected_access
-                and labels.get("credentials.re8ch.com/plan") == plan
-                and int(robot.get("expires_at") or 0) > int(time.time()) + 86400)
-        if reusable:
-            try:
-                client.probe_robot_credential(old_material["username"], old_material["password"], project)
-            except Exception:
-                reusable = False
-        if reusable:
+        old_id = int(old_material["robot_id"])
+        # Transport, authentication and policy failures must never authorize issuance.
+        robot = client.robot(old_id)
+        verify_scope(robot)
+        if (robot.get("id") != old_id or robot.get("name") != old_material["username"]
+                or old_material["project"] != project):
+            raise PermissionError("Harbor robot identity mismatch")
+        expiry = int(robot["expires_at"])
+        if expiry != -1 and expiry <= 0:
+            raise RuntimeError("invalid Harbor robot expiry")
+        if expiry == -1 or expiry > int(time.time()) + 86400:
+            client.probe_robot_credential(old_material["username"], old_material["password"], project)
             return {"project": project, "robotCredentialRef": reference, "robotId": old_id,
                     "quotaGiB": quota, "credentialVerified": True,
                     "credentialMaterialReturned": False}
 
-    robot, token = client.create_robot(project, f"tenant-{credential_id[:16]}-{secrets.token_hex(3)}",
-                                       plan, spec["parameters"]["robotDurationDays"], description=description)
+    # Harbor enforces unique names. Ambiguous retries target the same issuance slot.
+    name = f"tenant-{credential_id[:16]}-{old_id or 0}"
+    robot, token = client.create_robot(project, name, plan, spec["parameters"]["robotDurationDays"],
+                                       description=description)
     robot_id = int(robot["id"])
     material = {"username": str(robot["name"]), "password": token, "project": project, "robot_id": str(robot_id)}
     labels = {"credentials.re8ch.com/provider": "harbor", "credentials.re8ch.com/tenant": tenant,
               "credentials.re8ch.com/project": project, "credentials.re8ch.com/type": "robot",
               "credentials.re8ch.com/instance-uid": meta["uid"], "credentials.re8ch.com/plan": plan}
     try:
+        verify_scope(client.robot(robot_id))
         client.probe_robot_credential(material["username"], material["password"], project)
         if existing:
             kube.patch("secrets", secret_name, {"metadata": {"labels": labels}, "stringData": material},
@@ -1141,10 +1205,187 @@ def revoke_harbor(kube, instance: dict[str, Any], client: HarborClient) -> list[
     return sorted(suspended)
 
 
+def grafana_machine_identity(instance, org_id):
+    if org_id is not None and org_id <= 1:
+        raise PermissionError("Main Org cannot be assigned to a tenant")
+    tenant, uid = instance["spec"]["tenantRef"], instance["metadata"]["uid"]
+    identifier = uuid.uuid5(uuid.NAMESPACE_URL, f"grafana:{tenant}:{uid}:api").hex
+    return {
+        "identifier": identifier, "secretName": "grafana-" + identifier,
+        "accountName": "siren-" + identifier,
+        "reference": f"credential://grafana/{tenant}/{identifier}",
+        "labels": {"credentials.re8ch.com/provider": "grafana", "credentials.re8ch.com/tenant": tenant,
+                   "credentials.re8ch.com/type": "service-account", "credentials.re8ch.com/instance": uid},
+    }
+
+
+def grafana_machine_secret(kube, identity, org_id):
+    return _grafana_machine_record(kube, identity, org_id)[1]
+
+
+def _grafana_machine_record(kube, identity, org_id):
+    try:
+        secret = kube.get("secrets", identity["secretName"], "credential-broker", "api/v1")
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return None, None
+        raise
+    if any(secret.get("metadata", {}).get("labels", {}).get(k) != v for k, v in identity["labels"].items()):
+        raise PermissionError("Grafana machine credential ownership differs")
+    try:
+        material = {k: base64.b64decode(v, validate=True).decode() for k, v in secret.get("data", {}).items()}
+        account_id = int(material.get("serviceAccountId") or 0)
+        project = int(material.get("project") or 0)
+    except (ValueError, UnicodeError, binascii.Error) as exc:
+        raise PermissionError("Grafana machine credential material is invalid") from exc
+    if (project <= 1 or material.get("project") != str(project)
+            or (org_id is not None and project != org_id)
+            or material.get("accountName") != identity["accountName"]
+            or (material.get("serviceAccountId") and account_id <= 0)):
+        raise PermissionError("Grafana machine credential binding differs")
+    state = material.get("state")
+    if state is None and "issuanceId" not in material:
+        # Existing complete broker records predate issuance intents.
+        state = "ready"
+    elif not re.fullmatch(r"[0-9a-f]{32}", material.get("issuanceId", "")):
+        raise PermissionError("Grafana machine issuance identity is invalid")
+    if state == "allocating" and not material.get("token"):
+        return secret, material
+    if state != "ready" or account_id <= 0 or not material.get("token"):
+        raise PermissionError("Grafana machine credential binding differs")
+    return secret, material
+
+
+def _persist_grafana_machine_record(kube, identity, org_id, material, previous=None):
+    name = identity["secretName"]
+    try:
+        if previous is None:
+            kube.create("secrets", {"apiVersion": "v1", "kind": "Secret", "metadata": {
+                "name": name, "namespace": "credential-broker", "labels": identity["labels"]},
+                "type": "Opaque", "stringData": material}, "credential-broker", "api/v1")
+        else:
+            kube.patch("secrets", name, {
+                "metadata": {"resourceVersion": previous["metadata"]["resourceVersion"]},
+                "stringData": material}, "credential-broker", "api/v1")
+    except Exception:
+        record, observed = _grafana_machine_record(kube, identity, org_id)
+        if observed != material:
+            raise
+        return record
+    record, observed = _grafana_machine_record(kube, identity, org_id)
+    if observed != material:
+        raise RuntimeError("Grafana machine issuance could not be read back")
+    return record
+
+
+def grafana_machine_account(client, identity, org_id):
+    rows = client.request("GET", "/api/serviceaccounts/search?query=" + identity["accountName"], org_id=org_id)
+    accounts = rows.get("serviceAccounts")
+    if not isinstance(accounts, list) or rows.get("totalCount") != len(accounts):
+        raise RuntimeError("Grafana machine account lookup is incomplete")
+    exact = [a for a in accounts if a.get("name") == identity["accountName"]]
+    if len(exact) > 1:
+        raise PermissionError("Grafana machine identity is ambiguous")
+    return exact[0] if exact else None
+
+
+def check_grafana_machine_account(account, identity, org_id, *, expected_id=None, require_viewer=True, require_name=True):
+    if (not account or int(account.get("id") or 0) <= 0
+            or (require_name and account.get("name") != identity["accountName"])
+            or account.get("orgId") != org_id or (expected_id is not None and account.get("id") != expected_id)
+            or (require_viewer and account.get("role") != "Viewer")):
+        raise PermissionError("Grafana machine account scope differs")
+
+
+def grafana_machine_access(kube, instance, client, org_id):
+    identity = grafana_machine_identity(instance, org_id)
+    material = grafana_machine_secret(kube, identity, org_id)
+    if material is not None:
+        if material.get("state") == "allocating":
+            raise PermissionError("Grafana machine issuance is pending; explicit recovery required")
+        account_id = int(material["serviceAccountId"])
+    else:
+        if grafana_machine_account(client, identity, org_id):
+            raise PermissionError("Grafana machine account lacks its owned credential; explicit recovery required")
+        material = {"state": "allocating", "issuanceId": uuid.uuid4().hex,
+                    "project": str(org_id), "accountName": identity["accountName"]}
+        record = _persist_grafana_machine_record(kube, identity, org_id, material)
+        account = client.request("POST", "/api/serviceaccounts", {"name": identity["accountName"], "role": "Viewer", "isDisabled": False}, org_id=org_id)
+        # Validate the returned owner and role before granting it a token.
+        check_grafana_machine_account(account, identity, org_id)
+        account_id = int(account["id"])
+        material["serviceAccountId"] = str(account_id)
+        record = _persist_grafana_machine_record(kube, identity, org_id, material, record)
+        token = client.request("POST", f"/api/serviceaccounts/{account_id}/tokens", {"name": identity["identifier"]}, org_id=org_id)
+        if not isinstance(token.get("key"), str) or not token["key"]:
+            raise RuntimeError("Grafana machine token is unavailable")
+        material.update(state="ready", token=token["key"])
+        _persist_grafana_machine_record(kube, identity, org_id, material, record)
+    actual = client.request("GET", f"/api/serviceaccounts/{account_id}", org_id=org_id)
+    check_grafana_machine_account(actual, identity, org_id, expected_id=account_id)
+    if actual.get("isDisabled"):
+        client.request("PATCH", f"/api/serviceaccounts/{account_id}", {"isDisabled": False}, org_id=org_id)
+        actual = client.request("GET", f"/api/serviceaccounts/{account_id}", org_id=org_id)
+        check_grafana_machine_account(actual, identity, org_id, expected_id=account_id)
+        if actual.get("isDisabled"):
+            raise RuntimeError("Grafana machine account resume was not observed")
+    scoped = GrafanaAdmin(client.base_url, "", "", client.opener)
+    scoped.authorization = "Bearer " + material["token"]
+    principal = scoped.request("GET", "/api/user")
+    if (principal.get("id") != account_id or principal.get("orgId") != org_id
+            or principal.get("isGrafanaAdmin") is not False):
+        raise PermissionError("Grafana machine token principal differs")
+    if scoped.request("GET", "/api/org").get("id") != org_id:
+        raise PermissionError("Grafana machine token organization differs")
+    try:
+        scoped.request("GET", "/api/orgs/1")
+    except GrafanaHTTPError as exc:
+        if exc.status not in {403, 404}:
+            raise
+    else:
+        raise PermissionError("Grafana machine token has global organization access")
+    return {"authentication": "service-account", "apiRole": "Viewer", "apiCredentialRef": identity["reference"],
+            "serviceAccountId": account_id}
+
+
+def revoke_grafana_machine(kube, instance, client, org_id):
+    identity = grafana_machine_identity(instance, org_id)
+    material = grafana_machine_secret(kube, identity, org_id)
+    if material is None:
+        return False
+    _revoke_grafana_machine(client, identity, org_id, material)
+    return True
+
+
+def _revoke_grafana_machine(client, identity, org_id, material):
+    if not material.get("serviceAccountId"):
+        if grafana_machine_account(client, identity, org_id) is not None:
+            raise RuntimeError("Grafana machine cleanup pending; native account ID was not pinned")
+        return
+    account_id = int(material["serviceAccountId"])
+    try:
+        account = client.request("GET", f"/api/serviceaccounts/{account_id}", org_id=org_id)
+    except GrafanaHTTPError as exc:
+        if exc.status == 404:
+            return
+        raise
+    # The owned broker record pins the ID in this org, even after name or role drift.
+    check_grafana_machine_account(account, identity, org_id, expected_id=account_id,
+                                  require_viewer=False, require_name=False)
+    client.request("PATCH", f"/api/serviceaccounts/{account_id}", {"isDisabled": True}, org_id=org_id)
+    observed = client.request("GET", f"/api/serviceaccounts/{account_id}", org_id=org_id)
+    check_grafana_machine_account(observed, identity, org_id, expected_id=account_id,
+                                  require_viewer=False, require_name=False)
+    if not observed.get("isDisabled"):
+        raise RuntimeError("Grafana machine account revocation was not observed")
+
+
 def reconcile_grafana(kube, instance: dict[str, Any], client: GrafanaAdmin, identity_email: str) -> dict[str, Any]:
     tenant = instance["spec"]["tenantRef"]
     auto = not os.getenv("GRAFANA_TENANT_BINDINGS_JSON")
     if auto:
+        if instance["spec"]["plan"] != "viewer":
+            raise PermissionError("automatic Grafana machine access supports the viewer plan only")
         org_id, bindings = ensure_auto_grafana_scope(kube, instance, client)
     else:
         config = tenant_config(tenant)
@@ -1163,7 +1404,7 @@ def reconcile_grafana(kube, instance: dict[str, Any], client: GrafanaAdmin, iden
     # datasourceRefs on the service instance. Attest the entire Org before
     # granting membership, including the server-side vmauth identity.
     if not requested or visible != set(bindings) or not requested <= visible:
-        revoke_grafana(instance, client)
+        revoke_grafana(instance, client, kube=kube)
         raise PermissionError("Grafana tenant datasource scope is unavailable or unsafe")
     for uid, binding in bindings.items():
         datasource = client.request("GET", "/api/datasources/uid/" + urllib.parse.quote(uid, safe=""), org_id=org_id)
@@ -1171,12 +1412,17 @@ def reconcile_grafana(kube, instance: dict[str, Any], client: GrafanaAdmin, iden
                 or datasource.get("access") != "proxy" or datasource.get("url") != binding.get("url")
                 or not datasource.get("basicAuth") or datasource.get("basicAuthUser") != binding.get("basicAuthUser")
                 or not (datasource.get("secureJsonFields") or {}).get("basicAuthPassword")):
-            revoke_grafana(instance, client)
+            revoke_grafana(instance, client, kube=kube)
             raise PermissionError("Grafana tenant datasource authentication or boundary is unsafe")
     folders = client.request("GET", "/api/folders", org_id=org_id)
     requested_folders = set(parameters["folderRefs"])
     if not requested_folders <= {item.get("uid") for item in folders}:
         raise PermissionError("Grafana tenant folder scope is unavailable")
+    if auto:
+        machine = grafana_machine_access(kube, instance, client, org_id)
+        return {"organizationId": org_id, **machine,
+                "webIdentity": oauth_web_identity(parameters["identityUserRef"], identity_email),
+                "webUrl": GRAFANA_URL, "datasourceRefs": sorted(requested), "credentialMaterialReturned": False}
     login, email = parameters["humanLogin"], identity_email
     user = client.user(login)
     reference = instance.get("status", {}).get("humanCredentialRef")
@@ -1198,19 +1444,24 @@ def reconcile_grafana(kube, instance: dict[str, Any], client: GrafanaAdmin, iden
             "webUrl": GRAFANA_URL, "datasourceRefs": sorted(requested), "credentialMaterialReturned": False}
 
 
-def revoke_grafana(instance: dict[str, Any], client: GrafanaAdmin) -> None:
+def revoke_grafana(instance: dict[str, Any], client: GrafanaAdmin, *, kube=None) -> None:
     tenant = instance["spec"]["tenantRef"]
-    prior_org = ((instance.get("status") or {}).get("access") or {}).get("organizationId")
-    if prior_org:
-        org_id = int(prior_org)
-    elif os.getenv("GRAFANA_TENANT_BINDINGS_JSON"):
-        org_id = int(tenant_config(tenant)["orgId"])
-    else:
-        org = auto_org(client, tenant, instance["metadata"]["namespace"], create=False)
-        if not org:
+    access = (instance.get("status") or {}).get("access") or {}
+    identity = grafana_machine_identity(instance, None)
+    if kube is not None:
+        material = grafana_machine_secret(kube, identity, None)
+        if material is not None:
+            _revoke_grafana_machine(client, identity, int(material["project"]), material)
             return
-        org_id = int(org["id"])
-    if org_id == 1:
+    if access.get("authentication") == "service-account":
+        raise PermissionError("Grafana machine revocation requires its owned credential record")
+    if not os.getenv("GRAFANA_TENANT_BINDINGS_JSON"):
+        org = auto_org(client, tenant, instance["metadata"]["namespace"], create=False)
+        if org and grafana_machine_account(client, identity, int(org["id"])) is not None:
+            raise RuntimeError("Grafana machine cleanup pending; owned credential record is missing")
+        return
+    org_id = int(access.get("organizationId") or tenant_config(tenant)["orgId"])
+    if org_id <= 1:
         raise PermissionError("Main Org cannot be assigned to a tenant")
     login = instance["spec"]["parameters"]["humanLogin"]
     user = client.user(login)
@@ -1386,19 +1637,23 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
             phase = "Suspended" if lifecycle == "Suspended" else "Deleted"
             kube.patch_status("tenantserviceinstances", meta["name"], {
                 "observedGeneration": meta.get("generation", 1), "phase": phase, "reason": None,
-                "access": prior.get("access"), "humanCredentialRef": None,
+                "access": unavailable_sandbox_access(instance), "humanCredentialRef": None,
+                "observedAt": datetime.now(timezone.utc).isoformat(),
                 "conditions": [control.condition("Ready", False, "RuntimeLeaseRevokedArtifactsRetained")],
             }, namespace)
             return
         if lifecycle != "Requested":
             raise PermissionError("unsupported provider lifecycle")
-        detail = cubesandbox_factory(kube).ensure(instance)
+        def before_resume(key):
+            admit_sandbox_resume(kube, instance, key)
+        detail = cubesandbox_factory(kube).ensure(instance, before_resume=before_resume)
         digest = hashlib.sha256((tenant + "\n" + meta["uid"]).encode()).hexdigest()[:32]
         access = {"accessRef": f"capability://cubesandbox/{tenant}/{digest}",
                   "runtimeRef": "runtime://cubesandbox/cube-trial/v0.6.0",
                   "templateRef": "template://cubesandbox/tpl-0a3c5cfb6f2847b881b24668",
                   "providerSandboxId": detail["sandboxID"],
                   "providerState": detail["state"],
+                  "consumable": True,
                   "publicIngress": False,
                   "imageDigest": spec["parameters"]["imageDigest"],
                   "ttlSeconds": spec["parameters"]["ttlSeconds"],
@@ -1409,6 +1664,8 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
             "observedGeneration": meta.get("generation", 1), "phase": "Ready", "reason": None,
             "access": access, "humanCredentialRef": None,
             "conditions": [control.condition("Ready", True, "CubeSandboxSessionReady")],
+            "observedAt": datetime.now(timezone.utc).isoformat(),
+            "resumeAttemptKey": (meta.get("annotations") or {}).get("tenancy.re8ch.com/last-operation-key") or prior.get("resumeAttemptKey"),
         }, namespace)
         return
     if service_class == "integration.github.enterprise-governance.v1":
@@ -1456,15 +1713,19 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
             "conditions": [control.condition("Ready", phase == "Ready", reason)],
         }, namespace)
         return
-    identity = identity_factory() if spec.get("parameters", {}).get("identityUserRef") else None
     if lifecycle in {"Suspended", "Deleting"}:
         prior = instance.get("status") or {}
         suspended_robots = revoke_harbor(kube, instance, harbor_factory(kube)) if service_class == "registry.harbor.v1" else None
         if service_class == "observability.grafana.v1":
-            revoke_grafana(instance, grafana_factory(kube))
+            revoke_grafana(instance, grafana_factory(kube), kube=kube)
         phase = "Suspended" if lifecycle == "Suspended" else "Deleted"
-        if identity:
-            identity.record(instance, prior.get("access"), phase)
+        if spec.get("parameters", {}).get("identityUserRef"):
+            try:
+                identity_factory().record(instance, prior.get("access"), phase)
+            except Exception:
+                if service_class != "observability.grafana.v1":
+                    raise
+                LOG.warning("Could not record Grafana revocation in the identity store")
         status = {"observedGeneration": meta.get("generation", 1), "phase": phase, "reason": None, "access": prior.get("access"), "humanCredentialRef": prior.get("humanCredentialRef"), "conditions": [control.condition("Ready", False, "ProviderAccessRevoked")]}
         if suspended_robots is not None:
             status["suspendedRobotIds"] = suspended_robots
@@ -1476,7 +1737,8 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
     normalized = control.provider_service_spec(tenant, meta["name"], request)
     if normalized != spec.get("parameters"):
         raise PermissionError("provider service parameters differ from the controller contract")
-    if service_class == "registry.harbor.v1" and identity is None:
+    subject = spec.get("parameters", {}).get("identityUserRef")
+    if service_class == "registry.harbor.v1" and not subject:
         access = reconcile_harbor_robot(kube, instance, harbor_factory(kube))
         kube.patch_status("tenantserviceinstances", meta["name"], {
             "observedGeneration": meta.get("generation", 1), "phase": "Ready", "reason": None,
@@ -1485,24 +1747,29 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
         }, namespace)
         return
     try:
-        identity_email = identity.human_email(tenant, spec["parameters"]["identityUserRef"])
+        identity = identity_factory()
+        identity_email = identity.human_email(tenant, subject)
     except PermissionError:
         prior = instance.get("status") or {}
-        if not prior.get("access"):
+        if not prior.get("access") and service_class != "observability.grafana.v1":
             raise
         suspended_robots = revoke_harbor(kube, instance, harbor_factory(kube)) if service_class == "registry.harbor.v1" else None
         if service_class == "observability.grafana.v1":
-            revoke_grafana(instance, grafana_factory(kube))
+            revoke_grafana(instance, grafana_factory(kube), kube=kube)
         status = {
             "observedGeneration": meta.get("generation", 1),
             "phase": "Suspended", "reason": "IdentityMembershipRevoked",
-            "access": prior["access"], "humanCredentialRef": prior.get("humanCredentialRef"),
+            "access": prior.get("access"), "humanCredentialRef": prior.get("humanCredentialRef"),
             "conditions": [control.condition("Ready", False, "IdentityMembershipRevoked")],
         }
         if suspended_robots is not None:
             status["suspendedRobotIds"] = suspended_robots
         kube.patch_status("tenantserviceinstances", meta["name"], status, namespace)
         return
+    except Exception:
+        if service_class == "observability.grafana.v1":
+            revoke_grafana(instance, grafana_factory(kube), kube=kube)
+        raise
     access = reconcile_harbor(kube, instance, harbor_factory(kube), identity_email) if service_class == "registry.harbor.v1" else reconcile_grafana(kube, instance, grafana_factory(kube), identity_email)
     identity.record(instance, access, "Ready")
     status = {"observedGeneration": meta.get("generation", 1), "phase": "Ready", "reason": None, "access": access, "humanCredentialRef": access.get("humanCredentialRef"), "conditions": [control.condition("Ready", True, "ProviderAccessReady")]}
@@ -1520,7 +1787,11 @@ def run_once(kube) -> None:
         except Exception as exc:
             LOG.exception("provider reconcile failed for %s/%s", instance.get("metadata", {}).get("namespace"), instance.get("metadata", {}).get("name"))
             meta = instance["metadata"]
-            kube.patch_status("tenantserviceinstances", meta["name"], {"observedGeneration": meta.get("generation", 1), "phase": "Failed", "reason": str(exc)[:256], "conditions": [control.condition("Ready", False, "ProviderReconcileFailed")]}, meta["namespace"])
+            status = {"observedGeneration": meta.get("generation", 1), "phase": "Failed", "reason": str(exc)[:256], "conditions": [control.condition("Ready", False, "ProviderReconcileFailed")]}
+            if instance["spec"]["serviceClass"] == "sandbox.runtime.v1":
+                status.update(access=unavailable_sandbox_access(instance),
+                              observedAt=datetime.now(timezone.utc).isoformat())
+            kube.patch_status("tenantserviceinstances", meta["name"], status, meta["namespace"])
 
 
 if __name__ == "__main__":

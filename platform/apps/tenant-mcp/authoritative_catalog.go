@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"strings"
 	"time"
 
@@ -66,37 +65,36 @@ func (s *server) authoritativeCatalog(ctx context.Context, tenant string) ([]mcp
 	return entries, rows.Err()
 }
 
-func (s *server) watchCatalog(ctx context.Context) {
-	if s.catalogAuthority == nil {
+// The outbox remains available to legacy consumers. Refreshing a gateway never
+// depends on winning its global claim: every replica receives commit signals.
+func (s *server) pollCatalogProjection(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	rows, err := s.catalogAuthority.QueryContext(ctx, `SELECT event_id FROM bifurcate_api.claim_mcp_catalog_projection_events(100)`)
+	if err != nil {
+		if s.catalogServers != nil {
+			s.catalogServers.refreshCatalogMatching(ctx, s, func(string) bool { return true })
+		}
 		return
 	}
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	for {
-		rows, err := s.catalogAuthority.QueryContext(ctx, `SELECT event_id,event_type,payload FROM bifurcate_api.claim_mcp_catalog_projection_events(100)`)
-		if err == nil {
-			var events []int64
-			for rows.Next() {
-				var eventID int64
-				var eventType string
-				var payload []byte
-				if rows.Scan(&eventID, &eventType, &payload) == nil {
-					events = append(events, eventID)
-				}
-			}
+	var events []int64
+	for rows.Next() {
+		var id int64
+		if rows.Scan(&id) != nil {
 			rows.Close()
-			if len(events) > 0 && (s.catalogServers == nil || s.catalogServers.refreshCatalog(s, "*")) {
-				for _, eventID := range events {
-					_, _ = s.catalogAuthority.ExecContext(ctx, `SELECT bifurcate_api.ack_mcp_catalog_projection_event($1)`, eventID)
-				}
-			}
-		} else if err != nil && ctx.Err() == nil {
-			log.Printf("catalog projection outbox unavailable: %v", err)
-		}
-		select {
-		case <-ctx.Done():
 			return
-		case <-ticker.C:
 		}
+		events = append(events, id)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return
+	}
+	if s.catalogServers != nil && !s.catalogServers.refreshCatalogMatching(ctx, s, func(string) bool { return true }) {
+		return
+	}
+	if len(events) > 0 {
+		_, _ = s.catalogAuthority.ExecContext(ctx, `SELECT bifurcate_api.ack_mcp_catalog_projection_event(id) FROM unnest($1::bigint[]) AS id`, events)
 	}
 }

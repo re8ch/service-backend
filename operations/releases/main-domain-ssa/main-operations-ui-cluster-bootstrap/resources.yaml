@@ -3,11 +3,4 @@
 apiVersion: v1
 kind: Namespace
 metadata:
-  annotations:
-    delivery.re8ch.com/issue-ref: https://github.com/re8ch/service-backend/issues/3982
-  name: music-control
----
-apiVersion: v1
-kind: Namespace
-metadata:
   name: studio-toolkit

@@ -165,7 +165,16 @@ func (s *server) authenticate(ctx context.Context, bearer, selected string) (res
 	case <-ctx.Done():
 		return identity{}, ctx.Err()
 	case completed := <-result:
-		return completed.Val.(identity), completed.Err
+		id := completed.Val.(identity)
+		if completed.Err != nil {
+			return id, completed.Err
+		}
+		// The managed standing-grant decision is deliberately outside the
+		// in-flight collapse: every native request observes revocation/expiry.
+		if err := managedAdminAgentAdmission(ctx, bearer, id); err != nil {
+			return identity{}, err
+		}
+		return id, nil
 	}
 }
 
@@ -176,6 +185,20 @@ func (s *server) authenticateUncoalesced(ctx context.Context, bearer, selected s
 			return identity{}, err
 		}
 		return identity{}, fmt.Errorf("%w: %v", errInvalidToken, err)
+	}
+	if managedAdminAgentSubjects[id.Subject] {
+		if selected != "" && selected != "admin" && selected != "re8ch" {
+			return identity{}, errInvalidToken
+		}
+		// Canonical Agents never enter an auto-entitlement session resolver
+		// before the explicit managed grant has been sealed.
+		probe := id
+		probe.Tenant = "admin"
+		probe.OrganizationRef = "admin"
+		probe.RuntimeTenantRef = "admin"
+		if err := managedAdminAgentAdmission(ctx, bearer, probe); err != nil {
+			return identity{}, err
+		}
 	}
 	controlURL := strings.TrimRight(os.Getenv("TENANT_CONTROL_URL"), "/")
 	secret := os.Getenv("TENANT_CLAIM_SERVICE_TOKEN")
@@ -268,7 +291,7 @@ func (s *server) authenticateUncoalesced(ctx context.Context, bearer, selected s
 	// Resolve platform administration independently from the active application
 	// tenant. The membership RPC proves the separate Admin-organization grant;
 	// the active tenant continues to scope ordinary resource operations.
-	if os.Getenv("PLATFORM_SESSION_URL") == "" {
+	if os.Getenv("PLATFORM_SESSION_URL") == "" || managedAdminAgentSubjects[id.Subject] {
 		id.PlatformAdmin = s.platformAdminForSession(ctx, bearer, id.Subject)
 	}
 	return id, nil
@@ -284,7 +307,7 @@ func (s *server) verifySupabase(ctx context.Context, bearer string) (verified id
 	if err != nil {
 		return identity{}, err
 	}
-	if endpoint := os.Getenv("PLATFORM_SESSION_URL"); endpoint != "" {
+	if endpoint := os.Getenv("PLATFORM_SESSION_URL"); endpoint != "" && !managedAdminAgentSubjects[claims.Subject] {
 		return verifyPlatformSession(ctx, endpoint, bearer, claims)
 	}
 	userURL := os.Getenv("SUPABASE_USER_URL")

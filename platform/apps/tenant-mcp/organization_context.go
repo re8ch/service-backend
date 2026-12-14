@@ -110,7 +110,8 @@ func contextRPCURL(name string) string {
 	environment := "IDENTITY_REST_URL"
 	fallback := "http://supabase-identity-rest-ro.supabase-identity.svc:3000"
 	switch name {
-	case "select_active_organization", "upsert_my_codex_session_agent", "end_my_codex_session_agent", "prune_expired_codex_session_agents":
+	case "select_active_organization", "upsert_my_codex_session_agent", "end_my_codex_session_agent", "prune_expired_codex_session_agents",
+		"upsert_my_session_agent", "record_my_agent_activity":
 		environment = "IDENTITY_REST_RW_URL"
 		fallback = "http://supabase-identity-rest.supabase-identity.svc:3000"
 	}
@@ -122,7 +123,7 @@ func contextRPCURL(name string) string {
 }
 
 func (s *server) registerOrganizationContextTools(ms *mcp.Server) {
-	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("tenant_credits_wallets_list"), Name: "tenant_credits_wallets_list", Description: "Read Credits wallet balances authorized for the signed-in user, including personal and active organization wallets. Balances are Credits units, not currency."},
+	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("tenant_credits_wallets_list"), Name: "tenant_credits_wallets_list", Description: "Read Credits wallet balances authorized for the signed-in user, including personal and active organization wallets. Balances are exact atom strings in each Credit unit, not cash."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 			id, ok := ctx.Value(identityKey{}).(identity)
 			if !ok {

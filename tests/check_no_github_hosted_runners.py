@@ -2,6 +2,7 @@
 """Permit reviewed cloud delivery jobs and Linux build workers."""
 
 from pathlib import Path
+import re
 
 import yaml
 
@@ -13,6 +14,12 @@ ROOTS = (
 )
 
 CLOUD_JOBS = {
+    ".github/workflows/agent-merge-broker.yml": {"merge"},
+    ".github/workflows/cloud-release-pages.yml": {"validate", "deploy"},
+    ".github/workflows/gitops-cli-cache.yml": {"warm"},
+    ".github/workflows/secretary-read-tools.yml": {"api"},
+    ".github/workflows/crd-handoff-api.yml": {"api-semantics"},
+    ".github/workflows/platform-root-publisher-receipt.yml": {"attest"},
     ".github/workflows/platform-root-bootstrap.yml": {"artifact", "bootstrap"},
     ".github/workflows/headlamp-public-edge-check.yml": {"model-and-build"},
     ".github/workflows/main-unit-baseline.yml": {"unit"},
@@ -24,6 +31,7 @@ CLOUD_JOBS = {
     ".github/workflows/k6-contracts.yml": {"contracts"},
     ".github/workflows/node-contract-observer.yml": {"flux", "diagnostics-e2e", "diagnostics", "diagnostics-retention"},
     ".github/workflows/github-diagnostics.yml": {"query"},
+    ".github/workflows/github-presence.yml": {"presence"},
     ".github/workflows/ci.yml": {
         "impact", "contract", "k6-contracts", "schema", "unit", "render",
         "secret-scan", "dependency-review", "supply-chain", "policy",
@@ -32,16 +40,17 @@ CLOUD_JOBS = {
     ".github/workflows/github-security-checks.yml": {"dependency-review"},
     ".github/workflows/transaction-context.yml": {"validate"},
     ".github/workflows/transaction-context-intake.yml": {"reconcile"},
-    ".github/workflows/gitops-transaction-context-intake.yml": {"reconcile"},
+    ".github/workflows/gitops-transaction-context-intake.yml": {"reconcile", "product-navigation"},
     ".github/workflows/tenant-go-release.yml": {"tenant-go-validate", "release", "finalize"},
     ".github/workflows/postgresql-provider-release.yml": {"validate", "release"},
     ".github/workflows/main-domain-release.yml": {"validate", "verify-reuse", "compile-sign", "execute"},
     ".github/workflows/unified-release.yml": {"validate", "verify-reuse"},
     ".github/workflows/main-domain-reconcile.yml": {"select", "reconcile"},
+    ".github/workflows/atlantic-reconcile.yml": {"render", "reconcile"},
     ".github/workflows/commerce-go-release.yml": {"release"},
     ".github/workflows/auth-gateway-image-release.yml": {"release"},
     ".github/workflows/auth-gateway-release.yml": {"release"},
-    ".github/workflows/auth-gateway-runtime-release.yml": {"compile-sign", "execute"},
+    ".github/workflows/auth-gateway-runtime-release.yml": {"select", "compile-sign", "execute"},
     ".github/workflows/conformance-result-release.yml": {"release"},
     ".github/workflows/conformance-runner-release.yml": {"release"},
     ".github/workflows/mirror-supabase-auth.yml": {"mirror"},
@@ -50,6 +59,7 @@ CLOUD_JOBS = {
     ".github/workflows/user-hub-release.yml": {"publish"},
     ".github/workflows/headlamp-runtime-release.yml": {"mirror"},
     ".github/workflows/tenant-provider-contracts.yml": {"tenant-ci"},
+    ".github/workflows/public-edge-authority.yml": {"external-dns-overseas"},
     ".github/workflows/tenant-platform-bootstrap.yml": {"bootstrap"},
     ".github/workflows/cloud-platform-release.yml": {"validate", "release", "finalize"},
     ".github/workflows/tenant-release.yml": {"release", "finalize", "canary"},
@@ -57,12 +67,48 @@ CLOUD_JOBS = {
     ".github/workflows/studio-toolkit-release.yml": {"publish"},
     ".github/workflows/workspace-memory-audit.yml": {"audit"},
     ".github/workflows/architecture-ledger-publish.yml": {"publish"},
+    ".github/workflows/agent-town.yml": {"route", "effect"},
     ".github/workflows/reusable-static-site-build.yml": {"build"},
     ".github/workflows/reusable-static-site-select.yml": {"select"},
 }
 
 
 def reviewed_cloud_job(path: Path, job_name: str, job: dict) -> bool:
+    if path == Path('.github/workflows/secretary-read-tools.yml') and job_name == 'native':
+        return (job.get('runs-on') == '${{ matrix.runner }}'
+                and job.get('strategy', {}).get('matrix') == {'include': [
+                    {'runner': 'ubuntu-24.04', 'platform': 'linux-amd64'},
+                    {'runner': 'ubuntu-24.04-arm', 'platform': 'linux-arm64'},
+                ]}
+                and job.get('permissions') == {'contents': 'read', 'id-token': 'write', 'attestations': 'write'}
+                and 'environment' not in job)
+    if path == Path('.github/workflows/auth-gateway-runtime-release.yml') and job_name == 'verify-accepted':
+        return (job.get('runs-on') == 'ubuntu-24.04' and job.get('environment') == 'release-executor-auth-gateway'
+                and job.get('permissions') == {'contents':'read','id-token':'write','packages':'read'}
+                and job.get('needs') == 'select' and job.get('timeout-minutes') == 10
+                and job.get('if') == "inputs.verify_accepted && github.ref == 'refs/heads/main'")
+    if path == Path('.github/workflows/tenant-image-source-inspect.yml'):
+        read_only = job.get('permissions') == {'contents': 'read'}
+        hosted = job.get('runs-on') == 'ubuntu-24.04'
+        if job_name == 'validate':
+            return hosted and read_only and 'environment' not in job
+        if job_name == 'inspect':
+            return (hosted and read_only and job.get('environment') == 'production'
+                    and job.get('needs') == 'validate'
+                    and job.get('if') == "github.event_name == 'workflow_dispatch' && github.repository == 're8ch/service-backend' && github.ref == 'refs/heads/main'")
+        return False
+    if path == Path('.github/workflows/tenant-mcp-harbor-promote.yml') and job_name == 'validate':
+        return (job.get('runs-on') == 'ubuntu-24.04' and job.get('permissions') == {'contents':'read'}
+                and 'environment' not in job and job.get('timeout-minutes') == 2
+                and job.get('if') == "github.ref == 'refs/heads/main'")
+    if (path == Path('.github/workflows/tenant-mcp-harbor-promote.yml')
+            and job_name == 'promote'
+            and job.get('needs') == 'validate'
+            and job.get('if') == "github.ref == 'refs/heads/main'"
+            and job.get('environment') == 'production'
+            and job.get('permissions') == {'contents':'read','id-token':'write','packages':'read','attestations':'read','actions':'read'}
+            and job.get('runs-on') == "${{ inputs.publisher == 'cloud' && 'ubuntu-24.04' || fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"r640\",\"untrusted-build\"]') }}"):
+        return True
     if (path == Path('.github/workflows/cloud-platform-release.yml')
             and job_name == 'release'
             and job.get('runs-on') == "${{ inputs.publisher == 'r640' && fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"r640\",\"untrusted-build\"]') || 'ubuntu-24.04' }}"):
@@ -86,6 +132,31 @@ def labels(value: object) -> set[str]:
     raise AssertionError(f"unsupported runs-on declaration: {value!r}")
 
 
+def isolated_worker_copy(path: Path, job_name: str, document: dict, job: dict) -> bool:
+    triggers = document.get('on', document.get(True))
+    if not isinstance(triggers, dict) or set(triggers) != {'workflow_dispatch'}:
+        return False
+    dispatch = triggers['workflow_dispatch']
+    inputs = dispatch.get('inputs', {}) if isinstance(dispatch, dict) else {}
+    return (
+        path == Path('.github/workflows/harbor-supply-chain-promote.yml')
+        and job_name == 'promote'
+        and job.get('runs-on') == 'ubuntu-24.04'
+        and document.get('permissions') == {'contents': 'read'}
+        and job.get('permissions') == {'contents': 'read', 'id-token': 'write', 'packages': 'read'}
+        and job.get('environment') == 'production'
+        and job.get('if') == "github.ref == 'refs/heads/main'"
+        and set(inputs) == {'execute', 'component'}
+        and isinstance(inputs['execute'], dict)
+        and inputs['execute'].get('type') == 'boolean'
+        and inputs['execute'].get('required') is True
+        and inputs['execute'].get('default') is False
+        and inputs['component'] == {'description': 'Exact separately reviewed platform component',
+                                    'required': True, 'default': 'worker', 'type': 'choice',
+                                    'options': ['worker', 'source-broker']}
+    )
+
+
 def isolated_private_docs(path: Path, job_name: str, document: dict, job: dict) -> bool:
     # Private Project bodies and the App key must not share the PR build pool.
     # Keep this exception restricted to the reviewed manual, protected-main job.
@@ -99,6 +170,36 @@ def isolated_private_docs(path: Path, job_name: str, document: dict, job: dict) 
         and job.get('permissions', {'contents': 'read'}) == {'contents': 'read'}
         and job.get('if') == "github.ref == 'refs/heads/main'"
         and job.get('environment') == 'gitops-merge'
+    )
+
+
+def isolated_operation_journal(path: Path, job_name: str, document: dict, job: dict) -> bool:
+    """One read-only CI job against a disposable, locally published database."""
+    triggers = document.get('on', document.get(True))
+    services = job.get('services') or {}
+    postgres = services.get('postgres') or {}
+    steps = job.get('steps') or []
+    dsn = 'postgres://postgres@127.0.0.1:${{ job.services.postgres.ports[5432] }}/journal_test?sslmode=disable'
+    return (
+        path == Path('.github/workflows/tenant-operation-journal.yml')
+        and job_name == 'postgres-journal'
+        and isinstance(triggers, dict) and set(triggers) == {'pull_request', 'push'}
+        and triggers.get('push', {}).get('branches') == ['main']
+        and document.get('permissions') == {'contents': 'read'}
+        and job.get('permissions') == {'contents': 'read'}
+        and job.get('runs-on') == 'ubuntu-24.04'
+        and job.get('timeout-minutes') == 10
+        and 'environment' not in document and 'environment' not in job
+        and 'env' not in document and 'env' not in job
+        and 'if' not in job
+        and set(services) == {'postgres'}
+        and set(postgres) <= {'image', 'env', 'ports', 'options'}
+        and postgres.get('image') == 'postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73'
+        and postgres.get('env') == {'POSTGRES_DB': 'journal_test', 'POSTGRES_HOST_AUTH_METHOD': 'trust'}
+        and postgres.get('ports') == ['5432/tcp']
+        and len(steps) == 3
+        and steps[-1].get('env') == {'OPERATION_JOURNAL_TEST_DSN': dsn}
+        and re.search(r'\bsecrets\s*(?:\.|\[)', yaml.safe_dump(document), re.IGNORECASE) is None
     )
 
 
@@ -146,9 +247,29 @@ def arc_scale_set_smoke(path: Path, job_name: str, document: dict, job: dict) ->
         path == Path('.github/workflows/copilot-byok-arc-smoke.yml')
         and job_name == 'byok-model'
         and isinstance(triggers, dict)
-        and set(triggers) == {'pull_request', 'workflow_dispatch'}
+        and set(triggers) == {'push', 'workflow_dispatch'}
+        and triggers.get('push') == {
+            'branches': ['main'],
+            'paths': [
+                '.github/workflows/copilot-byok-arc-smoke.yml',
+                'clusters/re8ch/components/llm-gateway/litellm.yaml',
+                'clusters/re8ch/components/arc-agent-runtime/**',
+                'operations/agent-runtime/**',
+            ],
+        }
         and job.get('environment') == 'copilot-byok'
     )
+    # Agent town model jobs: BYOK key only, no GitHub token (effects run in `effect`).
+    town_agent = (
+        path == Path('.github/workflows/agent-town.yml')
+        and job_name == 'agent'
+        and job.get('environment') == 'copilot-byok'
+        and job.get('permissions') == {}
+    )
+    if town_agent:
+        return (job.get('runs-on') == {'group': 'RE8CH Self-Hosted',
+                                       'labels': 're8ch-self-hosted-ephemeral'}
+                and document.get('permissions') == {'contents': 'read'})
     federation_task = (
         path == Path('.github/workflows/agent-federation-task.yml')
         and job_name == 'analyze'
@@ -190,8 +311,10 @@ def main() -> None:
                     failures.append(f"{path}:{job_name}: {error}")
                     continue
                 if ("self-hosted" not in runner_labels
+                        and not isolated_worker_copy(path, job_name, document, job)
                         and not isolated_private_docs(path, job_name, document, job)
                         and not tenant_cutover_gate(path, job_name, document, job)
+                        and not isolated_operation_journal(path, job_name, document, job)
                         and not arc_scale_set_smoke(path, job_name, document, job)
                         and not reviewed_cloud_job(path, job_name, job)):
                     failures.append(

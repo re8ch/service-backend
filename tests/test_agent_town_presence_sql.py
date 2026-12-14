@@ -234,3 +234,82 @@ def test_codex_presence_manifest_is_wired_and_unpinned():
     assert "nodeSelector" not in pod and "affinity" not in pod
     resources = yaml.safe_load((ROOT / "operations/supabase-identity/kustomization.yaml").read_text())["resources"]
     assert "codex-session-presence.yaml" in resources
+
+
+ACTIVITY_MANIFEST = ROOT / "operations/supabase-identity/agent-activity-ledger.yaml"
+
+
+@pytest.fixture
+def activity_db(codex_presence_db):
+    sql, _, _ = codex_presence_db
+    sql("create extension if not exists pgcrypto")
+    config_map, job = list(yaml.safe_load_all(ACTIVITY_MANIFEST.read_text()))
+    sql(config_map["data"]["migration.sql"])
+    # The migration is re-applied by Job retries; it must stay idempotent.
+    sql(config_map["data"]["migration.sql"])
+    return sql
+
+
+def as_user(user, statement):
+    return f"set role authenticated; set request.jwt.claim.sub='{user}'; {statement}"
+
+
+def test_session_agent_keeps_described_name_and_reports_harness(activity_db):
+    sql = activity_db
+    sql(as_user(ALICE, "select api.upsert_my_session_agent('mcp:claude-thread-1','claude','Claude · 插件线程','working','research','github:pr:8iops/re8ch-plugin#3')"))
+    # An automatic heartbeat sends no name and no work ref; neither may be lost.
+    result = sql(as_user(ALICE, "select api.upsert_my_session_agent('mcp:claude-thread-1','claude',null,'working','implementation')"))
+    assert '"display_name": "Claude · 插件线程"' in result
+    assert '"role_title": "Claude session"' in result
+    assert '"public_work_url": "https://github.com/8iops/re8ch-plugin/pull/3"' in result
+    assert '"work_ref": "github:pr:8iops/re8ch-plugin#3"' in result
+    # The legacy Codex path still derives the same agent reference.
+    legacy = sql(as_user(ALICE, "select api.upsert_my_codex_session_agent('mcp:claude-thread-1')"))
+    assert sql("select count(*) from core.agent_identities where agent_ref like 'codex-%'") == "1"
+    assert '"agent_ref": "codex-' in legacy
+
+
+def test_subagent_requires_own_registered_parent(activity_db):
+    sql = activity_db
+    sql(as_user(ALICE, "select api.upsert_my_session_agent('mcp:parent-session','claude')"))
+    child = sql(as_user(ALICE, "select api.upsert_my_session_agent('sub:reviewer-0001','claude','Reviewer subagent','working','review',null,'mcp:parent-session')"))
+    assert '"role_title": "Claude subagent"' in child
+    parent_ref = sql("select agent_ref from core.ephemeral_agent_sessions where parent_agent_ref is null")
+    assert f'"parent_agent_ref": "{parent_ref}"' in child
+    denied = sql(as_user(BOB, "select api.upsert_my_session_agent('sub:bob-child-01','codex',null,'working','review',null,'mcp:parent-session')"), expect_failure=True)
+    assert "parent session is not registered" in denied
+
+
+def test_activity_events_survive_session_pruning_and_count_attempts(activity_db):
+    sql = activity_db
+    sql(as_user(ALICE, "select api.upsert_my_session_agent('mcp:worker-session','codex',null,'working','research','agenttown:run:run-42')"))
+    for outcome, error in (("tool_error", "'timeout'"), ("tool_error", "'timeout'"), ("ok", "null")):
+        sql(as_user(ALICE, f"select api.record_my_agent_activity('mcp:worker-session','tool_call','research','grafana_query_loki_logs','{outcome}',{error},1200,'0.9.1')"))
+    sql(as_user(ALICE, "select api.record_my_agent_activity('mcp:worker-session','tool_call','research','agent_directory_list','ok',null,40)"))
+    attempts = sql("select string_agg(tool_name||':'||attempt_seq, ',' order by occurred_at, recorded_at) from core.agent_activity_events")
+    assert attempts == "grafana_query_loki_logs:1,grafana_query_loki_logs:2,grafana_query_loki_logs:3,agent_directory_list:1"
+    sql("update core.ephemeral_agent_sessions set expires_at=now()-interval '1 second'")
+    assert sql(as_user(ALICE, "select api.prune_expired_codex_session_agents()")) == "1"
+    assert sql("select count(*) from core.agent_activity_events") == "4"
+    rows = sql(as_user(ALICE, "select harness||'|'||work_ref||'|'||coalesce(error_class,'-') from api.my_agent_activity_events(now()-interval '1 hour') limit 1"))
+    assert rows == "codex|agenttown:run:run-42|timeout"
+    assert sql(as_user(BOB, "select count(*) from api.my_agent_activity_events(now()-interval '1 hour')")) == "0"
+
+
+def test_activity_rpc_rejects_unregistered_sessions_and_bad_input(activity_db):
+    sql = activity_db
+    assert "session is not registered" in sql(as_user(ALICE, "select api.record_my_agent_activity('mcp:never-registered','tool_call','research','x')"), expect_failure=True)
+    sql(as_user(ALICE, "select api.upsert_my_session_agent('mcp:valid-session','gemini')"))
+    assert "check constraint" in sql(as_user(ALICE, "select api.record_my_agent_activity('mcp:valid-session','tool_call','research','bad tool name!')"), expect_failure=True)
+    assert "invalid work reference" in sql(as_user(ALICE, "select api.upsert_my_session_agent('mcp:valid-session','gemini',null,'working','research','https://evil.example/x')"), expect_failure=True)
+    assert "permission denied" in sql("set role anon; select * from api.my_agent_activity_events(now())", expect_failure=True)
+    assert "permission denied" in sql(as_user(ALICE, "select count(*) from core.agent_activity_events"), expect_failure=True)
+
+
+def test_activity_manifest_is_wired_and_unpinned():
+    config_map, job = list(yaml.safe_load_all(ACTIVITY_MANIFEST.read_text()))
+    assert config_map["metadata"]["name"] == job["metadata"]["name"]
+    pod = job["spec"]["template"]["spec"]
+    assert "nodeSelector" not in pod and "affinity" not in pod
+    resources = yaml.safe_load((ROOT / "operations/supabase-identity/kustomization.yaml").read_text())["resources"]
+    assert resources.index("agent-activity-ledger.yaml") > resources.index("codex-session-presence.yaml")

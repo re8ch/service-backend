@@ -29,7 +29,7 @@ CAPABILITY_STATES = {"available", "missing", "blocked"}
 GITOPS_ADOPTED = {
     "8iops/agent-gitops": "8iops/agent-gitops#329",
     "pillars-infra/network-gitops": "pillars-infra/network-gitops#320",
-    "re8ch/identity-gitops": "re8ch/identity-gitops#99",
+    "biziops/identity-gitops": "re8ch/identity-gitops#99",
     "siren-observer/observability-gitops": "siren-observer/observability-gitops#114",
     "strata-silica/storage-gitops": "strata-silica/storage-gitops#61",
 }

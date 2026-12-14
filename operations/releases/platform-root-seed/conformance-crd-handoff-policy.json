@@ -1,0 +1,47 @@
+{
+  "apiVersion": "delivery.re8ch.com/ownership-handoff/v1alpha1",
+  "kind": "FixedCRDOwnershipHandoff",
+  "object": "apiextensions.k8s.io/CustomResourceDefinition/_/apiconformanceruns.conformance.re8ch.com",
+  "fromManager": "kustomize-controller",
+  "toManager": "re8ch-release/platform-root-initial-projection-controller",
+  "operation": "Apply",
+  "apiVersionOfManager": "apiextensions.k8s.io/v1",
+  "subresource": "",
+  "onlyReleasePath": "/spec/versions",
+  "oldSource": {
+    "repository": "re8ch/service-backend",
+    "revision": "01d0fa466d33b21174e698a5f1bc6203a2c45ade",
+    "path": "operations/api-conformance/crds.yaml"
+  },
+  "oldSpecDigest": "sha256:b8c1129c365359591211717d341f84afd3147ca73fb20e245e7b2e66cdfb7e2f",
+  "oldVersionsDigest": "sha256:33e1c7057ac6975f2ff2a9b8b15b9315151a19dfd4d76098d229e3a291c8a881",
+  "desiredSpecDigest": "sha256:3a5ea1f8241cd224156271b10835fa0d25739a10ddfdb166b07e39185c808d6f",
+  "metadataDigest": "sha256:f6148842c4f89dfc85c888ad98d043602dab7d4d2b8e3babf06a1a593a4670fb",
+  "oldFieldsV1": {
+    "f:metadata": {
+      "f:labels": {
+        "f:kustomize.toolkit.fluxcd.io/name": {},
+        "f:kustomize.toolkit.fluxcd.io/namespace": {}
+      }
+    },
+    "f:spec": {
+      "f:group": {},
+      "f:names": {
+        "f:kind": {},
+        "f:plural": {},
+        "f:shortNames": {},
+        "f:singular": {}
+      },
+      "f:scope": {},
+      "f:versions": {}
+    }
+  },
+  "oldFieldsDigest": "sha256:e6688d23626614973cd48e59feec34416f02f4b9d807d91fe524ab9d7aabf997",
+  "remainingFieldsDigest": "sha256:4cb9ad61483e2dac3ad29933368223197d1049fdd51dc1db4c8188c6796cd54b",
+  "retirementInventoryDigest": "sha256:ee9e23c55d417a25a00f294b2187c7d295708c27c60e8b8abd868c52bbdf6aa7",
+  "storedVersions": [
+    "v1alpha1"
+  ],
+  "force": false,
+  "uidBinding": "reviewed-runtime-plan"
+}

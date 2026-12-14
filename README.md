@@ -1,27 +1,66 @@
 # RE8CH Service Backend
 
-[![Control plane CI](https://github.com/re8ch/service-backend/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/re8ch/service-backend/actions/workflows/ci.yml?query=branch%3Amain)
-[![Cloud replay](https://github.com/re8ch/service-backend/actions/workflows/main-domain-reconcile.yml/badge.svg?branch=main)](https://github.com/re8ch/service-backend/actions/workflows/main-domain-reconcile.yml?query=branch%3Amain)
-[![Security checks](https://github.com/re8ch/service-backend/actions/workflows/github-security-checks.yml/badge.svg?branch=main)](https://github.com/re8ch/service-backend/actions/workflows/github-security-checks.yml?query=branch%3Amain)
-
 GitHub-first collaboration and desired state for the RE8CH platform. GitHub
 stores reviewed intent and delivery evidence; Kubernetes owns runtime state;
 GitHub Actions and the bounded cloud SSA executor apply accepted immutable
 artifacts; Headlamp and observability systems expose live state.
 
-The bounded cloud SSA executor is the sole cluster delivery writer.
+The bounded cloud SSA executor is the default platform delivery writer. Product-owned network resources delegate to the pinned independent network product; see [the delivery boundary](operations/delivery/NETWORK-PRODUCT.md).
+
+## The cluster at a glance
+
+One self-operated cluster runs every RE8CH product. Each product and platform
+layer has its own GitHub organization; the
+[RE8CH organization profile](https://github.com/re8ch) maps them all.
+Organization profiles, community files and repository metadata are declared in
+[`operations/github-presence/`](operations/github-presence/README.md).
+
+## Reconciliation boundary
+
+This repository reconciles RE8CH-owned declarations for the `re8ch` target.
+Provider delivery status is displayed independently and never changes this
+repository's reconcile verdict or creates a provider incident here. RE8CH
+consumer failures remain RE8CH incidents, with the failing dependency identified.
+
+### Cluster status
+
+Each row uses the provider's customer-specific evidence. `native reconcile
+applied` means the Pillars installer ran on that cluster; it does not prove that
+workloads or real consumers passed. The usage badge carries the cluster's
+reported Pillars version, Kubernetes minor/distribution and node count.
+
+| Cluster | service-backend reconciliation | Pillars Network deployment | Cluster (Pillars / Kubernetes / nodes) |
+| --- | --- | --- | --- |
+| **RE8CH** (`re8ch`) | [![RE8CH main reconcile](https://github.com/re8ch/service-backend/actions/workflows/main-domain-reconcile.yml/badge.svg?branch=main)](https://github.com/re8ch/service-backend/actions/workflows/main-domain-reconcile.yml?query=branch%3Amain) | [![Pillars RE8CH native receipt](https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fre8ch-native.json)](https://pillars-infra.github.io/network-gitops/#customers) | [![RE8CH usage](https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fre8ch-usage.json)](https://pillars-infra.github.io/network-gitops/#customers) |
+| **Atlantic** (`re8ch-atlantic`) | [![Atlantic reconcile](https://github.com/re8ch/service-backend/actions/workflows/atlantic-reconcile.yml/badge.svg?branch=main)](https://github.com/re8ch/service-backend/actions/workflows/atlantic-reconcile.yml?query=branch%3Amain) | [![Pillars Atlantic native receipt](https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fatlantic-native.json)](https://pillars-infra.github.io/network-gitops/#customers) | [![Atlantic usage](https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fatlantic-usage.json)](https://pillars-infra.github.io/network-gitops/#customers) |
+
+Atlantic reconciles independently from `clusters/re8ch-atlantic/` through
+`atlantic-reconcile`, triggered only by changes there (plus a daily drift check).
+Its network is reconciled by the Pillars installer on the cluster itself.
+
+### Independent suppliers and migration
+
+| Consumer cluster | 8i | biziops Identity |
+| --- | --- | --- |
+| RE8CH (`re8ch`) | Declared customer | Declared customer |
+| Atlantic (`re8ch-atlantic`) | Declared customer; independent reconcile pending | No subscription |
+| Supplier workflow | [![8i agent-runtime-reconcile](https://github.com/8iops/agent-gitops/actions/workflows/agent-runtime-reconcile.yml/badge.svg?branch=main)](https://github.com/8iops/agent-gitops/actions/workflows/agent-runtime-reconcile.yml?query=branch%3Amain) | [![biziops identity-access-reconcile](https://github.com/biziops/identity-gitops/actions/workflows/identity-access-reconcile.yml/badge.svg?branch=main)](https://github.com/biziops/identity-gitops/actions/workflows/identity-access-reconcile.yml?query=branch%3Amain) |
+
+Supplier workflow rows show each supplier's own `main` result, not cluster consumer health. 8i already owns
+its independent repository. Identity now belongs to `biziops/identity-gitops`.
+Historical accepted artifacts retain the original RE8CH namespace and signer.
+Customer configuration and data will
+move to customer-controlled private custody, not public supplier source. See the
+[supplier/consumer registry and migration boundary](contracts/supplier-consumers/README.md).
+
+See the [reconciliation and patch ownership contract](contracts/reconciliation/README.md)
+for customer/provider responsibilities and independent Atlantic acceptance.
 
 ## Use the GitOps CLI
 
-`gitops` is the supported command-line entry point for repository delivery.
-Use it instead of the Flux CLI in local automation and GitHub Actions. Published
-Linux binaries are commit-addressed, attested, and installed with POSIX shell
-plus an architecture-specific SHA-256 check; using the client does not require
-Go, `actions/setup-go`, or a runtime build.
-
-Repository configuration remains declarative. Existing Kubernetes
-`kustomization.yaml` files, rendered YAML, and `ReleaseContract` documents enter
-the delivery path as follows:
+`gitops` is the command-line entry point for repository delivery, locally and
+in GitHub Actions. Published Linux binaries are commit-addressed, attested and
+installed with a SHA-256 check; no Go toolchain or runtime build is needed.
 
 ```text
 kustomization.yaml + reviewed source
@@ -32,11 +71,7 @@ kustomization.yaml + reviewed source
   → Kubernetes readback and receipt
 ```
 
-`gitops` transports the immutable artifact; it does not write Kubernetes
-directly. Kubernetes Kustomize configuration is also distinct from the retired
-Flux `Kustomization` custom resource. Flux APIs are not a supported runtime
-entry point, and residual Flux wrapper declarations are retirement debt rather
-than executable desired state.
+`gitops` transports the immutable artifact; it never writes Kubernetes directly.
 
 Start with the [GitOps CLI guide](operations/gitops-cli/README.md).
 

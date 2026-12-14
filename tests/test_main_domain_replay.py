@@ -10,7 +10,9 @@ import main_domain_profile as profile
 def test_replay_matrix_is_exact_and_excludes_external_authorities():
     entries = profile.replay_matrix()
     assert entries
-    assert {entry['domain'] for entry in entries} == {'data-storage', 'commerce-billing', 'operations-ui', 'tenant-runtime'}
+    assert {entry['domain'] for entry in entries} == {'data-storage', 'operations-ui', 'tenant-runtime'}
+    assert 'main-commerce-billing-payments' in profile.retired_releases()
+    assert not any(entry['release-id'].startswith('main-commerce-billing-') for entry in entries)
     for entry in entries:
         contract = yaml.safe_load((ROOT / entry['contract']).read_text())
         assert entry['environment'] == 'release-reconciler-' + entry['domain']
@@ -146,6 +148,7 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
                 'core/ConfigMap/comfy-agent/comfyui-agent',
                 'core/Service/comfy-agent/comfyui-agent',
                 'core/Service/comfy-agent/comfyui-amd',
+                'gateway.networking.k8s.io/HTTPRoute/comfy-agent/agent-rendering',
             ]
         if path.stem == 'main-tenant-runtime-ai-operations':
             expected_objects.append('core/ConfigMap/ai-operations/cloud-cluster-bindings')
@@ -178,6 +181,7 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
                     '--force-object', 'core/ConfigMap/comfy-agent/comfyui-agent',
                     '--force-object', 'core/Service/comfy-agent/comfyui-agent',
                     '--force-object', 'core/Service/comfy-agent/comfyui-amd',
+                    '--force-object', 'gateway.networking.k8s.io/HTTPRoute/comfy-agent/agent-rendering',
                 ]
             if release == 'main-tenant-runtime-ai-operations':
                 expected_args += ['--force-object', 'core/ConfigMap/ai-operations/cloud-cluster-bindings']
@@ -194,7 +198,7 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
 def test_retired_identity_contracts_cannot_publish_or_replay():
     import pytest
     retired = {"main-commerce-billing-payments", "main-data-storage-supabase-pg-re8ch",
-               "main-data-storage-toolhive-system", "main-operations-ui-supabase-pg-re8ch"}
+               "main-data-storage-toolhive-system", "main-data-storage-cloud-disk", "main-operations-ui-supabase-pg-re8ch"}
     assert set(profile.retired_releases()) == retired
     assert retired.isdisjoint({entry["release-id"] for entry in profile.replay_matrix()})
     for name in retired:
@@ -230,3 +234,72 @@ def test_private_kubeconfig_initializer_refuses_overwrite_and_keeps_token_out_of
     assert 'PRIVATE-TOKEN' not in capsys.readouterr().out
     with pytest.raises(FileExistsError):
         refresh.initialize()
+
+
+def test_main_profile_rejects_other_clusters_without_rejecting_remote_references(tmp_path, monkeypatch):
+    import copy
+    import pytest
+    entry = profile.replay_matrix()[0]
+    path = Path(entry['contract'])
+    original = yaml.safe_load((ROOT / path).read_text())
+    target = tmp_path / path
+    target.parent.mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(profile, 'CONTRACT_ROOT', tmp_path / 'contracts/releases/main-domain')
+    for cluster in ('re8ch-atlantic', 'unknown', None):
+        contract = copy.deepcopy(original)
+        contract['spec']['target']['cluster'] = cluster
+        target.write_text(yaml.safe_dump(contract))
+        with pytest.raises(ValueError, match='independent cluster profile'):
+            profile.validate_contract(path)
+    original['metadata'].setdefault('annotations', {})['consumer.re8ch.com/remote-cluster'] = 're8ch-atlantic'
+    target.write_text(yaml.safe_dump(original))
+    assert profile.validate_contract(path)['release-id'] == entry['release-id']
+
+
+def test_denial_probe_separates_discovery_warning_from_authorization(tmp_path):
+    import os
+    import subprocess
+    workflow = yaml.safe_load((ROOT / '.github/workflows/main-domain-reconcile.yml').read_text())
+    script = next(s['run'] for s in workflow['jobs']['reconcile']['steps']
+                  if s.get('name') == 'Acquire exact OIDC identity and prove denials')
+    function = script[script.index('can_i() {'):script.index('prove_patch() {')]
+    bins = tmp_path / 'bin'
+    bins.mkdir()
+    kubectl = bins / 'kubectl'
+    kubectl.write_text('''#!/bin/sh
+case "$PROBE_CASE" in
+  denied) echo "Warning: resource type is absent" >&2; echo no; exit 1 ;;
+  allowed) echo yes; exit 0 ;;
+  unavailable) echo "Error: connection unavailable" >&2; exit 1 ;;
+  forbidden) echo "Error from server (Forbidden)" >&2; exit 1 ;;
+esac
+''')
+    kubectl.chmod(0o755)
+    sleep = bins / 'sleep'
+    sleep.write_text('#!/bin/sh\nexit 0\n')
+    sleep.chmod(0o755)
+    for case, expected in [('denied', 'no'), ('allowed', 'yes'),
+                           ('unavailable', None), ('forbidden', None)]:
+        result = subprocess.run(['bash', '-euo', 'pipefail', '-c', function + '\ncan_i patch absent.example'],
+                                env={**os.environ, 'PATH': str(bins) + os.pathsep + os.environ['PATH'],
+                                     'RUNNER_TEMP': str(tmp_path), 'PROBE_CASE': case},
+                                capture_output=True, text=True)
+        if expected is None:
+            assert result.returncode != 0
+            assert result.stdout == ''
+        else:
+            assert result.returncode == 0
+            assert result.stdout.strip() == expected
+
+
+def test_customer_domain_replay_excludes_supplier_storage_internals():
+    import supplier_product_guard
+    entries = profile.replay_matrix()
+    for entry in entries:
+        supplier_product_guard.validate_value(yaml.safe_load((ROOT / entry['contract']).read_text()), only_owner='strata-silica/storage-gitops')
+        assert entry['namespace'] not in {'cloud-disk','harbor','rook-ceph'}
+        assert entry['release-id'] != 'main-data-storage-cluster-bootstrap'
+    for name in ['main-data-storage-cloud-disk','main-data-storage-toolhive-system','main-data-storage-cluster-bootstrap']:
+        contract = yaml.safe_load((ROOT/'contracts/releases/main-domain'/f'{name}.yaml').read_text())
+        assert profile.replay_provenance(contract) is None

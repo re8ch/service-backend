@@ -35,7 +35,8 @@ def test_generated_partition_is_current_complete_and_excludes_autonomous_domains
     cohort = yaml.load((ROOT / "operations/releases/main-domain-ssa/cohort.yaml").read_text(), Loader=YAML_SAFE_LOADER)
     assert set(cohort["sourceDomains"]) == DOMAINS
     assert set(cohort["autonomousDomainsExcluded"]) == AUTONOMOUS
-    assert cohort["releaseCount"] == 26
+    assert cohort["releaseCount"] == 24
+    assert not (ROOT / "operations/releases/main-domain-ssa/main-commerce-billing-cluster-bootstrap").exists()
     source = {compiler.identity(item) for domain in DOMAINS
               for item in documents(ROOT / f"clusters/re8ch/domains/{domain}/resources.yaml")}
     ssa = {compiler.identity(item) for path in (ROOT / "operations/releases/main-domain-ssa").glob("main-*/resources.yaml")
@@ -142,29 +143,6 @@ def test_anycam_orphan_minio_retirement_is_exact_and_preserves_model_store():
                and "delete" in rule["verbs"] for rule in role["rules"])
 
 
-def test_temporary_legacy_domain_is_safe_by_default_and_workflow_is_bound():
-    reconcilers = documents(ROOT / "clusters/re8ch/flux-system/domain-reconcilers.yaml")
-    names = {item["metadata"]["name"] for item in reconcilers}
-    assert {f"reconcile-{domain}" for domain in DOMAINS}.isdisjoint(names)
-    legacy = [item for item in reconcilers if item["metadata"]["name"].startswith("reconcile-main-legacy-")]
-    assert {item["metadata"]["name"].removeprefix("reconcile-main-legacy-") for item in legacy} == DOMAINS
-    state = {item["metadata"]["name"].removeprefix("reconcile-main-legacy-"): item["spec"]["suspend"]
-             for item in legacy}
-    assert state == {domain: False for domain in DOMAINS}
-    assert all(item["spec"]["prune"] is False for item in legacy)
-    assert {item["spec"]["path"] for item in legacy} == {
-        f"./clusters/re8ch/domains/main-legacy/{domain}" for domain in DOMAINS
-    }
-    workflow = (ROOT / ".github/workflows/main-domain-release.yml").read_text()
-    assert "contracts/releases/main-domain/*.yaml" in workflow
-    for domain in DOMAINS:
-        assert f"release-executor-{domain}" in workflow or "needs.validate.outputs.environment" in workflow
-    assert "needs.validate.outputs.environment" in workflow
-    assert "needs.validate.outputs.audience" in workflow
-    assert "state-name --release-id" in workflow
-    assert "cosign verify" in workflow
-
-
 def test_each_main_domain_contract_uses_its_own_protected_execution_profile():
     authority = yaml.load((ROOT / "operations/releases/static-domain-authority.yaml").read_text(), Loader=YAML_SAFE_LOADER)
     profiles = authority["spec"]["domains"]
@@ -228,23 +206,6 @@ def test_former_native_namespaced_objects_have_bounded_cloud_contracts():
         assert contract["spec"]["authorization"]["allowClusterScoped"] is False
 
 
-def test_music_control_is_pinned_to_r640_and_keeps_secrets_out_of_ssa():
-    contract = yaml.load((ROOT / "contracts/releases/main-domain/main-operations-ui-music-control.yaml").read_text(),
-                         Loader=YAML_SAFE_LOADER)
-    items = documents(ROOT / contract["spec"]["source"]["path"] / "resources.yaml")
-    deployment = next(item for item in items if item["kind"] == "Deployment")
-    pod = deployment["spec"]["template"]["spec"]
-    assert pod["nodeSelector"] == {"kubernetes.io/hostname": "r640"}
-    assert pod["containers"][0]["image"].startswith("ghcr.io/garageband-mcp/garageband-mcp-control@sha256:")
-    assert all(item["kind"] != "Secret" for item in items)
-    legacy = documents(ROOT / "clusters/re8ch/domains/main-legacy/operations-ui/resources.yaml")
-    assert {(item["kind"], item["metadata"].get("namespace"), item["metadata"]["name"])
-            for item in legacy} >= {
-        ("Secret", "music-control", "music-control-auth"),
-        ("Secret", "music-control", "music-control-registry"),
-    }
-
-
 def test_legacy_report_exposes_every_remaining_capability_gap():
     cohort = yaml.load((ROOT / "operations/releases/main-domain-ssa/cohort.yaml").read_text(), Loader=YAML_SAFE_LOADER)
     legacy = {compiler.identity(item): item for path in (ROOT / "clusters/re8ch/domains/main-legacy").glob("*/resources.yaml") for item in documents(path)}
@@ -268,7 +229,10 @@ def test_old_native_hint_does_not_block_eligible_namespaced_workload():
 def test_cluster_bootstrap_has_no_rbac_mutation_or_deletion_authority():
     rbac = documents(ROOT / 'clusters/re8ch/components/ops/github-actions-main-domain-executor-rbac.yaml')
     roles = [item for item in rbac if item['kind'] == 'ClusterRole']
-    assert len(roles) == 4
+    assert {role['metadata']['name'] for role in roles} == {
+        'main-data-storage-cluster-bootstrap', 'main-operations-ui-cluster-bootstrap',
+        'main-tenant-runtime-cluster-bootstrap',
+    }
     for role in roles:
         assert role['metadata']['name'].endswith('-cluster-bootstrap')
         for rule in role['rules']:

@@ -46,10 +46,13 @@ if args[:2] == ['buildx', 'build'] and '--load' in args and os.environ.get('FAIL
     sys.exit(1)
 if args[:2] == ['buildx', 'build'] and '--metadata-file' in args:
     pathlib.Path(args[args.index('--metadata-file') + 1]).write_text(json.dumps({'containerimage.digest': 'sha256:' + 'a' * 64}))
+elif args[:1] == ['push']:
+    print('tag: digest: sha256:' + 'b' * 64 + ' size: 857')
 elif args[:3] == ['buildx', 'imagetools', 'inspect']:
     print(json.dumps({'digest': 'sha256:' + 'b' * 64}))
 ''')
     executable('cosign', 'pass\n')
+    executable('sleep', 'pass\n')
     executable('timeout', '''import json, os, subprocess, sys
 with open(os.environ['TIMEOUT_RECORD'], 'a') as stream:
     stream.write(json.dumps(sys.argv[1:]) + '\\n')
@@ -123,6 +126,8 @@ raw = json.dumps(index, separators=(',', ':'))
 digest = 'sha256:' + hashlib.sha256(raw.encode()).hexdigest()
 if args[:1] == ['info']:
     print(json.dumps([] if case == 'classic' else [['driver-type', 'io.containerd.snapshotter.v1']]))
+elif args[:1] == ['push']:
+    print('tag: digest: ' + digest + ' size: 857')
 elif args[:3] == ['buildx', 'imagetools', 'inspect']:
     if '--raw' in args:
         print(raw + (' ' if case == 'wrong-bytes' else ''))
@@ -146,6 +151,9 @@ elif args[:3] == ['buildx', 'imagetools', 'inspect']:
         print(json.dumps({'digest': digest}))
 ''')
     docker.chmod(0o755)
+    sleep = bindir / 'sleep'
+    sleep.write_text(f'#!{sys.executable}\npass\n')
+    sleep.chmod(0o755)
     script = str(ROOT / 'operations/mcp-conformance/release-tenant-infrastructure.sh')
     for case in ('valid', 'valid-v1', 'valid-flat-v1', 'classic', 'missing-provenance', 'missing-sbom', 'wrong-source', 'wrong-subject', 'wrong-bytes'):
         folder = tmp_path / case
@@ -172,7 +180,9 @@ elif args[:3] == ['buildx', 'imagetools', 'inspect']:
             assert len(pushes) == 1 and '--platform' not in pushes[0]
         image = folder / 'tenant-infrastructure.image'
         assert (result.returncode == 0) == (case in {'valid', 'valid-v1', 'valid-flat-v1'}), result.stderr
-        assert image.exists() == (case in {'valid', 'valid-v1', 'valid-flat-v1'})
+        # A failed evidence read retains a published pointer for recovery,
+        # while the nonzero process status still forbids normal finalization.
+        assert image.exists() == (case != 'classic')
         if case in {'valid', 'valid-v1', 'valid-flat-v1'}:
             raw = (folder / 'tenant-infrastructure.index.json').read_bytes().removesuffix(b'\n')
             assert image.read_text().strip().endswith('@sha256:' + hashlib.sha256(raw).hexdigest())

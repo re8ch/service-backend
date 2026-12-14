@@ -15,11 +15,13 @@ from unified_bundle import validate_schema
 
 @pytest.mark.parametrize('profile', initial.PROFILES)
 def test_fixed_initial_profile_roundtrip(profile, tmp_path):
+    import publisher_receipt
+    assert profile in publisher_receipt.PROFILES
     metadata = root.compile_profile(profile, tmp_path)
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is (profile=='initial-projection-controller')
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -146,7 +148,7 @@ def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tm
                     desired['metadata'].update(uid='fixed-uid',resourceVersion='1')
                     live[object_identity(desired)] = desired
                     writes.append(object_identity(desired))
-                return SimpleNamespace(stdout='{}')
+                return SimpleNamespace(stdout=json.dumps(desired))
             if argv[1] == 'patch':
                 patch = json.loads(Path(argv[-1]).read_text())
                 found = next(value for value in live.values() if value['kind'] == 'ConfigMap' and value['metadata']['name']==argv[3])
@@ -183,13 +185,24 @@ def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tm
     assert not writes
 
 
-def test_controller_seed_reuses_main_snapshot_exact_code_and_crd():
-    import yaml
+def test_controller_seed_retains_reviewed_historical_code_and_crd():
+    from unified_bundle import canonical, digest
     selected = initial.objects('initial-projection-controller')
-    snapshot = {initial.object_identity(d):d for d in yaml.safe_load_all((ROOT/'clusters/re8ch/domains/agent-runtime/resources.yaml').read_text()) if d}
+    # First-install/handoff inputs are immutable reviewed history. These hashes
+    # were checked against the exact b6e89e55ee557f8d089c710d8116f63de5dd0a7f
+    # snapshot named by the seed, and remain usable in shallow CI checkouts.
+    # Runtime upgrades must not rewrite that history to follow mutable main.
+    snapshot = {
+        'apiextensions.k8s.io/CustomResourceDefinition/_/apiconformanceruns.conformance.re8ch.com':
+            'sha256:2f0842721c85b7d7f6dda2e7bd7f64ef4c3be7ade1cb18a06d38c407a6a2c51a',
+        'core/ConfigMap/api-conformance-system/api-conformance-code-c7m4gf45g6':
+            'sha256:7141638a1b74a69300196b72f178c96e3e74b3c87326d8ce10ccf8ef173b28b9',
+    }
+    observed = {}
     for desired in selected:
         if desired['kind']=='CustomResourceDefinition' or (desired['kind']=='ConfigMap' and 'data' in desired):
-            assert snapshot[initial.object_identity(desired)] == desired
+            observed[initial.object_identity(desired)] = digest(canonical(desired))
+    assert observed == snapshot
     role = next(d for d in selected if d['kind']=='Role')
     assert all(not {'create','delete','*'}.intersection(rule['verbs']) for rule in role['rules'])
     contract = initial.contract('initial-projection-controller')
@@ -233,6 +246,8 @@ def test_broker_existing_object_guard_rejects_before_any_apply(condition):
 
 
 def test_broker_prepare_binds_existing_uid_to_plan_hash(monkeypatch,tmp_path):
+    import publisher_receipt
+    monkeypatch.setattr(publisher_receipt,'verify_completed_receipt',lambda *args:{'runAttempt':1,'receiptPredicateDigest':'sha256:'+'c'*64})
     profile='initial-broker-network';initial.compile_profile(profile,tmp_path)
     monkeypatch.setattr(initial,'owner_target',lambda *_:{'clusterRef':'re8ch','apiServiceUID':'reviewed'})
     current=['original-uid']
@@ -246,6 +261,8 @@ def test_broker_prepare_binds_existing_uid_to_plan_hash(monkeypatch,tmp_path):
     first=initial.prepare(*args,Fake())
     current[0]='replacement-uid'
     second=initial.prepare(*args,Fake())
+    assert first['target']=={'clusterRef':'re8ch','apiServiceUID':'reviewed'}
+    assert second['target']==first['target']
     assert first['planHash']!=second['planHash']
     assert first['existingObjects']==[{'object':initial.BROKER_POLICY,'uid':'original-uid'}]
 
@@ -271,3 +288,45 @@ def test_broker_replaced_after_apply_cannot_pass_readback():
             return SimpleNamespace(stdout=json.dumps(value))
     with pytest.raises(ValueError,match='replaced'):
         initial.readback(Fake(),'initial-broker-network')
+
+
+def test_prepare_requires_completed_proof_after_artifact_signature(monkeypatch,tmp_path):
+    import publisher_receipt
+    profile='initial-projection-consumer';initial.compile_profile(profile,tmp_path)
+    order=[]
+    class Fake:
+        def command(self,argv,**kwargs):
+            assert argv[:2]==['cosign','verify'];order.append('artifact-signature')
+            return SimpleNamespace(stdout=json.dumps([{'critical':{'identity':{'docker-reference':(initial.REGISTRY+profile).removeprefix('oci://')},'image':{'docker-manifest-digest':'sha256:'+'a'*64}}}]))
+    def completed(*args):
+        assert order==['artifact-signature'];order.append('completed-proof')
+        return {'runAttempt':2,'receiptPredicateDigest':'sha256:'+'c'*64}
+    monkeypatch.setattr(publisher_receipt,'verify_completed_receipt',completed)
+    monkeypatch.setattr(initial,'owner_target',lambda *_:{'clusterRef':'re8ch'})
+    plan=initial.prepare(profile,'sha256:'+'a'*64,'a'*40,'1','issue://re8ch/service-backend/4140','audit://window',tmp_path,Fake())
+    assert order==['artifact-signature','completed-proof']
+    assert plan['publisherRunAttempt']==2 and plan['publisherReceiptDigest']=='sha256:'+'c'*64
+    def reject(*args):raise ValueError('no completed signed proof')
+    monkeypatch.setattr(publisher_receipt,'verify_completed_receipt',reject)
+    with pytest.raises(ValueError,match='completed signed proof'):
+        initial.prepare(profile,'sha256:'+'a'*64,'a'*40,'1','issue://re8ch/service-backend/4140','audit://window',tmp_path,Fake())
+
+
+def test_native_source_verification_has_no_anonymous_api_fallback():
+    source=(ROOT/'operations/releases/platform_root_initial.py').read_text()
+    assert 'api.github.com' not in source and 'urllib.request' not in source
+
+def test_installation_verifier_has_no_operator_or_issuance_rights():
+    docs = initial.objects('initial-installation-reviewer')
+    by_kind = {d['kind']: d for d in docs}
+    assert len(docs) == len(by_kind) == 4
+    account = by_kind['ServiceAccount']
+    assert account['automountServiceAccountToken'] is False
+    assert by_kind['ClusterRole']['rules'] == [
+        {'apiGroups': ['authentication.k8s.io'], 'resources': ['tokenreviews'], 'verbs': ['create']}
+    ]
+    binding = by_kind['ClusterRoleBinding']
+    assert binding['subjects'] == [{'kind': 'ServiceAccount', 'namespace': 'auth',
+                                    'name': 'biziops-installation-reviewer'}]
+    assert binding['roleRef'] == {'kind': 'ClusterRole', 'apiGroup': 'rbac.authorization.k8s.io',
+                                  'name': by_kind['ClusterRole']['metadata']['name']}

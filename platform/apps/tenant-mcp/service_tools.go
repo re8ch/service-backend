@@ -71,6 +71,37 @@ func legacyIntentOnly(item map[string]any) map[string]any {
 
 func slice(value any) []any { result, _ := value.([]any); return result }
 
+// Older controllers omit consumable; their Ready observation is accepted only
+// for the current desired lifecycle and generation. Explicit invalidation wins.
+func sandboxAccessReady(instance map[string]any) bool {
+	meta, spec, status := object(instance["metadata"]), object(instance["spec"]), object(instance["status"])
+	access := object(status["access"])
+	if spec["lifecycle"] != "Requested" || status["phase"] != "Ready" || access["consumable"] == false {
+		return false
+	}
+	number := func(v any) (float64, bool) {
+		var n float64
+		switch v := v.(type) {
+		case float64:
+			n = v
+		case int:
+			n = float64(v)
+		case int64:
+			n = float64(v)
+		default:
+			return 0, false
+		}
+		return n, n > 0 && n <= 1<<53 && n == float64(int64(n))
+	}
+	wanted, validWanted := number(meta["generation"])
+	observed, validObserved := number(status["observedGeneration"])
+	if !validWanted || !validObserved || wanted != observed {
+		return false
+	}
+	state := strings.ToLower(asString(access, "providerState"))
+	return state == "" || state == "running" || state == "ready"
+}
+
 func providerBindings(instances []any, tenant, ref string) []map[string]any {
 	bindings := []map[string]any{}
 	for _, raw := range instances {
@@ -84,6 +115,9 @@ func providerBindings(instances []any, tenant, ref string) []map[string]any {
 			validAccess := (serviceClass == "ai.model-gateway.v1" && strings.HasPrefix(accessRef, "credential://litellm/"+tenant+"/")) ||
 				(serviceClass == "collaboration.stalwart.v1" && strings.HasPrefix(accessRef, "account://stalwart/"+tenant+"/")) ||
 				(serviceClass == "sandbox.runtime.v1" && strings.HasPrefix(accessRef, "capability://cubesandbox/"+tenant+"/"))
+			if serviceClass == "sandbox.runtime.v1" && !sandboxAccessReady(instance) {
+				continue
+			}
 			validPhase := status["phase"] == "Ready" ||
 				(serviceClass == "collaboration.stalwart.v1" && status["phase"] == "AuthorizationRequired")
 			if asString(spec, "tenantRef") == tenant && name != "" && uid != "" && validPhase &&

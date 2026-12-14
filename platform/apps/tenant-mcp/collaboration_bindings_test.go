@@ -179,7 +179,11 @@ func TestCollaborationUserHubSSOIsDefaultAndDeviceRemainsAvailable(t *testing.T)
 	if err != nil || material["accessToken"] != "auth-hub-access" || material["refreshToken"] != "auth-hub-refresh" || material["oauthState"] != "" || material["codeVerifier"] != "" {
 		t.Fatalf("incorrect broker material: %v %v", material, err)
 	}
-	s.db.Exec(`UPDATE collaboration_connections SET expires=? WHERE ref=?`, time.Now().Unix()+1, ref)
+	// Enter the refresh window without racing second-granularity expiration
+	// against a loaded CI runner before resolveCollaboration starts.
+	if _, err := s.db.Exec(`UPDATE collaboration_connections SET expires=? WHERE ref=?`, time.Now().Unix()+30, ref); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = s.resolveCollaboration(ctx, id, ref); err != nil {
 		t.Fatalf("refresh failed: %v", err)
 	}

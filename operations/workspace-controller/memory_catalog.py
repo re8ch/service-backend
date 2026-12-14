@@ -56,7 +56,7 @@ def recovery_context(module) -> list[str]:
         "`Grant Active` is authorization intent, not health: verify exact target/RBAC, peer/session or",
         "PublicEdge transport, and a functional probe from the real consumer identity before acceptance.",
         "Never widen RBAC or grants to compensate for endpoint, transport or session failure.",
-        "The bounded cloud SSA executor is the sole cluster delivery writer after signed PR and CI review.",
+        "The bounded cloud SSA executor is the default platform delivery writer after signed PR and CI review. Product-owned network resources delegate to the pinned native network product; the network repository retains its accepted legacy execution.",
         "Normative contract: `operations/network/docs/multicluster-federation-contract.md`.",
         "",
     ]

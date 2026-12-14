@@ -235,6 +235,22 @@ def activate(root, check=False, expected=None):
     registry = root / REGISTRIES.lstrip("/")
     hosts = root / HOSTS_DIR.lstrip("/") / "ghcr.io" / "hosts.toml"
     before_registry, before_hosts = read_file(root, registry), read_file(root, hosts)
+    if check and before_hosts is None and before_registry is not None:
+        # A missing file in an existing namespace may hide CA/client certificates.
+        directory = hosts.parent.parent
+        default = directory / "_default"
+        scoped_path(root, default)
+        if directory.is_dir() and not hosts.parent.exists() and not default.exists():
+            raw = before_registry.decode()
+            # The reviewed rewrite expression is a regex key, not a YAML alias.
+            policy = raw.replace('rewrite: {"^(.*)$":', 'rewrite: {"regex":')
+            if without_ghcr_mirror(raw) != raw or re.search(r"ghcr|[*&]|<<:|\\", policy, re.I):
+                raise ValueError("implicit endpoint requires review")
+            if (read_file(root, registry) != before_registry or read_file(root, config) != config_bytes
+                    or not directory.is_dir() or hosts.parent.exists() or default.exists()):
+                raise ValueError("target changed while checking")
+            return {"registry": "ghcr.io", "state": "implicit-endpoint", "checkOnly": True,
+                    "durableChanged": False, "effectiveChanged": False, "restarted": False}
     if before_registry is None or before_hosts is None:
         raise ValueError("existing durable and active GHCR files are required")
     targets = [(registry, before_registry, without_ghcr_mirror(before_registry.decode()).encode()),
@@ -266,14 +282,26 @@ def activate(root, check=False, expected=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, default=Path("/"))
-    parser.add_argument("--check", action="store_true")
-    parser.add_argument("--expected-state")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--check", action="store_true")
+    mode.add_argument("--verify", action="store_true")
+    mode.add_argument("--expected-state")
     args = parser.parse_args()
     try:
-        result = activate(args.root, args.check, args.expected_state)
+        result = activate(args.root, args.check or args.verify, args.expected_state)
     except (OSError, UnicodeError, ValueError) as error:
         # Exception text can contain source snippets; never log it or auth data.
-        print(json.dumps({"registry": "ghcr.io", "errorClass": type(error).__name__,
+        reason = {
+            "implicit endpoint requires review": "implicit-policy-conflict",
+            "active containerd configuration is missing": "missing-config",
+            "active hosts-dir is not the reviewed K3s path": "unexpected-hosts-dir",
+            "existing durable and active GHCR files are required": "missing-registry-or-hosts",
+            "existing backup does not match the original": "backup-conflict",
+            "checked state changed; run check again": "stale-check",
+        }.get(str(error), "validation-or-io")
+        print(json.dumps({"registry": "ghcr.io", "errorClass": type(error).__name__, "reason": reason,
                           "completed": False, "state": "read-back-required"}), file=sys.stderr)
         raise SystemExit(1)
     print(json.dumps(result, sort_keys=True))
+    if args.verify and (result["durableChanged"] or result["effectiveChanged"]):
+        raise SystemExit(2)

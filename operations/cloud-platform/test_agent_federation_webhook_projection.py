@@ -25,6 +25,10 @@ def test_agent_federation_projection_is_fixed_and_value_free():
 
     def execute(argv, **kwargs):
         calls.append((argv, kwargs.get("input")))
+        if "get" in argv and "-f" in argv:
+            # The new target ownership preflight is distinct from broker source reads.
+            metadata = json.loads(kwargs["input"])["metadata"]
+            return subprocess.CompletedProcess(argv, 0, json.dumps({"metadata": metadata}), "")
         if "get" in argv:
             payload = {
                 "metadata": {"labels": {
@@ -69,6 +73,10 @@ def test_collaboration_webhook_projection_is_distinct_fixed_and_value_free():
 
     def execute(argv, **kwargs):
         calls.append((argv, kwargs.get("input")))
+        if "get" in argv and "-f" in argv:
+            # The new target ownership preflight is distinct from broker source reads.
+            metadata = json.loads(kwargs["input"])["metadata"]
+            return subprocess.CompletedProcess(argv, 0, json.dumps({"metadata": metadata}), "")
         if "get" in argv:
             assert "agent-federation-collaboration-webhook-source" in argv
             payload = {

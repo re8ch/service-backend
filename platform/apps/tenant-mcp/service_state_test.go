@@ -62,3 +62,29 @@ func TestIntegrationCompatibilitySpecs(t *testing.T) {
 		t.Fatal("admin audience must be rejected")
 	}
 }
+
+func TestServiceOperationsSurviveAdditiveSchema(t *testing.T) {
+	s := testServer(t)
+	var err error
+	s.ledger, err = openLedger(filepath.Join(t.TempDir(), "expanded-operations.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.ledger.Close() })
+	if _, err := s.ledger.Exec(`ALTER TABLE operations ADD COLUMN actor_subject TEXT NOT NULL DEFAULT ''`); err != nil {
+		t.Fatal(err)
+	}
+	spec := map[string]any{"serviceClass": "storage.volume.v1", "planRef": "rbd", "regionRef": "loudi", "parameters": map[string]any{"sizeGiB": float64(10)}}
+	first, err := s.instanceMutate("acme", "volume-expanded", spec, "expanded-schema-key", "create")
+	if err != nil {
+		t.Fatal(err)
+	}
+	operation, err := s.operationGet("acme", asString(first, "operationId"))
+	if err != nil || operation["resource_ref"] != "service://acme/volume-expanded" {
+		t.Fatalf("expanded-schema operation lookup: %v %v", operation, err)
+	}
+	replay, err := s.instanceMutate("acme", "volume-expanded", spec, "expanded-schema-key", "create")
+	if err != nil || replay["idempotentReplay"] != true || replay["operationId"] != first["operationId"] {
+		t.Fatalf("expanded-schema replay: %v %v", replay, err)
+	}
+}

@@ -62,7 +62,8 @@ fi
 dockerfile="$TENANT_IMAGE_DOCKERFILE"
 image="${TENANT_IMAGE_REPOSITORY}:${TENANT_IMAGE_TAG}"
 metadata=$(mktemp)
-trap 'rm -f "$metadata"' EXIT
+push_result=$(mktemp)
+trap 'rm -f "$metadata" "$push_result"' EXIT
 
 registry_username="${IMAGE_REGISTRY_USERNAME:-${HARBOR_USERNAME:-}}"
 registry_password="${IMAGE_REGISTRY_PASSWORD:-${HARBOR_PASSWORD:-}}"
@@ -123,9 +124,16 @@ while true; do
     if run_with_release_timeout "${TENANT_IMAGE_PUSH_TIMEOUT_SECONDS}s" \
          docker buildx build --builder "$TENANT_IMAGE_BUILDER" --platform linux/amd64 \
            "${attestation_args[@]}" --progress plain --load -f "$dockerfile" -t "$image" . \
-       && run_with_release_timeout "${TENANT_IMAGE_PUSH_TIMEOUT_SECONDS}s" docker push "$image" \
-       && run_with_release_timeout 60s docker buildx imagetools inspect "$image" \
-            --format '{{json .Manifest}}' > "$metadata"; then
+       && run_with_release_timeout "${TENANT_IMAGE_PUSH_TIMEOUT_SECONDS}s" docker push "$image" | tee "$push_result"; then
+      # Engine reports the immutable digest at successful push completion. A
+      # registry read-after-write miss must never re-enter the build/push loop.
+      python3 - "$push_result" "$metadata" <<'PYDIGEST'
+import json, re, sys
+values = set(re.findall(r"digest: (sha256:[0-9a-f]{64}) size: [0-9]+", open(sys.argv[1]).read()))
+if len(values) != 1:
+    sys.exit("Successful push did not report exactly one immutable digest; stop without rebuilding")
+json.dump({"digest": values.pop()}, open(sys.argv[2], "w"))
+PYDIGEST
       break
     fi
   else
@@ -158,14 +166,25 @@ print(value.get("containerimage.digest") or value["digest"])
 PY
 )
 immutable="${TENANT_IMAGE_REPOSITORY}@${digest}"
-if [[ "$require_attestations" == "1" ]]; then
-  # Read back the published immutable index, not the mutable tag or local cache.
-  run_with_release_timeout 120s docker buildx imagetools inspect "$immutable" --raw > "${TENANT_IMAGE_ARTIFACT_NAME}.index.json"
-  run_with_release_timeout 120s docker buildx imagetools inspect "$immutable" --format '{{json .Provenance}}' > "${TENANT_IMAGE_ARTIFACT_NAME}.provenance.json"
-  run_with_release_timeout 120s docker buildx imagetools inspect "$immutable" --format '{{json .SBOM}}' > "${TENANT_IMAGE_ARTIFACT_NAME}.sbom.json"
-  python3 "$(dirname "${BASH_SOURCE[0]}")/verify-image-evidence.py" evidence "$TENANT_IMAGE_ARTIFACT_NAME" "$digest" "${GITHUB_SHA:-}"
-fi
+# Preserve the exact published pointer even when subsequent evidence reads fail.
 printf '%s\n' "$immutable" | tee "${TENANT_IMAGE_ARTIFACT_NAME}.image"
+if [[ "$require_attestations" == "1" ]]; then
+  read_published_evidence() {
+    run_with_release_timeout 120s docker buildx imagetools inspect "$immutable" --raw > "${TENANT_IMAGE_ARTIFACT_NAME}.index.json" &&
+    run_with_release_timeout 120s docker buildx imagetools inspect "$immutable" --format '{{json .Provenance}}' > "${TENANT_IMAGE_ARTIFACT_NAME}.provenance.json" &&
+    run_with_release_timeout 120s docker buildx imagetools inspect "$immutable" --format '{{json .SBOM}}' > "${TENANT_IMAGE_ARTIFACT_NAME}.sbom.json" &&
+    python3 "$(dirname "${BASH_SOURCE[0]}")/verify-image-evidence.py" evidence "$TENANT_IMAGE_ARTIFACT_NAME" "$digest" "${GITHUB_SHA:-}"
+  }
+  evidence_attempt=1
+  until read_published_evidence; do
+    if (( evidence_attempt >= 3 )); then
+      echo "Already published $immutable; immutable evidence readback failed; do not rebuild" >&2
+      exit 1
+    fi
+    sleep 2
+    evidence_attempt=$((evidence_attempt + 1))
+  done
+fi
 if [[ "${TENANT_IMAGE_SKIP_FINALIZE:-}" == "1" ]]; then
   echo "Image published; SBOM and signing delegated to the hosted finalize job"
   exit 0

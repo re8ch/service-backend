@@ -23,6 +23,16 @@ PROVIDER_NAME = "re8ch-postgresql-provider"
 SERVICE_CLASS = "database.postgresql.shared.v1"
 CATALOG_RUNTIME_PROFILE = "mcp-catalog-runtime-v1"
 CATALOG_RUNTIME_ROLE = "mcp_catalog_runtime"
+# Platform-only, fixed consumers of the same adopted database. No tenant may
+# supply a schema, grant list, role or projection destination.
+INDEPENDENT_RUNTIME_PROFILES = {
+    "catalog-read-adapter": {"profile": "catalog-read-adapter-v1", "role": "mcp_catalog_reader",
+                             "key": "CATALOG_DATABASE_URL", "schema": "bifurcate",
+                             "table": "active_mcp_catalog", "grants": "SELECT"},
+    "runtime-source-broker": {"profile": "runtime-source-broker-v1", "role": "runtime_source_broker",
+                              "key": "SOURCE_OPERATION_DATABASE_URL", "schema": "tenant_runtime",
+                              "table": "operations", "grants": "SELECT, INSERT, UPDATE"},
+}
 ADOPTED_RE8CH_AUTHORITY = ("re8ch", "pg-re8ch")
 RE8CH_DATABASE_BINDING = ("re8ch-default", "re8ch-commerce-db-credentials", "re8ch_commerce")
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
@@ -200,6 +210,143 @@ class Pigsty:
             if row != (database,):
                 raise RuntimeError("PostgreSQL authority returned a different database identity")
 
+    def ensure_independent_runtime(self, name: str, password: str) -> None:
+        from psycopg import sql
+        profile = INDEPENDENT_RUNTIME_PROFILES[name]
+        role, marker = profile["role"], PROVIDER_NAME + "/" + profile["profile"]
+        with self.connect("re8ch_billing") as connection, connection.transaction(), connection.cursor() as cursor:
+            current = self.checked_independent_role(cursor, name)
+            if current is None:
+                cursor.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {} NOINHERIT CONNECTION LIMIT 4").format(
+                    sql.Identifier(role), sql.Literal(password)))
+                cursor.execute(sql.SQL("COMMENT ON ROLE {} IS {}").format(sql.Identifier(role), sql.Literal(marker)))
+            cursor.execute(sql.SQL("ALTER ROLE {} LOGIN PASSWORD {} NOINHERIT CONNECTION LIMIT 4").format(
+                sql.Identifier(role), sql.Literal(password)))
+            actual = self.checked_independent_acl(cursor, name)
+            cursor.execute(sql.SQL("GRANT CONNECT ON DATABASE re8ch_billing TO {}").format(sql.Identifier(role)))
+            cursor.execute(sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(sql.Identifier(profile["schema"]), sql.Identifier(role)))
+            required = set(profile["grants"].split(", "))
+            if not required <= actual['relation']:
+                if name == 'catalog-read-adapter':
+                    self.grant_catalog_reader(cursor)
+                else:
+                    cursor.execute(sql.SQL("GRANT " + profile["grants"] + " ON {}.{} TO {}").format(
+                        sql.Identifier(profile["schema"]), sql.Identifier(profile["table"]), sql.Identifier(role)))
+            actual = self.checked_independent_acl(cursor, name)
+            if actual != {'database': {'CONNECT'}, 'schema': {'USAGE'}, 'relation': required}:
+                raise PermissionError('independent runtime exact grants were not established')
+            # Business-object ACLs enforce this profile. PUBLIC database defaults
+            # remain owner-governed; a session can change its read-only default.
+            cursor.execute(sql.SQL("ALTER ROLE {} SET default_transaction_read_only TO {}").format(
+                sql.Identifier(role), sql.Literal("on" if name == "catalog-read-adapter" else "off")))
+
+    @staticmethod
+    def checked_independent_acl(cursor, name: str):
+        """Reject foreign ACLs; never sweep objects belonging to another owner."""
+        profile = INDEPENDENT_RUNTIME_PROFILES[name]
+        relation = profile['schema'] + '.' + profile['table']
+        cursor.execute("""WITH target AS (
+          SELECT r.oid AS role_oid,d.oid AS db_oid,%s::regnamespace::oid AS schema_oid,
+                 %s::regclass::oid AS relation_oid
+          FROM pg_roles r CROSS JOIN pg_database d WHERE r.rolname=%s AND d.datname=current_database()
+        ) SELECT EXISTS(SELECT FROM pg_shdepend s CROSS JOIN target t
+          WHERE s.refclassid='pg_authid'::regclass AND s.refobjid=t.role_oid
+            AND s.deptype IN ('a','i') AND NOT (s.objsubid=0 AND (
+              (s.dbid=0 AND s.classid='pg_database'::regclass AND s.objid=t.db_oid) OR
+              (s.dbid=t.db_oid AND s.classid='pg_namespace'::regclass AND s.objid=t.schema_oid) OR
+              (s.dbid=t.db_oid AND s.classid='pg_class'::regclass AND s.objid=t.relation_oid))))""",
+                       (profile['schema'], relation, profile['role']))
+        if cursor.fetchone()[0]:
+            raise PermissionError('independent runtime has an unexpected ACL dependency')
+        cursor.execute("""WITH target AS (SELECT oid FROM pg_roles WHERE rolname=%s), entries AS (
+          SELECT 'database' AS kind,a.* FROM pg_database d CROSS JOIN LATERAL aclexplode(d.datacl) a
+            WHERE d.datname=current_database()
+          UNION ALL SELECT 'schema',a.* FROM pg_namespace n CROSS JOIN LATERAL aclexplode(n.nspacl) a
+            WHERE n.oid=%s::regnamespace
+          UNION ALL SELECT 'relation',a.* FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
+            WHERE c.oid=%s::regclass
+        ) SELECT e.kind,e.privilege_type,e.is_grantable,e.grantor=t.oid
+          FROM entries e CROSS JOIN target t WHERE e.grantee=t.oid OR e.grantor=t.oid""",
+                       (profile['role'], profile['schema'], relation))
+        allowed = {'database': {'CONNECT'}, 'schema': {'USAGE'},
+                   'relation': set(profile['grants'].split(', '))}
+        actual = {kind: set() for kind in allowed}
+        for kind, privilege, grantable, outward in cursor.fetchall():
+            if grantable or outward or privilege not in allowed[kind]:
+                raise PermissionError('independent runtime direct ACL exceeds its fixed profile')
+            actual[kind].add(privilege)
+        return actual
+
+    @staticmethod
+    def grant_catalog_reader(cursor):
+        """Reuse the existing Catalog handoff's transaction-local owner window."""
+        cursor.execute("SELECT has_table_privilege(current_user,'bifurcate.active_mcp_catalog',"
+                       "'SELECT WITH GRANT OPTION')")
+        if cursor.fetchone()[0]:
+            cursor.execute('GRANT SELECT ON bifurcate.active_mcp_catalog TO mcp_catalog_reader')
+            return
+        cursor.execute("SELECT pg_get_userbyid(relowner) FROM pg_class "
+                       "WHERE oid='bifurcate.active_mcp_catalog'::regclass")
+        if cursor.fetchone() != ('re8ch_catalog_owner',):
+            raise PermissionError('Catalog reader target owner differs from the accepted handoff')
+        cursor.execute("SELECT oid,rolname,rolcanlogin,rolsuper,rolcreatedb,rolcreaterole,rolreplication,rolbypassrls "
+                       "FROM pg_roles WHERE rolname IN ('re8ch_catalog_owner','re8ch_catalog_migrator')")
+        roles = cursor.fetchall()
+        if len(roles) != 2 or any(any(row[2:]) for row in roles):
+            raise PermissionError('Catalog owner roles differ from the accepted handoff')
+        ids = {row[1]: row[0] for row in roles}
+        cursor.execute("SELECT current_user::regrole::oid,"
+                       "pg_has_role(current_user,'re8ch_catalog_owner','USAGE'),"
+                       "pg_has_role(current_user,'re8ch_catalog_owner','SET')")
+        executor, inherits, may_set = cursor.fetchone()
+        if inherits or may_set:
+            raise PermissionError('Catalog executor already has unexpected persistent owner access')
+        snapshot_sql = """SELECT roleid,member,grantor,admin_option,inherit_option,set_option
+          FROM pg_auth_members WHERE roleid IN ('re8ch_catalog_owner'::regrole,'re8ch_catalog_migrator'::regrole)
+            OR member IN ('re8ch_catalog_owner'::regrole,'re8ch_catalog_migrator'::regrole)
+          ORDER BY roleid,member,grantor"""
+        cursor.execute(snapshot_sql)
+        before = cursor.fetchall()
+        owner, migrator = ids['re8ch_catalog_owner'], ids['re8ch_catalog_migrator']
+        expected = {(owner, executor, 10, True, False, False),
+                    (migrator, executor, 10, True, False, False),
+                    (owner, migrator, executor, False, True, True)}
+        if set(before) != expected:
+            raise PermissionError('Catalog administration memberships differ from the accepted handoff')
+        cursor.execute('GRANT re8ch_catalog_owner TO CURRENT_USER '
+                       'WITH ADMIN FALSE, INHERIT TRUE, SET TRUE GRANTED BY CURRENT_USER')
+        cursor.execute('GRANT SELECT ON bifurcate.active_mcp_catalog TO mcp_catalog_reader')
+        cursor.execute('REVOKE re8ch_catalog_owner FROM CURRENT_USER GRANTED BY CURRENT_USER RESTRICT')
+        cursor.execute(snapshot_sql)
+        if cursor.fetchall() != before:
+            raise PermissionError('Catalog temporary owner membership was not restored')
+        cursor.execute("SELECT pg_has_role(current_user,'re8ch_catalog_owner','USAGE'),"
+                       "pg_has_role(current_user,'re8ch_catalog_owner','SET')")
+        if cursor.fetchone() != (False, False):
+            raise PermissionError('Catalog temporary owner authority survived cleanup')
+
+    @staticmethod
+    def checked_independent_role(cursor, name: str):
+        profile = INDEPENDENT_RUNTIME_PROFILES[name]
+        cursor.execute("SELECT rolsuper,rolcreatedb,rolcreaterole,rolreplication,rolbypassrls,"
+                       "shobj_description(oid,'pg_authid'),"
+                       "EXISTS(SELECT 1 FROM pg_auth_members WHERE member=pg_roles.oid),"
+                       "EXISTS(SELECT 1 FROM pg_shdepend WHERE refclassid='pg_authid'::regclass "
+                       "AND refobjid=pg_roles.oid AND deptype='o') "
+                       "FROM pg_roles WHERE rolname=%s", (profile["role"],))
+        current = cursor.fetchone()
+        if current is not None and (any(current[:5]) or current[5] != PROVIDER_NAME + "/" + profile["profile"] or any(current[6:])):
+            raise PermissionError("independent runtime role ownership or privilege mismatch")
+        return current
+
+    def suspend_independent_runtime(self, name: str) -> None:
+        from psycopg import sql
+        profile = INDEPENDENT_RUNTIME_PROFILES[name]
+        with self.connect("re8ch_billing") as connection, connection.transaction(), connection.cursor() as cursor:
+            if self.checked_independent_role(cursor, name) is None:
+                raise PermissionError("independent runtime role has not been provisioned")
+            cursor.execute(sql.SQL("ALTER ROLE {} NOLOGIN").format(sql.Identifier(profile["role"])))
+
     def login(self, role: str, enabled: bool) -> None:
         from psycopg import sql
         with self.connect("postgres") as connection, connection.cursor() as cursor:
@@ -295,6 +442,72 @@ def project_catalog_runtime_credential(kube: control.Kubernetes, reference: str,
                "tenant-infrastructure", "api/v1")
 
 
+def independent_runtime_credential(kube: control.Kubernetes, name: str, rotation: str) -> tuple[str, str, str]:
+    profile = INDEPENDENT_RUNTIME_PROFILES[name]
+    secret_name, reference = "postgresql-" + name, "credential://postgresql/platform/" + name
+    try:
+        current = kube.get("secrets", secret_name, "credential-broker", "api/v1")
+        labels = current.get("metadata", {}).get("labels", {})
+        if (labels.get("credentials.re8ch.com/provider") != "postgresql"
+                or labels.get("credentials.re8ch.com/tenant") != "platform"
+                or labels.get("credentials.re8ch.com/type") != profile["profile"]):
+            raise PermissionError("independent runtime credential ownership mismatch")
+        password = base64.b64decode(current["data"]["password"]).decode()
+        if labels.get("credentials.re8ch.com/rotation") != rotation:
+            password = secrets.token_urlsafe(36)
+    except urllib.error.HTTPError as exc:
+        if exc.code != 404:
+            raise
+        password = secrets.token_urlsafe(36)
+        value = {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": secret_name, "namespace": "credential-broker",
+                 "labels": {"credentials.re8ch.com/provider": "postgresql", "credentials.re8ch.com/tenant": "platform",
+                            "credentials.re8ch.com/type": profile["profile"]}},
+                 "type": "Opaque", "stringData": {"username": profile["role"], "password": password}}
+        try:
+            kube.create("secrets", value, "credential-broker", "api/v1")
+        except urllib.error.HTTPError as create_exc:
+            if create_exc.code != 409:
+                raise
+            return independent_runtime_credential(kube, name, rotation)
+    database_url = ("postgresql://" + profile["role"] + ":" + urllib.parse.quote(password, safe="")
+                    + "@pg-re8ch-primary.pigsty-external.svc.cluster.local:5432/re8ch_billing")
+    return reference, password, database_url
+
+
+def reconcile_independent_runtime(kube: control.Kubernetes, instance: dict[str, Any], pigsty_factory) -> None:
+    spec, meta = instance["spec"], instance["metadata"]
+    name = meta["name"]
+    profile = INDEPENDENT_RUNTIME_PROFILES[name]
+    if spec.get("tenantRef") != "platform" or spec.get("parameters") != {"profile": profile["profile"]}:
+        raise PermissionError("independent runtime profile is fixed and platform-owned")
+    rotation = meta.get("annotations", {}).get("credentials.re8ch.com/rotation")
+    if not rotation or len(rotation) > 64:
+        raise PermissionError("independent runtime requires a reviewed rotation identifier")
+    lifecycle = spec.get("lifecycle")
+    if lifecycle not in {"Requested", "Suspended"}:
+        raise PermissionError("independent runtime credential may be requested or suspended, not deleted")
+    pigsty = pigsty_factory(kube)
+    reference = "credential://postgresql/platform/" + name
+    access = {"accessRef": reference, "databaseRef": "pigsty://pg-re8ch/re8ch_billing",
+              "bindingType": "access:broker-reference", "credentialMaterialReturned": False,
+              "privilegeProfile": profile["profile"]}
+    if lifecycle == "Suspended":
+        pigsty.suspend_independent_runtime(name)
+        status(kube, instance, "Suspended", "IndependentRuntimeLoginRevoked", access)
+        return
+    reference, password, database_url = independent_runtime_credential(kube, name, rotation)
+    pigsty.ensure_independent_runtime(name, password)
+    # No consumer projection is published until the existing database accepted
+    # the role and bounded grants. GitOps precreates this exact empty projection.
+    kube.patch("secrets", "postgresql-" + name,
+               {"metadata": {"labels": {"credentials.re8ch.com/rotation": rotation}},
+                "stringData": {"password": password, profile["key"]: database_url}}, "credential-broker", "api/v1")
+    kube.patch("secrets", name + "-database",
+               {"metadata": {"labels": {"credentials.re8ch.com/rotation": rotation}},
+                "stringData": {profile["key"]: database_url}}, "tenant-infrastructure", "api/v1")
+    status(kube, instance, "Ready", "IndependentRuntimeCredentialReady", access)
+
+
 def status(kube: control.Kubernetes, instance: dict[str, Any], phase: str, reason: str, access: dict[str, Any] | None) -> None:
     meta = instance["metadata"]
     kube.patch_status("tenantserviceinstances", meta["name"], {
@@ -318,6 +531,9 @@ def reconcile(kube: control.Kubernetes, instance: dict[str, Any], pigsty_factory
     if meta.get("labels", {}).get("tenancy.re8ch.com/tenant") != tenant:
         raise PermissionError("service instance tenant label does not match")
     lifecycle = spec.get("lifecycle")
+    if name in INDEPENDENT_RUNTIME_PROFILES:
+        reconcile_independent_runtime(kube, instance, pigsty_factory)
+        return
     if tenant == "platform" and name == "mcp-catalog-runtime":
         if spec.get("parameters") != {"profile": CATALOG_RUNTIME_PROFILE}:
             raise PermissionError("Catalog runtime profile is fixed and accepts no privilege input")

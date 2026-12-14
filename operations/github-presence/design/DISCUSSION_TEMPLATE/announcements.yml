@@ -1,0 +1,26 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Announcements are written by maintainers. Lead with what changed and what readers must do. Pin while current; unpin afterwards.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: One paragraph that stands alone. It is shown on the product website.
+    validations:
+      required: true
+  - type: textarea
+    id: action
+    attributes:
+      label: What you need to do
+      description: Upgrade steps, deadlines or "nothing". Use a task list and a `> [!IMPORTANT]` alert for required actions.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Release notes, links to the release, Issues and Wiki pages.
+    validations:
+      required: false

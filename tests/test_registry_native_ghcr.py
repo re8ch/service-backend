@@ -293,3 +293,104 @@ def test_unselected_node_startup_cannot_activate_shared_config(tmp_path):
     assert json.loads(result.stdout)["state"] == "not-selected" and not marker.exists()
     subprocess.run(["/bin/sh", str(install), "--check"], env=env, check=True)
     assert marker.exists()
+    marker.unlink()
+    denied = subprocess.run(["/bin/sh", str(install), "--expected-state", "ignored"],
+                            env=env, capture_output=True)
+    assert denied.returncode != 0 and not marker.exists()
+
+
+def test_selected_startup_waits_for_reviewed_activation(tmp_path):
+    import os
+
+    durable, hosts = sandbox(tmp_path)
+    before = durable.read_bytes(), hosts.read_bytes()
+    mount = tmp_path / "config"
+    mount.mkdir()
+    state = tmp_path / "state"
+    state.mkdir()
+    marker = state / "installed"
+    marker.touch()
+    config = next(o for o in yaml.safe_load_all((BASE / "node-installer.yaml").read_text())
+                  if o["kind"] == "ConfigMap")
+    for name, value in config["data"].items():
+        (mount / name).write_text(value)
+    script = mount / "install.sh"
+    script.write_text(script.read_text().replace("/config/", str(mount) + "/")
+                      .replace("/state/", str(state) + "/"))
+    for name, body in (("chroot", 'shift 4; exec "$PYTHON" "$HELPER" --root "$ROOT" "$@"'),
+                       ("sleep", 'exit 77')):
+        stub = tmp_path / name
+        stub.write_text("#!/bin/sh\n" + body + "\n")
+        stub.chmod(0o755)
+    env = dict(os.environ, NODE_NAME="r640", ROOT=str(tmp_path), PYTHON=sys.executable,
+               HELPER=str(mount / "ghcr-native.py"), PATH=str(tmp_path) + ":" + os.environ["PATH"])
+
+    def run(*args):
+        return subprocess.run(["/bin/sh", str(script), *args], env=env, timeout=5,
+                              capture_output=True, text=True)
+
+    assert run().returncode == 77 and not marker.exists()
+    assert before == (durable.read_bytes(), hosts.read_bytes())
+    fingerprint = json.loads(run("--check").stdout)["fingerprint"]
+    assert run("--expected-state", "stale").returncode != 0
+    assert not marker.exists() and before == (durable.read_bytes(), hosts.read_bytes())
+    assert run("--expected-state", fingerprint).returncode == 0 and marker.exists()
+    assert run().returncode == 0
+    hosts.unlink()
+    result = run()
+    assert result.returncode == 77 and not marker.exists()
+    assert json.loads(result.stderr)["reason"] == "missing-registry-or-hosts"
+    assert "opaque-" not in result.stderr
+    assert run("--verify").returncode != 0 and not marker.exists()
+    hosts.parent.rename(tmp_path / "previous-hosts")
+    durable.write_text("mirrors: {}\n")
+    assert run("--verify").returncode == 0 and marker.exists()
+    assert not hosts.parent.exists()
+
+
+def test_implicit_endpoint_is_read_only(tmp_path):
+    durable, hosts = sandbox(tmp_path, registry="mirrors: {}\n")
+    hosts.unlink()
+    hosts.parent.rmdir()
+    before = durable.read_bytes()
+    result = native.activate(tmp_path, check=True)
+    assert result["state"] == "implicit-endpoint" and "fingerprint" not in result
+    assert not result["durableChanged"] and not result["effectiveChanged"]
+    with pytest.raises(ValueError):
+        native.activate(tmp_path, expected="invalid")
+    assert durable.read_bytes() == before and not hosts.parent.exists()
+
+
+@pytest.mark.parametrize("case", ["default", "root", "mirror", "config", "link"])
+def test_implicit_endpoint_rejects_ambiguous_state(tmp_path, case):
+    durable, hosts = sandbox(tmp_path, registry="mirrors: {}\n")
+    hosts.unlink()
+    hosts.parent.rmdir()
+    base = hosts.parent.parent
+    if case == "default":
+        (base / "_default").mkdir()
+    elif case == "root":
+        base.rmdir()
+    elif case == "mirror":
+        durable.write_text(REGISTRY)
+    elif case == "config":
+        durable.write_text("configs:\n  ghcr.io: {}\n")
+    else:
+        (base / "_default").symlink_to(base / "gone")
+    with pytest.raises(ValueError):
+        native.activate(tmp_path, check=True)
+
+
+def test_implicit_endpoint_with_installer_mirror_prefix(tmp_path):
+    config = next(o for o in yaml.safe_load_all((BASE / "node-installer.yaml").read_text())
+                  if o["kind"] == "ConfigMap")
+    prefix = config["data"]["registries-prefix.yaml"]
+    durable, hosts = sandbox(tmp_path, registry=prefix)
+    hosts.unlink()
+    hosts.parent.rmdir()
+    assert native.activate(tmp_path, check=True)["state"] == "implicit-endpoint"
+    assert durable.read_text() == prefix
+    for line in ('  "*": {}', '  ghcr.io: {}', '  <<: *other', '  example.org: &alias {}'):
+        durable.write_text(prefix + "\n" + line + "\n")
+        with pytest.raises(ValueError):
+            native.activate(tmp_path, check=True)

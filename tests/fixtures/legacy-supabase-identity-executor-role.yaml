@@ -1,0 +1,184 @@
+# Historical reviewed typed-API fixture; new Role source is delivered only by bounded Cloud SSA.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: identity-access-domain-supabase-identity
+  namespace: supabase-identity
+  annotations:
+    delivery.re8ch.com/source-repository: re8ch/identity-gitops
+    delivery.re8ch.com/source-revision: 3ccb0852ea0b0a56eac2d78579009548c12b4114
+    delivery.re8ch.com/source-path: operations/releases/domain-access.yaml
+    delivery.re8ch.com/source-sha256: 50e695d06188f1a1cf667e2e7a9650aaf05e6c2e4c02b764c64180397e77d62e
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - identity-avatar-worker
+  - supabase-identity-auth
+  - supabase-identity-realtime
+  - supabase-identity-rest
+  - supabase-identity-rest-ro
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  verbs:
+  - create
+- apiGroups:
+  - batch
+  resources:
+  - jobs
+  resourceNames:
+  - supabase-agent-directory-v2
+  - supabase-agent-federation-channels-v1
+  - supabase-agent-federation-dispatch-v1
+  - supabase-agent-town-presence-v1
+  - supabase-codex-session-presence-v1
+  - supabase-oauth-application-runtime-v2
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - batch
+  resources:
+  - jobs
+  verbs:
+  - create
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-identity-access-domain-supabase-identity
+  - supabase-agent-directory-v2
+  - supabase-agent-federation-channels-v1
+  - supabase-agent-federation-dispatch-v1
+  - supabase-agent-town-presence-v1
+  - supabase-codex-session-presence-v1
+  - supabase-identity-broker-groups-v2
+  - supabase-identity-env
+  - supabase-identity-kong-config
+  - supabase-identity-privacy-v1
+  - supabase-multi-organization-memberships-v1
+  - supabase-oauth-application-runtime-v2
+  - supabase-oauth-client-tenant-mcp-v1
+  - supabase-oauth-client-toolhive-v1
+  - supabase-oauth-clients-access-subscription-v1
+  - supabase-oauth-clients-anycam-v1
+  - supabase-oauth-clients-catalog-v1
+  - supabase-oauth-clients-cube-v3
+  - supabase-oauth-clients-grafana-v1
+  - supabase-oauth-clients-headlamp-v2
+  - supabase-oauth-clients-stalwart-v1
+  - supabase-platform-admin-api-v5
+  - supabase-tenant-runtime-contexts-v4
+  - supabase-tenant-runtime-memberships-v1
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  verbs:
+  - create
+- apiGroups:
+  - ''
+  resources:
+  - resourcequotas
+  resourceNames:
+  - supabase-identity-quota
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - resourcequotas
+  verbs:
+  - create
+- apiGroups:
+  - ''
+  resources:
+  - services
+  resourceNames:
+  - supabase-identity
+  - supabase-identity-auth
+  - supabase-identity-kong
+  - supabase-identity-meta
+  - supabase-identity-realtime
+  - supabase-identity-rest
+  - supabase-identity-rest-ro
+  - supabase-identity-studio
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - services
+  verbs:
+  - create
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - httproutes
+  resourceNames:
+  - re8ch-supabase-auth-db-rw
+  - supabase-identity-data-db-ro
+  - supabase-identity-data-db-rw
+  - supabase-identity-open-oauth
+  - supabase-identity-studio-http-redirect
+  - supabase-identity-studio-public
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - httproutes
+  verbs:
+  - create
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - referencegrants
+  resourceNames:
+  - allow-auth-route-to-supabase-auth
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - referencegrants
+  verbs:
+  - create
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - ingresses
+  resourceNames:
+  - supabase-identity-studio-dns
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - ingresses
+  verbs:
+  - create

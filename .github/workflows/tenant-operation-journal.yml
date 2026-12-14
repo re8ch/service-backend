@@ -1,0 +1,47 @@
+name: tenant-operation-journal
+on:
+  pull_request:
+    paths:
+      - .github/workflows/tenant-operation-journal.yml
+      - operations/supabase-billing/tenant-operation-journal.sql
+      - operations/supabase-billing/tenant-runtime-state.sql
+      - platform/apps/tenant-mcp/**
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/tenant-operation-journal.yml
+      - operations/supabase-billing/tenant-operation-journal.sql
+      - operations/supabase-billing/tenant-runtime-state.sql
+      - platform/apps/tenant-mcp/**
+permissions: {contents: read}
+concurrency:
+  group: tenant-operation-journal-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  postgres-journal:
+    runs-on: ubuntu-24.04
+    permissions: {contents: read}
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+        env:
+          POSTGRES_DB: journal_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432/tcp']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version-file: platform/apps/tenant-mcp/go.mod
+          cache: false
+      - name: Prove PostgreSQL admission, lease fencing and recovery
+        working-directory: platform/apps/tenant-mcp
+        env:
+          OPERATION_JOURNAL_TEST_DSN: postgres://postgres@127.0.0.1:${{ job.services.postgres.ports[5432] }}/journal_test?sslmode=disable
+        run: |
+          test -n "$OPERATION_JOURNAL_TEST_DSN"
+          go test -race ./... -run '^Test(OperationJournalPostgres|OperationCommand|JournalRequires)' -count=1 -v

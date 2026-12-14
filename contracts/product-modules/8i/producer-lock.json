@@ -1,0 +1,19 @@
+{
+  "repository": "8iops/agent-gitops",
+  "revision": "9ef0b10a081b81dc62567e10f2788219352a393e",
+  "phase": "contract-only",
+  "files": {
+    "module.json": {
+      "upstreamPath": "modules/8i/module.json",
+      "sha256": "4c438c431381d5b400d66be4e6335480baa42191e6b2d2b80b9dc60731462378"
+    },
+    "host-binding.schema.json": {
+      "upstreamPath": "modules/8i/host-binding.schema.json",
+      "sha256": "af863ba25d5297941bf09602e65afebd3c4491d336d1b21a727c5d8ec7028165"
+    },
+    "validate_8i.py": {
+      "upstreamPath": "operations/modules/validate_8i.py",
+      "sha256": "b52543bc97562147d33c75fd505176ef1cdb053e4192b68df54c4d1be47aeaae"
+    }
+  }
+}

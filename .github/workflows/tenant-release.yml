@@ -18,6 +18,7 @@ on:
       - .github/workflows/tenant-release.yml
       - clusters/re8ch/components/ai-operations/**
       - operations/cloud-platform/re8ch_observability.py
+      - operations/cloud-platform/native_gitops_auth.py
       - operations/cloud-platform/requirements-observability.txt
       - operations/mcp-conformance/collections/tenant-canary.json
       - operations/mcp-conformance/mcp_collection.py

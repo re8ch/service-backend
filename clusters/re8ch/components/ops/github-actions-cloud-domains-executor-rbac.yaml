@@ -2575,6 +2575,7 @@ rules:
   resourceNames:
   - supabase-agent-federation-channels-v1
   - supabase-agent-federation-dispatch-v1
+  - supabase-oauth-client-gitops-cli-v1
   verbs:
   - get
   - patch
@@ -2592,7 +2593,8 @@ rules:
   - supabase-identity-kong-config
   - supabase-identity-privacy-v1
   - supabase-multi-organization-memberships-v1
-  - supabase-oauth-application-runtime-v2
+  - supabase-oauth-application-runtime-v3
+  - supabase-oauth-client-gitops-cli-v1
   - supabase-oauth-client-tenant-mcp-v1
   - supabase-oauth-client-toolhive-v1
   - supabase-oauth-clients-access-subscription-v1
@@ -3014,6 +3016,7 @@ rules:
   resources:
   - deployments
   resourceNames:
+  - ops-lens
   - re8ch-fair-value-controller
   verbs:
   - get
@@ -3024,6 +3027,7 @@ rules:
   resources:
   - configmaps
   resourceNames:
+  - ops-lens-code
   - re8ch-fair-value-controller-code
   - re8ch-fair-value-controller-config
   - re8ch-notification-receiver-catalog
@@ -3061,8 +3065,19 @@ rules:
   resources:
   - services
   resourceNames:
+  - ops-lens
   - re8ch-fair-value-controller
   - re8ch-node-storage-exporter
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - httproutes
+  resourceNames:
+  - ops-lens-public
   verbs:
   - get
   - patch
@@ -3200,10 +3215,16 @@ rules:
   - kube-state-metrics
   - opencost-exporter
   - opencost-kube-state-metrics
+  - ops-lens
   - pigsty-postgresql
   - re8ch-fair-value-controller
   - re8ch-node-storage
   - re8ch-routing-advisor
+  - toolchain-among-broker
+  - toolchain-among-hub
+  - toolchain-cloud-platform
+  - toolchain-connectool-gateway
+  - toolchain-tenant-control
   - victoria-logs
   verbs:
   - get

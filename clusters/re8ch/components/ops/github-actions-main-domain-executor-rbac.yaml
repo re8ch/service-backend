@@ -3,96 +3,6 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: ssa-state-main-commerce-billing-cluster-bootstrap
-  namespace: ops
-  annotations:
-    kustomize.toolkit.fluxcd.io/ssa: Merge
-  labels:
-    delivery.re8ch.com/state: accepted
-    delivery.re8ch.com/cohort: main-domain
-    delivery.re8ch.com/authority-domain: commerce-billing
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: main-commerce-billing-cluster-bootstrap
-  namespace: ops
-  labels:
-    delivery.re8ch.com/rbac-profile: commerce-billing
-rules:
-- apiGroups:
-  - ''
-  resources:
-  - configmaps
-  resourceNames:
-  - ssa-state-main-commerce-billing-cluster-bootstrap
-  verbs:
-  - get
-  - patch
-  - update
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: main-commerce-billing-cluster-bootstrap
-  namespace: ops
-  labels:
-    delivery.re8ch.com/rbac-profile: commerce-billing
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: main-commerce-billing-cluster-bootstrap
-subjects:
-- apiGroup: rbac.authorization.k8s.io
-  kind: Group
-  name: re8ch:release-executor:commerce-billing
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: main-commerce-billing-cluster-bootstrap
-  labels:
-    delivery.re8ch.com/rbac-profile: commerce-billing
-rules:
-- apiGroups:
-  - ''
-  resources:
-  - namespaces
-  resourceNames:
-  - payments
-  verbs:
-  - get
-  - patch
-  - update
-- apiGroups:
-  - ''
-  resources:
-  - persistentvolumes
-  resourceNames:
-  - hyperswitch-superposition-local-key-r640
-  verbs:
-  - get
-  - patch
-  - update
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: main-commerce-billing-cluster-bootstrap
-  labels:
-    delivery.re8ch.com/rbac-profile: commerce-billing
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: main-commerce-billing-cluster-bootstrap
-subjects:
-- apiGroup: rbac.authorization.k8s.io
-  kind: Group
-  name: re8ch:release-executor:commerce-billing
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
   name: ssa-state-main-commerce-billing-payments
   namespace: payments
   annotations:
@@ -115,12 +25,6 @@ rules:
   resources:
   - deployments
   resourceNames:
-  - commerce-api
-  - commerce-postgrest-ro
-  - commerce-postgrest-rw
-  - nuclio-payment-registry-api
-  - payment-postgrest
-  - payment-postgrest-ro
   - re8ch-catalog
   verbs:
   - get
@@ -135,22 +39,8 @@ rules:
 - apiGroups:
   - ''
   resources:
-  - serviceaccounts
-  resourceNames:
-  - payment-registry-api
-  verbs:
-  - get
-- apiGroups:
-  - ''
-  resources:
   - services
   resourceNames:
-  - commerce-api
-  - commerce-postgrest-ro
-  - commerce-postgrest-rw
-  - nuclio-payment-registry-api
-  - payment-postgrest
-  - payment-postgrest-ro
   - re8ch-catalog
   verbs:
   - get
@@ -159,16 +49,8 @@ rules:
   resources:
   - httproutes
   resourceNames:
-  - commerce-db-ro
-  - commerce-db-rw
-  - commerce-public-api
-  - commerce-user-data-ro
-  - payment-postgrest-ro
-  - payment-postgrest-rw
   - re8ch-catalog-db-ro
   - re8ch-catalog-db-rw
-  - re8ch-payment-registry-auth-center
-  - re8ch-payment-registry-public
   verbs:
   - get
 ---
@@ -216,9 +98,6 @@ rules:
   - cloud-disk
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - cilium.io
   resources:
@@ -227,9 +106,6 @@ rules:
   - cloud-disk-entrypoints
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - ''
   resources:
@@ -238,9 +114,6 @@ rules:
   - ssa-state-main-data-storage-cloud-disk
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - ''
   resources:
@@ -249,9 +122,6 @@ rules:
   - cloud-disk-workspace
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - ''
   resources:
@@ -260,9 +130,6 @@ rules:
   - cloud-disk
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - ''
   resources:
@@ -272,9 +139,6 @@ rules:
   - cloud-disk-web
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - gateway.networking.k8s.io
   resources:
@@ -283,9 +147,6 @@ rules:
   - cloud-disk-public
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - networking.k8s.io
   resources:
@@ -294,9 +155,6 @@ rules:
   - cloud-disk-deny-ingress
   verbs:
   - get
-  - patch
-  - update
-  - delete
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -1216,7 +1074,6 @@ rules:
   resources:
   - namespaces
   resourceNames:
-  - music-control
   - studio-toolkit
   verbs:
   - get
@@ -1579,109 +1436,6 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: main-operations-ui-kube-system
-subjects:
-- apiGroup: rbac.authorization.k8s.io
-  kind: Group
-  name: re8ch:release-executor:operations-ui
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: ssa-state-main-operations-ui-music-control
-  namespace: music-control
-  annotations:
-    kustomize.toolkit.fluxcd.io/ssa: Merge
-  labels:
-    delivery.re8ch.com/state: accepted
-    delivery.re8ch.com/cohort: main-domain
-    delivery.re8ch.com/authority-domain: operations-ui
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: main-operations-ui-music-control
-  namespace: music-control
-  labels:
-    delivery.re8ch.com/rbac-profile: operations-ui
-rules:
-- apiGroups:
-  - apps
-  resources:
-  - deployments
-  resourceNames:
-  - music-control
-  verbs:
-  - get
-  - patch
-  - update
-  - delete
-- apiGroups:
-  - ''
-  resources:
-  - configmaps
-  resourceNames:
-  - ssa-state-main-operations-ui-music-control
-  verbs:
-  - get
-  - patch
-  - update
-  - delete
-- apiGroups:
-  - ''
-  resources:
-  - persistentvolumeclaims
-  resourceNames:
-  - music-control-data
-  verbs:
-  - get
-  - patch
-  - update
-  - delete
-- apiGroups:
-  - ''
-  resources:
-  - services
-  resourceNames:
-  - music-control
-  verbs:
-  - get
-  - patch
-  - update
-  - delete
-- apiGroups:
-  - gateway.networking.k8s.io
-  resources:
-  - httproutes
-  resourceNames:
-  - music-control
-  verbs:
-  - get
-  - patch
-  - update
-  - delete
-- apiGroups:
-  - networking.k8s.io
-  resources:
-  - networkpolicies
-  resourceNames:
-  - music-control
-  verbs:
-  - get
-  - patch
-  - update
-  - delete
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: main-operations-ui-music-control
-  namespace: music-control
-  labels:
-    delivery.re8ch.com/rbac-profile: operations-ui
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: main-operations-ui-music-control
 subjects:
 - apiGroup: rbac.authorization.k8s.io
   kind: Group
@@ -2267,7 +2021,7 @@ rules:
   - configmaps
   resourceNames:
   - node-reservation-profiles
-  - penrose-controller-source-5f7tbkh9db
+  - penrose-controller-source-52879hc8gk
   - ssa-state-main-tenant-runtime-scheduling-system
   verbs:
   - get
@@ -2333,6 +2087,16 @@ metadata:
   labels:
     delivery.re8ch.com/rbac-profile: tenant-runtime
 rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - tenant-provider-reconciler
+  verbs:
+  - get
+  - patch
+  - update
 - apiGroups:
   - batch
   resources:

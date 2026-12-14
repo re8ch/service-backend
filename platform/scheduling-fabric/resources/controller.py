@@ -34,6 +34,10 @@ def request(path, method="GET", body=None, content_type="application/json"):
                 raise
             time.sleep(0.5 * (attempt + 1))
 
+# Evicted and completed pods stay as API objects until garbage collected; listing
+# them cluster-wide (13k+ after the R640 eviction storm) OOM-killed the controller.
+ACTIVE_PODS = "fieldSelector=status.phase!%3DSucceeded,status.phase!%3DFailed"
+
 def items(path):
     value = request(path)
     return value.get("items", []) if value else []
@@ -413,7 +417,7 @@ def reconcile_capacity_windows(nodes):
     reservations = {}
     small_nodes = {n.get("metadata", {}).get("name") for n in nodes
                    if 0 < memory(n.get("status", {}).get("capacity", {}).get("memory", "0")) <= SMALL_NODE_MEMORY_BYTES}
-    for pod in items("/api/v1/pods"):
+    for pod in items("/api/v1/pods?" + ACTIVE_PODS):
         node_name = pod.get("spec", {}).get("nodeName")
         if not node_name or pod.get("status", {}).get("phase") in ("Succeeded", "Failed"):
             continue
@@ -557,7 +561,7 @@ def reconcile_services(nodes):
     for ns in [x["metadata"]["name"] for x in namespaces]:
         services = items(f"/api/v1/namespaces/{ns}/services")
         slices = items(f"/apis/discovery.k8s.io/v1/namespaces/{ns}/endpointslices")
-        pods = items(f"/api/v1/namespaces/{ns}/pods")
+        pods = items(f"/api/v1/namespaces/{ns}/pods?{ACTIVE_PODS}")
         pod_metrics = items(f"/apis/metrics.k8s.io/v1beta1/namespaces/{ns}/pods")
         replicasets = items(f"/apis/apps/v1/namespaces/{ns}/replicasets")
         deployments = items(f"/apis/apps/v1/namespaces/{ns}/deployments")

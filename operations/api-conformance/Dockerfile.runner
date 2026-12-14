@@ -4,12 +4,15 @@ USER root
 # Patch the pinned upstream image; preserve the tested Schemathesis engine.
 # Both the base interpreter and its venv are scanned, not just active imports.
 RUN apk add --no-cache --upgrade libcrypto3=3.3.7-r2 libssl3=3.3.7-r2 \
+       busybox=1.37.0-r15 busybox-binsh=1.37.0-r15 ssl_client=1.37.0-r15 \
+       musl=1.2.5-r12 musl-utils=1.2.5-r12 zlib=1.4-r0 \
     && /opt/python/bin/python3.14t -m pip install --no-cache-dir --upgrade \
-       msgpack==1.2.1 setuptools==78.1.1 urllib3==2.8.0 \
+       certifi==2026.10.18 msgpack==1.2.3 setuptools==78.1.1 urllib3==2.8.0 \
     && /opt/venv/bin/python -m pip install --no-cache-dir --upgrade \
-       msgpack==1.2.1 setuptools==78.1.1 urllib3==2.8.0 \
+       certifi==2026.10.18 msgpack==1.2.3 setuptools==78.1.1 urllib3==2.8.0 \
     && /opt/python/bin/python3.14t -m pip uninstall --yes setuptools wheel \
     && /opt/venv/bin/python -m pip uninstall --yes setuptools wheel \
+    && /opt/python/bin/python3.14t -m pip check \
     && /opt/venv/bin/python -m pip check \
     && /opt/python/bin/python3.14t -m pip uninstall --yes pip \
     && /opt/venv/bin/python -m pip uninstall --yes pip \
@@ -19,5 +22,7 @@ RUN apk add --no-cache --upgrade libcrypto3=3.3.7-r2 libssl3=3.3.7-r2 \
 # and their vendored old dependencies instead of suppressing scanner findings.
 COPY runner.py contract.py request_budget.py budget_hooks.py /app/
 USER 65532:65532
+RUN /opt/python/bin/python3.14t -c 'import certifi, msgpack; from importlib.metadata import version; assert version("certifi") == "2026.10.18"; assert version("msgpack") == "1.2.3"' \
+    && /opt/venv/bin/python -c 'import certifi, msgpack; from importlib.metadata import version; assert version("certifi") == "2026.10.18"; assert version("msgpack") == "1.2.3"'
 RUN RE8CH_REQUEST_BUDGET=/tmp/import-check python -c 'import runner, budget_hooks, requests, schemathesis; from importlib.metadata import version; assert version("schemathesis") == "4.29.1"'
 ENTRYPOINT ["python", "/app/runner.py"]

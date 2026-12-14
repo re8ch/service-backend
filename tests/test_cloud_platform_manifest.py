@@ -121,3 +121,25 @@ def test_stalwart_bootstrap_mounts_are_separate_optional_and_readonly():
         assert value['optional'] is True and value['defaultMode'] == 288
     assert volumes['stalwart-bootstrap-credential']['secret']['secretName'] == 'stalwart-bootstrap-authority'
     assert volumes['stalwart-bootstrap-credential']['secret']['secretName'] != volumes['stalwart-admin-credential']['secret']['secretName']
+
+
+def test_network_product_binding_keeps_shared_native_state_and_existing_identity():
+    deployment = next(item for item in resources() if item['kind'] == 'Deployment')
+    pod = deployment['spec']['template']['spec']
+    runtime = pod['containers'][0]
+    env = {item['name']: item for item in runtime['env']}
+    assert env['NETWORK_PRODUCT_NATIVE_ONLY']['value'] == 'true'
+    assert env['NETWORK_PRODUCT_BINDINGS_FILE']['value'] == '/etc/re8ch-network-product/bindings.json'
+    volumes = {item['name']: item for item in pod['volumes']}
+    mounts = {item['name']: item for item in runtime['volumeMounts']}
+    assert volumes['network-product-state'] == {'name': 'network-product-state', 'persistentVolumeClaim': {'claimName': 'network-product-state'}}
+    assert mounts['network-product-config']['readOnly'] is True
+    sources = volumes['network-product-config']['projected']['sources']
+    assert sources == [{'configMap': {'name': 'network-product-bindings'}}, {'secret': {'name': 'network-product-customer-re8ch'}}]
+    bootstrap = list(yaml.safe_load_all((ROOT / 'platform/cloud-platform/network-product-bootstrap.yaml').read_text()))
+    claim = next(item for item in bootstrap if item['kind'] == 'PersistentVolumeClaim')
+    assert claim['spec']['accessModes'] == ['ReadWriteMany']
+    assert claim['spec']['storageClassName'] == 'cephfs-r640'
+    contract = yaml.safe_load((ROOT / 'contracts/releases/main-domain/main-tenant-runtime-ai-operations.yaml').read_text())
+    assert contract['spec']['authorization']['requireExisting'] is True
+    assert not {'network-product-bindings', 'network-product-state'} & set(contract['spec']['authorization']['objectNames'])

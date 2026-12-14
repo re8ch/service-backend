@@ -1,0 +1,57 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-agent-town-codex-access
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: tenant-infrastructure
+  source:
+    renderer: kustomize
+    revision: sha256:6432ba2f5e4aa41ab8dc2eb87747cbfc02733eddb5a03bbb20d1056e982e4c2e
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/agent-town-codex-runtime-access.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-agent-town-codex-access
+    resources:
+    - core/ConfigMap
+    - core/PersistentVolumeClaim
+    - core/Secret
+    - core/ServiceAccount
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - agent-runtime-exact-agent-town-codex
+    - agent-town-codex
+    - agent-town-codex-aurora
+    - agent-town-codex-config
+    - agent-town-codex-home
+    - agent-town-codex-model-credential
+    - observability-chart-birfucate-metering-agent-town-supervisor
+    - ssa-state-agent-runtime-exact-agent-town-codex
+    - ssa-state-platform-root-initial-agent-town-codex-access
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects:
+    - rbac.authorization.k8s.io/Role/tenant-infrastructure/agent-runtime-exact-agent-town-codex
+    - rbac.authorization.k8s.io/Role/tenant-infrastructure/agent-town-codex-model-credential
+    - rbac.authorization.k8s.io/RoleBinding/tenant-infrastructure/observability-chart-birfucate-metering-agent-town-supervisor
+  inventory:
+    digest: sha256:72184b22e7896169d63f12ed78cf250e8d32239f2b35ca22325aa664071e5ef0
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

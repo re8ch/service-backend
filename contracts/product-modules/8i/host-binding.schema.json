@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "8i host binding \u2014 contract validation only",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "kind",
+    "purpose",
+    "spec"
+  ],
+  "properties": {
+    "apiVersion": {
+      "const": "modules.re8ch.com/v1alpha1"
+    },
+    "kind": {
+      "const": "HostModuleBinding"
+    },
+    "purpose": {
+      "const": "contract-validation-only"
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "installationId",
+        "module",
+        "target",
+        "namespaces",
+        "capabilities",
+        "features",
+        "execution",
+        "uninstall"
+      ],
+      "properties": {
+        "installationId": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+        },
+        "module": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "repository",
+            "sourceRevision",
+            "contractDigest"
+          ],
+          "properties": {
+            "repository": {
+              "const": "8iops/agent-gitops"
+            },
+            "sourceRevision": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            },
+            "contractDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          }
+        },
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "clusterRef",
+            "clusterIdentityDigest"
+          ],
+          "properties": {
+            "clusterRef": {
+              "type": "string",
+              "minLength": 1
+            },
+            "clusterIdentityDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          }
+        },
+        "namespaces": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "runtime",
+            "catalog"
+          ],
+          "properties": {
+            "runtime": {
+              "type": "string",
+              "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+            },
+            "catalog": {
+              "type": "string",
+              "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+            }
+          }
+        },
+        "capabilities": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^binding://[a-zA-Z0-9][a-zA-Z0-9/_.-]*$"
+          }
+        },
+        "features": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "model-gateway",
+              "sandbox",
+              "collaboration",
+              "git-workspaces",
+              "voice",
+              "database-tools",
+              "api-conformance"
+            ]
+          }
+        },
+        "execution": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "adapter",
+            "trustRef",
+            "activation"
+          ],
+          "properties": {
+            "adapter": {
+              "const": "kubernetes-ssa"
+            },
+            "trustRef": {
+              "type": "string",
+              "pattern": "^binding://[a-zA-Z0-9][a-zA-Z0-9/_.-]*$"
+            },
+            "activation": {
+              "const": "disabled"
+            }
+          }
+        },
+        "uninstall": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "retainPersistentData"
+          ],
+          "properties": {
+            "retainPersistentData": {
+              "const": true
+            }
+          }
+        },
+        "writeSet": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "namespace",
+              "name",
+              "owner"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "minLength": 1
+              },
+              "namespace": {
+                "type": "string",
+                "minLength": 1
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "owner": {
+                "const": "product"
+              },
+              "controllerGenerated": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

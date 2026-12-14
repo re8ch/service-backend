@@ -1,0 +1,24 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: tenant-api-aurora-model-read
+  namespace: tenant-infrastructure
+rules:
+- apiGroups: ['']
+  resources: [secrets]
+  resourceNames: [agent-town-codex-aurora]
+  verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tenant-api-aurora-model-read
+  namespace: tenant-infrastructure
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: tenant-api-aurora-model-read
+subjects:
+- kind: ServiceAccount
+  name: tenant-api
+  namespace: tenant-infrastructure

@@ -8,10 +8,13 @@ from pathlib import Path
 
 import yaml
 
+from supplier_product_guard import validate_value as validate_supplier_boundary
+
 
 ROOT = Path(__file__).resolve().parents[2]
 AUTHORITY = ROOT / "operations/releases/static-domain-authority.yaml"
 CONTRACT_ROOT = ROOT / "contracts/releases/main-domain"
+MAIN_CLUSTER = "re8ch"
 
 
 def profiles() -> dict[str, dict]:
@@ -30,7 +33,10 @@ def validate_contract(path: Path) -> dict[str, str]:
     contract = yaml.safe_load(resolved.read_text())
     if contract["metadata"]["name"] in retired_releases():
         raise ValueError("release retired from main execution; preserve historical contract and accepted state")
+    validate_supplier_boundary(contract, only_owner="strata-silica/storage-gitops")
     spec = contract["spec"]
+    if spec["target"].get("cluster") != MAIN_CLUSTER:
+        raise ValueError("main reconciliation requires the re8ch target; use an independent cluster profile")
     domain = spec.get("authorityDomain")
     profile = profiles().get(domain)
     if profile is None or "bootstrap" not in profile:
@@ -69,6 +75,10 @@ def validate_contract(path: Path) -> dict[str, str]:
 
 def replay_provenance(contract: dict) -> dict[str, str] | None:
     if contract["metadata"]["name"] in retired_releases():
+        return None
+    try:
+        validate_supplier_boundary(contract, only_owner="strata-silica/storage-gitops")
+    except ValueError:
         return None
     spec = contract["spec"]
     execution = profiles().get(spec.get("authorityDomain"), {}).get("execution", {})

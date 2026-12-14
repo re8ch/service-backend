@@ -661,7 +661,8 @@ def test_stalwart_account_upsert_then_updates_native_disk_quota(monkeypatch, acc
     }
 
 
-def test_cubesandbox_reconcile_creates_and_reads_back_real_provider_session(monkeypatch):
+@pytest.mark.parametrize("prior_phase", [None, "Failed", "Suspended"])
+def test_cubesandbox_reconcile_creates_and_reads_back_real_provider_session(monkeypatch, prior_phase):
     class CubeKube(FakeKube):
         def get(self, plural, name, namespace=None, api=None):
             if plural in {"services", "endpoints"}:
@@ -672,9 +673,11 @@ def test_cubesandbox_reconcile_creates_and_reads_back_real_provider_session(monk
                   "cpu": 4, "memory": 8192, "storageGiB": 20, "ttlSeconds": 3600,
                   "networkClass": "restricted", "retentionClass": "checkpoint"}
     value = instance("sandbox.runtime.v1", parameters, "artifact-retained")
+    if prior_phase:
+        value["status"] = {"phase": prior_phase, "access": {"providerSandboxId": "sb-real-123", "providerState": "unknown", "consumable": False}}
     kube = CubeKube("sandbox.runtime.v1")
     class Cube:
-        def ensure(self, actual):
+        def ensure(self, actual, before_resume=None):
             assert actual is value
             return {"sandboxID": "sb-real-123", "state": "running"}
 
@@ -685,6 +688,8 @@ def test_cubesandbox_reconcile_creates_and_reads_back_real_provider_session(monk
     assert kube.status["access"]["runtimeRef"] == "runtime://cubesandbox/cube-trial/v0.6.0"
     assert kube.status["access"]["providerSandboxId"] == "sb-real-123"
     assert kube.status["access"]["providerState"] == "running"
+    assert kube.status["access"]["consumable"] is True
+    assert kube.status["observedAt"]
     assert "placement" not in kube.status["access"]
     assert kube.status["access"]["publicIngress"] is False
     assert kube.status["access"]["credentialMaterialReturned"] is False
@@ -702,7 +707,7 @@ def test_cubesandbox_admin_adopts_by_instance_uid_without_duplicate_create():
     def open_request(request, timeout):
         calls.append((request.method, request.full_url, request.data))
         if request.full_url.endswith("/v2/sandboxes"):
-            return Response({"sandboxes": [{"sandboxID": "sb-existing", "metadata": {"re8ch.instance_uid": "uid-1"}}]})
+            return Response({"sandboxes": [{"sandboxID": "sb-existing", "metadata": {"re8ch.instance_uid": "uid-1", "re8ch.tenant": "acme"}}]})
         if request.full_url.endswith("/sandboxes/sb-existing"):
             return Response({"sandboxID": "sb-existing", "state": "running"})
         raise AssertionError(request.full_url)
@@ -1207,6 +1212,8 @@ def test_grafana_auto_scope_creates_two_native_scoped_vmusers_and_datasources(mo
                 return self.org
             if path == "/api/datasources" and method == "GET":
                 return list(self.datasources.values())
+            if path.startswith("/api/serviceaccounts/search?") and method == "GET":
+                return {"totalCount": 0, "serviceAccounts": []}
             if path == "/api/orgs/17/users" and method == "GET":
                 return list(self.members)
             if path == "/api/orgs/17/users/8" and method == "DELETE":
@@ -1244,7 +1251,8 @@ def test_grafana_auto_scope_creates_two_native_scoped_vmusers_and_datasources(mo
     kube.vmusers[provider.auto_metrics_id("acme", "acme", "app")]["spec"]["targetRefs"][0]["static"]["url"] = "http://unscoped.invalid"
     with pytest.raises(PermissionError, match="VMUser tenant scope"):
         provider.ensure_auto_grafana_scope(kube, value, grafana)
-    assert grafana.members == []
+    # Scope rejection cannot take ownership of an unrelated human account.
+    assert grafana.members == [{"userId": 8, "role": "Viewer"}]
     value["metadata"]["namespace"] = "other"
     with pytest.raises(PermissionError, match="outside the active tenant"):
         provider.ensure_auto_grafana_scope(kube, value, grafana)
@@ -1411,3 +1419,184 @@ def test_grafana_reconcile_rejects_raw_datasource(monkeypatch):
         assert "scope" in str(exc)
     else:
         raise AssertionError("raw datasource must be denied")
+
+
+@pytest.mark.parametrize("lifecycle,phase,method", [("Suspended", "Suspended", "pause"), ("Deleting", "Deleted", "delete")])
+def test_sandbox_lifecycle_invalidates_access_but_keeps_cleanup_identity(monkeypatch, lifecycle, phase, method):
+    parameters = {"imageDigest": "image", "ttlSeconds": 3600}
+    value = instance("sandbox.runtime.v1", parameters, "artifact-retained")
+    value["spec"]["lifecycle"] = lifecycle
+    value["status"] = {"phase": "Ready", "access": {"providerSandboxId": "sb-retained", "providerState": "running", "accessRef": "capability://old"}}
+    calls = []
+    class Cube:
+        def pause(self, sandbox_id): calls.append(("pause", sandbox_id))
+        def delete(self, sandbox_id): calls.append(("delete", sandbox_id))
+    monkeypatch.setattr(provider.control, "provider_service_spec", lambda *_args: parameters)
+    kube = FakeKube("sandbox.runtime.v1")
+    provider.reconcile_instance(kube, value, cubesandbox_factory=lambda _kube: Cube())
+    assert calls == [(method, "sb-retained")]
+    assert kube.status["phase"] == phase
+    assert kube.status["access"]["providerSandboxId"] == "sb-retained"
+    assert kube.status["access"]["providerState"] == "unknown"
+    assert kube.status["access"]["accessRef"] is None
+    assert kube.status["access"]["consumable"] is False
+    assert kube.status["observedAt"]
+
+
+def test_sandbox_failed_observation_invalidates_access(monkeypatch):
+    value = instance("sandbox.runtime.v1", {}, "artifact-retained")
+    value["status"] = {"phase": "Ready", "access": {"providerSandboxId": "sb-retained", "providerState": "running", "accessRef": "capability://old"}}
+    kube = FakeKube("sandbox.runtime.v1")
+    kube.instances = [value]
+    def fail(*_args): raise RuntimeError("CubeSandbox is not running")
+    monkeypatch.setattr(provider, "reconcile_instance", fail)
+    provider.run_once(kube)
+    assert kube.status["phase"] == "Failed"
+    assert kube.status["access"]["providerSandboxId"] == "sb-retained"
+    assert kube.status["access"]["providerState"] == "unknown"
+    assert kube.status["access"]["accessRef"] is None
+    assert kube.status["access"]["consumable"] is False
+    # Failure does not mutate the old input snapshot or lose recovery identity.
+    assert value["status"]["access"]["providerState"] == "running"
+
+
+@pytest.mark.parametrize('intent,attempted,owner,expected', [
+    ('resume-intent-1', None, 'acme', 'running'),
+    ('', None, 'acme', 'fresh resume'),
+    ('resume-intent-1', 'resume-intent-1', 'acme', 'fresh resume'),
+    ('resume-intent-1', None, 'other', 'ownership'),
+])
+def test_cube_checkpoint_resume_requires_fresh_durable_owned_intent(intent, attempted, owner, expected):
+    calls, admitted = [], []
+    running = False
+    class Response:
+        def __init__(self, value): self.value = value
+        def __enter__(self): return self
+        def __exit__(self, *_): pass
+        def read(self): return json.dumps(self.value).encode()
+    def request(req, timeout):
+        nonlocal running
+        calls.append((req.method, req.full_url))
+        if req.full_url.endswith('/v2/sandboxes'):
+            return Response([{'sandboxID':'sb-original', 'metadata':{'re8ch.instance_uid':'uid-1','re8ch.tenant':owner}}])
+        if req.full_url.endswith('/resume'):
+            assert admitted == [intent]
+            assert json.loads(req.data) == {'timeout':3600}
+            running = True
+            return Response({})
+        return Response({'sandboxID':'sb-original','state':'running' if running else 'paused'})
+    value = instance('sandbox.runtime.v1', {'ttlSeconds':3600}, 'artifact-retained')
+    value['metadata'].update(uid='uid-1', annotations={'tenancy.re8ch.com/last-operation-key':intent})
+    value['status'] = {'resumeAttemptKey':attempted,'access':{'providerSandboxId':'sb-original'}}
+    client = provider.CubeSandboxAdmin('http://cube-api:3000','private',opener=request)
+    if expected == 'running':
+        assert client.ensure(value,before_resume=admitted.append)['state'] == 'running'
+        assert [m for m,_ in calls] == ['GET','GET','POST','GET']
+        # A later timeout pause is not permission to replay the same operation.
+        value['status']['resumeAttemptKey'] = intent
+        running = False
+        with pytest.raises(RuntimeError,match='fresh resume'):
+            client.ensure(value,before_resume=admitted.append)
+        assert sum(m == 'POST' for m,_ in calls) == 1
+    else:
+        with pytest.raises((RuntimeError,PermissionError),match=expected):
+            client.ensure(value,before_resume=admitted.append)
+        assert not admitted and not any(m == 'POST' for m,_ in calls)
+
+
+def test_cube_resume_admission_failure_prevents_provider_write():
+    class Response:
+        def __init__(self,value): self.value=value
+        def __enter__(self): return self
+        def __exit__(self,*_): pass
+        def read(self): return json.dumps(self.value).encode()
+    def request(req,timeout):
+        assert req.method == 'GET'
+        if req.full_url.endswith('/v2/sandboxes'):
+            return Response([{'sandboxID':'sb-original','metadata':{'re8ch.instance_uid':'uid-1','re8ch.tenant':'acme'}}])
+        return Response({'sandboxID':'sb-original','state':'paused'})
+    value=instance('sandbox.runtime.v1',{},'artifact-retained')
+    value['metadata'].update(uid='uid-1',annotations={'tenancy.re8ch.com/last-operation-key':'resume-intent-1'})
+    def deny(_): raise RuntimeError('status admission failed')
+    with pytest.raises(RuntimeError,match='status admission'):
+        provider.CubeSandboxAdmin('http://cube-api:3000','private',opener=request).ensure(value,before_resume=deny)
+
+
+@pytest.mark.parametrize('mode', ['ok', 'conflict', 'wrong-uid', 'wrong-key', 'changed-lifecycle'])
+def test_checkpoint_resume_admission_is_versioned_and_read_back(mode):
+    value = instance('sandbox.runtime.v1', {}, 'artifact-retained')
+    value['metadata'].update(resourceVersion='42', annotations={'tenancy.re8ch.com/last-operation-key':'resume-intent-1'})
+    class Kube:
+        def request(self, method, path, body, content_type):
+            assert method == 'PATCH' and path.endswith('/tenantserviceinstances/access/status')
+            assert content_type == 'application/merge-patch+json'
+            assert body['metadata'] == {'resourceVersion':'42'}
+            if mode == 'conflict':
+                raise urllib.error.HTTPError(path,409,'Conflict',{},None)
+            result = json.loads(json.dumps(value))
+            result['status'] = body['status']
+            if mode == 'wrong-uid': result['metadata']['uid'] = 'replacement'
+            if mode == 'wrong-key': result['metadata']['annotations']['tenancy.re8ch.com/last-operation-key'] = 'newer-intent'
+            if mode == 'changed-lifecycle': result['spec']['lifecycle'] = 'Suspended'
+            return result
+    if mode == 'ok': provider.admit_sandbox_resume(Kube(),value,'resume-intent-1')
+    else:
+        with pytest.raises((RuntimeError,urllib.error.HTTPError)):
+            provider.admit_sandbox_resume(Kube(),value,'resume-intent-1')
+
+
+@pytest.mark.parametrize("fault", ["read", "probe", "disabled", "scope", "missing", "identity"])
+def test_harbor_existing_binding_failure_never_issues_another_robot(fault, monkeypatch):
+    kube = FakeKube("registry.harbor.v1")
+    harbor = FakeHarbor()
+    value = instance("registry.harbor.v1", {"project": "acme", "quotaGiB": 10,
+                                            "robotDurationDays": 90}, "build-push")
+    value["status"]["access"] = provider.reconcile_harbor_robot(kube, value, harbor)
+    robot = harbor.robot_items[0]
+    if fault == "read":
+        def fail(_):
+            raise TimeoutError("unavailable")
+        monkeypatch.setattr(harbor, "robot", fail)
+    elif fault == "probe":
+        harbor.probe_error = RuntimeError("credential denied")
+    elif fault == "disabled":
+        robot["disable"] = True
+    elif fault == "scope":
+        robot["permissions"][0]["access"].pop(0)
+    elif fault == "missing":
+        kube.secrets.clear()
+    else:
+        robot["name"] = "other"
+    before = repr(kube.secrets)
+    for _ in range(3):
+        with pytest.raises((TimeoutError, PermissionError, RuntimeError)):
+            provider.reconcile_harbor_robot(kube, value, harbor)
+    assert len(harbor.robot_items) == 1
+    assert repr(kube.secrets) == before
+    assert robot["disable"] == (fault == "disabled")
+
+
+def test_harbor_robot_bounded_rotation_and_retry_slot(monkeypatch):
+    kube = FakeKube("registry.harbor.v1")
+    harbor = FakeHarbor()
+    value = instance("registry.harbor.v1", {"project": "acme", "quotaGiB": 10,
+                                            "robotDurationDays": 90}, "pull")
+    first = provider.reconcile_harbor_robot(kube, value, harbor)
+    harbor.robot_items[0]["expires_at"] = 1
+    attempted = []
+    create = harbor.create_robot
+
+    def interrupted(project, name, *args, **kwargs):
+        attempted.append(name)
+        raise TimeoutError("ambiguous create")
+    monkeypatch.setattr(harbor, "create_robot", interrupted)
+    for _ in range(2):
+        with pytest.raises(TimeoutError):
+            provider.reconcile_harbor_robot(kube, value, harbor)
+    assert len(set(attempted)) == 1 and not harbor.robot_items[0]["disable"]
+    monkeypatch.setattr(harbor, "create_robot", create)
+    second = provider.reconcile_harbor_robot(kube, value, harbor)
+    assert first["robotId"] != second["robotId"]
+    assert harbor.robot_items[0]["disable"]
+    assert provider.reconcile_harbor_robot(kube, value, harbor) == second
+    assert len(harbor.robot_items) == 2

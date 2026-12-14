@@ -3,11 +3,24 @@ description: Install the attested GitOps artifact client
 runs:
   using: composite
   steps:
-    - shell: sh
+    - id: metadata
+      shell: sh
       env:
+        GITOPS_CLI_CACHE_ROOT: .gitops-cli-cache
         GITOPS_CLI_VERSION: 7b6044bf9a9e62dd814bba9bf23208a287bac5ae
         GITOPS_CLI_SHA256_AMD64: 2ee6272fb6703ab4530a8a7983410b3463b7e7b401b009eb1b98012540dcdaca
         GITOPS_CLI_SHA256_ARM64: d769d67e419bdc293818426a5b240ff6320120c82d5d8c07dfccf4d2e5f857ce
+      run: operations/gitops-cli-install.sh --cache-metadata >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+      with:
+        path: ${{ steps.metadata.outputs.path }}
+        key: ${{ steps.metadata.outputs.key }}
+    - shell: sh
+      env:
+        GITOPS_CLI_CACHE_ROOT: .gitops-cli-cache
+        GITOPS_CLI_VERSION: ${{ steps.metadata.outputs.version }}
+        GITOPS_CLI_SHA256_AMD64: ${{ steps.metadata.outputs.sha256 }}
+        GITOPS_CLI_SHA256_ARM64: ${{ steps.metadata.outputs.sha256 }}
       run: |
         set -eu
         destination=$(operations/gitops-cli-install.sh)

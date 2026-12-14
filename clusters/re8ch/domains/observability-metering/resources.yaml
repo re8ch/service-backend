@@ -5824,6 +5824,25 @@ spec:
         severity: warning
         signal_domain: storage
         tier: high
+    - alert: Re8chAgentHostMemoryHeadroomLow
+      annotations:
+        description: '{{ $labels.node }} also runs PostgreSQL, Ceph and Identity.
+          Cube sandbox VMs are not limited by Kubernetes Pod memory, so pause new
+          AgentTown sandboxes before platform workloads are squeezed.'
+        runbook_url: https://github.com/re8ch/service-backend/blob/main/runbooks/observability/ready-node-storage.md
+        summary: Agent sandbox host has less than 64 GiB available memory
+      expr: min by (node) (node_memory_MemAvailable_bytes{job="re8ch-node-storage-exporter",node="r640"})
+        < 64 * 1024 * 1024 * 1024 and on (node) (kube_node_status_condition{condition="Ready",status="true"}
+        == 1)
+      for: 10m
+      labels:
+        alert_layer: prometheus
+        owner: platform-storage
+        policy_id: platform-default
+        service: agent-host-memory
+        severity: warning
+        signal_domain: storage
+        tier: high
     - alert: Re8chCephHealthError
       annotations:
         description: Ceph has a health error; do not provision or migrate observability

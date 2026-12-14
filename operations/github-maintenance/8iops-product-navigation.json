@@ -1,0 +1,13 @@
+{
+  "organization": "8iops",
+  "company": "Reachieve LLC",
+  "requiredRepositories": [
+    "product-prd",
+    "product-assets"
+  ],
+  "fallbackProjectId": "PVT_kwDOE_Gpfs4Br5Vh",
+  "repositoryDefaults": {
+    "8iops/product-prd": "PVT_kwDOE_Gpfs4BumxN",
+    "8iops/product-assets": "PVT_kwDOE_Gpfs4BumxN"
+  }
+}

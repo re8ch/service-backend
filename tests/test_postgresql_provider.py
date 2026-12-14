@@ -66,6 +66,12 @@ class FakePigsty:
     def ensure_catalog_runtime(self, role, password):
         self.calls.append(("ensure_catalog_runtime", role, bool(password)))
 
+    def ensure_independent_runtime(self, name, password):
+        self.calls.append(("ensure_independent_runtime", name, bool(password)))
+
+    def suspend_independent_runtime(self, name):
+        self.calls.append(("suspend_independent_runtime", name))
+
     def verify_database(self, database):
         self.calls.append(("verify_database", database))
 
@@ -151,6 +157,63 @@ def test_catalog_runtime_rejects_privilege_parameters_and_deletion():
             pass
         else:
             raise AssertionError("Catalog runtime accepted privilege input")
+
+
+def test_independent_runtime_profiles_commit_before_projection_and_are_opaque():
+    for name, profile in provider.INDEPENDENT_RUNTIME_PROFILES.items():
+        kube = FakeKube(); FakePigsty.calls = []
+        kube.secrets[name + "-database"] = {"metadata": {"labels": {}}, "data": {}}
+        value = instance("platform", name, parameters={"profile": profile["profile"]})
+        provider.reconcile(kube, value, FakePigsty)
+        assert FakePigsty.calls == [("ensure_independent_runtime", name, True)]
+        assert kube.status["phase"] == "Ready"
+        assert kube.status["access"]["accessRef"] == "credential://postgresql/platform/" + name
+        assert kube.status["access"]["privilegeProfile"] == profile["profile"]
+        assert set(kube.secrets[name + "-database"]["data"]) == {profile["key"]}
+        assert not {"password", "username", profile["key"]} & set(kube.status["access"])
+        first = kube.secrets[name + "-database"]["data"][profile["key"]]
+        provider.reconcile(kube, value, FakePigsty)
+        assert kube.secrets[name + "-database"]["data"][profile["key"]] == first
+        value["metadata"]["annotations"]["credentials.re8ch.com/rotation"] = "2"
+        provider.reconcile(kube, value, FakePigsty)
+        assert kube.secrets[name + "-database"]["data"][profile["key"]] != first
+
+
+def test_independent_runtime_database_failure_never_publishes_consumer_url():
+    class RejectPigsty(FakePigsty):
+        def ensure_independent_runtime(self, name, password):
+            raise PermissionError("database denied")
+    name = "runtime-source-broker"
+    kube = FakeKube()
+    kube.secrets[name + "-database"] = {"metadata": {"labels": {}}, "data": {}}
+    value = instance("platform", name, parameters={"profile": provider.INDEPENDENT_RUNTIME_PROFILES[name]["profile"]})
+    try:
+        provider.reconcile(kube, value, RejectPigsty)
+    except PermissionError:
+        pass
+    else:
+        raise AssertionError("failed DB grant was accepted")
+    assert not kube.secrets[name + "-database"]["data"] and kube.status is None
+
+
+def test_independent_runtime_rejects_privilege_input_and_suspends_without_minting():
+    for name, profile in provider.INDEPENDENT_RUNTIME_PROFILES.items():
+        for tenant, parameters, lifecycle in [("acme", {"profile": profile["profile"]}, "Requested"),
+                                               ("platform", {"profile": profile["profile"], "schema": "public"}, "Requested"),
+                                               ("platform", {"profile": profile["profile"]}, "Deleting")]:
+            kube = FakeKube(); FakePigsty.calls = []
+            try:
+                provider.reconcile(kube, instance(tenant, name, lifecycle, parameters), FakePigsty)
+            except PermissionError:
+                pass
+            else:
+                raise AssertionError("unbounded runtime profile accepted")
+            assert not FakePigsty.calls
+            assert "postgresql-" + name not in kube.secrets
+        kube = FakeKube(); FakePigsty.calls = []
+        provider.reconcile(kube, instance("platform", name, "Suspended", {"profile": profile["profile"]}), FakePigsty)
+        assert FakePigsty.calls == [("suspend_independent_runtime", name)]
+        assert "postgresql-" + name not in kube.secrets
 
 
 def test_catalog_runtime_sql_profile_cannot_mutate_catalog_authority():

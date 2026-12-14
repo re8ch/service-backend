@@ -1,0 +1,46 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-conformance-crd-handoff
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: api-conformance-system
+  source:
+    renderer: kustomize
+    revision: sha256:9242f03fa6b53ebce7db8b6749dc6915ab458e3919ae25e0d14194696c4f6e18
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/conformance-crd-handoff-policy.json
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-projection-controller
+    resources:
+    - apiextensions.k8s.io/CustomResourceDefinition
+    - core/ConfigMap
+    objectNames:
+    - apiconformanceruns.conformance.re8ch.com
+    - ssa-state-platform-root-initial-conformance-crd-handoff
+    allowClusterScoped: true
+    requireExisting: false
+    forceConflictObjects: []
+    ownershipHandoff:
+      policyPath: operations/releases/platform-root-seed/conformance-crd-handoff-policy.json
+      policyDigest: sha256:99902bb6f0083f1f99b1cd722497f11d4f7142497ca446f27c559d063c9a8163
+  inventory:
+    digest: sha256:ac1420b0bb5a7f1213342d9a606cc9b036c70307a41a8cdc99141188e09de278
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

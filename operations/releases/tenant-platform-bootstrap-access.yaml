@@ -19,14 +19,14 @@ spec:
       object.metadata.name in ['ssa-state-agent-runtime-exact-pg-re8ch-mcp',
       'ssa-state-agent-runtime-exact-catalog-runtime-manager',
       'ssa-state-agent-runtime-exact-tenant-service-api-manager',
-      'ssa-state-agent-runtime-exact-doubao-auth']) ||
+      'ssa-state-agent-runtime-exact-doubao-auth','ssa-state-agent-runtime-exact-eighti-runtime']) ||
       (object.kind == 'Secret' && object.metadata.namespace == 'tenant-infrastructure' &&
       object.metadata.name == 'tenant-doubao-auth') ||
       (object.kind in ['Role','RoleBinding'] && object.metadata.namespace == 'tenant-infrastructure' &&
       object.metadata.name in ['agent-runtime-exact-pg-re8ch-mcp',
       'agent-runtime-exact-catalog-runtime-manager',
       'agent-runtime-exact-tenant-service-api-manager',
-      'agent-runtime-exact-doubao-auth']) ||
+      'agent-runtime-exact-doubao-auth','agent-runtime-exact-eighti-runtime']) ||
       (object.kind == 'Role' && object.metadata.namespace == 'tenant-infrastructure' &&
       object.metadata.name == 'agent-runtime-domain-tenant-infrastructure') ||
       (object.kind == 'Role' && object.metadata.namespace == 'tenant-infrastructure' &&
@@ -59,7 +59,7 @@ spec:
       object.metadata.name in ['agent-runtime-exact-pg-re8ch-mcp',
       'agent-runtime-exact-catalog-runtime-manager',
       'agent-runtime-exact-tenant-service-api-manager',
-      'agent-runtime-exact-doubao-auth'] &&
+      'agent-runtime-exact-doubao-auth','agent-runtime-exact-eighti-runtime'] &&
       object.roleRef.apiGroup == 'rbac.authorization.k8s.io' && object.roleRef.kind == 'Role' &&
       object.roleRef.name == object.metadata.name &&
       object.subjects == [{'apiGroup':'rbac.authorization.k8s.io','kind':'Group','name':'re8ch:release-executor:agent-runtime'}]) ||
@@ -78,18 +78,18 @@ spec:
       (!has(object.subjects[0].apiGroup) || object.subjects[0].apiGroup == ''))
     message: bootstrap bindings must use the exact reviewed role and subject
   - expression: >-
-      object.kind != 'Role' ||
+      object.kind != 'Role' || (object.metadata.namespace == 'tenant-infrastructure' && object.metadata.name == 'agent-runtime-exact-eighti-runtime' && object.rules == [{"apiGroups":[""],"resources":["configmaps"],"resourceNames":["ssa-state-agent-runtime-exact-eighti-runtime"],"verbs":["get","patch","update"]},{"apiGroups":["apps"],"resources":["deployments"],"verbs":["create"]},{"apiGroups":[""],"resources":["services","serviceaccounts"],"verbs":["create"]},{"apiGroups":["gateway.networking.k8s.io"],"resources":["httproutes"],"verbs":["create"]},{"apiGroups":["apps"],"resources":["deployments"],"resourceNames":["eighti-runtime"],"verbs":["get","patch","update","delete"]},{"apiGroups":[""],"resources":["services","serviceaccounts"],"resourceNames":["eighti-runtime"],"verbs":["get","patch","update","delete"]},{"apiGroups":["gateway.networking.k8s.io"],"resources":["httproutes"],"resourceNames":["eighti-runtime"],"verbs":["get","patch","update","delete"]}]) ||
       (object.metadata.namespace in ['supabase-pg-re8ch','toolhive-system'] && object.rules == [
       {'apiGroups':[''],'resources':['secrets'],'resourceNames':[object.metadata.namespace == 'supabase-pg-re8ch' ? 'supabase-pg-re8ch-secrets' : 'ops-mcp-admin-upstream'],'verbs':['get']}]) ||
       (object.metadata.namespace == 'tenant-infrastructure' &&
       object.metadata.name == 'github-tenant-platform-bootstrap' && object.rules == [
-      {'apiGroups':[''],'resources':['configmaps'],'resourceNames':['ssa-state-agent-runtime-exact-pg-re8ch-mcp','ssa-state-agent-runtime-exact-catalog-runtime-manager','ssa-state-agent-runtime-exact-tenant-service-api-manager','ssa-state-agent-runtime-exact-doubao-auth'],'verbs':['get','patch','update']},
+      {'apiGroups':[''],'resources':['configmaps'],'resourceNames':['ssa-state-agent-runtime-exact-pg-re8ch-mcp','ssa-state-agent-runtime-exact-catalog-runtime-manager','ssa-state-agent-runtime-exact-tenant-service-api-manager','ssa-state-agent-runtime-exact-doubao-auth','ssa-state-agent-runtime-exact-eighti-runtime'],'verbs':['get','patch','update']},
       {'apiGroups':[''],'resources':['configmaps'],'verbs':['create']},
       {'apiGroups':[''],'resources':['secrets'],'resourceNames':['tenant-doubao-auth'],'verbs':['get','patch','update']},
       {'apiGroups':[''],'resources':['secrets'],'verbs':['create']},
-      {'apiGroups':['rbac.authorization.k8s.io'],'resources':['roles'],'resourceNames':['agent-runtime-exact-pg-re8ch-mcp','agent-runtime-exact-catalog-runtime-manager','agent-runtime-exact-tenant-service-api-manager','agent-runtime-exact-doubao-auth','agent-runtime-domain-tenant-infrastructure','observability-chart-birfucate-metering-agent-federation'],'verbs':['get','patch','update','escalate','bind']},
+      {'apiGroups':['rbac.authorization.k8s.io'],'resources':['roles'],'resourceNames':['agent-runtime-exact-pg-re8ch-mcp','agent-runtime-exact-catalog-runtime-manager','agent-runtime-exact-tenant-service-api-manager','agent-runtime-exact-doubao-auth','agent-runtime-exact-eighti-runtime','agent-runtime-domain-tenant-infrastructure','observability-chart-birfucate-metering-agent-federation'],'verbs':['get','patch','update','escalate','bind']},
       {'apiGroups':['rbac.authorization.k8s.io'],'resources':['roles'],'verbs':['create']},
-      {'apiGroups':['rbac.authorization.k8s.io'],'resources':['rolebindings'],'resourceNames':['agent-runtime-exact-pg-re8ch-mcp','agent-runtime-exact-catalog-runtime-manager','agent-runtime-exact-tenant-service-api-manager','agent-runtime-exact-doubao-auth'],'verbs':['get','patch','update']},
+      {'apiGroups':['rbac.authorization.k8s.io'],'resources':['rolebindings'],'resourceNames':['agent-runtime-exact-pg-re8ch-mcp','agent-runtime-exact-catalog-runtime-manager','agent-runtime-exact-tenant-service-api-manager','agent-runtime-exact-doubao-auth','agent-runtime-exact-eighti-runtime'],'verbs':['get','patch','update']},
       {'apiGroups':['rbac.authorization.k8s.io'],'resources':['rolebindings'],'verbs':['create']},
       {'apiGroups':['gateway.networking.k8s.io'],'resources':['httproutes'],'resourceNames':['tenant-plugin-mcp'],'verbs':['get','patch']},
       {'apiGroups':['gateway.networking.k8s.io'],'resources':['httproutes'],'verbs':['create']},
@@ -220,6 +220,7 @@ rules:
   - ssa-state-agent-runtime-exact-catalog-runtime-manager
   - ssa-state-agent-runtime-exact-tenant-service-api-manager
   - ssa-state-agent-runtime-exact-doubao-auth
+  - ssa-state-agent-runtime-exact-eighti-runtime
   verbs: [get, patch, update]
 - apiGroups: [""]
   resources: [configmaps]
@@ -238,6 +239,7 @@ rules:
   - agent-runtime-exact-catalog-runtime-manager
   - agent-runtime-exact-tenant-service-api-manager
   - agent-runtime-exact-doubao-auth
+  - agent-runtime-exact-eighti-runtime
   - agent-runtime-domain-tenant-infrastructure
   - observability-chart-birfucate-metering-agent-federation
   verbs: [get, patch, update, escalate, bind]
@@ -251,6 +253,7 @@ rules:
   - agent-runtime-exact-catalog-runtime-manager
   - agent-runtime-exact-tenant-service-api-manager
   - agent-runtime-exact-doubao-auth
+  - agent-runtime-exact-eighti-runtime
   verbs: [get, patch, update]
 - apiGroups: [rbac.authorization.k8s.io]
   resources: [rolebindings]

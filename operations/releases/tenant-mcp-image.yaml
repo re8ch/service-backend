@@ -3,9 +3,9 @@ kind: ImagePromotionLock
 metadata:
   name: tenant-mcp
 spec:
-  source: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:5f1eed076964ad92e7425318f24d1571bb3df743bdb7115d7bf52376ce58f6d4
+  source: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:6a428933682a253d257c740b075d0e0eef66fc4bad00b05c5eba1aa0d9968762
   targetRepository: registry.re8ch.com/image/re8ch-tenant-mcp
   deliveryAuthority:
-    repository: siren-observer/observability-gitops
+    repository: 8iops/agent-gitops
     workflow: .github/workflows/static-release.yml
-    contract: contracts/observability-chart-birfucate-metering-tenant-infrastructure.yaml
+    contract: contracts/agent-runtime-exact-tenant-api-manager.yaml

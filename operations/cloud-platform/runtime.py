@@ -25,12 +25,21 @@ from pathlib import Path
 from typing import Any, Callable
 
 import yaml
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "releases"))
+from network_ownership import guard_kubectl, assert_platform_writable, check_live_ownership, named_api_path, NetworkProductOwned
 import re8ch_observability as observation
 
 SECRET_KEYS = {"data", "stringData", "token", "password", "privateKey", "clientSecret"}
 READ_ONLY_KUBE_VERBS = {"get", "list", "watch", "logs", "events", "auth-can-i"}
 AUTH_CONFIG_PATH = "clusters/re8ch/components/ops/dex-dual-issuer-authentication.yaml"
 AUTH_RECONCILER_PATH = "clusters/re8ch/components/ops/authentication-config-reconciler.yaml"
+PLATFORM_ROOT_PROFILES = {
+    "release-transaction-journal-access": {
+        "path": "operations/releases/platform-root-seed/release-transaction-journal-bootstrap.yaml",
+        "objects": {("Role", "ai-operations", "main-tenant-runtime-ai-operations")},
+    },
+}
 COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
 OPEN_OAUTH_REF = re.compile(r"^credential://open-oauth/re8ch/([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$")
 LEDGER_POSTGREST_CREDENTIAL_REF = re.compile(
@@ -199,6 +208,10 @@ class CloudPlatform:
     def kubectl_exec(self, argv: list[str], *, stdin: str | None = None, timeout: int = 30) -> dict[str, Any]:
         if not argv:
             raise OperationError("INVALID_ARGUMENT", "argv must not be empty")
+        try:
+            guard_kubectl(argv, stdin, self._network_owner_read)
+        except NetworkProductOwned as error:
+            raise OperationError("NETWORK_PRODUCT_OWNS_RESOURCE", str(error)) from None
         effective_argv = list(argv)
         reviewed_takeover = self._reviewed_legacy_takeover_preview(effective_argv, stdin)
         if reviewed_takeover:
@@ -208,6 +221,12 @@ class CloudPlatform:
         if reviewed_takeover:
             result["fieldOwnershipTakeover"] = reviewed_takeover
         return result
+
+    def _network_owner_read(self, args, body):
+        result = self.kubectl_exec(args, stdin=body)
+        if result.get("exitCode") != 0:
+            raise NetworkProductOwned("ownership preflight unavailable; refusing backend write")
+        return result.get("stdout", "")
 
     def _reviewed_legacy_takeover_preview(self, argv: list[str], stdin: str | None) -> dict[str, str] | None:
         """Bridge the deployed wrapper's exact dry-run to the typed takeover policy."""
@@ -224,20 +243,15 @@ class CloudPlatform:
             return None
         return reviewed_role_takeover_policy(manifest, self.cluster_ref)
 
-    @staticmethod
-    def _github_read(url: str, *, json_body: bool = False, limit: int = 1_048_576) -> Any:
-        request = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "RE8CH-Control-Plane-Reconciler/1.0"})
+    def _github_read(self, url: str, *, json_body: bool = False, limit: int = 1_048_576) -> Any:
+        from github_authority import GitAuthorityReader, GitAuthorityError
         try:
-            with urllib.request.urlopen(request, timeout=15) as response:
-                payload = response.read(limit + 1)
-        except Exception as exc:
-            raise OperationError("GIT_AUTHORITY_UNAVAILABLE", "cannot read the reviewed Git authority", retryable=True) from exc
-        if len(payload) > limit:
-            raise OperationError("GIT_AUTHORITY_INVALID", "reviewed Git payload exceeds the fixed limit")
-        try:
-            return json.loads(payload) if json_body else payload.decode("utf-8")
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise OperationError("GIT_AUTHORITY_INVALID", "reviewed Git payload is invalid") from exc
+            if not hasattr(self, "_git_authority_reader"):
+                paths = {AUTH_CONFIG_PATH, AUTH_RECONCILER_PATH, *(p["path"] for p in PLATFORM_ROOT_PROFILES.values())}
+                self._git_authority_reader = GitAuthorityReader(self.kubeconfig, paths)
+            return self._git_authority_reader.read(url, json_body=json_body, limit=limit)
+        except GitAuthorityError:
+            raise OperationError("GIT_AUTHORITY_UNAVAILABLE", "authenticated reviewed Git authority unavailable", retryable=True) from None
 
     def reconcile_control_plane_authentication_config(self, commit_sha: str, *, apply: bool = False, plan_hash: str = "") -> dict[str, Any]:
         """Apply only the reviewed authentication ConfigMap and reconciler DaemonSet.
@@ -312,6 +326,64 @@ class CloudPlatform:
             status = (daemonset or {}).get("status", {}) if isinstance(daemonset, dict) else {}
             result["daemonSet"] = {key: status.get(key, 0) for key in ("desiredNumberScheduled", "currentNumberScheduled", "numberReady", "numberAvailable", "numberUnavailable")}
             result["apiLive"] = live_operation["exitCode"] == 0 and live_operation["stdout"].strip() == "ok"
+        return result
+
+    def apply_platform_root_access(self, profile: str, digest: str, *, apply: bool = False,
+                                   plan_hash: str = "") -> dict[str, Any]:
+        """Apply one immutable, reviewed access profile with exact ownership takeover."""
+        policy = PLATFORM_ROOT_PROFILES.get(profile)
+        if policy is None or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest or ""):
+            raise OperationError("INVALID_ARGUMENT", "a fixed platform-root profile and immutable digest are required")
+        api = os.getenv("SERVICE_BACKEND_GITHUB_API", "https://api.github.com/repos/re8ch/service-backend").rstrip("/")
+        raw = os.getenv("SERVICE_BACKEND_RAW_BASE", "https://raw.githubusercontent.com/re8ch/service-backend").rstrip("/")
+        head = self._github_read(f"{api}/commits/main", json_body=True, limit=262_144)
+        verification = ((head.get("commit") or {}).get("verification") or {}) if isinstance(head, dict) else {}
+        revision = head.get("sha") if isinstance(head, dict) else None
+        if not COMMIT_SHA.fullmatch(revision or "") or verification.get("verified") is not True:
+            raise OperationError("UNREVIEWED_REVISION", "service-backend main must have a verified head")
+        source = self._github_read(f"{raw}/{revision}/{policy['path']}")
+        try:
+            documents = [item for item in yaml.safe_load_all(source) if item]
+        except yaml.YAMLError as exc:
+            raise OperationError("GIT_AUTHORITY_INVALID", "platform-root profile YAML is invalid") from exc
+        allowed = policy["objects"]
+        objects = [item for item in documents if (
+            item.get("kind"), (item.get("metadata") or {}).get("namespace"),
+            (item.get("metadata") or {}).get("name"),
+        ) in allowed]
+        identities = {(item["kind"], item["metadata"]["namespace"], item["metadata"]["name"]) for item in objects}
+        if identities != allowed or len(objects) != len(allowed):
+            raise OperationError("GIT_AUTHORITY_INVALID", "platform-root profile inventory differs from the fixed policy")
+        # Match the reviewed ReleaseContract source revision produced by
+        # unified_bundle.canonical without importing the delivery runtime.
+        canonical = json.dumps(objects, sort_keys=True, separators=(",", ":")) + "\n"
+        observed_digest = "sha256:" + hashlib.sha256(canonical.encode()).hexdigest()
+        if digest != observed_digest:
+            raise OperationError("DIGEST_MISMATCH", "immutable digest differs from the reviewed main profile")
+        plan = {"profile": profile, "digest": digest, "revision": revision,
+                "objects": [f"{kind}/{namespace}/{name}" for kind, namespace, name in sorted(identities)]}
+        expected = hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        if apply and plan_hash != expected:
+            raise OperationError("PLAN_HASH_REQUIRED", "apply requires the exact preview planHash")
+        manifest = yaml.safe_dump_all(objects, sort_keys=False)
+        argv = ["apply", "--server-side", "--field-manager=re8ch-cloud-platform-platform-root",
+                "--force-conflicts", "-f", "-", "-o", "name"]
+        if not apply:
+            argv.insert(1, "--dry-run=server")
+        operation = self._kubectl(argv, stdin=manifest)
+        if operation["exitCode"]:
+            raise OperationError("PLATFORM_ROOT_ACCESS_FAILED", "bounded platform-root access apply failed", retryable=True)
+        result = {**plan, "planHash": expected, "applied": apply,
+                  "operationId": operation["operationId"], "auditRef": operation["auditRef"]}
+        if apply:
+            readback = self._kubectl(["get", "role", "main-tenant-runtime-ai-operations",
+                                      "--namespace", "ai-operations", "-o", "json"])
+            if readback["exitCode"]:
+                raise OperationError("PLATFORM_ROOT_READBACK_FAILED", "bounded platform-root readback failed")
+            live = self._json_stdout(readback)
+            if live.get("rules") != objects[0].get("rules"):
+                raise OperationError("PLATFORM_ROOT_READBACK_FAILED", "bounded platform-root readback differs")
+            result["readbackVerified"] = True
         return result
 
     def kube_simple(self, resource: str, *, namespace: str | None = None, name: str | None = None,
@@ -934,6 +1006,24 @@ SELECT json_build_object(
 
     def _plugin_http_request(self, method: str, path: str, body: bytes | None = None, content_type: str = "application/json") -> dict[str, Any]:
         from plugin_http_transport import request
+        if method not in {"GET", "HEAD"}:
+            try:
+                desired = json.loads(body) if body else {}
+                assert_platform_writable(desired)
+                target = path.split("?", 1)[0]
+                if method == "POST":
+                    name = (desired.get("metadata") or {}).get("name")
+                    if not name or "/" in name:
+                        raise NetworkProductOwned("native creation requires a named ownership target")
+                    target += "/" + name
+                target = named_api_path(target)
+                observed = self._plugin_http_get(target)
+                if observed["status"] == 200:
+                    check_live_ownership(json.loads(observed["body"]), self._network_owner_read)
+                elif observed["status"] != 404:
+                    raise NetworkProductOwned("ownership preflight unavailable; refusing native write")
+            except (ValueError, TypeError) as error:
+                raise OperationError("NETWORK_PRODUCT_OWNS_RESOURCE", str(error) if isinstance(error, NetworkProductOwned) else "ownership preflight invalid; refusing native write") from None
         return request(self.kubeconfig, method, path, body, content_type)
 
     def _kubectl(self, argv: list[str], stdin: str | None = None) -> dict[str, Any]:

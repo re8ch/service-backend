@@ -1053,7 +1053,7 @@
     "kind": "agent-memory",
     "module": "service-backend",
     "ref": "catalogs/platform/modules/service-backend/MEMORY.md",
-    "sha256": "29937f44fe2866bdf2073d67422ca2f0572cb5172837f1995210bdac79b80010"
+    "sha256": "294fc3b1723b252298082af4a59a62648581e86954fb1d5ea4c0c554783a4337"
   },
   {
     "module": "tool-distribution",

@@ -20,6 +20,8 @@ func TestContextRPCURLUsesWriteAuthorityForMutations(t *testing.T) {
 		"upsert_my_codex_session_agent",
 		"end_my_codex_session_agent",
 		"prune_expired_codex_session_agents",
+		"upsert_my_session_agent",
+		"record_my_agent_activity",
 	} {
 		if got, want := contextRPCURL(name), "http://identity-rw/rpc/"+name; got != want {
 			t.Fatalf("contextRPCURL(%q) = %q, want %q", name, got, want)

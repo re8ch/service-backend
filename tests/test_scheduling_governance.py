@@ -477,3 +477,12 @@ def test_root_includes_governance_but_no_node_taint_object():
     assert "governance/controllers.yaml" in kustomization["resources"]
     rendered_text = "\n".join(path.read_text() for path in (ROOT / "platform/scheduling-fabric").rglob("*.yaml"))
     assert "effect: NoExecute" not in rendered_text
+
+
+def test_penrose_controller_never_lists_terminal_pods():
+    # Evicted/completed pods are not garbage collected quickly; an unfiltered
+    # cluster-wide list (13k+ pods) OOM-killed the controller in Dec 2026.
+    source = (ROOT / "platform/scheduling-fabric/resources/controller.py").read_text()
+    assert 'status.phase!%3DSucceeded,status.phase!%3DFailed' in source
+    pod_lists = [line for line in source.splitlines() if 'items(' in line and '/pods' in line and 'metrics.k8s.io' not in line]
+    assert pod_lists and all("ACTIVE_PODS" in line for line in pod_lists)
