@@ -49,3 +49,18 @@ Keep runtime output, incident timelines and migration state in
 [the Atlantic mail consolidation Issue](https://github.com/re8ch/service-backend/issues/4669).
 The older [Re8ch Org service proposal](RE8CH-ORG-SERVICE-CONTRACT.md) is historical
 consumer context and supplies no additional objectives for this service.
+
+## Staged application bundle
+
+The child kustomization in `clusters/re8ch-atlantic/mail-system` is deliberately
+outside the active root until #4669 handoff acceptance. Source revisions are
+recorded in #4924. Do not replay the one-time trust Job or migration marker.
+The reviewed bootstrap writer must provision `mail-bootstrap-rbac.yaml`
+separately. The Atlantic reconciler cannot grant itself mail access.
+
+Before activation, use the Atlantic delivery identity to read live UIDs and
+managers and run a server-side dry-run of the child kustomization. Compare to accepted source
+artifacts, including the existing mail storage mounts and trust settings.
+After the old writers are fenced without pruning, add `mail-system` to the
+Atlantic root in a reviewed activation PR. A conflict or missing object blocks
+adoption. Verify mail delivery before releasing the frozen source contracts.
