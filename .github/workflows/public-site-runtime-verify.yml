@@ -55,3 +55,17 @@ jobs:
           path: edge-${{ matrix.site }}-${{ matrix.deployment }}.json
           if-no-files-found: ignore
           retention-days: 30
+
+  coverage:
+    if: github.event_name == 'schedule' || inputs.site_id == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Report product discovery and feedback coverage
+        run: |
+          python3 -m pip install PyYAML==6.0.3
+          python3 -m unittest discover -s operations/public-sites -p coverage_test.py
+          python3 operations/public-sites/coverage_report.py >> "$GITHUB_STEP_SUMMARY"
