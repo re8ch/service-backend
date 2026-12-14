@@ -1,0 +1,44 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ask one question per discussion. Search existing discussions first, and paste logs and YAML as text, not screenshots.
+        When you get your answer, mark it with **Mark as answer** so the next person finds it.
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: What are you trying to do, and where are you stuck?
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What you tried
+      description: Commands, configuration and what happened. Long output can go in a collapsed `<details>` block.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Product version, chart version or commit.
+      placeholder: "v0.8.19"
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Kubernetes version and distribution, CNI, node count, cloud or bare metal.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before posting
+      options:
+        - label: I searched existing discussions and issues.
+          required: true
+        - label: I removed secrets, tokens and private addresses from what I pasted.
+          required: true
