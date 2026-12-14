@@ -112,7 +112,8 @@ def load_policy(path: Path) -> IdentityPolicy:
     value = json.loads(path.read_text())
     if set(value) != {"repository", "workflow", "workflowSha", "environment"}:
         raise RuntimeError("registry promotion policy has unexpected fields")
-    return IdentityPolicy(value["repository"], value["workflow"], value["workflowSha"], value["environment"])
+    return IdentityPolicy(value["repository"], value["workflow"], value["workflowSha"], value["environment"],
+                          approval_path=os.environ["REGISTRY_PROMOTION_APPROVAL"])
 
 
 class Handler(BaseHTTPRequestHandler):

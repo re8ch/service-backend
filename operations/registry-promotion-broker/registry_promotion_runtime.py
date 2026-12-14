@@ -23,7 +23,7 @@ AUDIENCE = "https://registry.re8ch.com/promotion-executor"
 MAIN_REF = "refs/heads/main"
 SOURCE_RE = re.compile(r"^ghcr\.io/[a-z0-9_.-]+/[a-z0-9_.-]+@sha256:[a-f0-9]{64}$")
 TARGET_RE = re.compile(
-    r"^registry\.re8ch\.com/image/[a-z0-9][a-z0-9._-]*/"
+    r"^registry\.re8ch\.com/(?:image/)?[a-z0-9][a-z0-9._-]*/"
     r"[a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*$")
 BINDING_RE = re.compile(r"^credential://harbor/([a-z0-9][a-z0-9._-]*)/[a-f0-9]{32}$")
 SESSION_RE = re.compile(r"^promotion://([a-f0-9]{32})$")
@@ -47,6 +47,27 @@ class IdentityPolicy:
     workflow_sha: str
     environment: str = "production"
     audience: str = AUDIENCE
+    approval_path: str = ""
+
+    def authorize(self, identity, request, now):
+        if not self.approval_path:
+            raise Denied("approval_missing")
+        try:
+            with open(self.approval_path, encoding="utf-8") as stream:
+                grant = json.load(stream)
+        except (OSError, ValueError):
+            raise Denied("approval_unavailable") from None
+        expected = {key: identity[key] for key in ("repository", "workflow", "workflowSha",
+                                                    "environment", "actorId", "runId", "runAttempt")}
+        expected.update({key: request[key] for key in ("source", "bindingRef", "targetRepository")})
+        expected["idempotencyKey"] = f"promotion-run-{identity['runId']}-{identity['runAttempt']}"
+        if not isinstance(grant, dict):
+            raise Denied("approval_invalid")
+        expires = grant.pop("expiresAt", None)
+        if grant != expected or request["idempotencyKey"] != expected["idempotencyKey"]:
+            raise Denied("approval_mismatch")
+        if type(expires) is not int or expires < now + request["ttlSeconds"]:
+            raise Denied("approval_expired")
 
     def verify(self, claims: dict[str, Any]) -> dict[str, str]:
         required = {
@@ -120,7 +141,7 @@ def normalize_request(body: dict[str, Any]) -> dict[str, Any]:
         raise Denied("idempotency_key")
     binding = str(body["bindingRef"])
     tenant = _tenant_from_binding(binding)
-    project = target.removeprefix("registry.re8ch.com/image/").split("/", 1)[0]
+    project = target.removeprefix("registry.re8ch.com/").removeprefix("image/").split("/", 1)[0]
     if tenant != project:
         raise Denied("target_tenant")
     return {
@@ -154,6 +175,7 @@ class PromotionBroker:
     def _decision(self, claims: dict[str, Any], body: dict[str, Any]) -> tuple[dict, dict, str]:
         identity = self.policy.verify(claims)
         request = normalize_request(body)
+        self.policy.authorize(identity, request, self.now())
         request_hash = _digest(request)
         plan_hash = _digest({"policyVersion": 1, "identity": identity, "requestHash": request_hash})
         return identity, request, plan_hash
@@ -215,6 +237,7 @@ class PromotionBroker:
         if current >= row["expires_at"]:
             raise Denied("session_expired")
         request = json.loads(row["request_json"])
+        self.policy.authorize(identity, request, self.now())
         reserved = self.db.execute(
             "UPDATE sessions SET exchange_started_at=? WHERE id=? AND exchange_started_at IS NULL AND consumed_at IS NULL AND revoked_at IS NULL",
             (current, row["id"]),

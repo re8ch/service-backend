@@ -21,7 +21,7 @@ from typing import Any
 
 
 TARGET_RE = re.compile(
-    r"^registry\.re8ch\.com/image/([a-z0-9][a-z0-9._-]*)/"
+    r"^registry\.re8ch\.com/(?:image/)?([a-z0-9][a-z0-9._-]*)/"
     r"([a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*)$")
 DIGEST_RE = re.compile(r"^sha256:[a-f0-9]{64}$")
 BINDING_RE = re.compile(r"^credential://harbor/([a-z0-9][a-z0-9._-]*)/[a-f0-9]{32}$")
@@ -56,7 +56,7 @@ class HarborScopedTokenExchange:
         ttl = request["ttl_seconds"]
         if not isinstance(ttl, int) or not 30 <= ttl <= 600:
             raise PermissionError("provider_ttl")
-        repository = "image/" + match.group(1) + "/" + match.group(2)
+        repository = target.removeprefix("registry.re8ch.com/")
         query = urllib.parse.urlencode({
             "service": "harbor-registry",
             "scope": "repository:" + repository + ":pull,push",

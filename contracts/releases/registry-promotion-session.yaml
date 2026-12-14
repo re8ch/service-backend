@@ -24,6 +24,13 @@ spec:
     fields: [bindingRef, source, targetRepository, idempotencyKey, ttlSeconds]
     immutableSourceDigest: true
     targetRepositoryOnly: true
+  approval:
+    source: read-only-runtime-projection
+    pathEnvironment: REGISTRY_PROMOTION_APPROVAL
+    exactFields: [repository, workflow, workflowSha, environment, actorId, runId, runAttempt, source, bindingRef, targetRepository, idempotencyKey, expiresAt]
+    expiryUnit: unix-seconds
+    idempotencyFormat: "promotion-run-{runId}-{runAttempt}"
+    recheck: [plan, apply, exchange]
   session:
     credentialMaterialStored: false
     exchangeCount: 1

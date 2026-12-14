@@ -45,6 +45,12 @@ DIGEST = "sha256:" + "b" * 64
 WORKFLOW = ".github/workflows/harbor-supply-chain-promote.yml"
 
 
+class FixturePolicy(BROKER.IdentityPolicy):
+    """Isolate existing state machine tests from the separate grant checks."""
+    def authorize(self, identity, request, now):
+        pass
+
+
 class Provider:
     def __init__(self):
         self.calls = []
@@ -92,7 +98,7 @@ def request(**changes):
 @pytest.fixture
 def service():
     provider = Provider()
-    policy = BROKER.IdentityPolicy("re8ch/service-backend", WORKFLOW, SHA)
+    policy = FixturePolicy("re8ch/service-backend", WORKFLOW, SHA)
     return BROKER.PromotionBroker(sqlite3.connect(":memory:"), provider, policy,
                                   now=lambda: 1_000_000), provider
 
@@ -174,7 +180,7 @@ def test_expired_and_revoked_sessions_are_denied():
     provider = Provider()
     broker = BROKER.PromotionBroker(
         sqlite3.connect(":memory:"), provider,
-        BROKER.IdentityPolicy("re8ch/service-backend", WORKFLOW, SHA), now=lambda: clock[0])
+        FixturePolicy("re8ch/service-backend", WORKFLOW, SHA), now=lambda: clock[0])
     plan = broker.plan(claims(), request())
     created = broker.apply(claims(), request(), plan["planHash"])
     broker.revoke(claims(), created["sessionRef"])
@@ -223,7 +229,7 @@ def test_unknown_provider_outcome_is_terminal_not_replayed():
     provider = FailingProvider()
     broker = BROKER.PromotionBroker(
         sqlite3.connect(":memory:"), provider,
-        BROKER.IdentityPolicy("re8ch/service-backend", WORKFLOW, SHA), now=lambda: 1_000_000)
+        FixturePolicy("re8ch/service-backend", WORKFLOW, SHA), now=lambda: 1_000_000)
     plan = broker.plan(claims(), request())
     created = broker.apply(claims(), request(), plan["planHash"])
     with pytest.raises(TimeoutError):
@@ -246,7 +252,8 @@ def provider_request(**changes):
     return value
 
 
-def test_provider_exchanges_only_exact_repository_scope():
+@pytest.mark.parametrize("repository", ["image/re8ch/harbor-supply-chain", "re8ch/mobile-control-gateway"])
+def test_provider_exchanges_only_exact_repository_scope(repository):
     calls = []
 
     class Response:
@@ -265,11 +272,11 @@ def test_provider_exchanges_only_exact_repository_scope():
 
     provider = PROVIDER.HarborScopedTokenExchange(
         request()["bindingRef"], "robot", "provider-secret", opener=opener, now=lambda: 1_000_000)
-    result = provider.exchange(provider_request())
+    result = provider.exchange(provider_request(target_repository="registry.re8ch.com/" + repository))
     assert result == {"token": "scoped-provider-token", "expiresAt": 1_000_300}
     assert len(calls) == 1 and calls[0][1] == 5
     query = calls[0][0].full_url
-    assert "scope=repository%3Aimage%2Fre8ch%2Fharbor-supply-chain%3Apull%2Cpush" in query
+    assert "scope=repository%3A" + repository.replace("/", "%2F") + "%3Apull%2Cpush" in query
     assert "provider-secret" not in query
 
 
@@ -326,3 +333,35 @@ def test_broker_provider_socket_protocol_is_bounded_and_secret_only_in_response(
     path.unlink(missing_ok=True)
     assert result == {"token": "socket-scoped-token", "expiresAt": 1_000_300}
     assert captured == [provider_request()]
+
+
+def test_native_harbor_grant(tmp_path):
+    path = tmp_path / "approval.json"
+    policy = BROKER.IdentityPolicy("re8ch/service-backend", WORKFLOW, SHA, approval_path=str(path))
+    broker = BROKER.PromotionBroker(sqlite3.connect(":memory:"), Provider(), policy, now=lambda: 1000000)
+    body = request(targetRepository="registry.re8ch.com/re8ch/mobile-control-gateway",
+                   source="ghcr.io/re8ch/mobile-control-gateway@" + DIGEST)
+    approval = dict(repository="re8ch/service-backend", workflow=claims()["workflow_ref"],
+                    workflowSha=SHA, environment="production", actorId="1234", runId="47226944231",
+                    runAttempt="1", expiresAt=1000600, **{k:v for k,v in body.items() if k != "ttlSeconds"})
+    with pytest.raises(BROKER.Denied, match="approval_unavailable"):
+        broker.plan(claims(), body)
+    path.write_text(json.dumps(approval))
+    for change in (dict(source=body["source"][:-1]+"a"),
+                   dict(targetRepository="registry.re8ch.com/re8ch/other"),
+                   dict(bindingRef=body["bindingRef"][:-1]+"a"),
+                   dict(idempotencyKey=body["idempotencyKey"]+"2")):
+        with pytest.raises(BROKER.Denied, match="approval_mismatch"):
+            broker.plan(claims(), {**body, **change})
+    for change in (dict(actor_id="42"), dict(run_id="42"), dict(run_attempt="2")):
+        with pytest.raises(BROKER.Denied, match="approval_mismatch"):
+            broker.plan(claims(**change), body)
+    plan = broker.plan(claims(), body)
+    session = broker.apply(claims(), body, plan["planHash"])
+    path.write_text(json.dumps(dict(approval, expiresAt=1000001)))
+    with pytest.raises(BROKER.Denied, match="approval_expired"):
+        broker.exchange(claims(), session["sessionRef"])
+    path.write_text(json.dumps(approval))
+    assert broker.exchange(claims(), session["sessionRef"])["repository"] == body["targetRepository"]
+    with pytest.raises(BROKER.Denied, match="session_replay"):
+        broker.exchange(claims(), session["sessionRef"])
