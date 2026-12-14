@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import yaml
@@ -114,8 +115,15 @@ def test_unowned_runtime_objects_are_absent_from_domain_bundles():
         assert object_identities(domain).isdisjoint(forbidden), domain
 
 
-def test_flux_keeps_platform_edges_for_detached_products():
-    required = {
+def test_supplier_edges_stay_out_of_customer_replay():
+    authority = json.loads((ROOT / "operations/releases/supplier-product-authority.json").read_text())
+    assert authority["owner"] == "biziops/identity-gitops"
+    assert authority["runtimeActivation"] == "successor-runtime-accepted-independently"
+    assert "identity-access" in authority["retiredAuthorityDomains"]
+    assert {"main-commerce-billing-payments", "auth-gateway-runtime", "user-hub-runtime"} <= set(
+        authority["retiredReleaseIds"]
+    )
+    transferred = {
         "commerce-billing": {
             ("v1", "Service", "payments", "commerce-api"),
             ("gateway.networking.k8s.io/v1", "HTTPRoute", "payments", "commerce-public-api"),
@@ -125,6 +133,22 @@ def test_flux_keeps_platform_edges_for_detached_products():
             ("v1", "Service", "auth", "re8ch-auth-gateway"),
             ("v1", "Service", "auth", "re8ch-user-center"),
             ("gateway.networking.k8s.io/v1", "HTTPRoute", "auth", "re8ch-user-center"),
+        },
+    }
+    for domain, edges in transferred.items():
+        assert edges.isdisjoint(object_identities(domain)), domain
+
+
+def test_flux_keeps_customer_edges_after_supplier_handoff():
+    required = {
+        "commerce-billing": {
+            ("v1", "Service", "payments", "re8ch-catalog"),
+            ("gateway.networking.k8s.io/v1", "HTTPRoute", "payments", "re8ch-catalog-db-ro"),
+            ("gateway.networking.k8s.io/v1", "HTTPRoute", "payments", "re8ch-catalog-db-rw"),
+        },
+        "identity-access": {
+            ("v1", "Service", "agent-gateway", "agent-gateway"),
+            ("gateway.networking.k8s.io/v1", "HTTPRoute", "agent-gateway", "agent-gateway"),
         },
         "agent-runtime": {
             ("v1", "ConfigMap", "toolhive-system", "re8ch-approved-tool-catalog"),

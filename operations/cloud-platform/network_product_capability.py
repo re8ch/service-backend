@@ -1,4 +1,5 @@
 """Admin capability delegating a reviewed caller installation to the Rust owner."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ TOOL = {
     'description': 'Plan, submit an idempotent native delivery, or read its durable job status. Start requires requestID and exact approved digest; status requires jobRef and reads no cluster credentials. No default target or backend SSA fallback.',
     'inputSchema': {'type': 'object', 'additionalProperties': False, 'properties': {
         'installationRef': {'type': 'string', 'pattern': '^[a-z0-9][a-z0-9-]{0,62}$'},
+        'recipeRevision': {'type': 'string', 'maxLength': 64, 'pattern': '^[0-9a-f]{64}$'},
         'phase': {'enum': ['plan', 'reconcile', 'start', 'status']},
         'requestID': {'type': 'string', 'pattern': '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'},
         'jobRef': {'type': 'string', 'pattern': '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'},
@@ -43,6 +45,34 @@ def validate_binding(binding, installation_ref):
         if binding.get('dockerNetwork') or any(binding[key] != value for key, value in expected.items()):
             raise ValueError('native runtime accepts only image assets and reviewed mounted config/state')
     return binding
+
+
+def revision_config(binding, installation, active, revision):
+    """Select an immutable, operator-mounted customer revision; never accept paths from callers."""
+    root = Path(binding['configFile']).parent / 'revisions' / installation / revision
+    path = root / 'config.json'
+    candidate = json.loads(path.read_bytes())
+    original = active['customer']
+    customer = candidate['customer']
+    files = {'baselineRecipeFile': 'baseline-recipe.json', 'recipeFile': 'recipe.json',
+             'catalogFile': 'catalog.json'}
+    allowed = set(files) | {'recipeSha256', 'catalogSha256'}
+    if ({k: v for k, v in candidate.items() if k != 'customer'} !=
+            {k: v for k, v in active.items() if k != 'customer'} or
+            {k: v for k, v in original.items() if k not in allowed} !=
+            {k: v for k, v in customer.items() if k not in allowed}):
+        raise ValueError('revision changed installation identity or settings')
+    for field, name in files.items():
+        if customer[field] != str(root / name):
+            raise ValueError('revision artifact path differs')
+    def digest(name):
+        return 'sha256:' + hashlib.sha256((root / name).read_bytes()).hexdigest()
+    if (customer['recipeSha256'] != 'sha256:' + revision or
+            digest('recipe.json') != customer['recipeSha256'] or
+            digest('catalog.json') != customer['catalogSha256'] or
+            digest('baseline-recipe.json') != original['recipeSha256']):
+        raise ValueError('revision commitment differs')
+    return str(path)
 
 
 def call(service, args):
@@ -76,16 +106,29 @@ def call(service, args):
                 raise ValueError()
         elif config.get('namespace', 'pillars-system') != binding['namespace']:
             raise ValueError()
+        selected = binding['configFile']
+        if 'recipeRevision' in args:
+            if not args['installationRef'].replace('-', '').isalnum():
+                raise ValueError('invalid installation')
+            if phase == 'status' or binding['profile'] != 'customer' or binding.get('dockerNetwork'):
+                raise OperationError('INVALID_ARGUMENT', 'revision requires a native customer plan or submission')
+            selected = revision_config(binding, args['installationRef'], config, args['recipeRevision'])
         adapter = Path(__file__).with_name('network_product.py')
         if not adapter.exists():
             adapter = Path(__file__).parents[1] / 'delivery/network_product.py'
         base = [sys.executable, str(adapter), '--release-dir', binding['releaseDir'], '--installation-dir', binding['installationDir'],
                 '--state-dir', binding['stateDir']]
         if phase != 'status':
-            base += ['--kubeconfig', service.kubeconfig, '--config', binding['configFile']]
+            base += ['--kubeconfig', service.kubeconfig, '--config', selected]
         if binding.get('dockerNetwork'):
             base += ['--docker-network', binding['dockerNetwork']]
         with tempfile.TemporaryDirectory(prefix='network-product-receipt-') as tmp:
+            if (phase != 'status' and 'recipeRevision' not in args and
+                    args['installationRef'] == 'pillars-re8ch-network' and
+                    binding['clusterRef'] == 're8ch' and binding['profile'] == 'customer' and
+                    os.getenv('NETWORK_PRODUCT_NATIVE_ONLY') == 'true'):
+                from network_customer_release import materialize
+                base[base.index('--config') + 1] = materialize(service, config, Path(tmp))
             receipt = Path(tmp) / 'receipt.json'
             def invoke(phase, extra=()):
                 env = dict(os.environ)

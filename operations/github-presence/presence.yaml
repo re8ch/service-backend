@@ -164,3 +164,7 @@ spec:
     re8ch/tool-distribution:
       description: Public, machine-readable catalog of RE8CH platform tools and MCP endpoints.
       homepage: https://re8ch.github.io/tool-distribution/
+    pillars-infra/advanced-fabrics-community-profile: {archived: true}
+    pillars-infra/among-clusters-community-profile: {archived: true}
+    pillars-infra/public-edge-community-profile: {archived: true}
+    pillars-infra/advanced-fabrics-community: {archived: true}

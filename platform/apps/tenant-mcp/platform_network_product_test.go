@@ -248,3 +248,15 @@ func TestNetworkProductAsyncArgumentsBindRequestAndReadonlyStatus(t *testing.T) 
 		}
 	}
 }
+
+func TestNetworkProductRevision(t *testing.T) {
+	in := networkProductInput{InstallationRef: "lab", Phase: "plan", RecipeRevision: strings.Repeat("a", 64)}
+	args, err := networkProductArguments(in)
+	if err != nil || args["recipeRevision"] != in.RecipeRevision {
+		t.Fatal("revision lost")
+	}
+	in.RecipeRevision = "../other"
+	if _, err := networkProductArguments(in); err == nil {
+		t.Fatal("accepted path")
+	}
+}

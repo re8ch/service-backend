@@ -138,12 +138,14 @@ and visibility owner.
 
 ## Build and rollout
 
-`tenant_credits_wallets_list` reads the signed-in user's authorized personal
-and organization Credits balances through the existing Identity Credits Ledger
-`api.credits_wallets()` RPC. The tenant MCP forwards the verified Supabase
-bearer to the read-only identity PostgREST endpoint; the RPC applies wallet
-authorization using `auth.uid()`. Results are Credits units, not currency or
-unpriced usage totals.
+`tenant_credits_wallets_list` keeps the existing verified PG Identity bearer and
+`api.credits_wallets()` compatibility entry. That supplier-owned RPC now reads
+the native Billing/GnuCash wallet projection through a private readonly FDW
+mapping. PG Identity enforces the caller and active organization; native Billing
+provides exact atom strings, units and wallet identifiers. Historical Identity
+Credits tables are not the current balance source. The shared runtime remains
+frozen; this read handoff does not publish a replacement binary or new tool.
+New consumers call the independent biziops native APIs directly.
 
 The intended public `/tenant-native/mcp` entry is the ToolHive native aggregate.
 The retained legacy route can still point to a catalog-gateway sidecar of
