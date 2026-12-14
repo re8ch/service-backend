@@ -1,0 +1,13 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For anything that is not a question, an idea or a showcase. If it turns into one of those, a maintainer will move it.
+        Asking how to do something? Use **Q&A** so an answer can be marked.
+  - type: textarea
+    id: topic
+    attributes:
+      label: Topic
+      description: Say what you want to discuss in the first sentence.
+    validations:
+      required: true

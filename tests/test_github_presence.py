@@ -173,3 +173,61 @@ def test_pillars_profile_keeps_customer_badges_in_both_languages():
     zh = pages["profile/README.zh.md"]
     for traditional in ("叢集", "產品", "客戶", "設定", "驗證", "創生雲"):
         assert traditional not in zh
+
+
+def test_design_standards_are_managed_files_in_both_languages():
+    files = sync.load()["managedFiles"]
+    docs = {p.removeprefix("docs/design/") for p in files if p.startswith("docs/design/")}
+    for name in ("README", "wiki", "discussions", "website"):
+        assert {f"{name}.md", f"{name}.zh-CN.md"} <= docs
+        en, zh = files[f"docs/design/{name}.md"], files[f"docs/design/{name}.zh-CN.md"]
+        assert en.count("\n## ") == zh.count("\n## "), name  # translations stay section for section
+        assert en.count("```mermaid") == zh.count("```mermaid"), name
+
+
+def test_discussion_forms_match_default_categories_and_schema():
+    import yaml
+    forms = {p.removeprefix(".github/DISCUSSION_TEMPLATE/"): t for p, t in sync.load()["managedFiles"].items()
+             if p.startswith(".github/DISCUSSION_TEMPLATE/")}
+    # Default category slugs, so forms apply without creating categories; polls cannot have forms.
+    assert set(forms) == {"announcements.yml", "q-a.yml", "ideas.yml", "show-and-tell.yml", "general.yml"}
+    for name, text in forms.items():
+        form = yaml.safe_load(text)
+        assert set(form) <= {"title", "labels", "body"} and form["body"], name
+        ids = [b["id"] for b in form["body"] if "id" in b]
+        assert len(ids) == len(set(ids)), name
+        for block in form["body"]:
+            assert block["type"] in {"markdown", "textarea", "input", "dropdown", "checkboxes"}, name
+            assert block["type"] == "markdown" or block["attributes"].get("label"), name
+
+
+def test_managed_files_overwrite_drift_but_community_files_are_seeded():
+    class Api:
+        def request(self, path, **_):
+            if path.endswith("docs/design/wiki.md"):
+                return {"type": "file", "sha": "1", "content": sync.base64.b64encode(b"old").decode()}
+            raise sync.rollout.HTTPError(404, "Not Found")
+
+    spec = {"managedFiles": {"docs/design/wiki.md": "new", "docs/design/website.md": "w"},
+            "communityFiles": {"SUPPORT.md": "s"}}
+    changes = sync.desired_content(Api(), "o", {}, [{"name": ".github"}], spec)
+    assert changes == {"docs/design/wiki.md": "new", "docs/design/website.md": "w", "SUPPORT.md": "s"}
+
+
+def test_site_checker_reads_static_html():
+    spec = importlib.util.spec_from_file_location("check_site", sync.HERE / "design/check_site.py")
+    check = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(check)
+    good = """<html lang="zh-CN"><head><title>T</title><meta name="description" content="d">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#fff" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#000" media="(prefers-color-scheme: dark)">
+    <link rel="canonical" href="https://x/zh-CN/"><link rel="alternate" hreflang="en" href="/en/">
+    <link rel="alternate" hreflang="zh-CN" href="/zh-CN/"><link rel="alternate" hreflang="x-default" href="/en/">
+    <meta property="og:title" content="T"><meta property="og:description" content="d">
+    <meta property="og:url" content="u"><meta property="og:type" content="website"><meta name="twitter:card" content="summary">
+    <script type="application/ld+json">{"@type": "WebPage"}</script></head><body><h1>T</h1></body></html>"""
+    assert all(ok for _, ok, _ in check.check_page(good))
+    locked = good.replace('<html lang="zh-CN">', '<html lang="en" data-theme-lock="dark">').replace("light dark", "dark")
+    failed = {rule for rule, ok, _ in check.check_page(locked) if not ok}
+    assert failed == {"color-scheme", "no-theme-lock"}
