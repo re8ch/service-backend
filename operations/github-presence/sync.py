@@ -382,6 +382,11 @@ def markdown(results: list[dict], mode: str) -> str:
 
 
 def run(mode: str, tokens: dict[str, str], spec: dict, wanted: list[str]) -> list[dict]:
+    email_only = mode == "settings" and any(o.startswith("email:") for o in wanted)
+    if email_only:
+        if not all(o.startswith("email:") and o[6:] in spec["organizations"] for o in wanted):
+            raise ValueError("Use only email:<declared organization> selectors for a contact update")
+        wanted = [o[6:] for o in wanted]
     orgs = sorted(set(spec["organizations"]) | set(tokens))
     results = []
     for login in orgs:
@@ -397,6 +402,17 @@ def run(mode: str, tokens: dict[str, str], spec: dict, wanted: list[str]) -> lis
             continue
         api = rollout.Client(token, "token")
         try:
+            if email_only:
+                path = f"/orgs/{login}"
+                email = org["email"]
+                changed = api.request(path).get("email") != email
+                if changed:
+                    api.request(path, method="PATCH", data={"email": email})
+                    if api.request(path).get("email") != email:
+                        raise RuntimeError(f"{login}: public email did not read back")
+                results.append({"organization": login, "action": "updated" if changed else "current",
+                                "changed": ["email"] if changed else []})
+                continue
             step = {"plan": plan_org, "content": apply_content, "settings": apply_settings}[mode]
             results.append(step(api, login, org, spec))
         except (rollout.HTTPError, RuntimeError, KeyError) as exc:

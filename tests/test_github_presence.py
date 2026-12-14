@@ -283,3 +283,24 @@ def test_content_pr_merges_itself_only_where_no_ci_can_report(monkeypatch):
     api, calls = api_for(0, mergeable=False)
     assert sync.apply_content(api, "o", {}, spec)["action"] == "pr-open"
     assert not any(path.endswith("/merge") for _, path, _ in calls)
+
+
+def test_contact_selector_is_bounded_and_idempotent(monkeypatch):
+    updates = []
+    org = {"email": "old"}
+    class API:
+        def request(self, path, method="GET", data=None):
+            assert path == "/orgs/o"
+            if method == "PATCH":
+                updates.append(data)
+                org.update(data)
+            return org
+    monkeypatch.setattr(sync.rollout, "Client", lambda *_: API())
+    spec = {"organizations": {"o": {"email": "new", "name": "ignore"}}}
+    for expected in ["updated", "current"]:
+        assert sync.run("settings", {"o": "t"}, spec, ["email:o"])[0]["action"] == expected
+    assert updates == [{"email": "new"}]
+    import pytest
+    for selectors in [["email:o", "o"], ["email:unknown"]]:
+        with pytest.raises(ValueError):
+            sync.run("settings", {"o": "t"}, spec, selectors)
