@@ -1,0 +1,29 @@
+name: Recover verified Collaboration delivery
+on:
+  workflow_dispatch:
+permissions: {contents: read}
+concurrency:
+  group: verified-collaboration-499
+  cancel-in-progress: false
+jobs:
+  recover:
+    if: github.repository == 're8ch/service-backend' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: operations/github-agent-merge
+      - name: Require an accepted signed Collaboration delivery
+        id: receipt
+        env:
+          APP_ID: ${{ vars.RE8CH_ENTERPRISE_COLLABORATION_APP_ID }}
+          APP_PEM: ${{ secrets.RE8CH_ENTERPRISE_COLLABORATION_APP_PRIVATE_KEY }}
+        run: /usr/bin/python3 -I operations/github-agent-merge/verified_issue_delivery.py receipt
+      - name: Dispatch only the protected 8i reply jobs
+        env:
+          GUID: ${{ steps.receipt.outputs.guid }}
+          APP_ID: ${{ vars.RE8CH_ENTERPRISE_DELIVERY_APP_ID }}
+          APP_PEM: ${{ secrets.RE8CH_ENTERPRISE_DELIVERY_APP_PRIVATE_KEY }}
+        run: /usr/bin/python3 -I operations/github-agent-merge/verified_issue_delivery.py dispatch
