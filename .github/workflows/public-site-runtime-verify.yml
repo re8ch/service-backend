@@ -23,7 +23,13 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: public-site-checks
+          persist-credentials: false
+          sparse-checkout: |
+            inventory
+            operations/public-sites
       - id: plan
         env:
           SITE_ID: ${{ inputs.site_id }}
@@ -32,7 +38,7 @@ jobs:
           args=()
           if [[ -n "$SITE_ID" ]]; then args+=(--site "$SITE_ID"); fi
           if [[ -n "$DEPLOYMENT_ID" ]]; then args+=(--deployment "$DEPLOYMENT_ID"); fi
-          python operations/public-sites/runtime.py plan "${args[@]}"
+          python public-site-checks/operations/public-sites/runtime.py plan "${args[@]}"
 
   edge:
     needs: plan
@@ -41,10 +47,16 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: public-site-checks
+          persist-credentials: false
+          sparse-checkout: |
+            inventory
+            operations/public-sites
       - name: Verify DNS, TLS and public edge paths
         run: >-
-          python operations/public-sites/runtime.py verify-edge
+          python public-site-checks/operations/public-sites/runtime.py verify-edge
           --site '${{ matrix.site }}'
           --deployment '${{ matrix.deployment }}'
           --output 'edge-${{ matrix.site }}-${{ matrix.deployment }}.json'
@@ -63,8 +75,13 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          path: public-site-checks
           persist-credentials: false
+          sparse-checkout: |
+            inventory
+            operations/public-sites
       - name: Report product discovery and feedback coverage
+        working-directory: public-site-checks
         run: |
           python3 -m unittest discover -s operations/public-sites -p coverage_test.py
           python3 operations/public-sites/coverage_report.py >> "$GITHUB_STEP_SUMMARY"
