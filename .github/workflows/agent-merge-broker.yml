@@ -11,7 +11,7 @@ jobs:
   merge:
     # Kill switch: set the repository variable AGENT_MERGE_BROKER_ENABLED=false.
     if: vars.AGENT_MERGE_BROKER_ENABLED != 'false' && github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
       fail-fast: false
