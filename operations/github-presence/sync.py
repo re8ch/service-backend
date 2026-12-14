@@ -5,7 +5,8 @@ presence.yaml is the reviewed desired state. Modes:
 
 - plan: read only. Reports profile, community-file, settings and README gaps.
 - content: the Delivery App opens one PR per organization in `<org>/.github`
-  with the managed profile README and any missing community files.
+  with the managed profile README, the managed design standards and discussion
+  forms (`design/`), and any missing community files.
 - settings: the Governance App creates a missing public `.github` repository
   and writes the declared organization and repository fields, including the
   GitHub Pages custom domain and build source, then reads them back. Run plan first; dispatching settings is the owner's approval.
@@ -37,6 +38,10 @@ REPOSITORIES = "<!-- repositories -->"
 ORG_FIELDS = ("name", "description", "blog", "email", "location")
 REPO_FIELDS = ("description", "homepage")
 PAGES_FIELDS = ("cname", "build_type", "https_enforced")
+# design/<source dir> -> path in <org>/.github. These files are owned here and
+# overwritten on every sync; GitHub applies DISCUSSION_TEMPLATE forms as the
+# organization default for repositories without their own.
+MANAGED = {"docs": "docs/design", "DISCUSSION_TEMPLATE": ".github/DISCUSSION_TEMPLATE"}
 
 
 def load(path: Path = HERE / "presence.yaml") -> dict:
@@ -47,7 +52,18 @@ def load(path: Path = HERE / "presence.yaml") -> dict:
         org["localizedProfiles"] = localized_profiles(login)
     spec["communityFiles"] = {name: (HERE / "community" / name).read_text(encoding="utf-8")
                               for name in spec["community"]}
+    spec["managedFiles"] = managed_files()
     return spec
+
+
+def managed_files(root: Path = HERE / "design") -> dict[str, str]:
+    """Target path in `<org>/.github` -> content, for every managed design file."""
+    files = {}
+    for source, target in MANAGED.items():
+        for path in sorted((root / source).glob("*")):
+            if path.is_file():
+                files[f"{target}/{path.name}"] = path.read_text(encoding="utf-8")
+    return files
 
 
 def localized_profiles(login: str, root: Path = HERE / "profiles") -> dict[str, str]:
@@ -185,6 +201,10 @@ def desired_content(api, login: str, org: dict, repos: list[dict], spec: dict) -
         text = render_profile(template, repos)
         if not current or current["text"] != text:
             changes[path] = text
+    for path, text in (spec.get("managedFiles") or {}).items():
+        current = read_text(api, repo, path)
+        if not current or current["text"] != text:
+            changes[path] = text
     present = {name for name in spec["communityFiles"] if read_text(api, repo, name)}
     changes.update(community_changes(present, spec["communityFiles"]))
     return changes
@@ -256,8 +276,9 @@ def apply_content(api, login: str, org: dict, spec: dict) -> dict:
         api.request(f"/repos/{repo}/contents/{path}", method="PUT", data=data)
     pr = pulls[0] if pulls else api.request(f"/repos/{repo}/pulls", method="POST", data={
         "title": TITLE, "head": BRANCH, "base": base,
-        "body": ("Organization profile and community files from `re8ch/service-backend` "
-                 "`operations/github-presence/` (edit there; the profile is regenerated). "
+        "body": ("Organization profile, design standards (`docs/design/`), discussion forms "
+                 "(`.github/DISCUSSION_TEMPLATE/`) and community files from `re8ch/service-backend` "
+                 "`operations/github-presence/` (edit there; profile and design files are regenerated). "
                  "Community files are only added when missing.")})
     return {"organization": login, "action": "update", "files": sorted(changes), "pr": pr["html_url"]}
 

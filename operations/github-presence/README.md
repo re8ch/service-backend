@@ -14,6 +14,11 @@ its main repositories.
 - `profiles/<lang>/<org>.md`: a complete translation rendered to `profile/README.<lang>.md`
   (for example `profiles/zh/pillars-infra.md`). Keep it in step with the English page.
 - `community/`: added to `<org>/.github` only when the file is missing.
+- `design/`: the Wiki, Discussions and website design standards. `design/docs/` becomes
+  `docs/design/` and `design/DISCUSSION_TEMPLATE/` becomes `.github/DISCUSSION_TEMPLATE/`
+  in every `<org>/.github`, overwritten on each `content` run (GitHub uses those forms as the
+  organization default). `design/check_site.py URL...` checks a website against the
+  machine-checkable rules.
 
 `.github/workflows/github-presence.yml` (dispatch by Woomou, from `main`):
 
