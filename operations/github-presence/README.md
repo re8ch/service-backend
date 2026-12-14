@@ -11,6 +11,8 @@ its main repositories.
 - `profiles/<org>.md`: the organization's `profile/README.md`. `<!-- repositories -->`
   becomes a table of the organization's public repositories. Organizations
   without a file keep their hand-maintained profile.
+- `profiles/<lang>/<org>.md`: a complete translation rendered to `profile/README.<lang>.md`
+  (for example `profiles/zh/pillars-infra.md`). Keep it in step with the English page.
 - `community/`: added to `<org>/.github` only when the file is missing.
 
 `.github/workflows/github-presence.yml` (dispatch by Woomou, from `main`):
