@@ -404,6 +404,7 @@ domains:
       - clusters/re8ch-atlantic/**
     roots:
       - clusters/re8ch-atlantic
+      - clusters/re8ch-atlantic/mail-system
     tests:
       - tests/test_kustomize_render.py
 
