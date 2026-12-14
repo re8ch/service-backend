@@ -89,3 +89,64 @@ def test_settings_archives_last_and_leaves_archived_repositories_alone():
     assert result["changed"] == ["o/stub:description", "o/stub:archived"]
     assert api.repos["o/stub"]["archived"] is True
     assert not any(path.startswith("/repos/o/done") and method != "GET" for method, path, _ in api.calls)
+
+
+class FakePagesApi:
+    """Pages endpoint that refuses HTTPS until a certificate exists."""
+
+    def __init__(self, site=None, certificate=False):
+        self.site, self.certificate, self.calls = site, certificate, []
+
+    def request(self, path, *, method="GET", data=None):
+        self.calls.append((method, path, data))
+        if method == "GET":
+            if self.site is None:
+                raise sync.rollout.HTTPError(404, "Not Found")
+            return dict(self.site)
+        if method == "POST":
+            self.site = {"build_type": data["build_type"], "cname": None, "https_enforced": False}
+            return self.site
+        if "https_enforced" in data and not self.certificate:
+            raise sync.rollout.HTTPError(404, "The certificate does not exist yet")
+        self.site.update(data)
+        return {}
+
+
+def test_pages_diff_reports_declared_fields_only():
+    want = {"cname": "pbedge.org", "build_type": "workflow", "https_enforced": True}
+    assert sync.pages_diff(None, want) == want
+    assert sync.pages_diff({"cname": "pbedge.org", "build_type": "workflow", "https_enforced": True, "status": "built"}, want) == {}
+    assert sync.pages_diff({"cname": None, "build_type": "legacy"}, {"cname": "advfab.org"}) == {"cname": "advfab.org"}
+
+
+def test_pages_domain_is_set_before_https_and_https_waits_for_the_certificate():
+    api = FakePagesApi({"cname": None, "build_type": "workflow", "https_enforced": False})
+    changed = sync.apply_pages(api, "o/site", {"cname": "pbedge.org", "build_type": "workflow", "https_enforced": True})
+    assert changed == ["pages:cname", "pages:https-pending"]
+    assert api.site["cname"] == "pbedge.org" and api.site["https_enforced"] is False
+    api.certificate = True
+    assert sync.apply_pages(api, "o/site", {"cname": "pbedge.org", "https_enforced": True}) == ["pages:https_enforced"]
+    assert sync.apply_pages(api, "o/site", {"cname": "pbedge.org", "https_enforced": True}) == []
+
+
+def test_pages_site_is_created_and_switched_to_the_workflow_source():
+    api = FakePagesApi(None, certificate=True)
+    changed = sync.apply_pages(api, "o/site", {"cname": "advfab.org", "build_type": "workflow"})
+    assert changed == ["pages:created", "pages:cname"]
+    legacy = FakePagesApi({"cname": "advfab.org", "build_type": "legacy"})
+    assert sync.apply_pages(legacy, "o/site", {"cname": "advfab.org", "build_type": "workflow"}) == ["pages:build_type"]
+    assert legacy.site["build_type"] == "workflow"
+
+
+def test_declared_pages_use_supported_fields_and_unique_domains():
+    spec = sync.load()
+    domains = []
+    for name, repo in spec["repositories"].items():
+        pages = repo.get("pages")
+        if not pages:
+            continue
+        assert set(pages) <= set(sync.PAGES_FIELDS), name
+        assert pages.get("build_type", "workflow") in ("workflow", "legacy"), name
+        domains.append(pages["cname"])
+        assert repo.get("homepage") == f"https://{pages['cname']}/", name
+    assert len(domains) == len(set(domains))

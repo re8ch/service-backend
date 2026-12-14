@@ -7,8 +7,8 @@ presence.yaml is the reviewed desired state. Modes:
 - content: the Delivery App opens one PR per organization in `<org>/.github`
   with the managed profile README and any missing community files.
 - settings: the Governance App creates a missing public `.github` repository
-  and writes the declared organization and repository fields, then reads
-  them back. Run plan first; dispatching settings is the owner's approval.
+  and writes the declared organization and repository fields, including the
+  GitHub Pages custom domain and build source, then reads them back. Run plan first; dispatching settings is the owner's approval.
 
 Public reports name public repositories only; private repositories are counted.
 """
@@ -36,6 +36,7 @@ TITLE = "docs(profile): sync organization profile"
 REPOSITORIES = "<!-- repositories -->"
 ORG_FIELDS = ("name", "description", "blog", "email", "location")
 REPO_FIELDS = ("description", "homepage")
+PAGES_FIELDS = ("cname", "build_type", "https_enforced")
 
 
 def load(path: Path = HERE / "presence.yaml") -> dict:
@@ -70,6 +71,57 @@ def community_changes(existing: set[str], files: dict[str, str]) -> dict[str, st
 
 def settings_diff(current: dict, desired: dict, fields: tuple[str, ...]) -> dict:
     return {f: desired[f] for f in fields if f in desired and (current.get(f) or "") != desired[f]}
+
+
+def pages_diff(current: dict | None, desired: dict) -> dict:
+    """Declared GitHub Pages fields that differ; every field when Pages is off."""
+    if current is None:
+        return {f: desired[f] for f in PAGES_FIELDS if f in desired}
+    return {f: desired[f] for f in PAGES_FIELDS if f in desired and current.get(f) != desired[f]}
+
+
+def read_pages(api, repo: str) -> dict | None:
+    try:
+        return api.request(f"/repos/{repo}/pages")
+    except rollout.HTTPError as exc:
+        if exc.status == 404:
+            return None
+        raise
+
+
+def apply_pages(api, repo: str, desired: dict) -> list[str]:
+    """Create or update a Pages site to the declared custom domain and source.
+
+    HTTPS can only be enforced once GitHub has issued the domain's certificate,
+    which follows the DNS check after the domain is set. Until then the field is
+    reported as pending and the next settings run enforces it.
+    """
+    current = read_pages(api, repo)
+    want = pages_diff(current, desired)
+    if not want:
+        return []
+    changed: list[str] = []
+    if current is None:
+        api.request(f"/repos/{repo}/pages", method="POST", data={"build_type": desired.get("build_type", "workflow")})
+        changed.append("pages:created")
+        want = pages_diff(read_pages(api, repo), desired)
+    site = {f: want[f] for f in ("cname", "build_type") if f in want}
+    if site:
+        api.request(f"/repos/{repo}/pages", method="PUT", data=site)
+        changed += [f"pages:{f}" for f in sorted(site)]
+    if "https_enforced" in want:
+        try:
+            api.request(f"/repos/{repo}/pages", method="PUT", data={"https_enforced": want["https_enforced"]})
+            changed.append("pages:https_enforced")
+        except rollout.HTTPError as exc:
+            if exc.status not in (400, 404, 422):
+                raise
+            changed.append("pages:https-pending")
+    after = read_pages(api, repo) or {}
+    drift = {f: after.get(f) for f in ("cname", "build_type") if f in desired and after.get(f) != desired[f]}
+    if drift:
+        raise RuntimeError(f"{repo}: Pages settings did not read back: {drift}")
+    return changed
 
 
 def readme_gap(size: int | None, minimum: int) -> str | None:
@@ -143,6 +195,8 @@ def plan_org(api, login: str, org: dict, spec: dict) -> dict:
                 issues.append(f"readme:{gap}")
             if settings_diff(r, want, REPO_FIELDS) or (want.get("topics") and sorted(r.get("topics") or []) != sorted(want["topics"])):
                 issues.append("settings")
+            if want.get("pages") and pages_diff(read_pages(api, name), want["pages"]):
+                issues.append("pages")
             elif not r.get("description"):
                 issues.append("description:missing")
         if not issues:
@@ -216,6 +270,8 @@ def apply_settings(api, login: str, org: dict, spec: dict) -> dict:
         if desired.get("topics") and sorted(repo.get("topics") or []) != sorted(desired["topics"]):
             api.request(f"/repos/{name}/topics", method="PUT", data={"names": desired["topics"]})
             result["changed"].append(f"{name}:topics")
+        if desired.get("pages"):
+            result["changed"] += [f"{name}:{item}" for item in apply_pages(api, name, desired["pages"])]
         if desired.get("archived"):
             api.request(f"/repos/{name}", method="PATCH", data={"archived": True})
             if not api.request(f"/repos/{name}").get("archived"):
