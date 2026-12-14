@@ -1089,53 +1089,61 @@ def reconcile_harbor_robot(kube, instance: dict[str, Any], client: HarborClient)
     except urllib.error.HTTPError as exc:
         if exc.code != 404:
             raise
+    previous = (instance.get("status") or {}).get("access") or {}
+    if existing is None and (previous.get("robotId") or previous.get("robotCredentialRef")):
+        raise RuntimeError("existing Harbor binding missing; restore it before reconciliation")
     old_id = None
-    old_material = None
-    if existing:
+    expected_access = ({("repository", "list"), ("repository", "pull")} if plan == "pull" else
+                       {("repository", "list"), ("repository", "pull"), ("repository", "push"),
+                        ("artifact", "read"), ("artifact", "create"), ("scan", "create")})
+
+    def verify_scope(row):
+        permissions = row.get("permissions") or []
+        access = {(entry.get("resource"), entry.get("action"))
+                  for permission in permissions for entry in permission.get("access") or []}
+        if (row.get("disable") or row.get("description") != description or row.get("level") != "project"
+                or not permissions or any(item.get("namespace") != project for item in permissions)
+                or access != expected_access):
+            raise PermissionError("Harbor robot scope or status mismatch; review the existing binding")
+
+    if existing is not None:
         labels = existing.get("metadata", {}).get("labels", {})
         if any(labels.get(f"credentials.re8ch.com/{key}") != value for key, value in
-               {"provider": "harbor", "tenant": tenant, "project": project, "type": "robot", "instance-uid": meta["uid"]}.items()):
+               {"provider": "harbor", "tenant": tenant, "project": project, "type": "robot",
+                "instance-uid": meta["uid"], "plan": plan}.items()):
             raise PermissionError("tenant robot credential ownership does not match")
         data = existing.get("data") or {}
-        old_id = int(base64.b64decode(data["robot_id"]).decode())
-        if not data.get("username") or not data.get("password"):
+        if not all(data.get(key) for key in ("username", "password", "project", "robot_id")):
             raise RuntimeError("tenant robot credential is incomplete")
-        old_material = {key: base64.b64decode(data[key]).decode()
+        old_material = {key: base64.b64decode(data[key], validate=True).decode()
                         for key in ("username", "password", "project", "robot_id")}
-        try:
-            robot = client.robot(old_id)
-        except Exception:
-            robot = None
-        expected_access = ({("repository", "list"), ("repository", "pull")} if plan == "pull" else
-                           {("repository", "list"), ("repository", "pull"), ("repository", "push"),
-                            ("artifact", "read"), ("artifact", "create"), ("scan", "create")})
-        permissions = (robot.get("permissions") or []) if robot else []
-        actual_access = {(entry.get("resource"), entry.get("action"))
-                         for permission in permissions for entry in permission.get("access") or []}
-        reusable = (robot and not robot.get("disable") and robot.get("description") == description
-                and robot.get("level") == "project"
-                and permissions and all(permission.get("namespace") == project for permission in permissions)
-                and actual_access == expected_access
-                and labels.get("credentials.re8ch.com/plan") == plan
-                and int(robot.get("expires_at") or 0) > int(time.time()) + 86400)
-        if reusable:
-            try:
-                client.probe_robot_credential(old_material["username"], old_material["password"], project)
-            except Exception:
-                reusable = False
-        if reusable:
+        old_id = int(old_material["robot_id"])
+        # Transport, authentication and policy failures must never authorize issuance.
+        robot = client.robot(old_id)
+        verify_scope(robot)
+        if (robot.get("id") != old_id or robot.get("name") != old_material["username"]
+                or old_material["project"] != project):
+            raise PermissionError("Harbor robot identity mismatch")
+        expiry = int(robot["expires_at"])
+        if expiry != -1 and expiry <= 0:
+            raise RuntimeError("invalid Harbor robot expiry")
+        if expiry == -1 or expiry > int(time.time()) + 86400:
+            client.probe_robot_credential(old_material["username"], old_material["password"], project)
             return {"project": project, "robotCredentialRef": reference, "robotId": old_id,
                     "quotaGiB": quota, "credentialVerified": True,
                     "credentialMaterialReturned": False}
 
-    robot, token = client.create_robot(project, f"tenant-{credential_id[:16]}-{secrets.token_hex(3)}",
-                                       plan, spec["parameters"]["robotDurationDays"], description=description)
+    # Harbor enforces unique names. Ambiguous retries target the same issuance slot.
+    name = f"tenant-{credential_id[:16]}-{old_id or 0}"
+    robot, token = client.create_robot(project, name, plan, spec["parameters"]["robotDurationDays"],
+                                       description=description)
     robot_id = int(robot["id"])
     material = {"username": str(robot["name"]), "password": token, "project": project, "robot_id": str(robot_id)}
     labels = {"credentials.re8ch.com/provider": "harbor", "credentials.re8ch.com/tenant": tenant,
               "credentials.re8ch.com/project": project, "credentials.re8ch.com/type": "robot",
               "credentials.re8ch.com/instance-uid": meta["uid"], "credentials.re8ch.com/plan": plan}
     try:
+        verify_scope(client.robot(robot_id))
         client.probe_robot_credential(material["username"], material["password"], project)
         if existing:
             kube.patch("secrets", secret_name, {"metadata": {"labels": labels}, "stringData": material},
