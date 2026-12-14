@@ -161,19 +161,19 @@ spec:
             - name: PHONE_SMS_MOCK
               value: "false"
             - name: AUTH_SMTP_HOST
-              value: smtp.feishu.cn
+              value: mail.re8ch.com
             - name: AUTH_SMTP_PORT
               value: "465"
             - name: AUTH_SMTP_TLS_MODE
               value: ssl
             - name: AUTH_SMTP_TIMEOUT
-              value: 4s
+              value: 12s
             - name: AUTH_SMTP_USERNAME
-              value: business@re8ch.com
+              value: identity@re8ch.com
             - name: AUTH_SMTP_FROM
-              value: business@re8ch.com
+              value: identity@re8ch.com
             - name: AUTH_SMTP_FROM_NAME
-              value: RE8CH Business
+              value: RE8CH Identity
             - name: AUTH_GATEWAY_DEFAULT_RETURN_URL
               value: https://auth.re8ch.com
             - name: AUTH_ACCOUNT_ORIGINS
@@ -302,7 +302,7 @@ spec:
             - name: AUTH_SMTP_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: re8ch-auth-gateway-secrets
+                  name: identity-stalwart-smtp
                   key: AUTH_SMTP_PASSWORD
             - name: ALIYUN_SMS_ACCESS_KEY_ID
               valueFrom:
