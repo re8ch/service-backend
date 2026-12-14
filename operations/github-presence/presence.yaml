@@ -168,3 +168,9 @@ spec:
     pillars-infra/among-clusters-community-profile: {archived: true}
     pillars-infra/public-edge-community-profile: {archived: true}
     pillars-infra/advanced-fabrics-community: {archived: true}
+    pillars-infra/public-edge-product-prd: {archived: true}
+    pillars-infra/public-edge-product-assets: {archived: true}
+    pillars-infra/among-clusters-product-prd: {archived: true}
+    pillars-infra/among-clusters-product-assets: {archived: true}
+    pillars-infra/advanced-fabrics-product-prd: {archived: true}
+    pillars-infra/advanced-fabrics-product-assets: {archived: true}
