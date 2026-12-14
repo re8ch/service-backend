@@ -153,17 +153,17 @@ spec:
       topics: [kubernetes, dns, edge]
     # Product sites. Each deploys _site/ (static pages plus the product repository's
     # Wiki, Discussions and Releases rendered at build time) from its pages workflow.
-    # Cloudflare: pbedge.org and amocls.org are DNS-only CNAMEs to pillars-infra.github.io,
-    # so GitHub issues their certificates; advfab.org is proxied by Cloudflare, which
-    # terminates TLS, so GitHub cannot issue one and HTTPS is not enforced at the origin.
+    # Cloudflare proxies pbedge.org, amocls.org and advfab.org: it terminates TLS with the
+    # zone's universal certificate and redirects HTTP (Always Use HTTPS). GitHub never issued
+    # an origin certificate for the DNS-only setup, so HTTPS is not enforced at the origin.
     pillars-infra/public-edge-website:
       description: Source of pbedge.org, the Public Edge product site.
       homepage: https://pbedge.org/
-      pages: {cname: pbedge.org, build_type: workflow, https_enforced: true}
+      pages: {cname: pbedge.org, build_type: workflow}
     pillars-infra/among-clusters-website:
       description: Source of amocls.org, the Among Clusters product site.
       homepage: https://amocls.org/
-      pages: {cname: amocls.org, build_type: workflow, https_enforced: true}
+      pages: {cname: amocls.org, build_type: workflow}
     pillars-infra/advanced-fabrics-website:
       description: Source of advfab.org, the AdvFab product site.
       homepage: https://advfab.org/
