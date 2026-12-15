@@ -22,7 +22,7 @@ from typing import Any
 
 import tenant_control_controller as control
 from grafana_exploration import tenant_config
-from harbor_integration import HarborClient, desired_tenant
+from harbor_integration import HarborClient, HarborError, LEGACY_BUILD, ROBOT_ACCESS, desired_tenant
 
 LOG = logging.getLogger("tenant-provider-reconciler")
 HARBOR_URL = os.getenv("HARBOR_URL", "https://registry.re8ch.com")
@@ -1056,7 +1056,15 @@ def reconcile_harbor(kube, instance: dict[str, Any], client: HarborClient, ident
     role_id = {"pull": 3, "build-push": 2, "project-admin": 1}[instance["spec"]["plan"]]
     client.ensure_project_role(project, desired["username"], role_id)
     for robot_id in instance.get("status", {}).get("suspendedRobotIds") or []:
+        robot = client.robot(int(robot_id))
+        permissions = robot.get("permissions") or []
+        if (robot.get("id") != robot_id or robot.get("level") != "project"
+                or len(permissions) != 1 or permissions[0].get("namespace") != project
+                or str(robot.get("description") or "").startswith("RE8CH tenant-owned robot for ")):
+            raise PermissionError("Harbor restore target changed ownership")
         client.disable_robot(int(robot_id), False)
+        if client.robot(int(robot_id)).get("disable") is not False:
+            raise RuntimeError("Harbor restore was not observed")
     if not client.find_user(desired["username"]) or not client.find_project(project):
         raise RuntimeError("Harbor project or human account verification failed")
     return {"project": project, "humanLogin": desired["username"], "humanCredentialRef": reference,
@@ -1093,18 +1101,29 @@ def reconcile_harbor_robot(kube, instance: dict[str, Any], client: HarborClient)
     if existing is None and (previous.get("robotId") or previous.get("robotCredentialRef")):
         raise RuntimeError("existing Harbor binding missing; restore it before reconciliation")
     old_id = None
-    expected_access = ({("repository", "list"), ("repository", "pull")} if plan == "pull" else
-                       {("repository", "list"), ("repository", "pull"), ("repository", "push"),
-                        ("artifact", "read"), ("artifact", "create"), ("scan", "create")})
-
-    def verify_scope(row):
+    def verify_scope(row, robot_id, username, *, existing_binding=False):
         permissions = row.get("permissions") or []
-        access = {(entry.get("resource"), entry.get("action"))
-                  for permission in permissions for entry in permission.get("access") or []}
-        if (row.get("disable") or row.get("description") != description or row.get("level") != "project"
-                or not permissions or any(item.get("namespace") != project for item in permissions)
-                or access != expected_access):
+        if (type(row.get("id")) is not int or row["id"] != robot_id or robot_id <= 0
+                or not username or row.get("name") != username or row.get("description") != description
+                or row.get("level") != "project" or len(permissions) != 1
+                or permissions[0].get("kind") != "project" or permissions[0].get("namespace") != project):
+            raise PermissionError("Harbor robot identity or project mismatch")
+        entries = permissions[0].get("access") or []
+        access = {(item.get("resource"), item.get("action")) for item in entries}
+        legacy = existing_binding and plan == "build-push" and access == set(LEGACY_BUILD)
+        restore = (existing_binding and row.get("disable") is True
+                   and robot_id in ((instance.get("status") or {}).get("suspendedRobotIds") or []))
+        if ((row.get("disable") is not False and not restore)
+                or len(access) != len(entries) or any(item.get("effect") != "allow" for item in entries)
+                or (access != set(ROBOT_ACCESS[plan]) and not legacy)):
             raise PermissionError("Harbor robot scope or status mismatch; review the existing binding")
+        return legacy or restore
+
+    def expiry_of(row):
+        expiry = row.get("expires_at")
+        if type(expiry) is not int or (expiry != -1 and expiry <= 0):
+            raise RuntimeError("invalid Harbor robot expiry")
+        return expiry
 
     if existing is not None:
         labels = existing.get("metadata", {}).get("labels", {})
@@ -1120,15 +1139,22 @@ def reconcile_harbor_robot(kube, instance: dict[str, Any], client: HarborClient)
         old_id = int(old_material["robot_id"])
         # Transport, authentication and policy failures must never authorize issuance.
         robot = client.robot(old_id)
-        verify_scope(robot)
-        if (robot.get("id") != old_id or robot.get("name") != old_material["username"]
-                or old_material["project"] != project):
-            raise PermissionError("Harbor robot identity mismatch")
-        expiry = int(robot["expires_at"])
-        if expiry != -1 and expiry <= 0:
-            raise RuntimeError("invalid Harbor robot expiry")
+        username = old_material["username"]
+        if (old_material["project"] != project or previous.get("robotId", old_id) != old_id
+                or previous.get("robotCredentialRef", reference) != reference):
+            raise PermissionError("Harbor robot binding mismatch")
+        repair = verify_scope(robot, old_id, username, existing_binding=True)
+        expiry = expiry_of(robot)
         if expiry == -1 or expiry > int(time.time()) + 86400:
-            client.probe_robot_credential(old_material["username"], old_material["password"], project)
+            if repair:
+                if not robot["disable"]:
+                    client.probe_robot_credential(username, old_material["password"], project)
+                client.reconcile_robot_access(robot, project, plan)
+                updated = client.robot(old_id)
+                verify_scope(updated, old_id, username)
+                if expiry_of(updated) != expiry:
+                    raise PermissionError("Harbor robot expiry changed during reconciliation")
+            client.probe_robot_credential(username, old_material["password"], project, artifacts=plan == "build-push")
             return {"project": project, "robotCredentialRef": reference, "robotId": old_id,
                     "quotaGiB": quota, "credentialVerified": True,
                     "credentialMaterialReturned": False}
@@ -1143,8 +1169,11 @@ def reconcile_harbor_robot(kube, instance: dict[str, Any], client: HarborClient)
               "credentials.re8ch.com/project": project, "credentials.re8ch.com/type": "robot",
               "credentials.re8ch.com/instance-uid": meta["uid"], "credentials.re8ch.com/plan": plan}
     try:
-        verify_scope(client.robot(robot_id))
-        client.probe_robot_credential(material["username"], material["password"], project)
+        created = client.robot(robot_id)
+        verify_scope(created, robot_id, material["username"])
+        if expiry_of(created) <= int(time.time()):
+            raise RuntimeError("new Harbor robot must have a future expiry")
+        client.probe_robot_credential(material["username"], material["password"], project, artifacts=plan == "build-push")
         if existing:
             kube.patch("secrets", secret_name, {"metadata": {"labels": labels}, "stringData": material},
                        "credential-broker", "api/v1")
@@ -1788,6 +1817,11 @@ def run_once(kube) -> None:
             LOG.exception("provider reconcile failed for %s/%s", instance.get("metadata", {}).get("namespace"), instance.get("metadata", {}).get("name"))
             meta = instance["metadata"]
             status = {"observedGeneration": meta.get("generation", 1), "phase": "Failed", "reason": str(exc)[:256], "conditions": [control.condition("Ready", False, "ProviderReconcileFailed")]}
+            if instance["spec"]["serviceClass"] == "registry.harbor.v1":
+                if isinstance(exc, HarborError):
+                    status["reason"] = f"Harbor provider HTTP {exc.status}"
+                if ((instance.get("status") or {}).get("access") or {}).get("robotCredentialRef"):
+                    status["access"] = {"credentialVerified": False}
             if instance["spec"]["serviceClass"] == "sandbox.runtime.v1":
                 status.update(access=unavailable_sandbox_access(instance),
                               observedAt=datetime.now(timezone.utc).isoformat())

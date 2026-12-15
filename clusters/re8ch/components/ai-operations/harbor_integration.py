@@ -24,6 +24,23 @@ SENSITIVE_KEYS = {"password", "secret", "token", "access_token", "refresh_token"
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,254}$")
 
 
+PULL = (("repository", "list"), ("repository", "pull"))
+LEGACY_BUILD = PULL + (("repository", "push"), ("artifact", "read"), ("artifact", "create"), ("scan", "create"))
+ROBOT_ACCESS = {
+    "pull": PULL,
+    "build-push": LEGACY_BUILD + (("artifact", "list"), ("accessory", "list"),
+                                  ("artifact-addition", "read"), ("project", "read")),
+    "project-admin": LEGACY_BUILD + (("repository", "delete"), ("artifact", "delete")),
+}
+
+
+def robot_access(plan):
+    if plan not in ROBOT_ACCESS:
+        raise ValueError("unknown robot permission template")
+    return [{"resource": resource, "action": action, "effect": "allow"}
+            for resource, action in ROBOT_ACCESS[plan]]
+
+
 class HarborError(RuntimeError):
     def __init__(self, status: int, message: str, *, retryable: bool = False):
         super().__init__(message)
@@ -88,7 +105,9 @@ class HarborClient:
         while True:
             separator = "&" if "?" in path else "?"
             batch = self.request("GET", f"{path}{separator}page={page}&page_size=100")
-            if not isinstance(batch, list) or not batch:
+            if not isinstance(batch, list):
+                raise HarborError(502, "invalid Harbor list response")
+            if not batch:
                 break
             items.extend(batch)
             if len(batch) < 100:
@@ -137,11 +156,22 @@ class HarborClient:
     def robot(self, robot_id: int) -> dict[str, Any]:
         return self.request("GET", f"/robots/{robot_id}")
 
-    def probe_robot_credential(self, username: str, password: str, project: str) -> None:
+    def probe_robot_credential(self, username: str, password: str, project: str, *, artifacts=False) -> None:
         """Verify the exact tenant credential through a project-scoped endpoint."""
         scoped = HarborClient(self.base_url.removesuffix("/api/v2.0"), username, password,
                               opener=self.opener)
-        scoped.repositories(project)
+        try:
+            repos = scoped.repositories(project)
+            if artifacts and repos:
+                name = repos[0]["name"]
+                if not name.startswith(project + "/") or not name.removeprefix(project + "/"):
+                    raise HarborError(502, "invalid Harbor repository scope")
+                repository = scoped.quote(name.removeprefix(project + "/"))
+                result = scoped.request("GET", f"/projects/{self.quote(project)}/repositories/{repository}/artifacts?page_size=1")
+                if not isinstance(result, list):
+                    raise HarborError(502, "invalid Harbor artifact response")
+        except HarborError as exc:
+            raise RuntimeError(f"Harbor robot probe HTTP {exc.status}") from None
 
     def find_user(self, username: str) -> dict[str, Any] | None:
         return next((item for item in self.users() if item.get("username") == username), None)
@@ -199,19 +229,18 @@ class HarborClient:
 
     def create_robot(self, project: str, name: str, permission: str, duration_days: int,
                      description: str | None = None) -> tuple[dict[str, Any], str]:
-        templates = {
-            "pull": [("repository", "list"), ("repository", "pull")],
-            "build-push": [("repository", "list"), ("repository", "pull"), ("repository", "push"), ("artifact", "read"), ("artifact", "create"), ("scan", "create")],
-            "project-admin": [("repository", "list"), ("repository", "pull"), ("repository", "push"), ("repository", "delete"), ("artifact", "read"), ("artifact", "create"), ("artifact", "delete"), ("scan", "create")],
-        }
-        if permission not in templates:
-            raise ValueError("unknown robot permission template")
-        access = [{"resource": resource, "action": action} for resource, action in templates[permission]]
+        access = robot_access(permission)
         response = self.request("POST", "/robots", {"name": name, "description": description or f"RE8CH {permission} robot for {project}", "disable": False, "duration": duration_days, "level": "project", "permissions": [{"kind": "project", "namespace": project, "access": access}]}, sanitize_response=False)
         token = str(response.get("secret") or response.get("token") or "")
         if not token:
             raise HarborError(502, "Harbor did not return the robot secret")
         return sanitized(response), token
+
+    def reconcile_robot_access(self, robot, project, plan):
+        payload = {key: robot[key] for key in ("name", "level", "description")}
+        payload.update(disable=False, permissions=[{"kind": "project", "namespace": project,
+                                                    "access": robot_access(plan)}])
+        self.request("PUT", f"/robots/{robot['id']}", payload)
 
     def disable_robot(self, robot_id: int, disabled: bool = True) -> None:
         robot = self.request("GET", f"/robots/{robot_id}")
