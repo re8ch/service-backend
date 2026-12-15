@@ -88,3 +88,7 @@ rules:
   resources: [virtualmcpservers]
   resourceNames: [re8ch-admin-vmcp, re8ch-operate-vmcp, re8ch-tools-vmcp, tenant-vmcp]
   verbs: [get, create, patch, update, delete]
+- apiGroups: [gateway.networking.k8s.io]
+  resources: [httproutes]
+  resourceNames: [catalog-native-probe]
+  verbs: [get, patch, update]

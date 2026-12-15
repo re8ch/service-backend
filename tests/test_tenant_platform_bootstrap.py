@@ -153,8 +153,11 @@ def test_bootstrap_profiles_are_exact_and_credential_safe():
     assert 're8ch-catalog-runtime-backend' in service_accounts['resourceNames']
     expected_verbs = ['get','create','patch','update','delete']
     assert service_accounts['verbs'] == expected_verbs
-    assert all(rule['verbs'] == expected_verbs for rule in toolhive[0]['rules']
-               if rule.get('resourceNames'))
+    probe = {'apiGroups':['gateway.networking.k8s.io'], 'resources':['httproutes'],
+             'resourceNames':['catalog-native-probe'], 'verbs':['get','patch','update']}
+    named = [r for r in toolhive[0]['rules'] if r.get('resourceNames')]
+    assert [r for r in named if 'catalog-native-probe' in r['resourceNames']] == [probe]
+    assert all(r['verbs'] == expected_verbs for r in named if r != probe)
     assert all(rule['verbs'] == ['get','list'] for rule in toolhive[0]['rules']
                if not rule.get('resourceNames'))
     assert all('secrets' not in rule['resources'] for rule in toolhive[0]['rules'])
