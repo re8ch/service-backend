@@ -359,5 +359,6 @@ def test_registry_image_release_cannot_replay_catalog_recovery_or_prune():
     assert set(container) == {"name", "image"} and container["name"] == "reconciler"
     contract = yaml.load((ROOT / "contracts/releases/main-domain" / f"{release}.yaml").read_text(), Loader=YAML_SAFE_LOADER)["spec"]
     assert contract["authorization"]["objectNames"] == ["tenant-provider-reconciler"]
+    assert contract["authorization"]["requireExisting"] is True
     assert contract["lifecycle"]["prune"] is False
     assert contract["lifecycle"]["deletionAllowlist"] == []
