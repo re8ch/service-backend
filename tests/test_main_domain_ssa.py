@@ -347,3 +347,17 @@ def test_reset_requires_certified_reuse_and_materializes_only_reset():
     commands = '\n'.join(s.get('run', '') for s in workflow['jobs']['execute']['steps'])
     assert 'if [[ "$RELEASE_MODE" == reset ]]; then takeover_args=(--action reset); fi' in commands
     assert 'if [[ "$RELEASE_MODE" != publish ]]; then exit 1; fi' in commands
+
+
+def test_registry_image_release_cannot_replay_catalog_recovery_or_prune():
+    release = "main-tenant-runtime-tenant-infrastructure"
+    package = ROOT / "operations/releases/main-domain-ssa" / release
+    deployment, = documents(package / "resources.yaml")
+    assert deployment["kind"] == "Deployment"
+    assert deployment["metadata"] == {"namespace": "tenant-infrastructure", "name": "tenant-provider-reconciler"}
+    container, = deployment["spec"]["template"]["spec"]["containers"]
+    assert set(container) == {"name", "image"} and container["name"] == "reconciler"
+    contract = yaml.safe_load((ROOT / "contracts/releases/main-domain" / f"{release}.yaml").read_text())["spec"]
+    assert contract["authorization"]["objectNames"] == ["tenant-provider-reconciler"]
+    assert contract["lifecycle"]["prune"] is False
+    assert contract["lifecycle"]["deletionAllowlist"] == []
