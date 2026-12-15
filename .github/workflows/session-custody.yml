@@ -15,12 +15,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
-        with:
-          go-version-file: platform/apps/tenant-mcp/go.mod
-          cache-dependency-path: platform/apps/tenant-mcp/go.sum
-      - working-directory: platform/apps/tenant-mcp
-        run: go test -tags sessioncustody -race -run 'TestStandaloneCustody|TestDynamicOrdinaryEnrollment|TestAgentCustody|TestCustody|TestRenewal' .
+      - name: Verify checkout and run isolated service tests
+        run: |
+          test -f platform/apps/tenant-mcp/go.mod
+          docker build --target verify -f platform/apps/session-custody/Dockerfile .
       - if: github.event_name == 'pull_request'
         run: docker build -f platform/apps/session-custody/Dockerfile .
   publish:
