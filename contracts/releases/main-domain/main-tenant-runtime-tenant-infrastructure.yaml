@@ -27,6 +27,8 @@ spec:
     objectNames:
     - tenant-provider-reconciler
     allowClusterScoped: false
+    forceConflictObjects:
+    - apps/Deployment/tenant-infrastructure/tenant-provider-reconciler
     requireExisting: true
   inventory:
     digest: sha256:287640be9057295f7d4cfc9d7f97b70482f55713cbfa75c4121642b3b734c1e5
