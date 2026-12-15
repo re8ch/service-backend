@@ -1113,8 +1113,9 @@ def reconcile_harbor_robot(kube, instance: dict[str, Any], client: HarborClient)
         legacy = existing_binding and plan == "build-push" and access == set(LEGACY_BUILD)
         restore = (existing_binding and row.get("disable") is True
                    and robot_id in ((instance.get("status") or {}).get("suspendedRobotIds") or []))
+        # Harbor v2.15.1 Policy.GetEffect defaults an omitted or empty effect to allow.
         if ((row.get("disable") is not False and not restore)
-                or len(access) != len(entries) or any(item.get("effect") != "allow" for item in entries)
+                or len(access) != len(entries) or any(item.get("effect", "") not in ("", "allow") for item in entries)
                 or (access != set(ROBOT_ACCESS[plan]) and not legacy)):
             raise PermissionError("Harbor robot scope or status mismatch; review the existing binding")
         return legacy or restore
