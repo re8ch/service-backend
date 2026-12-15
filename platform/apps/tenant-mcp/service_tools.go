@@ -126,12 +126,16 @@ func providerBindings(instances []any, tenant, ref string) []map[string]any {
 				if status["phase"] == "AuthorizationRequired" {
 					state = "AuthorizationRequired"
 				}
-				bindings = append(bindings, map[string]any{
+				binding := map[string]any{
 					"bindingRef": "binding://" + tenant + "/provider/" + uid, "resourceRef": resourceRef,
 					"bindingType": "access:broker-reference", "accessRef": accessRef, "serviceClass": serviceClass,
 					"source": "provider-status", "state": state, "revocable": false,
 					"revokeWith": "service_instance_suspend", "credentialMaterialReturned": false,
-				})
+				}
+				if conn, ok := object(status["access"])["callerConnection"]; ok && serviceClass == "collaboration.stalwart.v1" {
+					binding["callerConnection"] = conn
+				}
+				bindings = append(bindings, binding)
 			}
 			continue
 		}
@@ -240,7 +244,8 @@ func providerBindings(instances []any, tenant, ref string) []map[string]any {
 	return bindings
 }
 
-func (s *server) serviceBindings(ctx context.Context, tenant, ref string) ([]map[string]any, error) {
+func (s *server) serviceBindings(ctx context.Context, id identity, ref string) ([]map[string]any, error) {
+	tenant := id.Tenant
 	items, err := s.bindingList(tenant, ref)
 	if err != nil {
 		return nil, err
@@ -249,6 +254,7 @@ func (s *server) serviceBindings(ctx context.Context, tenant, ref string) ([]map
 	if err != nil {
 		return nil, err
 	}
+	s.projectMailboxConnections(ctx, id, slice(controlled["items"]))
 	return append(items, providerBindings(slice(controlled["items"]), tenant, ref)...), nil
 }
 
@@ -469,6 +475,7 @@ func (s *server) callService(ctx context.Context, id identity, name string, args
 		if candidate, err := resourceName(tenant, ref); err == nil {
 			value, err := controlRequest(ctx, tenant, "/v1/services/"+url.PathEscape(candidate))
 			if err == nil {
+				s.projectMailboxConnections(ctx, id, []any{value})
 				return value, nil
 			}
 			if !fallbackControl(err) {
@@ -493,6 +500,7 @@ func (s *server) callService(ctx context.Context, id identity, name string, args
 		for _, item := range local {
 			combined = append(combined, legacyIntentOnly(item))
 		}
+		s.projectMailboxConnections(ctx, id, slice(controlled["items"]))
 		combined = append(combined, slice(controlled["items"])...)
 		managed, err := managedToolInstallations(ctx, tenant)
 		if err != nil {
@@ -557,7 +565,7 @@ func (s *server) callService(ctx context.Context, id identity, name string, args
 		}
 		return nil, noLiveServiceProvisioner(asString(current, "service_class"))
 	case "service_binding_list":
-		items, err := s.serviceBindings(ctx, tenant, ref)
+		items, err := s.serviceBindings(ctx, id, ref)
 		if err != nil {
 			return nil, err
 		}
