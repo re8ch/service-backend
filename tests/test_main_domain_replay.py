@@ -134,6 +134,7 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
                 'main-operations-ui-comfy-agent': 'apps/Deployment/comfy-agent/comfyui-amd',
                 'main-tenant-runtime-ai-operations': 'apps/Deployment/ai-operations/re8ch-cloud-platform',
                 'main-tenant-runtime-scheduling-system': 'apps/Deployment/scheduling-system/penrose-controller',
+                'main-tenant-runtime-tenant-infrastructure': 'apps/Deployment/tenant-infrastructure/tenant-provider-reconciler',
                 'main-tenant-runtime-platform-bootstrap-admission':
                     'admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/github-tenant-platform-bootstrap'}
     for path in (ROOT / 'contracts/releases/main-domain').glob('*.yaml'):
@@ -162,6 +163,7 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
         ('main-operations-ui-comfy-agent', 'publish', 'true', True),
         ('main-tenant-runtime-ai-operations', 'publish', 'true', True),
         ('main-tenant-runtime-scheduling-system', 'publish', 'true', True),
+        ('main-tenant-runtime-tenant-infrastructure', 'publish', 'true', True),
         ('main-tenant-runtime-platform-bootstrap-admission', 'publish', 'true', True),
         ('main-tenant-runtime-platform-bootstrap-admission', 'reconcile', 'true', False),
         ('main-data-storage-ops', 'reconcile', 'true', False),
