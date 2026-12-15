@@ -87,8 +87,7 @@ the previous active revision without dropping catalog history.
 
 ## Direct OpenAPI operations
 
-Apply `openapi-catalog.sql` after the tool publication migration in the
-same PostgreSQL database. Keep write access with the reviewed publisher.
+BiziOps owns the SQL projection in `identity-gitops/operations/migrations/catalog-openapi-v1`.
 The runtime can only read `bifurcate_api.active_openapi_operations(org)`.
 Its tenant argument must come from the authenticated organization.
 
@@ -101,12 +100,13 @@ operation IDs, no parameters or server overrides, and a nonempty
 POST accepts an inline JSON object schema. Providers must verify the
 audience-bound invocation JWT and return a JSON response within 1 MiB.
 
-Use `bifurcate_api.set_openapi_operation(binding, revision, operation, verb,
-route, enabled)` to activate or withdraw the selected operation. The
-transaction notifies the existing catalog channel on commit. Consumers
+Use the public BiziOps Catalog lifecycle for activation and withdrawal.
+The approved plugin surface pins the provider revision digest and input schema.
+The transaction notifies the existing catalog channel on commit. Consumers
 refresh tools/list to see `oas_<operationId>`. The runtime checks current
 authority again on invocation. ToolHive continues to handle MCP upstreams.
 
+Set `IDENTITY_GITOPS` to a checkout containing the migration.
 Run `platform/apps/tenant-mcp/test-openapi-catalog.sh` with PostgreSQL
 server binaries on PATH as a non-root user. The test starts and removes
 a private Unix-socket database and exercises a loopback HTTPS provider.

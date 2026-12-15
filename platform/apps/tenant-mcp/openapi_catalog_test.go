@@ -39,7 +39,7 @@ func TestOpenAPICatalogLiveProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	id := identity{Subject: "operator", Tenant: "acme", OrganizationRef: "acme", Token: "private-login"}
+	id := identity{Subject: "operator", Tenant: "org_one", OrganizationRef: "org_one", Token: "private-login"}
 	s := catalogFixture(t)
 	s.catalogAuthority = db
 	s.invocationIssuer = testInvocationIssuer(t)
@@ -97,16 +97,15 @@ func TestOpenAPICatalogLiveProjection(t *testing.T) {
 			t.Fatal("signal", err)
 		}
 	}
-	const activate = `select bifurcate_api.set_openapi_operation('toolbind_'||repeat('4',32),'toolrev_'||repeat('1',32),'demo_check','post','/v1/check',true)`
-	const disable = `select bifurcate_api.set_openapi_operation('toolbind_'||repeat('4',32),'toolrev_'||repeat('1',32),'demo_check','post','/v1/check',false)`
+	const activate = `select commerce_api.mcp_catalog_action('org_one','22222222-2222-2222-2222-222222222222','activate','{"registrationRef":"mcpreg_44444444444444444444444444444444"}')`
+	const disable = `select commerce_api.mcp_catalog_action('org_one','22222222-2222-2222-2222-222222222222','withdraw','{"registrationRef":"mcpreg_44444444444444444444444444444444","reason":"test"}')`
 	list(0)
-	if _, err := db.ExecContext(ctx, activate); err == nil {
-		t.Fatal("runtime could publish")
+	if _, err := db.ExecContext(ctx, "update bifurcate.mcp_public_bindings set enabled=true"); err == nil {
+		t.Fatal("runtime could change trusted binding")
 	}
-	if _, err := writer.Exec(ctx, strings.Replace(activate, "/v1/check", "/v1/wrong", 1)); err == nil {
-		t.Fatal("unapproved route")
+	if _, err := db.ExecContext(ctx, activate); err != nil {
+		t.Fatal(err)
 	}
-	exec(activate)
 	signal()
 	list(1)
 	if entries, err := s.openAPICatalog(ctx, "other"); err != nil || len(entries) > 0 {
@@ -128,7 +127,9 @@ func TestOpenAPICatalogLiveProjection(t *testing.T) {
 		t.Fatal("invalid parameters accepted")
 	}
 	invoke(true)
-	exec(disable)
+	if _, err := db.ExecContext(ctx, disable); err != nil {
+		t.Fatal(err)
+	}
 	invoke(false)
 	signal()
 	list(0)
