@@ -845,7 +845,7 @@ func (s *server) skillAdminHTTP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, result)
 }
 
-func main() {
+func runTenantServer() {
 	var s *server
 	var err error
 	catalogDSN := os.Getenv("MCP_CATALOG_DATABASE_URL")
