@@ -186,3 +186,39 @@ elif args[:3] == ['buildx', 'imagetools', 'inspect']:
         if case in {'valid', 'valid-v1', 'valid-flat-v1'}:
             raw = (folder / 'tenant-infrastructure.index.json').read_bytes().removesuffix(b'\n')
             assert image.read_text().strip().endswith('@sha256:' + hashlib.sha256(raw).hexdigest())
+
+
+def test_release_materializes_committed_inputs_without_working_files(tmp_path):
+    import os
+    import subprocess
+
+    import yaml
+
+    steps = yaml.safe_load((ROOT / ".github/workflows/tenant-release.yml").read_text())["jobs"]["release"]["steps"]
+    publish = next(step for step in steps if step.get("id") == "publish")
+    assert publish["working-directory"] == "${{ env.TENANT_BUILD_CONTEXT }}"
+    prepare = steps[steps.index(publish) - 1]
+    dockerfile = Path("clusters/re8ch/components/ai-operations/Dockerfile")
+    inputs = [dockerfile, Path("operations/mcp-conformance/release-tenant-infrastructure.sh")]
+    inputs.extend(Path(line.split()[1]) for line in (ROOT / dockerfile).read_text().splitlines()
+                  if line.startswith("COPY "))
+    env_file = tmp_path / "env"
+    env = dict(os.environ, RUNNER_TEMP=str(tmp_path), GITHUB_ENV=str(env_file))
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=tmp_path, text=True).strip()
+
+    git("init", "-q")
+    for path in inputs:
+        dest = tmp_path / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text("committed")
+        dest.chmod(0o755)
+    git("add", ".")
+    git("-c", "user.name=fixture", "-c", "user.email=test@example.org",
+        "commit", "--no-gpg-sign", "-qm", "fixture")
+    env["GITHUB_SHA"] = git("rev-parse", "HEAD")
+    (tmp_path / inputs[1]).unlink()
+    (tmp_path / dockerfile).write_text("uncommitted")
+    subprocess.run(["bash", "-c", prepare["run"]], cwd=tmp_path, env=env, check=True)
+    context = Path(env_file.read_text().strip().split("=", 1)[1])
+    assert all((context / path).read_text() == "committed" for path in inputs)
