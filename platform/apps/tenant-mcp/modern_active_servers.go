@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"net/http"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -15,6 +17,7 @@ type activeMCPServer struct {
 	identity     identity
 	dynamic      []string
 	epoch        string
+	plugin       bool
 	projectionMu sync.Mutex
 	requests     int
 }
@@ -46,9 +49,12 @@ func (a *activeMCPServers) handler(next http.Handler, factory func(*http.Request
 		}
 		entry := a.entries[key]
 		if entry == nil {
-			entry = &activeMCPServer{server: factory(r), identity: id}
+			entry = &activeMCPServer{server: factory(r), identity: id, plugin: pluginPublication(r.Context())}
 			if a.names != nil {
 				entry.dynamic = a.names(id)
+				if entry.plugin {
+					entry.dynamic = slices.DeleteFunc(entry.dynamic, func(name string) bool { return !strings.HasPrefix(name, "oas_") })
+				}
 			}
 			a.entries[key] = entry
 		}
@@ -107,7 +113,16 @@ func (a *activeMCPServers) refreshCatalogMatching(ctx context.Context, s *server
 			entry.projectionMu.Unlock()
 			continue
 		}
-		next := s.installCatalogProjection(entry.server, entry.identity, view.entries)
+		selected := view.entries
+		if entry.plugin {
+			selected = nil
+			for _, item := range view.entries {
+				if item.operation != nil && !entry.identity.Service {
+					selected = append(selected, item)
+				}
+			}
+		}
+		next := s.installCatalogProjection(entry.server, entry.identity, selected)
 		retained := map[string]bool{}
 		for _, name := range next {
 			retained[name] = true

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"sort"
 	"strings"
@@ -54,6 +55,7 @@ type server struct {
 	db                    *runtimeDB
 	ledger                *runtimeDB
 	catalogAuthority      *sql.DB
+	catalogHTTPTransport  http.RoundTripper
 	redemptions           *runtimeDB
 	resultsMu             sync.Mutex
 	results               map[string]resultRecord
