@@ -84,3 +84,29 @@ active-revision selections are database business state and must never become
 per-tool Git objects. Production rollout and outbox delivery are intentionally
 outside this migration; rollback first disables runtime RPC access and restores
 the previous active revision without dropping catalog history.
+
+## Direct OpenAPI operations
+
+Apply `openapi-catalog.sql` after the tool publication migration in the
+same PostgreSQL database. Keep write access with the reviewed publisher.
+The runtime can only read `bifurcate_api.active_openapi_operations(org)`.
+Its tenant argument must come from the authenticated organization.
+
+Store an OpenAPI 3.1 document in the immutable revision definition's
+`openapi` field alongside `toolRef`, `providerAudience` and `allowedScopes`.
+Use a ready binding of kind `openapi`. The one HTTPS server must match
+the provider audience. Supported operations have fixed paths, lower-case
+operation IDs, no parameters or server overrides, and a nonempty
+`x-re8ch-scopes` subset of the binding scopes. GET takes no arguments.
+POST accepts an inline JSON object schema. Providers must verify the
+audience-bound invocation JWT and return a JSON response within 1 MiB.
+
+Use `bifurcate_api.set_openapi_operation(binding, revision, operation, verb,
+route, enabled)` to activate or withdraw the selected operation. The
+transaction notifies the existing catalog channel on commit. Consumers
+refresh tools/list to see `oas_<operationId>`. The runtime checks current
+authority again on invocation. ToolHive continues to handle MCP upstreams.
+
+Run `platform/apps/tenant-mcp/test-openapi-catalog.sh` with PostgreSQL
+server binaries on PATH as a non-root user. The test starts and removes
+a private Unix-socket database and exercises a loopback HTTPS provider.

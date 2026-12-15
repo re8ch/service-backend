@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"sort"
 	"strings"
 
@@ -57,7 +58,7 @@ func (s *server) validateProjectedCall(ctx context.Context, id identity, expecte
 	}
 	wanted, _ := json.Marshal(tool)
 	for _, entry := range entries {
-		if entry.State != "active" || entry.Revision != expected.Revision || entry.Definition.Endpoint != expected.Definition.Endpoint || entry.Definition.BindingRef != expected.Definition.BindingRef {
+		if entry.State != "active" || entry.Revision != expected.Revision || !reflect.DeepEqual(entry.operation, expected.operation) || entry.Definition.Endpoint != expected.Definition.Endpoint || entry.Definition.BindingRef != expected.Definition.BindingRef {
 			continue
 		}
 		if strings.HasPrefix(entry.Definition.Class, "integration.mcp.") && !containsString(entry.Definition.AudienceOrgRefs, caller.Tenant) {
@@ -145,11 +146,14 @@ func (s *server) installCatalogProjection(ms *mcp.Server, id identity, entries [
 				break
 			}
 		}
-		if backend == "" {
+		if backend == "" && entry.operation == nil {
 			continue
 		}
 		for _, published := range definition.Tools {
 			toolName := published.Name
+			if entry.operation == nil && strings.HasPrefix(toolName, "oas_") {
+				continue
+			}
 			upstreamName := published.UpstreamName
 			if upstreamName == "" {
 				upstreamName = toolName
@@ -170,6 +174,10 @@ func (s *server) installCatalogProjection(ms *mcp.Server, id identity, entries [
 				func(ctx context.Context, _ *mcp.CallToolRequest, arguments map[string]any) (*mcp.CallToolResult, any, error) {
 					if err := s.validateProjectedCall(ctx, id, entry, published); err != nil {
 						return nil, nil, err
+					}
+					if entry.operation != nil {
+						result, err := s.invokeCatalogHTTP(ctx, entry, arguments)
+						return result, nil, err
 					}
 					value, err := registry.call(ctx, backendName, func(session *mcp.ClientSession) (any, error) {
 						return session.CallTool(ctx, &mcp.CallToolParams{Name: upstreamName, Arguments: arguments})

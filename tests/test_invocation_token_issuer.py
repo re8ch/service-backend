@@ -175,3 +175,28 @@ def test_collaboration_rpc_derives_only_same_origin_exact_server_path():
     assert issuer.collaboration_authority_url("http://billing:3000/rpc/resolve_tool_invocation") == "http://billing:3000/rpc/resolve_collaboration_invocation"
     assert issuer.collaboration_authority_url("https://billing/rpc/resolve_tool_invocation") == "https://billing/rpc/resolve_collaboration_invocation"
     assert issuer.collaboration_authority_url("invalid", "https://reviewed/rpc/resolve_collaboration_invocation") == "https://reviewed/rpc/resolve_collaboration_invocation"
+
+
+def test_catalog_binding_requires_exact_authority_row(tmp_path, monkeypatch):
+    authority, _, _ = fixture(tmp_path, monkeypatch)
+    binding = "toolbind_" + "4" * 32
+    original = issuer._json_request
+
+    def lookup(url, **kwargs):
+        if url != "binding":
+            return original(url, **kwargs)
+        assert kwargs["body"]["p_active_org_ref"] == "consumer"
+        return [{"binding_ref": binding, "tool_ref": "tool://publisher/search",
+                 "owner_org_ref": "publisher", "active_org_ref": "consumer",
+                 "provider_audience": "https://demo.service.re8ch.com",
+                 "allowed_scopes": ["tools:invoke"], "max_ttl_seconds": 300}]
+
+    monkeypatch.setattr(issuer, "_json_request", lookup)
+    claims = decode(authority.issue(request(bindingRef=binding))["accessToken"])[1]
+    assert claims["binding_ref"] == binding
+    with pytest.raises(PermissionError):
+        authority.issue(request(bindingRef="toolbind_" + "5" * 32))
+    with pytest.raises(ValueError):
+        authority.issue(request(toolRef=binding))
+    with pytest.raises(ValueError):
+        authority.issue(request(bindingRef=binding + "0"))
