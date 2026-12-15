@@ -1221,3 +1221,35 @@ func (s *server) cleanupCollaborationConnections(ctx context.Context, id identit
 }
 
 func collaborationNumber(v any) float64 { n, _ := v.(float64); return n }
+
+// Provider reconciliation is independent of caller authorization. Never turn a
+// connection record into a provider health claim or trust an upstream projection.
+func (s *server) projectMailboxConnections(ctx context.Context, id identity, items []any) {
+	for _, item := range items {
+		inst := object(item)
+		spec, status := object(inst["spec"]), object(inst["status"])
+		if spec["serviceClass"] != "collaboration.stalwart.v1" {
+			continue
+		}
+		access := object(status["access"])
+		delete(access, "callerConnection")
+		if id.Subject == "" || id.Tenant == "" || id.Service || spec["tenantRef"] != id.Tenant || object(spec["parameters"])["identityUserRef"] != id.Subject || status["phase"] != "AuthorizationRequired" || access["authorizationState"] != "WorkloadBindingRequired" {
+			continue
+		}
+		meta := object(inst["metadata"])
+		if meta["deletionTimestamp"] != nil || meta["generation"] == nil || meta["generation"] != status["observedGeneration"] {
+			continue
+		}
+		provider := asString(access, "providerCredentialRef")
+		account, ok := strings.CutPrefix(asString(access, "providerAccountRef"), "stalwart-account://")
+		if !ok || account == "" || !strings.HasPrefix(provider, "credential://stalwart/"+id.Tenant+"/") {
+			continue
+		}
+		c, err := scanCollaboration(s.db.QueryRowContext(ctx, `SELECT `+collaborationColumns+` FROM collaboration_connections
+ WHERE tenant=? AND subject=? AND workload_subject=? AND provider_credential_ref=? AND account_id=?
+ AND state='Ready' AND expires>? ORDER BY expires DESC,ref DESC LIMIT 1`, id.Tenant, id.Subject, id.Subject, provider, account, time.Now().Unix()))
+		if err == nil {
+			access["callerConnection"] = c.public()
+		}
+	}
+}
