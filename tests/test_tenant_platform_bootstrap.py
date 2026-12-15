@@ -154,7 +154,7 @@ def test_bootstrap_profiles_are_exact_and_credential_safe():
     expected_verbs = ['get','create','patch','update','delete']
     assert service_accounts['verbs'] == expected_verbs
     probe = {'apiGroups':['gateway.networking.k8s.io'], 'resources':['httproutes'],
-             'resourceNames':['catalog-native-probe'], 'verbs':['get','patch','update']}
+             'resourceNames':['catalog-native-probe'], 'verbs':['get','create','patch','update']}
     named = [r for r in toolhive[0]['rules'] if r.get('resourceNames')]
     assert [r for r in named if 'catalog-native-probe' in r['resourceNames']] == [probe]
     assert all(r['verbs'] == expected_verbs for r in named if r != probe)
