@@ -305,9 +305,8 @@ def compile_outputs() -> dict[Path, str]:
                 and any(item["kind"] == "Namespace" and item["metadata"]["name"] == "gitops-system"
                         for item in items)
             )
-        if name == "main-tenant-runtime-ai-operations":
-            # The journal PVC and first-install objects are seeded by reviewed
-            # platform ownership (#3712), never self-created by the publisher.
+        if image_only or name == "main-tenant-runtime-ai-operations":
+            # Platform owners seed the reconciler and journal objects before publication.
             contract["spec"]["authorization"]["requireExisting"] = True
         files[CONTRACTS / f"{name}.yaml"] = yaml.safe_dump(contract, sort_keys=False)
         state_name = state_configmap_name(name)
