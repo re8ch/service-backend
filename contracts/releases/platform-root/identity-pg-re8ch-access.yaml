@@ -9,7 +9,7 @@ spec:
     namespace: supabase-pg-re8ch
   source:
     renderer: kustomize
-    revision: sha256:f57c1b9258e7cb48dd7ae284d3c1b47def6e7d0ca08b033437d3cad545337d95
+    revision: sha256:6689b6df0151c5e4bedf869f8a6e93e9db8c131bf3cdba20985b9ba552b6d79c
     repository: re8ch/service-backend
     path: operations/releases/platform-root-seed/identity-access-pg-re8ch-executor-access.yaml
   provenance:

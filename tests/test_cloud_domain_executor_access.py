@@ -240,10 +240,10 @@ def test_pg_re8ch_root_seed_is_one_exact_existing_role():
         'name': 'identity-access-domain-supabase-pg-re8ch',
         'namespace': 'supabase-pg-re8ch',
         'annotations': {
-            'delivery.re8ch.com/source-repository': 're8ch/identity-gitops',
-            'delivery.re8ch.com/source-revision': 'a29e300700660cfcf0de60fc4cec39991664b953',
+            'delivery.re8ch.com/source-repository': 'biziops/identity-gitops',
+            'delivery.re8ch.com/source-revision': '1c2f0353367d7d55a8f8fa23133b2631eac7b1b8',
             'delivery.re8ch.com/source-path': 'operations/releases/domain-access.yaml',
-            'delivery.re8ch.com/source-sha256': 'e61328bcbdd8dc27ffa3ce5f051ed45683aef93110b335c2c3e74e409ea617b9',
+            'delivery.re8ch.com/source-sha256': '2634e76496cd659b427ffdb84d951b3f63073d606ef67a0a0f78ec7e5962a0d1',
         },
     }
     assert role['rules'] == [
@@ -251,14 +251,14 @@ def test_pg_re8ch_root_seed_is_one_exact_existing_role():
          'resourceNames': ['supabase-kong', 'supabase-rest'],
          'verbs': ['get', 'patch', 'update']},
         {'apiGroups': ['batch'], 'resources': ['jobs'],
-         'resourceNames': ['supabase-billing-dynamic-mcp-catalog-v2'],
+         'resourceNames': ['billing-catalog-openapi-v1', 'supabase-billing-dynamic-mcp-catalog-v2'],
          'verbs': ['get', 'patch', 'update']},
         {'apiGroups': ['cilium.io'], 'resources': ['ciliumnetworkpolicies'],
          'resourceNames': ['supabase-billing-schema-migrator'],
          'verbs': ['get', 'patch', 'update']},
         {'apiGroups': [''], 'resources': ['configmaps'], 'resourceNames': [
             'ssa-state-identity-access-domain-supabase-pg-re8ch',
-            'supabase-billing-dynamic-mcp-catalog-v2',
+            'billing-catalog-openapi-v1', 'supabase-billing-dynamic-mcp-catalog-v2',
             'supabase-billing-org-cluster-bindings-v1',
             'supabase-billing-tool-publication-authority-v1',
             'supabase-kong-config',

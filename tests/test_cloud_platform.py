@@ -125,7 +125,7 @@ def test_legacy_admin_wrapper_preview_uses_the_exact_reviewed_takeover():
     assert "--force-conflicts" in calls[0][0]
     assert result["fieldOwnershipTakeover"] == {
         "policy": "root-seed/identity-access-pg-re8ch-executor-access",
-        "manifestDigest": "sha256:bda0c24c08c00bb7cb3299edeae4df73560c12fd36182c1ff936ce0c04757551",
+        "manifestDigest": "sha256:572049b67dfab8b1edb8edbb987d1b6d83bfb89886ea2feb79650760e3addce1",
     }
 
 
@@ -170,7 +170,7 @@ def test_reviewed_pg_re8ch_role_takeover_is_exact_in_preview_and_apply(dry_run):
     assert "--force-conflicts" in argv
     assert result["fieldOwnershipTakeover"] == {
         "policy": "root-seed/identity-access-pg-re8ch-executor-access",
-        "manifestDigest": "sha256:bda0c24c08c00bb7cb3299edeae4df73560c12fd36182c1ff936ce0c04757551",
+        "manifestDigest": "sha256:572049b67dfab8b1edb8edbb987d1b6d83bfb89886ea2feb79650760e3addce1",
     }
 
 
