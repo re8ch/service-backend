@@ -106,7 +106,7 @@ The transaction notifies the existing catalog channel on commit. Consumers
 refresh tools/list to see `oas_<operationId>`. The runtime checks current
 authority again on invocation. ToolHive continues to handle MCP upstreams.
 
-Set `IDENTITY_GITOPS` to a checkout containing the migration.
+The test fetches a pinned BiziOps revision by default. Set `IDENTITY_GITOPS` to test a local checkout.
 Run `platform/apps/tenant-mcp/test-openapi-catalog.sh` with PostgreSQL
 server binaries on PATH as a non-root user. The test starts and removes
 a private Unix-socket database and exercises a loopback HTTPS provider.
