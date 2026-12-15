@@ -159,7 +159,7 @@ var platformPostgresDatabases = map[string]struct{}{
 	"ledger": {},
 }
 
-const platformPGRe8chExecutorRoleDigest = "sha256:bda0c24c08c00bb7cb3299edeae4df73560c12fd36182c1ff936ce0c04757551"
+const platformPGRe8chExecutorRoleDigest = "sha256:572049b67dfab8b1edb8edbb987d1b6d83bfb89886ea2feb79650760e3addce1"
 const platformSupabaseIdentityExecutorRoleDigest = "sha256:ca84858e07129e3a011d027bf150a9f081399ab89b8fd19275691a61e235652c"
 
 type platformReviewedRoleTakeover struct {
