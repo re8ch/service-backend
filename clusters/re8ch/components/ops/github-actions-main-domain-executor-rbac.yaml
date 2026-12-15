@@ -2098,31 +2098,11 @@ rules:
   - patch
   - update
 - apiGroups:
-  - batch
-  resources:
-  - jobs
-  resourceNames:
-  - release-stale-catalog-pods-v1
-  verbs:
-  - get
-  - patch
-  - update
-- apiGroups:
   - ''
   resources:
   - configmaps
   resourceNames:
   - ssa-state-main-tenant-runtime-tenant-infrastructure
-  verbs:
-  - get
-  - patch
-  - update
-- apiGroups:
-  - ''
-  resources:
-  - serviceaccounts
-  resourceNames:
-  - release-stale-catalog-pods
   verbs:
   - get
   - patch

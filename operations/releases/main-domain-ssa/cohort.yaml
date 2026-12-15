@@ -12,15 +12,15 @@ sourceDomains:
 - operations-ui
 - tenant-runtime
 releaseCount: 24
-objectCount: 178
-legacyObjectCount: 46
+objectCount: 176
+legacyObjectCount: 44
 deferredSSAObjects: []
 remainingCapabilities:
   approved-secret-injection-required: 12
   bootstrap-namespace-executor-profile-required: 2
   cloud-helm-rendering-required: 2
   external-authority-cluster-bootstrap-required: 2
-  platform-owned-rbac-bootstrap: 13
+  platform-owned-rbac-bootstrap: 11
   replace-flux-lifecycle-reference: 8
   retained-data-no-automatic-mutation: 7
 remainingObjects:
@@ -148,12 +148,6 @@ remainingObjects:
   identity: rbac.authorization.k8s.io/ClusterRoleBinding/_/scheduler-plugins-as-volume-scheduler
   reason: platform-owned-rbac-bootstrap
 - domain: tenant-runtime
-  identity: rbac.authorization.k8s.io/Role/tenant-infrastructure/release-stale-catalog-pods
-  reason: platform-owned-rbac-bootstrap
-- domain: tenant-runtime
-  identity: rbac.authorization.k8s.io/RoleBinding/tenant-infrastructure/release-stale-catalog-pods
-  reason: platform-owned-rbac-bootstrap
-- domain: tenant-runtime
   identity: source.toolkit.fluxcd.io/GitRepository/flux-system/external-snapshotter
   reason: replace-flux-lifecycle-reference
 - domain: tenant-runtime
@@ -204,7 +198,7 @@ legacyShards:
 - domain: operations-ui
   objects: 13
 - domain: tenant-runtime
-  objects: 16
+  objects: 14
 releases:
 - name: main-commerce-billing-payments
   domain: commerce-billing
@@ -325,4 +319,4 @@ releases:
   domain: tenant-runtime
   namespace: tenant-infrastructure
   scope: namespaced
-  objects: 3
+  objects: 1

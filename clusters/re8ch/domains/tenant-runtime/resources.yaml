@@ -649,29 +649,6 @@ metadata:
   name: penrose-controller
   namespace: scheduling-system
 ---
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: release-stale-catalog-pods
-  namespace: tenant-infrastructure
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: release-stale-catalog-pods
-  namespace: tenant-infrastructure
-rules:
-- apiGroups:
-  - ""
-  resourceNames:
-  - re8ch-catalog-runtime-6555c5fffb-8gtlc
-  - re8ch-catalog-runtime-7885c67bf5-s7dlt
-  resources:
-  - pods
-  verbs:
-  - get
-  - delete
----
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -851,20 +828,6 @@ rules:
   - get
   - list
   - watch
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: release-stale-catalog-pods
-  namespace: tenant-infrastructure
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: release-stale-catalog-pods
-subjects:
-- kind: ServiceAccount
-  name: release-stale-catalog-pods
-  namespace: tenant-infrastructure
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -2335,7 +2298,7 @@ spec:
   template:
     spec:
       containers:
-      - image: registry.re8ch.com/image/re8ch-ai-operations@sha256:16ad5b369573ba7baa592e8bc0b12902429b8832f8e65da9b3d61a1417968f86
+      - image: registry.re8ch.com/image/re8ch-ai-operations@sha256:48e089608ed645c5e0810b034542e25b509cbdf8de2f005e6c78f69faeff996d
         name: reconciler
 ---
 apiVersion: policy/v1
@@ -2381,59 +2344,6 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/name: penrose-controller
----
-apiVersion: batch/v1
-kind: Job
-metadata:
-  annotations:
-    governance.re8ch.com/change: issue-3674-release-stale-catalog-pods
-  name: release-stale-catalog-pods-v1
-  namespace: tenant-infrastructure
-spec:
-  backoffLimit: 2
-  template:
-    metadata:
-      labels:
-        app.kubernetes.io/name: release-stale-catalog-pods
-    spec:
-      containers:
-      - args:
-        - --namespace
-        - tenant-infrastructure
-        - delete
-        - pod
-        - re8ch-catalog-runtime-6555c5fffb-8gtlc
-        - re8ch-catalog-runtime-7885c67bf5-s7dlt
-        - --ignore-not-found=true
-        - --wait=true
-        - --force
-        - --grace-period=0
-        command:
-        - kubectl
-        image: registry.k8s.io/kubectl:v1.34.1@sha256:59bafa07ff3a6d4b417e7633ddb9d79a9606ca98bf64bac080b3e65748669250
-        name: kubectl
-        resources:
-          limits:
-            cpu: 100m
-            memory: 64Mi
-          requests:
-            cpu: 10m
-            memory: 32Mi
-        securityContext:
-          allowPrivilegeEscalation: false
-          capabilities:
-            drop:
-            - ALL
-          runAsGroup: 65532
-          runAsNonRoot: true
-          runAsUser: 65532
-          seccompProfile:
-            type: RuntimeDefault
-      nodeSelector:
-        kubernetes.io/hostname: r640
-      restartPolicy: OnFailure
-      serviceAccountName: release-stale-catalog-pods
-  ttlSecondsAfterFinished: 604800
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute

@@ -224,7 +224,9 @@ def compile_outputs() -> dict[Path, str]:
         cluster = partition == CLUSTER_PARTITION
         namespace = CLUSTER_STATE_NAMESPACE if cluster else partition
         profile = profiles[domain]
-        prune = not cluster and (domain, namespace) not in retained_rbac_namespaces
+        # The reconciler is an existing Deployment managed here only for its image.
+        image_only = (domain, namespace) == ("tenant-runtime", "tenant-infrastructure")
+        prune = not cluster and not image_only and (domain, namespace) not in retained_rbac_namespaces
         items.sort(key=identity)
         name = release_name(domain, partition)
         retirement_refs = retirements.get(name, [])
