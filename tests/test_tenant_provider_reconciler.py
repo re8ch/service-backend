@@ -1680,3 +1680,32 @@ def test_registry_failure_invalidates_prior_verification(monkeypatch):
     provider.run_once(kube)
     assert kube.status["phase"] == "Failed" and kube.status["reason"] == "Harbor provider HTTP 401"
     assert kube.status["access"] == {"credentialVerified": False}
+
+@pytest.mark.parametrize("fault", ["none", "foreign", "public", "quota", "missing", "denied"])
+def test_project_observer_checks_live_scope_and_quota(fault, monkeypatch):
+    kube, client = FakeKube("registry.harbor.v1"), FakeHarbor()
+    item = instance("registry.harbor.v1", {"project": "acme", "quotaGiB": 10, "robotDurationDays": 90}, "build-push")
+    prior = provider.reconcile_harbor_robot(kube, item, client)
+    item["status"]["access"] = prior
+    kube.create("secrets", {"metadata": {"name": "harbor-acme-observer-v1"},
+                "stringData": {"project": "other" if fault == "foreign" else "acme",
+                               "username": "reader", "password": "fixture"}}, "credential-broker")
+    robot = client.robot(1)
+    def read(self, method, path):
+        assert method == "GET" and self.username == "reader"
+        if fault == "denied":
+            raise PermissionError("denied")
+        if path == "/projects/acme":
+            return {"name": "acme", "metadata": {"public": fault == "public"}}
+        if path == "/projects/acme/summary":
+            return {} if fault == "missing" else {"quota": {"hard": {"storage": (9 if fault == "quota" else 10)*1024**3}}}
+        assert path == "/robots/1"
+        return robot
+    monkeypatch.setattr(provider.HarborClient, "request", read)
+    monkeypatch.setattr(client, "find_project", lambda *_: pytest.fail("operator fallback"))
+    monkeypatch.setattr(client, "robot", lambda *_: pytest.fail("operator fallback"))
+    if fault == "none":
+        assert provider.reconcile_harbor_robot(kube, item, client) == prior
+    else:
+        with pytest.raises(PermissionError):
+            provider.reconcile_harbor_robot(kube, item, client)

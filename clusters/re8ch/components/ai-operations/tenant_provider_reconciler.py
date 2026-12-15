@@ -1072,6 +1072,31 @@ def reconcile_harbor(kube, instance: dict[str, Any], client: HarborClient, ident
             "webUrl": HARBOR_URL, "quotaGiB": quota, "nativeRoleId": role_id, "credentialMaterialReturned": False}
 
 
+def project_observer(kube, project):
+    try:
+        binding = kube.get("secrets", f"harbor-{project}-observer-v1", "credential-broker", "api/v1")
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return None
+        raise
+    data = binding["data"]
+    def field(key):
+        return base64.b64decode(data[key], validate=True).decode()
+    if field("project") != project:
+        raise PermissionError("Harbor observer project mismatch")
+    return HarborClient(HARBOR_URL, field("username"), field("password"))
+
+
+def verify_observed_project(reader, project, quota):
+    path = "/projects/" + reader.quote(project)
+    live = reader.request("GET", path)
+    if live.get("name") != project or (live.get("metadata") or {}).get("public") not in ("false", False):
+        raise PermissionError("Harbor observer requires the private tenant project")
+    summary = reader.request("GET", path + "/summary")
+    if ((summary.get("quota") or {}).get("hard") or {}).get("storage") != quota * 1024**3:
+        raise PermissionError("Harbor project quota differs from the tenant plan")
+
+
 def reconcile_harbor_robot(kube, instance: dict[str, Any], client: HarborClient) -> dict[str, Any]:
     """Give a tenant build or pull access without binding a human account."""
     spec, meta = instance["spec"], instance["metadata"]
@@ -1079,14 +1104,6 @@ def reconcile_harbor_robot(kube, instance: dict[str, Any], client: HarborClient)
     if plan not in {"pull", "build-push"} or project != control.harbor_project(tenant):
         raise PermissionError("tenant robot plan or project is invalid")
     quota = spec["parameters"]["quotaGiB"]
-    live = client.find_project(project)
-    if not live:
-        client.create_project(project, quota)
-        live = client.find_project(project)
-    if not live or (live.get("metadata") or {}).get("public") not in {"false", False}:
-        raise RuntimeError("private Harbor project could not be verified")
-    client.ensure_project_quota(int(live["project_id"]), quota)
-
     credential_id = uuid.uuid5(uuid.NAMESPACE_URL, f"harbor:{tenant}:{meta['uid']}:tenant-robot").hex
     secret_name = f"harbor-{credential_id}"
     reference = f"credential://harbor/{tenant}/{credential_id}"
@@ -1100,6 +1117,18 @@ def reconcile_harbor_robot(kube, instance: dict[str, Any], client: HarborClient)
     previous = (instance.get("status") or {}).get("access") or {}
     if existing is None and (previous.get("robotId") or previous.get("robotCredentialRef")):
         raise RuntimeError("existing Harbor binding missing; restore it before reconciliation")
+    observer = project_observer(kube, project) if existing is not None else None
+    if observer is not None:
+        verify_observed_project(observer, project, quota)
+    else:
+        live = client.find_project(project)
+        if not live:
+            client.create_project(project, quota)
+            live = client.find_project(project)
+        if not live or (live.get("metadata") or {}).get("public") not in {"false", False}:
+            raise RuntimeError("private Harbor project could not be verified")
+        client.ensure_project_quota(int(live["project_id"]), quota)
+
     old_id = None
     def verify_scope(row, robot_id, username, *, existing_binding=False):
         permissions = row.get("permissions") or []
@@ -1139,7 +1168,7 @@ def reconcile_harbor_robot(kube, instance: dict[str, Any], client: HarborClient)
                         for key in ("username", "password", "project", "robot_id")}
         old_id = int(old_material["robot_id"])
         # Transport, authentication and policy failures must never authorize issuance.
-        robot = client.robot(old_id)
+        robot = (observer or client).robot(old_id)
         username = old_material["username"]
         if (old_material["project"] != project or previous.get("robotId", old_id) != old_id
                 or previous.get("robotCredentialRef", reference) != reference):
@@ -1151,7 +1180,7 @@ def reconcile_harbor_robot(kube, instance: dict[str, Any], client: HarborClient)
                 if not robot["disable"]:
                     client.probe_robot_credential(username, old_material["password"], project)
                 client.reconcile_robot_access(robot, project, plan)
-                updated = client.robot(old_id)
+                updated = (observer or client).robot(old_id)
                 verify_scope(updated, old_id, username)
                 if expiry_of(updated) != expiry:
                     raise PermissionError("Harbor robot expiry changed during reconciliation")
