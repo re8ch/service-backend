@@ -91,4 +91,4 @@ rules:
 - apiGroups: [gateway.networking.k8s.io]
   resources: [httproutes]
   resourceNames: [catalog-native-probe]
-  verbs: [get, patch, update]
+  verbs: [get, create, patch, update]
