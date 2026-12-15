@@ -9,7 +9,7 @@ spec:
   template:
     spec:
       containers:
-      - image: registry.re8ch.com/image/re8ch-ai-operations@sha256:16ad5b369573ba7baa592e8bc0b12902429b8832f8e65da9b3d61a1417968f86
+      - image: registry.re8ch.com/image/re8ch-ai-operations@sha256:48e089608ed645c5e0810b034542e25b509cbdf8de2f005e6c78f69faeff996d
         name: reconciler
 ---
 apiVersion: batch/v1
