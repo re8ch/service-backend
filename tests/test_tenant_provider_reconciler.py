@@ -1612,6 +1612,7 @@ def test_registry_robot_lifecycle_preserves_binding(plan):
         item["status"] = kube.status
         assert kube.status["phase"] == phase
         assert kube.status["access"]["robotId"] == 1
+        assert kube.status["access"]["credentialVerified"] == (phase == "Ready")
         assert len(client.robot_items) == 1
         assert client.robot(1)["disable"] == (phase != "Ready")
 

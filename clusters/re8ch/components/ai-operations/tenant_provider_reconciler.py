@@ -1758,6 +1758,8 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
         status = {"observedGeneration": meta.get("generation", 1), "phase": phase, "reason": None, "access": prior.get("access"), "humanCredentialRef": prior.get("humanCredentialRef"), "conditions": [control.condition("Ready", False, "ProviderAccessRevoked")]}
         if suspended_robots is not None:
             status["suspendedRobotIds"] = suspended_robots
+            if (prior.get("access") or {}).get("robotCredentialRef"):
+                status["access"] = {**prior["access"], "credentialVerified": False}
         kube.patch_status("tenantserviceinstances", meta["name"], status, namespace)
         return
     if lifecycle != "Requested":
@@ -1793,6 +1795,8 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
         }
         if suspended_robots is not None:
             status["suspendedRobotIds"] = suspended_robots
+            if (prior.get("access") or {}).get("robotCredentialRef"):
+                status["access"] = {**prior["access"], "credentialVerified": False}
         kube.patch_status("tenantserviceinstances", meta["name"], status, namespace)
         return
     except Exception:
@@ -1814,7 +1818,11 @@ def run_once(kube) -> None:
         try:
             reconcile_instance(kube, instance)
         except Exception as exc:
-            LOG.exception("provider reconcile failed for %s/%s", instance.get("metadata", {}).get("namespace"), instance.get("metadata", {}).get("name"))
+            if isinstance(exc, HarborError):
+                LOG.error("Harbor provider HTTP %s for %s/%s", exc.status,
+                          instance["metadata"]["namespace"], instance["metadata"]["name"])
+            else:
+                LOG.exception("provider reconcile failed for %s/%s", instance.get("metadata", {}).get("namespace"), instance.get("metadata", {}).get("name"))
             meta = instance["metadata"]
             status = {"observedGeneration": meta.get("generation", 1), "phase": "Failed", "reason": str(exc)[:256], "conditions": [control.condition("Ready", False, "ProviderReconcileFailed")]}
             if instance["spec"]["serviceClass"] == "registry.harbor.v1":
