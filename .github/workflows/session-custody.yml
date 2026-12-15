@@ -53,11 +53,13 @@ jobs:
           set -euo pipefail
           cd "custody-src"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          export BUILDX_CONFIG="$HOME/.docker/buildx"
+          docker buildx inspect r640-mihomos >/dev/null
           export DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/session-custody.XXXXXX")"
           trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           image=ghcr.io/re8ch/session-custody
-          docker buildx build -f platform/apps/session-custody/Dockerfile --label "org.opencontainers.image.revision=$GITHUB_SHA" --metadata-file metadata.json -t "$image:$GITHUB_SHA" --push .
+          docker buildx build --builder r640-mihomos -f platform/apps/session-custody/Dockerfile --label "org.opencontainers.image.revision=$GITHUB_SHA" --metadata-file metadata.json -t "$image:$GITHUB_SHA" --push .
           digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' metadata.json)
           echo "$image@$digest" | tee "$GITHUB_WORKSPACE/session-custody.image" >> "$GITHUB_STEP_SUMMARY"
           docker manifest inspect "$image@$digest" >/dev/null
