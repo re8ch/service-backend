@@ -94,7 +94,7 @@ func (s *server) resourceValue(ctx context.Context, id identity, suffix string) 
 		if err := requireActiveOrganization(ctx, id); err != nil {
 			return nil, err
 		}
-		items, err := s.serviceBindings(ctx, id.Tenant, "")
+		items, err := s.serviceBindings(ctx, id, "")
 		return map[string]any{"bindings": items}, err
 	case "service-usage":
 		return s.usageSummary(id.Tenant, "")
