@@ -62,6 +62,7 @@ type agentCustodyBoundary struct {
 }
 
 var agentCustodyKube = kubeRequest
+var custodyCubeCheck = cubeCustodyControl
 var agentCustodySink = cubeAgentCustodySink
 var agentCustodyLogoutIssued = cubeCustodyLogout
 var agentCustodyAuthenticate = func(ctx context.Context, s *server, token string) (identity, error) {
@@ -112,6 +113,9 @@ func agentCustodyValidateTarget(ctx context.Context, t agentCustodyTarget) (agen
 	return agentCustodyValidateTargetMode(ctx, t, true)
 }
 func agentCustodyValidateTargetMode(ctx context.Context, t agentCustodyTarget, requireReady bool) (agentCustodyBoundary, error) {
+	return validateCustodyBoundary(ctx, t, requireReady, false)
+}
+func validateCustodyBoundary(ctx context.Context, t agentCustodyTarget, requireReady, ordinary bool) (agentCustodyBoundary, error) {
 	if t.LoginMethod != "" && t.LoginMethod != "password" && t.LoginMethod != "one-time-link" {
 		return agentCustodyBoundary{}, errors.New("unsupported login method")
 	}
@@ -126,6 +130,14 @@ func agentCustodyValidateTargetMode(ctx context.Context, t agentCustodyTarget, r
 			selected = b
 			break
 		}
+	}
+	dynamic := selected == nil && ordinary
+	if dynamic {
+		b, err := discoverOrdinaryBoundary(ctx, t, boundaries)
+		if err != nil {
+			return agentCustodyBoundary{}, err
+		}
+		selected = &b
 	}
 	if selected == nil || !t.Managed || t.Tenant != selected.Target.Tenant || t.UserID != selected.Target.UserID || t.Email != selected.Target.Email || t.SandboxID != selected.Target.SandboxID || !organizationUser.MatchString(t.UserID) || !organizationUser.MatchString(t.UID) || !tenantName.MatchString(t.Tenant) {
 		return agentCustodyBoundary{}, errors.New("target mismatch")
@@ -143,6 +155,9 @@ func agentCustodyValidateTargetMode(ctx context.Context, t agentCustodyTarget, r
 			return agentCustodyBoundary{}, errors.New("target unavailable")
 		}
 		spec, meta, status := object(v["spec"]), object(v["metadata"]), object(v["status"])
+		if dynamic && (meta["name"] != name || (requireReady && (meta["deletionTimestamp"] != nil || meta["generation"] == nil || meta["generation"] != status["observedGeneration"]))) {
+			return agentCustodyBoundary{}, errors.New("stale custody target")
+		}
 		lifecycle := asString(spec, "lifecycle")
 		allowedLifecycle := lifecycle == "Requested" || (!requireReady && (lifecycle == "Suspended" || lifecycle == "Deleting"))
 		if asString(spec, "tenantRef") != t.Tenant || !allowedLifecycle || object(meta["labels"])["tenancy.re8ch.com/tenant"] != t.Tenant {
@@ -161,11 +176,16 @@ func agentCustodyValidateTargetMode(ctx context.Context, t agentCustodyTarget, r
 
 func (s *server) agentSessionCustody(ctx context.Context, actor identity, in agentCustodyInput) (agentCustodyReceipt, error) {
 	bad := errors.New("custody boundary mismatch")
-	if actor.Subject == "" || actor.Service && in.Action != "revoke" {
+	if actor.Subject == "" || actor.Service && in.Action != "revoke" || !actor.Service && (!actor.PlatformAdmin || actor.Tenant != "admin" || actor.Subject == in.Target.UserID) {
 		return agentCustodyReceipt{}, bad
 	}
-	if _, err := agentCustodyValidateTargetMode(ctx, in.Target, in.Action != "revoke"); err != nil {
+	if _, err := ordinaryCustodyTarget(ctx, in.Target, in.Action != "revoke"); err != nil {
 		return agentCustodyReceipt{}, err
+	}
+	if (in.Action == "plan" || in.Action == "reserve") && in.Target.LoginMethod == "one-time-link" {
+		if err := custodyCubeCheck(ctx, in.Target, false); err != nil {
+			return agentCustodyReceipt{}, err
+		}
 	}
 	expectedRef := "credential://agent-session/" + in.Target.UID
 	now := time.Now().UTC()
@@ -186,7 +206,7 @@ func (s *server) agentSessionCustody(ctx context.Context, actor identity, in age
 		}
 	}
 	if getErr == nil {
-		if json.Unmarshal([]byte(asString(object(current["data"]), "record")), &record) != nil {
+		if json.Unmarshal([]byte(asString(object(current["data"]), "record")), &record) != nil || !sameAgentCustodyOwner(record.Target, in.Target) {
 			return agentCustodyReceipt{}, bad
 		}
 	}
