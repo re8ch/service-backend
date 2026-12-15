@@ -1617,7 +1617,7 @@ def test_registry_robot_lifecycle_preserves_binding(plan):
         assert client.robot(1)["disable"] == (phase != "Ready")
 
 
-@pytest.mark.parametrize("fault", ["none", "deny", "extra", "duplicate", "foreign", "stale", "probe", "expiry"])
+@pytest.mark.parametrize("fault", ["none", "omitted", "empty", "null", "unknown", "deny", "extra", "duplicate", "foreign", "stale", "probe", "expiry"])
 def test_build_robot_migrates_only_exact_legacy_grant(fault, monkeypatch):
     kube, client = FakeKube("registry.harbor.v1"), FakeHarbor()
     item = instance("registry.harbor.v1", {"project": "acme", "quotaGiB": 10, "robotDurationDays": 90}, "build-push")
@@ -1627,7 +1627,20 @@ def test_build_robot_migrates_only_exact_legacy_grant(fault, monkeypatch):
     row = client.robot(1)
     rule = row["permissions"][0]
     entries = rule["access"] = [{"resource": r, "action": a, "effect": "allow"} for r, a in provider.LEGACY_BUILD]
-    if fault == "deny":
+    if fault in ("omitted", "empty"):
+        original = client.robot
+        def native_read(robot_id):
+            result = original(robot_id)
+            for entry in result["permissions"][0]["access"]:
+                if fault == "omitted":
+                    entry.pop("effect", None)
+                else:
+                    entry["effect"] = ""
+            return result
+        monkeypatch.setattr(client, "robot", native_read)
+    elif fault in ("null", "unknown"):
+        entries[0]["effect"] = None if fault == "null" else "unknown"
+    elif fault == "deny":
         entries[0]["effect"] = "deny"
     elif fault == "extra":
         entries.append({"resource": "tag", "action": "delete", "effect": "allow"})
@@ -1641,7 +1654,7 @@ def test_build_robot_migrates_only_exact_legacy_grant(fault, monkeypatch):
         client.probe_error = RuntimeError("denied")
     elif fault == "expiry":
         row["expires_at"] = 0
-    if fault == "none":
+    if fault in ("none", "omitted", "empty"):
         for _ in range(2):
             assert provider.reconcile_harbor_robot(kube, item, client) == first
         actual = {(e["resource"], e["action"]) for e in rule["access"]}
