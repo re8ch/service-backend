@@ -25,36 +25,41 @@ func (s *server) registerAgentSessionTool(ms *mcp.Server) {
 			receipt, err := managedAdminAuthorize(ctx, id, in)
 			return nil, receipt, err
 		}
-		if _, err = ordinaryCustodyTarget(ctx, in, in.Action != "revoke"); err != nil {
-			return nil, nil, err
-		}
-		if in.Action != "" && in.Action != "revoke" && in.Action != "renew" {
-			return nil, nil, errors.New("unsupported bootstrap action")
-		}
-		raw, _ := json.Marshal(in)
-		req, _ := http.NewRequestWithContext(ctx, "POST", "https://api.re8ch.com/auth/v2/agent-session/bootstrap", bytes.NewReader(raw))
-		req.Header.Set("Authorization", "Bearer "+id.Token)
-		req.Header.Set("Content-Type", "application/json")
-		client := &http.Client{Timeout: 90 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		resp, err := client.Do(req)
-		if err != nil {
-			return nil, nil, errors.New("Agent session bootstrap unavailable")
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != 200 {
-			return nil, nil, errors.New("Agent session bootstrap rejected")
-		}
-		var receipt agentCustodyReceipt
-		decoder := json.NewDecoder(io.LimitReader(resp.Body, 8192))
-		decoder.DisallowUnknownFields()
-		if decoder.Decode(&receipt) != nil || decoder.Decode(new(any)) != io.EOF || receipt.Ref != "credential://agent-session/"+in.UID || len(receipt.PlanHash) != 64 || receipt.Expires.IsZero() {
-			return nil, nil, errors.New("invalid custody receipt")
-		}
-		switch receipt.State {
-		case "planned", "sealed", "revoked":
-		default:
-			return nil, nil, errors.New("unexpected custody state")
-		}
-		return nil, receipt, nil
+		return ordinarySessionBootstrap(ctx, id, in)
 	})
+}
+
+func ordinarySessionBootstrap(ctx context.Context, id identity, in agentCustodyTarget) (*mcp.CallToolResult, any, error) {
+	var err error
+	if _, err = ordinaryCustodyTarget(ctx, in, in.Action != "revoke"); err != nil {
+		return nil, nil, err
+	}
+	if in.Action != "" && in.Action != "revoke" && in.Action != "renew" {
+		return nil, nil, errors.New("unsupported bootstrap action")
+	}
+	raw, _ := json.Marshal(in)
+	req, _ := http.NewRequestWithContext(ctx, "POST", "https://api.re8ch.com/auth/v2/agent-session/bootstrap", bytes.NewReader(raw))
+	req.Header.Set("Authorization", "Bearer "+id.Token)
+	req.Header.Set("Content-Type", "application/json")
+	client := &http.Client{Timeout: 90 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, nil, errors.New("Agent session bootstrap unavailable")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil, nil, errors.New("Agent session bootstrap rejected")
+	}
+	var receipt agentCustodyReceipt
+	decoder := json.NewDecoder(io.LimitReader(resp.Body, 8192))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&receipt) != nil || decoder.Decode(new(any)) != io.EOF || receipt.Ref != "credential://agent-session/"+in.UID || len(receipt.PlanHash) != 64 || receipt.Expires.IsZero() {
+		return nil, nil, errors.New("invalid custody receipt")
+	}
+	switch receipt.State {
+	case "planned", "sealed", "revoked":
+	default:
+		return nil, nil, errors.New("unexpected custody state")
+	}
+	return nil, receipt, nil
 }

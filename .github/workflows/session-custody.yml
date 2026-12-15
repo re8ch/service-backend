@@ -1,0 +1,55 @@
+name: session-custody
+on:
+  pull_request:
+    paths: ['platform/apps/session-custody/**', 'platform/apps/tenant-mcp/**', '.github/workflows/session-custody.yml']
+  push:
+    branches: [main]
+    paths: ['platform/apps/session-custody/**', 'platform/apps/tenant-mcp/**', '.github/workflows/session-custody.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with:
+          go-version-file: platform/apps/tenant-mcp/go.mod
+          cache-dependency-path: platform/apps/tenant-mcp/go.sum
+      - working-directory: platform/apps/tenant-mcp
+        run: go test -tags sessioncustody -race -run 'TestStandaloneCustody|TestDynamicOrdinaryEnrollment|TestAgentCustody|TestCustody|TestRenewal' .
+      - if: github.event_name == 'pull_request'
+        run: docker build -f platform/apps/session-custody/Dockerfile .
+  publish:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Publish immutable service image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          image=ghcr.io/re8ch/session-custody
+          docker buildx build -f platform/apps/session-custody/Dockerfile --label "org.opencontainers.image.revision=$GITHUB_SHA" --metadata-file metadata.json -t "$image:$GITHUB_SHA" --push .
+          digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' metadata.json)
+          echo "$image@$digest" | tee session-custody.image >> "$GITHUB_STEP_SUMMARY"
+          docker manifest inspect "$image@$digest" >/dev/null
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: session-custody-${{ github.sha }}
+          path: session-custody.image
+          if-no-files-found: error

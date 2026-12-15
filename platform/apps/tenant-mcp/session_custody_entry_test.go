@@ -1,0 +1,56 @@
+//go:build sessioncustody
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestStandaloneCustodyRoutes(t *testing.T) {
+	actor := identity{Subject: "operator", Tenant: "admin", PlatformAdmin: true}
+	h := custodyRoutes(&server{}, func(context.Context, string, string) (identity, error) { return actor, nil })
+	request := func(path, token, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", path, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Accept", "application/json, text/event-stream")
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	for _, path := range []string{"/internal/managed-agent-session-custody", "/internal/managed-agent-event", "/internal/usage-events", "/credentials/redeem", "/tenant-plugin/mcp", "/billing/usage", "/oauth/token", "/v1/collaboration/resolve"} {
+		if w := request(path, "example", ""); w.Code != 404 {
+			t.Fatal(path, w.Code)
+		}
+	}
+	if request("/internal/agent-session-custody", "", "").Code != 401 {
+		t.Fatal("untrusted transport")
+	}
+	const list = `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`
+	if request("/mcp", "", list).Code != 401 {
+		t.Fatal("anonymous access")
+	}
+	w := request("/mcp", "sample-token", list)
+	var response struct {
+		Result struct{ Tools []struct{ Name string } }
+	}
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &response) != nil || len(response.Result.Tools) != 1 || response.Result.Tools[0].Name != "platform_agent_session_bootstrap" || strings.Contains(w.Body.String(), "sample-token") {
+		t.Fatal("invalid catalog", w.Code, w.Body.String())
+	}
+	actor.Tenant = "re8ch"
+	if request("/mcp", "sample-token", list).Code != 403 {
+		t.Fatal("wrong org")
+	}
+	actor.Tenant = "admin"
+	actor.Service = true
+	if request("/mcp", "sample-token", list).Code != 403 {
+		t.Fatal("service impersonation")
+	}
+}
