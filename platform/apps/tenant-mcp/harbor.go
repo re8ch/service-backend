@@ -112,7 +112,10 @@ func (c *harborClient) paged(ctx context.Context, path string) ([]any, error) {
 			return nil, err
 		}
 		batch, ok := value.([]any)
-		if !ok || len(batch) == 0 {
+		if !ok {
+			return nil, errors.New("invalid Harbor list response")
+		}
+		if len(batch) == 0 {
 			break
 		}
 		items = append(items, batch...)

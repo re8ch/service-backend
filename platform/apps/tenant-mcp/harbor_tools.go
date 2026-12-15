@@ -142,6 +142,11 @@ func (s *server) callHarbor(ctx context.Context, id identity, name string, args 
 	if err != nil {
 		return nil, err
 	}
+	return client.execute(ctx, tenant, project, name, args)
+}
+
+func (client *harborClient) execute(ctx context.Context, tenant, project, name string, args map[string]any) (any, error) {
+	var err error
 	projectPath := "/projects/" + url.PathEscape(project)
 	repository := asString(args, "repository")
 	ref := asString(args, "reference")
@@ -150,18 +155,10 @@ func (s *server) callHarbor(ctx context.Context, id identity, name string, args 
 	switch name {
 	case "harbor_project_get":
 		value, err := client.request(ctx, http.MethodGet, projectPath, nil, true)
-		if err == nil {
-			return map[string]any{"tenant": tenant, "project": value}, nil
-		}
-		// Project-scoped robots can enumerate their repositories but Harbor may
-		// reject the administrator-oriented project metadata endpoint.
-		repositories, scopedErr := client.paged(ctx, projectPath+"/repositories")
-		if scopedErr != nil {
+		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"tenant": tenant, "project": map[string]any{
-			"name": project, "metadataAvailable": false, "repositoryCount": len(repositories),
-		}}, nil
+		return map[string]any{"tenant": tenant, "project": value}, nil
 	case "harbor_repository_list":
 		value, err := client.paged(ctx, projectPath+"/repositories")
 		return map[string]any{"tenant": tenant, "project": project, "repositories": value}, err
@@ -178,7 +175,7 @@ func (s *server) callHarbor(ctx context.Context, id identity, name string, args 
 		value, err := client.paged(ctx, artifactPath+"/accessories")
 		return map[string]any{"accessories": value}, err
 	case "harbor_audit_log_list":
-		value, err := client.paged(ctx, "/audit-logs?q="+url.QueryEscape("project_name="+project))
+		value, err := client.paged(ctx, projectPath+"/logs")
 		return map[string]any{"events": value}, err
 	case "harbor_artifact_scan_start":
 		preview := mutationPreview("harbor/"+project+"/"+repository+"@"+ref, nil, map[string]any{"scan": "requested"}, flag(args, "apply", false), "scan requests are append-only")
@@ -208,9 +205,6 @@ func (s *server) callHarbor(ctx context.Context, id identity, name string, args 
 		}
 		return preview, nil
 	case "harbor_build_start":
-		// tenantHarbor already validates the tenant-scoped credential and project.
-		// A build-push robot cannot read project metadata, and the worker checks
-		// its repository permissions when it pushes the image.
 		preview := mutationPreview("harbor/"+project+"/"+repository+":"+asString(args, "tag"), nil, map[string]any{"sbom": true, "provenance": "mode=max", "sign": flag(args, "sign", true), "scan": flag(args, "scan", true)}, flag(args, "apply", false), "cancel build and explicitly delete its artifact")
 		if flag(args, "apply", false) {
 			result, err := startBuild(ctx, tenant, project, args)
