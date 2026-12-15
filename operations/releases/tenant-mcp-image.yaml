@@ -3,7 +3,7 @@ kind: ImagePromotionLock
 metadata:
   name: tenant-mcp
 spec:
-  source: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:1143d777c018ceb39598640b2b7144ce14aa53ece5bbe994fdd3af5522bc69ad
+  source: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:9d3d76e25abf24ed46a8d59151ab773361005a43788eaef73361ab87e06130ac
   targetRepository: registry.re8ch.com/image/re8ch-tenant-mcp
   deliveryAuthority:
     repository: 8iops/agent-gitops
