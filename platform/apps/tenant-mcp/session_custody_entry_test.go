@@ -54,3 +54,37 @@ func TestStandaloneCustodyRoutes(t *testing.T) {
 		t.Fatal("service impersonation")
 	}
 }
+
+func TestStandaloneCustodyExcludesLegacyTargets(t *testing.T) {
+	_, _, in, _, _ := custodyFixture(t)
+	legacy := agentCustodyBoundary{Target: in.Target}
+	if validLegacyExclusions(nil) || validLegacyExclusions([]agentCustodyBoundary{{}}) || validLegacyExclusions([]agentCustodyBoundary{legacy, legacy}) {
+		t.Fatal("invalid exclusions accepted")
+	}
+	if !validLegacyExclusions([]agentCustodyBoundary{legacy}) {
+		t.Fatal("valid exclusion refused")
+	}
+	if _, err := ordinaryCustodyTarget(context.Background(), in.Target, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ordinaryCustodyTarget(independentEnrollment(context.Background()), in.Target, true); err == nil {
+		t.Fatal("legacy target accepted by isolated worker")
+	}
+}
+
+func TestStandaloneCustodyExpiryOwnership(t *testing.T) {
+	const old = "11111111-1111-4111-8111-111111111111"
+	const fresh = "22222222-2222-4222-8222-222222222222"
+	item := func(uid string) any {
+		return map[string]any{"metadata": map[string]any{"uid": uid}, "spec": map[string]any{"tenantRef": "re8ch", "serviceClass": "sandbox.runtime.v1"}}
+	}
+	items := []any{item(old), item(fresh), item(fresh)}
+	ctx := independentEnrollment(context.Background())
+	if len(ownedExpiryTargets(ctx, nil, items)) != 0 {
+		t.Fatal("missing exclusions")
+	}
+	targets := ownedExpiryTargets(ctx, []agentCustodyBoundary{{Target: agentCustodyTarget{UID: old}}}, items)
+	if len(targets) != 1 || targets[0].Target.UID != fresh {
+		t.Fatal("overlapping expiry ownership")
+	}
+}

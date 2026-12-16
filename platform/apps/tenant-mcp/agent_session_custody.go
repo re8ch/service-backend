@@ -131,6 +131,9 @@ func validateCustodyBoundary(ctx context.Context, t agentCustodyTarget, requireR
 			break
 		}
 	}
+	if independentReceiver(ctx) && (selected != nil || !ordinary || len(boundaries) == 0) {
+		return agentCustodyBoundary{}, errors.New("target outside independent enrollment")
+	}
 	dynamic := selected == nil && ordinary
 	if dynamic {
 		b, err := discoverOrdinaryBoundary(ctx, t, boundaries)

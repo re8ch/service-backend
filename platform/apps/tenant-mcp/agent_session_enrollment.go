@@ -6,6 +6,18 @@ import (
 	"net/http"
 )
 
+// Only the independent receiver sets this marker, never an HTTP caller.
+// Its configured targets belong to the existing writer and are exclusions.
+type ordinaryEnrollmentOnly struct{}
+
+func independentEnrollment(ctx context.Context) context.Context {
+	return context.WithValue(ctx, ordinaryEnrollmentOnly{}, true)
+}
+
+func independentReceiver(ctx context.Context) bool {
+	return ctx.Value(ordinaryEnrollmentOnly{}) == true
+}
+
 const custodyInstances = "/apis/tenancy.re8ch.com/v1alpha1/namespaces/re8ch-default/tenantserviceinstances"
 
 // Only ordinary UserHub sessions can opt into dynamic discovery. Admin-owner,

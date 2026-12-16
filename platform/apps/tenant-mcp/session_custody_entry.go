@@ -55,19 +55,21 @@ func custodyRoutes(s *server, authenticate func(context.Context, string, string)
 		id.Token = token
 		transport.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)))
 	})
-	return mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mux.ServeHTTP(w, r.WithContext(independentEnrollment(r.Context())))
+	})
 }
 
 func main() {
 	var targets []agentCustodyBoundary
-	if json.Unmarshal([]byte(os.Getenv("AGENT_SESSION_CUSTODY_TARGETS")), &targets) != nil || targets == nil || os.Getenv("TENANT_CONTROL_URL") == "" || os.Getenv("TENANT_CLAIM_SERVICE_TOKEN") == "" || (os.Getenv("SUPABASE_USER_URL") == "" && os.Getenv("PLATFORM_SESSION_URL") == "") {
+	if json.Unmarshal([]byte(os.Getenv("AGENT_SESSION_CUSTODY_TARGETS")), &targets) != nil || !validLegacyExclusions(targets) || os.Getenv("TENANT_CONTROL_URL") == "" || os.Getenv("TENANT_CLAIM_SERVICE_TOKEN") == "" || (os.Getenv("SUPABASE_USER_URL") == "" && os.Getenv("PLATFORM_SESSION_URL") == "") {
 		log.Fatal("missing identity or custody configuration")
 	}
 	s := &server{}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	srv := &http.Server{Addr: ":19448", Handler: custodyRoutes(s, s.authenticate), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 110 * time.Second, IdleTimeout: 30 * time.Second}
-	go s.runAgentCustodyExpiry(ctx)
+	go s.runAgentCustodyExpiry(independentEnrollment(ctx))
 	done := make(chan struct{})
 	go func() {
 		<-ctx.Done()
@@ -80,4 +82,16 @@ func main() {
 		log.Fatal(err)
 	}
 	<-done
+}
+
+func validLegacyExclusions(targets []agentCustodyBoundary) bool {
+	seen := map[string]bool{}
+	for _, b := range targets {
+		t := b.Target
+		if !organizationUser.MatchString(t.UID) || seen[t.UID] || !organizationUser.MatchString(t.UserID) || t.Email == "" || t.SandboxID == "" {
+			return false
+		}
+		seen[t.UID] = true
+	}
+	return len(seen) > 0
 }
