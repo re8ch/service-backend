@@ -11,6 +11,7 @@ rules:
   resourceNames:
   - centurion-aurora-mail
   - centurion-eclipse-mail
+  - centurion-eclipse-r1-mail
   - centurion-magnetar-mail
   - centurion-nebula-mail
   - centurion-pulsar-mail

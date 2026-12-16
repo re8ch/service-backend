@@ -7,7 +7,7 @@ exact profiles include:
 - `tenant-plugin-route`: creates only the reviewed
   `HTTPRoute/tenant-infrastructure/tenant-plugin-mcp` before the steady-state
   `requireExisting` domain contracts adopt it;
-- `mailbox-adoption-read`: only `get` on the ten Centurion and three dedicated test mailbox
+- `mailbox-adoption-read`: only `get` on the eleven Centurion and three dedicated test mailbox
   TenantServiceInstances in `re8ch-default`, for the `tenant-api` ServiceAccount;
 
 - `pg-re8ch-exact-access`: the exact release state ConfigMap and the exact
