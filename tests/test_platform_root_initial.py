@@ -21,7 +21,7 @@ def test_fixed_initial_profile_roundtrip(profile, tmp_path):
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -370,3 +370,18 @@ def test_oauth_repair_grant_is_bounded(monkeypatch):
     monkeypatch.setattr(initial.yaml, 'safe_load_all', lambda _: [docs['Role'], docs['RoleBinding']])
     with pytest.raises(ValueError, match='approved scope'):
         initial.objects(profile)
+
+
+def test_receipt_writer_requires_live_restricted_admission():
+    live = {d['kind']: d for d in initial.objects('initial-receipt-namespace') if d['kind'] != 'ConfigMap'}
+    for kind, doc in live.items():
+        doc['metadata']['uid'] = kind
+    live['Namespace']['status'] = {'phase': 'Active'}
+    policy = live['ValidatingAdmissionPolicy']['spec']
+    policy['matchConstraints'].update(matchPolicy='Equivalent', namespaceSelector={}, objectSelector={})
+    executor = SimpleNamespace(command=lambda cmd: SimpleNamespace(stdout=json.dumps(live[cmd[2]])))
+    assert initial.receipt_boundary(executor) == {kind: kind for kind in live}
+    policy['matchConstraints']['objectSelector'] = {'matchLabels': {'optional': 'true'}}
+    with pytest.raises(ValueError, match='admission policy differs'):
+        initial.receipt_boundary(executor)
+    assert initial.contract('initial-receipt-writer')['spec']['authorization']['forceConflictObjects'] == []
