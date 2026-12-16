@@ -355,6 +355,7 @@ def test_customer_migration_grant_is_bounded(monkeypatch):
 @pytest.mark.parametrize('profile,namespace,resource_names', [
     ('initial-oauth-client-repair', 'supabase-identity', ['supabase-oauth-client-type-v1']),
     ('initial-agent-channel-access', 'supabase-identity', ['supabase-tenant-agent-channel-v1']),
+    ('initial-eighti-publish-access', 'supabase-pg-re8ch', ['billing-catalog-eighti-meta-v1']),
     ('initial-billing-provider-access', 'supabase-pg-re8ch', ['billing-catalog-provider-v1', 'billing-eighti-meta-v1']),
 ])
 def test_migration_grant_is_bounded(monkeypatch, profile, namespace, resource_names):
