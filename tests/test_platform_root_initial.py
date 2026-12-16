@@ -352,21 +352,22 @@ def test_customer_migration_grant_is_bounded(monkeypatch):
         initial.objects(profile)
 
 
-@pytest.mark.parametrize('profile,resource_name', [
-    ('initial-oauth-client-repair', 'supabase-oauth-client-type-v1'),
-    ('initial-agent-channel-access', 'supabase-tenant-agent-channel-v1'),
+@pytest.mark.parametrize('profile,namespace,resource_names', [
+    ('initial-oauth-client-repair', 'supabase-identity', ['supabase-oauth-client-type-v1']),
+    ('initial-agent-channel-access', 'supabase-identity', ['supabase-tenant-agent-channel-v1']),
+    ('initial-billing-provider-access', 'supabase-pg-re8ch', ['billing-catalog-provider-v1', 'billing-eighti-meta-v1']),
 ])
-def test_migration_grant_is_bounded(monkeypatch, profile, resource_name):
+def test_migration_grant_is_bounded(monkeypatch, profile, namespace, resource_names):
     docs = {doc['kind']: doc for doc in initial.objects(profile)}
     assert set(docs) == {'Role', 'RoleBinding', 'ConfigMap'}
-    assert all(d['metadata']['namespace'] == 'supabase-identity' for d in docs.values())
+    assert all(d['metadata']['namespace'] == namespace for d in docs.values())
     assert docs['RoleBinding']['subjects'] == [{
         'kind': 'Group', 'apiGroup': 'rbac.authorization.k8s.io',
         'name': 're8ch:release-executor:identity-access'}]
     assert docs['RoleBinding']['roleRef']['name'] == docs['Role']['metadata']['name']
     assert docs['Role']['rules'] == [
         {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch'],
-         'resourceNames': [resource_name]}
+         'resourceNames': resource_names}
         for group, resource in [('', 'configmaps'), ('batch', 'jobs')]]
     assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
     docs['Role']['rules'][0]['verbs'].append('delete')
