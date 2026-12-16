@@ -93,6 +93,8 @@ jobs:
           python -m pytest -q tests/test_k6_contracts.py tests/test_k6_summary.py
       - name: Load k6 script without executing production probes
         run: |
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/public-docker.XXXXXXXX")
           docker run --rm --network none \
             --env PROBE_VANTAGE=external --env PROBE_CADENCE=all \
             --volume "$PWD/clusters/re8ch/components/synthetic-monitoring:/work:ro" \
