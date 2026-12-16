@@ -355,6 +355,7 @@ def test_customer_migration_grant_is_bounded(monkeypatch):
 @pytest.mark.parametrize('profile,namespace,resource_names', [
     ('initial-oauth-client-repair', 'supabase-identity', ['supabase-oauth-client-type-v1']),
     ('initial-agent-channel-access', 'supabase-identity', ['supabase-tenant-agent-channel-v1']),
+    ('initial-eighti-publish-access', 'supabase-pg-re8ch', ['billing-catalog-eighti-meta-v1', 'billing-catalog-provider-v1', 'billing-eighti-meta-v1']),
     ('initial-billing-provider-access', 'supabase-pg-re8ch', ['billing-catalog-provider-v1', 'billing-eighti-meta-v1']),
 ])
 def test_migration_grant_is_bounded(monkeypatch, profile, namespace, resource_names):
@@ -366,7 +367,7 @@ def test_migration_grant_is_bounded(monkeypatch, profile, namespace, resource_na
         'name': 're8ch:release-executor:identity-access'}]
     assert docs['RoleBinding']['roleRef']['name'] == docs['Role']['metadata']['name']
     assert docs['Role']['rules'] == [
-        {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch'],
+        {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch', 'create'] if profile == 'initial-eighti-publish-access' else ['get', 'patch'],
          'resourceNames': resource_names}
         for group, resource in [('', 'configmaps'), ('batch', 'jobs')]]
     assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
