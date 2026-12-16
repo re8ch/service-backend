@@ -27,6 +27,7 @@ PROFILES = {
     'initial-receipt-namespace': ('agent-receipts-namespace.yaml', 'tenant-infrastructure'),
     'initial-receipt-writer': ('agent-receipts.yaml', 're8ch-agent-receipts'),
     'initial-harbor-membership-access': ('harbor-membership-access.yaml', 'supabase-identity'),
+    'initial-eighti-install-input': ('eighti-install-input.yaml', 'supabase-pg-re8ch'),
     'initial-eighti-publish-access': ('eighti-publish-access.yaml', 'supabase-pg-re8ch'),
     'initial-billing-provider-access': ('billing-provider-access.yaml', 'supabase-pg-re8ch'),
     'initial-agent-channel-access': ('agent-channel-access.yaml', 'supabase-identity'),
@@ -84,7 +85,7 @@ R3_PROFILE='initial-cube-network-activation-r3-access'
 EVENT_STATE_PROFILE='initial-agent-event-route-state'
 PUMP_CUSTODY_PROFILE='initial-agent-town-pump-custody-access'
 PUMP_EGRESS_PROFILE='initial-agent-town-pump-api-egress'
-EXACT_APPROVALS={'initial-harbor-membership-access':'issue://re8ch/service-backend/5237','initial-eighti-publish-access':'issue://re8ch/service-backend/5231','initial-billing-provider-access':'issue://re8ch/service-backend/5227','initial-agent-channel-access':'issue://re8ch/service-backend/5217','initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
+EXACT_APPROVALS={'initial-eighti-install-input':'issue://re8ch/service-backend/5250','initial-harbor-membership-access':'issue://re8ch/service-backend/5237','initial-eighti-publish-access':'issue://re8ch/service-backend/5231','initial-billing-provider-access':'issue://re8ch/service-backend/5227','initial-agent-channel-access':'issue://re8ch/service-backend/5217','initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
 
 EXACT_APPROVALS.update(dict.fromkeys(receiver.PROFILES, 'issue://re8ch/service-backend/5175'))
 EXACT_APPROVALS.update({name: 'issue://re8ch/service-backend/4665' for name in RUNTIME_PROFILES})
@@ -266,6 +267,10 @@ def objects(profile):
                   for kind in ('Role','RoleBinding')}
         if digest(canonical(sorted(docs,key=object_identity)))!='sha256:8ff38a9585aa1c23dba1add3e5b918b798300e8a585c2d3c8e001f782520734b':
             raise ValueError('customer migration grant differs from approved scope')
+    elif profile=='initial-eighti-install-input':
+        expected={'core/ConfigMap/supabase-pg-re8ch/billing-eighti-install-input-v1'}
+        if digest(canonical(docs))!='sha256:1cb68f5a991daa6d0bf2b3ff1e0aaf623da0728096a40374d7b100990bbae47d':
+            raise ValueError('8i installation identity differs from reviewed installation')
     elif profile=='initial-eighti-publish-access':
         expected={'rbac.authorization.k8s.io/'+kind+'/supabase-pg-re8ch/customer-eighti-publish-access'
                   for kind in ('Role','RoleBinding')}
