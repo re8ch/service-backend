@@ -6,6 +6,18 @@ import (
 	"net/http"
 )
 
+// Only the independent receiver sets this marker, never an HTTP caller.
+// Its configured targets belong to the existing writer and are exclusions.
+type ordinaryEnrollmentOnly struct{}
+
+func independentEnrollment(ctx context.Context) context.Context {
+	return context.WithValue(ctx, ordinaryEnrollmentOnly{}, true)
+}
+
+func independentReceiver(ctx context.Context) bool {
+	return ctx.Value(ordinaryEnrollmentOnly{}) == true
+}
+
 const custodyInstances = "/apis/tenancy.re8ch.com/v1alpha1/namespaces/re8ch-default/tenantserviceinstances"
 
 // Only ordinary UserHub sessions can opt into dynamic discovery. Admin-owner,
@@ -68,4 +80,16 @@ func discoverOrdinaryBoundary(ctx context.Context, t agentCustodyTarget, configu
 		return agentCustodyBoundary{}, bad
 	}
 	return b, nil
+}
+
+// A receiver must never acquire write access to unrelated tenant ConfigMaps.
+func receiptNamespace(ctx context.Context) string {
+	if independentReceiver(ctx) {
+		return "re8ch-agent-receipts"
+	}
+	return "re8ch-default"
+}
+
+func receiptCollection(ctx context.Context) string {
+	return "/api/v1/namespaces/" + receiptNamespace(ctx) + "/configmaps"
 }
