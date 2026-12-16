@@ -24,6 +24,8 @@ REGISTRY = 'ghcr.io/re8ch/service-backend-release/platform-root-'
 
 from independent_runtime_bootstrap import PROFILES as INDEPENDENT_RUNTIME_PROFILES
 PROFILES += tuple(INDEPENDENT_RUNTIME_PROFILES)
+from receiver_initial import PROFILES as RECEIVER_PROFILES
+PROFILES += tuple(RECEIVER_PROFILES)
 
 
 def bindings(profile, digest, revision, publisher_run):

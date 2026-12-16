@@ -36,6 +36,8 @@ PUBLICATION_PROFILES = tuple(PROFILES) + ('initial-identity-supplier-transfer','
 
 from independent_runtime_bootstrap import PROFILES as INDEPENDENT_RUNTIME_PROFILES
 PUBLICATION_PROFILES += tuple(INDEPENDENT_RUNTIME_PROFILES)
+from receiver_initial import PROFILES as RECEIVER_PROFILES
+PUBLICATION_PROFILES += tuple(RECEIVER_PROFILES)
 
 
 def source(profile: str) -> list[dict]:
