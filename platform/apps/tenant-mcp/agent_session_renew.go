@@ -37,7 +37,7 @@ func (s *server) agentSessionRenewCustody(ctx context.Context, actor identity, i
 	if actor.Service || in.Target.Action != "renew" || in.Target.Key == "" || len(in.Target.Key) > 128 || (in.Target.LoginMethod != "" && in.Target.LoginMethod != "one-time-link") {
 		return agentCustodyReceipt{}, bad
 	}
-	path := "/api/v1/namespaces/re8ch-default/configmaps/agent-session-" + in.Target.UID
+	path := receiptCollection(ctx) + "/agent-session-" + in.Target.UID
 	current, err := agentCustodyKube(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return agentCustodyReceipt{}, bad
