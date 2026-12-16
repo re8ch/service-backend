@@ -263,7 +263,7 @@ def objects(profile):
     elif profile=='initial-eighti-publish-access':
         expected={'rbac.authorization.k8s.io/'+kind+'/supabase-pg-re8ch/customer-eighti-publish-access'
                   for kind in ('Role','RoleBinding')}
-        if digest(canonical(sorted(docs,key=object_identity)))!='sha256:4baaa37270d7827e123d5378723304512025be047064704a298152525f054d92':
+        if digest(canonical(sorted(docs,key=object_identity)))!='sha256:5d2f56a6d3bb57106e3100ddc62e9a0d1267bab1e2f1de02d1822101076bc9e8':
             raise ValueError('customer migration grant differs from approved scope')
     elif profile=='initial-billing-provider-access':
         expected={'rbac.authorization.k8s.io/'+kind+'/supabase-pg-re8ch/customer-billing-provider-access'

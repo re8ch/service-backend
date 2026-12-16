@@ -9,7 +9,7 @@ spec:
     namespace: supabase-pg-re8ch
   source:
     renderer: kustomize
-    revision: sha256:bac32614a8ba94af5a8134106b53b3a0a6307484cc615e4cdea78c4010b62ecc
+    revision: sha256:9c0df9b0c7a96ac49573fc07a5d6698e7e02a130f5fc8aa1a1b06caa220d1af6
     repository: re8ch/service-backend
     path: operations/releases/platform-root-seed/eighti-publish-access.yaml
   provenance:

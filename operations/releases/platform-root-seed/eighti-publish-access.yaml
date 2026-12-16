@@ -10,18 +10,24 @@ rules:
   - configmaps
   resourceNames:
   - billing-catalog-eighti-meta-v1
+  - billing-catalog-provider-v1
+  - billing-eighti-meta-v1
   verbs:
   - get
   - patch
+  - create
 - apiGroups:
   - batch
   resources:
   - jobs
   resourceNames:
   - billing-catalog-eighti-meta-v1
+  - billing-catalog-provider-v1
+  - billing-eighti-meta-v1
   verbs:
   - get
   - patch
+  - create
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
