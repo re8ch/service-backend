@@ -330,3 +330,23 @@ def test_installation_verifier_has_no_operator_or_issuance_rights():
                                     'name': 'biziops-installation-reviewer'}]
     assert binding['roleRef'] == {'kind': 'ClusterRole', 'apiGroup': 'rbac.authorization.k8s.io',
                                   'name': by_kind['ClusterRole']['metadata']['name']}
+
+
+def test_customer_migration_grant_is_bounded(monkeypatch):
+    profile = 'initial-tenant-agent-migrations'
+    docs = {doc['kind']: doc for doc in initial.objects(profile)}
+    assert set(docs) == {'Role', 'RoleBinding', 'ConfigMap'}
+    assert all(d['metadata']['namespace'] == 'supabase-identity' for d in docs.values())
+    assert docs['RoleBinding']['subjects'] == [{
+        'kind': 'Group', 'apiGroup': 'rbac.authorization.k8s.io',
+        'name': 're8ch:release-executor:identity-access'}]
+    assert docs['RoleBinding']['roleRef']['name'] == docs['Role']['metadata']['name']
+    assert docs['Role']['rules'] == [
+        {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch'],
+         'resourceNames': ['supabase-tenant-agent-directory-v1', 'supabase-tenant-agent-grants-v1']}
+        for group, resource in [('', 'configmaps'), ('batch', 'jobs')]]
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
+    docs['Role']['rules'][0]['verbs'].append('delete')
+    monkeypatch.setattr(initial.yaml, 'safe_load_all', lambda _: [docs['Role'], docs['RoleBinding']])
+    with pytest.raises(ValueError, match='approved scope'):
+        initial.objects(profile)
