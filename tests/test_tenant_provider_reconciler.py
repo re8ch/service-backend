@@ -209,6 +209,7 @@ def test_litellm_reconcile_stores_key_and_publishes_only_opaque_reference(monkey
             self.teams = []
             self.generated = []
             self.blocked = []
+        def verify_key_models(self, key, models): assert key == "sk-opaque-provider-material"
         def ensure_team(self, team_id, tenant, models, tpm_limit):
             self.teams.append((team_id, tenant, models, tpm_limit))
         def generate_key(self, team_id, tenant, models, token_budget, concurrency, expires_at):
@@ -1709,3 +1710,35 @@ def test_project_observer_checks_live_scope_and_quota(fault, monkeypatch):
     else:
         with pytest.raises(PermissionError):
             provider.reconcile_harbor_robot(kube, item, client)
+
+
+@pytest.mark.parametrize("change", ["valid", "missing", "blocked", "other", "unpublished", "ungranted", "wildcard"])
+def test_native_model_admission_requires_publication_and_tenant_team(change):
+    client = provider.LiteLLMAdmin("https://example.invalid", "admin-fixture")
+    model = "example-v2"
+    team = {"team_id": "re8ch-acme", "metadata": {"tenant_ref": "other" if change == "other" else "acme",
+            "managed_by": "re8ch-tenant-provider"}, "blocked": change == "blocked",
+            "models": {"wildcard": ["*"], "ungranted": []}.get(change, [model])}
+    client.get = lambda path, query: {
+        "/team/info": None if change == "missing" else {"team_info": team},
+        "/v1/models": {"data": [] if change == "unpublished" else [{"id": model}]},
+    }[path]
+    client.request = lambda *_: pytest.fail("must not modify team grants")
+    if change == "valid":
+        client.ensure_team("re8ch-acme", "acme", [model], 1000)
+    else:
+        with pytest.raises(PermissionError):
+            client.ensure_team("re8ch-acme", "acme", [model], 1000)
+
+
+def test_model_visibility_uses_only_virtual_key():
+    import io
+
+    def opener(req, timeout):
+        assert req.get_header("Authorization") == "Bearer virtual-fixture"
+        return io.BytesIO(b'{"data":[{"id":"example-v2"}]}')
+
+    client = provider.LiteLLMAdmin("https://example.invalid", "admin-fixture", opener)
+    client.verify_key_models("virtual-fixture", ["example-v2"])
+    with pytest.raises(PermissionError):
+        client.verify_key_models("virtual-fixture", ["other"])
