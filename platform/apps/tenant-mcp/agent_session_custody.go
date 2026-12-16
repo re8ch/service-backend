@@ -199,7 +199,7 @@ func (s *server) agentSessionCustody(ctx context.Context, actor identity, in age
 		return agentCustodyReceipt{}, bad
 	}
 	name := "agent-session-" + in.Target.UID
-	path := "/api/v1/namespaces/re8ch-default/configmaps/" + name
+	path := receiptCollection(ctx) + "/" + name
 	current, getErr := agentCustodyKube(ctx, http.MethodGet, path, nil)
 	var record agentCustodyRecord
 	if getErr != nil {
@@ -234,7 +234,7 @@ func (s *server) agentSessionCustody(ctx context.Context, actor identity, in age
 		receipt.State = "reserved"
 		record = agentCustodyRecord{Target: in.Target, Actor: actor.Subject, Receipt: receipt}
 		data, _ := json.Marshal(record)
-		_, err := agentCustodyKube(ctx, http.MethodPost, "/api/v1/namespaces/re8ch-default/configmaps", map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": name, "namespace": "re8ch-default", "labels": map[string]string{"app.kubernetes.io/managed-by": "agent-session-custody"}}, "data": map[string]string{"record": string(data)}})
+		_, err := agentCustodyKube(ctx, http.MethodPost, receiptCollection(ctx), map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": name, "namespace": receiptNamespace(ctx), "labels": map[string]string{"app.kubernetes.io/managed-by": "agent-session-custody"}}, "data": map[string]string{"record": string(data)}})
 		return receipt, err
 	case "seal", "revoke":
 		if getErr != nil || record.Actor != actor.Subject || record.Target.Key != in.Target.Key || record.Receipt.PlanHash != receipt.PlanHash || !record.Receipt.Expires.Equal(receipt.Expires) || record.Receipt.Ref != receipt.Ref {

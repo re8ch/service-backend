@@ -88,3 +88,16 @@ func TestStandaloneCustodyExpiryOwnership(t *testing.T) {
 		t.Fatal("overlapping expiry ownership")
 	}
 }
+
+func TestStandaloneCustodyReceiptIsolation(t *testing.T) {
+	legacy := context.Background()
+	isolated := independentEnrollment(legacy)
+	for _, ctx := range []context.Context{isolated, context.WithoutCancel(isolated)} {
+		if receiptCollection(ctx) != "/api/v1/namespaces/re8ch-agent-receipts/configmaps" {
+			t.Fatal("wrong receipt collection")
+		}
+	}
+	if receiptCollection(legacy) != "/api/v1/namespaces/re8ch-default/configmaps" {
+		t.Fatal("legacy collection changed")
+	}
+}

@@ -81,3 +81,15 @@ func discoverOrdinaryBoundary(ctx context.Context, t agentCustodyTarget, configu
 	}
 	return b, nil
 }
+
+// A receiver must never acquire write access to unrelated tenant ConfigMaps.
+func receiptNamespace(ctx context.Context) string {
+	if independentReceiver(ctx) {
+		return "re8ch-agent-receipts"
+	}
+	return "re8ch-default"
+}
+
+func receiptCollection(ctx context.Context) string {
+	return "/api/v1/namespaces/" + receiptNamespace(ctx) + "/configmaps"
+}

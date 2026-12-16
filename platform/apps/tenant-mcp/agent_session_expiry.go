@@ -49,7 +49,7 @@ func (s *server) runAgentCustodyExpiry(ctx context.Context) {
 	}
 }
 func (s *server) expireAgentCustody(ctx context.Context, uid string, now time.Time) error {
-	value, err := agentCustodyKube(ctx, http.MethodGet, "/api/v1/namespaces/re8ch-default/configmaps/agent-session-"+uid, nil)
+	value, err := agentCustodyKube(ctx, http.MethodGet, receiptCollection(ctx)+"/agent-session-"+uid, nil)
 	if err != nil {
 		var status kubeResponseError
 		if errors.As(err, &status) && status.Status == 404 {
