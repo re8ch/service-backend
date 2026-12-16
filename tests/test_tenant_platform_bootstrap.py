@@ -321,7 +321,7 @@ def test_mailbox_adoption_grant_is_exact_and_read_only():
     assert role['rules'] == [{'apiGroups': ['tenancy.re8ch.com'],
         'resources': ['tenantserviceinstances'],
         'resourceNames': [
-            'centurion-aurora-mail', 'centurion-eclipse-mail',
+            'centurion-aurora-mail', 'centurion-eclipse-mail', 'centurion-eclipse-r1-mail',
             'centurion-magnetar-mail', 'centurion-nebula-mail',
             'centurion-pulsar-mail', 'centurion-quasar-mail',
             'centurion-redshift-mail', 'centurion-solaris-mail',
