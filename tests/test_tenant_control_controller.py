@@ -196,7 +196,9 @@ def test_model_gateway_provider_contract_is_bounded(monkeypatch):
     assert value["models"] == ["deepseek-v4-flash", "kimi-k2-5"]
     assert value["tokenBudget"] == 50_000
     for change, message in [
-        ({"models": ["unpublished"]}, "allowlist"),
+        ({"models": ["*"]}, "allowlist"),
+        ({"models": ["all-team-models"]}, "allowlist"),
+        ({"models": [None]}, "allowlist"),
         ({"tokenBudget": 999}, "tokenBudget"),
         ({"concurrency": 33}, "concurrency"),
         ({"expiresAt": (now + timedelta(days=91)).isoformat().replace("+00:00", "Z")}, "90 days"),

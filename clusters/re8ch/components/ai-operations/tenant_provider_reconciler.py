@@ -278,15 +278,35 @@ class LiteLLMAdmin:
             raise RuntimeError("LiteLLM API returned an invalid response")
         return value
 
+    def verify_key_models(self, key: str, models: list[str]) -> None:
+        scoped = LiteLLMAdmin(self.base_url, key, self.opener)
+        inventory = scoped.get("/v1/models", {}) or {}
+        visible = {item.get("id") for item in inventory.get("data", []) if isinstance(item, dict)}
+        if not set(models).issubset(visible):
+            raise PermissionError("Model grant is not effective for this virtual key")
+
     def ensure_team(self, team_id: str, tenant: str, models: list[str], tpm_limit: int) -> None:
-        if self.get("/team/info", {"team_id": team_id}) is None:
+        inventory = self.get("/v1/models", {}) or {}
+        published = {item.get("id") for item in inventory.get("data", []) if isinstance(item, dict)}
+        if not set(models).issubset(published):
+            raise PermissionError("Requested model is not published by LiteLLM")
+        info = self.get("/team/info", {"team_id": team_id})
+        if info is None:
+            # Preserve bootstrap for legacy plans. Never self-grant additional models.
+            if not set(models).issubset({"deepseek-v4-flash", "kimi-k2-5"}):
+                raise PermissionError("An existing LiteLLM team grant is required")
             self.request("/team/new", {"team_id": team_id, "team_alias": "RE8CH " + tenant,
                                         "models": models, "tpm_limit": tpm_limit,
                                         "metadata": {"tenant_ref": tenant, "managed_by": "re8ch-tenant-provider"}})
-        else:
-            self.request("/team/update", {"team_id": team_id, "team_alias": "RE8CH " + tenant,
-                                           "models": models, "tpm_limit": tpm_limit,
-                                           "metadata": {"tenant_ref": tenant, "managed_by": "re8ch-tenant-provider"}})
+            return
+        team = info.get("team_info") or {}
+        metadata = team.get("metadata") or {}
+        granted = team.get("models")
+        if (team.get("team_id") != team_id or metadata.get("tenant_ref") != tenant
+                or metadata.get("managed_by") != "re8ch-tenant-provider" or team.get("blocked")
+                or not isinstance(granted, list) or not set(models).issubset(granted)):
+            raise PermissionError("Requested models require an active tenant team grant")
+        # Reconciliation of one instance must not rewrite shared team grants or limits.
 
     def generate_key(self, team_id: str, tenant: str, models: list[str], token_budget: int,
                      concurrency: int, expires_at: str) -> str:
@@ -682,6 +702,10 @@ def reconcile_litellm(kube, instance: dict[str, Any], client: LiteLLMAdmin) -> d
         labels = secret.get("metadata", {}).get("labels", {})
         if labels.get("credentials.re8ch.com/tenant") != tenant or labels.get("credentials.re8ch.com/provider") != "litellm":
             raise PermissionError("managed LiteLLM credential ownership does not match")
+        data = secret.get("data") or {}
+        if base64.b64decode(data["team_id"], validate=True).decode() != team_id:
+            raise PermissionError("managed LiteLLM credential team does not match")
+        key = base64.b64decode(data["key"], validate=True).decode()
     except urllib.error.HTTPError as exc:
         if exc.code != 404:
             raise
@@ -699,6 +723,7 @@ def reconcile_litellm(kube, instance: dict[str, Any], client: LiteLLMAdmin) -> d
             if create_exc.code != 409:
                 raise
             return reconcile_litellm(kube, instance, client)
+    client.verify_key_models(key, parameters["models"])
     return {"accessRef": reference, "teamRef": "team://litellm/" + team_id,
             "models": parameters["models"], "tokenBudget": parameters["tokenBudget"],
             "concurrency": parameters["concurrency"], "expiresAt": parameters["expiresAt"],

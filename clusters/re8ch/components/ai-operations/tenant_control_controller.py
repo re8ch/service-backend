@@ -764,10 +764,11 @@ def provider_service_spec(tenant_ref, name, request):
         if set(parameters) - {"models", "tokenBudget", "concurrency", "expiresAt"}:
             raise PermissionError("Model gateway parameters are not published")
         models = parameters.get("models")
-        allowed_models = {"deepseek-v4-flash", "kimi-k2-5"}
-        if (not isinstance(models, list) or not 1 <= len(models) <= len(allowed_models)
-                or any(model not in allowed_models for model in models)):
-            raise PermissionError("Model gateway models must be a non-empty published allowlist")
+        # The provider checks published inventory and team grants before issuing a key.
+        if (not isinstance(models, list) or not 1 <= len(models) <= 100
+                or any(not isinstance(model, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}", model)
+                       or model in {"all-team-models", "all-proxy-models"} for model in models)):
+            raise PermissionError("Model gateway models must be a bounded exact allowlist")
         budget = parameters.get("tokenBudget")
         concurrency = parameters.get("concurrency", 2)
         if type(budget) is not int or not 1_000 <= budget <= 100_000_000:
