@@ -21,7 +21,7 @@ SERVICE_LOCKS = {
 ACCESS_LOCKS = {
     'credential-broker': 'sha256:a15c26ae2d5999e8d5a494f9f3ce577f104e77cd2006d5ea455750957cbe8d7b',
     'cube-trial': 'sha256:22cf6426c9d2d6cb283e759f3782af1f5f39924980c79d428a1699edc1487812',
-    'tenant-infrastructure': 'sha256:6123ddbd2a2b5064d03887cda912b5c568c2ec946a50c4d0bbf3021ed6866848',
+    'tenant-infrastructure': 'sha256:c2a2be7c0f23868c20865bee1294cc857ca4189ad1f31e36cb6aca73c33b86ba',
 }
 
 

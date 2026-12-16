@@ -9,7 +9,7 @@ spec:
     namespace: tenant-infrastructure
   source:
     renderer: kustomize
-    revision: sha256:0adc3381faddf1a814087c20066ee9d52c7b584ddf56e59786f19501ed37deae
+    revision: sha256:75504e2d8c05d2c1a04a6d56a7bc06a6be2b3f377a237cd040626a6e2d06b687
     repository: re8ch/service-backend
     path: operations/releases/tenant-platform-bootstrap/session-custody/access.yaml
   provenance:

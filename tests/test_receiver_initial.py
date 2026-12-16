@@ -43,3 +43,15 @@ def test_receiver_inventory_rejects_drift(monkeypatch):
     docs.append({'metadata': {'namespace': 'default'}})
     with pytest.raises(ValueError, match='unexpected receiver namespace'):
         receiver.desired_objects('initial-receiver-runtime')
+
+
+def test_membership_resolver_only_uses_identity_read_replica():
+    policy, = [d for d in receiver.desired_objects('initial-receiver-runtime')
+               if d['kind'] == 'CiliumNetworkPolicy']
+    rules = [r for r in policy['spec']['egress'] if 'rest-ro' in str(r)]
+    assert rules == [{
+        'toEndpoints': [{'matchLabels': {
+            'k8s:io.kubernetes.pod.namespace': 'supabase-identity',
+            'k8s:app.kubernetes.io/component': 'rest-ro'}}],
+        'toPorts': [{'ports': [{'port': '3000', 'protocol': 'TCP'}]}],
+    }]
