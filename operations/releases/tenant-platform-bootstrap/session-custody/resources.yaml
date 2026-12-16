@@ -37,8 +37,6 @@ spec:
   podSelector:
     matchLabels: {app: session-custody}
   policyTypes: [Ingress, Egress]
-  ingress: []
-  egress: []
 ---
 apiVersion: v1
 kind: Service
@@ -56,8 +54,8 @@ metadata:
   name: session-custody
   namespace: tenant-infrastructure
 spec:
-  # The binary starts the expiry worker on boot. Only activate after transfer.
-  replicas: 0
+  # The standalone receiver excludes all legacy targets from its expiry worker.
+  replicas: 1
   strategy: {type: Recreate}
   selector:
     matchLabels: {app: session-custody}
@@ -72,7 +70,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
       - name: session-custody
-        image: ghcr.io/re8ch/session-custody@sha256:a124c9f5c1fa293ea01a327b0a6ebeaa1a8dcc4dd29f86484f1d944cf8a9da49
+        image: ghcr.io/re8ch/session-custody@sha256:2d40a2a4c852f58c33aad2a3b2400b91a7633ce3ce9153c9507300611665c134
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true

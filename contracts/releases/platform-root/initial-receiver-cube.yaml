@@ -1,0 +1,47 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-receiver-cube
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: cube-trial
+  source:
+    renderer: kustomize
+    revision: sha256:6c0f44799d7997c81d4d34557eefe87779cc2b3b2b99aab71774a03740421865
+    repository: re8ch/service-backend
+    path: operations/releases/tenant-platform-bootstrap/session-custody/access.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-receiver-cube
+    resources:
+    - core/ConfigMap
+    - networking.k8s.io/NetworkPolicy
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - session-custody-api
+    - session-custody-cube-proxy
+    - session-custody-source
+    - ssa-state-platform-root-initial-receiver-cube
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:f23bf7e0e04cc8da6615c2fd48d15857b79828227066139912659d98db11f59e
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
