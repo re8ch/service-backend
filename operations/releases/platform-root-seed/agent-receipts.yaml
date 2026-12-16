@@ -1,0 +1,30 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: re8ch-agent-receipts
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: session-custody-receipts
+  namespace: re8ch-agent-receipts
+rules:
+- apiGroups: [""]
+  resources: [configmaps]
+  verbs: [get, create, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: session-custody-receipts
+  namespace: re8ch-agent-receipts
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: session-custody-receipts
+subjects:
+- kind: ServiceAccount
+  name: session-custody
+  namespace: tenant-infrastructure
