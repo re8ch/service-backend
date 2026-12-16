@@ -38,7 +38,7 @@ func ordinarySessionBootstrap(ctx context.Context, id identity, in agentCustodyT
 		return nil, nil, errors.New("unsupported bootstrap action")
 	}
 	raw, _ := json.Marshal(in)
-	req, _ := http.NewRequestWithContext(ctx, "POST", "https://api.re8ch.com/auth/v2/agent-session/bootstrap", bytes.NewReader(raw))
+	req, _ := http.NewRequestWithContext(ctx, "POST", ordinaryBootstrapURL(ctx), bytes.NewReader(raw))
 	req.Header.Set("Authorization", "Bearer "+id.Token)
 	req.Header.Set("Content-Type", "application/json")
 	client := &http.Client{Timeout: 90 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -62,4 +62,13 @@ func ordinarySessionBootstrap(ctx context.Context, id identity, in agentCustodyT
 		return nil, nil, errors.New("unexpected custody state")
 	}
 	return nil, receipt, nil
+}
+
+// Only the dedicated receiver sets this context marker. The remote owner
+// rechecks administrator authority and chooses the callback independently.
+func ordinaryBootstrapURL(ctx context.Context) string {
+	if independentReceiver(ctx) {
+		return "https://api.re8ch.com/auth/v2/agent-session/independent-bootstrap"
+	}
+	return "https://api.re8ch.com/auth/v2/agent-session/bootstrap"
 }
