@@ -54,6 +54,8 @@ PROFILES = {
     'initial-user-hub-access': ('user-hub-runtime-access.yaml', 'auth'),
     'initial-projection-controller': ('release-projection-controller-bootstrap.yaml', 'api-conformance-system'),
 }
+import receiver_initial as receiver
+PROFILES.update(receiver.PROFILES)
 from independent_runtime_bootstrap import PROFILES as RUNTIME_PROFILES
 PROFILES.update({name: ('independent_runtime_bootstrap.py', namespace) for name, namespace in RUNTIME_PROFILES.items()})
 
@@ -80,6 +82,7 @@ PUMP_CUSTODY_PROFILE='initial-agent-town-pump-custody-access'
 PUMP_EGRESS_PROFILE='initial-agent-town-pump-api-egress'
 EXACT_APPROVALS={'initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
 
+EXACT_APPROVALS.update(dict.fromkeys(receiver.PROFILES, 'issue://re8ch/service-backend/5175'))
 EXACT_APPROVALS.update({name: 'issue://re8ch/service-backend/4665' for name in RUNTIME_PROFILES})
 
 def egress_namespace(executor,expected=None):
@@ -212,7 +215,9 @@ def objects(profile):
     if profile not in PROFILES:
         raise ValueError('unknown fixed initial profile')
     filename, namespace = PROFILES[profile]
-    if profile in RUNTIME_PROFILES:
+    if profile in receiver.PROFILES:
+        docs=receiver.desired_objects(profile)
+    elif profile in RUNTIME_PROFILES:
         from independent_runtime_bootstrap import desired_objects
         docs=desired_objects(profile)
     elif profile==METADATA_PROFILE:
@@ -234,7 +239,9 @@ def objects(profile):
         docs = [d for d in yaml.safe_load_all((ROOT/'operations/releases/platform-root-seed'/filename).read_text()) if d]
     if profile=='initial-conformance-crd-handoff':
         docs=[d for d in docs if d['kind']=='CustomResourceDefinition' and d['metadata']['name']=='apiconformanceruns.conformance.re8ch.com']
-    if profile in RUNTIME_PROFILES:
+    if profile in receiver.PROFILES:
+        expected={object_identity(d) for d in docs}
+    elif profile in RUNTIME_PROFILES:
         from independent_runtime_bootstrap import desired_objects
         expected={object_identity(d) for d in desired_objects(profile)}
     elif profile==METADATA_PROFILE:
@@ -375,10 +382,12 @@ def contract(profile):
                                          else 're8ch-release/platform-root-'+profile),
             'resources':sorted({object_identity(d).split('/')[0]+'/'+d['kind'] for d in docs}),
             'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile in {'initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-cube-egress-maintenance-access',ACTIVATION_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE},'requireExisting':False,
-            'forceConflictObjects':[object_identity(d) for d in docs if (d['kind']=='Role' and profile not in WORKER_PROFILES|{ROUTE_PROFILE,ACTIVATION_PROFILE,METADATA_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE,PUMP_CUSTODY_PROFILE,EVENT_STATE_PROFILE,'initial-receipt-writer','initial-tenant-agent-migrations','initial-oauth-client-repair'}) or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY) or (profile=='initial-agent-town-codex-access' and object_identity(d)==SUPERVISOR_BINDING)]},
+            'forceConflictObjects':[object_identity(d) for d in docs if (d['kind']=='Role' and profile not in WORKER_PROFILES|set(receiver.PROFILES)|{ROUTE_PROFILE,ACTIVATION_PROFILE,METADATA_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE,PUMP_CUSTODY_PROFILE,EVENT_STATE_PROFILE,'initial-receipt-writer','initial-tenant-agent-migrations','initial-oauth-client-repair'}) or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY) or (profile=='initial-agent-town-codex-access' and object_identity(d)==SUPERVISOR_BINDING)]},
         'inventory':{'digest':digest(canonical([object_identity(d) for d in docs]))},
         'lifecycle':{'prune':False,'healthTimeoutSeconds':300,'protectedKinds':['Namespace','Secret','PersistentVolumeClaim'],
                      'deletionAllowlist':[]}}}
+    if profile in receiver.PROFILES:
+        result['spec']['source']['path']=receiver.SOURCE+'/'+receiver.PROFILES[profile][0]
     if profile in RUNTIME_PROFILES:
         from independent_runtime_bootstrap import INVENTORY
         result['spec']['source']['path']='operations/releases/independent_runtime_bootstrap.py'
