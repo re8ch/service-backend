@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
@@ -99,5 +100,31 @@ func TestStandaloneCustodyReceiptIsolation(t *testing.T) {
 	}
 	if receiptCollection(legacy) != "/api/v1/namespaces/re8ch-default/configmaps" {
 		t.Fatal("legacy collection changed")
+	}
+}
+
+func TestStandaloneCustodyInventorySource(t *testing.T) {
+	original := agentCustodyKube
+	defer func() { agentCustodyKube = original }()
+	const key = "AGENT_SESSION_CUSTODY_TARGETS"
+	t.Setenv(key, "")
+	value := `[{"target":{"runtimeUID":"11111111-2222-4333-8444-555555555555","userId":"11111111-2222-4333-8444-555555555556","expectedEmail":"agent@example.org","providerSandboxId":"cube-a"}}]`
+	env := map[string]any{"name": key, "value": value}
+	container := map[string]any{"name": "runtime", "env": []any{env}}
+	agentCustodyKube = func(_ context.Context, method, path string, payload any) (map[string]any, error) {
+		if method != "GET" || path != "/apis/apps/v1/namespaces/tenant-infrastructure/deployments/tenant-api" || payload != nil {
+			t.Fatal("unexpected inventory operation")
+		}
+		pod := map[string]any{"containers": []any{container}}
+		return map[string]any{"spec": map[string]any{"template": map[string]any{"spec": pod}}}, nil
+	}
+	if loadLegacyInventory(context.Background()) != nil || os.Getenv(key) != value {
+		t.Fatal("inventory unavailable")
+	}
+	for _, bad := range []any{[]any{}, []any{env, env}, []any{map[string]any{"name": key, "value": "[]"}}} {
+		container["env"] = bad
+		if loadLegacyInventory(context.Background()) == nil {
+			t.Fatal("unsafe exclusion source")
+		}
 	}
 }

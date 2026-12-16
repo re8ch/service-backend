@@ -61,6 +61,14 @@ func custodyRoutes(s *server, authenticate func(context.Context, string, string)
 }
 
 func main() {
+	if os.Getenv("CUSTODY_EXCLUSIONS_SOURCE") == "tenant-api" {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		err := loadLegacyInventory(ctx)
+		cancel()
+		if err != nil {
+			log.Fatal("cannot load legacy inventory")
+		}
+	}
 	var targets []agentCustodyBoundary
 	if json.Unmarshal([]byte(os.Getenv("AGENT_SESSION_CUSTODY_TARGETS")), &targets) != nil || !validLegacyExclusions(targets) || os.Getenv("TENANT_CONTROL_URL") == "" || os.Getenv("TENANT_CLAIM_SERVICE_TOKEN") == "" || (os.Getenv("SUPABASE_USER_URL") == "" && os.Getenv("PLATFORM_SESSION_URL") == "") {
 		log.Fatal("missing identity or custody configuration")
@@ -94,4 +102,39 @@ func validLegacyExclusions(targets []agentCustodyBoundary) bool {
 		seen[t.UID] = true
 	}
 	return len(seen) > 0
+}
+
+// Read only the existing writer's exclusion inventory. Never persist its
+// Deployment or copy unrelated environment values to the receiver.
+func loadLegacyInventory(ctx context.Context) error {
+	const key = "AGENT_SESSION_CUSTODY_TARGETS"
+	bad := errors.New("legacy inventory unavailable")
+	d, err := agentCustodyKube(ctx, http.MethodGet, "/apis/apps/v1/namespaces/tenant-infrastructure/deployments/tenant-api", nil)
+	if err != nil || object(d["metadata"])["deletionTimestamp"] != nil {
+		return bad
+	}
+	pod := object(object(object(d["spec"])["template"])["spec"])
+	var found string
+	for _, raw := range slice(pod["containers"]) {
+		c := object(raw)
+		if c["name"] != "runtime" {
+			continue
+		}
+		for _, v := range slice(c["env"]) {
+			e := object(v)
+			if e["name"] != key {
+				continue
+			}
+			var targets []agentCustodyBoundary
+			value := asString(e, "value")
+			if found != "" || e["valueFrom"] != nil || json.Unmarshal([]byte(value), &targets) != nil || !validLegacyExclusions(targets) {
+				return bad
+			}
+			found = value
+		}
+	}
+	if found == "" {
+		return bad
+	}
+	return os.Setenv(key, found)
 }
