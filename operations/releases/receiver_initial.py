@@ -16,7 +16,7 @@ PROFILES = {
 }
 SERVICE_LOCKS = {
     're8ch-default': 'sha256:606974b0f0ffc5ed45f6db4b4e11db5af185649165119b37100a2080d3ae1682',
-    'tenant-infrastructure': 'sha256:af7722b21e2d65b321aab9579650c168427b922a666773f185e5bcb8dddea336',
+    'tenant-infrastructure': 'sha256:b83bbabcaa86fbc75ac7d1127f10b219cb41c7b6954045221045cc853f2e09eb',
 }
 ACCESS_LOCKS = {
     'credential-broker': 'sha256:a15c26ae2d5999e8d5a494f9f3ce577f104e77cd2006d5ea455750957cbe8d7b',
