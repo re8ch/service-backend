@@ -99,7 +99,7 @@ spec:
       {''apiGroups'':[''cilium.io''],''resources'':[''ciliumnetworkpolicies''],''verbs'':[''create'']}])
       || (object.metadata.namespace == ''re8ch-default'' && object.metadata.name ==
       ''tenant-api-mailbox-adoption-read'' && object.rules == [ {''apiGroups'':[''tenancy.re8ch.com''],''resources'':[''tenantserviceinstances''],
-      ''resourceNames'':[''centurion-aurora-mail'',''centurion-eclipse-mail'',''centurion-magnetar-mail'',''centurion-nebula-mail'',''centurion-pulsar-mail'',''centurion-quasar-mail'',''centurion-redshift-mail'',''centurion-solaris-mail'',''centurion-supernova-mail'',''centurion-zenith-mail'',''town-test-courier-mail'',''town-test-host-mail'',''town-test-scout-mail''],''verbs'':[''get'']}])
+      ''resourceNames'':[''centurion-aurora-mail'',''centurion-eclipse-mail'',''centurion-eclipse-r1-mail'',''centurion-magnetar-mail'',''centurion-nebula-mail'',''centurion-pulsar-mail'',''centurion-quasar-mail'',''centurion-redshift-mail'',''centurion-solaris-mail'',''centurion-supernova-mail'',''centurion-zenith-mail'',''town-test-courier-mail'',''town-test-host-mail'',''town-test-scout-mail''],''verbs'':[''get'']}])
       || (object.metadata.namespace == ''tenant-infrastructure'' && object.metadata.name
       == ''agent-runtime-exact-pg-re8ch-mcp'' && object.rules == [ {''apiGroups'':[''''],''resources'':[''configmaps''],''resourceNames'':[''ssa-state-agent-runtime-exact-pg-re8ch-mcp''],''verbs'':[''get'',''patch'',''update'']},
       {''apiGroups'':[''''],''resources'':[''configmaps'',''services'',''serviceaccounts''],''resourceNames'':[''pg-re8ch-mcp'',''pg-re8ch-mcp-modules''],''verbs'':[''get'',''patch'',''update'']},
