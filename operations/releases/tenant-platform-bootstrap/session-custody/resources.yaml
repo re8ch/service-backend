@@ -63,7 +63,7 @@ spec:
     matchLabels: {app: session-custody}
   template:
     metadata:
-      labels: {app: session-custody}
+      labels: {app: session-custody, tenant-runtime: "true"}
     spec:
       serviceAccountName: session-custody
       terminationGracePeriodSeconds: 120
@@ -87,9 +87,8 @@ spec:
         - name: TENANT_CLAIM_SERVICE_TOKEN
           valueFrom:
             secretKeyRef: {name: tenant-claim-internal-auth, key: TENANT_CLAIM_SERVICE_TOKEN}
-        - name: AGENT_SESSION_CUSTODY_TARGETS
-          valueFrom:
-            secretKeyRef: {name: session-custody-inventory, key: targets}
+        - name: CUSTODY_EXCLUSIONS_SOURCE
+          value: tenant-api
         readinessProbe:
           httpGet: {path: /readyz, port: http}
           timeoutSeconds: 5
