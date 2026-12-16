@@ -352,8 +352,11 @@ def test_customer_migration_grant_is_bounded(monkeypatch):
         initial.objects(profile)
 
 
-def test_oauth_repair_grant_is_bounded(monkeypatch):
-    profile = 'initial-oauth-client-repair'
+@pytest.mark.parametrize('profile,resource_name', [
+    ('initial-oauth-client-repair', 'supabase-oauth-client-type-v1'),
+    ('initial-agent-channel-access', 'supabase-tenant-agent-channel-v1'),
+])
+def test_migration_grant_is_bounded(monkeypatch, profile, resource_name):
     docs = {doc['kind']: doc for doc in initial.objects(profile)}
     assert set(docs) == {'Role', 'RoleBinding', 'ConfigMap'}
     assert all(d['metadata']['namespace'] == 'supabase-identity' for d in docs.values())
@@ -363,7 +366,7 @@ def test_oauth_repair_grant_is_bounded(monkeypatch):
     assert docs['RoleBinding']['roleRef']['name'] == docs['Role']['metadata']['name']
     assert docs['Role']['rules'] == [
         {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch'],
-         'resourceNames': ['supabase-oauth-client-type-v1']}
+         'resourceNames': [resource_name]}
         for group, resource in [('', 'configmaps'), ('batch', 'jobs')]]
     assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
     docs['Role']['rules'][0]['verbs'].append('delete')

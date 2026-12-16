@@ -1,0 +1,38 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: customer-agent-channel-access
+  namespace: supabase-identity
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - supabase-tenant-agent-channel-v1
+  verbs:
+  - get
+  - patch
+- apiGroups:
+  - batch
+  resources:
+  - jobs
+  resourceNames:
+  - supabase-tenant-agent-channel-v1
+  verbs:
+  - get
+  - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: customer-agent-channel-access
+  namespace: supabase-identity
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: customer-agent-channel-access
+subjects:
+- kind: Group
+  apiGroup: rbac.authorization.k8s.io
+  name: re8ch:release-executor:identity-access
