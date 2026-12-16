@@ -24,6 +24,8 @@ from unified_bundle import canonical, compile_bundle, digest, object_identity, v
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILES = {
+    'initial-receipt-namespace': ('agent-receipts-namespace.yaml', 'tenant-infrastructure'),
+    'initial-receipt-writer': ('agent-receipts.yaml', 're8ch-agent-receipts'),
     'initial-oauth-client-repair': ('oauth-client-repair.yaml', 'supabase-identity'),
     'initial-tenant-agent-migrations': ('tenant-agent-migrations.yaml', 'supabase-identity'),
     'initial-identity-supplier-transfer': ('identity-supplier-transfer.yaml', 'kube-system'),
@@ -52,6 +54,8 @@ PROFILES = {
     'initial-user-hub-access': ('user-hub-runtime-access.yaml', 'auth'),
     'initial-projection-controller': ('release-projection-controller-bootstrap.yaml', 'api-conformance-system'),
 }
+import receiver_initial as receiver
+PROFILES.update(receiver.PROFILES)
 from independent_runtime_bootstrap import PROFILES as RUNTIME_PROFILES
 PROFILES.update({name: ('independent_runtime_bootstrap.py', namespace) for name, namespace in RUNTIME_PROFILES.items()})
 
@@ -76,8 +80,9 @@ R3_PROFILE='initial-cube-network-activation-r3-access'
 EVENT_STATE_PROFILE='initial-agent-event-route-state'
 PUMP_CUSTODY_PROFILE='initial-agent-town-pump-custody-access'
 PUMP_EGRESS_PROFILE='initial-agent-town-pump-api-egress'
-EXACT_APPROVALS={'initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
+EXACT_APPROVALS={'initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
 
+EXACT_APPROVALS.update(dict.fromkeys(receiver.PROFILES, 'issue://re8ch/service-backend/5175'))
 EXACT_APPROVALS.update({name: 'issue://re8ch/service-backend/4665' for name in RUNTIME_PROFILES})
 
 def egress_namespace(executor,expected=None):
@@ -210,7 +215,9 @@ def objects(profile):
     if profile not in PROFILES:
         raise ValueError('unknown fixed initial profile')
     filename, namespace = PROFILES[profile]
-    if profile in RUNTIME_PROFILES:
+    if profile in receiver.PROFILES:
+        docs=receiver.desired_objects(profile)
+    elif profile in RUNTIME_PROFILES:
         from independent_runtime_bootstrap import desired_objects
         docs=desired_objects(profile)
     elif profile==METADATA_PROFILE:
@@ -232,7 +239,9 @@ def objects(profile):
         docs = [d for d in yaml.safe_load_all((ROOT/'operations/releases/platform-root-seed'/filename).read_text()) if d]
     if profile=='initial-conformance-crd-handoff':
         docs=[d for d in docs if d['kind']=='CustomResourceDefinition' and d['metadata']['name']=='apiconformanceruns.conformance.re8ch.com']
-    if profile in RUNTIME_PROFILES:
+    if profile in receiver.PROFILES:
+        expected={object_identity(d) for d in docs}
+    elif profile in RUNTIME_PROFILES:
         from independent_runtime_bootstrap import desired_objects
         expected={object_identity(d) for d in desired_objects(profile)}
     elif profile==METADATA_PROFILE:
@@ -240,6 +249,14 @@ def objects(profile):
         expected={ROLE_ID}
     elif profile==R2_PROFILE:
         expected={'admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/'+n for n in ('cube-network-activation-release-boundary','cube-egress-maintenance-release-boundary')}|{'rbac.authorization.k8s.io/Role/cube-trial/agent-runtime-exact-cube-network-activation'}
+    elif profile=='initial-receipt-namespace':
+        if digest(canonical(sorted(docs,key=object_identity)))!='sha256:cc34bf8f3591be2cc5cbf465dc5df0c7bbd1ff0a54090f7c899f782e293aa165':
+            raise ValueError('receipt access differs from approved scope')
+        expected={object_identity(d) for d in docs}
+    elif profile=='initial-receipt-writer':
+        if digest(canonical(sorted(docs,key=object_identity)))!='sha256:9a8b9a7ab4da2113af4c088a6d05a933b1fcb562030965a4436d4469aee51f23':
+            raise ValueError('receipt access differs from approved scope')
+        expected={object_identity(d) for d in docs}
     elif profile=='initial-oauth-client-repair':
         expected={'rbac.authorization.k8s.io/'+kind+'/supabase-identity/customer-oauth-client-repair'
                   for kind in ('Role','RoleBinding')}
@@ -364,11 +381,13 @@ def contract(profile):
         'authorization':{'fieldManager':('re8ch-auth-config-self-service' if profile in AUTH_PROFILES else 're8ch-release/main-tenant-runtime-ai-operations' if profile=='initial-journal-install'
                                          else 're8ch-release/platform-root-'+profile),
             'resources':sorted({object_identity(d).split('/')[0]+'/'+d['kind'] for d in docs}),
-            'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile in {'initial-installation-reviewer','initial-projection-controller','initial-cube-egress-maintenance-access',ACTIVATION_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE},'requireExisting':False,
-            'forceConflictObjects':[object_identity(d) for d in docs if (d['kind']=='Role' and profile not in WORKER_PROFILES|{ROUTE_PROFILE,ACTIVATION_PROFILE,METADATA_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE,PUMP_CUSTODY_PROFILE,EVENT_STATE_PROFILE,'initial-tenant-agent-migrations','initial-oauth-client-repair'}) or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY) or (profile=='initial-agent-town-codex-access' and object_identity(d)==SUPERVISOR_BINDING)]},
+            'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile in {'initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-cube-egress-maintenance-access',ACTIVATION_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE},'requireExisting':False,
+            'forceConflictObjects':[object_identity(d) for d in docs if (d['kind']=='Role' and profile not in WORKER_PROFILES|set(receiver.PROFILES)|{ROUTE_PROFILE,ACTIVATION_PROFILE,METADATA_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE,PUMP_CUSTODY_PROFILE,EVENT_STATE_PROFILE,'initial-receipt-writer','initial-tenant-agent-migrations','initial-oauth-client-repair'}) or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY) or (profile=='initial-agent-town-codex-access' and object_identity(d)==SUPERVISOR_BINDING)]},
         'inventory':{'digest':digest(canonical([object_identity(d) for d in docs]))},
         'lifecycle':{'prune':False,'healthTimeoutSeconds':300,'protectedKinds':['Namespace','Secret','PersistentVolumeClaim'],
                      'deletionAllowlist':[]}}}
+    if profile in receiver.PROFILES:
+        result['spec']['source']['path']=receiver.SOURCE+'/'+receiver.PROFILES[profile][0]
     if profile in RUNTIME_PROFILES:
         from independent_runtime_bootstrap import INVENTORY
         result['spec']['source']['path']='operations/releases/independent_runtime_bootstrap.py'
@@ -499,6 +518,8 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     if profile==ROUTE_PROFILE:
         body['existingRoute']=existing_custody_route(executor)
         executor.custody_route_uid=body['existingRoute']['uid']
+    if profile=='initial-receipt-writer':
+        body['receiptBoundary']=receipt_boundary(executor)
     if existing:
         body['existingObjects']=existing
     if profile in {'initial-identity-cli-access','initial-user-hub-access'}:
@@ -529,6 +550,30 @@ def canonical_optional_empty(document, desired):
     if field and field in desired and desired[field] in ({},[]) and value.get(field) is None:
         value[field]=[] if field=='subjects' else {}
     return value
+
+
+def receipt_boundary(executor):
+    identities={}
+    for desired in objects('initial-receipt-namespace'):
+        kind=desired['kind']
+        if kind=='ConfigMap':
+            continue
+        name=desired['metadata']['name']
+        live=json.loads(executor.command(['kubectl','get',kind,name,'-o','json']).stdout)
+        metadata=live['metadata']
+        if not metadata.get('uid') or metadata.get('deletionTimestamp') or metadata.get('name')!=name or live['kind']!=kind:
+            raise ValueError('invalid receipt boundary identity')
+        identities[kind]=metadata['uid']
+        if kind=='Namespace':
+            if live['status']['phase']!='Active' or metadata['labels']['pod-security.kubernetes.io/enforce']!='restricted':
+                raise ValueError('receipt namespace is not active and restricted')
+            continue
+        spec=desired['spec']
+        if kind=='ValidatingAdmissionPolicy':
+            spec['matchConstraints'].update(matchPolicy='Equivalent',namespaceSelector={},objectSelector={})
+        if live['spec']!=spec:
+            raise ValueError('receipt admission policy differs from reviewed scope')
+    return identities
 
 
 def readback(executor, profile, expected_uids=None):
@@ -605,6 +650,8 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     root.mkdir(parents=True,exist_ok=True,mode=0o700)
     with (STATE_ROOT/'native-owner.lock').open('a+') as lock:
         fcntl.flock(lock.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if profile=='initial-receipt-writer' and receipt_boundary(executor)!=plan['receiptBoundary']:
+            raise ValueError('receipt admission boundary replaced after plan')
         if profile==METADATA_PROFILE:
             from agent_runtime_metadata_read import execute as metadata_execute
             return metadata_execute(executor,plan,contract(profile),root)
