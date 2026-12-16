@@ -55,19 +55,29 @@ func custodyRoutes(s *server, authenticate func(context.Context, string, string)
 		id.Token = token
 		transport.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)))
 	})
-	return mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mux.ServeHTTP(w, r.WithContext(independentEnrollment(r.Context())))
+	})
 }
 
 func main() {
+	if os.Getenv("CUSTODY_EXCLUSIONS_SOURCE") == "tenant-api" {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		err := loadLegacyInventory(ctx)
+		cancel()
+		if err != nil {
+			log.Fatal("cannot load legacy inventory")
+		}
+	}
 	var targets []agentCustodyBoundary
-	if json.Unmarshal([]byte(os.Getenv("AGENT_SESSION_CUSTODY_TARGETS")), &targets) != nil || targets == nil || os.Getenv("TENANT_CONTROL_URL") == "" || os.Getenv("TENANT_CLAIM_SERVICE_TOKEN") == "" || (os.Getenv("SUPABASE_USER_URL") == "" && os.Getenv("PLATFORM_SESSION_URL") == "") {
+	if json.Unmarshal([]byte(os.Getenv("AGENT_SESSION_CUSTODY_TARGETS")), &targets) != nil || !validLegacyExclusions(targets) || os.Getenv("TENANT_CONTROL_URL") == "" || os.Getenv("TENANT_CLAIM_SERVICE_TOKEN") == "" || (os.Getenv("SUPABASE_USER_URL") == "" && os.Getenv("PLATFORM_SESSION_URL") == "") {
 		log.Fatal("missing identity or custody configuration")
 	}
 	s := &server{}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	srv := &http.Server{Addr: ":19448", Handler: custodyRoutes(s, s.authenticate), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 110 * time.Second, IdleTimeout: 30 * time.Second}
-	go s.runAgentCustodyExpiry(ctx)
+	go s.runAgentCustodyExpiry(independentEnrollment(ctx))
 	done := make(chan struct{})
 	go func() {
 		<-ctx.Done()
@@ -80,4 +90,51 @@ func main() {
 		log.Fatal(err)
 	}
 	<-done
+}
+
+func validLegacyExclusions(targets []agentCustodyBoundary) bool {
+	seen := map[string]bool{}
+	for _, b := range targets {
+		t := b.Target
+		if !organizationUser.MatchString(t.UID) || seen[t.UID] || !organizationUser.MatchString(t.UserID) || t.Email == "" || t.SandboxID == "" {
+			return false
+		}
+		seen[t.UID] = true
+	}
+	return len(seen) > 0
+}
+
+// Read only the existing writer's exclusion inventory. Never persist its
+// Deployment or copy unrelated environment values to the receiver.
+func loadLegacyInventory(ctx context.Context) error {
+	const key = "AGENT_SESSION_CUSTODY_TARGETS"
+	bad := errors.New("legacy inventory unavailable")
+	d, err := agentCustodyKube(ctx, http.MethodGet, "/apis/apps/v1/namespaces/tenant-infrastructure/deployments/tenant-api", nil)
+	if err != nil || object(d["metadata"])["deletionTimestamp"] != nil {
+		return bad
+	}
+	pod := object(object(object(d["spec"])["template"])["spec"])
+	var found string
+	for _, raw := range slice(pod["containers"]) {
+		c := object(raw)
+		if c["name"] != "runtime" {
+			continue
+		}
+		for _, v := range slice(c["env"]) {
+			e := object(v)
+			if e["name"] != key {
+				continue
+			}
+			var targets []agentCustodyBoundary
+			value := asString(e, "value")
+			if found != "" || e["valueFrom"] != nil || json.Unmarshal([]byte(value), &targets) != nil || !validLegacyExclusions(targets) {
+				return bad
+			}
+			found = value
+		}
+	}
+	if found == "" {
+		return bad
+	}
+	return os.Setenv(key, found)
 }

@@ -24,7 +24,7 @@ func (s *server) runAgentCustodyExpiry(ctx context.Context) {
 		if err != nil {
 			log.Print("dynamic custody expiry inventory unavailable")
 		}
-		for _, b := range expiryTargets(boundaries, items) {
+		for _, b := range ownedExpiryTargets(ctx, boundaries, items) {
 			if !organizationUser.MatchString(b.Target.UID) {
 				continue
 			}
@@ -49,7 +49,7 @@ func (s *server) runAgentCustodyExpiry(ctx context.Context) {
 	}
 }
 func (s *server) expireAgentCustody(ctx context.Context, uid string, now time.Time) error {
-	value, err := agentCustodyKube(ctx, http.MethodGet, "/api/v1/namespaces/re8ch-default/configmaps/agent-session-"+uid, nil)
+	value, err := agentCustodyKube(ctx, http.MethodGet, receiptCollection(ctx)+"/agent-session-"+uid, nil)
 	if err != nil {
 		var status kubeResponseError
 		if errors.As(err, &status) && status.Status == 404 {
@@ -70,7 +70,16 @@ func (s *server) expireAgentCustody(ctx context.Context, uid string, now time.Ti
 // Discover after restarts without listing unrelated ConfigMaps. A missing or
 // incomplete inventory must not suppress cleanup of configured targets.
 func expiryTargets(configured []agentCustodyBoundary, items []any) []agentCustodyBoundary {
-	out := append([]agentCustodyBoundary(nil), configured...)
+	return ownedExpiryTargets(context.Background(), configured, items)
+}
+
+func ownedExpiryTargets(ctx context.Context, configured []agentCustodyBoundary, items []any) []agentCustodyBoundary {
+	var out []agentCustodyBoundary
+	if !independentReceiver(ctx) {
+		out = append(out, configured...)
+	} else if len(configured) == 0 {
+		return nil
+	}
 	seen := map[string]bool{}
 	for _, b := range configured {
 		seen[b.Target.UID] = true
