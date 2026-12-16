@@ -45,7 +45,7 @@ def test_claim_start_and_child_registration_use_revision_cas(monkeypatch):
     monkeypatch.setattr(supervisor, "rpc", fake_rpc)
     monkeypatch.setattr(supervisor, "MAX_ACTIVE", 1)
     supervisor.run_cycle()
-    assert len([call for call in calls if call[0] == "record_agent_heartbeat"]) == 10
+    assert not any(name == "record_agent_heartbeat" for name, _ in calls)
     start = next(payload for name, payload in calls if name == "transition_agent_channel_task")
     assert start["p_expected_revision"] == 1 and start["p_action"] == "start"
     child = next(payload for name, payload in calls if name == "register_agent_child_run")
@@ -88,3 +88,21 @@ def test_expired_owned_task_is_reclaimed_instead_of_renewed(monkeypatch):
     assert any(name == "claim_agent_channel_task" for name, _ in calls)
     actions = [payload["p_action"] for name, payload in calls if name == "transition_agent_channel_task"]
     assert actions == ["start"]
+
+
+def test_active_lease_is_reconciled_without_claiming_guest_liveness(monkeypatch):
+    ref = "centurion-eclipse"
+    lease = task(state="in_progress", claimedBy=ref, claimRevision=4,
+                 claimExpiresAt=(datetime.now(UTC) + timedelta(minutes=10)).isoformat())
+    calls, reconciled = [], []
+
+    def bulletin(name, payload):
+        calls.append(name)
+        return [lease] if payload.get("p_agent_ref") == ref else []
+
+    monkeypatch.setattr(supervisor, "rpc", bulletin)
+    monkeypatch.setattr(supervisor, "reconcile_owned",
+                        lambda agent, current: reconciled.append((agent["ref"], current)))
+    supervisor.run_cycle()
+    assert reconciled == [(ref, lease)]
+    assert set(calls) == {"agent_bulletin_for_agent"}
