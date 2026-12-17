@@ -176,6 +176,12 @@ spec:
     - ports: [{port: "9999", protocol: TCP}]
   - toEndpoints:
     - matchLabels:
+        k8s:io.kubernetes.pod.namespace: supabase-identity
+        k8s:app.kubernetes.io/component: rest-ro
+    toPorts:
+    - ports: [{port: "3000", protocol: TCP}]
+  - toEndpoints:
+    - matchLabels:
         k8s:io.kubernetes.pod.namespace: cube-trial
         k8s:app.kubernetes.io/instance: cube-recovery
         k8s:app.kubernetes.io/name: cube
