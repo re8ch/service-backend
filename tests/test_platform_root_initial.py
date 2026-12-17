@@ -357,7 +357,7 @@ def test_customer_migration_grant_is_bounded(monkeypatch):
     ('initial-agent-channel-access', 'supabase-identity', ['supabase-tenant-agent-channel-v1']),
     ('initial-harbor-membership-access', 'supabase-identity', ['supabase-harbor-membership-v1']),
     ('initial-eighti-publish-access', 'supabase-pg-re8ch', ['billing-catalog-eighti-meta-v1', 'billing-catalog-provider-v1', 'billing-eighti-meta-v1']),
-    ('initial-eighti-install-access', 'supabase-pg-re8ch', ['billing-eighti-install-v1']),
+    ('initial-eighti-install-access', 'supabase-pg-re8ch', ['billing-eighti-install-v2']),
     ('initial-billing-provider-access', 'supabase-pg-re8ch', ['billing-catalog-provider-v1', 'billing-eighti-meta-v1']),
 ])
 def test_migration_grant_is_bounded(monkeypatch, profile, namespace, resource_names):
