@@ -31,6 +31,14 @@ def load(path: Path = PATH) -> dict:
             if key in seen:
                 raise ValueError(f"OIDC subject {key} listed twice")
             seen.add(key)
+    for family in data.get("app_families", []):
+        if family["group"] not in groups:
+            raise ValueError(f"app family {family['name']}: unknown group {family['group']}")
+        for slug in family["apps"]:
+            login = f"{slug}[bot]".lower()
+            if login in seen:
+                raise ValueError(f"github login {login} listed twice")
+            seen.add(login)
     return data
 
 
@@ -40,6 +48,13 @@ def resolve(data: dict, github_login: str) -> dict:
         if entry["github"].lower() == (github_login or "").lower():
             return {"name": entry["name"], "email": entry.get("email", ""),
                     "group": entry["group"], "merge": data["groups"][entry["group"]]["merge"]}
+    for family in data.get("app_families", []):
+        for slug in family["apps"]:
+            if f"{slug}[bot]".lower() == (github_login or "").lower():
+                group = family["group"]
+                return {"name": f"{family['name']}/{slug}", "email": "",
+                        "group": group, "merge": data["groups"][group]["merge"],
+                        "family": True}
     group = data["default_group"]
     return {"name": github_login, "email": "", "group": group, "merge": data["groups"][group]["merge"]}
 
