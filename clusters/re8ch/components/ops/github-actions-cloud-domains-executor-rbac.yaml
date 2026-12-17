@@ -4099,7 +4099,17 @@ rules:
   resources:
   - deployments
   resourceNames:
+  - advfab-public-api
   - external-dns-advfab
+  verbs:
+  - get
+  - patch
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - advfab-public-api
   verbs:
   - get
   - patch
@@ -4108,7 +4118,26 @@ rules:
   resources:
   - serviceaccounts
   resourceNames:
+  - advfab-public-api
   - external-dns-advfab
+  verbs:
+  - get
+  - patch
+- apiGroups:
+  - ''
+  resources:
+  - services
+  resourceNames:
+  - advfab-public-api
+  verbs:
+  - get
+  - patch
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - httproutes
+  resourceNames:
+  - advfab-public-api
   verbs:
   - get
   - patch

@@ -458,3 +458,19 @@ def test_gitops_cli_root_delivery_is_existing_namespace_role_only(tmp_path):
     assert auth['objectNames']==['identity-access-domain-supabase-identity']
     assert auth['forceConflictObjects']==['rbac.authorization.k8s.io/Role/supabase-identity/identity-access-domain-supabase-identity']
     assert metadata['payloadDigest'].startswith('sha256:')
+
+
+def test_advfab_executor_covers_only_the_public_api_and_external_dns():
+    import yaml
+    from pathlib import Path
+    path = Path(__file__).resolve().parents[1] / 'clusters/re8ch/components/ops/github-actions-cloud-domains-executor-rbac.yaml'
+    role = next(d for d in yaml.safe_load_all(path.read_text()) if d and d['kind'] == 'Role' and d['metadata']['name'] == 'networking-native-advfab-system')
+    assert all(r['verbs'] == ['get', 'patch'] for r in role['rules'])
+    assert sorted((r['apiGroups'][0], r['resources'][0], tuple(r['resourceNames'])) for r in role['rules']) == sorted([
+        ('apps', 'deployments', ('advfab-public-api', 'external-dns-advfab')),
+        ('', 'configmaps', ('advfab-public-api',)),
+        ('', 'serviceaccounts', ('advfab-public-api', 'external-dns-advfab')),
+        ('', 'services', ('advfab-public-api',)),
+        ('gateway.networking.k8s.io', 'httproutes', ('advfab-public-api',)),
+        ('', 'configmaps', ('ssa-state-networking-native-advfab-system',)),
+    ])
