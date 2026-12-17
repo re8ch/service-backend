@@ -593,12 +593,15 @@ data:
         return {label["name"] for label in pr.get("labels", [])}
 
 
-    def selected(pr: dict) -> tuple[bool, str]:
+    def selected(pr: dict, identity_data: dict | None = None) -> tuple[bool, str]:
+        app_bot = identities.resolve(identity_data or identities.load(), pr["user"]["login"]).get("family", False)
         names = labels(pr)
         if names & HOLD_LABELS:
             return False, "held by label"
         if OPT_IN_LABEL in names:
             return True, "opted in by label"
+        if app_bot:
+            return True, "installed App family bot"
         if not pr["head"]["ref"].startswith(AGENT_BRANCH_PREFIXES):
             return False, "not an agent branch"
         if pr["created_at"] < ROLLOUT_CUTOFF:
@@ -661,7 +664,8 @@ data:
         """Return (merge|wait|reject|skip, reason)."""
         identity_data = identity_data or identities.load()
         full_name = repo["full_name"]
-        chosen, why = selected(pr)
+        author = identities.resolve(identity_data, pr["user"]["login"])
+        chosen, why = selected(pr, identity_data)
         if not chosen:
             return "skip", why
         if pr["draft"]:
@@ -670,7 +674,6 @@ data:
             return "skip", "non-default base"
         if pr["head"]["repo"] is None or pr["head"]["repo"]["full_name"] != full_name:
             return "reject", "fork or missing head repository"
-        author = identities.resolve(identity_data, pr["user"]["login"])
         if author["merge"] == "never":
             return "reject", f"author group {author['group']} may not auto-merge"
         commits = api.pages(f"/repos/{full_name}/pulls/{pr['number']}/commits")
@@ -745,7 +748,7 @@ data:
         full_name = repo["full_name"]
         decision, reason = evaluate(api, repo, pr, identity_data, policy_api=policy_api)
         if decision == "skip":
-            if selected(pr)[0]:
+            if selected(pr, identity_data)[0]:
                 print(f"{full_name}#{pr['number']}: skip: {reason}")
             return 0
         print(f"{full_name}#{pr['number']}: {decision}: {reason}")
@@ -800,7 +803,7 @@ data:
             raise SystemExit(1) from None
 kind: ConfigMap
 metadata:
-  name: agent-gateway-broker-code-5k942m96f7
+  name: agent-gateway-broker-code-224b68f7kd
   namespace: agent-gateway
 ---
 apiVersion: v1
@@ -940,6 +943,14 @@ data:
                 if key in seen:
                     raise ValueError(f"OIDC subject {key} listed twice")
                 seen.add(key)
+        for family in data.get("app_families", []):
+            if family["group"] not in groups:
+                raise ValueError(f"app family {family['name']}: unknown group {family['group']}")
+            for slug in family["apps"]:
+                login = f"{slug}[bot]".lower()
+                if login in seen:
+                    raise ValueError(f"github login {login} listed twice")
+                seen.add(login)
         return data
 
 
@@ -949,6 +960,13 @@ data:
             if entry["github"].lower() == (github_login or "").lower():
                 return {"name": entry["name"], "email": entry.get("email", ""),
                         "group": entry["group"], "merge": data["groups"][entry["group"]]["merge"]}
+        for family in data.get("app_families", []):
+            for slug in family["apps"]:
+                if f"{slug}[bot]".lower() == (github_login or "").lower():
+                    group = family["group"]
+                    return {"name": f"{family['name']}/{slug}", "email": "",
+                            "group": group, "merge": data["groups"][group]["merge"],
+                            "family": True}
         group = data["default_group"]
         return {"name": github_login, "email": "", "group": group, "merge": data["groups"][group]["merge"]}
 
@@ -995,6 +1013,18 @@ data:
         group: internal-agent
         # Opens PRs only from reviewed main-branch workflows (agent-rules-sync);
         # its PRs merge when every check passed.
+
+    # GitHub App families. A "<slug>[bot]" author can only exist in a repository
+    # where that App is installed, so authorship proves the organization accepted
+    # the App. Neo (2026-12-17): any organization that accepted the 8i installer
+    # grants the 8i bots full permissions, with no further per-org opt-in.
+    # Slugs mirror 8iops/agent-gitops product/github_apps/catalog.json.
+    app_families:
+      - name: 8i
+        group: internal-agent
+        apps: [8i-agent, pulsar-of-8i, redshift-of-8i, eclipse-of-8i, magnetar-of-8i,
+               solaris-of-8i, quasar-of-8i, zenith-of-8i, aurora-of-8i, nebula-of-8i,
+               supernova-of-8i, courier-of-8i, host-of-8i, scout-of-8i]
 
     # Agents get their own entry, e.g.:
     #  - name: claude-code
@@ -1362,7 +1392,7 @@ data:
         main()
 kind: ConfigMap
 metadata:
-  name: agent-gateway-code-kfb4tgh2cg
+  name: agent-gateway-code-k42t9bf2b7
   namespace: agent-gateway
 ---
 apiVersion: v1
@@ -5349,11 +5379,11 @@ spec:
       volumes:
       - configMap:
           defaultMode: 292
-          name: agent-gateway-code-kfb4tgh2cg
+          name: agent-gateway-code-k42t9bf2b7
         name: gateway-code
       - configMap:
           defaultMode: 292
-          name: agent-gateway-broker-code-5k942m96f7
+          name: agent-gateway-broker-code-224b68f7kd
         name: broker-code
       - name: app-key
         secret:

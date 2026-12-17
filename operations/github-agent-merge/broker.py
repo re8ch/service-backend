@@ -110,12 +110,15 @@ def labels(pr: dict) -> set[str]:
     return {label["name"] for label in pr.get("labels", [])}
 
 
-def selected(pr: dict) -> tuple[bool, str]:
+def selected(pr: dict, identity_data: dict | None = None) -> tuple[bool, str]:
+    app_bot = identities.resolve(identity_data or identities.load(), pr["user"]["login"]).get("family", False)
     names = labels(pr)
     if names & HOLD_LABELS:
         return False, "held by label"
     if OPT_IN_LABEL in names:
         return True, "opted in by label"
+    if app_bot:
+        return True, "installed App family bot"
     if not pr["head"]["ref"].startswith(AGENT_BRANCH_PREFIXES):
         return False, "not an agent branch"
     if pr["created_at"] < ROLLOUT_CUTOFF:
@@ -178,7 +181,8 @@ def evaluate(api: GitHub, repo: dict, pr: dict, identity_data: dict | None = Non
     """Return (merge|wait|reject|skip, reason)."""
     identity_data = identity_data or identities.load()
     full_name = repo["full_name"]
-    chosen, why = selected(pr)
+    author = identities.resolve(identity_data, pr["user"]["login"])
+    chosen, why = selected(pr, identity_data)
     if not chosen:
         return "skip", why
     if pr["draft"]:
@@ -187,7 +191,6 @@ def evaluate(api: GitHub, repo: dict, pr: dict, identity_data: dict | None = Non
         return "skip", "non-default base"
     if pr["head"]["repo"] is None or pr["head"]["repo"]["full_name"] != full_name:
         return "reject", "fork or missing head repository"
-    author = identities.resolve(identity_data, pr["user"]["login"])
     if author["merge"] == "never":
         return "reject", f"author group {author['group']} may not auto-merge"
     commits = api.pages(f"/repos/{full_name}/pulls/{pr['number']}/commits")
@@ -262,7 +265,7 @@ def process_pr(api: GitHub, repo: dict, pr: dict, identity_data: dict, *,
     full_name = repo["full_name"]
     decision, reason = evaluate(api, repo, pr, identity_data, policy_api=policy_api)
     if decision == "skip":
-        if selected(pr)[0]:
+        if selected(pr, identity_data)[0]:
             print(f"{full_name}#{pr['number']}: skip: {reason}")
         return 0
     print(f"{full_name}#{pr['number']}: {decision}: {reason}")

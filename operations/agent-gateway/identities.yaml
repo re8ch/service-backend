@@ -32,6 +32,18 @@ identities:
     # Opens PRs only from reviewed main-branch workflows (agent-rules-sync);
     # its PRs merge when every check passed.
 
+# GitHub App families. A "<slug>[bot]" author can only exist in a repository
+# where that App is installed, so authorship proves the organization accepted
+# the App. Neo (2026-12-17): any organization that accepted the 8i installer
+# grants the 8i bots full permissions, with no further per-org opt-in.
+# Slugs mirror 8iops/agent-gitops product/github_apps/catalog.json.
+app_families:
+  - name: 8i
+    group: internal-agent
+    apps: [8i-agent, pulsar-of-8i, redshift-of-8i, eclipse-of-8i, magnetar-of-8i,
+           solaris-of-8i, quasar-of-8i, zenith-of-8i, aurora-of-8i, nebula-of-8i,
+           supernova-of-8i, courier-of-8i, host-of-8i, scout-of-8i]
+
 # Agents get their own entry, e.g.:
 #  - name: claude-code
 #    email: claude@agents.re8ch.com      # label only
