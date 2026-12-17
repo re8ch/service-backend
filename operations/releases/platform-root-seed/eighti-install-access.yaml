@@ -9,7 +9,7 @@ rules:
   resources:
   - configmaps
   resourceNames:
-  - billing-eighti-install-v2
+  - billing-eighti-install-v1
   verbs:
   - get
   - patch
@@ -19,7 +19,7 @@ rules:
   resources:
   - jobs
   resourceNames:
-  - billing-eighti-install-v2
+  - billing-eighti-install-v1
   verbs:
   - get
   - patch
