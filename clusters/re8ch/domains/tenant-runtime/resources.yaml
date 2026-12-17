@@ -1753,7 +1753,7 @@ spec:
         - name: SENTRY_ENVIRONMENT
           value: production
         - name: SENTRY_RELEASE
-          value: re8ch-cloud-platform@b24e55f82de525dde09997dda7953290cfc906dc
+          value: re8ch-cloud-platform@615bbd7cabc5e28b3b8b13a9113e80cfff50b28e
         - name: CONFIG_ROOT
           value: /etc/re8ch-platform
         - name: KUBECONFIG

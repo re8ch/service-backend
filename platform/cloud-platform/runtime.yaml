@@ -31,7 +31,7 @@ spec:
           env:
             - {name: SENTRY_DSN, value: "https://2b6b17d602c68bbb6789de55c05afa1a@o4509349085577216.ingest.us.sentry.io/4509349088985088"}
             - {name: SENTRY_ENVIRONMENT, value: production}
-            - {name: SENTRY_RELEASE, value: re8ch-cloud-platform@b24e55f82de525dde09997dda7953290cfc906dc}
+            - {name: SENTRY_RELEASE, value: re8ch-cloud-platform@615bbd7cabc5e28b3b8b13a9113e80cfff50b28e}
             - {name: CONFIG_ROOT, value: /etc/re8ch-platform}
             - {name: KUBECONFIG, value: /etc/re8ch-platform/kubeconfig}
             - {name: KUBERNETES_SERVER_OVERRIDE, value: "https://10.250.0.147:6443"}
