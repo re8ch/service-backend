@@ -1742,3 +1742,26 @@ def test_model_visibility_uses_only_virtual_key():
     client.verify_key_models("virtual-fixture", ["example-v2"])
     with pytest.raises(PermissionError):
         client.verify_key_models("virtual-fixture", ["other"])
+
+
+def test_retained_cube_internet_uses_guest_resolver(monkeypatch):
+    client = provider.CubeSandboxAdmin("http://cube-api:3000", "test")
+    monkeypatch.setattr(client, "list", lambda: [])
+    monkeypatch.setattr(provider.socket, "gethostbyname", lambda host: "10.43.65.40")
+    creates = []
+
+    def request(method, path, payload=None):
+        if method == "POST":
+            creates.append(payload)
+        return {"sandboxID": "sb-new", "state": "running"}
+
+    monkeypatch.setattr(client, "request", request)
+    for mode in ("internet", "restricted"):
+        value = instance("sandbox.runtime.v1", {"ttlSeconds": 3600, "networkClass": mode,
+                         "retentionClass": "checkpoint"}, "artifact-retained")
+        value["metadata"]["uid"] = "uid-1"
+        value["spec"]["tenantRef"] = "re8ch"
+        client.ensure(value)
+    assert creates[0]["allow_internet_access"] is True
+    assert creates[0]["network"] == {"allowOut": ["10.43.65.40/32"]}
+    assert creates[1]["allow_internet_access"] is False and "network" not in creates[1]
