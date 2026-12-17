@@ -762,7 +762,7 @@
       "localAuthority": "repository AGENTS.md and .github creation scaffolding",
       "approvedProject": "declared by repository-local Issue/PR context",
       "relationships": "partial",
-      "enforcement": "blocked",
+      "enforcement": "available",
       "capabilities": {
         "issueContext": "available",
         "pullRequestContext": "available",
@@ -770,7 +770,7 @@
         "immutableRevision": "available",
         "runtimeEvidenceLink": "available"
       },
-      "evidence": "siren-observer/observability-gitops#114; required check waits for approved cross-organization Project-read identity"
+      "evidence": "siren-observer/observability-gitops#114; re8ch/service-backend#5337 publishes transaction-context checks; ruleset requirement pending"
     },
     {
       "repository": "strata-silica/storage-gitops",

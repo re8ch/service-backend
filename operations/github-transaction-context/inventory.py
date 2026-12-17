@@ -33,6 +33,8 @@ GITOPS_ADOPTED = {
     "siren-observer/observability-gitops": "siren-observer/observability-gitops#114",
     "strata-silica/storage-gitops": "strata-silica/storage-gitops#61",
 }
+# Checked from this repository by cross-org-transaction-context.yml (#5337).
+CROSS_ORG_CHECKED = {"siren-observer/observability-gitops"}
 
 
 def strings(value: object):
@@ -110,6 +112,12 @@ def build_inventory() -> dict:
                     "cross-organization Project-read identity"
                 ),
             })
+            if repository in CROSS_ORG_CHECKED:
+                entry["enforcement"] = "available"
+                entry["evidence"] = (
+                    f"{GITOPS_ADOPTED[repository]}; re8ch/service-backend#5337 publishes "
+                    "transaction-context checks; ruleset requirement pending"
+                )
         entries.append(entry)
     return {
         "apiVersion": "governance.re8ch.com/v1alpha1",
