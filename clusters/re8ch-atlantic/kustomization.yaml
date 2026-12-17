@@ -9,6 +9,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
 - executor-rbac.yaml
+- mail-system
 # Pillars customer opt-in (#4688) is held until the one-time bootstrap on hel1;
 # then add back: pillars-customer-rbac.yaml and
 # https://github.com/pillars-infra/network-gitops//customers/access/overlays/atlantic?ref=335f5714d4b737eb01c96816916ee5042e615859

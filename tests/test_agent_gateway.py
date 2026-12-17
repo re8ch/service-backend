@@ -115,3 +115,22 @@ def test_human_review_requirement_binds_agents_not_owner(api):
     api.approvals = 1
     assert run(api, INTERNAL)[0] == "refused"
     assert run(api, OWNER)[0] == "merged"
+
+
+def test_8i_installer_bots_get_full_agent_rights():
+    data = identities.load()
+    for login in ("courier-of-8i[bot]", "8i-agent[bot]", "Scout-Of-8i[bot]"):
+        assert identities.resolve(data, login)["group"] == "internal-agent"
+    # A human account or an unlisted bot borrowing the name stays external.
+    assert identities.resolve(data, "courier-of-8i")["group"] == "external-agent"
+    assert identities.resolve(data, "lookalike-of-8i[bot]")["group"] == "external-agent"
+
+
+def test_app_family_cannot_shadow_a_listed_identity(tmp_path):
+    import yaml
+    data = yaml.safe_load(identities.PATH.read_text())
+    data["identities"].append({"name": "dup", "github": "scout-of-8i[bot]", "group": "owner"})
+    path = tmp_path / "ids.yaml"
+    path.write_text(yaml.safe_dump(data))
+    with pytest.raises(ValueError):
+        identities.load(path)

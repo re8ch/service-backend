@@ -34,17 +34,6 @@ class State:
         target = body["target"]
         if target != "re8ch/demo":
             raise ValueError("target is not authorized")
-        if declaration.get("kind") == "Kustomization":
-            annotations = declaration["metadata"]["annotations"]
-            declaration = {
-                "releaseId": annotations["delivery.re8ch.com/release-id"],
-                "bundleDigest": annotations["delivery.re8ch.com/bundle-digest"],
-                "revision": annotations["delivery.re8ch.com/revision"],
-                "objects": [
-                    "kustomize.toolkit.fluxcd.io/Kustomization/flux-system/"
-                    + declaration["metadata"]["name"]
-                ],
-            }
         value = {
             "apiVersion": "gitops.re8ch.com/plan/v1alpha1",
             "releaseId": declaration["releaseId"],

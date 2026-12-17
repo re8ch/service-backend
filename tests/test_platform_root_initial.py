@@ -21,7 +21,7 @@ def test_fixed_initial_profile_roundtrip(profile, tmp_path):
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -330,3 +330,105 @@ def test_installation_verifier_has_no_operator_or_issuance_rights():
                                     'name': 'biziops-installation-reviewer'}]
     assert binding['roleRef'] == {'kind': 'ClusterRole', 'apiGroup': 'rbac.authorization.k8s.io',
                                   'name': by_kind['ClusterRole']['metadata']['name']}
+
+
+def test_customer_migration_grant_is_bounded(monkeypatch):
+    profile = 'initial-tenant-agent-migrations'
+    docs = {doc['kind']: doc for doc in initial.objects(profile)}
+    assert set(docs) == {'Role', 'RoleBinding', 'ConfigMap'}
+    assert all(d['metadata']['namespace'] == 'supabase-identity' for d in docs.values())
+    assert docs['RoleBinding']['subjects'] == [{
+        'kind': 'Group', 'apiGroup': 'rbac.authorization.k8s.io',
+        'name': 're8ch:release-executor:identity-access'}]
+    assert docs['RoleBinding']['roleRef']['name'] == docs['Role']['metadata']['name']
+    assert docs['Role']['rules'] == [
+        {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch'],
+         'resourceNames': ['supabase-tenant-agent-directory-v1', 'supabase-tenant-agent-grants-v1']}
+        for group, resource in [('', 'configmaps'), ('batch', 'jobs')]]
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
+    docs['Role']['rules'][0]['verbs'].append('delete')
+    monkeypatch.setattr(initial.yaml, 'safe_load_all', lambda _: [docs['Role'], docs['RoleBinding']])
+    with pytest.raises(ValueError, match='approved scope'):
+        initial.objects(profile)
+
+
+@pytest.mark.parametrize('profile,namespace,resource_names', [
+    ('initial-oauth-client-repair', 'supabase-identity', ['supabase-oauth-client-type-v1']),
+    ('initial-agent-channel-access', 'supabase-identity', ['supabase-tenant-agent-channel-v1']),
+    ('initial-catalog-approval-access', 'supabase-pg-re8ch', ['billing-catalog-approval-v1']),
+    ('initial-catalog-invocation-access', 'supabase-pg-re8ch', ['billing-catalog-invocation-v1']),
+    ('initial-catalog-native-mcp-access', 'supabase-pg-re8ch', ['billing-catalog-native-mcp-v1']),
+    ('initial-harbor-dispatch-access', 'supabase-identity', ['supabase-harbor-membership-v4']),
+    ('initial-harbor-session-access', 'supabase-identity', ['supabase-harbor-membership-v3']),
+    ('initial-harbor-review-access', 'supabase-identity', ['supabase-harbor-membership-v2']),
+    ('initial-harbor-membership-access', 'supabase-identity', ['supabase-harbor-membership-v1']),
+    ('initial-eighti-publish-access', 'supabase-pg-re8ch', ['billing-catalog-eighti-meta-v1', 'billing-catalog-provider-v1', 'billing-eighti-meta-v1']),
+    ('initial-eighti-install-access', 'supabase-pg-re8ch', ['billing-eighti-install-v1']),
+    ('initial-eighti-install-v2-access', 'supabase-pg-re8ch', ['billing-eighti-install-v2']),
+    ('initial-billing-provider-access', 'supabase-pg-re8ch', ['billing-catalog-provider-v1', 'billing-eighti-meta-v1']),
+])
+def test_migration_grant_is_bounded(monkeypatch, profile, namespace, resource_names):
+    docs = {doc['kind']: doc for doc in initial.objects(profile)}
+    assert set(docs) == {'Role', 'RoleBinding', 'ConfigMap'}
+    assert all(d['metadata']['namespace'] == namespace for d in docs.values())
+    assert docs['RoleBinding']['subjects'] == [{
+        'kind': 'Group', 'apiGroup': 'rbac.authorization.k8s.io',
+        'name': 're8ch:release-executor:identity-access'}]
+    assert docs['RoleBinding']['roleRef']['name'] == docs['Role']['metadata']['name']
+    assert docs['Role']['rules'] == [
+        {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch', 'create'] if profile in {'initial-eighti-install-v2-access','initial-eighti-install-access','initial-eighti-publish-access','initial-catalog-approval-access','initial-catalog-invocation-access','initial-catalog-native-mcp-access','initial-harbor-dispatch-access','initial-harbor-session-access','initial-harbor-review-access','initial-harbor-membership-access'} else ['get', 'patch'],
+         'resourceNames': resource_names}
+        for group, resource in [('', 'configmaps'), ('batch', 'jobs')]]
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
+    docs['Role']['rules'][0]['verbs'].append('delete')
+    monkeypatch.setattr(initial.yaml, 'safe_load_all', lambda _: [docs['Role'], docs['RoleBinding']])
+    with pytest.raises(ValueError, match='approved scope'):
+        initial.objects(profile)
+
+
+def test_receipt_writer_requires_live_restricted_admission():
+    live = {d['kind']: d for d in initial.objects('initial-receipt-namespace') if d['kind'] != 'ConfigMap'}
+    for kind, doc in live.items():
+        doc['metadata']['uid'] = kind
+    live['Namespace']['status'] = {'phase': 'Active'}
+    policy = live['ValidatingAdmissionPolicy']['spec']
+    policy['matchConstraints'].update(matchPolicy='Equivalent', namespaceSelector={}, objectSelector={})
+    executor = SimpleNamespace(command=lambda cmd: SimpleNamespace(stdout=json.dumps(live[cmd[2]])))
+    assert initial.receipt_boundary(executor) == {kind: kind for kind in live}
+    policy['matchConstraints']['objectSelector'] = {'matchLabels': {'optional': 'true'}}
+    with pytest.raises(ValueError, match='admission policy differs'):
+        initial.receipt_boundary(executor)
+    assert initial.contract('initial-receipt-writer')['spec']['authorization']['forceConflictObjects'] == []
+
+
+def test_receiver_membership_is_read_replica_only(monkeypatch):
+    profile = 'initial-receiver-membership'
+    policy, = [d for d in initial.objects(profile) if d['kind'] != 'ConfigMap']
+    assert policy['kind'] == 'CiliumNetworkPolicy'
+    assert policy['spec'] == {
+        'endpointSelector': {'matchLabels': {'app': 'session-custody'}},
+        'egress': [{'toEndpoints': [{'matchLabels': {
+            'k8s:io.kubernetes.pod.namespace': 'supabase-identity',
+            'k8s:app.kubernetes.io/component': 'rest-ro'}}],
+            'toPorts': [{'ports': [{'port': '3000', 'protocol': 'TCP'}]}]}]}
+    policy['spec']['egress'][0]['toEndpoints'] = [{}]
+    monkeypatch.setattr(initial.yaml, 'safe_load_all', lambda _: [policy])
+    with pytest.raises(ValueError, match='approved scope'):
+        initial.objects(profile)
+
+
+def test_invocation_rest_delivery_is_limited_to_named_objects():
+    profile = 'initial-invocation-rest-access'
+    docs = {doc['kind']: doc for doc in initial.objects(profile)}
+    assert all(d['metadata']['namespace'] == 'supabase-billing' for d in docs.values())
+    assert docs['Role']['rules'] == [
+        {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch'],
+         'resourceNames': [name]}
+        for group, resource, name in [
+            ('apps', 'deployments', 'billing-invocation-rest'),
+            ('', 'services', 'supabase-billing-rest-rw'),
+            ('networking.k8s.io', 'networkpolicies', 'billing-invocation-rest')]]
+    assert docs['RoleBinding']['subjects'] == [{
+        'kind': 'Group', 'apiGroup': 'rbac.authorization.k8s.io',
+        'name': 're8ch:release-executor:identity-access'}]
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []

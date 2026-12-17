@@ -11,6 +11,7 @@ import logging
 import os
 import re
 import secrets
+import socket
 import subprocess
 import time
 import urllib.error
@@ -22,7 +23,7 @@ from typing import Any
 
 import tenant_control_controller as control
 from grafana_exploration import tenant_config
-from harbor_integration import HarborClient, desired_tenant
+from harbor_integration import HarborClient, HarborError, LEGACY_BUILD, ROBOT_ACCESS, desired_tenant
 
 LOG = logging.getLogger("tenant-provider-reconciler")
 HARBOR_URL = os.getenv("HARBOR_URL", "https://registry.re8ch.com")
@@ -191,12 +192,17 @@ class CubeSandboxAdmin:
             sandbox = next(iter(matches), None)
         if sandbox is None:
             parameters = spec["parameters"]
-            sandbox = self.request("POST", "/sandboxes", {
+            payload = {
                 "templateID": CUBE_TEMPLATE_ID, "timeout": parameters["ttlSeconds"],
                 "allow_internet_access": parameters["networkClass"] != "restricted",
                 "lifecycle": {"onTimeout": "pause" if parameters["retentionClass"] == "checkpoint" else "kill", "autoResume": False},
                 "metadata": {"re8ch.tenant": spec["tenantRef"], "re8ch.instance_uid": meta["uid"], "re8ch.instance_name": meta["name"]},
-            })
+            }
+            if parameters["networkClass"] == "internet":
+                # CubeVS denies private IPs by default, including the guest resolver.
+                dns = socket.gethostbyname("advanced-fabric-dns.kube-system.svc.cluster.local.")
+                payload["network"] = {"allowOut": [dns + "/32"]}
+            sandbox = self.request("POST", "/sandboxes", payload)
         if not isinstance(sandbox, dict) or not sandbox.get("sandboxID"):
             raise RuntimeError("CubeAPI did not return a sandbox ID")
         sandbox_id = str(sandbox["sandboxID"])
@@ -278,15 +284,35 @@ class LiteLLMAdmin:
             raise RuntimeError("LiteLLM API returned an invalid response")
         return value
 
+    def verify_key_models(self, key: str, models: list[str]) -> None:
+        scoped = LiteLLMAdmin(self.base_url, key, self.opener)
+        inventory = scoped.get("/v1/models", {}) or {}
+        visible = {item.get("id") for item in inventory.get("data", []) if isinstance(item, dict)}
+        if not set(models).issubset(visible):
+            raise PermissionError("Model grant is not effective for this virtual key")
+
     def ensure_team(self, team_id: str, tenant: str, models: list[str], tpm_limit: int) -> None:
-        if self.get("/team/info", {"team_id": team_id}) is None:
+        inventory = self.get("/v1/models", {}) or {}
+        published = {item.get("id") for item in inventory.get("data", []) if isinstance(item, dict)}
+        if not set(models).issubset(published):
+            raise PermissionError("Requested model is not published by LiteLLM")
+        info = self.get("/team/info", {"team_id": team_id})
+        if info is None:
+            # Preserve bootstrap for legacy plans. Never self-grant additional models.
+            if not set(models).issubset({"deepseek-v4-flash", "kimi-k2-5"}):
+                raise PermissionError("An existing LiteLLM team grant is required")
             self.request("/team/new", {"team_id": team_id, "team_alias": "RE8CH " + tenant,
                                         "models": models, "tpm_limit": tpm_limit,
                                         "metadata": {"tenant_ref": tenant, "managed_by": "re8ch-tenant-provider"}})
-        else:
-            self.request("/team/update", {"team_id": team_id, "team_alias": "RE8CH " + tenant,
-                                           "models": models, "tpm_limit": tpm_limit,
-                                           "metadata": {"tenant_ref": tenant, "managed_by": "re8ch-tenant-provider"}})
+            return
+        team = info.get("team_info") or {}
+        metadata = team.get("metadata") or {}
+        granted = team.get("models")
+        if (team.get("team_id") != team_id or metadata.get("tenant_ref") != tenant
+                or metadata.get("managed_by") != "re8ch-tenant-provider" or team.get("blocked")
+                or not isinstance(granted, list) or not set(models).issubset(granted)):
+            raise PermissionError("Requested models require an active tenant team grant")
+        # Reconciliation of one instance must not rewrite shared team grants or limits.
 
     def generate_key(self, team_id: str, tenant: str, models: list[str], token_budget: int,
                      concurrency: int, expires_at: str) -> str:
@@ -682,6 +708,10 @@ def reconcile_litellm(kube, instance: dict[str, Any], client: LiteLLMAdmin) -> d
         labels = secret.get("metadata", {}).get("labels", {})
         if labels.get("credentials.re8ch.com/tenant") != tenant or labels.get("credentials.re8ch.com/provider") != "litellm":
             raise PermissionError("managed LiteLLM credential ownership does not match")
+        data = secret.get("data") or {}
+        if base64.b64decode(data["team_id"], validate=True).decode() != team_id:
+            raise PermissionError("managed LiteLLM credential team does not match")
+        key = base64.b64decode(data["key"], validate=True).decode()
     except urllib.error.HTTPError as exc:
         if exc.code != 404:
             raise
@@ -699,6 +729,7 @@ def reconcile_litellm(kube, instance: dict[str, Any], client: LiteLLMAdmin) -> d
             if create_exc.code != 409:
                 raise
             return reconcile_litellm(kube, instance, client)
+    client.verify_key_models(key, parameters["models"])
     return {"accessRef": reference, "teamRef": "team://litellm/" + team_id,
             "models": parameters["models"], "tokenBudget": parameters["tokenBudget"],
             "concurrency": parameters["concurrency"], "expiresAt": parameters["expiresAt"],
@@ -1056,12 +1087,45 @@ def reconcile_harbor(kube, instance: dict[str, Any], client: HarborClient, ident
     role_id = {"pull": 3, "build-push": 2, "project-admin": 1}[instance["spec"]["plan"]]
     client.ensure_project_role(project, desired["username"], role_id)
     for robot_id in instance.get("status", {}).get("suspendedRobotIds") or []:
+        robot = client.robot(int(robot_id))
+        permissions = robot.get("permissions") or []
+        if (robot.get("id") != robot_id or robot.get("level") != "project"
+                or len(permissions) != 1 or permissions[0].get("namespace") != project
+                or str(robot.get("description") or "").startswith("RE8CH tenant-owned robot for ")):
+            raise PermissionError("Harbor restore target changed ownership")
         client.disable_robot(int(robot_id), False)
+        if client.robot(int(robot_id)).get("disable") is not False:
+            raise RuntimeError("Harbor restore was not observed")
     if not client.find_user(desired["username"]) or not client.find_project(project):
         raise RuntimeError("Harbor project or human account verification failed")
     return {"project": project, "humanLogin": desired["username"], "humanCredentialRef": reference,
             "webIdentity": oauth_web_identity(instance["spec"]["parameters"]["identityUserRef"], identity_email),
             "webUrl": HARBOR_URL, "quotaGiB": quota, "nativeRoleId": role_id, "credentialMaterialReturned": False}
+
+
+def project_observer(kube, project):
+    try:
+        binding = kube.get("secrets", f"harbor-{project}-observer-v1", "credential-broker", "api/v1")
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return None
+        raise
+    data = binding["data"]
+    def field(key):
+        return base64.b64decode(data[key], validate=True).decode()
+    if field("project") != project:
+        raise PermissionError("Harbor observer project mismatch")
+    return HarborClient(HARBOR_URL, field("username"), field("password"))
+
+
+def verify_observed_project(reader, project, quota):
+    path = "/projects/" + reader.quote(project)
+    live = reader.request("GET", path)
+    if live.get("name") != project or (live.get("metadata") or {}).get("public") not in ("false", False):
+        raise PermissionError("Harbor observer requires the private tenant project")
+    summary = reader.request("GET", path + "/summary")
+    if ((summary.get("quota") or {}).get("hard") or {}).get("storage") != quota * 1024**3:
+        raise PermissionError("Harbor project quota differs from the tenant plan")
 
 
 def reconcile_harbor_robot(kube, instance: dict[str, Any], client: HarborClient) -> dict[str, Any]:
@@ -1071,14 +1135,6 @@ def reconcile_harbor_robot(kube, instance: dict[str, Any], client: HarborClient)
     if plan not in {"pull", "build-push"} or project != control.harbor_project(tenant):
         raise PermissionError("tenant robot plan or project is invalid")
     quota = spec["parameters"]["quotaGiB"]
-    live = client.find_project(project)
-    if not live:
-        client.create_project(project, quota)
-        live = client.find_project(project)
-    if not live or (live.get("metadata") or {}).get("public") not in {"false", False}:
-        raise RuntimeError("private Harbor project could not be verified")
-    client.ensure_project_quota(int(live["project_id"]), quota)
-
     credential_id = uuid.uuid5(uuid.NAMESPACE_URL, f"harbor:{tenant}:{meta['uid']}:tenant-robot").hex
     secret_name = f"harbor-{credential_id}"
     reference = f"credential://harbor/{tenant}/{credential_id}"
@@ -1089,54 +1145,96 @@ def reconcile_harbor_robot(kube, instance: dict[str, Any], client: HarborClient)
     except urllib.error.HTTPError as exc:
         if exc.code != 404:
             raise
+    previous = (instance.get("status") or {}).get("access") or {}
+    if existing is None and (previous.get("robotId") or previous.get("robotCredentialRef")):
+        raise RuntimeError("existing Harbor binding missing; restore it before reconciliation")
+    observer = project_observer(kube, project) if existing is not None else None
+    if observer is not None:
+        verify_observed_project(observer, project, quota)
+    else:
+        live = client.find_project(project)
+        if not live:
+            client.create_project(project, quota)
+            live = client.find_project(project)
+        if not live or (live.get("metadata") or {}).get("public") not in {"false", False}:
+            raise RuntimeError("private Harbor project could not be verified")
+        client.ensure_project_quota(int(live["project_id"]), quota)
+
     old_id = None
-    old_material = None
-    if existing:
+    def verify_scope(row, robot_id, username, *, existing_binding=False):
+        permissions = row.get("permissions") or []
+        if (type(row.get("id")) is not int or row["id"] != robot_id or robot_id <= 0
+                or not username or row.get("name") != username or row.get("description") != description
+                or row.get("level") != "project" or len(permissions) != 1
+                or permissions[0].get("kind") != "project" or permissions[0].get("namespace") != project):
+            raise PermissionError("Harbor robot identity or project mismatch")
+        entries = permissions[0].get("access") or []
+        access = {(item.get("resource"), item.get("action")) for item in entries}
+        legacy = existing_binding and plan == "build-push" and access == set(LEGACY_BUILD)
+        restore = (existing_binding and row.get("disable") is True
+                   and robot_id in ((instance.get("status") or {}).get("suspendedRobotIds") or []))
+        # Harbor v2.15.1 Policy.GetEffect defaults an omitted or empty effect to allow.
+        if ((row.get("disable") is not False and not restore)
+                or len(access) != len(entries) or any(item.get("effect", "") not in ("", "allow") for item in entries)
+                or (access != set(ROBOT_ACCESS[plan]) and not legacy)):
+            raise PermissionError("Harbor robot scope or status mismatch; review the existing binding")
+        return legacy or restore
+
+    def expiry_of(row):
+        expiry = row.get("expires_at")
+        if type(expiry) is not int or (expiry != -1 and expiry <= 0):
+            raise RuntimeError("invalid Harbor robot expiry")
+        return expiry
+
+    if existing is not None:
         labels = existing.get("metadata", {}).get("labels", {})
         if any(labels.get(f"credentials.re8ch.com/{key}") != value for key, value in
-               {"provider": "harbor", "tenant": tenant, "project": project, "type": "robot", "instance-uid": meta["uid"]}.items()):
+               {"provider": "harbor", "tenant": tenant, "project": project, "type": "robot",
+                "instance-uid": meta["uid"], "plan": plan}.items()):
             raise PermissionError("tenant robot credential ownership does not match")
         data = existing.get("data") or {}
-        old_id = int(base64.b64decode(data["robot_id"]).decode())
-        if not data.get("username") or not data.get("password"):
+        if not all(data.get(key) for key in ("username", "password", "project", "robot_id")):
             raise RuntimeError("tenant robot credential is incomplete")
-        old_material = {key: base64.b64decode(data[key]).decode()
+        old_material = {key: base64.b64decode(data[key], validate=True).decode()
                         for key in ("username", "password", "project", "robot_id")}
-        try:
-            robot = client.robot(old_id)
-        except Exception:
-            robot = None
-        expected_access = ({("repository", "list"), ("repository", "pull")} if plan == "pull" else
-                           {("repository", "list"), ("repository", "pull"), ("repository", "push"),
-                            ("artifact", "read"), ("artifact", "create"), ("scan", "create")})
-        permissions = (robot.get("permissions") or []) if robot else []
-        actual_access = {(entry.get("resource"), entry.get("action"))
-                         for permission in permissions for entry in permission.get("access") or []}
-        reusable = (robot and not robot.get("disable") and robot.get("description") == description
-                and robot.get("level") == "project"
-                and permissions and all(permission.get("namespace") == project for permission in permissions)
-                and actual_access == expected_access
-                and labels.get("credentials.re8ch.com/plan") == plan
-                and int(robot.get("expires_at") or 0) > int(time.time()) + 86400)
-        if reusable:
-            try:
-                client.probe_robot_credential(old_material["username"], old_material["password"], project)
-            except Exception:
-                reusable = False
-        if reusable:
+        old_id = int(old_material["robot_id"])
+        # Transport, authentication and policy failures must never authorize issuance.
+        robot = (observer or client).robot(old_id)
+        username = old_material["username"]
+        if (old_material["project"] != project or previous.get("robotId", old_id) != old_id
+                or previous.get("robotCredentialRef", reference) != reference):
+            raise PermissionError("Harbor robot binding mismatch")
+        repair = verify_scope(robot, old_id, username, existing_binding=True)
+        expiry = expiry_of(robot)
+        if expiry == -1 or expiry > int(time.time()) + 86400:
+            if repair:
+                if not robot["disable"]:
+                    client.probe_robot_credential(username, old_material["password"], project)
+                client.reconcile_robot_access(robot, project, plan)
+                updated = (observer or client).robot(old_id)
+                verify_scope(updated, old_id, username)
+                if expiry_of(updated) != expiry:
+                    raise PermissionError("Harbor robot expiry changed during reconciliation")
+            client.probe_robot_credential(username, old_material["password"], project, artifacts=plan == "build-push")
             return {"project": project, "robotCredentialRef": reference, "robotId": old_id,
                     "quotaGiB": quota, "credentialVerified": True,
                     "credentialMaterialReturned": False}
 
-    robot, token = client.create_robot(project, f"tenant-{credential_id[:16]}-{secrets.token_hex(3)}",
-                                       plan, spec["parameters"]["robotDurationDays"], description=description)
+    # Harbor enforces unique names. Ambiguous retries target the same issuance slot.
+    name = f"tenant-{credential_id[:16]}-{old_id or 0}"
+    robot, token = client.create_robot(project, name, plan, spec["parameters"]["robotDurationDays"],
+                                       description=description)
     robot_id = int(robot["id"])
     material = {"username": str(robot["name"]), "password": token, "project": project, "robot_id": str(robot_id)}
     labels = {"credentials.re8ch.com/provider": "harbor", "credentials.re8ch.com/tenant": tenant,
               "credentials.re8ch.com/project": project, "credentials.re8ch.com/type": "robot",
               "credentials.re8ch.com/instance-uid": meta["uid"], "credentials.re8ch.com/plan": plan}
     try:
-        client.probe_robot_credential(material["username"], material["password"], project)
+        created = client.robot(robot_id)
+        verify_scope(created, robot_id, material["username"])
+        if expiry_of(created) <= int(time.time()):
+            raise RuntimeError("new Harbor robot must have a future expiry")
+        client.probe_robot_credential(material["username"], material["password"], project, artifacts=plan == "build-push")
         if existing:
             kube.patch("secrets", secret_name, {"metadata": {"labels": labels}, "stringData": material},
                        "credential-broker", "api/v1")
@@ -1721,6 +1819,8 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
         status = {"observedGeneration": meta.get("generation", 1), "phase": phase, "reason": None, "access": prior.get("access"), "humanCredentialRef": prior.get("humanCredentialRef"), "conditions": [control.condition("Ready", False, "ProviderAccessRevoked")]}
         if suspended_robots is not None:
             status["suspendedRobotIds"] = suspended_robots
+            if (prior.get("access") or {}).get("robotCredentialRef"):
+                status["access"] = {**prior["access"], "credentialVerified": False}
         kube.patch_status("tenantserviceinstances", meta["name"], status, namespace)
         return
     if lifecycle != "Requested":
@@ -1756,6 +1856,8 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
         }
         if suspended_robots is not None:
             status["suspendedRobotIds"] = suspended_robots
+            if (prior.get("access") or {}).get("robotCredentialRef"):
+                status["access"] = {**prior["access"], "credentialVerified": False}
         kube.patch_status("tenantserviceinstances", meta["name"], status, namespace)
         return
     except Exception:
@@ -1777,9 +1879,18 @@ def run_once(kube) -> None:
         try:
             reconcile_instance(kube, instance)
         except Exception as exc:
-            LOG.exception("provider reconcile failed for %s/%s", instance.get("metadata", {}).get("namespace"), instance.get("metadata", {}).get("name"))
+            if isinstance(exc, HarborError):
+                LOG.error("Harbor provider HTTP %s for %s/%s", exc.status,
+                          instance["metadata"]["namespace"], instance["metadata"]["name"])
+            else:
+                LOG.exception("provider reconcile failed for %s/%s", instance.get("metadata", {}).get("namespace"), instance.get("metadata", {}).get("name"))
             meta = instance["metadata"]
             status = {"observedGeneration": meta.get("generation", 1), "phase": "Failed", "reason": str(exc)[:256], "conditions": [control.condition("Ready", False, "ProviderReconcileFailed")]}
+            if instance["spec"]["serviceClass"] == "registry.harbor.v1":
+                if isinstance(exc, HarborError):
+                    status["reason"] = f"Harbor provider HTTP {exc.status}"
+                if ((instance.get("status") or {}).get("access") or {}).get("robotCredentialRef"):
+                    status["access"] = {"credentialVerified": False}
             if instance["spec"]["serviceClass"] == "sandbox.runtime.v1":
                 status.update(access=unavailable_sandbox_access(instance),
                               observedAt=datetime.now(timezone.utc).isoformat())

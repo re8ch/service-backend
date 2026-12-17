@@ -30,6 +30,10 @@ MAPPINGS = (
         "agent_federation_controller.py", "agent_product_worker.py", "agent_product_scope.json",
         "agent_town_supervisor.py", "tenant_claims.py")),
     ("operations/tenant-broker/contracts.py", "/app/tenant_claim_contracts.py"),
+    ("operations/registry-promotion-broker/registry_promotion_runtime.py", "/app/registry-promotion-broker/registry_promotion_runtime.py"),
+    ("operations/registry-promotion-broker/server.py", "/app/registry-promotion-broker/server.py"),
+    ("operations/registry-promotion-broker/provider.py", "/app/registry-promotion-broker/provider.py"),
+    ("operations/releases/registry_promotion_client.py", "/app/registry_promotion_client.py"),
     ("operations/cloud-platform/native_gitops_auth.py", "/app/native_gitops_auth.py"),
 )
 MAX_FILE = 2 * 1024 * 1024

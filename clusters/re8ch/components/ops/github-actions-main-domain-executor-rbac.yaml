@@ -2088,11 +2088,11 @@ metadata:
     delivery.re8ch.com/rbac-profile: tenant-runtime
 rules:
 - apiGroups:
-  - batch
+  - apps
   resources:
-  - jobs
+  - deployments
   resourceNames:
-  - release-stale-catalog-pods-v1
+  - tenant-provider-reconciler
   verbs:
   - get
   - patch
@@ -2103,16 +2103,6 @@ rules:
   - configmaps
   resourceNames:
   - ssa-state-main-tenant-runtime-tenant-infrastructure
-  verbs:
-  - get
-  - patch
-  - update
-- apiGroups:
-  - ''
-  resources:
-  - serviceaccounts
-  resourceNames:
-  - release-stale-catalog-pods
   verbs:
   - get
   - patch

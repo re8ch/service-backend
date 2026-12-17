@@ -332,3 +332,34 @@ def test_policy_client_allows_only_the_expected_reads(monkeypatch, path):
     monkeypatch.setattr(broker.GitHub, "request", read)
     assert broker.PolicyGitHub("fixture").get(path) == {"fixture": True}
     assert calls == [(path, "GET", None)]
+
+
+def test_8i_bot_pr_merges_from_any_branch_once_green():
+    api = FakeAPI()
+    api.pr["user"]["login"] = "courier-of-8i[bot]"
+    api.pr["head"]["ref"] = "8i/task-42"
+    assert run(api) == 1
+    assert len(api.merges) == 1
+
+
+def test_8i_bot_still_needs_green_ci_and_respects_hold_and_human_review():
+    for mutate in ("ci", "hold", "review"):
+        api = FakeAPI()
+        api.pr["user"]["login"] = "scout-of-8i[bot]"
+        api.pr["head"]["ref"] = "8i/task-42"
+        if mutate == "ci":
+            api.runs[0]["conclusion"] = "failure"
+        elif mutate == "hold":
+            api.pr["labels"] = [{"name": "hold"}]
+        else:
+            api.rules = [{"type": "pull_request", "parameters": {"required_approving_review_count": 1}}]
+        assert run(api) == 0
+        assert not api.merges
+
+
+def test_unknown_bot_on_foreign_branch_is_untouched():
+    api = FakeAPI()
+    api.pr["user"]["login"] = "lookalike-of-8i[bot]"
+    api.pr["head"]["ref"] = "8i/task-42"
+    assert run(api) == 0
+    assert not api.merges

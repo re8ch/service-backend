@@ -23,14 +23,15 @@ spec:
   authorization:
     fieldManager: re8ch-release/main-tenant-runtime-tenant-infrastructure
     resources:
-    - batch/Job
-    - core/ServiceAccount
+    - apps/Deployment
     objectNames:
-    - release-stale-catalog-pods
-    - release-stale-catalog-pods-v1
+    - tenant-provider-reconciler
     allowClusterScoped: false
+    forceConflictObjects:
+    - apps/Deployment/tenant-infrastructure/tenant-provider-reconciler
+    requireExisting: true
   inventory:
-    digest: sha256:76058f1f448b801f357d9fb276f4030997adc712360cdd3120673e6ed9c3395a
+    digest: sha256:287640be9057295f7d4cfc9d7f97b70482f55713cbfa75c4121642b3b734c1e5
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300

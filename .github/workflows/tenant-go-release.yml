@@ -57,6 +57,9 @@ jobs:
         if: steps.select.outputs.run == 'true'
         with: {version: v4.2.3}
       - if: steps.select.outputs.run == 'true'
+        name: Exercise OpenAPI Catalog activation and revocation with PostgreSQL
+        run: PATH="$(pg_config --bindir):$PATH" platform/apps/tenant-mcp/test-openapi-catalog.sh
+      - if: steps.select.outputs.run == 'true'
         run: go test -race ./... && go vet ./...
         working-directory: platform/apps/tenant-mcp
       - if: steps.select.outputs.run == 'true'
@@ -66,7 +69,17 @@ jobs:
       - if: steps.select.outputs.run == 'true'
         run: python3 platform/apps/tenant-mcp/differential_test.py
       - if: steps.select.outputs.run == 'true' && github.event_name == 'pull_request'
-        run: docker build -f platform/apps/tenant-mcp/Dockerfile -t re8ch-tenant-mcp:pr .
+        run: |
+          set -euo pipefail
+          # Seed only the PR runner cache. Build the actual production Dockerfile.
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/public-docker.XXXXXXXX")
+          for image in golang:1.25-alpine alpine:3.22; do
+            mirror="public.ecr.aws/docker/library/$image"
+            docker pull "$mirror"
+            docker tag "$mirror" "$image"
+          done
+          docker build -f platform/apps/tenant-mcp/Dockerfile -t re8ch-tenant-mcp:pr .
   release:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && inputs.reuse_run_id == ''
     needs: tenant-go-validate

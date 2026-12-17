@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  namespace: supabase-pg-re8ch
+  name: billing-eighti-install-input-v1
+immutable: true
+data:
+  organization: re8ch
+  installation: eighti-runtime
+  accountUID: 1342d85b-a955-4065-a00d-83b72437ec96
+  issuer: https://kubernetes.default.svc.cluster.local

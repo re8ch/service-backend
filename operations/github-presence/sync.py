@@ -5,10 +5,11 @@ presence.yaml is the reviewed desired state. Modes:
 
 - plan: read only. Reports profile, community-file, settings and README gaps.
 - content: the Delivery App opens one PR per organization in `<org>/.github`
-  with the managed profile README and any missing community files.
+  with the managed profile README, the managed design standards and discussion
+  forms (`design/`), and any missing community files.
 - settings: the Governance App creates a missing public `.github` repository
-  and writes the declared organization and repository fields, then reads
-  them back. Run plan first; dispatching settings is the owner's approval.
+  and writes the declared organization and repository fields, including the
+  GitHub Pages custom domain and build source, then reads them back. Run plan first; dispatching settings is the owner's approval.
 
 Public reports name public repositories only; private repositories are counted.
 """
@@ -20,6 +21,7 @@ import importlib.util
 import json
 import os
 import sys
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -36,6 +38,11 @@ TITLE = "docs(profile): sync organization profile"
 REPOSITORIES = "<!-- repositories -->"
 ORG_FIELDS = ("name", "description", "blog", "email", "location")
 REPO_FIELDS = ("description", "homepage")
+PAGES_FIELDS = ("cname", "build_type", "https_enforced")
+# design/<source dir> -> path in <org>/.github. These files are owned here and
+# overwritten on every sync; GitHub applies DISCUSSION_TEMPLATE forms as the
+# organization default for repositories without their own.
+MANAGED = {"docs": "docs/design", "DISCUSSION_TEMPLATE": ".github/DISCUSSION_TEMPLATE"}
 
 
 def load(path: Path = HERE / "presence.yaml") -> dict:
@@ -43,9 +50,33 @@ def load(path: Path = HERE / "presence.yaml") -> dict:
     for login, org in spec["organizations"].items():
         profile = HERE / "profiles" / f"{login}.md"
         org["profile"] = profile.read_text(encoding="utf-8") if profile.exists() else None
+        org["localizedProfiles"] = localized_profiles(login)
     spec["communityFiles"] = {name: (HERE / "community" / name).read_text(encoding="utf-8")
                               for name in spec["community"]}
+    spec["managedFiles"] = managed_files()
     return spec
+
+
+def managed_files(root: Path = HERE / "design") -> dict[str, str]:
+    """Target path in `<org>/.github` -> content, for every managed design file."""
+    files = {}
+    for source, target in MANAGED.items():
+        for path in sorted((root / source).glob("*")):
+            if path.is_file():
+                files[f"{target}/{path.name}"] = path.read_text(encoding="utf-8")
+    return files
+
+
+def localized_profiles(login: str, root: Path = HERE / "profiles") -> dict[str, str]:
+    """`profiles/<lang>/<org>.md` -> {"profile/README.<lang>.md": text}.
+
+    Localized pages are complete translations maintained beside the English
+    template, so a sync never leaves one stale or drops sections from it.
+    """
+    pages = {}
+    for path in sorted(root.glob(f"*/{login}.md")):
+        pages[f"profile/README.{path.parent.name}.md"] = path.read_text(encoding="utf-8")
+    return pages
 
 
 def repository_table(repos: list[dict]) -> str:
@@ -70,6 +101,57 @@ def community_changes(existing: set[str], files: dict[str, str]) -> dict[str, st
 
 def settings_diff(current: dict, desired: dict, fields: tuple[str, ...]) -> dict:
     return {f: desired[f] for f in fields if f in desired and (current.get(f) or "") != desired[f]}
+
+
+def pages_diff(current: dict | None, desired: dict) -> dict:
+    """Declared GitHub Pages fields that differ; every field when Pages is off."""
+    if current is None:
+        return {f: desired[f] for f in PAGES_FIELDS if f in desired}
+    return {f: desired[f] for f in PAGES_FIELDS if f in desired and current.get(f) != desired[f]}
+
+
+def read_pages(api, repo: str) -> dict | None:
+    try:
+        return api.request(f"/repos/{repo}/pages")
+    except rollout.HTTPError as exc:
+        if exc.status == 404:
+            return None
+        raise
+
+
+def apply_pages(api, repo: str, desired: dict) -> list[str]:
+    """Create or update a Pages site to the declared custom domain and source.
+
+    HTTPS can only be enforced once GitHub has issued the domain's certificate,
+    which follows the DNS check after the domain is set. Until then the field is
+    reported as pending and the next settings run enforces it.
+    """
+    current = read_pages(api, repo)
+    want = pages_diff(current, desired)
+    if not want:
+        return []
+    changed: list[str] = []
+    if current is None:
+        api.request(f"/repos/{repo}/pages", method="POST", data={"build_type": desired.get("build_type", "workflow")})
+        changed.append("pages:created")
+        want = pages_diff(read_pages(api, repo), desired)
+    site = {f: want[f] for f in ("cname", "build_type") if f in want}
+    if site:
+        api.request(f"/repos/{repo}/pages", method="PUT", data=site)
+        changed += [f"pages:{f}" for f in sorted(site)]
+    if "https_enforced" in want:
+        try:
+            api.request(f"/repos/{repo}/pages", method="PUT", data={"https_enforced": want["https_enforced"]})
+            changed.append("pages:https_enforced")
+        except rollout.HTTPError as exc:
+            if exc.status not in (400, 404, 422):
+                raise
+            changed.append("pages:https-pending")
+    after = read_pages(api, repo) or {}
+    drift = {f: after.get(f) for f in ("cname", "build_type") if f in desired and after.get(f) != desired[f]}
+    if drift:
+        raise RuntimeError(f"{repo}: Pages settings did not read back: {drift}")
+    return changed
 
 
 def readme_gap(size: int | None, minimum: int) -> str | None:
@@ -115,6 +197,15 @@ def desired_content(api, login: str, org: dict, repos: list[dict], spec: dict) -
         text = render_profile(org["profile"], repos)
         if not current or current["text"] != text:
             changes["profile/README.md"] = text
+    for path, template in (org.get("localizedProfiles") or {}).items():
+        current = read_text(api, repo, path)
+        text = render_profile(template, repos)
+        if not current or current["text"] != text:
+            changes[path] = text
+    for path, text in (spec.get("managedFiles") or {}).items():
+        current = read_text(api, repo, path)
+        if not current or current["text"] != text:
+            changes[path] = text
     present = {name for name in spec["communityFiles"] if read_text(api, repo, name)}
     changes.update(community_changes(present, spec["communityFiles"]))
     return changes
@@ -143,6 +234,8 @@ def plan_org(api, login: str, org: dict, spec: dict) -> dict:
                 issues.append(f"readme:{gap}")
             if settings_diff(r, want, REPO_FIELDS) or (want.get("topics") and sorted(r.get("topics") or []) != sorted(want["topics"])):
                 issues.append("settings")
+            if want.get("pages") and pages_diff(read_pages(api, name), want["pages"]):
+                issues.append("pages")
             elif not r.get("description"):
                 issues.append("description:missing")
         if not issues:
@@ -184,10 +277,45 @@ def apply_content(api, login: str, org: dict, spec: dict) -> dict:
         api.request(f"/repos/{repo}/contents/{path}", method="PUT", data=data)
     pr = pulls[0] if pulls else api.request(f"/repos/{repo}/pulls", method="POST", data={
         "title": TITLE, "head": BRANCH, "base": base,
-        "body": ("Organization profile and community files from `re8ch/service-backend` "
-                 "`operations/github-presence/` (edit there; the profile is regenerated). "
+        "body": ("Organization profile, design standards (`docs/design/`), discussion forms "
+                 "(`.github/DISCUSSION_TEMPLATE/`) and community files from `re8ch/service-backend` "
+                 "`operations/github-presence/` (edit there; profile and design files are regenerated). "
                  "Community files are only added when missing.")})
-    return {"organization": login, "action": "update", "files": sorted(changes), "pr": pr["html_url"]}
+    result = {"organization": login, "action": "update", "files": sorted(changes), "pr": pr["html_url"]}
+    if not has_workflows(api, repo):
+        result["action"], result["reason"] = merge_without_ci(api, repo, pr["number"])
+    return result
+
+
+def has_workflows(api, repo: str) -> bool:
+    try:
+        return api.request(f"/repos/{repo}/actions/workflows?per_page=1")["total_count"] > 0
+    except rollout.HTTPError:
+        return True  # unreadable: leave the PR to agent-merge-broker
+
+
+def merge_without_ci(api, repo: str, number: int, attempts: int = 10, wait: float = 3.0) -> tuple[str, str]:
+    """Merge a generated `.github` PR where no CI can ever report.
+
+    The content is rendered from this repository and gated by its own CI, so a
+    repository without workflows has nothing further to wait for. Repositories
+    with workflows go through agent-merge-broker instead. The branch was just
+    rewritten, so wait (bounded) for GitHub to compute mergeability first.
+    """
+    for attempt in range(attempts):
+        pull = api.request(f"/repos/{repo}/pulls/{number}")
+        if pull.get("mergeable") is not None:
+            break
+        if attempt + 1 < attempts:
+            time.sleep(wait)
+    if pull.get("mergeable") is False:
+        return "pr-open", f"not mergeable ({pull.get('mergeable_state')})"
+    try:
+        api.request(f"/repos/{repo}/pulls/{number}/merge", method="PUT",
+                    data={"merge_method": "squash", "sha": pull["head"]["sha"]})
+    except rollout.HTTPError as exc:
+        return "pr-open", str(exc)
+    return "merged", ""
 
 
 def apply_settings(api, login: str, org: dict, spec: dict) -> dict:
@@ -216,6 +344,8 @@ def apply_settings(api, login: str, org: dict, spec: dict) -> dict:
         if desired.get("topics") and sorted(repo.get("topics") or []) != sorted(desired["topics"]):
             api.request(f"/repos/{name}/topics", method="PUT", data={"names": desired["topics"]})
             result["changed"].append(f"{name}:topics")
+        if desired.get("pages"):
+            result["changed"] += [f"{name}:{item}" for item in apply_pages(api, name, desired["pages"])]
         if desired.get("archived"):
             api.request(f"/repos/{name}", method="PATCH", data={"archived": True})
             if not api.request(f"/repos/{name}").get("archived"):
@@ -245,11 +375,18 @@ def markdown(results: list[dict], mode: str) -> str:
         lines += ["| organization | action | detail |", "|---|---|---|"]
         for r in results:
             detail = r.get("pr") or r.get("error") or ", ".join(r.get("changed", []))
+            if r.get("reason"):
+                detail += f" ({r['reason']})"
             lines.append(f"| {r['organization']} | {r['action']} | {detail} |")
     return "\n".join(lines) + "\n"
 
 
 def run(mode: str, tokens: dict[str, str], spec: dict, wanted: list[str]) -> list[dict]:
+    email_only = mode == "settings" and any(o.startswith("email:") for o in wanted)
+    if email_only:
+        if not all(o.startswith("email:") and o[6:] in spec["organizations"] for o in wanted):
+            raise ValueError("Use only email:<declared organization> selectors for a contact update")
+        wanted = [o[6:] for o in wanted]
     orgs = sorted(set(spec["organizations"]) | set(tokens))
     results = []
     for login in orgs:
@@ -265,6 +402,17 @@ def run(mode: str, tokens: dict[str, str], spec: dict, wanted: list[str]) -> lis
             continue
         api = rollout.Client(token, "token")
         try:
+            if email_only:
+                path = f"/orgs/{login}"
+                email = org["email"]
+                changed = api.request(path).get("email") != email
+                if changed:
+                    api.request(path, method="PATCH", data={"email": email})
+                    if api.request(path).get("email") != email:
+                        raise RuntimeError(f"{login}: public email did not read back")
+                results.append({"organization": login, "action": "updated" if changed else "current",
+                                "changed": ["email"] if changed else []})
+                continue
             step = {"plan": plan_org, "content": apply_content, "settings": apply_settings}[mode]
             results.append(step(api, login, org, spec))
         except (rollout.HTTPError, RuntimeError, KeyError) as exc:

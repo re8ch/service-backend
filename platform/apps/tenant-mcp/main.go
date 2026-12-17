@@ -182,6 +182,11 @@ func (s *server) pluginMCP(id identity) *mcp.Server {
 	s.registerHarborTools(ms, true)
 	s.registerGrafanaTools(ms)
 	s.registerDynamicSkillTools(ms)
+	if s.catalogAuthority != nil && !id.Service && id.Tenant != "" {
+		if ops, err := s.openAPICatalog(context.Background(), id.Tenant); err == nil && len(ops) > 0 {
+			s.installCatalogProjection(ms, id, ops)
+		}
+	}
 	s.registerResources(ms, id)
 	return ms
 }
@@ -845,7 +850,7 @@ func (s *server) skillAdminHTTP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, result)
 }
 
-func main() {
+func runTenantServer() {
 	var s *server
 	var err error
 	catalogDSN := os.Getenv("MCP_CATALOG_DATABASE_URL")

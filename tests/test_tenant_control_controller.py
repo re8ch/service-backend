@@ -196,7 +196,9 @@ def test_model_gateway_provider_contract_is_bounded(monkeypatch):
     assert value["models"] == ["deepseek-v4-flash", "kimi-k2-5"]
     assert value["tokenBudget"] == 50_000
     for change, message in [
-        ({"models": ["unpublished"]}, "allowlist"),
+        ({"models": ["*"]}, "allowlist"),
+        ({"models": ["all-team-models"]}, "allowlist"),
+        ({"models": [None]}, "allowlist"),
         ({"tokenBudget": 999}, "tokenBudget"),
         ({"concurrency": 33}, "concurrency"),
         ({"expiresAt": (now + timedelta(days=91)).isoformat().replace("+00:00", "Z")}, "90 days"),
@@ -241,6 +243,10 @@ def test_cubesandbox_provider_contract_requires_immutable_bounded_runtime():
     invalid = json.loads(json.dumps(request)); invalid["parameters"]["imageDigest"] = "ghcr.io/re8ch/codex:latest"
     with pytest.raises(PermissionError, match="immutable"):
         controller.provider_service_spec("re8ch", "agent-sandbox", invalid)
+    defaults = json.loads(json.dumps(request))
+    del defaults["parameters"]["networkClass"]
+    assert controller.provider_service_spec("re8ch", "agent-sandbox", defaults)["networkClass"] == "internet"
+    assert controller.provider_service_spec("acme", "agent-sandbox", defaults)["networkClass"] == "restricted"
     invalid = json.loads(json.dumps(request)); invalid["parameters"]["networkClass"] = "host"
     with pytest.raises(PermissionError, match="network"):
         controller.provider_service_spec("re8ch", "agent-sandbox", invalid)

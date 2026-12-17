@@ -1,0 +1,198 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: credential-broker
+  name: session-custody-source
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - secrets
+  resourceNames:
+  - agent-session-custody-service
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: credential-broker
+  name: session-custody-source
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: session-custody-source
+subjects:
+- kind: ServiceAccount
+  name: session-custody
+  namespace: tenant-infrastructure
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: cube-trial
+  name: session-custody-source
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - secrets
+  resourceNames:
+  - cube-recovery-secret
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: cube-trial
+  name: session-custody-source
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: session-custody-source
+subjects:
+- kind: ServiceAccount
+  name: session-custody
+  namespace: tenant-infrastructure
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: tenant-infrastructure
+  name: session-custody-source
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - tenant-api
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: tenant-infrastructure
+  name: session-custody-source
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: session-custody-source
+subjects:
+- kind: ServiceAccount
+  name: session-custody
+  namespace: tenant-infrastructure
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  namespace: cube-trial
+  name: session-custody-api
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: cube
+      app.kubernetes.io/instance: cube-recovery
+      app.kubernetes.io/component: api
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: tenant-infrastructure
+      podSelector:
+        matchLabels:
+          app: session-custody
+    ports:
+    - protocol: TCP
+      port: 3000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  namespace: cube-trial
+  name: session-custody-cube-proxy
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: cube
+      app.kubernetes.io/instance: cube-recovery
+      app.kubernetes.io/component: cube-proxy
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: tenant-infrastructure
+      podSelector:
+        matchLabels:
+          app: session-custody
+    ports:
+    - protocol: TCP
+      port: 80
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: session-custody-runtime
+  namespace: tenant-infrastructure
+spec:
+  endpointSelector:
+    matchLabels: {app: session-custody}
+  ingress:
+  - fromEntities: [ingress]
+    toPorts:
+    - ports: [{port: "19448", protocol: TCP}]
+  egress:
+  - toEntities: [kube-apiserver]
+    toPorts:
+    - ports: [{port: "443", protocol: TCP}, {port: "6443", protocol: TCP}]
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+      rules:
+        dns: [{matchPattern: "*"}]
+  - toFQDNs: [{matchName: api.re8ch.com}, {matchName: db-rw.re8ch.com}]
+    toPorts:
+    - ports: [{port: "443", protocol: TCP}]
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: tenant-infrastructure
+        k8s:app: tenant-control-controller
+    toPorts:
+    - ports: [{port: "19447", protocol: TCP}]
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: supabase-identity
+        k8s:app.kubernetes.io/component: auth
+    toPorts:
+    - ports: [{port: "9999", protocol: TCP}]
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: supabase-identity
+        k8s:app.kubernetes.io/component: rest-ro
+    toPorts:
+    - ports: [{port: "3000", protocol: TCP}]
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: cube-trial
+        k8s:app.kubernetes.io/instance: cube-recovery
+        k8s:app.kubernetes.io/name: cube
+        k8s:app.kubernetes.io/component: api
+    toPorts:
+    - ports: [{port: "3000", protocol: TCP}]
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: cube-trial
+        k8s:app.kubernetes.io/instance: cube-recovery
+        k8s:app.kubernetes.io/name: cube
+        k8s:app.kubernetes.io/component: cube-proxy
+    toPorts:
+    - ports: [{port: "80", protocol: TCP}]

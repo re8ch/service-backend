@@ -764,10 +764,11 @@ def provider_service_spec(tenant_ref, name, request):
         if set(parameters) - {"models", "tokenBudget", "concurrency", "expiresAt"}:
             raise PermissionError("Model gateway parameters are not published")
         models = parameters.get("models")
-        allowed_models = {"deepseek-v4-flash", "kimi-k2-5"}
-        if (not isinstance(models, list) or not 1 <= len(models) <= len(allowed_models)
-                or any(model not in allowed_models for model in models)):
-            raise PermissionError("Model gateway models must be a non-empty published allowlist")
+        # The provider checks published inventory and team grants before issuing a key.
+        if (not isinstance(models, list) or not 1 <= len(models) <= 100
+                or any(not isinstance(model, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}", model)
+                       or model in {"all-team-models", "all-proxy-models"} for model in models)):
+            raise PermissionError("Model gateway models must be a bounded exact allowlist")
         budget = parameters.get("tokenBudget")
         concurrency = parameters.get("concurrency", 2)
         if type(budget) is not int or not 1_000 <= budget <= 100_000_000:
@@ -816,9 +817,11 @@ def provider_service_spec(tenant_ref, name, request):
             raise PermissionError("sandbox cpu or memory is outside published limits")
         if type(storage) is not int or not 1 <= storage <= 100 or type(ttl) is not int or not 300 <= ttl <= 86400:
             raise PermissionError("sandbox storage or ttl is outside published limits")
-        network = parameters.get("networkClass", "restricted")
+        retained_agent = tenant_ref == "re8ch" and request["planRef"] == "artifact-retained"
+        network = parameters.get("networkClass", "internet" if retained_agent else "restricted")
+        networks = {"none", "restricted", "internet"} if retained_agent else {"none", "restricted"}
         retention = parameters.get("retentionClass", "delete")
-        if network not in {"none", "restricted"} or retention not in {"delete", "checkpoint"}:
+        if network not in networks or retention not in {"delete", "checkpoint"}:
             raise PermissionError("sandbox network or retention class is not published")
         if request.get("planRef") == "ephemeral" and retention != "delete":
             raise PermissionError("ephemeral sandboxes require delete retention")

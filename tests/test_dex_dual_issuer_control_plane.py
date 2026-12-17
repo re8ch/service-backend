@@ -40,6 +40,7 @@ def test_all_control_planes_share_supabase_authentication():
     github = auth['jwt'][1]
     assert github['issuer']['audiences'] == [
         'https://kube-api.re8ch.com/release-customer-report-re8ch',
+        'https://kube-api.re8ch.com/siren-customer-report-re8ch',
         'https://kube-api.re8ch.com/release-executor-platform-root',
         'https://kube-api.re8ch.com/observer',
         'https://kube-api.re8ch.com/release-executor-api-conformance',

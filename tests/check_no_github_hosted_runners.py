@@ -14,6 +14,7 @@ ROOTS = (
 )
 
 CLOUD_JOBS = {
+    ".github/workflows/agent-merge-broker.yml": {"merge"},
     ".github/workflows/cloud-release-pages.yml": {"validate", "deploy"},
     ".github/workflows/gitops-cli-cache.yml": {"warm"},
     ".github/workflows/secretary-read-tools.yml": {"api"},
@@ -30,6 +31,7 @@ CLOUD_JOBS = {
     ".github/workflows/k6-contracts.yml": {"contracts"},
     ".github/workflows/node-contract-observer.yml": {"flux", "diagnostics-e2e", "diagnostics", "diagnostics-retention"},
     ".github/workflows/github-diagnostics.yml": {"query"},
+    ".github/workflows/github-presence.yml": {"presence"},
     ".github/workflows/ci.yml": {
         "impact", "contract", "k6-contracts", "schema", "unit", "render",
         "secret-scan", "dependency-review", "supply-chain", "policy",
@@ -192,7 +194,7 @@ def isolated_operation_journal(path: Path, job_name: str, document: dict, job: d
         and 'if' not in job
         and set(services) == {'postgres'}
         and set(postgres) <= {'image', 'env', 'ports', 'options'}
-        and postgres.get('image') == 'postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73'
+        and postgres.get('image') == 'public.ecr.aws/docker/library/postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73'
         and postgres.get('env') == {'POSTGRES_DB': 'journal_test', 'POSTGRES_HOST_AUTH_METHOD': 'trust'}
         and postgres.get('ports') == ['5432/tcp']
         and len(steps) == 3

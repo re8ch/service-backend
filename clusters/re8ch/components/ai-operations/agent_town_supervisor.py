@@ -79,11 +79,6 @@ def choose_executor(agent: dict[str, Any], task: dict[str, Any]) -> str:
         if label in labels(task): return executor
     return "open-sandbox" if agent["activity"] in ("research","planning","reporting") else "arc-copilot"
 
-def heartbeat(agent: dict[str, Any], task: dict[str, Any]|None=None) -> None:
-    # One immutable event per minute avoids both replay conflicts and event amplification.
-    observed=datetime.now(UTC).replace(second=0,microsecond=0).isoformat().replace("+00:00","Z")
-    rpc("record_agent_heartbeat",{"p_agent_ref":agent["ref"],"p_event_id":stable_id("heartbeat",agent["ref"],observed,task.get("taskRef") if task else "idle"),"p_reported_state":"working" if task else "idle","p_activity_category":agent["activity"] if task else "none","p_sandbox_state":"running" if task else "unknown","p_observed_at":observed,"p_public_status_url":task.get("sourceUrl") if task else None,"p_public_work_url":task.get("sourceUrl") if task else None})
-
 def reconcile_owned(agent: dict[str, Any], task: dict[str, Any]) -> None:
     if "executor:managed-cube" in labels(task): return
     agent_ref,task_ref=agent["ref"],str(task["taskRef"])
@@ -118,8 +113,7 @@ def run_cycle() -> None:
         current=owned.get(agent["ref"])
         # Native leases still consume capacity; their executor owns presence and renewal.
         if current and "executor:managed-cube" in labels(current): continue
-        try: heartbeat(agent,current)
-        except Exception: LOG.exception("heartbeat failed for %s",agent["ref"])
+        # A lease reserves capacity. Only the executor can attest to liveness.
         if current:
             try: reconcile_owned(agent,current)
             except Exception: LOG.exception("task reconciliation failed for %s",agent["ref"])

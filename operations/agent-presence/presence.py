@@ -230,6 +230,7 @@ class GitHub:
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
             "User-Agent": "re8ch-agent-presence",
+            **({"Content-Type": "application/json"} if data is not None else {}),
         })
         with urllib.request.urlopen(request, timeout=20) as response:
             raw = response.read()

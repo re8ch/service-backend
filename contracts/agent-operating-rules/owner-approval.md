@@ -61,3 +61,13 @@
 - Cutover includes route, metadata/callback, writer and accepted-state handoff.
   Prove real-consumer calls, denial and reconnection; keep independent-service
   failure isolated. A Ready Pod, HTTP 200 or passing CI does not complete it.
+
+## Content design standards
+
+- Wiki pages, Discussions and product websites follow the design standards in
+  `re8ch/service-backend` `operations/github-presence/design/docs/` (copied to
+  every organization's `.github` repository under `docs/design/`). Inside each
+  design language, show as much as it can express: Wiki pages use GitHub-native
+  Mermaid, tables, alerts, maths and `<details>`; Discussions use the category
+  forms; websites ship English and Simplified Chinese, light and dark themes,
+  and complete machine-readable metadata.

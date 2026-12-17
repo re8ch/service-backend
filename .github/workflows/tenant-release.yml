@@ -53,7 +53,19 @@ jobs:
           docker buildx inspect r640-mihomos >/dev/null
           echo "BUILDX_CONFIG=$BUILDX_CONFIG" >> "$GITHUB_ENV"
           echo 'TENANT_IMAGE_BUILDER=r640-mihomos' >> "$GITHUB_ENV"
+      - name: Materialize the committed tenant build context
+        shell: bash
+        run: |
+          set -euo pipefail
+          context=$(mktemp -d "$RUNNER_TEMP/tenant-build.XXXXXXXX")
+          git archive "$GITHUB_SHA" -- clusters/re8ch/components/ai-operations \
+            operations/mcp-conformance/release-tenant-infrastructure.sh \
+            operations/cloud-platform operations/tenant-broker operations/registry-promotion-broker \
+            operations/releases/registry_promotion_client.py | tar -x -C "$context"
+          test -x "$context/operations/mcp-conformance/release-tenant-infrastructure.sh"
+          echo "TENANT_BUILD_CONTEXT=$context" >> "$GITHUB_ENV"
       - id: publish
+        working-directory: ${{ env.TENANT_BUILD_CONTEXT }}
         run: |
           ./operations/mcp-conformance/release-tenant-infrastructure.sh
           echo "image=$(cat tenant-infrastructure.image)" >> "$GITHUB_OUTPUT"

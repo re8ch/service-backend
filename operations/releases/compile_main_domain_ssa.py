@@ -224,7 +224,9 @@ def compile_outputs() -> dict[Path, str]:
         cluster = partition == CLUSTER_PARTITION
         namespace = CLUSTER_STATE_NAMESPACE if cluster else partition
         profile = profiles[domain]
-        prune = not cluster and (domain, namespace) not in retained_rbac_namespaces
+        # The reconciler is an existing Deployment managed here only for its image.
+        image_only = (domain, namespace) == ("tenant-runtime", "tenant-infrastructure")
+        prune = not cluster and not image_only and (domain, namespace) not in retained_rbac_namespaces
         items.sort(key=identity)
         name = release_name(domain, partition)
         retirement_refs = retirements.get(name, [])
@@ -273,6 +275,7 @@ def compile_outputs() -> dict[Path, str]:
             "main-operations-ui-headlamp": "apps/Deployment/headlamp/headlamp",
             "main-tenant-runtime-ai-operations": "apps/Deployment/ai-operations/re8ch-cloud-platform",
             "main-tenant-runtime-scheduling-system": "apps/Deployment/scheduling-system/penrose-controller",
+            "main-tenant-runtime-tenant-infrastructure": "apps/Deployment/tenant-infrastructure/tenant-provider-reconciler",
             "main-operations-ui-comfy-agent": "apps/Deployment/comfy-agent/comfyui-amd",
         }
         if name in reviewed_takeovers:
@@ -303,9 +306,8 @@ def compile_outputs() -> dict[Path, str]:
                 and any(item["kind"] == "Namespace" and item["metadata"]["name"] == "gitops-system"
                         for item in items)
             )
-        if name == "main-tenant-runtime-ai-operations":
-            # The journal PVC and first-install objects are seeded by reviewed
-            # platform ownership (#3712), never self-created by the publisher.
+        if image_only or name == "main-tenant-runtime-ai-operations":
+            # Platform owners seed the reconciler and journal objects before publication.
             contract["spec"]["authorization"]["requireExisting"] = True
         files[CONTRACTS / f"{name}.yaml"] = yaml.safe_dump(contract, sort_keys=False)
         state_name = state_configmap_name(name)
