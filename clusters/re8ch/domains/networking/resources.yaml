@@ -757,6 +757,7 @@ rules:
 - apiGroups:
   - apps
   resourceNames:
+  - advfab-public-api
   - external-dns-advfab
   resources:
   - deployments
