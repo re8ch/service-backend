@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -344,6 +345,7 @@ func (s *server) adoptProviderCollaboration(ctx context.Context, id identity, pr
 }
 
 type platformCollaborationAdoptionInput struct {
+	ConnectionRef   string   `json:"connectionRef,omitempty" jsonschema:"Exact Ready connection for owner-only scope expansion. Omit for initial adoption."`
 	Namespace       string   `json:"namespace"`
 	MailboxInstance string   `json:"mailboxInstance"`
 	WorkloadSubject string   `json:"workloadSubject"`
@@ -383,11 +385,17 @@ func (s *server) adoptPlatformCollaboration(ctx context.Context, in platformColl
 	// Administrative authorization is explicit; the persisted owner remains the
 	// mailbox identity, and broker resolution still requires the exact workload.
 	ownerIdentity := identity{Tenant: tenant, Subject: owner}
-	plan, _, _, err := providerCollaborationPlan(ctx, ownerIdentity, providerRef, in.WorkloadSubject, in.Scopes)
+	plan, data, _, err := providerCollaborationPlan(ctx, ownerIdentity, providerRef, in.WorkloadSubject, in.Scopes)
 	if err != nil {
 		return nil, err
 	}
 	boundHash, _ := canonicalHash(map[string]any{"actor": actor.Subject, "namespace": in.Namespace, "instance": in.MailboxInstance, "uid": meta["uid"], "owner": owner, "providerPlan": plan["planHash"]})
+	if in.ConnectionRef != "" {
+		if in.WorkloadSubject != owner || meta["deletionTimestamp"] != nil || meta["generation"] == nil || meta["generation"] != object(instance["status"])["observedGeneration"] || asString(access, "providerAccountRef") != "stalwart-account://"+data["accountID"] {
+			return nil, errors.New("current owner mailbox required")
+		}
+		return s.expandOwnerScopes(ctx, ownerIdentity, actor.Subject, in, plan, boundHash, providerRef, data["accountID"])
+	}
 	if !in.Apply {
 		plan["planHash"] = boundHash
 		plan["authorizationActor"] = actor.Subject
@@ -1252,4 +1260,58 @@ func (s *server) projectMailboxConnections(ctx context.Context, id identity, ite
 			access["callerConnection"] = c.public()
 		}
 	}
+}
+
+// Only the platform adoption path may expand an existing self-bound connection.
+// Bind the preview to the row and the reviewed target; never renew or replace it.
+func (s *server) expandOwnerScopes(ctx context.Context, owner identity, actor string, in platformCollaborationAdoptionInput, plan map[string]any, boundHash, providerRef, account string) (map[string]any, error) {
+	c, err := s.collaborationConnection(ctx, owner, in.ConnectionRef)
+	if err != nil || c.WorkloadSubject != owner.Subject || c.State != "Ready" || c.Expires <= time.Now().Unix() || c.ProviderCredentialRef != providerRef || c.AccountID != account {
+		return nil, errors.New("active owner binding required")
+	}
+	var prior []string
+	if json.Unmarshal([]byte(c.Scopes), &prior) != nil || len(prior) == 0 {
+		return nil, errors.New("invalid existing scopes")
+	}
+	selected := plan["scopes"].([]string)
+	for _, sc := range prior {
+		if !slices.Contains(selected, sc) {
+			return nil, errors.New("scope removal requires a separate operation")
+		}
+	}
+	target, _ := json.Marshal(selected)
+	fingerprint, _ := canonicalHash(map[string]any{"operation": "expand_owner_scopes", "target": boundHash, "connection": c.Ref, "account": account, "expires": c.Expires})
+	preview, _ := canonicalHash(map[string]any{"binding": fingerprint, "prior": c.Scopes, "revision": c.RequestHash})
+	if !in.Apply {
+		plan["decision"] = "scope_expansion_ready"
+		if string(target) == c.Scopes {
+			plan["decision"] = "already_granted"
+		}
+		plan["connectionRef"] = c.Ref
+		plan["previousScopes"] = prior
+		plan["planHash"] = preview
+		plan["authorizationActor"] = actor
+		plan["mailboxIdentityRef"] = owner.Subject
+		plan["expiresAt"] = time.Unix(c.Expires, 0).UTC()
+		return plan, nil
+	}
+	if len(in.IdempotencyKey) < 8 || len(in.IdempotencyKey) > 128 || len(in.PlanHash) != len(preview) {
+		return nil, errors.New("reviewed expansion and idempotency key required")
+	}
+	revision, _ := canonicalHash(map[string]any{"binding": fingerprint, "plan": in.PlanHash, "key": in.IdempotencyKey})
+	if string(target) == c.Scopes && (c.RequestHash == revision || in.PlanHash == preview) {
+		return c.public(), nil
+	}
+	if preview != in.PlanHash {
+		return nil, errors.New("review current scope expansion first")
+	}
+	updated, err := scanCollaboration(s.db.QueryRowContext(ctx, `UPDATE collaboration_connections SET scopes=?,request_hash=?
+ WHERE ref=? AND tenant=? AND subject=? AND workload_subject=? AND provider_credential_ref=? AND account_id=?
+ AND state='Ready' AND expires=? AND expires>? AND scopes=? AND request_hash=? RETURNING `+collaborationColumns,
+		string(target), revision, c.Ref, c.Tenant, c.Subject, c.WorkloadSubject, providerRef, account, c.Expires, time.Now().Unix(), c.Scopes, c.RequestHash))
+	if err != nil {
+		return nil, errors.New("binding changed; review the scope expansion again")
+	}
+	log.Printf("platform_collaboration_scope_expansion actor=%s instance=%s/%s", actor, in.Namespace, in.MailboxInstance)
+	return updated.public(), nil
 }

@@ -78,7 +78,7 @@ func TestAdministrativeProviderAdoptionDerivesOwnerAndBindsActor(t *testing.T) {
 		if method != http.MethodGet || !strings.HasSuffix(path, "/tenantserviceinstances/centurion-aurora-mail") {
 			t.Fatal("unexpected instance request")
 		}
-		return map[string]any{"metadata": map[string]any{"uid": "instance-uid", "labels": map[string]any{"tenancy.re8ch.com/tenant": "re8ch"}}, "spec": map[string]any{"serviceClass": class, "lifecycle": "Requested", "tenantRef": "re8ch", "parameters": map[string]any{"identityUserRef": owner}}, "status": map[string]any{"access": map[string]any{"providerCredentialRef": "credential://stalwart/re8ch/0123456789abcdef0123456789abcdef"}}}, nil
+		return map[string]any{"metadata": map[string]any{"uid": "instance-uid", "generation": 1, "labels": map[string]any{"tenancy.re8ch.com/tenant": "re8ch"}}, "spec": map[string]any{"serviceClass": class, "lifecycle": "Requested", "tenantRef": "re8ch", "parameters": map[string]any{"identityUserRef": owner}}, "status": map[string]any{"observedGeneration": 1, "access": map[string]any{"providerAccountRef": "stalwart-account://account-1", "providerCredentialRef": "credential://stalwart/re8ch/0123456789abcdef0123456789abcdef"}}}, nil
 	}
 	collaborationBrokerRequest = func(_ context.Context, method, path string, _ any) (map[string]any, error) {
 		if method != http.MethodGet || path != "/api/v1/namespaces/credential-broker/secrets/stalwart-app-0123456789abcdef0123456789abcdef" {
@@ -116,6 +116,67 @@ func TestAdministrativeProviderAdoptionDerivesOwnerAndBindsActor(t *testing.T) {
 		if _, err = s.adoptPlatformCollaboration(context.WithValue(context.Background(), identityKey{}, bad), input); err == nil {
 			t.Fatal("non-human-admin adoption allowed")
 		}
+	}
+	expand := input
+	expand.ConnectionRef = c.Ref
+	expand.Apply = false
+	if _, err = s.adoptPlatformCollaboration(ctx, expand); err == nil {
+		t.Fatal("delegated workload accepted")
+	}
+	expand.WorkloadSubject = owner
+	if _, err = s.adoptPlatformCollaboration(ctx, expand); err == nil {
+		t.Fatal("different workload accepted")
+	}
+	own := input
+	own.Apply = false
+	own.WorkloadSubject = owner
+	own.Scopes = []string{"mail.read"}
+	own.IdempotencyKey = "self-adopt-key"
+	initial, err := s.adoptPlatformCollaboration(ctx, own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own.Apply = true
+	own.PlanHash = initial["planHash"].(string)
+	active, err := s.adoptPlatformCollaboration(ctx, own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own.Apply = false
+	own.ConnectionRef = active["connectionRef"].(string)
+	own.Scopes = []string{"mail.send"}
+	if _, err = s.adoptPlatformCollaboration(ctx, own); err == nil {
+		t.Fatal("scope removal allowed")
+	}
+	own.Scopes = []string{"calendar.read", "calendar.respond", "contacts.read", "files.read", "mail.read", "mail.send"}
+	preview, err := s.adoptPlatformCollaboration(ctx, own)
+	if err != nil || preview["decision"] != "scope_expansion_ready" {
+		t.Fatal(err)
+	}
+	original, err := s.collaborationConnection(ctx, identity{Tenant: "re8ch", Subject: owner}, own.ConnectionRef)
+	if err != nil || original.Scopes != `["mail.read"]` {
+		t.Fatal("preview changed binding")
+	}
+	own.Apply = true
+	own.IdempotencyKey = "expand-in-place"
+	own.PlanHash = preview["planHash"].(string)
+	if _, err = s.adoptPlatformCollaboration(other, own); err == nil {
+		t.Fatal("plan transferred")
+	}
+	modified := own
+	modified.Scopes = []string{"mail.read", "contacts.read"}
+	if _, err = s.adoptPlatformCollaboration(ctx, modified); err == nil {
+		t.Fatal("plan target changed")
+	}
+	for i := 0; i < 2; i++ {
+		got, err := s.adoptPlatformCollaboration(ctx, own)
+		if err != nil || got["connectionRef"] != own.ConnectionRef || got["expiresAt"] != original.Expires || got["credentialMaterialReturned"] != false || len(got["scopes"].([]string)) != 6 {
+			t.Fatalf("in-place apply %v %v", got, err)
+		}
+	}
+	own.IdempotencyKey = "different-key"
+	if _, err = s.adoptPlatformCollaboration(ctx, own); err == nil {
+		t.Fatal("unexpected stale replay")
 	}
 	class = "sandbox.runtime.v1"
 	input.Apply = false

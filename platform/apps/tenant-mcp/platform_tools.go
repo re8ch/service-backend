@@ -555,7 +555,7 @@ func (s *server) registerPlatformTools(ms *mcp.Server) {
 	s.registerCatalogSessionProbe(ms)
 	s.registerPlatformClusterTools(ms)
 	s.registerAgentSessionTool(ms)
-	mcp.AddTool(ms, &mcp.Tool{Name: "platform_collaboration_adopt", Description: "Preview or apply an exact mailbox-instance credential adoption for one workload subject. Human Admin membership is required; the server derives mailbox ownership and provider reference from the service instance. No credential material is returned.", Annotations: toolAnnotations("platform_collaboration_adopt")}, func(ctx context.Context, _ *mcp.CallToolRequest, in platformCollaborationAdoptionInput) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(ms, &mcp.Tool{Name: "platform_collaboration_adopt", Description: "Preview or apply an exact mailbox-instance adoption. Supply connectionRef to expand scopes on an existing owner-only binding in place. Human Admin membership is required; the server derives mailbox ownership and provider reference from the service instance. No credential material is returned.", Annotations: toolAnnotations("platform_collaboration_adopt")}, func(ctx context.Context, _ *mcp.CallToolRequest, in platformCollaborationAdoptionInput) (*mcp.CallToolResult, any, error) {
 		value, err := s.adoptPlatformCollaboration(ctx, in)
 		return nil, value, err
 	})
