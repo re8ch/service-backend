@@ -414,3 +414,20 @@ def test_receiver_membership_is_read_replica_only(monkeypatch):
     monkeypatch.setattr(initial.yaml, 'safe_load_all', lambda _: [policy])
     with pytest.raises(ValueError, match='approved scope'):
         initial.objects(profile)
+
+
+def test_invocation_rest_delivery_is_limited_to_named_objects():
+    profile = 'initial-invocation-rest-access'
+    docs = {doc['kind']: doc for doc in initial.objects(profile)}
+    assert all(d['metadata']['namespace'] == 'supabase-billing' for d in docs.values())
+    assert docs['Role']['rules'] == [
+        {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch'],
+         'resourceNames': [name]}
+        for group, resource, name in [
+            ('apps', 'deployments', 'billing-invocation-rest'),
+            ('', 'services', 'supabase-billing-rest-rw'),
+            ('networking.k8s.io', 'networkpolicies', 'billing-invocation-rest')]]
+    assert docs['RoleBinding']['subjects'] == [{
+        'kind': 'Group', 'apiGroup': 'rbac.authorization.k8s.io',
+        'name': 're8ch:release-executor:identity-access'}]
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
