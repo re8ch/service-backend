@@ -1789,7 +1789,7 @@ spec:
             secretKeyRef:
               key: token
               name: cluster-infra-service-auth
-        image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:aad56049e64da267e0b3c43388355e7625a70717952f3403dac868c8f3877852
+        image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:37eec1403fe534ce9708e45134d453b76a2ee0dd9f506928af77a866682f3321
         livenessProbe:
           httpGet:
             path: /healthz

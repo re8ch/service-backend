@@ -26,7 +26,7 @@ spec:
                 topologyKey: kubernetes.io/hostname
       containers:
         - name: runtime
-          image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:aad56049e64da267e0b3c43388355e7625a70717952f3403dac868c8f3877852
+          image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:37eec1403fe534ce9708e45134d453b76a2ee0dd9f506928af77a866682f3321
           ports: [{name: mcp, containerPort: 19443}]
           env:
             - {name: SENTRY_DSN, value: "https://2b6b17d602c68bbb6789de55c05afa1a@o4509349085577216.ingest.us.sentry.io/4509349088985088"}
