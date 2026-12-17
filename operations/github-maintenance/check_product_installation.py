@@ -14,9 +14,13 @@ def encode(value):
     return base64.urlsafe_b64encode(value).decode().rstrip("=")
 
 
-def validate_installation(installation, role="navigation"):
-    if installation["account"]["login"] != "8iops" or installation["repository_selection"] != "all":
-        raise RuntimeError("Navigation App must cover all current and future 8iops repositories")
+ORGANIZATIONS = {"8iops", "siren-observer"}
+
+
+def validate_installation(installation, role="navigation", organization="8iops"):
+    if (organization not in ORGANIZATIONS or installation["account"]["login"] != organization
+            or installation["repository_selection"] != "all"):
+        raise RuntimeError(f"Navigation App must cover all current and future {organization} repositories")
     required = {
         "navigation": ("contents", "issues", "organization_projects"),
         "settings": ("administration",),
@@ -29,6 +33,7 @@ def validate_installation(installation, role="navigation"):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--role", choices=("navigation", "settings"), default="navigation")
+    parser.add_argument("--organization", choices=sorted(ORGANIZATIONS), default="8iops")
     args = parser.parse_args()
     now = int(time.time())
     header = encode(b'{"alg":"RS256","typ":"JWT"}')
@@ -44,13 +49,13 @@ def main():
             capture_output=True, check=True).stdout
     jwt = signing_input.decode() + "." + encode(signed)
     req = urllib.request.Request(
-        "https://api.github.com/orgs/8iops/installation",
+        f"https://api.github.com/orgs/{args.organization}/installation",
         headers={"Authorization": "Bearer " + jwt, "Accept": "application/vnd.github+json",
                  "User-Agent": "product-navigation-installation-check"})
     with urllib.request.urlopen(req, timeout=30) as response:
         installation = json.load(response)
-    validate_installation(installation, args.role)
-    print("8iops installation covers all current and future repositories; required grants verified.")
+    validate_installation(installation, args.role, args.organization)
+    print(f"{args.organization} installation covers all current and future repositories; required grants verified.")
 
 
 if __name__ == "__main__":
