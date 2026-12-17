@@ -1,0 +1,16 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: session-custody-membership
+  namespace: tenant-infrastructure
+spec:
+  endpointSelector:
+    matchLabels:
+      app: session-custody
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: supabase-identity
+        k8s:app.kubernetes.io/component: rest-ro
+    toPorts:
+    - ports: [{port: "3000", protocol: TCP}]

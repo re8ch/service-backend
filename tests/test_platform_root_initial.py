@@ -393,3 +393,19 @@ def test_receipt_writer_requires_live_restricted_admission():
     with pytest.raises(ValueError, match='admission policy differs'):
         initial.receipt_boundary(executor)
     assert initial.contract('initial-receipt-writer')['spec']['authorization']['forceConflictObjects'] == []
+
+
+def test_receiver_membership_is_read_replica_only(monkeypatch):
+    profile = 'initial-receiver-membership'
+    policy, = [d for d in initial.objects(profile) if d['kind'] != 'ConfigMap']
+    assert policy['kind'] == 'CiliumNetworkPolicy'
+    assert policy['spec'] == {
+        'endpointSelector': {'matchLabels': {'app': 'session-custody'}},
+        'egress': [{'toEndpoints': [{'matchLabels': {
+            'k8s:io.kubernetes.pod.namespace': 'supabase-identity',
+            'k8s:app.kubernetes.io/component': 'rest-ro'}}],
+            'toPorts': [{'ports': [{'port': '3000', 'protocol': 'TCP'}]}]}]}
+    policy['spec']['egress'][0]['toEndpoints'] = [{}]
+    monkeypatch.setattr(initial.yaml, 'safe_load_all', lambda _: [policy])
+    with pytest.raises(ValueError, match='approved scope'):
+        initial.objects(profile)
