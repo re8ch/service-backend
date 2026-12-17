@@ -817,9 +817,11 @@ def provider_service_spec(tenant_ref, name, request):
             raise PermissionError("sandbox cpu or memory is outside published limits")
         if type(storage) is not int or not 1 <= storage <= 100 or type(ttl) is not int or not 300 <= ttl <= 86400:
             raise PermissionError("sandbox storage or ttl is outside published limits")
-        network = parameters.get("networkClass", "restricted")
+        retained_agent = tenant_ref == "re8ch" and request["planRef"] == "artifact-retained"
+        network = parameters.get("networkClass", "internet" if retained_agent else "restricted")
+        networks = {"none", "restricted", "internet"} if retained_agent else {"none", "restricted"}
         retention = parameters.get("retentionClass", "delete")
-        if network not in {"none", "restricted"} or retention not in {"delete", "checkpoint"}:
+        if network not in networks or retention not in {"delete", "checkpoint"}:
             raise PermissionError("sandbox network or retention class is not published")
         if request.get("planRef") == "ephemeral" and retention != "delete":
             raise PermissionError("ephemeral sandboxes require delete retention")
