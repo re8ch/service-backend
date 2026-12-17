@@ -1,0 +1,15 @@
+{
+  "organization": "siren-observer",
+  "company": "Reachieve LLC",
+  "requiredRepositories": [
+    "product-prd"
+  ],
+  "fallbackProjectId": 1,
+  "repositoryDefaults": {
+    "siren-observer/product-prd": 3
+  },
+  "linkedProjects": [
+    3
+  ],
+  "productDocuments": false
+}

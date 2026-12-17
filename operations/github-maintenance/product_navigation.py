@@ -85,7 +85,7 @@ query($owner:String!,$cursor:String){
 """
 ORG_PROJECTS = """
 query($owner:String!,$cursor:String){organization(login:$owner){
- projectsV2(first:100,after:$cursor){nodes{id url}
+ projectsV2(first:100,after:$cursor){nodes{id number url}
  pageInfo{hasNextPage endCursor}}}}
 """
 PROJECT_REPOS = """
@@ -112,6 +112,18 @@ ADD = """mutation($project:ID!,$issue:ID!){addProjectV2ItemById(input:{
  projectId:$project,contentId:$issue}){item{id}}}"""
 LINK = """mutation($project:ID!,$repo:ID!){linkProjectV2ToRepository(input:{
  projectId:$project,repositoryId:$repo}){repository{id}}}"""
+
+
+ORGANIZATIONS = {"8iops", "siren-observer"}
+
+
+def project_ref(value, by_number):
+    """Policies name Projects by node ID or, when IDs are not readable at review time, by number."""
+    if isinstance(value, int):
+        if value not in by_number:
+            raise RuntimeError(f"Policy Project {value} is missing or inaccessible")
+        return by_number[value]["id"]
+    return value
 
 
 def repository_projects(client, repo):
@@ -182,6 +194,15 @@ def reconcile(client, policy, apply=False, settings_client=None):
         for linked_repo in pages(lambda cursor: client.graphql(
                 PROJECT_REPOS, id=project["id"], cursor=cursor)["node"]["repositories"]):
             project_links.setdefault(linked_repo["id"], {})[project["id"]] = project
+    by_number = {project.get("number"): project for project in org_projects}
+    by_id = {project["id"]: project for project in org_projects}
+    fallback = project_ref(policy["fallbackProjectId"], by_number)
+    defaults = {name: project_ref(value, by_number)
+                for name, value in policy.get("repositoryDefaults", {}).items()}
+    linked_everywhere = {}
+    for value in policy.get("linkedProjects", []):
+        project_id = project_ref(value, by_number)
+        linked_everywhere[project_id] = by_id.get(project_id, {"id": project_id, "url": project_id})
     report = {"organization": owner, "apply": apply, "repositories": len(repositories),
               "issues": 0, "memberships_added": 0, "links_added": 0,
               "projects_enabled": 0, "gaps": [], "archived_with_gaps": 0}
@@ -191,13 +212,13 @@ def reconcile(client, policy, apply=False, settings_client=None):
             ISSUES, owner=repo_owner, repo=name, cursor=cursor)["repository"]["issues"]))
         report["issues"] += len(issues)
         linked = {p["id"] for p in repository_projects(client, repo)}
-        expected = dict(project_links.get(repo["id"], {}))
+        expected = {**linked_everywhere, **project_links.get(repo["id"], {})}
         for issue in issues:
             projects = issue_projects(client, issue)
             if not projects:
                 if apply and not repo["isArchived"]:
-                    client.graphql(ADD, project=policy.get("repositoryDefaults", {}).get(
-                        repo["nameWithOwner"], policy["fallbackProjectId"]), issue=issue["id"])
+                    client.graphql(ADD, project=defaults.get(
+                        repo["nameWithOwner"], fallback), issue=issue["id"])
                     projects = readback(
                         lambda: issue_projects(client, issue, refresh=True),
                         bool, "Issue membership readback failed")
@@ -246,7 +267,8 @@ def reconcile(client, policy, apply=False, settings_client=None):
                 lambda: {p["id"] for p in repository_projects(client, repo)},
                 lambda actual: not (set(expected) - actual),
                 "Repository Project links readback failed")
-    report["product_documents"] = check_product_documents(client, policy)
+    if policy.get("productDocuments", True):
+        report["product_documents"] = check_product_documents(client, policy)
     return report
 
 
@@ -257,8 +279,8 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     policy = json.loads(args.policy.read_text())
-    if policy["organization"] != "8iops":
-        raise RuntimeError("This reviewed writer is bounded to 8iops")
+    if policy["organization"] not in ORGANIZATIONS:
+        raise RuntimeError("This reviewed writer is bounded to " + ", ".join(sorted(ORGANIZATIONS)))
     # Do not upload a partially successful result when a connection is inaccessible.
     settings = GitHub(os.environ["GH_SETTINGS_TOKEN"]) if os.environ.get("GH_SETTINGS_TOKEN") else None
     report = reconcile(GitHub(os.environ["GH_TOKEN"]), policy, args.apply, settings)

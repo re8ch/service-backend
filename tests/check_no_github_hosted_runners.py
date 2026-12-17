@@ -40,7 +40,7 @@ CLOUD_JOBS = {
     ".github/workflows/github-security-checks.yml": {"dependency-review"},
     ".github/workflows/transaction-context.yml": {"validate"},
     ".github/workflows/transaction-context-intake.yml": {"reconcile"},
-    ".github/workflows/gitops-transaction-context-intake.yml": {"reconcile", "product-navigation"},
+    ".github/workflows/gitops-transaction-context-intake.yml": {"reconcile", "product-navigation", "siren-product-navigation"},
     ".github/workflows/cross-org-transaction-context.yml": {"publish"},
     ".github/workflows/tenant-go-release.yml": {"tenant-go-validate", "release", "finalize"},
     ".github/workflows/postgresql-provider-release.yml": {"validate", "release"},
