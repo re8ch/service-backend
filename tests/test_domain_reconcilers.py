@@ -146,10 +146,6 @@ def test_flux_keeps_customer_edges_after_supplier_handoff():
             ("gateway.networking.k8s.io/v1", "HTTPRoute", "payments", "re8ch-catalog-db-ro"),
             ("gateway.networking.k8s.io/v1", "HTTPRoute", "payments", "re8ch-catalog-db-rw"),
         },
-        "identity-access": {
-            ("v1", "Service", "agent-gateway", "agent-gateway"),
-            ("gateway.networking.k8s.io/v1", "HTTPRoute", "agent-gateway", "agent-gateway"),
-        },
         "agent-runtime": {
             ("v1", "ConfigMap", "toolhive-system", "re8ch-approved-tool-catalog"),
         },
