@@ -164,6 +164,19 @@ def graphql(token: str, variables: dict[str, Any]) -> dict[str, Any]:
     return payload["data"]["repository"]["pullRequest"]
 
 
+def load_config(
+    path: Path, project_owner: str | None = None, approved: list[int] | None = None
+) -> dict[str, Any]:
+    """Apply the same rules to another organization's approved Project."""
+    config = json.loads(path.read_text())
+    if bool(project_owner) != bool(approved):
+        raise SystemExit("--project-owner and --approved-project must be given together")
+    if project_owner:
+        config["organization"] = project_owner
+        config["approvedProjectNumbers"] = approved
+    return config
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repository", required=True)
@@ -173,9 +186,14 @@ def main() -> int:
         type=Path,
         default=Path(__file__).with_name("config.json"),
     )
+    parser.add_argument("--project-owner", help="override the approved Project owner")
+    parser.add_argument(
+        "--approved-project", type=int, action="append",
+        help="approved Project number for --project-owner (repeatable)",
+    )
     args = parser.parse_args()
     owner, repo = args.repository.split("/", 1)
-    config = json.loads(args.config.read_text())
+    config = load_config(args.config, args.project_owner, args.approved_project)
     pr = graphql(
         os.environ["GH_TOKEN"],
         {"owner": owner, "repo": repo, "number": args.pull_request},

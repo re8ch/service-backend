@@ -1,0 +1,67 @@
+name: Cross-organization transaction context
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '9,24,39,54 * * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cross-org-transaction-context
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - {owner: siren-observer, repo: observability-gitops, project: 1}
+          - {owner: siren-observer, repo: secretary, project: 1}
+          - {owner: siren-observer, repo: observable-website, project: 1}
+          - {owner: siren-observer, repo: .github, project: 1}
+    steps:
+      - name: Mint read-only context token
+        id: read
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        env:
+          NODE_USE_ENV_PROXY: '1'
+        with:
+          app-id: ${{ vars.GITOPS_ENTERPRISE_MAINTENANCE_APP_ID }}
+          private-key: ${{ secrets.GITOPS_ENTERPRISE_MAINTENANCE_PRIVATE_KEY }}
+          owner: ${{ matrix.owner }}
+          repositories: ${{ matrix.repo }}
+          permission-contents: read
+          permission-issues: read
+          permission-pull-requests: read
+          permission-organization-projects: read
+      - name: Mint checks-write token
+        id: checks
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        env:
+          NODE_USE_ENV_PROXY: '1'
+        with:
+          app-id: ${{ vars.RE8CH_ENTERPRISE_GOVERNANCE_APP_ID }}
+          private-key: ${{ secrets.RE8CH_ENTERPRISE_GOVERNANCE_APP_PRIVATE_KEY }}
+          owner: ${{ matrix.owner }}
+          repositories: ${{ matrix.repo }}
+          permission-checks: write
+      - name: Check out trusted policy
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Publish transaction-context checks
+        env:
+          GH_TOKEN: ${{ steps.read.outputs.token }}
+          GH_CHECKS_TOKEN: ${{ steps.checks.outputs.token }}
+        run: >-
+          python operations/github-transaction-context/publish_checks.py
+          --repository '${{ matrix.owner }}/${{ matrix.repo }}'
+          --project-owner '${{ matrix.owner }}'
+          --approved-project '${{ matrix.project }}'
