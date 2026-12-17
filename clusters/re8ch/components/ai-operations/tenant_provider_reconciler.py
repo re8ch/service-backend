@@ -11,6 +11,7 @@ import logging
 import os
 import re
 import secrets
+import socket
 import subprocess
 import time
 import urllib.error
@@ -191,12 +192,17 @@ class CubeSandboxAdmin:
             sandbox = next(iter(matches), None)
         if sandbox is None:
             parameters = spec["parameters"]
-            sandbox = self.request("POST", "/sandboxes", {
+            payload = {
                 "templateID": CUBE_TEMPLATE_ID, "timeout": parameters["ttlSeconds"],
                 "allow_internet_access": parameters["networkClass"] != "restricted",
                 "lifecycle": {"onTimeout": "pause" if parameters["retentionClass"] == "checkpoint" else "kill", "autoResume": False},
                 "metadata": {"re8ch.tenant": spec["tenantRef"], "re8ch.instance_uid": meta["uid"], "re8ch.instance_name": meta["name"]},
-            })
+            }
+            if parameters["networkClass"] == "internet":
+                # CubeVS denies private IPs by default, including the guest resolver.
+                dns = socket.gethostbyname("advanced-fabric-dns.kube-system.svc.cluster.local.")
+                payload["network"] = {"allowOut": [dns + "/32"]}
+            sandbox = self.request("POST", "/sandboxes", payload)
         if not isinstance(sandbox, dict) or not sandbox.get("sandboxID"):
             raise RuntimeError("CubeAPI did not return a sandbox ID")
         sandbox_id = str(sandbox["sandboxID"])
