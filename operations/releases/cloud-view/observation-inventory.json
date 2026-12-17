@@ -831,6 +831,11 @@
       {
         "kind": "Deployment",
         "namespace": "advfab-system",
+        "name": "advfab-public-api"
+      },
+      {
+        "kind": "Deployment",
+        "namespace": "advfab-system",
         "name": "external-dns-advfab"
       }
     ]
