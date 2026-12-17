@@ -125,3 +125,33 @@ def test_domain_promoter_unreviewed_title_fails_closed():
 def test_project_owner_query_uses_union_fragments():
     assert "... on Organization { login }" in MODULE.QUERY
     assert "... on User { login }" in MODULE.QUERY
+
+
+def test_project_owner_override_applies_rules_to_target_org(tmp_path):
+    config = MODULE.load_config(SCRIPT.parent / "config.json", "siren-observer", [1])
+    pr = {
+        "number": 9,
+        "headRefName": "claude/3095-x",
+        "author": {"login": "Woomou"},
+        "closingIssuesReferences": {"nodes": [issue()]},
+    }
+    assert any("approved siren-observer Project" in f for f in MODULE.validate(pr, config))
+    item = pr["closingIssuesReferences"]["nodes"][0]["projectItems"]["nodes"][0]
+    item["project"] = {"number": 1, "title": "Observations", "owner": {"login": "siren-observer"}}
+    assert MODULE.validate(pr, config) == []
+
+
+def test_project_owner_override_requires_both_arguments():
+    import pytest
+    with pytest.raises(SystemExit):
+        MODULE.load_config(SCRIPT.parent / "config.json", "siren-observer", None)
+
+
+def test_publisher_skips_unchanged_conclusion():
+    spec = importlib.util.spec_from_file_location(
+        "publish_checks", SCRIPT.parent / "publish_checks.py")
+    publisher = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(publisher)
+    runs = [{"name": "transaction-context", "conclusion": "failure"}]
+    assert publisher.already_published(runs, "failure")
+    assert not publisher.already_published(runs, "success")
