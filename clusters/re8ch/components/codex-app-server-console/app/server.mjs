@@ -385,7 +385,7 @@ const server = http.createServer(async (req, res) => {
     }
     return json(res, 200, {
       authenticated: true,
-      threads: Array.from(threadGrants(identity), ([id, interrupt]) => ({id, interrupt})),
+      threads: Array.from(threadGrants(identity), ([id, grants]) => ({id, actions: [...grants]})),
       scope: identityAccess(identity).operator ? 'operator' : 'self',
       identity: {
         sub: identity.subject || identity.sub || null,

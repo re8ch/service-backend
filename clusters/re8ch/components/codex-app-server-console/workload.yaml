@@ -14,6 +14,8 @@ spec:
       app.kubernetes.io/name: codex-app-server-console
   template:
     metadata:
+      annotations:
+        re8ch.com/console-source-sha256: "1c556575642ded7770e6376d988adf0eff0d97931a159a9ad34a7775b1ba5c30"
       labels:
         app.kubernetes.io/name: codex-app-server-console
         app.kubernetes.io/part-of: codex-session-platform
