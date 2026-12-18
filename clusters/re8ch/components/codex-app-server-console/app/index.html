@@ -193,6 +193,13 @@
 
       <div id="error" class="error-banner"></div>
 
+      <section id="hive" class="rpc-panel" hidden>
+        <h2>Hive · 授权会话</h2>
+        <label>会话 <select class="select" id="thread"></select></label>
+        <button class="button" id="observe">查看最近轮次</button>
+        <button class="button" id="interrupt" hidden>中断当前轮次</button>
+        <pre class="rpc-result" aria-live="polite" id="turns"></pre>
+      </section>
       <div id="fleetView">
       <section class="metrics" aria-label="实例摘要">
         <div class="metric"><div class="metric-label">App Servers</div><div class="metric-value" id="mTotal">—</div></div>
@@ -301,12 +308,39 @@
       if (!response.ok) { const error = new Error(data.error || '请求失败'); error.status = response.status; error.data = data; throw error; }
       return data;
     }
+    function setupHive(threads) {
+      const select = $('thread');
+      select.replaceChildren(...threads.map(t => new Option(t.id, t.id)));
+      $('hive').hidden = false;
+      let active;
+      async function request(action) {
+        const threadId = select.value;
+        if (action === 'interrupt' && !confirm('确认中断 ' + threadId + ' 当前轮次？')) return;
+        $('interrupt').hidden = true;
+        select.disabled = $('observe').disabled = true;
+        $('turns').textContent = '请求中…';
+        try {
+          const result = await api('/api/hive/thread', {method:'POST',
+            body: JSON.stringify({threadId, action, turnId: active})});
+          active = result.active;
+          $('interrupt').hidden = !(active && threads[select.selectedIndex].interrupt);
+          $('turns').textContent = result.requested ? '已请求中断，请刷新核实。' :
+            result.turns.map(t => t.status + '  ' + t.id).join('\n') || '暂无轮次';
+        } catch (e) { $('turns').textContent = e.message; }
+        finally { select.disabled = $('observe').disabled = false; }
+      }
+      select.onchange = $('observe').onclick = () => request('observe');
+      $('interrupt').onclick = () => request('interrupt');
+      request('observe');
+    }
     async function authenticate() {
       try {
         const data = await api('/api/auth');
         $('identity').textContent = (data.identity.name || data.identity.email || '') + (data.scope === 'operator' ? ' · 全局视图' : ' · 我的实例');
         $('login').style.display = 'none';
         $('app').hidden = false;
+        $('controlTab').hidden = data.scope !== 'operator';
+        if (data.threads?.length) setupHive(data.threads);
         await refresh();
         state.timer = setInterval(refresh, 10000);
       } catch (error) {
