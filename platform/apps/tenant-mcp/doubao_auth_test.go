@@ -76,6 +76,16 @@ func TestDoubaoTokenProtocolAndMCP(t *testing.T) {
 		handler.ServeHTTP(response, req)
 		return response
 	}
+	modernHeaders := map[string]string{"Accept": "application/json, text/event-stream", "Mcp-Protocol-Version": "2026-07-28", "Mcp-Method": "server/discover"}
+	const probe = `{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"dbx","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}`
+	modern := call("/doubao/mcp", probe, modernHeaders)
+	if modern.Code != http.StatusOK || !strings.Contains(modern.Body.String(), "supportedVersions") {
+		t.Fatalf("anonymous modern discovery failed: %d %s", modern.Code, modern.Body.String())
+	}
+	modernHeaders["X-DB-OPENID"] = "openid-1"
+	if partial := call("/doubao/mcp", probe, modernHeaders); partial.Code != http.StatusUnauthorized {
+		t.Fatalf("partial credentials returned %d", partial.Code)
+	}
 	initialize := call("/doubao/mcp", `{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"doubao-builder","version":"1"}}}`, map[string]string{"Accept": "application/json, text/event-stream"})
 	if initialize.Code != http.StatusOK {
 		t.Fatalf("anonymous initialize failed: %d %s", initialize.Code, initialize.Body.String())

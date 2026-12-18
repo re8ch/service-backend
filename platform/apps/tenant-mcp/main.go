@@ -374,7 +374,7 @@ func isMCPDiscoveryMethod(r *http.Request) bool {
 	}
 	method, _ := rpc["method"].(string)
 	switch method {
-	case "initialize", "notifications/initialized", "tools/list":
+	case "server/discover", "initialize", "notifications/initialized", "tools/list":
 		return true
 	default:
 		return false
