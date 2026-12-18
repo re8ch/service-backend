@@ -188,8 +188,8 @@ credentials fail with HTTP 401.
 
 The platform callbacks are `/doubao/auth/fetch-token`, `/doubao/auth/refresh-token`, and
 `/doubao/auth/delete-userinfo`. The preceding `/doubao/auth/login` exchange
-requires an already authenticated Re8ch bearer
-and exchanges the host's one-time `login_code` only with Doubao's official
+accepts either a verified Re8ch bearer or a single-use pairing code
+from User Hub. It exchanges the host's one-time `login_code` only with Doubao's official
 OpenID endpoint. The application secret and the 32-byte, base64-encoded
 `DOUBAO_TOKEN_ENCRYPTION_KEY` are runtime secrets; neither has a Git value.
 Setting `DOUBAO_APP_ID`, `DOUBAO_APP_SECRET`, and that encryption key enables
@@ -205,10 +205,13 @@ records `request_id` idempotently and deletes
 only host-provided profile fields; the adapter currently stores none, so it
 does not revoke tokens, delete a Page session, or unlink the Re8ch account.
 
-This server core does not implement the standalone application's login page or
-an OAuth callback UI. That thin client must obtain the Re8ch login session,
-call `/tenant-native/doubao/auth/login`, pass only the returned developer login
-code to `postLoginResult`, and never store an MCP token. The PublicEdge route
+User Hub sends an authenticated POST to `/tenant-native/doubao/auth/pair`
+after explicit consent. The plugin sends `pairing_code`, `app_id` and the host
+`login_code` to `/tenant-native/doubao/auth/login`. Pairing expires after five
+minutes. Consumption is atomic and precedes session revalidation and OpenID
+exchange, so any failure requires a new code. Only the resulting developer
+code goes to `postLoginResult`. Never log or persist codes on the client.
+The PublicEdge route
 rewrites `/tenant-native/doubao/*` to the internal `/doubao/*` handlers.
 
 The chart records the public AppID and the exact runtime Secret object/key names

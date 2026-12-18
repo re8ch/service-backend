@@ -145,20 +145,36 @@ func (s *server) doubaoLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		AppID     string `json:"app_id"`
-		LoginCode string `json:"login_code"`
+		AppID       string `json:"app_id"`
+		LoginCode   string `json:"login_code"`
+		PairingCode string `json:"pairing_code"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&in) != nil || in.AppID != s.doubao.appID || in.LoginCode == "" {
 		doubaoFailure(w, 40001, "invalid request")
 		return
 	}
-	bearer := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	bearer, hasBearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	var pairedSubject string
+	if in.PairingCode != "" {
+		if r.Header.Get("Authorization") != "" {
+			doubaoFailure(w, 40001, "ambiguous credentials")
+			return
+		}
+		var err error
+		bearer, pairedSubject, err = s.doubao.consumePairing(r.Context(), in.PairingCode)
+		if err != nil {
+			doubaoFailure(w, 40004, "pairing code invalid or expired")
+			return
+		}
+	} else if !hasBearer {
+		bearer = ""
+	}
 	if bearer == "" {
 		doubaoFailure(w, 40101, "Re8ch login required")
 		return
 	}
 	id, err := s.verifySupabase(r.Context(), bearer)
-	if err != nil {
+	if err != nil || (in.PairingCode != "" && pairedSubject != id.Subject) {
 		doubaoFailure(w, 40101, "Re8ch login required")
 		return
 	}
@@ -208,7 +224,7 @@ func (s *server) doubaoFetchToken(w http.ResponseWriter, r *http.Request) {
 	var openID, subject, upstream, scope string
 	var expires int64
 	var consumed *int64
-	err = tx.QueryRow(`SELECT open_id,subject,upstream_token,scope,expires_at,consumed_at FROM doubao_login_codes WHERE token_hash=? AND app_id=?`, doubaoTokenHash(in.Code), in.AppID).Scan(&openID, &subject, &upstream, &scope, &expires, &consumed)
+	err = tx.QueryRow(`SELECT open_id,subject,upstream_token,scope,expires_at,consumed_at FROM doubao_login_codes WHERE token_hash=? AND app_id=? AND scope='tenant'`, doubaoTokenHash(in.Code), in.AppID).Scan(&openID, &subject, &upstream, &scope, &expires, &consumed)
 	now := time.Now().Unix()
 	if err != nil || consumed != nil || expires <= now {
 		doubaoFailure(w, 40004, "code is invalid, expired, or already used")

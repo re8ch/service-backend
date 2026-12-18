@@ -508,6 +508,8 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /.well-known/oauth-protected-resource/", metadataHandler)
 	mux.HandleFunc("POST /oauth/token", s.exchangeToken)
 	mux.HandleFunc("POST /oauth/token/compat", oauthTokenCompat)
+	mux.HandleFunc("OPTIONS /doubao/auth/pair", s.doubaoPair)
+	mux.HandleFunc("POST /doubao/auth/pair", s.doubaoPair)
 	mux.HandleFunc("POST /doubao/auth/login", s.doubaoLogin)
 	mux.HandleFunc("POST /doubao/auth/fetch-token", s.doubaoFetchToken)
 	mux.HandleFunc("POST /doubao/auth/refresh-token", s.doubaoRefreshToken)
