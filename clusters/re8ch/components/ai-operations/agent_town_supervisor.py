@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Persistent ten-agent scheduler backed exclusively by Agent Federation RPCs."""
+"""Reconcile execution for existing Agent Federation leases."""
 from __future__ import annotations
 
 import hashlib
@@ -17,19 +17,17 @@ IDENTITY_REST_URL = os.getenv("IDENTITY_REST_URL", "http://supabase-identity-res
 SERVICE_KEY = os.getenv("IDENTITY_SERVICE_KEY", "")
 CHANNEL_REF = os.getenv("AGENT_FEDERATION_CHANNEL_REF", "re8ch-github-enterprise")
 POLL_SECONDS = max(15, int(os.getenv("AGENT_TOWN_POLL_SECONDS", "45")))
-MAX_ACTIVE = min(10, max(1, int(os.getenv("AGENT_TOWN_MAX_ACTIVE", "10"))))
-CLAIM_SECONDS = min(3600, max(300, int(os.getenv("AGENT_TOWN_CLAIM_SECONDS", "900"))))
 AGENTS: tuple[dict[str, Any], ...] = (
-    {"ref":"centurion-aurora","activity":"coordination","terms":("coordinate","triage","incident","maintain")},
-    {"ref":"centurion-eclipse","activity":"security","terms":("security","secret","cve","vulnerability","rbac","oauth")},
-    {"ref":"centurion-magnetar","activity":"review","terms":("review","audit","design","pr")},
-    {"ref":"centurion-nebula","activity":"implementation","terms":("implement","build","fix","feature","code")},
-    {"ref":"centurion-pulsar","activity":"research","terms":("research","investigate","evaluate","explore")},
-    {"ref":"centurion-quasar","activity":"planning","terms":("plan","proposal","roadmap","architecture")},
-    {"ref":"centurion-redshift","activity":"release","terms":("release","deploy","rollout","gitops")},
-    {"ref":"centurion-solaris","activity":"operations","terms":("cluster","kubernetes","operations","maintenance","drift")},
-    {"ref":"centurion-supernova","activity":"testing","terms":("test","verify","regression","quality")},
-    {"ref":"centurion-zenith","activity":"reporting","terms":("report","document","summary","status")},
+    {"ref":"centurion-aurora","activity":"coordination"},
+    {"ref":"centurion-eclipse","activity":"security"},
+    {"ref":"centurion-magnetar","activity":"review"},
+    {"ref":"centurion-nebula","activity":"implementation"},
+    {"ref":"centurion-pulsar","activity":"research"},
+    {"ref":"centurion-quasar","activity":"planning"},
+    {"ref":"centurion-redshift","activity":"release"},
+    {"ref":"centurion-solaris","activity":"operations"},
+    {"ref":"centurion-supernova","activity":"testing"},
+    {"ref":"centurion-zenith","activity":"reporting"},
 )
 TERMINAL_RUN_STATES = frozenset(("succeeded", "failed", "cancelled", "expired"))
 
@@ -48,30 +46,12 @@ def stable_id(prefix: str, *parts: object) -> str:
 def labels(task: dict[str, Any]) -> set[str]:
     return {str(x).lower() for x in (task.get("labels") or []) if isinstance(x,str)}
 
-def task_score(agent: dict[str, Any], task: dict[str, Any]) -> tuple[int,str]:
-    haystack=" ".join((str(task.get("title") or ""),str(task.get("summary") or "")," ".join(labels(task)))).lower()
-    explicit=20 if f"agent:{agent['ref'].removeprefix('centurion-')}" in labels(task) else 0
-    priority={"urgent":8,"high":5,"normal":2,"low":0}.get(str(task.get("priority")),0)
-    return explicit+sum(term in haystack for term in agent["terms"])*4+priority,str(task.get("taskRef") or "")
-
-def is_claimable(task: dict[str, Any]) -> bool:
-    if "executor:managed-cube" in labels(task): return False
-    if task.get("state")=="open": return True
-    expires=task.get("claimExpiresAt")
-    if not expires: return False
-    try: return datetime.fromisoformat(str(expires))<=datetime.now(UTC)
-    except ValueError: return False
-
 def has_active_lease(agent_ref: str, task: dict[str, Any]) -> bool:
     if task.get("claimedBy")!=agent_ref or task.get("state") not in ("claimed","in_progress"): return False
     expires=task.get("claimExpiresAt")
     if not expires: return False
     try: return datetime.fromisoformat(str(expires))>datetime.now(UTC)
-    except ValueError: return False
-
-def choose_task(agent: dict[str, Any], bulletin: list[dict[str, Any]]) -> dict[str, Any]|None:
-    available=[task for task in bulletin if is_claimable(task)]
-    return max(available,key=lambda task:task_score(agent,task)) if available else None
+    except (TypeError, ValueError): return False
 
 def choose_executor(agent: dict[str, Any], task: dict[str, Any]) -> str:
     overrides=(("executor:arc","arc-copilot"),("executor:arc-copilot","arc-copilot"),("executor:cube","cube-sandbox"),("executor:cube-sandbox","cube-sandbox"),("executor:opensandbox","open-sandbox"),("executor:open-sandbox","open-sandbox"))
@@ -100,40 +80,24 @@ def reconcile_owned(agent: dict[str, Any], task: dict[str, Any]) -> None:
     rpc("register_agent_child_run",{"p_parent_agent_ref":agent_ref,"p_task_ref":task_ref,"p_run_ref":run_ref,"p_event_id":stable_id("register",run_ref),"p_executor_kind":executor,"p_child_agent_ref":None,"p_external_ref":None})
 
 def run_cycle() -> None:
-    bulletins,owned={},{}
+    # Assignment and liveness belong to the originating agent and its executor.
     for agent in AGENTS:
+        ref = agent["ref"]
         try:
-            bulletin=rpc("agent_bulletin_for_agent",{"p_agent_ref":agent["ref"],"p_channel_ref":CHANNEL_REF}) or []
+            bulletin = rpc("agent_bulletin_for_agent", {
+                "p_agent_ref": ref, "p_channel_ref": CHANNEL_REF,
+            }) or []
         except Exception:
-            LOG.exception("bulletin read failed for %s",agent["ref"]); bulletin=[]
-        bulletins[agent["ref"]]=bulletin
-        mine=[task for task in bulletin if has_active_lease(agent["ref"],task)]
-        if mine: owned[agent["ref"]]=mine[0]
-    for agent in AGENTS:
-        current=owned.get(agent["ref"])
-        # Native leases still consume capacity; their executor owns presence and renewal.
-        if current and "executor:managed-cube" in labels(current): continue
-        # A lease reserves capacity. Only the executor can attest to liveness.
-        if current:
-            try: reconcile_owned(agent,current)
-            except Exception: LOG.exception("task reconciliation failed for %s",agent["ref"])
-    capacity=max(0,MAX_ACTIVE-len(owned)); reserved={task["taskRef"] for task in owned.values()}; assigned=set(owned)
-    candidates=[]
-    for agent in AGENTS:
-        if agent["ref"] in assigned: continue
-        for task in bulletins[agent["ref"]]:
-            if is_claimable(task) and task["taskRef"] not in reserved:
-                candidates.append((task_score(agent,task),agent,task))
-    candidates.sort(key=lambda value:(-value[0][0],value[1]["ref"],value[0][1]))
-    for _,agent,task in candidates:
-        if capacity<=0: break
-        if agent["ref"] in assigned or task["taskRef"] in reserved: continue
-        try:
-            claimed=rpc("claim_agent_channel_task",{"p_agent_ref":agent["ref"],"p_task_ref":task["taskRef"],"p_event_id":stable_id("claim",agent["ref"],task["taskRef"],task.get("claimRevision",0)),"p_lease_seconds":CLAIM_SECONDS}); task.update(claimed); reconcile_owned(agent,task); reserved.add(task["taskRef"]); assigned.add(agent["ref"]); capacity-=1
-        except urllib.error.HTTPError as exc:
-            if exc.code not in (409,423): LOG.exception("agent %s failed to claim %s",agent["ref"],task["taskRef"])
-        except Exception:
-            LOG.exception("agent %s failed to schedule %s",agent["ref"],task["taskRef"])
+            LOG.exception("bulletin read failed for %s", ref)
+            continue
+        for task in bulletin:
+            if not has_active_lease(ref, task):
+                continue
+            try:
+                reconcile_owned(agent, task)
+            except Exception:
+                LOG.exception("task reconciliation failed for %s", ref)
+
 
 def main() -> None:
     logging.basicConfig(level=os.getenv("LOG_LEVEL","INFO"),format="%(asctime)s %(levelname)s %(name)s %(message)s")
