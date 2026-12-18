@@ -1,4 +1,4 @@
-import {scopedThread, threadGrants} from './hive.mjs';
+import {organizationIdentity, scopedThread, threadGrants} from './hive.mjs';
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
@@ -205,10 +205,7 @@ const verifyIdentity = async (req) => {
       },
       timeout: 4000,
     });
-    const user = identity?.identity;
-    if (!(user?.subject || user?.sub) || !Array.isArray(user.groups)) return null;
-    return user.groups.some(group => operatorGroups.has(group) || group === 're8ch:member') ||
-      threadGrants(user).size ? user : null;
+    return organizationIdentity(identity?.identity, operatorGroups);
   } catch {
     return null;
   }

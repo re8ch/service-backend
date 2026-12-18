@@ -1,3 +1,10 @@
+// A stale thread grant must never preserve access after organization removal.
+export function organizationIdentity(user, operatorGroups) {
+  if (!(user?.subject || user?.sub) || !Array.isArray(user.groups)) return null;
+  return user.groups.some(group => group === 're8ch:member' ||
+    (typeof group === 'string' && group.startsWith('re8ch:') && operatorGroups.has(group))) ? user : null;
+}
+
 // Grants are scoped to this console's single configured App Server.
 export function threadGrants(identity) {
   const groups = Array.isArray(identity?.groups) ? identity.groups : [];

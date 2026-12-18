@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {scopedThread, threadGrants} from './app/hive.mjs';
+import {organizationIdentity, scopedThread, threadGrants} from './app/hive.mjs';
 
-const user = {sub: 'user', groups: ['re8ch:codex:thread:A:observe', 're8ch:codex:thread:B:interrupt']};
+const user = {sub: 'user', groups: ['re8ch:member', 're8ch:codex:thread:A:observe', 're8ch:codex:thread:B:interrupt']};
 const rpc = async (method, {threadId}) => ({thread: {id: threadId, path: '/private',
   turns: [{id:'current', status:'inProgress', items:['private']}]}});
 
@@ -35,7 +35,7 @@ test('interrupt pinned to active turn', async () => {
   assert.deepEqual(calls[1], ['turn/interrupt', {threadId:'B', turnId:'current'}]);
 });
 
-const grant = action => ({sub: 'member', groups: ['re8ch:codex:thread:A:' + action]});
+const grant = action => ({sub: 'member', groups: ['re8ch:member', 're8ch:codex:thread:A:' + action]});
 const msg = {threadId:'A', text:'hello', turnId:'current', subject:'fake', cwd:'/root'};
 test('history projects conversation text only', async () => {
   const read = async () => ({thread:{id:'A', turns:[{id:'1', status:'completed', items:[
@@ -96,4 +96,15 @@ test('switching threads clears draft, transcript and control privileges', async 
   assert.equal(elements.interrupt.hidden,true);
   assert.equal(elements.compose.hidden,true);
   assert.ok(!elements.turns.textContent.includes('User · A'));
+});
+
+test('organization removal revokes retained thread grants and unscoped operator roles', () => {
+  const roles = new Set(['re8ch:admin', 'platform:admin', 'service:codex:operator']);
+  assert.equal(organizationIdentity(user, roles), user);
+  const stale = {...user, groups: user.groups.filter(g => g !== 're8ch:member')};
+  assert.equal(organizationIdentity(stale, roles), null);
+  assert.equal(organizationIdentity({...stale, groups:[...stale.groups, 'platform:admin']}, roles), null);
+  const admin = {sub:'op', groups:['re8ch:admin']};
+  assert.equal(organizationIdentity(admin, roles), admin);
+  assert.equal(organizationIdentity({groups:admin.groups}, roles), null);
 });
