@@ -5416,6 +5416,7 @@ rules:
   - ingresses
   resourceNames:
   - grafana-dns-authority
+  - ops-lens-public-dns
   verbs:
   - get
   - patch
