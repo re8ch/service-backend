@@ -49,3 +49,13 @@ enrolled by adding it to `ALLOWED_ORGS` and the workflow matrix.
 
 Controls (repository variables): `AGENT_MERGE_BROKER_ENABLED=false` stops the
 job; `AGENT_MERGE_BROKER_DRY_RUN=true` logs decisions without writing.
+
+## Agent guidance
+
+The broker checks the complete pull request file list before approving a merge.
+Remove obsolete automatic instructions. Only a regular root `AGENTS.md`
+containing the fixed project links accepted by `project_links` may be added or
+edited. The broker reads the tree and blob at the candidate commit without
+executing its contents. Unchanged files are outside this check. Direct writes,
+manual merges and repositories outside the broker require separate native
+GitHub protections.

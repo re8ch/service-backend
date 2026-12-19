@@ -10,6 +10,7 @@ signatures, linear history or conversation resolution.
 
 from __future__ import annotations
 
+import base64
 import importlib.util
 import json
 import os
@@ -176,6 +177,77 @@ def required_human_approvals(api: GitHub, repo: dict) -> int | None:
     return count
 
 
+def guidance_path(path: str) -> bool:
+    name = path.casefold().split("/")[-1]
+    return name in {
+        "agents.md", "agents.override.md", "claude.md", "claude.local.md",
+        "memory.md", "gemini.md", "copilot-instructions.md",
+        ".cursorrules", ".windsurfrules",
+    } or any(folder in "/" + path.casefold() for folder in (
+        "/.cursor/rules/", "/.claude/rules/", "/.github/instructions/", "/.windsurf/rules/",
+    ))
+
+
+def project_links(text: str, repo: dict) -> bool:
+    name = repo["full_name"]
+    org = name.split("/")[0]
+    base = re.escape(f"https://github.com/{name}")
+    destinations = {
+        "Projects": re.escape(f"https://github.com/orgs/{org}/projects"),
+        "Issues": base + "/issues",
+        "Discussions": base + "/discussions",
+        "Wiki": base + "/wiki(?:/Agent-context-sources)?",
+        "Reviewed examples": base + re.escape("/pulls?q=is%3Apr+is%3Amerged"),
+        "Project context": (rf"(?:{base}/(?:issues|discussions)|"
+                            rf"https://github.com/orgs/{re.escape(org)}/discussions)/[1-9][0-9]*"),
+        "Migration": base + r"/(?:issues|pull)/[1-9][0-9]*",
+        "Repository history": base + "/commits/" + re.escape(repo["default_branch"]) + "/",
+    }
+    lines = text.split("\n")
+    if lines[:2] != ["# Project links", ""] or lines[-1] or len(lines) < 4:
+        return False
+    for line in lines[2:-1]:
+        match = re.fullmatch(r"- \[([A-Za-z ]+)\]\(([^()\s]+)\)", line)
+        if not match or not re.fullmatch(destinations.pop(match[1], r"(?!)"), match[2]):
+            return False
+    return True
+
+
+def navigation_allowed(api: GitHub, repo: dict, pr: dict) -> bool:
+    prefix = f"/repos/{repo['full_name']}"
+    pull = f"{prefix}/pulls/{pr['number']}"
+    files = api.pages(pull + "/files")
+    # The files API is paginated, capped and keyed by PR number, not commit.
+    current = api.get(pull)
+    if (not files or current.get("changed_files") != len(files)
+            or current["head"]["sha"] != pr["head"]["sha"]
+            or current["base"]["ref"] != repo["default_branch"]):
+        return False
+    for item in files:
+        path = item["filename"]
+        if item["status"] == "removed" or not guidance_path(path):
+            continue
+        if path != "AGENTS.md":
+            return False
+        tree = api.get(f"{prefix}/git/trees/{pr['head']['sha']}")
+        if tree.get("truncated"):
+            return False
+        entry = next((x for x in tree["tree"] if x["path"] == path), None)
+        if (not entry or entry["mode"] != "100644" or entry["sha"] != item.get("sha")
+                or entry.get("size", 4097) > 4096):
+            return False
+        blob = api.get(f"{prefix}/git/blobs/{entry['sha']}")
+        if blob.get("encoding") != "base64":
+            return False
+        try:
+            data = base64.b64decode(blob["content"].replace("\n", ""), validate=True)
+            if not project_links(data.decode("utf-8"), repo):
+                return False
+        except ValueError:
+            return False
+    return True
+
+
 def evaluate(api: GitHub, repo: dict, pr: dict, identity_data: dict | None = None,
              *, policy_api: GitHub | None = None) -> tuple[str, str]:
     """Return (merge|wait|reject|skip, reason)."""
@@ -210,6 +282,8 @@ def evaluate(api: GitHub, repo: dict, pr: dict, identity_data: dict | None = Non
         return "wait", reason
     if state == "fail":
         return "reject", reason
+    if not navigation_allowed(api, repo, pr):
+        return "reject", "incomplete file review or unsupported agent instructions; only root project links allowed"
     return "merge", reason
 
 
