@@ -86,7 +86,8 @@ func cubeCustodyControl(ctx context.Context, t agentCustodyTarget, cleanup bool)
 	for _, item := range items {
 		m := object(item["metadata"])
 		if asString(item, "sandboxID") == t.SandboxID && asString(m, "re8ch.instance_uid") == t.UID && asString(m, "re8ch.tenant") == t.Tenant {
-			if state == "paused" {
+			retries, _ := ctx.Value(expiryRetryKey{}).(expiryRetries)
+			return retries.resume(t.SandboxID, state, time.Now(), func() error {
 				req, _ := http.NewRequestWithContext(ctx, "POST", "http://cube-recovery-api.cube-trial.svc.cluster.local:3000/sandboxes/"+url.PathEscape(t.SandboxID)+"/resume", strings.NewReader("{}"))
 				req.Header.Set("X-API-Key", key)
 				req.Header.Set("Content-Type", "application/json")
@@ -106,8 +107,8 @@ func cubeCustodyControl(ctx context.Context, t agentCustodyTarget, cleanup bool)
 				if json.Unmarshal(raw, &current) != nil || asString(current, "sandboxID") != t.SandboxID || asString(current, "state") != "running" {
 					return errors.New("Cube cleanup resume unverified")
 				}
-			}
-			return nil
+				return nil
+			})
 		}
 	}
 	return errors.New("Cube ownership mismatch")
