@@ -18,7 +18,6 @@ every channel a reader or a machine can use: language, theme, metadata.
 flowchart LR
   src["re8ch/service-backend<br/>operations/github-presence/design"] -->|github-presence content| org["&lt;org&gt;/.github<br/>docs/design + DISCUSSION_TEMPLATE"]
   org -->|default community files| repo["every repository<br/>without its own templates"]
-  src -->|agent-rules-sync| agents["AGENTS.md / CLAUDE.md<br/>in every repository"]
   repo --> wiki["Wiki"] & disc["Discussions"]
   wiki -->|build-live| site["Brand website"]
   disc -->|allowlisted categories| site
@@ -33,8 +32,6 @@ flowchart LR
   `.github/DISCUSSION_TEMPLATE/`. The agent-merge-broker merges it when green.
 - Discussion forms in `<org>/.github` are GitHub's organization-wide defaults: every
   repository that has no `.github/DISCUSSION_TEMPLATE/` of its own uses them.
-- Agents in every repository read the standards through the managed
-  agent-operating-rules block in `AGENTS.md`.
 
 ## Conformance
 

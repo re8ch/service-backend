@@ -78,16 +78,13 @@ def test_packaged_workspace_status_uses_reviewed_index_without_git(tmp_path):
     assert all(set(row["drift"]) <= {"packaged_index_lock_drift"} for row in rows)
 
 
-def test_every_module_has_agent_memory_and_context_is_queryable():
+def test_context_uses_module_metadata_without_generated_memory():
     controller = workspace.Controller(ROOT)
     audit = controller.memory_audit()["result"]
-    assert audit["complete"] is True
+    assert audit["absent"] and not audit["complete"]
     assert len(audit["modules"]) == len(controller.registry.modules)
     context = controller.context("cloud-functions")["result"][0]
-    assert context["memoryAvailable"] is True
-    assert "Cloud Functions" in context["memory"]
-    assert "Catalog and platform context" in context["memory"]
-    assert "catalogs/platform/knowledge/resources.yaml" in context["memory"]
+    assert context["repository"] and "memory" not in context
 
 
 def test_every_catalog_has_a_context_resource_index():

@@ -9,8 +9,7 @@ repository 为准；集群、工作区锁定版本、工具与部署关系以本
 - catalogs/<catalog>/catalog.yaml：项目组身份、所有权与知识入口。
 - catalogs/<catalog>/modules/<module>/module.yaml：GitHub repo、默认分支、模块类型、
   本机/R640 路径、工具、依赖和部署目标。
-- catalogs/<catalog>/modules/<module>/MEMORY.md：注入隔离工作区的 Agent 背景；
-  它是生成文件，不替代产品 repository 根目录的 AGENTS.md。
+- 项目进度与案例见 GitHub Projects、Issues 和 Discussions。
 - workspace/workspace.lock.yaml：R640 物化任务工作区必须使用的锁定 commit。
 - indexes/*.json：跨 catalog 的项目、知识、工具与部署反向索引。
 - inventory/：节点和基础设施清单；不得把清单地址当成凭据或直接写入目标。

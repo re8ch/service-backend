@@ -13,8 +13,7 @@ and Gists are views or evidence and cannot introduce desired state.
    and desired-state repositories.
 3. Every `module.yaml` supplies a product system, service, website, PRD,
    research or supporting repository plus its explicit module dependencies.
-4. A repository-root `AGENTS.md` remains authoritative for that repository.
-   Generated module `MEMORY.md` adds platform context but never replaces it.
+4. Read the project links in the root directory. Verify current workload state independently.
 5. A task starts from a reviewed base revision in a dedicated worktree. The
    optional `.re8ch/task-context.json` is ephemeral handoff metadata and must
    not be committed.

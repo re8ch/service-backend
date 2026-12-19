@@ -65,7 +65,6 @@ def graph() -> dict[str, Any]:
             "context": [
                 "AGENTS.md",
                 "catalogs/_shared/backend-platform-context.md",
-                str(path.parent.relative_to(ROOT) / "MEMORY.md"),
             ],
         })
         edges.append({"from": name, "to": "service-backend-context", "type": "context-provided-by"})
@@ -275,7 +274,7 @@ def task_context(output: Path, module: str, objective: str, *, base_commit: str 
         "base": {"repository": authority_remote()[1], "commit": base_commit or git("rev-parse", "HEAD")},
         "declaration": str(path.relative_to(ROOT)),
         "dependencies": doc["spec"].get("dependencies", []),
-        "context": ["AGENTS.md", str(path.parent.relative_to(ROOT) / "MEMORY.md")],
+        "context": ["AGENTS.md"],
         "ephemeral": True,
     }
     output.parent.mkdir(parents=True, exist_ok=True)

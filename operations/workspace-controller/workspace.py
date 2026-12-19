@@ -240,9 +240,6 @@ class Controller:
                 "ref": "catalogs/_shared/backend-platform-context.md",
                 "kind": "shared-platform-context",
             })
-            memory_path = module.source.parent / "MEMORY.md"
-            if memory_path.exists():
-                knowledge.append({"module": module.name, "ref": str(memory_path.relative_to(self.root)), "kind": "agent-memory", "sha256": hashlib.sha256(memory_path.read_bytes()).hexdigest()})
             tools.extend({"module": module.name, "ref": ref} for ref in spec.get("tools", []))
             deployments.extend({"module": module.name, "ref": ref} for ref in spec.get("deployments", []))
         return {"projects": projects, "knowledge": knowledge, "tools": tools, "deployments": deployments}
@@ -254,7 +251,6 @@ class Controller:
                 continue
             doc = yaml.load(module.source.read_text(), Loader=YAML_SAFE_LOADER)
             spec = doc["spec"]
-            memory_path = module.source.parent / "MEMORY.md"
             row = {
                 "module": module.name, "catalog": module.catalog,
                 "ownership": module.ownership, "writePolicy": module.write_policy,
@@ -263,8 +259,6 @@ class Controller:
                 "commit": self._module_commit(module),
                 "knowledge": spec.get("knowledge", []), "tools": spec.get("tools", []),
                 "deployments": spec.get("deployments", []), "dependencies": list(module.dependencies),
-                "memory": memory_path.read_text(errors="replace") if memory_path.exists() else "",
-                "memoryAvailable": memory_path.exists(),
             }
             if query and query.lower() not in json.dumps(row, ensure_ascii=False).lower():
                 continue
@@ -278,7 +272,7 @@ class Controller:
         for module in self.registry.modules.values():
             path = module.source.parent / "MEMORY.md"
             rows.append({"module": module.name, "catalog": module.catalog, "memory": str(path.relative_to(self.root)), "available": path.exists(), "bytes": path.stat().st_size if path.exists() else 0})
-        return operation("workspace.memory-audit", {"modules": rows, "complete": all(row["available"] for row in rows)})
+        return operation("workspace.memory-audit", {"modules": rows, "complete": all(row["available"] for row in rows), "absent": not any(row["available"] for row in rows)})
 
     def sync(self, *, write: bool) -> dict[str, Any]:
         desired = self.resolve_lock()
