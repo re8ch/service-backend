@@ -266,7 +266,7 @@ jobs:
       - if: contains(needs.impact.outputs.domains, 'control-plane') || needs.impact.outputs.full == 'true'
         run: |
           python operations/workspace-controller/workspace.py index --write
-          git diff --exit-code -- indexes catalogs/platform/modules/service-backend/MEMORY.md
+          git diff --exit-code -- indexes
 
   tenant-select:
     needs: impact

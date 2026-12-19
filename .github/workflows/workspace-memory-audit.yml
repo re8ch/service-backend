@@ -1,18 +1,13 @@
 name: workspace-memory-audit
 on:
   workflow_dispatch:
+  pull_request:
   push:
     branches: [main]
-    paths:
-      - .github/workflows/workspace-memory-audit.yml
-      - catalogs/**
-      - indexes/**
-      - workspace/**
-      - operations/workspace-controller/**
 permissions:
   contents: read
 concurrency:
-  group: workspace-memory-audit
+  group: workspace-memory-audit-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   audit:
@@ -20,6 +15,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: python3 -I operations/workspace-controller/check_navigation.py
       - run: |
           python3 "$GITHUB_WORKSPACE/operations/workspace-controller/workspace.py" \
-            --root "$GITHUB_WORKSPACE" memory-audit | jq -e ".result.complete == true"
+            --root "$GITHUB_WORKSPACE" memory-audit | jq -e ".result.absent == true"

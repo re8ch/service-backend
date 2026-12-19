@@ -6,7 +6,7 @@ import yaml
 ROOT = Path(__file__).parents[1]
 GATEWAY = ROOT / "clusters/re8ch/components/cilium/gateway-api-canary.yaml"
 PUBLIC_MAIL = ROOT / "platform/stalwart/public-mail.yaml"
-CONTEXT = ROOT / "platform/stalwart/MEMORY.md"
+CONTEXT = ROOT / "platform/stalwart/runtime-evidence.md"
 
 
 def documents(path):
