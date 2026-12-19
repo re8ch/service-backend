@@ -474,3 +474,15 @@ def test_advfab_executor_covers_only_the_public_api_and_external_dns():
         ('gateway.networking.k8s.io', 'httproutes', ('advfab-public-api',)),
         ('', 'configmaps', ('ssa-state-networking-native-advfab-system',)),
     ])
+
+
+def test_observability_dns_executor_is_limited_to_named_ingresses():
+    role = next(d for d in yaml.safe_load_all(PATH.read_text())
+                if d['kind'] == 'Role' and d['metadata']['name'] == 'networking-native-observability-system')
+    assert role['metadata']['namespace'] == 'observability-system'
+    assert [r for r in role['rules'] if 'ingresses' in r['resources']] == [{
+        'apiGroups': ['networking.k8s.io'],
+        'resources': ['ingresses'],
+        'resourceNames': ['grafana-dns-authority', 'ops-lens-public-dns'],
+        'verbs': ['get', 'patch'],
+    }]
