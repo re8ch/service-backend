@@ -184,7 +184,7 @@ def guidance_path(path: str) -> bool:
         "memory.md", "gemini.md", "copilot-instructions.md",
         ".cursorrules", ".windsurfrules",
     } or any(folder in "/" + path.casefold() for folder in (
-        "/.cursor/rules/", "/.claude/rules/", "/.github/instructions/", "/.windsurf/rules/",
+        "/.cursor/rules/", "/.devin/rules/", "/.claude/rules/", "/.github/instructions/", "/.windsurf/rules/",
     ))
 
 
@@ -213,6 +213,17 @@ def project_links(text: str, repo: dict) -> bool:
     return True
 
 
+# These published plugin packages consume the same index under client-specific
+# names. Existing aliases may only mirror the root blob, never carry extra text.
+PLUGIN_INDEX_ALIASES = {
+    "8iops/codex-admin-plugins": {
+        "GEMINI.md", ".cursor/rules/re8ch-v3.mdc",
+        ".github/copilot-instructions.md", ".devin/rules/re8ch-v3.md",
+    },
+    "8iops/re8ch-plugin": {"GEMINI.md"},
+}
+
+
 def navigation_allowed(api: GitHub, repo: dict, pr: dict) -> bool:
     prefix = f"/repos/{repo['full_name']}"
     pull = f"{prefix}/pulls/{pr['number']}"
@@ -227,12 +238,26 @@ def navigation_allowed(api: GitHub, repo: dict, pr: dict) -> bool:
         path = item["filename"]
         if item["status"] == "removed" or not guidance_path(path):
             continue
-        if path != "AGENTS.md":
+        alias = path != "AGENTS.md"
+        if alias and (item["status"] != "modified" or path not in
+                      PLUGIN_INDEX_ALIASES.get(repo["full_name"], set())):
             return False
         tree = api.get(f"{prefix}/git/trees/{pr['head']['sha']}")
         if tree.get("truncated"):
             return False
-        entry = next((x for x in tree["tree"] if x["path"] == path), None)
+        entry = next((x for x in tree["tree"] if x["path"] == "AGENTS.md"), None)
+        if alias:
+            subtree = tree
+            for part in path.split("/")[:-1]:
+                node = next((x for x in subtree["tree"] if x["path"] == part), None)
+                if not node or node["mode"] != "040000":
+                    return False
+                subtree = api.get(f"{prefix}/git/trees/{node['sha']}")
+                if subtree.get("truncated"):
+                    return False
+            leaf = next((x for x in subtree["tree"] if x["path"] == path.split("/")[-1]), None)
+            if not leaf or leaf["mode"] != "100644" or leaf["sha"] != item.get("sha"):
+                return False
         if (not entry or entry["mode"] != "100644" or entry["sha"] != item.get("sha")
                 or entry.get("size", 4097) > 4096):
             return False

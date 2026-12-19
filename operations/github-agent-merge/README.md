@@ -59,3 +59,6 @@ edited. The broker reads the tree and blob at the candidate commit without
 executing its contents. Unchanged files are outside this check. Direct writes,
 manual merges and repositories outside the broker require separate native
 GitHub protections.
+
+The two 8i plugin packages may update their listed client aliases only to an
+identical copy of the root navigation blob. Adding new aliases is blocked.

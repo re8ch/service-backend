@@ -418,3 +418,27 @@ def test_root_index_must_be_regular_and_exact_links_only():
                 text.replace("github.com", "example.com"), text.replace("Migration", "Instructions"),
                 text.replace("/8)", "/8?x=y)"), text + text.splitlines()[-1] + "\n"):
         assert not broker.project_links(bad, repo)
+
+
+def test_only_existing_plugin_aliases_can_mirror_the_root_blob():
+    import base64
+    api = FakeAPI()
+    name = "8iops/codex-admin-plugins"
+    repo = {"full_name": name, "default_branch": "main"}
+    api.files = [{"filename": ".devin/rules/re8ch-v3.md", "status": "modified", "sha": "def"}]
+    root = {"path": "AGENTS.md", "mode": "100644", "sha": "def", "size": 80}
+    text = b"# Project links\n\n- [Projects](https://github.com/orgs/8iops/projects)\n"
+    urls = {
+        f"/repos/{name}/pulls/7": api.pr,
+        f"/repos/{name}/git/trees/abc": {"tree": [root, {"path": ".devin", "mode": "040000", "sha": "one"}]},
+        f"/repos/{name}/git/trees/one": {"tree": [{"path": "rules", "mode": "040000", "sha": "two"}]},
+        f"/repos/{name}/git/trees/two": {"tree": [dict(root, path="re8ch-v3.md")]},
+        f"/repos/{name}/git/blobs/def": {"encoding": "base64", "content": base64.b64encode(text).decode()},
+    }
+    api.get = urls.__getitem__
+    assert broker.navigation_allowed(api, repo, api.pr)
+    root["sha"] = "different"
+    assert not broker.navigation_allowed(api, repo, api.pr)
+    root["sha"] = "def"
+    api.files[0]["status"] = "added"
+    assert not broker.navigation_allowed(api, repo, api.pr)
