@@ -17,7 +17,16 @@ func (s *server) runAgentCustodyExpiry(ctx context.Context) {
 	if json.Unmarshal([]byte(os.Getenv("AGENT_SESSION_CUSTODY_TARGETS")), &boundaries) != nil {
 		return
 	}
+	// The sweep is serial. Keep retry state local to this worker so explicit
+	// revocation and other custody callers never inherit its delay.
+	retries := expiryRetries{}
+	ctx = context.WithValue(ctx, expiryRetryKey{}, retries)
 	sweep := func() {
+		for id, retry := range retries {
+			if time.Since(retry.next) > 4*time.Minute {
+				delete(retries, id)
+			}
+		}
 		inventoryCtx, done := context.WithTimeout(ctx, 10*time.Second)
 		items, err := liveCustodyInstances(inventoryCtx)
 		done()
@@ -94,4 +103,32 @@ func ownedExpiryTargets(ctx context.Context, configured []agentCustodyBoundary, 
 		}
 	}
 	return out
+}
+
+type expiryRetryKey struct{}
+type expiryRetries map[string]struct {
+	next  time.Time
+	delay time.Duration
+}
+
+func (r expiryRetries) resume(id, state string, now time.Time, post func() error) error {
+	if state == "running" {
+		delete(r, id)
+		return nil
+	}
+	if r == nil {
+		return post()
+	}
+	retry := r[id]
+	if now.Before(retry.next) {
+		return errors.New("Cube cleanup resume pending retry")
+	}
+	if err := post(); err != nil {
+		retry.delay = min(max(time.Minute, 2*retry.delay), 4*time.Minute)
+		retry.next = now.Add(retry.delay)
+		r[id] = retry
+		return err
+	}
+	delete(r, id)
+	return nil
 }
