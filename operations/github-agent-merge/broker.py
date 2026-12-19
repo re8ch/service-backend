@@ -232,7 +232,8 @@ def navigation_allowed(api: GitHub, repo: dict, pr: dict) -> bool:
     current = api.get(pull)
     if (not files or current.get("changed_files") != len(files)
             or current["head"]["sha"] != pr["head"]["sha"]
-            or current["base"]["ref"] != repo["default_branch"]):
+            or current["base"]["ref"] != repo["default_branch"]
+            or current["base"]["sha"] != pr["base"]["sha"]):
         return False
     for item in files:
         path = item["filename"]
@@ -334,6 +335,8 @@ def approve_and_merge(api: GitHub, repo: str, pr: dict, bot_login: str) -> str:
     if (not selected(fresh)[0] or fresh["base"]["ref"] != pr["base"]["ref"]
             or fresh["head"]["repo"] is None or fresh["head"]["repo"]["full_name"] != repo):
         return "PR eligibility changed while evaluating"
+    if fresh["base"]["sha"] != pr["base"]["sha"]:
+        return "base changed after file review; waiting for a fresh comparison"
     if fresh.get("mergeable_state") == "behind":
         api.request(f"/repos/{repo}/pulls/{number}/update-branch", method="PUT", data={"expected_head_sha": sha})
         return "branch behind base; requested update, will merge after checks rerun"

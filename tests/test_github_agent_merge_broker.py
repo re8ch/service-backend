@@ -23,7 +23,7 @@ class FakeAPI:
             "changed_files": 1,
             "number": 7, "draft": False, "state": "open", "title": "Fix thing",
             "created_at": "2026-12-11T00:00:00Z", "labels": [],
-            "base": {"ref": "main"},
+            "base": {"ref": "main", "sha": "base"},
             "head": {"sha": "abc", "ref": "claude/fix-thing", "repo": {"full_name": REPO}},
             "user": {"login": "Woomou"}, "mergeable_state": "clean",
         }
@@ -442,3 +442,12 @@ def test_only_existing_plugin_aliases_can_mirror_the_root_blob():
     root["sha"] = "def"
     api.files[0]["status"] = "added"
     assert not broker.navigation_allowed(api, repo, api.pr)
+
+def test_default_branch_advance_invalidates_changed_file_review():
+    api = FakeAPI()
+    repo = {"full_name": REPO, "default_branch": "main"}
+    old = dict(api.pr)
+    api.pr["base"] = dict(api.pr["base"], sha="advanced")
+    assert not broker.navigation_allowed(api, repo, old)
+    assert "base changed" in broker.approve_and_merge(api, REPO, old, BOT)
+    assert not api.approvals and not api.merges
