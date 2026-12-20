@@ -486,3 +486,15 @@ def test_observability_dns_executor_is_limited_to_named_ingresses():
         'resourceNames': ['grafana-dns-authority', 'ops-lens-public-dns'],
         'verbs': ['get', 'patch'],
     }]
+
+
+def test_siren_routes_are_named_and_limited_to_observability():
+    role = next(d for d in yaml.safe_load_all(PATH.read_text())
+                if d['kind'] == 'Role' and d['metadata']['name'] == 'observability-domain-observability-system')
+    assert role['metadata']['namespace'] == 'observability-system'
+    assert [r for r in role['rules'] if 'httproutes' in r['resources']] == [{
+        'apiGroups': ['gateway.networking.k8s.io'],
+        'resources': ['httproutes'],
+        'resourceNames': ['ops-lens-public', 'siren-public'],
+        'verbs': ['get', 'patch', 'update'],
+    }]
