@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -93,4 +94,19 @@ func (s *server) serveCatalogModel(w http.ResponseWriter, r *http.Request, id id
 		return
 	}
 	writeJSON(w, 200, json.RawMessage(result.Content[0].(*mcp.TextContent).Text))
+}
+
+// Catalog projection equality compares the operation across fresh database reads.
+// Keep compiled schemas with their validation call, outside that identity.
+func validModelInput(entry mcpCatalogEntry, args map[string]any) bool {
+	if len(entry.Definition.Tools) != 1 {
+		return false
+	}
+	encoded, err := json.Marshal(entry.Definition.Tools[0].InputSchema)
+	var checked jsonschema.Schema
+	if err != nil || json.Unmarshal(encoded, &checked) != nil {
+		return false
+	}
+	resolved, err := checked.Resolve(nil)
+	return err == nil && resolved.Validate(args) == nil
 }

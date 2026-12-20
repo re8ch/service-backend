@@ -17,7 +17,6 @@ import (
 )
 
 type catalogOperation struct {
-	input                            *jsonschema.Resolved
 	Method, Owner, ToolRef, Audience string
 	Scopes                           []string
 }
@@ -55,7 +54,7 @@ func (s *server) openAPICatalog(ctx context.Context, tenant string) ([]mcpCatalo
 		if json.Unmarshal(schema, &checked) != nil {
 			continue
 		}
-		if op.input, err = checked.Resolve(nil); err != nil {
+		if _, err := checked.Resolve(nil); err != nil {
 			continue
 		}
 		valid := true
@@ -101,7 +100,7 @@ func (s *server) invokeCatalogHTTP(ctx context.Context, entry mcpCatalogEntry, a
 		return nil, denied
 	}
 	if operation, local := modelOperations[entry.Definition.ServiceName]; local && op.Audience == modelAudience {
-		if !operation.matches(entry) || op.input == nil || op.input.Validate(args) != nil {
+		if !operation.matches(entry) || !validModelInput(entry, args) {
 			return nil, denied
 		}
 		// Keep the authenticated role in process. The downscoped JWT authorizes

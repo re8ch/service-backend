@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/google/jsonschema-go/jsonschema"
 )
 
 func testCatalogModels(t *testing.T, s *server) {
@@ -37,16 +35,7 @@ func testCatalogModels(t *testing.T, s *server) {
 		if op["operationId"] != name {
 			t.Fatal(name)
 		}
-		encoded, _ := json.Marshal(schema)
-		var checked jsonschema.Schema
-		if err := json.Unmarshal(encoded, &checked); err != nil {
-			t.Fatal(err)
-		}
-		resolved, err := checked.Resolve(nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		entry := mcpCatalogEntry{Definition: mcpCatalogDefinition{ServiceName: name, AudienceOrgRefs: []string{"re8ch"}, BindingRef: "binding://model", Endpoint: modelAudience + o.path}, operation: &catalogOperation{input: resolved, Owner: "re8ch", ToolRef: "tool://re8ch/models", Method: o.method, Audience: modelAudience, Scopes: stringSlice(op["x-re8ch-scopes"])}}
+		entry := mcpCatalogEntry{Definition: mcpCatalogDefinition{ServiceName: name, Tools: []mcpCatalogTool{{InputSchema: schema}}, AudienceOrgRefs: []string{"re8ch"}, BindingRef: "binding://model", Endpoint: modelAudience + o.path}, operation: &catalogOperation{Owner: "re8ch", ToolRef: "tool://re8ch/models", Method: o.method, Audience: modelAudience, Scopes: stringSlice(op["x-re8ch-scopes"])}}
 		run := func(want int, caller identity, input string, entries ...mcpCatalogEntry) {
 			t.Helper()
 			req := httptest.NewRequest(strings.ToUpper(o.method), o.path, strings.NewReader(input))
