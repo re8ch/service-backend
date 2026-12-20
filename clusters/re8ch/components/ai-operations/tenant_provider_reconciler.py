@@ -1128,14 +1128,19 @@ def verify_observed_project(reader, project, quota):
         raise PermissionError("Harbor project quota differs from the tenant plan")
 
 
-def reconcile_harbor_robot(kube, instance: dict[str, Any], client: HarborClient) -> dict[str, Any]:
+def reconcile_harbor_robot(kube, instance: dict[str, Any], client: HarborClient, *, workload_pull=False) -> dict[str, Any]:
     """Give a tenant build or pull access without binding a human account."""
     spec, meta = instance["spec"], instance["metadata"]
     tenant, project, plan = spec["tenantRef"], spec["parameters"]["project"], spec["plan"]
     if plan not in {"pull", "build-push"} or project != control.harbor_project(tenant):
         raise PermissionError("tenant robot plan or project is invalid")
     quota = spec["parameters"]["quotaGiB"]
-    credential_id = uuid.uuid5(uuid.NAMESPACE_URL, f"harbor:{tenant}:{meta['uid']}:tenant-robot").hex
+    if workload_pull:
+        if plan != "build-push":
+            raise PermissionError("only a build instance needs a separate pull robot")
+        plan = "pull"
+    slot = "workload-pull" if workload_pull else "tenant-robot"
+    credential_id = uuid.uuid5(uuid.NAMESPACE_URL, f"harbor:{tenant}:{meta['uid']}:{slot}").hex
     secret_name = f"harbor-{credential_id}"
     reference = f"credential://harbor/{tenant}/{credential_id}"
     description = f"RE8CH tenant-owned robot for {meta['uid']}"
@@ -1146,6 +1151,10 @@ def reconcile_harbor_robot(kube, instance: dict[str, Any], client: HarborClient)
         if exc.code != 404:
             raise
     previous = (instance.get("status") or {}).get("access") or {}
+    if workload_pull:
+        previous = {key: previous[field] for key, field in (
+            ("robotId", "pullRobotId"), ("robotCredentialRef", "pullRobotCredentialRef")
+        ) if previous.get(field) is not None}
     if existing is None and (previous.get("robotId") or previous.get("robotCredentialRef")):
         raise RuntimeError("existing Harbor binding missing; restore it before reconciliation")
     observer = project_observer(kube, project) if existing is not None else None
@@ -1914,7 +1923,7 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
         if suspended_robots is not None:
             status["suspendedRobotIds"] = suspended_robots
             if (prior.get("access") or {}).get("robotCredentialRef"):
-                status["access"] = {**prior["access"], "credentialVerified": False}
+                status["access"] = {**prior["access"], "credentialVerified": False, "pullCredentialVerified": False}
         kube.patch_status("tenantserviceinstances", meta["name"], status, namespace)
         return
     if lifecycle != "Requested":
@@ -1925,11 +1934,27 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
         raise PermissionError("provider service parameters differ from the controller contract")
     subject = spec.get("parameters", {}).get("identityUserRef")
     if service_class == "registry.harbor.v1" and not subject:
-        access = reconcile_harbor_robot(kube, instance, harbor_factory(kube))
+        client = harbor_factory(kube)
+        access = reconcile_harbor_robot(kube, instance, client)
+        pending_restore = []
+        if spec["plan"] == "build-push":
+            # A failed pull probe must neither downgrade the builder nor authorize its use by kubelet.
+            try:
+                pull = reconcile_harbor_robot(kube, instance, client, workload_pull=True)
+            except Exception as exc:
+                LOG.warning("Workload pull robot unavailable for %s/%s (%s)", namespace, meta["name"], type(exc).__name__)
+                access["pullCredentialVerified"] = False
+                prior = instance.get("status") or {}
+                pull_id = (prior.get("access") or {}).get("pullRobotId")
+                if pull_id in (prior.get("suspendedRobotIds") or []):
+                    pending_restore = [pull_id]
+            else:
+                access.update(pullCredentialVerified=True, pullRobotId=pull["robotId"],
+                              pullRobotCredentialRef=pull["robotCredentialRef"])
         kube.patch_status("tenantserviceinstances", meta["name"], {
             "observedGeneration": meta.get("generation", 1), "phase": "Ready", "reason": None,
             "access": access, "conditions": [control.condition("Ready", True, "ProviderAccessReady")],
-            "suspendedRobotIds": [], "humanCredentialRef": None,
+            "suspendedRobotIds": pending_restore, "humanCredentialRef": None,
         }, namespace)
         return
     try:
@@ -1951,7 +1976,7 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
         if suspended_robots is not None:
             status["suspendedRobotIds"] = suspended_robots
             if (prior.get("access") or {}).get("robotCredentialRef"):
-                status["access"] = {**prior["access"], "credentialVerified": False}
+                status["access"] = {**prior["access"], "credentialVerified": False, "pullCredentialVerified": False}
         kube.patch_status("tenantserviceinstances", meta["name"], status, namespace)
         return
     except Exception:
@@ -1984,7 +2009,7 @@ def run_once(kube) -> None:
                 if isinstance(exc, HarborError):
                     status["reason"] = f"Harbor provider HTTP {exc.status}"
                 if ((instance.get("status") or {}).get("access") or {}).get("robotCredentialRef"):
-                    status["access"] = {"credentialVerified": False}
+                    status["access"] = {"credentialVerified": False, "pullCredentialVerified": False}
             if instance["spec"]["serviceClass"] == "sandbox.runtime.v1":
                 status.update(access=unavailable_sandbox_access(instance),
                               observedAt=datetime.now(timezone.utc).isoformat())

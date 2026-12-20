@@ -2298,7 +2298,7 @@ spec:
   template:
     spec:
       containers:
-      - image: registry.re8ch.com/image/re8ch-ai-operations@sha256:f882a2d9220b12f0dbb7c333425665d3320a50c4f3ee5efb6909bddb574b2a68
+      - image: registry.re8ch.com/image/re8ch-ai-operations@sha256:2acd3e2e6ad5152e7da0bd01ac6971302ffb5515cd6ef8eba9f881a2e968afd2
         name: reconciler
 ---
 apiVersion: policy/v1
