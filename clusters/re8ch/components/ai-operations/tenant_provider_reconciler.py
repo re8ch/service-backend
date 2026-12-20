@@ -1470,6 +1470,68 @@ def _revoke_grafana_machine(client, identity, org_id, material):
         raise RuntimeError("Grafana machine account revocation was not observed")
 
 
+def siren_viewer_dashboard(client, instance, organization, email, sources):
+    """Only use existing Viewer membership. Never adopt an account or grant a role."""
+    org_id = organization["id"]
+    namespace = instance["metadata"]["namespace"]
+    tenant = instance["spec"]["tenantRef"]
+    if (org_id <= 1 or tenant != "re8ch" or namespace != control.runtime_namespace(tenant)
+            or organization.get("name") != auto_grafana_name(tenant, namespace)):
+        raise PermissionError("Siren organization mismatch")
+    app, kube = [auto_metrics_id(tenant, namespace, kind) for kind in ("app", "kube")]
+    if not {app, kube} <= sources:
+        raise PermissionError("Siren metrics bindings missing")
+    identity = oauth_web_identity(instance["spec"]["parameters"]["identityUserRef"], email)
+    if not email or "@" not in email:
+        raise PermissionError("Siren identity email missing")
+    user = client.user(email)
+    if not user:
+        return identity, GRAFANA_URL
+    user_id = user.get("id")
+    if (not isinstance(user_id, int) or user_id <= 0 or user.get("isDisabled")
+            or user.get("isGrafanaAdmin") or user.get("isServiceAccount")
+            or any(str(user.get(k, "")).casefold() != email.casefold() for k in ("email", "login"))):
+        raise PermissionError("Siren native user mismatch")
+    members = client.request("GET", f"/api/orgs/{org_id}/users")
+    matches = [m for m in members if m.get("userId") == user_id]
+    if not matches:
+        return identity, GRAFANA_URL
+    if (len(matches) != 1 or matches[0].get("role") != "Viewer"
+            or matches[0].get("orgId") != org_id
+            or str(matches[0].get("email", "")).casefold() != email.casefold()):
+        raise PermissionError("Siren native Viewer mismatch")
+    prior = ((instance.get("status") or {}).get("access") or {}).get("webIdentity") or {}
+    binding = {"organizationId": org_id, "userId": user_id, "role": "Viewer"}
+    if prior.get("nativeMembership") and (
+            prior["nativeMembership"] != binding or prior.get("subjectRef") != identity["subjectRef"]):
+        raise PermissionError("Siren identity binding changed")
+    # A membership read proves neither OAuth session ownership nor query success.
+    identity["nativeMembership"] = binding
+    uid = "siren-tenant-overview"
+    panels = [
+        (app, "Scrape targets up", "sum(up)"),
+        (kube, "Ready pods", 'sum(kube_pod_status_ready{condition="true"})'),
+        (kube, "Container restarts / hour", "sum(increase(kube_pod_container_status_restarts_total[1h]))"),
+        (kube, "Unavailable replicas", "sum(kube_deployment_status_replicas_unavailable)"),
+    ]
+    dashboard = {"uid": uid, "title": "Siren · Tenant overview", "editable": False,
+                 "schemaVersion": 39, "graphTooltip": 1, "time": {"from": "now-6h", "to": "now"},
+                 "panels": [{"id": i+1, "type": "timeseries", "title": title,
+                             "gridPos": {"x": i%2*12, "y": i//2*9, "w": 12, "h": 9},
+                             "datasource": {"type": "prometheus", "uid": source},
+                             "targets": [{"refId": "A", "expr": expr, "range": True}]}
+                            for i, (source, title, expr) in enumerate(panels)]}
+    path = "/api/dashboards/uid/" + uid
+    actual = client.request("GET", path, org_id=org_id, missing_ok=True)
+    if actual is None:
+        client.request("POST", "/api/dashboards/db", {"dashboard": dashboard, "overwrite": False}, org_id=org_id)
+        actual = client.request("GET", path, org_id=org_id)
+    observed = actual["dashboard"]
+    if any(observed.get(k) != v for k, v in dashboard.items()):
+        raise PermissionError("Siren dashboard conflicts with tenant content")
+    return identity, f"{GRAFANA_URL}/d/{uid}/siren-tenant-overview?orgId={org_id}"
+
+
 def reconcile_grafana(kube, instance: dict[str, Any], client: GrafanaAdmin, identity_email: str) -> dict[str, Any]:
     tenant = instance["spec"]["tenantRef"]
     auto = not os.getenv("GRAFANA_TENANT_BINDINGS_JSON")
@@ -1509,10 +1571,13 @@ def reconcile_grafana(kube, instance: dict[str, Any], client: GrafanaAdmin, iden
     if not requested_folders <= {item.get("uid") for item in folders}:
         raise PermissionError("Grafana tenant folder scope is unavailable")
     if auto:
+        web = oauth_web_identity(parameters["identityUserRef"], identity_email)
+        url = GRAFANA_URL
+        if tenant == "re8ch" and instance["metadata"]["name"] == "re8ch-grafana":
+            web, url = siren_viewer_dashboard(client, instance, organization, identity_email, visible)
         machine = grafana_machine_access(kube, instance, client, org_id)
-        return {"organizationId": org_id, **machine,
-                "webIdentity": oauth_web_identity(parameters["identityUserRef"], identity_email),
-                "webUrl": GRAFANA_URL, "datasourceRefs": sorted(requested), "credentialMaterialReturned": False}
+        return {"organizationId": org_id, **machine, "webIdentity": web,
+                "webUrl": url, "datasourceRefs": sorted(requested), "credentialMaterialReturned": False}
     login, email = parameters["humanLogin"], identity_email
     user = client.user(login)
     reference = instance.get("status", {}).get("humanCredentialRef")

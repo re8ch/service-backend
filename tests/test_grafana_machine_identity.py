@@ -356,3 +356,59 @@ def test_revocation_before_status_survives_identity_denial_or_outage(lifecycle, 
     provider.reconcile_instance(kube, value, grafana_factory=lambda _: backend.client(), identity_factory=identity_factory)
     assert backend.account["isDisabled"] is True
     assert statuses[-1]["phase"] == ("Deleted" if lifecycle == "Deleting" else "Suspended")
+
+
+@pytest.mark.parametrize("case", ["verified", "missing", "admin", "foreign", "other_user", "conflict", "rebound", "missing_source"])
+def test_siren_native_viewer_mapping(case, monkeypatch):
+    monkeypatch.setattr(provider.control, "runtime_namespace", lambda tenant: "re8ch-default")
+    value = instance()
+    value["metadata"].update(name="re8ch-grafana", namespace="re8ch-default")
+    value["spec"]["tenantRef"] = "re8ch"
+    org = {"id": ORG, "name": "Tenant re8ch re8ch-default"}
+    email = "viewer@example.org"
+    sources = {provider.auto_metrics_id("re8ch", "re8ch-default", k) for k in ("app", "kube")}
+
+    class Client:
+        saved = None
+        writes = 0
+
+        def user(self, login):
+            assert login == email
+            return {"id": 13, "email": email, "login": "another" if case == "other_user" else email}
+
+        def request(self, method, path, payload=None, org_id=None, **kwargs):
+            if path == f"/api/orgs/{ORG}/users":
+                assert method == "GET"
+                return [] if case == "missing" else [{"userId": 13, "orgId": 1 if case == "foreign" else ORG,
+                    "role": "Admin" if case == "admin" else "Viewer", "email": email}]
+            assert org_id == ORG
+            if path == "/api/dashboards/db":
+                assert method == "POST" and payload["overwrite"] is False
+                self.writes += 1
+                self.saved = copy.deepcopy(payload)
+                return {}
+            assert method == "GET" and path == "/api/dashboards/uid/siren-tenant-overview"
+            return {"dashboard": {"title": "unmanaged"}} if case == "conflict" else self.saved
+
+    client = Client()
+    if case == "rebound":
+        value["status"]["access"] = {"webIdentity": {"nativeMembership": {"userId": 99}}}
+    if case == "missing_source":
+        sources.clear()
+    def check():
+        return provider.siren_viewer_dashboard(client, value, org, email, sources)
+    if case == "verified":
+        web, url = check()
+        assert web["nativeMembership"]["userId"] == 13 and not web["runtimeVerified"]
+        assert url.endswith(f"?orgId={ORG}")
+        value["status"]["access"] = {"webIdentity": web}
+        assert check() == (web, url)
+        assert client.writes == 1
+        assert {p["datasource"]["uid"] for p in client.saved["dashboard"]["panels"]} == sources
+    elif case == "missing":
+        assert "nativeMembership" not in check()[0]
+        assert not client.writes
+    else:
+        with pytest.raises(PermissionError):
+            check()
+        assert not client.writes
