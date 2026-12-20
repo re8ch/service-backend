@@ -33,6 +33,7 @@ GUARD_ID = 'admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/re8ch-custo
 CATALOG_GUARD = 'initial-catalog-image-guard'
 CATALOG_IMAGE = 'initial-customer-catalog-access'
 PILLARS = 'initial-pillars-identity'
+CENTURION_IMAGE = 'initial-centurion-image'
 CENTURION = 'initial-centurion-r640'
 CREATE_ONLY_PROFILES = {CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
@@ -71,6 +72,7 @@ PROFILES = {
     'initial-agent-key-access': ('agent-key-access.yaml', 'supabase-identity'),
     'initial-tenant-agent-migrations': ('tenant-agent-migrations.yaml', 'supabase-identity'),
     'initial-identity-supplier-transfer': ('identity-supplier-transfer.yaml', 'kube-system'),
+    CENTURION_IMAGE: ('centurion-image.json', 're8ch-centurion'),
     CENTURION: ('centurion-r640.yaml', 're8ch-centurion'),
     'initial-tenant-workload-account': ('tenant-workload-account.yaml', 're8ch-default'),
     'initial-installation-reviewer': ('installation-reviewer.yaml', 'auth'),
@@ -126,6 +128,7 @@ PUMP_CUSTODY_PROFILE='initial-agent-town-pump-custody-access'
 PUMP_EGRESS_PROFILE='initial-agent-town-pump-api-egress'
 EXACT_APPROVALS={receipts.PROFILE:'issue://re8ch/service-backend/5519',CERT_ZONE:'issue://re8ch/service-backend/5514',RETIRE_GROUP:'issue://re8ch/service-backend/5496',GUARD_UPGRADE:'issue://re8ch/service-backend/5479',CATALOG_GUARD:'issue://re8ch/service-backend/5472',CATALOG_IMAGE:'issue://re8ch/service-backend/5460',PILLARS:'issue://re8ch/service-backend/5438','initial-invocation-rest-access':'issue://re8ch/service-backend/5309','initial-catalog-approval-access':'issue://re8ch/service-backend/5313','initial-catalog-invocation-access':'issue://re8ch/service-backend/5303','initial-catalog-native-mcp-access':'issue://re8ch/service-backend/5298','initial-eighti-catalog-supplier-access':'issue://re8ch/service-backend/5465','initial-certificate-placement':'issue://re8ch/service-backend/5511','initial-eighti-plugin-route':'issue://re8ch/service-backend/5509','initial-eighti-invocation-tls':'issue://re8ch/service-backend/5506','initial-eighti-openapi-access':'issue://re8ch/service-backend/5502','initial-eighti-metered-access':'issue://re8ch/service-backend/5489','initial-eighti-resolver-access':'issue://re8ch/service-backend/5476','initial-harbor-dispatch-access':'issue://re8ch/service-backend/5271','initial-harbor-session-access':'issue://re8ch/service-backend/5268','initial-harbor-review-access':'issue://re8ch/service-backend/5265','initial-receiver-membership':'issue://re8ch/service-backend/5261','initial-eighti-install-v2-access':'issue://re8ch/service-backend/5257','initial-eighti-install-input':'issue://re8ch/service-backend/5250','initial-eighti-install-access':'issue://re8ch/service-backend/5240','initial-harbor-membership-access':'issue://re8ch/service-backend/5237','initial-eighti-publish-access':'issue://re8ch/service-backend/5231','initial-billing-provider-access':'issue://re8ch/service-backend/5227','initial-agent-channel-access':'issue://re8ch/service-backend/5217','initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-agent-key-access':'issue://re8ch/service-backend/5540','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
 
+EXACT_APPROVALS[CENTURION_IMAGE] = 'issue://re8ch/service-backend/5545'
 EXACT_APPROVALS[CENTURION] = 'issue://re8ch/service-backend/5539'
 EXACT_APPROVALS['initial-tenant-workload-account'] = 'issue://re8ch/service-backend/5488'
 EXACT_APPROVALS.update(dict.fromkeys(receiver.PROFILES, 'issue://re8ch/service-backend/5175'))
@@ -207,6 +210,17 @@ class Executor(SharedExecutor):
 
     def apply(self, objects, field_manager, dry_run, force_objects=None, require_existing=False):
         profile=getattr(self,'initial_profile',None)
+        if profile == CENTURION_IMAGE:
+            for item in objects:
+                if item['kind'] != 'StatefulSet':
+                    continue
+                meta = item['metadata']
+                live = json.loads(self.command(['kubectl', 'get', 'statefulset', meta['name'],
+                                               '-n', meta['namespace'], '-o', 'json']).stdout)
+                if (live['metadata']['uid'] != meta['uid'] or live['metadata']['generation'] != 1
+                        or live['metadata'].get('deletionTimestamp')):
+                    raise ValueError('Centurion workload drift or replacement')
+                meta['resourceVersion'] = live['metadata']['resourceVersion']
         if profile in CREATE_ONLY_PROFILES:
             return self.create_exact_seed(objects, field_manager, dry_run, force_objects, require_existing)
         if profile in RUNTIME_PROFILES:
@@ -331,7 +345,21 @@ def objects(profile):
     if profile not in PROFILES:
         raise ValueError('unknown fixed initial profile')
     filename, namespace = PROFILES[profile]
-    if profile in receiver.PROFILES:
+    if profile == CENTURION_IMAGE:
+        lock = json.loads((ROOT/'operations/releases/platform-root-seed'/filename).read_text())
+        if digest(canonical(lock)) != 'sha256:87b941733bfa35448125422ace635334ac3ccfd3ddc4746026c30f4dd41801ac':
+            raise ValueError('Centurion image lock changed')
+        docs = []
+        for base in objects(CENTURION):
+            if base['kind'] != 'StatefulSet':
+                continue
+            name = base['metadata']['name']
+            containers = {key: [{'name': container, 'image': lock['image']}]
+                          for key, container in [('containers', 'codex'), ('initContainers', 'acceptance')]}
+            docs.append({'apiVersion': 'apps/v1', 'kind': 'StatefulSet',
+                         'metadata': {'namespace': namespace, 'name': name, 'uid': lock['uids'][name]},
+                         'spec': {'template': {'spec': containers}}})
+    elif profile in receiver.PROFILES:
         docs=receiver.desired_objects(profile)
     elif profile in RUNTIME_PROFILES:
         from independent_runtime_bootstrap import desired_objects
@@ -524,6 +552,8 @@ def objects(profile):
                   for kind in ('Role','RoleBinding')}
         if digest(canonical(sorted(docs,key=object_identity)))!='sha256:6bbc21d6f81294d65a8515baefe3b0ee113c4b32a7b0d9983ed969eac2e98274':
             raise ValueError('customer migration grant differs from approved scope')
+    elif profile == CENTURION_IMAGE:
+        expected = {object_identity(d) for d in objects(CENTURION) if d['kind'] == 'StatefulSet'}
     elif profile == CENTURION:
         members = 'aurora eclipse magnetar nebula pulsar quasar redshift solaris supernova zenith'.split()
         expected = {f'{kind}/re8ch-centurion/centurion-{member}' for member in members
@@ -655,6 +685,9 @@ def contract(profile):
         'inventory':{'digest':digest(canonical([object_identity(d) for d in docs]))},
         'lifecycle':{'prune':False,'healthTimeoutSeconds':300,'protectedKinds':['Namespace','Secret','PersistentVolumeClaim'],
                      'deletionAllowlist':[]}}}
+    if profile == CENTURION_IMAGE:
+        result['spec']['authorization']['forceConflictObjects'] = [
+            object_identity(d) for d in docs if d['kind'] == 'StatefulSet']
     if profile in receiver.PROFILES:
         result['spec']['source']['path']=receiver.SOURCE+'/'+receiver.PROFILES[profile][0]
     if profile in RUNTIME_PROFILES:
@@ -1027,9 +1060,9 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     os.environ['KUBECONFIG']=KUBECONFIG
     os.environ.pop('EXECUTOR_AUDIENCE',None)
     executor=executor or Executor()
-    if (profile in EXISTING_TARGETS or profile in CREATE_ONLY_PROFILES or profile in {ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES or profile in RUNTIME_PROFILES) and type(executor).apply is not Executor.apply:
+    if (profile == CENTURION_IMAGE or profile in EXISTING_TARGETS or profile in CREATE_ONLY_PROFILES or profile in {ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES or profile in RUNTIME_PROFILES) and type(executor).apply is not Executor.apply:
         raise ValueError('fixed existing-object executor guard is required')
-    if profile in EXISTING_TARGETS or profile in CREATE_ONLY_PROFILES or profile in {ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES or profile in RUNTIME_PROFILES:
+    if profile == CENTURION_IMAGE or profile in EXISTING_TARGETS or profile in CREATE_ONLY_PROFILES or profile in {ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES or profile in RUNTIME_PROFILES:
         executor.initial_profile=profile
     if profile in CREATE_ONLY_PROFILES:
         executor.create_only_uids = {}

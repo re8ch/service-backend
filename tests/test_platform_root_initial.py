@@ -728,3 +728,30 @@ def test_centurion_initial_acceptance_only(monkeypatch):
     monkeypatch.setattr(initial.yaml, "safe_load_all", lambda _: changed)
     with pytest.raises(ValueError, match="Centurion acceptance"):
         initial.objects(profile)
+
+
+def test_centurion_repair_is_image_only():
+    profile = initial.CENTURION_IMAGE
+    docs = initial.objects(profile)
+    targets = [d for d in docs if d['kind'] == 'StatefulSet']
+    assert len(docs) == 11 and len(targets) == 10
+    assert len({d['metadata']['uid'] for d in targets}) == 10
+    assert set(initial.contract(profile)['spec']['authorization']['forceConflictObjects']) == {
+        initial.object_identity(d) for d in targets}
+    for d in targets:
+        pod = d['spec']['template']['spec']
+        image = pod['containers'][0]['image']
+        assert image.startswith('ghcr.io/8iops/agent-town-runtime@sha256:')
+        assert d['spec'] == {'template': {'spec': {
+            'containers': [{'name': 'codex', 'image': image}],
+            'initContainers': [{'name': 'acceptance', 'image': image}]}}}
+
+
+def test_centurion_repair_rejects_replacement(monkeypatch):
+    from types import SimpleNamespace
+    executor = initial.Executor()
+    executor.initial_profile = initial.CENTURION_IMAGE
+    monkeypatch.setattr(executor, 'command', lambda *a, **kw: SimpleNamespace(
+        stdout='{"metadata":{"uid":"replacement","generation":1}}'))
+    with pytest.raises(ValueError, match='drift or replacement'):
+        executor.apply(initial.objects(initial.CENTURION_IMAGE), 'test', True)
