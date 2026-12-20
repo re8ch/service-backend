@@ -21,7 +21,7 @@ def test_fixed_initial_profile_roundtrip(profile, tmp_path):
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-pillars-identity','initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -115,8 +115,11 @@ def test_cli_creates_fixed_pull_output_before_transport(monkeypatch, tmp_path, c
     assert json.loads(capsys.readouterr().out)['outcome'] == 'planned'
 
 
-@pytest.mark.parametrize('profile', ['initial-projection-consumer','initial-projection-controller','initial-broker-network'])
-@pytest.mark.parametrize('mutation', [None, 'blocked', 'suspended', 'payloadDigest', 'inventoryDigest', 'clusterRef', 'releaseId', 'acceptedDigest', 'bundleReference','brokerUID','brokerBinding'])
+@pytest.mark.parametrize('profile,mutation', [
+    (profile, mutation)
+    for profile in ['initial-projection-consumer','initial-projection-controller','initial-broker-network']
+    for mutation in [None, 'blocked', 'suspended', 'payloadDigest', 'inventoryDigest', 'clusterRef', 'releaseId', 'acceptedDigest', 'bundleReference','brokerUID','brokerBinding']
+] + [(initial.PILLARS, None)])
 def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tmp_path, mutation, profile):
     if mutation in {'brokerUID','brokerBinding'} and profile!='initial-broker-network':
         pytest.skip('broker-specific durable identity')
@@ -139,8 +142,11 @@ def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tm
                 if any(arg.startswith('jsonpath=') for arg in argv):
                     return SimpleNamespace(stdout=found['metadata']['uid']+' '+found['metadata']['resourceVersion'],returncode=0)
                 return SimpleNamespace(stdout=json.dumps(found), returncode=0)
-            if argv[1] == 'apply':
+            if argv[1] == ('create' if profile == initial.PILLARS else 'apply'):
                 desired = json.loads(stdin)
+                if profile == initial.PILLARS:
+                    assert object_identity(desired) not in live
+                    assert '--force-conflicts' not in argv
                 if desired['kind']=='NetworkPolicy':
                     assert desired['metadata']['uid']=='fixed-uid' and desired['metadata']['resourceVersion']=='1'
                     assert '--force-conflicts' in argv
@@ -163,6 +169,9 @@ def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tm
     args = (profile,'sha256:'+'a'*64,'a'*40,'1','issue://re8ch/service-backend/4140','audit://window',artifact,'sha256:reviewed')
     first = initial.execute(*args,executor=executor)
     assert first['outcome'] == 'applied' and first['consumerVerified'] is False
+    if profile == initial.PILLARS:
+        assert writes == [object_identity(obj) for obj in initial.objects(profile)] + ['state']
+        return
     state = json.loads(next(v for v in live.values() if v['kind']=='ConfigMap' and 'accepted-state.json' in v.get('data',{}))['data']['accepted-state.json'])
     assert 'healthyDigest' not in state
     assert state['acceptedDigest'] == state['appliedDigest'] == args[1]
@@ -432,3 +441,37 @@ def test_invocation_rest_delivery_is_limited_to_named_objects():
         'kind': 'Group', 'apiGroup': 'rbac.authorization.k8s.io',
         'name': 're8ch:release-executor:identity-access'}]
     assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
+
+
+def test_pillars_requires_own_approval_and_never_adopts(tmp_path):
+    profile = initial.PILLARS
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5438'
+    with pytest.raises(ValueError, match='owner approval'):
+        initial.prepare(profile, 'sha256:'+'a'*64, 'a'*40, '1',
+                        'issue://re8ch/service-backend/4140', 'audit://test', tmp_path, None)
+    spec = initial.contract(profile)['spec']
+    assert spec['authorization']['forceConflictObjects'] == []
+    assert set(spec['authorization']['resources']) == {
+        'core/ConfigMap', 'core/Namespace', 'tenancy.re8ch.com/Tenant'}
+    calls = []
+    class Race(initial.Executor):
+        def command(self, argv, stdin=None, timeout=60):
+            calls.append(argv)
+            assert argv[:2] == ['kubectl', 'create']
+            raise RuntimeError('AlreadyExists')
+
+    executor = Race()
+    executor.initial_profile = profile
+    executor.pillars_expected = {initial.object_identity(obj): obj for obj in initial.objects(profile)}
+    tenant = next(obj for obj in initial.objects(profile) if obj['kind'] == 'Tenant')
+    manager = spec['authorization']['fieldManager']
+    changed = copy.deepcopy(tenant)
+    changed['spec']['grants'] = [{'name': 'host-db'}]
+    with pytest.raises(ValueError, match='create-only'):
+        executor.apply([changed], manager, False)
+    with pytest.raises(ValueError, match='create-only'):
+        executor.apply([tenant], manager, False, {'anything'})
+    assert not calls
+    with pytest.raises(RuntimeError, match='AlreadyExists'):
+        executor.apply([tenant], manager, False)
+    assert len(calls) == 1
