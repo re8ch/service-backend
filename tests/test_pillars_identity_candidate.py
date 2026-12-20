@@ -1,4 +1,4 @@
-"""Offline preflight. The candidate is deliberately absent from every release."""
+"""Isolated Pillars first installation."""
 import importlib.util
 from pathlib import Path
 
@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-CANDIDATE = ROOT / "operations/tenant-provider-acceptance/candidates/pillars-identity.yaml"
+CANDIDATE = ROOT / "operations/releases/platform-root-seed/pillars-identity.yaml"
 TENANT = "pillars-infra"
 NAMESPACE = "pillars-infra-identity"
 

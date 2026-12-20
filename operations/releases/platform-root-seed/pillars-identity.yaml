@@ -1,4 +1,3 @@
-# Offline bootstrap proposal only. Never include in a release by glob.
 apiVersion: v1
 kind: Namespace
 metadata:

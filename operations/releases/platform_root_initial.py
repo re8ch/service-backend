@@ -23,7 +23,9 @@ from ssa_executor import Executor as SharedExecutor, Store, load_archive, atomic
 from unified_bundle import canonical, compile_bundle, digest, object_identity, validate_schema
 
 ROOT = Path(__file__).resolve().parents[2]
+PILLARS = 'initial-pillars-identity'
 PROFILES = {
+    PILLARS: ('pillars-identity.yaml', 'tenant-infrastructure'),
     'initial-receipt-namespace': ('agent-receipts-namespace.yaml', 'tenant-infrastructure'),
     'initial-receipt-writer': ('agent-receipts.yaml', 're8ch-agent-receipts'),
     'initial-invocation-rest-access': ('invocation-rest-access.yaml', 'supabase-billing'),
@@ -95,7 +97,7 @@ R3_PROFILE='initial-cube-network-activation-r3-access'
 EVENT_STATE_PROFILE='initial-agent-event-route-state'
 PUMP_CUSTODY_PROFILE='initial-agent-town-pump-custody-access'
 PUMP_EGRESS_PROFILE='initial-agent-town-pump-api-egress'
-EXACT_APPROVALS={'initial-invocation-rest-access':'issue://re8ch/service-backend/5309','initial-catalog-approval-access':'issue://re8ch/service-backend/5313','initial-catalog-invocation-access':'issue://re8ch/service-backend/5303','initial-catalog-native-mcp-access':'issue://re8ch/service-backend/5298','initial-harbor-dispatch-access':'issue://re8ch/service-backend/5271','initial-harbor-session-access':'issue://re8ch/service-backend/5268','initial-harbor-review-access':'issue://re8ch/service-backend/5265','initial-receiver-membership':'issue://re8ch/service-backend/5261','initial-eighti-install-v2-access':'issue://re8ch/service-backend/5257','initial-eighti-install-input':'issue://re8ch/service-backend/5250','initial-eighti-install-access':'issue://re8ch/service-backend/5240','initial-harbor-membership-access':'issue://re8ch/service-backend/5237','initial-eighti-publish-access':'issue://re8ch/service-backend/5231','initial-billing-provider-access':'issue://re8ch/service-backend/5227','initial-agent-channel-access':'issue://re8ch/service-backend/5217','initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
+EXACT_APPROVALS={PILLARS:'issue://re8ch/service-backend/5438','initial-invocation-rest-access':'issue://re8ch/service-backend/5309','initial-catalog-approval-access':'issue://re8ch/service-backend/5313','initial-catalog-invocation-access':'issue://re8ch/service-backend/5303','initial-catalog-native-mcp-access':'issue://re8ch/service-backend/5298','initial-harbor-dispatch-access':'issue://re8ch/service-backend/5271','initial-harbor-session-access':'issue://re8ch/service-backend/5268','initial-harbor-review-access':'issue://re8ch/service-backend/5265','initial-receiver-membership':'issue://re8ch/service-backend/5261','initial-eighti-install-v2-access':'issue://re8ch/service-backend/5257','initial-eighti-install-input':'issue://re8ch/service-backend/5250','initial-eighti-install-access':'issue://re8ch/service-backend/5240','initial-harbor-membership-access':'issue://re8ch/service-backend/5237','initial-eighti-publish-access':'issue://re8ch/service-backend/5231','initial-billing-provider-access':'issue://re8ch/service-backend/5227','initial-agent-channel-access':'issue://re8ch/service-backend/5217','initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
 
 EXACT_APPROVALS.update(dict.fromkeys(receiver.PROFILES, 'issue://re8ch/service-backend/5175'))
 EXACT_APPROVALS.update({name: 'issue://re8ch/service-backend/4665' for name in RUNTIME_PROFILES})
@@ -141,8 +143,35 @@ class Executor(SharedExecutor):
             self.activation_r3_complete=False
         return audited
 
+    def create_pillars(self, items, manager, dry_run, force, existing):
+        # An SSA upsert could adopt a racing tenant. Use atomic create even after a clean preview.
+        expected = self.pillars_expected
+        if (force or existing or manager != 're8ch-release/platform-root-' + PILLARS
+                or any(expected.get(object_identity(item)) != item for item in items)):
+            raise ValueError('Pillars requires the exact create-only seed')
+        for item in items:
+            args = ['kubectl', 'create', '--field-manager=' + manager, '-f', '-', '-o', 'json']
+            if dry_run:
+                args.append('--dry-run=server')
+            result = json.loads(self.command(args, json.dumps(item), timeout=120).stdout)
+            if object_identity(result) != object_identity(item) or result['apiVersion'] != item['apiVersion']:
+                raise ValueError('unexpected Pillars resource')
+            if item['kind'] == 'Tenant' and result.get('spec') != item['spec']:
+                raise ValueError('unexpected Pillars tenant spec')
+            if item['kind'] == 'Namespace' and result['metadata'].get('labels', {}).get('tenancy.re8ch.com/tenant') != 'pillars-infra':
+                raise ValueError('unexpected Pillars namespace owner')
+            if not dry_run:
+                uid = result['metadata'].get('uid')
+                if not isinstance(uid, str) or not uid:
+                    raise ValueError('missing Pillars resource UID')
+                item['metadata']['uid'] = uid
+                self.pillars_uids[object_identity(item)] = uid
+            self.record_job_ssa(item, dry_run, 'accepted')
+
     def apply(self, objects, field_manager, dry_run, force_objects=None, require_existing=False):
         profile=getattr(self,'initial_profile',None)
+        if profile == PILLARS:
+            return self.create_pillars(objects, field_manager, dry_run, force_objects, require_existing)
         if profile in RUNTIME_PROFILES:
             import independent_runtime_bootstrap as runtime
             import runtime_projection_metadata as metadata
@@ -264,6 +293,10 @@ def objects(profile):
         expected={ROLE_ID}
     elif profile==R2_PROFILE:
         expected={'admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/'+n for n in ('cube-network-activation-release-boundary','cube-egress-maintenance-release-boundary')}|{'rbac.authorization.k8s.io/Role/cube-trial/agent-runtime-exact-cube-network-activation'}
+    elif profile == PILLARS:
+        if digest(canonical(docs)) != 'sha256:0982cdea3080e8423f04f8337bdb297962a8e8cf1f81201c8d5bc071eb75d3a5':
+            raise ValueError('Pillars seed differs from reviewed inventory')
+        expected={'core/Namespace/_/pillars-infra-identity', 'tenancy.re8ch.com/Tenant/_/pillars-infra'}
     elif profile=='initial-receipt-namespace':
         if digest(canonical(sorted(docs,key=object_identity)))!='sha256:cc34bf8f3591be2cc5cbf465dc5df0c7bbd1ff0a54090f7c899f782e293aa165':
             raise ValueError('receipt access differs from approved scope')
@@ -469,7 +502,7 @@ def contract(profile):
         'authorization':{'fieldManager':('re8ch-auth-config-self-service' if profile in AUTH_PROFILES else 're8ch-release/main-tenant-runtime-ai-operations' if profile=='initial-journal-install'
                                          else 're8ch-release/platform-root-'+profile),
             'resources':sorted({object_identity(d).split('/')[0]+'/'+d['kind'] for d in docs}),
-            'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile in {'initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-cube-egress-maintenance-access',ACTIVATION_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE},'requireExisting':False,
+            'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile in {PILLARS,'initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-cube-egress-maintenance-access',ACTIVATION_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE},'requireExisting':False,
             'forceConflictObjects':[object_identity(d) for d in docs if (d['kind']=='Role' and profile not in WORKER_PROFILES|set(receiver.PROFILES)|{ROUTE_PROFILE,ACTIVATION_PROFILE,METADATA_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE,PUMP_CUSTODY_PROFILE,EVENT_STATE_PROFILE,'initial-receipt-writer','initial-tenant-agent-migrations','initial-invocation-rest-access','initial-catalog-approval-access','initial-catalog-invocation-access','initial-catalog-native-mcp-access','initial-harbor-dispatch-access','initial-harbor-session-access','initial-harbor-review-access','initial-harbor-membership-access','initial-eighti-publish-access','initial-eighti-install-v2-access','initial-eighti-install-access','initial-billing-provider-access','initial-agent-channel-access','initial-oauth-client-repair'}) or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY) or (profile=='initial-agent-town-codex-access' and object_identity(d)==SUPERVISOR_BINDING)]},
         'inventory':{'digest':digest(canonical([object_identity(d) for d in docs]))},
         'lifecycle':{'prune':False,'healthTimeoutSeconds':300,'protectedKinds':['Namespace','Secret','PersistentVolumeClaim'],
@@ -566,6 +599,11 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     from publisher_receipt import verify_completed_receipt
     completion=verify_completed_receipt(profile,oci_digest,revision,publisher_run,executor.command)
     target=owner_target(executor)
+    if profile == PILLARS:
+        for item in objects(profile):
+            if executor.command(['kubectl', 'get', '-f', '-', '--ignore-not-found', '-o', 'json'],
+                                json.dumps(item)).stdout.strip():
+                raise ValueError('Pillars initial target already exists; adoption forbidden')
     existing=[]
     if profile in EXISTING_TARGETS:
         existing_target,attribute=EXISTING_TARGETS[profile]
@@ -724,10 +762,15 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     os.environ['KUBECONFIG']=KUBECONFIG
     os.environ.pop('EXECUTOR_AUDIENCE',None)
     executor=executor or Executor()
-    if (profile in EXISTING_TARGETS or profile in {ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES or profile in RUNTIME_PROFILES) and type(executor).apply is not Executor.apply:
+    if (profile in EXISTING_TARGETS or profile in {PILLARS,ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES or profile in RUNTIME_PROFILES) and type(executor).apply is not Executor.apply:
         raise ValueError('fixed existing-object executor guard is required')
-    if profile in EXISTING_TARGETS or profile in {ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES or profile in RUNTIME_PROFILES:
+    if profile in EXISTING_TARGETS or profile in {PILLARS,ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES or profile in RUNTIME_PROFILES:
         executor.initial_profile=profile
+    if profile == PILLARS:
+        executor.pillars_uids = {}
+        desired = SharedExecutor.with_audit(objects(PILLARS), {
+            'releaseId': 'platform-root-' + PILLARS, 'bundle': {'digest': oci_digest}})
+        executor.pillars_expected = {object_identity(item): item for item in desired}
     verified_source(revision,publisher_run)
     plan=prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor)
     if plan_hash is None:
@@ -838,7 +881,10 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
         if profile==ACTIVATION_PROFILE:
             from cube_network_activation_access import initialize_state,verify
             initialize_state(executor);verify(executor)
-        evidence=readback(executor,profile,expected_uids=executor.runtime_binding['existing']) if profile in RUNTIME_PROFILES else readback(executor,profile)
+        expected_uids = executor.runtime_binding['existing'] if profile in RUNTIME_PROFILES else None
+        if profile == PILLARS:
+            expected_uids = executor.pillars_uids
+        evidence=readback(executor,profile,expected_uids=expected_uids)
         # Same bounded persistence primitive used by protected delivery workflows.
         live=json.loads(executor.command(['kubectl','get','configmap',state_name,'-n',namespace,'-o','json']).stdout)
         atomic_json(original_path,live)

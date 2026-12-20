@@ -92,7 +92,7 @@ def normalize_documents(rendered: bytes, contract: dict) -> tuple[list[dict], li
         resource = f"{api_group(raw['apiVersion'])}/{raw['kind']}"
         if resource not in allowed_resources or name not in allowed_names:
             raise ValueError(f"undeclared object: {resource}/{name}")
-        if raw["kind"] in CLUSTER_SCOPED:
+        if raw["kind"] in CLUSTER_SCOPED or resource == "tenancy.re8ch.com/Tenant":
             if not allow_cluster:
                 raise ValueError(f"cluster-scoped object is forbidden: {resource}/{name}")
             if metadata.get("namespace"):
