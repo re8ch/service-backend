@@ -307,3 +307,38 @@ func TestSandboxObservationGenerationUsesIntegerValue(t *testing.T) {
 		}
 	}
 }
+
+func TestHarborPullRobotRef(t *testing.T) {
+	build := "credential://harbor/acme/" + strings.Repeat("a", 32)
+	pull := "credential://harbor/acme/" + strings.Repeat("b", 32)
+	for _, test := range []struct {
+		name, plan, robot, pullRef string
+		verified, pullVerified     bool
+		want                       string
+	}{
+		{"dedicated pull", "pull", pull, "", true, false, pull},
+		{"unverified dedicated pull", "pull", pull, "", false, false, ""},
+		{"build with distinct pull robot", "build-push", build, pull, true, true, pull},
+		{"missing pull robot", "build-push", build, "", true, true, ""},
+		{"failed verification", "build-push", build, pull, true, false, ""},
+		{"same robot", "build-push", build, build, true, true, ""},
+		{"foreign robot", "build-push", build, strings.Replace(pull, "acme", "other", 1), true, true, ""},
+		{"human plan", "project-admin", build, pull, true, true, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			access := map[string]any{"robotCredentialRef": test.robot, "pullRobotCredentialRef": test.pullRef,
+				"credentialVerified": test.verified, "pullCredentialVerified": test.pullVerified, "project": "acme"}
+			status := map[string]any{"phase": "Ready", "observedGeneration": 2, "access": access}
+			instance := map[string]any{"metadata": map[string]any{"generation": 2},
+				"spec": map[string]any{"serviceClass": "registry.harbor.v1", "tenantRef": "acme", "plan": test.plan,
+					"lifecycle": "Requested", "parameters": map[string]any{"project": "acme"}}, "status": status}
+			if got, err := harborPullRobotRef("acme", instance); got != test.want || (err == nil) != (test.want != "") {
+				t.Fatalf("unexpected pull selection %q, %v", got, err)
+			}
+			status["observedGeneration"] = 1
+			if _, err := harborPullRobotRef("acme", instance); err == nil {
+				t.Fatal("accepted stale robot")
+			}
+		})
+	}
+}

@@ -282,6 +282,39 @@ func normalizedServiceSpec(value map[string]any) (map[string]any, error) {
 	return spec, nil
 }
 
+func harborPullRobotRef(tenant string, instance map[string]any) (string, error) {
+	meta, spec, status := object(instance["metadata"]), object(instance["spec"]), object(instance["status"])
+	access := object(status["access"])
+	denied := errors.New("a current verified tenant Harbor pull robot is required")
+	if spec["tenantRef"] != tenant || spec["serviceClass"] != "registry.harbor.v1" ||
+		spec["lifecycle"] != "Requested" || meta["deletionTimestamp"] != nil ||
+		status["phase"] != "Ready" || meta["generation"] == nil || status["observedGeneration"] != meta["generation"] ||
+		asString(access, "project") == "" || access["project"] != object(spec["parameters"])["project"] {
+		return "", denied
+	}
+	robot := asString(access, "robotCredentialRef")
+	var ref string
+	switch spec["plan"] {
+	case "pull":
+		if access["credentialVerified"] != true {
+			return "", denied
+		}
+		ref = robot
+	case "build-push":
+		ref = asString(access, "pullRobotCredentialRef")
+		if access["pullCredentialVerified"] != true || robot == "" || ref == robot {
+			return "", denied
+		}
+	default:
+		return "", denied
+	}
+	match := credentialRef.FindStringSubmatch(ref)
+	if match == nil || match[1] != "harbor" || match[2] != tenant {
+		return "", denied
+	}
+	return ref, nil
+}
+
 func projectHarborPullSecret(ctx context.Context, id identity, resourceRef string, instance, parameters map[string]any) (map[string]any, error) {
 	if err := requireOperator(id); err != nil {
 		return nil, err
@@ -296,15 +329,15 @@ func projectHarborPullSecret(ctx context.Context, id identity, resourceRef strin
 	if err := readyNamespace(ctx, id.Tenant, namespace); err != nil {
 		return nil, err
 	}
-	meta, spec, status := object(instance["metadata"]), object(instance["spec"]), object(instance["status"])
-	credentialRef := asString(object(status["access"]), "robotCredentialRef")
-	if asString(spec, "tenantRef") != id.Tenant || asString(spec, "serviceClass") != "registry.harbor.v1" ||
-		asString(status, "phase") != "Ready" || !strings.HasPrefix(credentialRef, "credential://harbor/"+id.Tenant+"/") {
-		return nil, errors.New("Ready tenant Harbor robot credential is required")
+	meta := object(instance["metadata"])
+	pullRef, err := harborPullRobotRef(id.Tenant, instance)
+	if err != nil {
+		return nil, err
 	}
-	provider, material, err := credentialMaterial(ctx, id.Tenant, credentialRef)
-	if err != nil || provider != "harbor" || material["username"] == "" || material["password"] == "" {
-		return nil, errors.New("Harbor robot credential is unavailable")
+	provider, material, err := credentialMaterial(ctx, id.Tenant, pullRef)
+	if err != nil || provider != "harbor" || material["project"] != asString(object(object(instance["status"])["access"]), "project") ||
+		material["username"] == "" || material["password"] == "" {
+		return nil, errors.New("Harbor pull robot credential is unavailable")
 	}
 	auth := base64.StdEncoding.EncodeToString([]byte(material["username"] + ":" + material["password"]))
 	dockerconfig, err := json.Marshal(map[string]any{"auths": map[string]any{"registry.re8ch.com": map[string]any{
