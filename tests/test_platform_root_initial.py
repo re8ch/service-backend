@@ -119,7 +119,7 @@ def test_cli_creates_fixed_pull_output_before_transport(monkeypatch, tmp_path, c
     (profile, mutation)
     for profile in ['initial-projection-consumer','initial-projection-controller','initial-broker-network']
     for mutation in [None, 'blocked', 'suspended', 'payloadDigest', 'inventoryDigest', 'clusterRef', 'releaseId', 'acceptedDigest', 'bundleReference','brokerUID','brokerBinding']
-] + [(initial.PILLARS, None)])
+] + [(initial.PILLARS, None), (initial.CATALOG_IMAGE, None)])
 def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tmp_path, mutation, profile):
     if mutation in {'brokerUID','brokerBinding'} and profile!='initial-broker-network':
         pytest.skip('broker-specific durable identity')
@@ -142,9 +142,9 @@ def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tm
                 if any(arg.startswith('jsonpath=') for arg in argv):
                     return SimpleNamespace(stdout=found['metadata']['uid']+' '+found['metadata']['resourceVersion'],returncode=0)
                 return SimpleNamespace(stdout=json.dumps(found), returncode=0)
-            if argv[1] == ('create' if profile == initial.PILLARS else 'apply'):
+            if argv[1] == ('create' if profile in {initial.PILLARS, initial.CATALOG_IMAGE} else 'apply'):
                 desired = json.loads(stdin)
-                if profile == initial.PILLARS:
+                if profile in {initial.PILLARS, initial.CATALOG_IMAGE}:
                     assert object_identity(desired) not in live
                     assert '--force-conflicts' not in argv
                 if desired['kind']=='NetworkPolicy':
@@ -169,7 +169,7 @@ def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tm
     args = (profile,'sha256:'+'a'*64,'a'*40,'1','issue://re8ch/service-backend/4140','audit://window',artifact,'sha256:reviewed')
     first = initial.execute(*args,executor=executor)
     assert first['outcome'] == 'applied' and first['consumerVerified'] is False
-    if profile == initial.PILLARS:
+    if profile in {initial.PILLARS, initial.CATALOG_IMAGE}:
         assert writes == [object_identity(obj) for obj in initial.objects(profile)] + ['state']
         return
     state = json.loads(next(v for v in live.values() if v['kind']=='ConfigMap' and 'accepted-state.json' in v.get('data',{}))['data']['accepted-state.json'])
@@ -462,7 +462,7 @@ def test_pillars_requires_own_approval_and_never_adopts(tmp_path):
 
     executor = Race()
     executor.initial_profile = profile
-    executor.pillars_expected = {initial.object_identity(obj): obj for obj in initial.objects(profile)}
+    executor.create_only_expected = {initial.object_identity(obj): obj for obj in initial.objects(profile)}
     tenant = next(obj for obj in initial.objects(profile) if obj['kind'] == 'Tenant')
     manager = spec['authorization']['fieldManager']
     changed = copy.deepcopy(tenant)
@@ -475,3 +475,24 @@ def test_pillars_requires_own_approval_and_never_adopts(tmp_path):
     with pytest.raises(RuntimeError, match='AlreadyExists'):
         executor.apply([tenant], manager, False)
     assert len(calls) == 1
+
+
+def test_customer_catalog_exact_permissions_and_approval():
+    profile = initial.CATALOG_IMAGE
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5460'
+    spec = initial.contract(profile)['spec']
+    assert spec['authorization']['forceConflictObjects'] == []
+    assert not spec['authorization']['allowClusterScoped']
+    docs = initial.objects(profile)
+    assert {d['metadata']['namespace'] for d in docs} == {'payments'}
+    role, = [d for d in docs if d['kind'] == 'Role']
+    assert role['rules'] == [
+        {'apiGroups': ['apps'], 'resources': ['deployments'],
+         'verbs': ['get','patch'], 'resourceNames': ['re8ch-catalog']},
+        {'apiGroups': [''], 'resources': ['configmaps'],
+         'verbs': ['get','patch'], 'resourceNames': ['ssa-state-main-commerce-billing-customer-catalog']},
+    ]
+    binding, = [d for d in docs if d['kind'] == 'RoleBinding']
+    assert binding['roleRef']['name'] == role['metadata']['name']
+    assert binding['subjects'] == [{'kind': 'Group', 'apiGroup':'rbac.authorization.k8s.io',
+                                    'name': 're8ch:release-executor:commerce-billing'}]

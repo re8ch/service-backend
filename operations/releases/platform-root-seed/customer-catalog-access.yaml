@@ -1,0 +1,34 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  namespace: payments
+  name: ssa-state-main-commerce-billing-customer-catalog
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: payments
+  name: customer-catalog-image
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [re8ch-catalog]
+    verbs: [get, patch]
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [ssa-state-main-commerce-billing-customer-catalog]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: payments
+  name: customer-catalog-image
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: customer-catalog-image
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: re8ch:release-executor:commerce-billing
