@@ -29,7 +29,10 @@ AUTONOMOUS = {"networking", "identity-access", "agent-runtime", "observability-m
 DEFERRED_SSA: set[str] = set()
 OUTPUT = ROOT / "operations/releases/main-domain-ssa"
 CONTRACTS = ROOT / "contracts/releases/main-domain"
-PRESERVED_CONTRACTS = {"main-tenant-runtime-platform-bootstrap-admission.yaml"}
+PRESERVED_CONTRACTS = {
+    "main-commerce-billing-customer-catalog.yaml",
+    "main-tenant-runtime-platform-bootstrap-admission.yaml",
+}
 LEGACY = ROOT / "clusters/re8ch/domains/main-legacy"
 RBAC = ROOT / "clusters/re8ch/components/ops/github-actions-main-domain-executor-rbac.yaml"
 AUTHORITY = ROOT / "operations/releases/static-domain-authority.yaml"
