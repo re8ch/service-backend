@@ -1,0 +1,13 @@
+# Partial SSA intent for an existing Deployment only. No creation or forced takeover.
+# biziops/catalog cb7259222bbf1414a60d0cdf0cc0a0de1cb251cf, Actions 50566433743.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: re8ch-catalog
+  namespace: payments
+spec:
+  template:
+    spec:
+      containers:
+        - name: catalog
+          image: ghcr.io/biziops/catalog@sha256:3e67dd0f6861822766650fb22a5b5369b0589b110d1c745ec19228553d5f888a
