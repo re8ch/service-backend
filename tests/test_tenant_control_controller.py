@@ -947,3 +947,30 @@ def test_admitted_exposure_parent_survives_reconciliation_without_policy_churn(m
     controller.reconcile_exposure_policies("re8ch", namespace, granted=True)
     assert len(fake.applied) == 2 and fake.policies == {}
     assert fake.deleted == ["tenant-exposure-web"]
+
+
+@pytest.mark.parametrize("desired", ["Active", "Released"])
+def test_reconcile_persisted_volume_without_user_storage_class(monkeypatch, desired):
+    from unittest.mock import Mock
+
+    request = {"metadata": {"name": "disk"}, "spec": {
+        "tenantRef": "acme", "idempotencyKey": "disk-4281", "ttlSeconds": 3600,
+        "capability": "storage.volume.v1", "parameters": {"plan": "rbd", "sizeGiB": 1},
+    }}
+    claim = controller.plan(request, authenticated_tenant="acme")["normalizedClaim"]
+    claim["metadata"].update(namespace="acme", generation=1, creationTimestamp=controller.iso(controller.utcnow()))
+    claim["spec"]["desiredState"] = desired
+    fake = Mock()
+    fake.get.return_value = {"status": {"phase": "Pending"}}
+    monkeypatch.setattr(controller, "KUBE", fake)
+    monkeypatch.setattr(controller, "harbor_project", lambda tenant: tenant)
+    monkeypatch.setattr(controller, "enforce_quota", lambda *args: None)
+    controller.reconcile_claim(claim)
+    status = fake.patch_status.call_args.args[2]
+    if desired == "Active":
+        assert status["phase"] == "Provisioning"
+        assert fake.apply.call_args.args[0]["spec"]["storageClassName"] == "rbd-r640"
+    else:
+        assert status["phase"] == "Released"
+        fake.apply.assert_not_called()
+        fake.delete.assert_not_called()

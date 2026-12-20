@@ -179,6 +179,20 @@ def normalize_claim(claim: dict[str, Any], *, authenticated_tenant: str, harbor_
     return {"apiVersion": API_VERSION, "kind": "TenantResourceClaim", "metadata": {"name": name}, "spec": {"tenantRef": tenant, "idempotencyKey": idempotency_key, "capability": capability, "ttlSeconds": ttl, "parameters": normalized_parameters}}
 
 
+def normalize_stored_claim(claim: dict[str, Any], *, authenticated_tenant: str, harbor_project: str | None = None) -> dict[str, Any]:
+    # storageClass is derived from the plan and must never become a caller option.
+    spec = claim["spec"]
+    params = spec.get("parameters", {})
+    if spec.get("capability") != "storage.volume.v1" or "storageClass" not in params:
+        return normalize_claim(claim, authenticated_tenant=authenticated_tenant, harbor_project=harbor_project)
+    inputs = {key: value for key, value in params.items() if key != "storageClass"}
+    source = {**claim, "spec": {**spec, "parameters": inputs}}
+    normalized = normalize_claim(source, authenticated_tenant=authenticated_tenant, harbor_project=harbor_project)
+    if params["storageClass"] != normalized["spec"]["parameters"]["storageClass"]:
+        raise ContractError("stored storageClass does not match volume plan")
+    return normalized
+
+
 def _quota_impact(normalized: dict[str, Any]) -> dict[str, Any]:
     parameters = normalized["spec"]["parameters"]
     if normalized["spec"]["capability"] == "storage.volume.v1":
@@ -194,7 +208,7 @@ def plan(claim: dict[str, Any], *, authenticated_tenant: str, harbor_project: st
 
 
 def validate_update(current: dict[str, Any], proposed: dict[str, Any], *, authenticated_tenant: str, harbor_project: str | None = None) -> dict[str, Any]:
-    old = normalize_claim(current, authenticated_tenant=authenticated_tenant, harbor_project=harbor_project)
+    old = normalize_stored_claim(current, authenticated_tenant=authenticated_tenant, harbor_project=harbor_project)
     new = normalize_claim(proposed, authenticated_tenant=authenticated_tenant, harbor_project=harbor_project)
     for field in ("tenantRef", "idempotencyKey", "capability"):
         if old["spec"][field] != new["spec"][field]:
