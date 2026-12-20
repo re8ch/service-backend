@@ -20,6 +20,7 @@ import yaml
 
 from operation_materialize import hydrate, request, state_configmap_name, state_patch, replay_state, replay_decision
 from ssa_executor import Executor as SharedExecutor, Store, load_archive, atomic_json
+import eighti_private_receipts as receipts
 from unified_bundle import canonical, compile_bundle, digest, object_identity, validate_schema
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -32,11 +33,12 @@ GUARD_ID = 'admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/re8ch-custo
 CATALOG_GUARD = 'initial-catalog-image-guard'
 CATALOG_IMAGE = 'initial-customer-catalog-access'
 PILLARS = 'initial-pillars-identity'
-CREATE_ONLY_PROFILES = {'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+CREATE_ONLY_PROFILES = {receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
     GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
     CATALOG_GUARD: ('catalog-image-guard.yaml', 'payments'),
     CERT_ZONE: ('invocation-certificate.yaml','tenant-infrastructure'),
+    receipts.PROFILE: ('eighti-receipts.yaml','observability-ai'),
     RETIRE_GROUP: ('customer-catalog-access.yaml','payments'),
     CATALOG_IMAGE: ('customer-catalog-access.yaml', 'payments'),
     PILLARS: ('pillars-identity.yaml', 'tenant-infrastructure'),
@@ -119,7 +121,7 @@ R3_PROFILE='initial-cube-network-activation-r3-access'
 EVENT_STATE_PROFILE='initial-agent-event-route-state'
 PUMP_CUSTODY_PROFILE='initial-agent-town-pump-custody-access'
 PUMP_EGRESS_PROFILE='initial-agent-town-pump-api-egress'
-EXACT_APPROVALS={CERT_ZONE:'issue://re8ch/service-backend/5514',RETIRE_GROUP:'issue://re8ch/service-backend/5496',GUARD_UPGRADE:'issue://re8ch/service-backend/5479',CATALOG_GUARD:'issue://re8ch/service-backend/5472',CATALOG_IMAGE:'issue://re8ch/service-backend/5460',PILLARS:'issue://re8ch/service-backend/5438','initial-invocation-rest-access':'issue://re8ch/service-backend/5309','initial-catalog-approval-access':'issue://re8ch/service-backend/5313','initial-catalog-invocation-access':'issue://re8ch/service-backend/5303','initial-catalog-native-mcp-access':'issue://re8ch/service-backend/5298','initial-eighti-catalog-supplier-access':'issue://re8ch/service-backend/5465','initial-certificate-placement':'issue://re8ch/service-backend/5511','initial-eighti-plugin-route':'issue://re8ch/service-backend/5509','initial-eighti-invocation-tls':'issue://re8ch/service-backend/5506','initial-eighti-openapi-access':'issue://re8ch/service-backend/5502','initial-eighti-metered-access':'issue://re8ch/service-backend/5489','initial-eighti-resolver-access':'issue://re8ch/service-backend/5476','initial-harbor-dispatch-access':'issue://re8ch/service-backend/5271','initial-harbor-session-access':'issue://re8ch/service-backend/5268','initial-harbor-review-access':'issue://re8ch/service-backend/5265','initial-receiver-membership':'issue://re8ch/service-backend/5261','initial-eighti-install-v2-access':'issue://re8ch/service-backend/5257','initial-eighti-install-input':'issue://re8ch/service-backend/5250','initial-eighti-install-access':'issue://re8ch/service-backend/5240','initial-harbor-membership-access':'issue://re8ch/service-backend/5237','initial-eighti-publish-access':'issue://re8ch/service-backend/5231','initial-billing-provider-access':'issue://re8ch/service-backend/5227','initial-agent-channel-access':'issue://re8ch/service-backend/5217','initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
+EXACT_APPROVALS={receipts.PROFILE:'issue://re8ch/service-backend/5519',CERT_ZONE:'issue://re8ch/service-backend/5514',RETIRE_GROUP:'issue://re8ch/service-backend/5496',GUARD_UPGRADE:'issue://re8ch/service-backend/5479',CATALOG_GUARD:'issue://re8ch/service-backend/5472',CATALOG_IMAGE:'issue://re8ch/service-backend/5460',PILLARS:'issue://re8ch/service-backend/5438','initial-invocation-rest-access':'issue://re8ch/service-backend/5309','initial-catalog-approval-access':'issue://re8ch/service-backend/5313','initial-catalog-invocation-access':'issue://re8ch/service-backend/5303','initial-catalog-native-mcp-access':'issue://re8ch/service-backend/5298','initial-eighti-catalog-supplier-access':'issue://re8ch/service-backend/5465','initial-certificate-placement':'issue://re8ch/service-backend/5511','initial-eighti-plugin-route':'issue://re8ch/service-backend/5509','initial-eighti-invocation-tls':'issue://re8ch/service-backend/5506','initial-eighti-openapi-access':'issue://re8ch/service-backend/5502','initial-eighti-metered-access':'issue://re8ch/service-backend/5489','initial-eighti-resolver-access':'issue://re8ch/service-backend/5476','initial-harbor-dispatch-access':'issue://re8ch/service-backend/5271','initial-harbor-session-access':'issue://re8ch/service-backend/5268','initial-harbor-review-access':'issue://re8ch/service-backend/5265','initial-receiver-membership':'issue://re8ch/service-backend/5261','initial-eighti-install-v2-access':'issue://re8ch/service-backend/5257','initial-eighti-install-input':'issue://re8ch/service-backend/5250','initial-eighti-install-access':'issue://re8ch/service-backend/5240','initial-harbor-membership-access':'issue://re8ch/service-backend/5237','initial-eighti-publish-access':'issue://re8ch/service-backend/5231','initial-billing-provider-access':'issue://re8ch/service-backend/5227','initial-agent-channel-access':'issue://re8ch/service-backend/5217','initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
 
 EXACT_APPROVALS['initial-tenant-workload-account'] = 'issue://re8ch/service-backend/5488'
 EXACT_APPROVALS.update(dict.fromkeys(receiver.PROFILES, 'issue://re8ch/service-backend/5175'))
@@ -176,7 +178,12 @@ class Executor(SharedExecutor):
             args = ['kubectl', 'create', '--field-manager=' + manager, '-f', '-', '-o', 'json']
             if dry_run:
                 args.append('--dry-run=server')
-            result = json.loads(self.command(args, json.dumps(item), timeout=120).stdout)
+            if self.initial_profile == receipts.PROFILE and item['kind'] == 'Secret':
+                result = receipts.create(self, args, item)
+            else:
+                if self.initial_profile == receipts.PROFILE and item['kind'] == 'Job':
+                    receipts.preflight(self, self.receipt_window)
+                result = json.loads(self.command(args, json.dumps(item), timeout=120).stdout)
             if object_identity(result) != object_identity(item) or result['apiVersion'] != item['apiVersion']:
                 raise ValueError('unexpected initial resource')
             if self.initial_profile == 'initial-tenant-workload-account' and item['kind'] == 'ServiceAccount':
@@ -420,6 +427,10 @@ def objects(profile):
         expected={'gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/eighti-plugin-mcp'}
         if digest(canonical(sorted(docs,key=object_identity)))!='sha256:6d8721baa4eb1da1566f5dda862d9c26215b316db8d13949e04521accfaf682b':
             raise ValueError('8i plugin route differs from approved scope')
+    elif profile == receipts.PROFILE:
+        expected = {'batch/Job/observability-ai/eighti-receipts-v1', 'core/Secret/observability-ai/eighti-receipts-v1'}
+        if digest(canonical(docs)) != 'sha256:ce8f5c54f04765530d2c59f16c1f4c880a5905bfdb26fbc996e69ade553ee0ba':
+            raise ValueError('unexpected metering template')
     elif profile=='initial-eighti-invocation-tls':
         expected={'core/Service/tenant-infrastructure/eighti-invocation',
                   'networking.k8s.io/NetworkPolicy/tenant-infrastructure/eighti-invocation',
@@ -638,6 +649,10 @@ def contract(profile):
         if profile==INVENTORY:
             from runtime_projection_metadata import MANAGER
             result['spec']['authorization']['fieldManager']=MANAGER
+    if profile == receipts.PROFILE:
+        result['spec']['lifecycle']['stages'] = [
+            {'name': 'runtime', 'kinds': ['ConfigMap', 'Secret']},
+            {'name': 'health-acceptance', 'kinds': ['Job']}]
     if profile == CERT_ZONE:
         result['spec']['authorization']['fieldManager'] = 're8ch-release/platform-root-initial-eighti-invocation-tls'
     if profile == RETIRE_GROUP:
@@ -817,6 +832,8 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     target=owner_target(executor)
     if profile == CATALOG_IMAGE:
         verify_catalog_guard(executor)
+    if profile == receipts.PROFILE:
+        receipts.preflight(executor, ownership_ref)
     if profile in CREATE_ONLY_PROFILES:
         for item in objects(profile):
             if executor.command(['kubectl', 'get', '-f', '-', '--ignore-not-found', '-o', 'json'],
@@ -965,7 +982,10 @@ def readback(executor, profile, expected_uids=None):
                 exact=actual_data==desired['data']
             if not exact or live.get('binaryData'):
                 raise ValueError('initial controller code bytes differ')
-        if desired['kind']=='Secret' and live.get('data',{})!=desired.get('data',{}):
+        if profile == receipts.PROFILE and desired['kind'] == 'Secret':
+            if live.get('data') != receipts.projection(executor.receipt_window):
+                raise ValueError('receipt projection changed')
+        elif desired['kind']=='Secret' and live.get('data',{})!=desired.get('data',{}):
             raise ValueError('initial Secret custody changed')
         if desired['kind']=='CustomResourceDefinition':
             if [(v['name'],v.get('schema')) for v in live['spec']['versions']] != [(v['name'],v.get('schema')) for v in desired['spec']['versions']]:

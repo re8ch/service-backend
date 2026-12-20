@@ -669,3 +669,34 @@ def test_eighti_plugin_does_not_replace_shared_endpoint():
             '/8iops/mcp', '/.well-known/oauth-protected-resource/8iops/mcp')],
         'backendRefs': [{'name': 'eighti-runtime', 'port': 8080}]}]
     assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5509'
+
+
+def test_sponsored_job_private_projection_and_expiry(monkeypatch):
+    module = initial.receipts
+    ref = 'audit://ssh-broker/ssh_' + 'a' * 32 + '/1800000000'
+    monkeypatch.setattr(module.time, 'time', lambda: 1800000001)
+    assert module.window(ref) == 1800000900
+    template = initial.objects(module.PROFILE)
+    secret = next(d for d in template if d['kind'] == 'Secret')
+    job = next(d for d in template if d['kind'] == 'Job')
+    assert secret['immutable'] and 'data' not in secret
+    assert module.PROFILE in initial.CREATE_ONLY_PROFILES
+    assert initial.contract(module.PROFILE)['spec']['lifecycle']['stages'][1]['kinds'] == ['Job']
+    pod = job['spec']['template']['spec']
+    assert pod['serviceAccountName'] == 'birfucate-metering'
+    assert pod['automountServiceAccountToken'] is False
+    assert not any('persistentVolumeClaim' in v for v in pod['volumes'])
+    source = pod['containers'][0]['command'][-1]
+    compile(source, '<signed-job>', 'exec')
+    assert all(digest in source for digest in module.APPROVED.values())
+    assert 'api.re8ch.com' in source and 'usage-settle' not in source
+    rows = [{'service': name} for name in module.APPROVED]
+    with pytest.raises(ValueError):
+        module.verified(rows)
+    monkeypatch.setattr(module, 'snapshot', lambda: rows)
+    executor = SimpleNamespace(receipt_window=ref, command=lambda args, stdin, timeout: SimpleNamespace(stdout=stdin))
+    assert module.create(executor, [], secret) == secret
+    assert 'data' not in secret
+    monkeypatch.setattr(module.time, 'time', lambda: 1800000900)
+    with pytest.raises(ValueError):
+        module.create(executor, [], secret)
