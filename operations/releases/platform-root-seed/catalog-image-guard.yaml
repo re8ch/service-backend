@@ -69,7 +69,8 @@ spec:
       (has(object.spec.template.spec.nodeName) == has(oldObject.spec.template.spec.nodeName) && (!has(object.spec.template.spec.nodeName) || object.spec.template.spec.nodeName == oldObject.spec.template.spec.nodeName)) &&
       (has(object.spec.template.spec.nodeSelector) == has(oldObject.spec.template.spec.nodeSelector) && (!has(object.spec.template.spec.nodeSelector) || object.spec.template.spec.nodeSelector == oldObject.spec.template.spec.nodeSelector)) &&
       (has(object.spec.template.spec.os) == has(oldObject.spec.template.spec.os) && (!has(object.spec.template.spec.os) || object.spec.template.spec.os == oldObject.spec.template.spec.os)) &&
-      (has(object.spec.template.spec.overhead) == has(oldObject.spec.template.spec.overhead) && (!has(object.spec.template.spec.overhead) || object.spec.template.spec.overhead == oldObject.spec.template.spec.overhead))
+      (('overhead' in dyn(object.spec.template.spec)) == ('overhead' in dyn(oldObject.spec.template.spec)) &&
+       (!('overhead' in dyn(object.spec.template.spec)) || dyn(object.spec.template.spec)['overhead'] == dyn(oldObject.spec.template.spec)['overhead']))
     message: Unchanged core.v1.PodSpec fields required from initContainers
   - expression: |-
       (has(object.spec.template.spec.preemptionPolicy) == has(oldObject.spec.template.spec.preemptionPolicy) && (!has(object.spec.template.spec.preemptionPolicy) || object.spec.template.spec.preemptionPolicy == oldObject.spec.template.spec.preemptionPolicy)) &&
