@@ -23,10 +23,13 @@ from ssa_executor import Executor as SharedExecutor, Store, load_archive, atomic
 from unified_bundle import canonical, compile_bundle, digest, object_identity, validate_schema
 
 ROOT = Path(__file__).resolve().parents[2]
+GUARD_UPGRADE = 'initial-catalog-image-guard-r2'
+GUARD_ID = 'admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/re8ch-customer-catalog-image'
 CATALOG_GUARD = 'initial-catalog-image-guard'
 CATALOG_IMAGE = 'initial-customer-catalog-access'
 PILLARS = 'initial-pillars-identity'
 PROFILES = {
+    GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
     CATALOG_GUARD: ('catalog-image-guard.yaml', 'payments'),
     CATALOG_IMAGE: ('customer-catalog-access.yaml', 'payments'),
     PILLARS: ('pillars-identity.yaml', 'tenant-infrastructure'),
@@ -103,7 +106,7 @@ R3_PROFILE='initial-cube-network-activation-r3-access'
 EVENT_STATE_PROFILE='initial-agent-event-route-state'
 PUMP_CUSTODY_PROFILE='initial-agent-town-pump-custody-access'
 PUMP_EGRESS_PROFILE='initial-agent-town-pump-api-egress'
-EXACT_APPROVALS={CATALOG_GUARD:'issue://re8ch/service-backend/5472',CATALOG_IMAGE:'issue://re8ch/service-backend/5460',PILLARS:'issue://re8ch/service-backend/5438','initial-invocation-rest-access':'issue://re8ch/service-backend/5309','initial-catalog-approval-access':'issue://re8ch/service-backend/5313','initial-catalog-invocation-access':'issue://re8ch/service-backend/5303','initial-catalog-native-mcp-access':'issue://re8ch/service-backend/5298','initial-eighti-catalog-supplier-access':'issue://re8ch/service-backend/5465','initial-eighti-resolver-access':'issue://re8ch/service-backend/5476','initial-harbor-dispatch-access':'issue://re8ch/service-backend/5271','initial-harbor-session-access':'issue://re8ch/service-backend/5268','initial-harbor-review-access':'issue://re8ch/service-backend/5265','initial-receiver-membership':'issue://re8ch/service-backend/5261','initial-eighti-install-v2-access':'issue://re8ch/service-backend/5257','initial-eighti-install-input':'issue://re8ch/service-backend/5250','initial-eighti-install-access':'issue://re8ch/service-backend/5240','initial-harbor-membership-access':'issue://re8ch/service-backend/5237','initial-eighti-publish-access':'issue://re8ch/service-backend/5231','initial-billing-provider-access':'issue://re8ch/service-backend/5227','initial-agent-channel-access':'issue://re8ch/service-backend/5217','initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
+EXACT_APPROVALS={GUARD_UPGRADE:'issue://re8ch/service-backend/5479',CATALOG_GUARD:'issue://re8ch/service-backend/5472',CATALOG_IMAGE:'issue://re8ch/service-backend/5460',PILLARS:'issue://re8ch/service-backend/5438','initial-invocation-rest-access':'issue://re8ch/service-backend/5309','initial-catalog-approval-access':'issue://re8ch/service-backend/5313','initial-catalog-invocation-access':'issue://re8ch/service-backend/5303','initial-catalog-native-mcp-access':'issue://re8ch/service-backend/5298','initial-eighti-catalog-supplier-access':'issue://re8ch/service-backend/5465','initial-eighti-resolver-access':'issue://re8ch/service-backend/5476','initial-harbor-dispatch-access':'issue://re8ch/service-backend/5271','initial-harbor-session-access':'issue://re8ch/service-backend/5268','initial-harbor-review-access':'issue://re8ch/service-backend/5265','initial-receiver-membership':'issue://re8ch/service-backend/5261','initial-eighti-install-v2-access':'issue://re8ch/service-backend/5257','initial-eighti-install-input':'issue://re8ch/service-backend/5250','initial-eighti-install-access':'issue://re8ch/service-backend/5240','initial-harbor-membership-access':'issue://re8ch/service-backend/5237','initial-eighti-publish-access':'issue://re8ch/service-backend/5231','initial-billing-provider-access':'issue://re8ch/service-backend/5227','initial-agent-channel-access':'issue://re8ch/service-backend/5217','initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
 
 EXACT_APPROVALS.update(dict.fromkeys(receiver.PROFILES, 'issue://re8ch/service-backend/5175'))
 EXACT_APPROVALS.update({name: 'issue://re8ch/service-backend/4665' for name in RUNTIME_PROFILES})
@@ -131,7 +134,7 @@ def existing_custody_route(executor, expected_uid=None):
     return {'object':ROUTE_ID,'uid':meta['uid']}
 
 
-EXISTING_TARGETS={'initial-agent-town-codex-access':(SUPERVISOR_BINDING,'supervisor_binding_uid'),
+EXISTING_TARGETS={GUARD_UPGRADE:(GUARD_ID,'catalog_guard_uid'),'initial-agent-town-codex-access':(SUPERVISOR_BINDING,'supervisor_binding_uid'),
                   'initial-broker-network':(BROKER_POLICY,'broker_policy_uid'),
                   'initial-identity-cli-access':('rbac.authorization.k8s.io/Role/supabase-identity/identity-access-domain-supabase-identity','identity_role_uid'),
                   'initial-user-hub-access':('rbac.authorization.k8s.io/Role/auth/auth-gateway-runtime-release','user_hub_role_uid')}
@@ -245,7 +248,11 @@ class Executor(SharedExecutor):
             for item in objects:
                 if object_identity(item)==target:
                     item=json.loads(json.dumps(item))
-                    if profile in {'initial-identity-cli-access','initial-user-hub-access'}:
+                    if profile == GUARD_UPGRADE:
+                        if digest(canonical(item['spec'])) != 'sha256:968ebe78bf54a369c5ae08facf5a50b10270b43586b5091719388f3954e46225':
+                            raise ValueError('unexpected guard destination')
+                        item['metadata'].update(catalog_guard_version(self))
+                    elif profile in {'initial-identity-cli-access','initial-user-hub-access'}:
                         from identity_cli_access import verify_existing
                         _,observed=verify_existing(self,item,profile)
                         if getattr(self,attribute,observed['uid'])!=observed['uid']:
@@ -299,11 +306,14 @@ def objects(profile):
         expected={ROLE_ID}
     elif profile==R2_PROFILE:
         expected={'admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/'+n for n in ('cube-network-activation-release-boundary','cube-egress-maintenance-release-boundary')}|{'rbac.authorization.k8s.io/Role/cube-trial/agent-runtime-exact-cube-network-activation'}
-    elif profile == CATALOG_GUARD:
+    elif profile in {GUARD_UPGRADE, CATALOG_GUARD}:
         expected = {'admissionregistration.k8s.io/'+kind+'/_/re8ch-customer-catalog-image'
                     for kind in ('ValidatingAdmissionPolicy','ValidatingAdmissionPolicyBinding')}
-        if digest(canonical(docs)) != 'sha256:298688d624f8c7cab0be2877c2ada6c3d994800431b65a38f42154abcf164219':
+        if digest(canonical(docs)) != 'sha256:4035db190c46daa735ce2c92a8fab13a12ad144fa1dc654d0361e50099e3e335':
             raise ValueError('customer catalog image admission differs from reviewed constraints')
+        if profile == GUARD_UPGRADE:
+            docs = [d for d in docs if d['kind'] == 'ValidatingAdmissionPolicy']
+            expected = {GUARD_ID}
     elif profile == CATALOG_IMAGE:
         expected = {'core/ConfigMap/payments/ssa-state-main-commerce-billing-customer-catalog',
                     'rbac.authorization.k8s.io/Role/payments/customer-catalog-image',
@@ -543,6 +553,8 @@ def contract(profile):
         if profile==INVENTORY:
             from runtime_projection_metadata import MANAGER
             result['spec']['authorization']['fieldManager']=MANAGER
+    if profile == GUARD_UPGRADE:
+        result['spec']['authorization'].update(allowClusterScoped=True, forceConflictObjects=[GUARD_ID])
     if profile=='initial-conformance-crd-handoff':
         from crd_ownership_handoff import policy, NEW_MANAGER, POLICY_PATH
         locked=policy()
@@ -610,6 +622,29 @@ def owner_target(executor):
             'actor':identity['username'],'credentialDigest':OWNER_CREDENTIAL}
 
 
+def catalog_guard_version(executor):
+    # Recheck immediately before each SSA. Bind the write to this exact read.
+    for d in objects(CATALOG_GUARD):
+        kind = d['kind']
+        if kind == 'ConfigMap':
+            continue
+        live = json.loads(executor.command(['kubectl','get',kind,d['metadata']['name'],'-o','json']).stdout)
+        meta = live['metadata']
+        if object_identity(live) != object_identity(d) or meta.get('deletionTimestamp'):
+            raise ValueError('invalid catalog guard target')
+        if kind == 'ValidatingAdmissionPolicyBinding':
+            if live['spec'] != d['spec'] or meta['uid'] != '0f910836-707c-469b-929e-8eb284d5039f':
+                raise ValueError('catalog guard binding drift')
+        else:
+            if (meta['uid'] != 'a3e03df4-ac8b-4c7f-b826-e582c4a735e3' or not meta.get('resourceVersion')
+                    or digest(canonical(live['spec'])) not in {
+                        'sha256:460b44d35b2cdd94648faa5a3327e8a1e1700cc6ab2681d01efdf651648f75cf',
+                        'sha256:968ebe78bf54a369c5ae08facf5a50b10270b43586b5091719388f3954e46225'}):
+                raise ValueError('catalog guard identity or spec drift')
+            observed = {'uid':meta['uid'], 'resourceVersion':meta['resourceVersion']}
+    return observed
+
+
 def verify_catalog_guard(executor):
     for item in objects(CATALOG_GUARD):
         if item['kind'] == 'ConfigMap':
@@ -652,7 +687,9 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     if profile in EXISTING_TARGETS:
         existing_target,attribute=EXISTING_TARGETS[profile]
         desired=next(d for d in objects(profile) if object_identity(d)==existing_target)
-        if profile in {'initial-identity-cli-access','initial-user-hub-access'}:
+        if profile == GUARD_UPGRADE:
+            current = {'metadata':catalog_guard_version(executor)}
+        elif profile in {'initial-identity-cli-access','initial-user-hub-access'}:
             from identity_cli_access import verify_existing
             role_binding,observed=verify_existing(executor,desired,profile)
             current=json.loads(json.dumps(desired));current['metadata'].update(observed)
