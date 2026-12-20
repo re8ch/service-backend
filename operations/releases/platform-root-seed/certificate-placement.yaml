@@ -1,0 +1,13 @@
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: cert-manager
+  namespace: kube-system
+spec:
+  failurePolicy: abort
+  valuesContent: |-
+    nodeSelector:
+      kubernetes.io/hostname: r640
+    cainjector:
+      nodeSelector:
+        kubernetes.io/hostname: r640
