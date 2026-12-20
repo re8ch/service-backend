@@ -1,4 +1,4 @@
-# Partial SSA intent for an existing Deployment only. No creation or forced takeover.
+# Partial SSA intent for an existing Deployment only. Reviewed field handoff only.
 # biziops/catalog 6b88adac7015afb32ea875a42e88ce1851e818e8, Actions 50570776356.
 apiVersion: apps/v1
 kind: Deployment

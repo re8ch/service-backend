@@ -30,7 +30,7 @@ from pathlib import Path
 import re8ch_observability as observation
 
 try:
-    from tenant_claim_contracts import ContractError, normalize_claim, plan, validate_update
+    from tenant_claim_contracts import ContractError, normalize_stored_claim, plan, validate_update
     from tenant_claims import binding_status, render_resources, resource_name
 except ModuleNotFoundError:  # repository-local unit tests; the image uses /app modules
     component_dir = Path(__file__).resolve().parent
@@ -40,7 +40,7 @@ except ModuleNotFoundError:  # repository-local unit tests; the image uses /app 
     contract_spec = importlib.util.spec_from_file_location("tenant_claim_contracts", contract_path)
     contract_module = importlib.util.module_from_spec(contract_spec)
     contract_spec.loader.exec_module(contract_module)
-    ContractError, normalize_claim, plan, validate_update = contract_module.ContractError, contract_module.normalize_claim, contract_module.plan, contract_module.validate_update
+    ContractError, normalize_stored_claim, plan, validate_update = contract_module.ContractError, contract_module.normalize_stored_claim, contract_module.plan, contract_module.validate_update
 
 GROUP = "tenancy.re8ch.com"
 VERSION = "v1alpha1"
@@ -1118,7 +1118,7 @@ def reconcile_claim(claim):
     meta, spec = claim["metadata"], claim["spec"]
     namespace = meta["namespace"]
     existing = claim.get("status", {})
-    normalized = normalize_claim(claim, authenticated_tenant=spec["tenantRef"], harbor_project=harbor_project(spec["tenantRef"]))
+    normalized = normalize_stored_claim(claim, authenticated_tenant=spec["tenantRef"], harbor_project=harbor_project(spec["tenantRef"]))
     if normalized["spec"]["parameters"] != spec["parameters"]:
         raise ContractError("claim must contain the controller-normalized parameters")
     expires_at = existing.get("expiresAt")
@@ -1652,7 +1652,7 @@ class Handler(BaseHTTPRequestHandler):
                 project = harbor_project(tenant)
                 proposed = validate_update(current, body["claim"], authenticated_tenant=tenant, harbor_project=project)
                 require_tenant_grant(tenant, proposed["spec"]["capability"])
-                result = plan(proposed, authenticated_tenant=tenant, harbor_project=project)
+                result = plan(body["claim"], authenticated_tenant=tenant, harbor_project=project)
                 if not hmac.compare_digest(str(body.get("claimHash", "")), result["claimHash"]):
                     raise PermissionError("claimHash does not match the normalized claim")
                 enforce_quota(tenant, proposed, name)

@@ -10,6 +10,9 @@ rules:
   - configmaps
   resourceNames:
   - billing-eighti-resolver-v1
+  - billing-eighti-read-v1
+  - billing-eighti-confirm-v1
+  - billing-eighti-health-v1
   verbs:
   - get
   - patch
@@ -20,6 +23,9 @@ rules:
   - jobs
   resourceNames:
   - billing-eighti-resolver-v1
+  - billing-eighti-read-v1
+  - billing-eighti-confirm-v1
+  - billing-eighti-health-v1
   verbs:
   - get
   - patch

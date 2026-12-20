@@ -129,7 +129,8 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
     workflow = yaml.safe_load((ROOT / '.github/workflows/main-domain-release.yml').read_text())
     script = next(step['run'] for step in workflow['jobs']['execute']['steps'] if 'takeover_args=(--action reconcile)' in step.get('run', ''))
     script = script[script.index('takeover_args=(--action reconcile)'):script.index('python operations/releases/operation_materialize.py request')]
-    expected = {'main-data-storage-ops': 'apps/Deployment/ops/cloudbeaver',
+    expected = {'main-commerce-billing-customer-catalog': 'apps/Deployment/payments/re8ch-catalog',
+                'main-data-storage-ops': 'apps/Deployment/ops/cloudbeaver',
                 'main-operations-ui-headlamp': 'apps/Deployment/headlamp/headlamp',
                 'main-operations-ui-comfy-agent': 'apps/Deployment/comfy-agent/comfyui-amd',
                 'main-tenant-runtime-ai-operations': 'apps/Deployment/ai-operations/re8ch-cloud-platform',
@@ -158,6 +159,8 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
                 'admissionregistration.k8s.io/ValidatingAdmissionPolicyBinding/_/github-tenant-platform-bootstrap')
         assert allowed == expected_objects
     for release, mode, enabled, success in [
+        ('main-commerce-billing-customer-catalog', 'publish', 'true', True),
+        ('main-commerce-billing-customer-catalog', 'reconcile', 'true', False),
         ('main-data-storage-ops', 'publish', 'true', True),
         ('main-operations-ui-headlamp', 'publish', 'true', True),
         ('main-operations-ui-comfy-agent', 'publish', 'true', True),
