@@ -71,3 +71,17 @@ def test_navigation_canary_only_evaluates_one_default_branch():
     assert checkout["repository"] == "re8ch/service-backend"
     assert checkout["persist-credentials"] is False
     assert re.fullmatch("[0-9a-f]{40}", checkout["ref"])
+
+
+def test_navigation_readback_rejects_unreviewed_authority():
+    import runpy
+    import pytest
+
+    verify = runpy.run_path(str(RULESETS / "navigation_readback.py"))["verify"]
+    actual = dict(load("navigation.json"), id=1, source_type="Organization", source="re8ch")
+    assert verify(actual) == 1
+    for field, value in (("source", "other"), ("enforcement", "active"),
+                         ("conditions", {}), ("rules", []),
+                         ("bypass_actors", [{"actor_type": "OrganizationAdmin"}])):
+        with pytest.raises(ValueError):
+            verify({**actual, field: value})
