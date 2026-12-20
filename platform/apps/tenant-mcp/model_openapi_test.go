@@ -25,6 +25,21 @@ func testCatalogModels(t *testing.T, s *server) {
 	})
 	id := identity{Tenant: "re8ch", OrganizationRef: "re8ch", Subject: "member", Role: "operator", Token: "login-secret"}
 	for name, o := range modelOperations {
+		for _, tc := range []struct {
+			token string
+			want  int
+		}{{"", 401}, {fixtureToken(), 403}} {
+			req := httptest.NewRequest(strings.ToUpper(o.method), o.path, nil)
+			req.Header.Set("X-RE8CH-Tenant", "re8ch")
+			if tc.token != "" {
+				req.Header.Set("Authorization", "Bearer "+tc.token)
+			}
+			response := httptest.NewRecorder()
+			s.handler().ServeHTTP(response, req)
+			if response.Code != tc.want || response.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("%s without installed Catalog: status %d, expected %d", name, response.Code, tc.want)
+			}
+		}
 		op := object(object(object(doc["paths"])[o.path])[o.method])
 		schema := map[string]any{"type": "object", "additionalProperties": false}
 		var body string
