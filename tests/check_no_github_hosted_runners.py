@@ -67,6 +67,7 @@ CLOUD_JOBS = {
     ".github/workflows/payment-registry-release.yml": {"finalize"},
     ".github/workflows/studio-toolkit-release.yml": {"publish"},
     ".github/workflows/workspace-memory-audit.yml": {"audit"},
+    ".github/workflows/project-navigation.yml": {"navigation"},
     ".github/workflows/architecture-ledger-publish.yml": {"publish"},
     ".github/workflows/agent-town.yml": {"route", "effect"},
     ".github/workflows/reusable-static-site-build.yml": {"build"},
