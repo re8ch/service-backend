@@ -1,0 +1,42 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: customer-eighti-metered-access
+  namespace: supabase-pg-re8ch
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - billing-eighti-resolver-v2
+  - billing-eighti-subscription-v1
+  verbs:
+  - get
+  - patch
+  - create
+- apiGroups:
+  - batch
+  resources:
+  - jobs
+  resourceNames:
+  - billing-eighti-resolver-v2
+  - billing-eighti-subscription-v1
+  verbs:
+  - get
+  - patch
+  - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: customer-eighti-metered-access
+  namespace: supabase-pg-re8ch
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: customer-eighti-metered-access
+subjects:
+- kind: Group
+  apiGroup: rbac.authorization.k8s.io
+  name: re8ch:release-executor:identity-access
