@@ -1,0 +1,44 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-agent-enrollment-access
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: supabase-identity
+  source:
+    renderer: kustomize
+    revision: sha256:5f732e07c0a3b74daeb4a89fa1c92a90541097a0c5cdc4794a107e6b4d4b312b
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/agent-enrollment-access.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-agent-enrollment-access
+    resources:
+    - core/ConfigMap
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - customer-agent-enrollment-access
+    - ssa-state-platform-root-initial-agent-enrollment-access
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:0a534549b46d05ae75df4e05613cfffb6b132108d87e4ae4f750516ca6d6afa4
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
