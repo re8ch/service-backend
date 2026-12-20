@@ -605,3 +605,24 @@ def test_retire_catalog_exact_group_after_verified_delivery(image, monkeypatch):
     live['ConfigMap']['data']['accepted-state.json'] = json.dumps(dict(state,blocked=True))
     with pytest.raises(ValueError,match='receipt'):
         initial.catalog_retirement(reader,after=True)
+
+
+def test_eighti_invocation_private_transport():
+    profile = 'initial-eighti-invocation-tls'
+    resources = {r['kind']: r for r in initial.objects(profile)}
+    assert set(resources) == {'NetworkPolicy', 'Certificate', 'Service', 'ConfigMap'}
+    service = resources['Service']['spec']
+    assert service['type'] == 'ClusterIP'
+    assert service['selector'] == {'app': 'tenant-control-controller'}
+    assert service['ports'] == [dict(name='https', protocol='TCP', port=19451, targetPort=19451)]
+    cert = resources['Certificate']['spec']
+    assert cert['dnsNames'] == ['eighti-invocation.service.re8ch.com']
+    assert cert['secretName'] == 'eighti-invocation-tls'
+    assert cert['issuerRef']['name'] == 're8ch-service-dns01'
+    policy = resources['NetworkPolicy']['spec']
+    assert policy['podSelector']['matchLabels'] == service['selector']
+    assert policy['ingress'] == [{
+        'from': [{'podSelector': {'matchLabels': {
+            'app.kubernetes.io/name': 'eighti-runtime', 'app.kubernetes.io/part-of': '8i'}}}],
+        'ports': [{'protocol': 'TCP', 'port': 19451}]}]
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5506'

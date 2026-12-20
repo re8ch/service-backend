@@ -1,0 +1,45 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-eighti-invocation-tls
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: tenant-infrastructure
+  source:
+    renderer: kustomize
+    revision: sha256:59f23f26d9fb0ccdca4c35d1091b4b37ee6d56a8b665b53973b288b360e95ecc
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/eighti-invocation-tls.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-eighti-invocation-tls
+    resources:
+    - cert-manager.io/Certificate
+    - core/ConfigMap
+    - core/Service
+    - networking.k8s.io/NetworkPolicy
+    objectNames:
+    - eighti-invocation
+    - ssa-state-platform-root-initial-eighti-invocation-tls
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:6e1bb06b00d77f5c8161f72415afd099756b6e186afed8400e7a7ba20e4ab22d
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
