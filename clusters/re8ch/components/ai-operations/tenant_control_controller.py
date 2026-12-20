@@ -1060,15 +1060,34 @@ def operation_annotations(current, action, body):
     return {**annotations, "tenancy.re8ch.com/last-operation-key": key, "tenancy.re8ch.com/last-operation-hash": digest}
 
 
-def verify_image_policy(tenant, image):
+def registry_verification_ref(tenant, namespace):
+    refs = []
+    for item in kube().list("tenantserviceinstances", namespace):
+        meta, spec, status = item["metadata"], item["spec"], item.get("status") or {}
+        access = status.get("access") or {}
+        reference = access.get("robotCredentialRef")
+        if (spec.get("tenantRef") == tenant and spec.get("serviceClass") == "registry.harbor.v1"
+                and spec.get("lifecycle") == "Requested" and not meta.get("deletionTimestamp")
+                and status.get("phase") == "Ready" and meta.get("generation") is not None
+                and status.get("observedGeneration") == meta["generation"]
+                and access.get("project") == tenant and access.get("credentialVerified") is True
+                and isinstance(reference, str) and reference.startswith(f"credential://harbor/{tenant}/")):
+            refs.append(reference)
+    if len(refs) != 1:
+        raise PermissionError("one verified tenant registry robot is required")
+    return refs[0]
+
+
+def verify_image_policy(tenant, image, namespace):
     if not IMAGE_POLICY_URL or not IMAGE_POLICY_TOKEN:
         raise PermissionError("image policy verifier is unavailable")
-    request = urllib.request.Request(IMAGE_POLICY_URL + "/v1/images/verify", data=json.dumps({"tenant": tenant, "imageDigest": image}).encode(), method="POST", headers={"Authorization": f"Bearer {IMAGE_POLICY_TOKEN}", "Content-Type": "application/json", "Accept": "application/json"})
+    payload = {"tenant": tenant, "imageDigest": image, "credentialRef": registry_verification_ref(tenant, namespace)}
+    request = urllib.request.Request(IMAGE_POLICY_URL + "/v1/images/verify", data=json.dumps(payload).encode(), method="POST", headers={"Authorization": f"Bearer {IMAGE_POLICY_TOKEN}", "Content-Type": "application/json", "Accept": "application/json"})
     request.headers.update(observation.headers())
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
             result = json.load(response)
-    except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+    except (OSError, ValueError) as exc:
         raise PermissionError("image policy verification failed") from exc
     if not isinstance(result, dict) or result.get("verifiedImageDigest") != image:
         raise PermissionError("image verifier returned a different digest")
@@ -1171,7 +1190,7 @@ def reconcile_claim(claim):
     validate_volume_mounts(normalized, namespace)
     image_policy = existing.get("imagePolicy", {})
     if spec["capability"] == "compute.workload.v1" and image_policy.get("verifiedImageDigest") != spec["parameters"]["imageDigest"]:
-        image_policy = verify_image_policy(spec["tenantRef"], spec["parameters"]["imageDigest"])
+        image_policy = verify_image_policy(spec["tenantRef"], spec["parameters"]["imageDigest"], namespace)
     pull_secret = image_pull_secret(spec["tenantRef"]) if spec["capability"] == "compute.workload.v1" else "tenant-harbor-pull"
     for resource in render_resources(claim, namespace, pull_secret):
         kube().apply(resource)
@@ -1636,7 +1655,7 @@ class Handler(BaseHTTPRequestHandler):
                 validate_volume_mounts(normalized, namespace)
                 image_policy = {}
                 if normalized["spec"]["capability"] == "compute.workload.v1":
-                    image_policy = verify_image_policy(tenant, normalized["spec"]["parameters"]["imageDigest"])
+                    image_policy = verify_image_policy(tenant, normalized["spec"]["parameters"]["imageDigest"], namespace)
                 normalized["metadata"]["namespace"] = namespace
                 normalized["metadata"]["labels"] = {"tenancy.re8ch.com/tenant": tenant, "birfucate.re8ch.com/metered": "true"}
                 normalized["spec"]["desiredState"] = "Active"
@@ -1692,7 +1711,7 @@ class Handler(BaseHTTPRequestHandler):
                 validate_volume_mounts(proposed, namespace)
                 image_policy = current.get("status", {}).get("imagePolicy", {})
                 if proposed["spec"]["capability"] == "compute.workload.v1" and proposed["spec"]["parameters"]["imageDigest"] != current["spec"]["parameters"]["imageDigest"]:
-                    image_policy = verify_image_policy(tenant, proposed["spec"]["parameters"]["imageDigest"])
+                    image_policy = verify_image_policy(tenant, proposed["spec"]["parameters"]["imageDigest"], namespace)
                 value = kube().patch("tenantresourceclaims", name, {"metadata": {"annotations": annotations}, "spec": proposed["spec"]}, namespace)
                 kube().patch_status("tenantresourceclaims", name, {**current.get("status", {}), "phase": "Updating", "claimHash": result["claimHash"], "imagePolicy": image_policy}, namespace)
             self.send_json(200, value)
