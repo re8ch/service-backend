@@ -1,0 +1,37 @@
+name: Project navigation policy
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  navigation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Never import code from the proposed branch, including on forks.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: re8ch/service-backend
+          ref: e52e41c69c35f430137c1a046fbfac7f37a1c443
+          persist-credentials: false
+          sparse-checkout: |
+            operations/github-agent-merge
+            operations/agent-gateway
+      - run: python3 -m pip install PyYAML==6.0.3
+      - name: Check the target repository using the reviewed policy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -I - <<'PY'
+          import json, os, pathlib, runpy
+          policy = runpy.run_path("operations/github-agent-merge/broker.py")
+          event = json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+          repo = event["repository"]
+          pr = event["pull_request"]
+          if repo["full_name"] != os.environ["GITHUB_REPOSITORY"]:
+              raise SystemExit("Unexpected repository")
+          if pr["base"]["ref"] == repo["default_branch"]:
+              api = policy["GitHub"](os.environ["GH_TOKEN"])
+              if not policy["navigation_allowed"](api, repo, pr):
+                  raise SystemExit("File comparison changed or auto-loaded instructions exceed project navigation")
+          PY

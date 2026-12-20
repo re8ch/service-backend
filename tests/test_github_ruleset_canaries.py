@@ -48,3 +48,40 @@ def test_bypass_inventory_contains_no_personal_user_and_flags_broad_always_modes
         "repository-role:5",
         "enterprise-owner",
     }
+
+
+def test_navigation_canary_only_evaluates_one_default_branch():
+    import re
+    import yaml
+
+    rule = load("navigation.json")
+    assert rule["enforcement"] == "evaluate"
+    assert rule["target"] == "branch" and rule["bypass_actors"] == []
+    assert rule["conditions"] == {
+        "repository_id": {"repository_ids": [1367237854]},
+        "ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []},
+    }
+    assert [r["type"] for r in rule["rules"]] == ["pull_request", "workflows"]
+    source, = rule["rules"][1]["parameters"]["workflows"]
+    assert source["repository_id"] == 1367237854
+    assert source["ref"] == "refs/heads/main"
+    workflow = yaml.safe_load((ROOT / source["path"]).read_text())
+    assert workflow["permissions"] == {"contents": "read", "pull-requests": "read"}
+    checkout = workflow["jobs"]["navigation"]["steps"][0]["with"]
+    assert checkout["repository"] == "re8ch/service-backend"
+    assert checkout["persist-credentials"] is False
+    assert re.fullmatch("[0-9a-f]{40}", checkout["ref"])
+
+
+def test_navigation_readback_rejects_unreviewed_authority():
+    import runpy
+    import pytest
+
+    verify = runpy.run_path(str(RULESETS / "navigation_readback.py"))["verify"]
+    actual = dict(load("navigation.json"), id=1, source_type="Organization", source="re8ch")
+    assert verify(actual) == 1
+    for field, value in (("source", "other"), ("enforcement", "active"),
+                         ("conditions", {}), ("rules", []),
+                         ("bypass_actors", [{"actor_type": "OrganizationAdmin"}])):
+        with pytest.raises(ValueError):
+            verify({**actual, field: value})
