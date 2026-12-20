@@ -341,8 +341,11 @@ def test_installation_verifier_has_no_operator_or_issuance_rights():
                                   'name': by_kind['ClusterRole']['metadata']['name']}
 
 
-def test_customer_migration_grant_is_bounded(monkeypatch):
-    profile = 'initial-tenant-agent-migrations'
+@pytest.mark.parametrize('profile,names', [
+    ('initial-tenant-agent-migrations', ['supabase-tenant-agent-directory-v1', 'supabase-tenant-agent-grants-v1']),
+    ('initial-agent-key-access', ['supabase-tenant-agent-key-v1']),
+])
+def test_customer_migration_grant_is_bounded(monkeypatch, profile, names):
     docs = {doc['kind']: doc for doc in initial.objects(profile)}
     assert set(docs) == {'Role', 'RoleBinding', 'ConfigMap'}
     assert all(d['metadata']['namespace'] == 'supabase-identity' for d in docs.values())
@@ -352,7 +355,7 @@ def test_customer_migration_grant_is_bounded(monkeypatch):
     assert docs['RoleBinding']['roleRef']['name'] == docs['Role']['metadata']['name']
     assert docs['Role']['rules'] == [
         {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch'],
-         'resourceNames': ['supabase-tenant-agent-directory-v1', 'supabase-tenant-agent-grants-v1']}
+         'resourceNames': names}
         for group, resource in [('', 'configmaps'), ('batch', 'jobs')]]
     assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
     docs['Role']['rules'][0]['verbs'].append('delete')
