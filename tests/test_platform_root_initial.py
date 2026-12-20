@@ -755,3 +755,33 @@ def test_centurion_repair_rejects_replacement(monkeypatch):
         stdout='{"metadata":{"uid":"replacement","generation":1}}'))
     with pytest.raises(ValueError, match='drift or replacement'):
         executor.apply(initial.objects(initial.CENTURION_IMAGE), 'test', True)
+
+
+def test_centurion_proxy_only(monkeypatch):
+    from types import SimpleNamespace
+    profile = initial.CENTURION_PROXY
+    targets = [d for d in initial.objects(profile) if d['kind'] == 'StatefulSet']
+    assert len(targets) == 10
+    assert [d['metadata'] for d in targets] == [
+        d['metadata'] for d in initial.objects(initial.CENTURION_IMAGE) if d['kind'] == 'StatefulSet']
+    proxy = 'http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891'
+    for d in targets:
+        assert d['spec'] == {'template': {'spec': {'containers': [{'name': 'codex', 'env': [
+            {'name': key, 'value': proxy} for key in ('HTTPS_PROXY', 'https_proxy')]}]}}}
+    executor = initial.Executor()
+    executor.initial_profile = profile
+    for generation in (1, 3):
+        monkeypatch.setattr(executor, 'command', lambda *a, **kw: SimpleNamespace(
+            stdout=initial.json.dumps({'metadata': {**targets[0]['metadata'], 'generation': generation}})))
+        with pytest.raises(ValueError, match='drift or replacement'):
+            executor.apply(targets, 'test', True)
+    live = {d['metadata']['name']: d for d in initial.objects(profile)}
+    for d in live.values():
+        d['metadata'].setdefault('uid', 'state')
+        if d['kind'] == 'StatefulSet':
+            d['spec']['template']['spec']['containers'][0]['env'].insert(0, {'name': 'NO_PROXY', 'value': 'localhost'})
+    monkeypatch.setattr(executor, 'command', lambda args: SimpleNamespace(stdout=initial.json.dumps(live[args[3]])))
+    assert len(initial.readback(executor, profile)) == 11
+    live[targets[0]['metadata']['name']]['spec']['template']['spec']['containers'][0]['env'].pop()
+    with pytest.raises(ValueError, match='readback differs'):
+        initial.readback(executor, profile)
