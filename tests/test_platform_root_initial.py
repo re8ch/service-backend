@@ -520,3 +520,13 @@ def test_catalog_access_requires_matching_checked_admission():
     binding['spec']['validationActions'] = ['Audit']
     with pytest.raises(ValueError, match='altered'):
         initial.verify_catalog_guard(ReadOnly())
+
+
+def test_tenant_workload_identity_has_no_token_or_grants():
+    docs = initial.objects('initial-tenant-workload-account')
+    assert len(docs) == 2
+    account, = (obj for obj in docs if obj['kind'] == 'ServiceAccount')
+    assert account == {'apiVersion': 'v1', 'kind': 'ServiceAccount',
+                       'metadata': {'name': 'tenant-workload', 'namespace': 're8ch-default'},
+                       'automountServiceAccountToken': False}
+    assert {obj['kind'] for obj in docs} == {'ServiceAccount', 'ConfigMap'}
