@@ -17,6 +17,7 @@ import (
 )
 
 type catalogOperation struct {
+	input                            *jsonschema.Resolved
 	Method, Owner, ToolRef, Audience string
 	Scopes                           []string
 }
@@ -54,7 +55,7 @@ func (s *server) openAPICatalog(ctx context.Context, tenant string) ([]mcpCatalo
 		if json.Unmarshal(schema, &checked) != nil {
 			continue
 		}
-		if _, err := checked.Resolve(nil); err != nil {
+		if op.input, err = checked.Resolve(nil); err != nil {
 			continue
 		}
 		valid := true
@@ -99,6 +100,22 @@ func (s *server) invokeCatalogHTTP(ctx context.Context, entry mcpCatalogEntry, a
 	if err != nil || issued.Token == "" || issued.claims.OwnerOrgRef != op.Owner || !audienceContains(issued.claims.Audience, op.Audience) {
 		return nil, denied
 	}
+	if operation, local := modelOperations[entry.Definition.ServiceName]; local && op.Audience == modelAudience {
+		if !operation.matches(entry) || op.input == nil || op.input.Validate(args) != nil {
+			return nil, denied
+		}
+		// Keep the authenticated role in process. The downscoped JWT authorizes
+		// the installation but does not carry the tenant membership role.
+		value, err := s.callModelGateway(ctx, caller, entry.Definition.ServiceName, args)
+		if err != nil {
+			return nil, err
+		}
+		raw, err := json.Marshal(value)
+		if err != nil {
+			return nil, denied
+		}
+		return s.catalogHTTPResult(caller, entry, issued, raw)
+	}
 	req.Header.Set("Authorization", "Bearer "+issued.Token)
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
@@ -115,7 +132,14 @@ func (s *server) invokeCatalogHTTP(ctx context.Context, entry mcpCatalogEntry, a
 		return nil, errors.New("Catalog provider rejected operation")
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
-	if err != nil || len(raw) > 1<<20 || !json.Valid(raw) || bytes.Contains(raw, []byte(issued.Token)) || bytes.Contains(raw, []byte(caller.Token)) {
+	if err != nil {
+		return nil, errors.New("invalid Catalog provider response")
+	}
+	return s.catalogHTTPResult(caller, entry, issued, raw)
+}
+
+func (s *server) catalogHTTPResult(caller identity, entry mcpCatalogEntry, issued issuedInvocationToken, raw []byte) (*mcp.CallToolResult, error) {
+	if len(raw) > 1<<20 || !json.Valid(raw) || bytes.Contains(raw, []byte(issued.Token)) || bytes.Contains(raw, []byte(caller.Token)) {
 		return nil, errors.New("invalid Catalog provider response")
 	}
 	if err := s.recordEightiRead(caller.Tenant, entry, raw); err != nil {
