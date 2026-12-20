@@ -344,6 +344,7 @@ def test_installation_verifier_has_no_operator_or_issuance_rights():
 @pytest.mark.parametrize('profile,names', [
     ('initial-tenant-agent-migrations', ['supabase-tenant-agent-directory-v1', 'supabase-tenant-agent-grants-v1']),
     ('initial-agent-enrollment-access', ['supabase-tenant-agent-enrollment-v1']),
+    ('initial-centurion-retire-access', ['supabase-centurion-retire-v1']),
     ('initial-agent-key-access', ['supabase-tenant-agent-key-v1']),
 ])
 def test_customer_migration_grant_is_bounded(monkeypatch, profile, names):
