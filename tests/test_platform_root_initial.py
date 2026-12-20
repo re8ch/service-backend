@@ -554,3 +554,52 @@ def test_tenant_workload_identity_has_no_token_or_grants():
                        'metadata': {'name': 'tenant-workload', 'namespace': 're8ch-default'},
                        'automountServiceAccountToken': False}
     assert {obj['kind'] for obj in docs} == {'ServiceAccount', 'ConfigMap'}
+
+
+@pytest.mark.parametrize('image', sorted(initial.CATALOG_IMAGES))
+def test_retire_catalog_exact_group_after_verified_delivery(image, monkeypatch):
+    profile = initial.RETIRE_GROUP
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == [initial.RETIRE_ID]
+    assert {initial.object_identity(d) for d in initial.objects(profile)} == {
+        initial.RETIRE_ID, 'core/ConfigMap/payments/ssa-state-platform-root-initial-catalog-group-retire'}
+    assert next(d for d in initial.objects(profile) if d['kind']=='RoleBinding')['subjects'] == []
+    monkeypatch.setattr(initial, 'verify_catalog_guard', lambda executor: None)
+    release = initial.CATALOG_RELEASE
+    artifact = 'sha256:'+'1'*64
+    state = dict(releaseId=release, blocked=False, lastOperationId='abc', appliedDigest=artifact,
+                 acceptedDigest=artifact, inventory=['apps/Deployment/payments/re8ch-catalog'])
+    result = dict(releaseId=release, observedDigest=artifact, operationId='abc',
+                  outcome='applied', application=dict(status='complete'))
+    live = {d['kind']: d for d in initial.objects(initial.CATALOG_IMAGE) if d['kind'] != 'ConfigMap'}
+    live['Role']['metadata']['uid'] = '23ed7405-f444-4e1d-aeb1-9a10a6249ed5'
+    binding = live['RoleBinding']
+    binding['metadata'].update(uid='b24f2b0f-d1ed-4117-bbb8-5099b669840e',resourceVersion='15')
+    live['ConfigMap'] = dict(kind='ConfigMap',metadata=dict(namespace='payments',name='ssa-state-'+release),
+                             data={'accepted-state.json':json.dumps(state),'last-result.json':json.dumps(result)})
+    live['Deployment'] = dict(kind='Deployment',
+        metadata=dict(name='re8ch-catalog',namespace='payments',generation=4,uid='a100e25c-102d-491b-9f02-86f1f6023b76',
+                      annotations={'delivery.re8ch.com/artifact-digest':artifact,'delivery.re8ch.com/release-id':release}),
+        spec=dict(replicas=1,template=dict(spec=dict(containers=[dict(name='catalog',image=image)]))),
+        status=dict(observedGeneration=4,availableReplicas=1,replicas=1,updatedReplicas=1,readyReplicas=1))
+
+    class Reader:
+        def command(self, argv):
+            assert argv[:2] == ['kubectl','get']
+            return SimpleNamespace(stdout=json.dumps(live[argv[2]]))
+
+    reader = Reader()
+    proof = initial.catalog_retirement(reader)
+    binding['subjects'].append(dict(kind='Group',name='extra'))
+    with pytest.raises(ValueError,match='group drift'):
+        initial.catalog_retirement(reader)
+    binding.pop('subjects')
+    with pytest.raises(ValueError,match='group drift'):
+        initial.catalog_retirement(reader)
+    assert initial.catalog_retirement(reader,after=True) == proof
+    live['Deployment']['status']['readyReplicas'] = 0
+    with pytest.raises(ValueError,match='incomplete'):
+        initial.catalog_retirement(reader,after=True)
+    live['Deployment']['status']['readyReplicas'] = 1
+    live['ConfigMap']['data']['accepted-state.json'] = json.dumps(dict(state,blocked=True))
+    with pytest.raises(ValueError,match='receipt'):
+        initial.catalog_retirement(reader,after=True)
