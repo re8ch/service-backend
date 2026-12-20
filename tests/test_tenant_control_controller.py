@@ -974,3 +974,59 @@ def test_reconcile_persisted_volume_without_user_storage_class(monkeypatch, desi
         assert status["phase"] == "Released"
         fake.apply.assert_not_called()
         fake.delete.assert_not_called()
+
+
+@pytest.mark.parametrize("invalid", [None, "tenant", "namespace", "claim-uid", "released", "expired",
+                                     "stale", "reference", "deleting", "missing", "bound", "failed"])
+def test_wait_for_first_consumer_requires_observed_managed_pvc(monkeypatch, invalid):
+    volume = controller.plan({"metadata": {"name": "data"}, "spec": {
+        "tenantRef": "acme", "capability": "storage.volume.v1", "idempotencyKey": "volume-123",
+        "ttlSeconds": 3600, "parameters": {"sizeGiB": 1}}}, authenticated_tenant="acme")["normalizedClaim"]
+    volume["metadata"].update(uid="uid", namespace="ns", generation=1)
+    status = volume["status"] = {
+        **controller.binding_status(volume, "ns"), "phase": "Provisioning",
+        "runtimeNamespaceRef": "ns", "volumeAllocation": {"state": "Pending"},
+        "expiresAt": controller.iso(controller.utcnow() + timedelta(hours=1)), "observedGeneration": 1,
+    }
+    pvc = controller.render_resources(volume, "ns")[0]
+    pvc["status"] = {"phase": "Pending"}
+    if invalid == "tenant":
+        volume["spec"]["tenantRef"] = "other"
+    elif invalid == "namespace":
+        pvc["metadata"]["namespace"] = "other"
+    elif invalid == "claim-uid":
+        pvc["metadata"]["labels"]["tenancy.re8ch.com/claim-uid"] = "stale"
+    elif invalid == "released":
+        volume["spec"]["desiredState"] = "Released"
+    elif invalid == "expired":
+        status["expiresAt"] = "2000-01-01T00:00:00Z"
+    elif invalid == "stale":
+        status["observedGeneration"] = 0
+    elif invalid == "reference":
+        status["volumeRef"]["name"] = "other"
+    elif invalid == "deleting":
+        pvc["metadata"]["deletionTimestamp"] = "now"
+    elif invalid == "bound":
+        pvc["status"]["phase"] = "Bound"
+    elif invalid == "failed":
+        status["phase"] = "Failed"
+
+    class Fake:
+        def get(self, kind, name, namespace, api=None):
+            assert namespace == "ns"
+            if kind == "tenantresourceclaims":
+                return volume
+            assert (kind, name) == ("persistentvolumeclaims", "trc-data")
+            if invalid == "missing":
+                raise urllib.error.HTTPError("", 404, "missing", {}, None)
+            return pvc
+
+    monkeypatch.setattr(controller, "KUBE", Fake())
+    workload = {"spec": {"tenantRef": "acme", "capability": "compute.workload.v1",
+                         "parameters": {"volumeMounts": [{"claimName": "data", "mountPath": "/data"}]}}}
+    if invalid:
+        with pytest.raises(PermissionError):
+            controller.validate_volume_mounts(workload, "ns")
+    else:
+        controller.validate_volume_mounts(workload, "ns")
+        assert status["phase"] == "Provisioning"

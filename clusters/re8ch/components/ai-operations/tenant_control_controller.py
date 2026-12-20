@@ -1000,6 +1000,31 @@ def enforce_quota(tenant_ref, normalized, exclude_name=None):
             raise PermissionError("Managed claim maxStorageGiB quota exceeded")
 
 
+def first_consumer_allowed(volume, namespace):
+    # A WaitForFirstConsumer PVC needs a schedulable pod before it can bind.
+    meta, status = volume["metadata"], volume.get("status", {})
+    name = resource_name(meta["name"])
+    if (status.get("phase") != "Provisioning" or not meta.get("uid")
+            or not meta.get("generation") or status.get("observedGeneration") != meta["generation"]
+            or status.get("runtimeNamespaceRef") != namespace
+            or status.get("volumeRef") != {"name": name, "namespace": namespace}
+            or status.get("volumeAllocation", {}).get("state") != "Pending"):
+        return False
+    try:
+        pvc = kube().get("persistentvolumeclaims", name, namespace, "api/v1")
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return False
+        raise
+    actual = pvc["metadata"]
+    desired = render_resources(volume, namespace)[0]
+    return (actual.get("namespace") == namespace and actual.get("name") == name
+            and not actual.get("deletionTimestamp") and not pvc["spec"].get("volumeName")
+            and pvc.get("status", {}).get("phase") == "Pending"
+            and pvc["spec"].get("storageClassName") == desired["spec"]["storageClassName"]
+            and desired["metadata"]["labels"].items() <= actual.get("labels", {}).items())
+
+
 def validate_volume_mounts(normalized, namespace):
     if normalized["spec"]["capability"] != "compute.workload.v1":
         return
@@ -1011,8 +1036,14 @@ def validate_volume_mounts(normalized, namespace):
             if exc.code == 404:
                 raise PermissionError(f"volume claim {mount['claimName']} is unavailable") from None
             raise
-        if volume.get("spec", {}).get("tenantRef") != tenant or volume.get("spec", {}).get("capability") != "storage.volume.v1" or volume.get("status", {}).get("phase") != "Ready":
-            raise PermissionError(f"volume claim {mount['claimName']} must be a Ready same-tenant volume")
+        meta, spec, status = volume["metadata"], volume["spec"], volume.get("status", {})
+        if (spec.get("tenantRef") != tenant or spec.get("capability") != "storage.volume.v1"
+                or meta.get("namespace") != namespace or meta.get("name") != mount["claimName"]
+                or meta.get("deletionTimestamp") or spec.get("desiredState", "Active") != "Active"
+                or not status.get("expiresAt")
+                or datetime.fromisoformat(status["expiresAt"].replace("Z", "+00:00")) <= utcnow()
+                or (status.get("phase") != "Ready" and not first_consumer_allowed(volume, namespace))):
+            raise PermissionError(f"volume claim {mount['claimName']} is unavailable for mounting")
 
 
 def operation_annotations(current, action, body):
