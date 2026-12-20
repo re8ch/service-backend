@@ -227,6 +227,8 @@ func (s *server) authenticateUncoalesced(ctx context.Context, bearer, selected s
 			_ = json.NewDecoder(io.LimitReader(response2.Body, 65536)).Decode(&denied)
 			id.AccessStatus, id.RecoveryAction = "personal_provisioning", "sign in again to provision or restore the Personal organization"
 			switch {
+			case denied.Error == "active tenant definition is unavailable":
+				id.AccessStatus, id.RecoveryAction = "tenant_definition_unavailable", "ask the cluster administrator to verify the selected organization's runtime tenant definition and lifecycle"
 			case strings.Contains(denied.Error, "selection is unavailable"):
 				id.AccessStatus, id.RecoveryAction = "selection_required", "select an active organization in User Hub or with tenant_organization_context_select"
 			case strings.Contains(denied.Error, "not active for this account"):
