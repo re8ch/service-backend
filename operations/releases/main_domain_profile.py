@@ -74,6 +74,9 @@ def validate_contract(path: Path) -> dict[str, str]:
 
 
 def replay_provenance(contract: dict) -> dict[str, str] | None:
+    # Customer image changes require explicit review and have no scheduled replay writer.
+    if contract["metadata"]["name"] == "main-commerce-billing-customer-catalog":
+        return None
     if contract["metadata"]["name"] in retired_releases():
         return None
     try:
