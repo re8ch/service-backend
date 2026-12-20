@@ -140,7 +140,11 @@ def test_tls_read_invocations(gateway, tmp_path, monkeypatch):
     try:
         for tool in gateway.READS:
             assert call(request(gateway, tool)) == 200
+        # A second certificate replaces both mounted files. Only the new
+        # certificate is trusted by the next client, without a server restart.
+        certificate(tmp_path)
         payload = request(gateway)
+        assert call(payload) == 200
         assert call(payload, "/v1/resolve-supabase") == 404
         assert call(payload, extra={"X-Tenant-Service-Token": "unused"}) == 403
         assert call(dict(payload, extra=True)) == 400
