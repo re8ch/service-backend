@@ -626,3 +626,17 @@ def test_eighti_invocation_private_transport():
             'app.kubernetes.io/name': 'eighti-runtime', 'app.kubernetes.io/part-of': '8i'}}}],
         'ports': [{'protocol': 'TCP', 'port': 19451}]}]
     assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5506'
+
+
+def test_eighti_plugin_does_not_replace_shared_endpoint():
+    profile = 'initial-eighti-plugin-route'
+    resources = {r['kind']: r for r in initial.objects(profile)}
+    assert set(resources) == {'HTTPRoute', 'ConfigMap'}
+    route = resources['HTTPRoute']
+    assert route['metadata']['name'] == 'eighti-plugin-mcp'
+    assert route['spec']['hostnames'] == ['tools.service.re8ch.com']
+    assert route['spec']['rules'] == [{
+        'matches': [{'path': {'type': 'Exact', 'value': path}} for path in (
+            '/8iops/mcp', '/.well-known/oauth-protected-resource/8iops/mcp')],
+        'backendRefs': [{'name': 'eighti-runtime', 'port': 8080}]}]
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5509'
