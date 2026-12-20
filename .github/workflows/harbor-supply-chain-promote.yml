@@ -80,7 +80,16 @@ jobs:
           TARGET_REPOSITORY: ${{ steps.lock.outputs.target }}
         run: |
           set -euo pipefail
-          retry() { for attempt in 1 2 3; do timeout --signal=TERM --kill-after=30s 8m "$@" && return 0; status=$?; [[ "$attempt" -lt 3 ]] && sleep "$((attempt*5))"; done; return "$status"; }
+          retry() {
+            # Allow large layers to finish on slow links and reserve time for signing.
+            local budget status
+            for budget in 8m 40m 5m; do
+              timeout --signal=TERM --kill-after=30s "$budget" "$@" && return 0
+              status=$?
+              if [[ "$budget" != 5m ]]; then sleep 5; fi
+            done
+            return "$status"
+          }
           cosign verify --certificate-identity "$SIGNER" --certificate-oidc-issuer "$ISSUER" --certificate-github-workflow-sha "$SOURCE_REVISION" "$SOURCE" > source-signature.json
           docker buildx imagetools inspect "$SOURCE" --raw > source-index.json
           staging="$TARGET_REPOSITORY:promotion-${GITHUB_RUN_ID}"
