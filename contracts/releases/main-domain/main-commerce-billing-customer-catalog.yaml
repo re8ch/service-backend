@@ -28,6 +28,8 @@ spec:
     - re8ch-catalog
     allowClusterScoped: false
     requireExisting: true
+    forceConflictObjects:
+    - apps/Deployment/payments/re8ch-catalog
   inventory:
     digest: sha256:14b5e29e4e9af216b54b478082f827a8ccf622614a6b7633f613d072ae67c6f9
   lifecycle:

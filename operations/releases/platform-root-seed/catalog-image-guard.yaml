@@ -1,0 +1,160 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: re8ch-customer-catalog-image
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    matchPolicy: Equivalent
+    namespaceSelector: {}
+    objectSelector: {}
+    resourceRules:
+    - scope: Namespaced
+      apiGroups:
+      - apps
+      apiVersions:
+      - v1
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - deployments
+  matchConditions:
+  - name: customer-image-writer
+    expression: '''re8ch:release-executor:commerce-billing'' in request.userInfo.groups && request.namespace == ''payments'' && request.name == ''re8ch-catalog'''
+  validations:
+  - expression: request.operation == 'UPDATE' && oldObject != null && oldObject.metadata.uid == 'a100e25c-102d-491b-9f02-86f1f6023b76' && object.metadata.uid == oldObject.metadata.uid
+    message: Only the existing customer Catalog may be updated
+  - expression: size(object.spec.template.spec.containers) == 1 && size(oldObject.spec.template.spec.containers) == 1 && object.spec.template.spec.containers[0].name
+      == 'catalog' && oldObject.spec.template.spec.containers[0].image in ['ghcr.io/re8ch-business/catalog@sha256:193f96aaad40bc1a3ff0032f39bde3c31586a8bf301ff92f3e9e6b40a30b64d3','ghcr.io/biziops/catalog@sha256:38d0f6aca5c1a8d1c62ecd84c96bff8d043e1f807b4a8eed5d9544b3290663c1']
+      && object.spec.template.spec.containers[0].image in ['ghcr.io/re8ch-business/catalog@sha256:193f96aaad40bc1a3ff0032f39bde3c31586a8bf301ff92f3e9e6b40a30b64d3','ghcr.io/biziops/catalog@sha256:38d0f6aca5c1a8d1c62ecd84c96bff8d043e1f807b4a8eed5d9544b3290663c1']
+    message: Only approved Catalog and rollback digests are permitted
+  - expression: |-
+      (has(object.spec.minReadySeconds) == has(oldObject.spec.minReadySeconds) && (!has(object.spec.minReadySeconds) || object.spec.minReadySeconds == oldObject.spec.minReadySeconds)) &&
+      (has(object.spec.paused) == has(oldObject.spec.paused) && (!has(object.spec.paused) || object.spec.paused == oldObject.spec.paused)) &&
+      (has(object.spec.progressDeadlineSeconds) == has(oldObject.spec.progressDeadlineSeconds) && (!has(object.spec.progressDeadlineSeconds) || object.spec.progressDeadlineSeconds == oldObject.spec.progressDeadlineSeconds)) &&
+      (has(object.spec.replicas) == has(oldObject.spec.replicas) && (!has(object.spec.replicas) || object.spec.replicas == oldObject.spec.replicas)) &&
+      (has(object.spec.revisionHistoryLimit) == has(oldObject.spec.revisionHistoryLimit) && (!has(object.spec.revisionHistoryLimit) || object.spec.revisionHistoryLimit == oldObject.spec.revisionHistoryLimit))
+    message: Unchanged apps.v1.DeploymentSpec fields required from minReadySeconds
+  - expression: |-
+      (has(object.spec.selector) == has(oldObject.spec.selector) && (!has(object.spec.selector) || object.spec.selector == oldObject.spec.selector)) &&
+      (has(object.spec.strategy) == has(oldObject.spec.strategy) && (!has(object.spec.strategy) || object.spec.strategy == oldObject.spec.strategy))
+    message: Unchanged apps.v1.DeploymentSpec fields required from selector
+  - expression: (has(object.spec.template.metadata) == has(oldObject.spec.template.metadata) && (!has(object.spec.template.metadata) || object.spec.template.metadata
+      == oldObject.spec.template.metadata))
+    message: Unchanged core.v1.PodTemplateSpec fields required from metadata
+  - expression: |-
+      (has(object.spec.template.spec.activeDeadlineSeconds) == has(oldObject.spec.template.spec.activeDeadlineSeconds) && (!has(object.spec.template.spec.activeDeadlineSeconds) || object.spec.template.spec.activeDeadlineSeconds == oldObject.spec.template.spec.activeDeadlineSeconds)) &&
+      (has(object.spec.template.spec.affinity) == has(oldObject.spec.template.spec.affinity) && (!has(object.spec.template.spec.affinity) || object.spec.template.spec.affinity == oldObject.spec.template.spec.affinity)) &&
+      (has(object.spec.template.spec.automountServiceAccountToken) == has(oldObject.spec.template.spec.automountServiceAccountToken) && (!has(object.spec.template.spec.automountServiceAccountToken) || object.spec.template.spec.automountServiceAccountToken == oldObject.spec.template.spec.automountServiceAccountToken)) &&
+      (has(object.spec.template.spec.dnsConfig) == has(oldObject.spec.template.spec.dnsConfig) && (!has(object.spec.template.spec.dnsConfig) || object.spec.template.spec.dnsConfig == oldObject.spec.template.spec.dnsConfig)) &&
+      (has(object.spec.template.spec.dnsPolicy) == has(oldObject.spec.template.spec.dnsPolicy) && (!has(object.spec.template.spec.dnsPolicy) || object.spec.template.spec.dnsPolicy == oldObject.spec.template.spec.dnsPolicy))
+    message: Unchanged core.v1.PodSpec fields required from activeDeadlineSeconds
+  - expression: |-
+      (has(object.spec.template.spec.enableServiceLinks) == has(oldObject.spec.template.spec.enableServiceLinks) && (!has(object.spec.template.spec.enableServiceLinks) || object.spec.template.spec.enableServiceLinks == oldObject.spec.template.spec.enableServiceLinks)) &&
+      (has(object.spec.template.spec.ephemeralContainers) == has(oldObject.spec.template.spec.ephemeralContainers) && (!has(object.spec.template.spec.ephemeralContainers) || object.spec.template.spec.ephemeralContainers == oldObject.spec.template.spec.ephemeralContainers)) &&
+      (has(object.spec.template.spec.hostAliases) == has(oldObject.spec.template.spec.hostAliases) && (!has(object.spec.template.spec.hostAliases) || object.spec.template.spec.hostAliases == oldObject.spec.template.spec.hostAliases)) &&
+      (has(object.spec.template.spec.hostIPC) == has(oldObject.spec.template.spec.hostIPC) && (!has(object.spec.template.spec.hostIPC) || object.spec.template.spec.hostIPC == oldObject.spec.template.spec.hostIPC)) &&
+      (has(object.spec.template.spec.hostNetwork) == has(oldObject.spec.template.spec.hostNetwork) && (!has(object.spec.template.spec.hostNetwork) || object.spec.template.spec.hostNetwork == oldObject.spec.template.spec.hostNetwork))
+    message: Unchanged core.v1.PodSpec fields required from enableServiceLinks
+  - expression: |-
+      (has(object.spec.template.spec.hostPID) == has(oldObject.spec.template.spec.hostPID) && (!has(object.spec.template.spec.hostPID) || object.spec.template.spec.hostPID == oldObject.spec.template.spec.hostPID)) &&
+      (has(object.spec.template.spec.hostUsers) == has(oldObject.spec.template.spec.hostUsers) && (!has(object.spec.template.spec.hostUsers) || object.spec.template.spec.hostUsers == oldObject.spec.template.spec.hostUsers)) &&
+      (has(object.spec.template.spec.hostname) == has(oldObject.spec.template.spec.hostname) && (!has(object.spec.template.spec.hostname) || object.spec.template.spec.hostname == oldObject.spec.template.spec.hostname)) &&
+      (has(object.spec.template.spec.hostnameOverride) == has(oldObject.spec.template.spec.hostnameOverride) && (!has(object.spec.template.spec.hostnameOverride) || object.spec.template.spec.hostnameOverride == oldObject.spec.template.spec.hostnameOverride)) &&
+      (has(object.spec.template.spec.imagePullSecrets) == has(oldObject.spec.template.spec.imagePullSecrets) && (!has(object.spec.template.spec.imagePullSecrets) || object.spec.template.spec.imagePullSecrets == oldObject.spec.template.spec.imagePullSecrets))
+    message: Unchanged core.v1.PodSpec fields required from hostPID
+  - expression: |-
+      (has(object.spec.template.spec.initContainers) == has(oldObject.spec.template.spec.initContainers) && (!has(object.spec.template.spec.initContainers) || object.spec.template.spec.initContainers == oldObject.spec.template.spec.initContainers)) &&
+      (has(object.spec.template.spec.nodeName) == has(oldObject.spec.template.spec.nodeName) && (!has(object.spec.template.spec.nodeName) || object.spec.template.spec.nodeName == oldObject.spec.template.spec.nodeName)) &&
+      (has(object.spec.template.spec.nodeSelector) == has(oldObject.spec.template.spec.nodeSelector) && (!has(object.spec.template.spec.nodeSelector) || object.spec.template.spec.nodeSelector == oldObject.spec.template.spec.nodeSelector)) &&
+      (has(object.spec.template.spec.os) == has(oldObject.spec.template.spec.os) && (!has(object.spec.template.spec.os) || object.spec.template.spec.os == oldObject.spec.template.spec.os)) &&
+      (has(object.spec.template.spec.overhead) == has(oldObject.spec.template.spec.overhead) && (!has(object.spec.template.spec.overhead) || object.spec.template.spec.overhead == oldObject.spec.template.spec.overhead))
+    message: Unchanged core.v1.PodSpec fields required from initContainers
+  - expression: |-
+      (has(object.spec.template.spec.preemptionPolicy) == has(oldObject.spec.template.spec.preemptionPolicy) && (!has(object.spec.template.spec.preemptionPolicy) || object.spec.template.spec.preemptionPolicy == oldObject.spec.template.spec.preemptionPolicy)) &&
+      (has(object.spec.template.spec.priority) == has(oldObject.spec.template.spec.priority) && (!has(object.spec.template.spec.priority) || object.spec.template.spec.priority == oldObject.spec.template.spec.priority)) &&
+      (has(object.spec.template.spec.priorityClassName) == has(oldObject.spec.template.spec.priorityClassName) && (!has(object.spec.template.spec.priorityClassName) || object.spec.template.spec.priorityClassName == oldObject.spec.template.spec.priorityClassName)) &&
+      (has(object.spec.template.spec.readinessGates) == has(oldObject.spec.template.spec.readinessGates) && (!has(object.spec.template.spec.readinessGates) || object.spec.template.spec.readinessGates == oldObject.spec.template.spec.readinessGates)) &&
+      (has(object.spec.template.spec.resourceClaims) == has(oldObject.spec.template.spec.resourceClaims) && (!has(object.spec.template.spec.resourceClaims) || object.spec.template.spec.resourceClaims == oldObject.spec.template.spec.resourceClaims))
+    message: Unchanged core.v1.PodSpec fields required from preemptionPolicy
+  - expression: |-
+      (has(object.spec.template.spec.resources) == has(oldObject.spec.template.spec.resources) && (!has(object.spec.template.spec.resources) || object.spec.template.spec.resources == oldObject.spec.template.spec.resources)) &&
+      (has(object.spec.template.spec.restartPolicy) == has(oldObject.spec.template.spec.restartPolicy) && (!has(object.spec.template.spec.restartPolicy) || object.spec.template.spec.restartPolicy == oldObject.spec.template.spec.restartPolicy)) &&
+      (has(object.spec.template.spec.runtimeClassName) == has(oldObject.spec.template.spec.runtimeClassName) && (!has(object.spec.template.spec.runtimeClassName) || object.spec.template.spec.runtimeClassName == oldObject.spec.template.spec.runtimeClassName)) &&
+      (has(object.spec.template.spec.schedulerName) == has(oldObject.spec.template.spec.schedulerName) && (!has(object.spec.template.spec.schedulerName) || object.spec.template.spec.schedulerName == oldObject.spec.template.spec.schedulerName)) &&
+      (has(object.spec.template.spec.schedulingGates) == has(oldObject.spec.template.spec.schedulingGates) && (!has(object.spec.template.spec.schedulingGates) || object.spec.template.spec.schedulingGates == oldObject.spec.template.spec.schedulingGates))
+    message: Unchanged core.v1.PodSpec fields required from resources
+  - expression: |-
+      (has(object.spec.template.spec.schedulingGroup) == has(oldObject.spec.template.spec.schedulingGroup) && (!has(object.spec.template.spec.schedulingGroup) || object.spec.template.spec.schedulingGroup == oldObject.spec.template.spec.schedulingGroup)) &&
+      (has(object.spec.template.spec.securityContext) == has(oldObject.spec.template.spec.securityContext) && (!has(object.spec.template.spec.securityContext) || object.spec.template.spec.securityContext == oldObject.spec.template.spec.securityContext)) &&
+      (has(object.spec.template.spec.serviceAccount) == has(oldObject.spec.template.spec.serviceAccount) && (!has(object.spec.template.spec.serviceAccount) || object.spec.template.spec.serviceAccount == oldObject.spec.template.spec.serviceAccount)) &&
+      (has(object.spec.template.spec.serviceAccountName) == has(oldObject.spec.template.spec.serviceAccountName) && (!has(object.spec.template.spec.serviceAccountName) || object.spec.template.spec.serviceAccountName == oldObject.spec.template.spec.serviceAccountName)) &&
+      (has(object.spec.template.spec.setHostnameAsFQDN) == has(oldObject.spec.template.spec.setHostnameAsFQDN) && (!has(object.spec.template.spec.setHostnameAsFQDN) || object.spec.template.spec.setHostnameAsFQDN == oldObject.spec.template.spec.setHostnameAsFQDN))
+    message: Unchanged core.v1.PodSpec fields required from schedulingGroup
+  - expression: |-
+      (has(object.spec.template.spec.shareProcessNamespace) == has(oldObject.spec.template.spec.shareProcessNamespace) && (!has(object.spec.template.spec.shareProcessNamespace) || object.spec.template.spec.shareProcessNamespace == oldObject.spec.template.spec.shareProcessNamespace)) &&
+      (has(object.spec.template.spec.subdomain) == has(oldObject.spec.template.spec.subdomain) && (!has(object.spec.template.spec.subdomain) || object.spec.template.spec.subdomain == oldObject.spec.template.spec.subdomain)) &&
+      (has(object.spec.template.spec.terminationGracePeriodSeconds) == has(oldObject.spec.template.spec.terminationGracePeriodSeconds) && (!has(object.spec.template.spec.terminationGracePeriodSeconds) || object.spec.template.spec.terminationGracePeriodSeconds == oldObject.spec.template.spec.terminationGracePeriodSeconds)) &&
+      (has(object.spec.template.spec.tolerations) == has(oldObject.spec.template.spec.tolerations) && (!has(object.spec.template.spec.tolerations) || object.spec.template.spec.tolerations == oldObject.spec.template.spec.tolerations)) &&
+      (has(object.spec.template.spec.topologySpreadConstraints) == has(oldObject.spec.template.spec.topologySpreadConstraints) && (!has(object.spec.template.spec.topologySpreadConstraints) || object.spec.template.spec.topologySpreadConstraints == oldObject.spec.template.spec.topologySpreadConstraints))
+    message: Unchanged core.v1.PodSpec fields required from shareProcessNamespace
+  - expression: (has(object.spec.template.spec.volumes) == has(oldObject.spec.template.spec.volumes) && (!has(object.spec.template.spec.volumes) || object.spec.template.spec.volumes
+      == oldObject.spec.template.spec.volumes))
+    message: Unchanged core.v1.PodSpec fields required from volumes
+  - expression: |-
+      (has(object.spec.template.spec.containers[0].args) == has(oldObject.spec.template.spec.containers[0].args) && (!has(object.spec.template.spec.containers[0].args) || object.spec.template.spec.containers[0].args == oldObject.spec.template.spec.containers[0].args)) &&
+      (has(object.spec.template.spec.containers[0].command) == has(oldObject.spec.template.spec.containers[0].command) && (!has(object.spec.template.spec.containers[0].command) || object.spec.template.spec.containers[0].command == oldObject.spec.template.spec.containers[0].command)) &&
+      (has(object.spec.template.spec.containers[0].env) == has(oldObject.spec.template.spec.containers[0].env) && (!has(object.spec.template.spec.containers[0].env) || object.spec.template.spec.containers[0].env == oldObject.spec.template.spec.containers[0].env)) &&
+      (has(object.spec.template.spec.containers[0].envFrom) == has(oldObject.spec.template.spec.containers[0].envFrom) && (!has(object.spec.template.spec.containers[0].envFrom) || object.spec.template.spec.containers[0].envFrom == oldObject.spec.template.spec.containers[0].envFrom)) &&
+      (has(object.spec.template.spec.containers[0].imagePullPolicy) == has(oldObject.spec.template.spec.containers[0].imagePullPolicy) && (!has(object.spec.template.spec.containers[0].imagePullPolicy) || object.spec.template.spec.containers[0].imagePullPolicy == oldObject.spec.template.spec.containers[0].imagePullPolicy))
+    message: Unchanged core.v1.Container fields required from args
+  - expression: |-
+      (has(object.spec.template.spec.containers[0].lifecycle) == has(oldObject.spec.template.spec.containers[0].lifecycle) && (!has(object.spec.template.spec.containers[0].lifecycle) || object.spec.template.spec.containers[0].lifecycle == oldObject.spec.template.spec.containers[0].lifecycle)) &&
+      (has(object.spec.template.spec.containers[0].livenessProbe) == has(oldObject.spec.template.spec.containers[0].livenessProbe) && (!has(object.spec.template.spec.containers[0].livenessProbe) || object.spec.template.spec.containers[0].livenessProbe == oldObject.spec.template.spec.containers[0].livenessProbe)) &&
+      (has(object.spec.template.spec.containers[0].name) == has(oldObject.spec.template.spec.containers[0].name) && (!has(object.spec.template.spec.containers[0].name) || object.spec.template.spec.containers[0].name == oldObject.spec.template.spec.containers[0].name)) &&
+      (has(object.spec.template.spec.containers[0].ports) == has(oldObject.spec.template.spec.containers[0].ports) && (!has(object.spec.template.spec.containers[0].ports) || object.spec.template.spec.containers[0].ports == oldObject.spec.template.spec.containers[0].ports)) &&
+      (has(object.spec.template.spec.containers[0].readinessProbe) == has(oldObject.spec.template.spec.containers[0].readinessProbe) && (!has(object.spec.template.spec.containers[0].readinessProbe) || object.spec.template.spec.containers[0].readinessProbe == oldObject.spec.template.spec.containers[0].readinessProbe))
+    message: Unchanged core.v1.Container fields required from lifecycle
+  - expression: |-
+      (has(object.spec.template.spec.containers[0].resizePolicy) == has(oldObject.spec.template.spec.containers[0].resizePolicy) && (!has(object.spec.template.spec.containers[0].resizePolicy) || object.spec.template.spec.containers[0].resizePolicy == oldObject.spec.template.spec.containers[0].resizePolicy)) &&
+      (has(object.spec.template.spec.containers[0].resources) == has(oldObject.spec.template.spec.containers[0].resources) && (!has(object.spec.template.spec.containers[0].resources) || object.spec.template.spec.containers[0].resources == oldObject.spec.template.spec.containers[0].resources)) &&
+      (has(object.spec.template.spec.containers[0].restartPolicy) == has(oldObject.spec.template.spec.containers[0].restartPolicy) && (!has(object.spec.template.spec.containers[0].restartPolicy) || object.spec.template.spec.containers[0].restartPolicy == oldObject.spec.template.spec.containers[0].restartPolicy)) &&
+      (has(object.spec.template.spec.containers[0].restartPolicyRules) == has(oldObject.spec.template.spec.containers[0].restartPolicyRules) && (!has(object.spec.template.spec.containers[0].restartPolicyRules) || object.spec.template.spec.containers[0].restartPolicyRules == oldObject.spec.template.spec.containers[0].restartPolicyRules)) &&
+      (has(object.spec.template.spec.containers[0].securityContext) == has(oldObject.spec.template.spec.containers[0].securityContext) && (!has(object.spec.template.spec.containers[0].securityContext) || object.spec.template.spec.containers[0].securityContext == oldObject.spec.template.spec.containers[0].securityContext))
+    message: Unchanged core.v1.Container fields required from resizePolicy
+  - expression: |-
+      (has(object.spec.template.spec.containers[0].startupProbe) == has(oldObject.spec.template.spec.containers[0].startupProbe) && (!has(object.spec.template.spec.containers[0].startupProbe) || object.spec.template.spec.containers[0].startupProbe == oldObject.spec.template.spec.containers[0].startupProbe)) &&
+      (has(object.spec.template.spec.containers[0].stdin) == has(oldObject.spec.template.spec.containers[0].stdin) && (!has(object.spec.template.spec.containers[0].stdin) || object.spec.template.spec.containers[0].stdin == oldObject.spec.template.spec.containers[0].stdin)) &&
+      (has(object.spec.template.spec.containers[0].stdinOnce) == has(oldObject.spec.template.spec.containers[0].stdinOnce) && (!has(object.spec.template.spec.containers[0].stdinOnce) || object.spec.template.spec.containers[0].stdinOnce == oldObject.spec.template.spec.containers[0].stdinOnce)) &&
+      (has(object.spec.template.spec.containers[0].terminationMessagePath) == has(oldObject.spec.template.spec.containers[0].terminationMessagePath) && (!has(object.spec.template.spec.containers[0].terminationMessagePath) || object.spec.template.spec.containers[0].terminationMessagePath == oldObject.spec.template.spec.containers[0].terminationMessagePath)) &&
+      (has(object.spec.template.spec.containers[0].terminationMessagePolicy) == has(oldObject.spec.template.spec.containers[0].terminationMessagePolicy) && (!has(object.spec.template.spec.containers[0].terminationMessagePolicy) || object.spec.template.spec.containers[0].terminationMessagePolicy == oldObject.spec.template.spec.containers[0].terminationMessagePolicy))
+    message: Unchanged core.v1.Container fields required from startupProbe
+  - expression: |-
+      (has(object.spec.template.spec.containers[0].tty) == has(oldObject.spec.template.spec.containers[0].tty) && (!has(object.spec.template.spec.containers[0].tty) || object.spec.template.spec.containers[0].tty == oldObject.spec.template.spec.containers[0].tty)) &&
+      (has(object.spec.template.spec.containers[0].volumeDevices) == has(oldObject.spec.template.spec.containers[0].volumeDevices) && (!has(object.spec.template.spec.containers[0].volumeDevices) || object.spec.template.spec.containers[0].volumeDevices == oldObject.spec.template.spec.containers[0].volumeDevices)) &&
+      (has(object.spec.template.spec.containers[0].volumeMounts) == has(oldObject.spec.template.spec.containers[0].volumeMounts) && (!has(object.spec.template.spec.containers[0].volumeMounts) || object.spec.template.spec.containers[0].volumeMounts == oldObject.spec.template.spec.containers[0].volumeMounts)) &&
+      (has(object.spec.template.spec.containers[0].workingDir) == has(oldObject.spec.template.spec.containers[0].workingDir) && (!has(object.spec.template.spec.containers[0].workingDir) || object.spec.template.spec.containers[0].workingDir == oldObject.spec.template.spec.containers[0].workingDir))
+    message: Unchanged core.v1.Container fields required from tty
+  - expression: |-
+      (has(object.metadata.labels) == has(oldObject.metadata.labels) && (!has(object.metadata.labels) || object.metadata.labels == oldObject.metadata.labels)) &&
+      (has(object.metadata.finalizers) == has(oldObject.metadata.finalizers) && (!has(object.metadata.finalizers) || object.metadata.finalizers == oldObject.metadata.finalizers)) &&
+      (has(object.metadata.ownerReferences) == has(oldObject.metadata.ownerReferences) && (!has(object.metadata.ownerReferences) || object.metadata.ownerReferences == oldObject.metadata.ownerReferences)) &&
+      (has(object.metadata.generateName) == has(oldObject.metadata.generateName) && (!has(object.metadata.generateName) || object.metadata.generateName == oldObject.metadata.generateName))
+    message: Preserve labels and ownership
+  - expression: |-
+      has(object.metadata.annotations) && has(oldObject.metadata.annotations) &&
+      object.metadata.annotations.all(k, k in ['delivery.re8ch.com/release-id','delivery.re8ch.com/artifact-digest'] || (k in oldObject.metadata.annotations && object.metadata.annotations[k] == oldObject.metadata.annotations[k])) &&
+      oldObject.metadata.annotations.all(k, k in ['delivery.re8ch.com/release-id','delivery.re8ch.com/artifact-digest'] || k in object.metadata.annotations) &&
+      object.metadata.annotations['delivery.re8ch.com/release-id'] == 'main-commerce-billing-customer-catalog' &&
+      object.metadata.annotations['delivery.re8ch.com/artifact-digest'].matches('^sha256:[a-f0-9]{64}$')
+    message: Only release provenance annotations may change
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: re8ch-customer-catalog-image
+spec:
+  policyName: re8ch-customer-catalog-image
+  validationActions:
+  - Deny
