@@ -1,0 +1,43 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-certificate-placement
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: kube-system
+  source:
+    renderer: kustomize
+    revision: sha256:9f28fe251f1baefb5315f1d7fe59144c39cfab8d56703a1294b30caae7cfa1f6
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/certificate-placement.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-certificate-placement
+    resources:
+    - core/ConfigMap
+    - helm.cattle.io/HelmChartConfig
+    objectNames:
+    - cert-manager
+    - ssa-state-platform-root-initial-certificate-placement
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:76ade6bbc1f94e2829dea780e18c1978e7e79c803b5f4622f9f366f36095c7fa
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
