@@ -915,13 +915,18 @@ def test_tenant_build_robot_needs_no_human_membership_and_is_reused():
     ref = kube.status["access"]["robotCredentialRef"]
     assert ref.startswith("credential://harbor/acme/")
     assert "token-never-returned" not in json.dumps(kube.status)
-    assert len(harbor.robot_items) == 1 and not harbor.members
+    assert len(harbor.robot_items) == 2 and not harbor.members
+    pull = kube.status["access"]["pullRobotCredentialRef"]
+    assert pull != ref and pull.startswith("credential://harbor/acme/")
+    assert kube.status["access"]["pullCredentialVerified"] is True
+    assert {e["action"] for e in harbor.robot(2)["permissions"][0]["access"]} == {"list", "pull"}
     value["status"] = kube.status
     provider.reconcile_instance(kube, value, harbor_factory=lambda _kube: harbor,
                                 identity_factory=NoHumanIdentity)
     assert kube.status["access"]["robotCredentialRef"] == ref
     assert kube.status["access"]["credentialVerified"] is True
-    assert len(harbor.robot_items) == 1
+    assert len(harbor.robot_items) == 2
+    assert kube.status["access"]["pullRobotCredentialRef"] == pull
 
 
 def test_harbor_client_reads_the_native_admin_secret(monkeypatch):
@@ -1614,7 +1619,10 @@ def test_registry_robot_lifecycle_preserves_binding(plan):
         assert kube.status["phase"] == phase
         assert kube.status["access"]["robotId"] == 1
         assert kube.status["access"]["credentialVerified"] == (phase == "Ready")
-        assert len(client.robot_items) == 1
+        assert len(client.robot_items) == (2 if plan == "build-push" else 1)
+        if plan == "build-push":
+            assert kube.status["access"]["pullCredentialVerified"] == (phase == "Ready")
+            assert client.robot(2)["disable"] == (phase != "Ready")
         assert client.robot(1)["disable"] == (phase != "Ready")
 
 
@@ -1680,7 +1688,7 @@ def test_registry_failure_invalidates_prior_verification(monkeypatch):
     monkeypatch.setattr(provider, "reconcile_instance", denied)
     provider.run_once(kube)
     assert kube.status["phase"] == "Failed" and kube.status["reason"] == "Harbor provider HTTP 401"
-    assert kube.status["access"] == {"credentialVerified": False}
+    assert kube.status["access"] == {"credentialVerified": False, "pullCredentialVerified": False}
 
 @pytest.mark.parametrize("fault", ["none", "foreign", "public", "quota", "missing", "denied"])
 def test_project_observer_checks_live_scope_and_quota(fault, monkeypatch):
@@ -1765,3 +1773,26 @@ def test_retained_cube_internet_uses_guest_resolver(monkeypatch):
     assert creates[0]["allow_internet_access"] is True
     assert creates[0]["network"] == {"allowOut": ["10.43.65.40/32"]}
     assert creates[1]["allow_internet_access"] is False and "network" not in creates[1]
+
+@pytest.mark.parametrize("fault", ["scope", "project", "identity", "missing"])
+def test_invalid_workload_pull_binding_preserves_only_builder(fault):
+    kube, client = FakeKube("registry.harbor.v1"), FakeHarbor()
+    item = instance("registry.harbor.v1", {"project": "acme", "quotaGiB": 10, "robotDurationDays": 90}, "build-push")
+    provider.reconcile_instance(kube, item, harbor_factory=lambda _: client)
+    item["status"] = kube.status
+    prior = kube.status["access"]
+    rule = client.robot(2)["permissions"][0]
+    if fault == "scope":
+        rule["access"].append({"resource": "repository", "action": "push"})
+    elif fault == "project":
+        rule["namespace"] = "other"
+    elif fault == "identity":
+        prior["pullRobotCredentialRef"] = prior["robotCredentialRef"]
+    else:
+        kube.secrets.pop(("credential-broker", "harbor-" + prior["pullRobotCredentialRef"].split("/")[-1]))
+    provider.reconcile_instance(kube, item, harbor_factory=lambda _: client)
+    assert kube.status["phase"] == "Ready"
+    assert kube.status["access"]["credentialVerified"] is True
+    assert kube.status["access"]["robotCredentialRef"] == prior["robotCredentialRef"]
+    assert kube.status["access"]["pullCredentialVerified"] is False
+    assert len(client.robot_items) == 2
