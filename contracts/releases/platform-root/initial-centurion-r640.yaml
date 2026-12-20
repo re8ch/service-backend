@@ -1,0 +1,54 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-centurion-r640
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: re8ch-centurion
+  source:
+    renderer: kustomize
+    revision: sha256:14ae0750eb1e8df659f8a583496825310109aa4cf9d4ff0bc7dff2a0df7e66f2
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/centurion-r640.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-centurion-r640
+    resources:
+    - apps/StatefulSet
+    - core/ConfigMap
+    - core/Service
+    - core/ServiceAccount
+    objectNames:
+    - centurion-aurora
+    - centurion-eclipse
+    - centurion-magnetar
+    - centurion-nebula
+    - centurion-pulsar
+    - centurion-quasar
+    - centurion-redshift
+    - centurion-solaris
+    - centurion-supernova
+    - centurion-zenith
+    - ssa-state-platform-root-initial-centurion-r640
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:09475cce1ce5d434af48ab11fd357ec5b341c11b097ee0545f346d1edbcd3336
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
