@@ -1796,3 +1796,28 @@ def test_invalid_workload_pull_binding_preserves_only_builder(fault):
     assert kube.status["access"]["robotCredentialRef"] == prior["robotCredentialRef"]
     assert kube.status["access"]["pullCredentialVerified"] is False
     assert len(client.robot_items) == 2
+
+
+def test_observer_project_waits_for_owner_pull_enrollment_without_admin_retry(monkeypatch):
+    kube, client = FakeKube("registry.harbor.v1"), FakeHarbor()
+    item = instance("registry.harbor.v1", {"project": "acme", "quotaGiB": 10, "robotDurationDays": 90}, "build-push")
+    builder = provider.reconcile_harbor_robot(kube, item, client)
+    item["status"]["access"] = builder
+    with monkeypatch.context() as patches:
+        patches.setattr(provider, "project_observer", lambda *_: client)
+        patches.setattr(provider, "verify_observed_project", lambda *_: None)
+        patches.setattr(client, "find_project", lambda *_: pytest.fail("unexpected admin request"))
+        patches.setattr(client, "create_robot", lambda *a, **kw: pytest.fail("unexpected issuance"))
+        for _ in range(2):
+            provider.reconcile_instance(kube, item, harbor_factory=lambda _: client)
+            item["status"] = kube.status
+            assert kube.status["phase"] == "Ready"
+            assert kube.status["access"] == {**builder, "pullCredentialVerified": False}
+    staged = provider.reconcile_harbor_robot(kube, item, client, workload_pull=True)
+    monkeypatch.setattr(provider, "project_observer", lambda *_: client)
+    monkeypatch.setattr(provider, "verify_observed_project", lambda *_: None)
+    monkeypatch.setattr(client, "find_project", lambda *_: pytest.fail("unexpected admin request"))
+    provider.reconcile_instance(kube, item, harbor_factory=lambda _: client)
+    assert kube.status["access"]["pullCredentialVerified"] is True
+    assert kube.status["access"]["pullRobotCredentialRef"] == staged["robotCredentialRef"]
+    assert len(client.robot_items) == 2

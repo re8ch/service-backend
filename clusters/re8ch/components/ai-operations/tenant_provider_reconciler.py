@@ -1157,7 +1157,10 @@ def reconcile_harbor_robot(kube, instance: dict[str, Any], client: HarborClient,
         ) if previous.get(field) is not None}
     if existing is None and (previous.get("robotId") or previous.get("robotCredentialRef")):
         raise RuntimeError("existing Harbor binding missing; restore it before reconciliation")
-    observer = project_observer(kube, project) if existing is not None else None
+    observer = project_observer(kube, project) if existing is not None or workload_pull else None
+    if workload_pull and observer is not None and existing is None:
+        # Observer-managed projects require owner enrollment before a workload pull can be verified.
+        return {"credentialVerified": False}
     if observer is not None:
         verify_observed_project(observer, project, quota)
     else:
@@ -1949,8 +1952,9 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
                 if pull_id in (prior.get("suspendedRobotIds") or []):
                     pending_restore = [pull_id]
             else:
-                access.update(pullCredentialVerified=True, pullRobotId=pull["robotId"],
-                              pullRobotCredentialRef=pull["robotCredentialRef"])
+                access["pullCredentialVerified"] = pull["credentialVerified"]
+                if pull["credentialVerified"]:
+                    access.update(pullRobotId=pull["robotId"], pullRobotCredentialRef=pull["robotCredentialRef"])
         kube.patch_status("tenantserviceinstances", meta["name"], {
             "observedGeneration": meta.get("generation", 1), "phase": "Ready", "reason": None,
             "access": access, "conditions": [control.condition("Ready", True, "ProviderAccessReady")],
