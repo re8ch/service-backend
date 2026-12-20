@@ -1030,3 +1030,31 @@ def test_wait_for_first_consumer_requires_observed_managed_pvc(monkeypatch, inva
     else:
         controller.validate_volume_mounts(workload, "ns")
         assert status["phase"] == "Provisioning"
+
+
+def test_harbor_claim_verification(monkeypatch):
+    image = "registry.example/acme/probe@sha256:" + "a" * 64
+    monkeypatch.setattr(controller, "IMAGE_POLICY_URL", "https://worker.example")
+    monkeypatch.setattr(controller, "IMAGE_POLICY_TOKEN", "test-token")
+    checks = dict(signatureVerified=True, scanPassed=True, sbomPresent=True, provenancePresent=True)
+    reply = {"verifiedImageDigest": image, **checks}
+
+    def verify(request, timeout):
+        assert request.full_url == "https://worker.example/v1/images/verify"
+        assert request.get_method() == "POST"
+        assert request.get_header("Authorization") == "Bearer test-token"
+        assert json.loads(request.data) == {"tenant": "acme", "imageDigest": image}
+        if reply is None:
+            raise urllib.error.HTTPError(request.full_url, 422, "rejected", {}, None)
+        return io.BytesIO(json.dumps(reply).encode())
+
+    monkeypatch.setattr(controller.urllib.request, "urlopen", verify)
+    assert controller.verify_image_policy("acme", image) == {**reply, "digestVerified": True}
+    for key in checks:
+        for value in (False, "false", None):
+            reply = {"verifiedImageDigest": image, **checks, key: value}
+            with pytest.raises(PermissionError):
+                controller.verify_image_policy("acme", image)
+    for reply in (checks, {**checks, "verifiedImageDigest": image + "0"}, [], None):
+        with pytest.raises(PermissionError):
+            controller.verify_image_policy("acme", image)
