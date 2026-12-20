@@ -788,3 +788,34 @@ def test_centurion_proxy_only(monkeypatch):
     live[targets[0]['metadata']['name']]['spec']['template']['spec']['containers'][0]['env'].pop()
     with pytest.raises(ValueError, match='readback differs'):
         initial.readback(executor, profile)
+
+
+def test_centurion_rpc_refresh_only_uses_prior_workloads(monkeypatch):
+    from types import SimpleNamespace
+    profile = initial.CENTURION_RPC
+    baseline = initial.centurion_baseline()
+    targets = [d for d in initial.objects(profile) if d['kind'] == 'StatefulSet']
+    assert len(targets) == len(baseline) == 10
+    assert set(initial.contract(profile)['spec']['authorization']['forceConflictObjects']) == {
+        initial.object_identity(d) for d in targets}
+    image, = {d['spec']['template']['spec']['containers'][0]['image'] for d in targets}
+    assert image.startswith('ghcr.io/8iops/agent-town-runtime@sha256:')
+    for target in targets:
+        original = baseline[target['metadata']['name']]
+        assert target['metadata'] == original['metadata']
+        assert target['spec'] == {'template': {'spec': {
+            'containers': [{'name': 'codex', 'image': image}],
+            'initContainers': [{'name': 'acceptance', 'image': image}]}}}
+        assert image != original['spec']['template']['spec']['containers'][0]['image']
+    executor = initial.Executor()
+    executor.initial_profile = profile
+    live = baseline[targets[0]['metadata']['name']]
+    monkeypatch.setattr(executor, 'command', lambda *a, **kw: SimpleNamespace(stdout=initial.json.dumps(live)))
+    for generation in (2, 4):
+        live['metadata']['generation'] = generation
+        with pytest.raises(ValueError, match='drift or replacement'):
+            executor.apply(targets, 'test', True)
+    live['metadata']['generation'] = 3
+    live['spec']['template']['spec']['initContainers'][0]['image'] = 'other'
+    with pytest.raises(ValueError, match='image drift'):
+        executor.apply(targets, 'test', True)
