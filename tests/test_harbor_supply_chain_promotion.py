@@ -43,6 +43,9 @@ def test_promotion_cannot_write_or_deploy_observability_authority():
     assert job["timeout-minutes"] == 60
     assert "for budget in 8m 40m 5m" in commands
     assert 'timeout --signal=TERM --kill-after=30s "$budget" "$@"' in commands
+    assert commands.index("sha256sum -c -") < commands.index("docker login")
+    assert "registry set registry.re8ch.com --blob-max 1048576 --blob-chunk 1048576" in commands
+    assert 'retry "$RUNNER_TEMP/regctl" image copy "$SOURCE" "$staging"' in commands
     assert "source-index.json" in commands
     assert "target-index.json" in commands
     assert '--certificate-github-workflow-sha "$SOURCE_REVISION"' in commands
