@@ -251,7 +251,8 @@ func TestModelGatewayAuthenticatedSDKCallsUseTenantKeyOnce(t *testing.T) {
 			}
 		}
 	}
-	if posts != 2 {
+	testCatalogModels(t, s)
+	if posts != 3 {
 		t.Fatalf("expected one POST per call, got %d", posts)
 	}
 }

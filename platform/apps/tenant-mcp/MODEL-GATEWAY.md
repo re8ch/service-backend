@@ -45,3 +45,26 @@ The adapter limits requests to 1–16 text messages (at least one user message),
 The caller must retain case/run IDs alongside the returned result, model and usage, even if generated prose omits or alters the IDs. Store redacted findings in the [Identity UX research Project](https://github.com/orgs/re8ch/projects/3), linked to [research PR #44](https://github.com/re8ch/identity-gitops/pull/44). Do not submit production personal data or credentials as research context.
 
 The original identity research HTTP runner is a separate client path with its own configuration and result records. These MCP tools offer a bounded alternate inference entry point; they do not automatically run that script, migrate its credentials, or attach evidence to its output. A text completion is a synthetic walkthrough, not a browser interaction or a successful usability test. UI operations, when available, need separate recorded tool actions and observations.
+
+## Optional Catalog OpenAPI
+
+Publish [the OpenAPI 3.1 document](model-gateway.openapi.json) under the
+`re8ch` organization with audience `https://api.re8ch.com`. Approve and
+install only the operations required by the consuming organization. The
+projection must contain exactly one active operation per operation ID.
+
+| Method and path | Operation | Scope |
+| --- | --- | --- |
+| GET /self-service/models | model_gateway_catalog | model:read |
+| POST /self-service/models/chat | model_gateway_chat | model:chat |
+
+Send the UserHub bearer session and select membership with `X-RE8CH-Tenant`.
+The implementation checks active Catalog installation and requests a
+downscoped invocation token before local dispatch. Keeping dispatch local
+preserves the verified member role. The same tenant grant, model allowlist,
+custody lookup and LiteLLM virtual-key/team quota apply to both transports.
+A failed chat may already have consumed quota. Do not retry automatically.
+
+Publishing, installing and routing these endpoints are separate operations.
+Removing the installation disables this optional surface. The existing
+tenant MCP tools retain their current authorization path.
