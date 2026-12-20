@@ -700,3 +700,28 @@ def test_sponsored_job_private_projection_and_expiry(monkeypatch):
     monkeypatch.setattr(module.time, 'time', lambda: 1800000900)
     with pytest.raises(ValueError):
         module.create(executor, [], secret)
+
+
+def test_centurion_initial_acceptance_only(monkeypatch):
+    profile = initial.CENTURION
+    assert profile in initial.CREATE_ONLY_PROFILES
+    docs = initial.objects(profile)
+    assert len(docs) == 31
+    assert all(o["metadata"]["namespace"] == "re8ch-centurion" for o in docs)
+    servers = [o for o in docs if o["kind"] == "StatefulSet"]
+    assert len(servers) == 10
+    for obj in servers:
+        pod = obj["spec"]["template"]["spec"]
+        assert pod["automountServiceAccountToken"] is False
+        assert pod["nodeSelector"] == {"kubernetes.io/hostname": "r640"}
+        assert pod["serviceAccountName"] == obj["metadata"]["name"]
+        app, = pod["containers"]
+        assert app["command"] == ["python3", "/app/native.py", "acceptance"]
+        assert all("secret" not in v for v in pod["volumes"])
+        claim, = obj["spec"]["volumeClaimTemplates"]
+        assert claim["spec"]["accessModes"] == ["ReadWriteOncePod"]
+    changed = [o for o in docs if o["kind"] != "ConfigMap"]
+    servers[0]["spec"]["replicas"] = 2
+    monkeypatch.setattr(initial.yaml, "safe_load_all", lambda _: changed)
+    with pytest.raises(ValueError, match="Centurion acceptance"):
+        initial.objects(profile)
