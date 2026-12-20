@@ -9,4 +9,4 @@ spec:
     spec:
       containers:
         - name: reconciler
-          image: registry.re8ch.com/image/re8ch-ai-operations@sha256:0235931432489a35e58e1c063da4e819fe5ffcd90d0c57c309f3e5a738a93ac1
+          image: registry.re8ch.com/image/re8ch-ai-operations@sha256:f882a2d9220b12f0dbb7c333425665d3320a50c4f3ee5efb6909bddb574b2a68

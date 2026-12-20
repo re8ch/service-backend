@@ -643,6 +643,20 @@ def test_certificate_placement_is_create_only_and_does_not_override_webhook():
         'nodeSelector': selector, 'cainjector': {'nodeSelector': selector}}
 
 
+def test_invocation_certificate_preserves_owner_and_rejects_new_identity():
+    profile = initial.CERT_ZONE
+    original = next(d for d in initial.objects('initial-eighti-invocation-tls') if d['kind'] == 'Certificate')
+    replacement = next(d for d in initial.objects(profile) if d['kind'] == 'Certificate')
+    original['spec']['dnsNames'] = ['eighti-invocation.re8ch.com']
+    assert original == replacement
+    auth = initial.contract(profile)['spec']['authorization']
+    assert auth['forceConflictObjects'] == []
+    assert auth['fieldManager'] == initial.contract('initial-eighti-invocation-tls')['spec']['authorization']['fieldManager']
+    executor = SimpleNamespace(command=lambda args: SimpleNamespace(stdout=json.dumps(original)))
+    with pytest.raises(ValueError, match='changed or already issued'):
+        initial.invocation_version(executor)
+
+
 def test_eighti_plugin_does_not_replace_shared_endpoint():
     profile = 'initial-eighti-plugin-route'
     resources = {r['kind']: r for r in initial.objects(profile)}
