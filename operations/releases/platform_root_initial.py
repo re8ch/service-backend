@@ -881,10 +881,12 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
         if profile==ACTIVATION_PROFILE:
             from cube_network_activation_access import initialize_state,verify
             initialize_state(executor);verify(executor)
-        expected_uids = executor.runtime_binding['existing'] if profile in RUNTIME_PROFILES else None
         if profile == PILLARS:
-            expected_uids = executor.pillars_uids
-        evidence=readback(executor,profile,expected_uids=expected_uids)
+            evidence=readback(executor,profile,expected_uids=executor.pillars_uids)
+        elif profile in RUNTIME_PROFILES:
+            evidence=readback(executor,profile,expected_uids=executor.runtime_binding['existing'])
+        else:
+            evidence=readback(executor,profile)
         # Same bounded persistence primitive used by protected delivery workflows.
         live=json.loads(executor.command(['kubectl','get','configmap',state_name,'-n',namespace,'-o','json']).stdout)
         atomic_json(original_path,live)
