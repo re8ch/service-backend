@@ -38,6 +38,11 @@ theorem idempotent (b x : Binding) (v : Bool) (r p : Option Binding)
     simp_all
   · contradiction
 
+theorem complete (b : Binding) (hi : b.issuer ≠ "") (hs : b.subject ≠ "")
+    (ho : b.org > 1) (hu : b.user > 0) :
+    align b true (some b) none = some b := by
+  simp [align, hi, hs, ho, hu]
+
 theorem noReceipt (b : Binding) (v : Bool) (p : Option Binding) :
     align b v none p = none := by simp [align]
 
