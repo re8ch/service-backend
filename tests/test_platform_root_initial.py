@@ -544,3 +544,13 @@ def test_catalog_guard_upgrade_is_existing_only_and_rejects_drift():
     policy['spec']['validations'].pop()
     with pytest.raises(ValueError,match='spec drift'):
         initial.catalog_guard_version(ReadOnly())
+
+
+def test_tenant_workload_identity_has_no_token_or_grants():
+    docs = initial.objects('initial-tenant-workload-account')
+    assert len(docs) == 2
+    account, = (obj for obj in docs if obj['kind'] == 'ServiceAccount')
+    assert account == {'apiVersion': 'v1', 'kind': 'ServiceAccount',
+                       'metadata': {'name': 'tenant-workload', 'namespace': 're8ch-default'},
+                       'automountServiceAccountToken': False}
+    assert {obj['kind'] for obj in docs} == {'ServiceAccount', 'ConfigMap'}
