@@ -50,5 +50,22 @@ func TestEightiReadMeter(t *testing.T) {
 		if s.ledger.QueryRow("SELECT event_json FROM usage_outbox WHERE resource_ref=?", entry.Definition.BindingRef).Scan(&raw) != nil || json.Unmarshal([]byte(raw), &event) != nil || event["quantity"] != float64(1) || event["serviceClass"] != "8iops/"+tc.service+".v1" || event["accountingPosted"] != false || event["pricingApplied"] != false {
 			t.Fatal("invalid event")
 		}
+		// A new provider operation counts once even if its nonempty result is delivered twice.
+		row := `[{"agentRef":"agent-sample"}]`
+		if tc.field == "items" {
+			row = `[{"toolName":"sample.read"}]`
+		}
+		second := strings.Replace(strings.Replace(ok, "op_0", "op_1", 1), "[]", row, 1)
+		for i := 0; i < 2; i++ {
+			if err := s.recordEightiRead("8iops", entry, []byte(second)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		count(2)
+		var retained int
+		if err := s.ledger.QueryRow("SELECT count(*) FROM usage_outbox WHERE event_json LIKE '%agent-sample%' OR event_json LIKE '%sample.read%'").Scan(&retained); err != nil || retained != 0 {
+			t.Fatal("provider records retained", err)
+		}
+
 	}
 }
