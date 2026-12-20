@@ -1,0 +1,62 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-centurion-proxy
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: re8ch-centurion
+  source:
+    renderer: kustomize
+    revision: sha256:58cf9f46958601ccf245b38e360326227855bde56a3f75ee7f1e0ad89f18bb80
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/centurion-image.json
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-centurion-proxy
+    resources:
+    - apps/StatefulSet
+    - core/ConfigMap
+    objectNames:
+    - centurion-aurora
+    - centurion-eclipse
+    - centurion-magnetar
+    - centurion-nebula
+    - centurion-pulsar
+    - centurion-quasar
+    - centurion-redshift
+    - centurion-solaris
+    - centurion-supernova
+    - centurion-zenith
+    - ssa-state-platform-root-initial-centurion-proxy
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects:
+    - apps/StatefulSet/re8ch-centurion/centurion-aurora
+    - apps/StatefulSet/re8ch-centurion/centurion-eclipse
+    - apps/StatefulSet/re8ch-centurion/centurion-magnetar
+    - apps/StatefulSet/re8ch-centurion/centurion-nebula
+    - apps/StatefulSet/re8ch-centurion/centurion-pulsar
+    - apps/StatefulSet/re8ch-centurion/centurion-quasar
+    - apps/StatefulSet/re8ch-centurion/centurion-redshift
+    - apps/StatefulSet/re8ch-centurion/centurion-solaris
+    - apps/StatefulSet/re8ch-centurion/centurion-supernova
+    - apps/StatefulSet/re8ch-centurion/centurion-zenith
+  inventory:
+    digest: sha256:07abead65d86c77d85e510d04e802c63398e95b0d384c9bea83bcccbb3b11519
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

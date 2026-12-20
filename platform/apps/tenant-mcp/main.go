@@ -538,6 +538,9 @@ func (s *server) handler() http.Handler {
 		w.WriteHeader(204)
 	})
 	mux.HandleFunc("GET /self-service/capabilities", s.selfServiceCapabilitiesHTTP)
+	for _, operation := range modelOperations {
+		mux.HandleFunc(strings.ToUpper(operation.method)+" "+operation.path, s.modelOpenAPIHTTP)
+	}
 	mux.HandleFunc("POST /internal/usage-events", s.receiveUsageHTTP)
 	mux.HandleFunc("POST /internal/agent-session-custody", s.agentSessionCustodyHTTP)
 	mux.HandleFunc("POST /internal/managed-agent-session-custody", s.managedAgentCustodyHTTP)

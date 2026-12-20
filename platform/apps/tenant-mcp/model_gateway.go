@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -31,10 +32,10 @@ type modelGatewayBinding struct {
 var modelGatewayCredentialRef = regexp.MustCompile(`^credential://litellm/([a-z0-9][a-z0-9._-]*)/([a-f0-9]{32})$`)
 var modelGatewayCredentialMaterial = credentialMaterial
 
-func tenantModelGatewayBinding(ctx context.Context, tenant string) (modelGatewayBinding, error) {
+func tenantModelGatewayBindings(ctx context.Context, tenant string) ([]modelGatewayBinding, error) {
 	result, err := controlRequest(ctx, tenant, "/v1/services")
 	if err != nil {
-		return modelGatewayBinding{}, err
+		return nil, err
 	}
 	var matches []modelGatewayBinding
 	for _, raw := range slice(result["items"]) {
@@ -49,22 +50,40 @@ func tenantModelGatewayBinding(ctx context.Context, tenant string) (modelGateway
 		access := object(status["access"])
 		matches = append(matches, modelGatewayBinding{AccessRef: asString(access, "accessRef"), Models: stringSlice(access["models"])})
 	}
-	if len(matches) != 1 {
-		return modelGatewayBinding{}, errors.New("exactly one Ready tenant model gateway binding is required")
-	}
-	binding := matches[0]
-	ref := modelGatewayCredentialRef.FindStringSubmatch(binding.AccessRef)
-	if ref == nil || ref[1] != tenant || len(binding.Models) == 0 || len(binding.Models) > 100 {
-		return modelGatewayBinding{}, errors.New("tenant model gateway binding is not configured")
-	}
-	seen := map[string]bool{}
-	for _, model := range binding.Models {
-		if strings.TrimSpace(model) != model || model == "" || len(model) > 200 || model == "*" || seen[model] {
-			return modelGatewayBinding{}, errors.New("tenant model gateway binding is invalid")
+	// An overlapping alias must never select a key by service list order.
+	owners := map[string]int{}
+	for _, binding := range matches {
+		ref := modelGatewayCredentialRef.FindStringSubmatch(binding.AccessRef)
+		if ref == nil || ref[1] != tenant || len(binding.Models) == 0 || len(binding.Models) > 100 {
+			return nil, errors.New("tenant model gateway binding is not configured")
 		}
-		seen[model] = true
+		seen := map[string]bool{}
+		for _, model := range binding.Models {
+			if strings.TrimSpace(model) != model || model == "" || len(model) > 200 || model == "*" || seen[model] {
+				return nil, errors.New("tenant model gateway binding is invalid")
+			}
+			seen[model] = true
+			owners[model]++
+		}
+
 	}
-	return binding, nil
+	var unique []modelGatewayBinding
+	for _, binding := range matches {
+		models := binding.Models[:0]
+		for _, model := range binding.Models {
+			if owners[model] == 1 {
+				models = append(models, model)
+			}
+		}
+		if len(models) > 0 {
+			binding.Models = models
+			unique = append(unique, binding)
+		}
+	}
+	if len(unique) == 0 {
+		return nil, errors.New("no unambiguous Ready tenant model gateway binding")
+	}
+	return unique, nil
 }
 
 func stringSlice(value any) []string {
@@ -102,7 +121,7 @@ func modelGatewayBase() (string, error) {
 }
 
 func modelGatewayConfigured(ctx context.Context, tenant string) bool {
-	_, err := tenantModelGatewayBinding(ctx, tenant)
+	_, err := tenantModelGatewayBindings(ctx, tenant)
 	return err == nil
 }
 
@@ -216,21 +235,17 @@ type modelGatewayClient struct {
 	http        *http.Client
 }
 
-func newModelGatewayClient(ctx context.Context, tenant string) (*modelGatewayClient, modelGatewayBinding, error) {
-	binding, err := tenantModelGatewayBinding(ctx, tenant)
-	if err != nil {
-		return nil, binding, err
-	}
+func newModelGatewayClient(ctx context.Context, tenant string, binding modelGatewayBinding) (*modelGatewayClient, error) {
 	provider, material, err := modelGatewayCredentialMaterial(ctx, tenant, binding.AccessRef)
 	if err != nil || provider != "litellm" || material["key"] == "" {
-		return nil, binding, errors.New("tenant model gateway credential is not configured")
+		return nil, errors.New("tenant model gateway credential is not configured")
 	}
 	base, err := modelGatewayBase()
 	if err != nil {
-		return nil, binding, err
+		return nil, err
 	}
 	client := &http.Client{Transport: tracedInfrastructureTransport(nil, base, "model_gateway.upstream"), Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect denied") }}
-	return &modelGatewayClient{base: base, token: material["key"], http: client}, binding, nil
+	return &modelGatewayClient{base: base, token: material["key"], http: client}, nil
 }
 
 func (c *modelGatewayClient) request(ctx context.Context, method, path string, payload any) (map[string]any, error) {
@@ -355,7 +370,7 @@ func (s *server) callModelGateway(ctx context.Context, id identity, name string,
 	if err := requireGrantedConsumable(ctx, id, modelGatewayCapability); err != nil {
 		return nil, err
 	}
-	client, binding, err := newModelGatewayClient(ctx, id.Tenant)
+	bindings, err := tenantModelGatewayBindings(ctx, id.Tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -364,28 +379,46 @@ func (s *server) callModelGateway(ctx context.Context, id identity, name string,
 		if len(args) != 0 {
 			return nil, errors.New("model catalog takes no arguments")
 		}
-		result, err := client.request(ctx, http.MethodGet, "/models", nil)
-		if err != nil {
-			return nil, err
-		}
-		data, ok := result["data"].([]any)
-		if !ok {
-			return nil, gatewayFailure(ctx, http.StatusOK, "upstream_response", "unknown", false)
-		}
-		native := map[string]bool{}
-		for _, item := range data {
-			native[asString(object(item), "id")] = true
-		}
 		models := []string{}
-		for _, model := range binding.Models {
-			if native[model] {
-				models = append(models, model)
+		for _, binding := range bindings {
+			client, err := newModelGatewayClient(ctx, id.Tenant, binding)
+			if err != nil {
+				return nil, err
+			}
+			result, err := client.request(ctx, http.MethodGet, "/models", nil)
+			if err != nil {
+				return nil, err
+			}
+			data, ok := result["data"].([]any)
+			if !ok {
+				return nil, gatewayFailure(ctx, http.StatusOK, "upstream_response", "unknown", false)
+			}
+			native := map[string]bool{}
+			for _, item := range data {
+				native[asString(object(item), "id")] = true
+			}
+
+			for _, model := range binding.Models {
+				if native[model] {
+					models = append(models, model)
+				}
 			}
 		}
 		sort.Strings(models)
 		return map[string]any{"tenantRef": id.Tenant, "models": models, "budgetAuthority": "LiteLLM virtual key and team", "maxInputBytes": modelGatewayMaxInput, "maxOutputTokens": 2048, "streaming": false, "catalogScope": "listed-and-authorized", "inferenceVerified": false}, nil
 	case "model_gateway_chat":
+		var binding modelGatewayBinding
+		for _, candidate := range bindings {
+			if slices.Contains(candidate.Models, asString(args, "model")) {
+				binding = candidate
+				break
+			}
+		}
 		payload, err := modelGatewayPayload(args, binding)
+		if err != nil {
+			return nil, err
+		}
+		client, err := newModelGatewayClient(ctx, id.Tenant, binding)
 		if err != nil {
 			return nil, err
 		}

@@ -341,8 +341,13 @@ def test_installation_verifier_has_no_operator_or_issuance_rights():
                                   'name': by_kind['ClusterRole']['metadata']['name']}
 
 
-def test_customer_migration_grant_is_bounded(monkeypatch):
-    profile = 'initial-tenant-agent-migrations'
+@pytest.mark.parametrize('profile,names', [
+    ('initial-tenant-agent-migrations', ['supabase-tenant-agent-directory-v1', 'supabase-tenant-agent-grants-v1']),
+    ('initial-agent-enrollment-access', ['supabase-tenant-agent-enrollment-v1']),
+    ('initial-centurion-retire-access', ['supabase-centurion-retire-v1']),
+    ('initial-agent-key-access', ['supabase-tenant-agent-key-v1']),
+])
+def test_customer_migration_grant_is_bounded(monkeypatch, profile, names):
     docs = {doc['kind']: doc for doc in initial.objects(profile)}
     assert set(docs) == {'Role', 'RoleBinding', 'ConfigMap'}
     assert all(d['metadata']['namespace'] == 'supabase-identity' for d in docs.values())
@@ -352,7 +357,7 @@ def test_customer_migration_grant_is_bounded(monkeypatch):
     assert docs['RoleBinding']['roleRef']['name'] == docs['Role']['metadata']['name']
     assert docs['Role']['rules'] == [
         {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch'],
-         'resourceNames': ['supabase-tenant-agent-directory-v1', 'supabase-tenant-agent-grants-v1']}
+         'resourceNames': names}
         for group, resource in [('', 'configmaps'), ('batch', 'jobs')]]
     assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
     docs['Role']['rules'][0]['verbs'].append('delete')
@@ -700,3 +705,85 @@ def test_sponsored_job_private_projection_and_expiry(monkeypatch):
     monkeypatch.setattr(module.time, 'time', lambda: 1800000900)
     with pytest.raises(ValueError):
         module.create(executor, [], secret)
+
+
+def test_centurion_initial_acceptance_only(monkeypatch):
+    profile = initial.CENTURION
+    assert profile in initial.CREATE_ONLY_PROFILES
+    docs = initial.objects(profile)
+    assert len(docs) == 31
+    assert all(o["metadata"]["namespace"] == "re8ch-centurion" for o in docs)
+    servers = [o for o in docs if o["kind"] == "StatefulSet"]
+    assert len(servers) == 10
+    for obj in servers:
+        pod = obj["spec"]["template"]["spec"]
+        assert pod["automountServiceAccountToken"] is False
+        assert pod["nodeSelector"] == {"kubernetes.io/hostname": "r640"}
+        assert pod["serviceAccountName"] == obj["metadata"]["name"]
+        app, = pod["containers"]
+        assert app["command"] == ["python3", "/app/native.py", "acceptance"]
+        assert all("secret" not in v for v in pod["volumes"])
+        claim, = obj["spec"]["volumeClaimTemplates"]
+        assert claim["spec"]["accessModes"] == ["ReadWriteOncePod"]
+    changed = [o for o in docs if o["kind"] != "ConfigMap"]
+    servers[0]["spec"]["replicas"] = 2
+    monkeypatch.setattr(initial.yaml, "safe_load_all", lambda _: changed)
+    with pytest.raises(ValueError, match="Centurion acceptance"):
+        initial.objects(profile)
+
+
+def test_centurion_repair_is_image_only():
+    profile = initial.CENTURION_IMAGE
+    docs = initial.objects(profile)
+    targets = [d for d in docs if d['kind'] == 'StatefulSet']
+    assert len(docs) == 11 and len(targets) == 10
+    assert len({d['metadata']['uid'] for d in targets}) == 10
+    assert set(initial.contract(profile)['spec']['authorization']['forceConflictObjects']) == {
+        initial.object_identity(d) for d in targets}
+    for d in targets:
+        pod = d['spec']['template']['spec']
+        image = pod['containers'][0]['image']
+        assert image.startswith('ghcr.io/8iops/agent-town-runtime@sha256:')
+        assert d['spec'] == {'template': {'spec': {
+            'containers': [{'name': 'codex', 'image': image}],
+            'initContainers': [{'name': 'acceptance', 'image': image}]}}}
+
+
+def test_centurion_repair_rejects_replacement(monkeypatch):
+    from types import SimpleNamespace
+    executor = initial.Executor()
+    executor.initial_profile = initial.CENTURION_IMAGE
+    monkeypatch.setattr(executor, 'command', lambda *a, **kw: SimpleNamespace(
+        stdout='{"metadata":{"uid":"replacement","generation":1}}'))
+    with pytest.raises(ValueError, match='drift or replacement'):
+        executor.apply(initial.objects(initial.CENTURION_IMAGE), 'test', True)
+
+
+def test_centurion_proxy_only(monkeypatch):
+    from types import SimpleNamespace
+    profile = initial.CENTURION_PROXY
+    targets = [d for d in initial.objects(profile) if d['kind'] == 'StatefulSet']
+    assert len(targets) == 10
+    assert [d['metadata'] for d in targets] == [
+        d['metadata'] for d in initial.objects(initial.CENTURION_IMAGE) if d['kind'] == 'StatefulSet']
+    proxy = 'http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891'
+    for d in targets:
+        assert d['spec'] == {'template': {'spec': {'containers': [{'name': 'codex', 'env': [
+            {'name': key, 'value': proxy} for key in ('HTTPS_PROXY', 'https_proxy')]}]}}}
+    executor = initial.Executor()
+    executor.initial_profile = profile
+    for generation in (1, 3):
+        monkeypatch.setattr(executor, 'command', lambda *a, **kw: SimpleNamespace(
+            stdout=initial.json.dumps({'metadata': {**targets[0]['metadata'], 'generation': generation}})))
+        with pytest.raises(ValueError, match='drift or replacement'):
+            executor.apply(targets, 'test', True)
+    live = {d['metadata']['name']: d for d in initial.objects(profile)}
+    for d in live.values():
+        d['metadata'].setdefault('uid', 'state')
+        if d['kind'] == 'StatefulSet':
+            d['spec']['template']['spec']['containers'][0]['env'].insert(0, {'name': 'NO_PROXY', 'value': 'localhost'})
+    monkeypatch.setattr(executor, 'command', lambda args: SimpleNamespace(stdout=initial.json.dumps(live[args[3]])))
+    assert len(initial.readback(executor, profile)) == 11
+    live[targets[0]['metadata']['name']]['spec']['template']['spec']['containers'][0]['env'].pop()
+    with pytest.raises(ValueError, match='readback differs'):
+        initial.readback(executor, profile)

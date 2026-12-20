@@ -33,7 +33,10 @@ GUARD_ID = 'admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/re8ch-custo
 CATALOG_GUARD = 'initial-catalog-image-guard'
 CATALOG_IMAGE = 'initial-customer-catalog-access'
 PILLARS = 'initial-pillars-identity'
-CREATE_ONLY_PROFILES = {receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+CENTURION_PROXY = 'initial-centurion-proxy'
+CENTURION_IMAGE = 'initial-centurion-image'
+CENTURION = 'initial-centurion-r640'
+CREATE_ONLY_PROFILES = {CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
     GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
     CATALOG_GUARD: ('catalog-image-guard.yaml', 'payments'),
@@ -67,8 +70,14 @@ PROFILES = {
     'initial-billing-provider-access': ('billing-provider-access.yaml', 'supabase-pg-re8ch'),
     'initial-agent-channel-access': ('agent-channel-access.yaml', 'supabase-identity'),
     'initial-oauth-client-repair': ('oauth-client-repair.yaml', 'supabase-identity'),
+    'initial-centurion-retire-access': ('centurion-retire-access.yaml', 'supabase-identity'),
+    'initial-agent-enrollment-access': ('agent-enrollment-access.yaml', 'supabase-identity'),
+    'initial-agent-key-access': ('agent-key-access.yaml', 'supabase-identity'),
     'initial-tenant-agent-migrations': ('tenant-agent-migrations.yaml', 'supabase-identity'),
     'initial-identity-supplier-transfer': ('identity-supplier-transfer.yaml', 'kube-system'),
+    CENTURION_PROXY: ('centurion-image.json', 're8ch-centurion'),
+    CENTURION_IMAGE: ('centurion-image.json', 're8ch-centurion'),
+    CENTURION: ('centurion-r640.yaml', 're8ch-centurion'),
     'initial-tenant-workload-account': ('tenant-workload-account.yaml', 're8ch-default'),
     'initial-installation-reviewer': ('installation-reviewer.yaml', 'auth'),
     'initial-agent-event-route-state': ('agent-event-route-state.yaml', 'tenant-infrastructure'),
@@ -121,8 +130,11 @@ R3_PROFILE='initial-cube-network-activation-r3-access'
 EVENT_STATE_PROFILE='initial-agent-event-route-state'
 PUMP_CUSTODY_PROFILE='initial-agent-town-pump-custody-access'
 PUMP_EGRESS_PROFILE='initial-agent-town-pump-api-egress'
-EXACT_APPROVALS={receipts.PROFILE:'issue://re8ch/service-backend/5519',CERT_ZONE:'issue://re8ch/service-backend/5514',RETIRE_GROUP:'issue://re8ch/service-backend/5496',GUARD_UPGRADE:'issue://re8ch/service-backend/5479',CATALOG_GUARD:'issue://re8ch/service-backend/5472',CATALOG_IMAGE:'issue://re8ch/service-backend/5460',PILLARS:'issue://re8ch/service-backend/5438','initial-invocation-rest-access':'issue://re8ch/service-backend/5309','initial-catalog-approval-access':'issue://re8ch/service-backend/5313','initial-catalog-invocation-access':'issue://re8ch/service-backend/5303','initial-catalog-native-mcp-access':'issue://re8ch/service-backend/5298','initial-eighti-catalog-supplier-access':'issue://re8ch/service-backend/5465','initial-certificate-placement':'issue://re8ch/service-backend/5511','initial-eighti-plugin-route':'issue://re8ch/service-backend/5509','initial-eighti-invocation-tls':'issue://re8ch/service-backend/5506','initial-eighti-openapi-access':'issue://re8ch/service-backend/5502','initial-eighti-metered-access':'issue://re8ch/service-backend/5489','initial-eighti-resolver-access':'issue://re8ch/service-backend/5476','initial-harbor-dispatch-access':'issue://re8ch/service-backend/5271','initial-harbor-session-access':'issue://re8ch/service-backend/5268','initial-harbor-review-access':'issue://re8ch/service-backend/5265','initial-receiver-membership':'issue://re8ch/service-backend/5261','initial-eighti-install-v2-access':'issue://re8ch/service-backend/5257','initial-eighti-install-input':'issue://re8ch/service-backend/5250','initial-eighti-install-access':'issue://re8ch/service-backend/5240','initial-harbor-membership-access':'issue://re8ch/service-backend/5237','initial-eighti-publish-access':'issue://re8ch/service-backend/5231','initial-billing-provider-access':'issue://re8ch/service-backend/5227','initial-agent-channel-access':'issue://re8ch/service-backend/5217','initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
+EXACT_APPROVALS={receipts.PROFILE:'issue://re8ch/service-backend/5519',CERT_ZONE:'issue://re8ch/service-backend/5514',RETIRE_GROUP:'issue://re8ch/service-backend/5496',GUARD_UPGRADE:'issue://re8ch/service-backend/5479',CATALOG_GUARD:'issue://re8ch/service-backend/5472',CATALOG_IMAGE:'issue://re8ch/service-backend/5460',PILLARS:'issue://re8ch/service-backend/5438','initial-invocation-rest-access':'issue://re8ch/service-backend/5309','initial-catalog-approval-access':'issue://re8ch/service-backend/5313','initial-catalog-invocation-access':'issue://re8ch/service-backend/5303','initial-catalog-native-mcp-access':'issue://re8ch/service-backend/5298','initial-eighti-catalog-supplier-access':'issue://re8ch/service-backend/5465','initial-certificate-placement':'issue://re8ch/service-backend/5511','initial-eighti-plugin-route':'issue://re8ch/service-backend/5509','initial-eighti-invocation-tls':'issue://re8ch/service-backend/5506','initial-eighti-openapi-access':'issue://re8ch/service-backend/5502','initial-eighti-metered-access':'issue://re8ch/service-backend/5489','initial-eighti-resolver-access':'issue://re8ch/service-backend/5476','initial-harbor-dispatch-access':'issue://re8ch/service-backend/5271','initial-harbor-session-access':'issue://re8ch/service-backend/5268','initial-harbor-review-access':'issue://re8ch/service-backend/5265','initial-receiver-membership':'issue://re8ch/service-backend/5261','initial-eighti-install-v2-access':'issue://re8ch/service-backend/5257','initial-eighti-install-input':'issue://re8ch/service-backend/5250','initial-eighti-install-access':'issue://re8ch/service-backend/5240','initial-harbor-membership-access':'issue://re8ch/service-backend/5237','initial-eighti-publish-access':'issue://re8ch/service-backend/5231','initial-billing-provider-access':'issue://re8ch/service-backend/5227','initial-agent-channel-access':'issue://re8ch/service-backend/5217','initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-centurion-retire-access':'issue://re8ch/service-backend/5555','initial-agent-enrollment-access':'issue://re8ch/service-backend/5552','initial-agent-key-access':'issue://re8ch/service-backend/5540','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
 
+EXACT_APPROVALS[CENTURION_PROXY] = 'issue://re8ch/service-backend/5547'
+EXACT_APPROVALS[CENTURION_IMAGE] = 'issue://re8ch/service-backend/5545'
+EXACT_APPROVALS[CENTURION] = 'issue://re8ch/service-backend/5539'
 EXACT_APPROVALS['initial-tenant-workload-account'] = 'issue://re8ch/service-backend/5488'
 EXACT_APPROVALS.update(dict.fromkeys(receiver.PROFILES, 'issue://re8ch/service-backend/5175'))
 EXACT_APPROVALS.update({name: 'issue://re8ch/service-backend/4665' for name in RUNTIME_PROFILES})
@@ -203,6 +215,17 @@ class Executor(SharedExecutor):
 
     def apply(self, objects, field_manager, dry_run, force_objects=None, require_existing=False):
         profile=getattr(self,'initial_profile',None)
+        if profile in {CENTURION_IMAGE, CENTURION_PROXY}:
+            for item in objects:
+                if item['kind'] != 'StatefulSet':
+                    continue
+                meta = item['metadata']
+                live = json.loads(self.command(['kubectl', 'get', 'statefulset', meta['name'],
+                                               '-n', meta['namespace'], '-o', 'json']).stdout)
+                if (live['metadata']['uid'] != meta['uid'] or live['metadata']['generation'] != (2 if profile == CENTURION_PROXY else 1)
+                        or live['metadata'].get('deletionTimestamp')):
+                    raise ValueError('Centurion workload drift or replacement')
+                meta['resourceVersion'] = live['metadata']['resourceVersion']
         if profile in CREATE_ONLY_PROFILES:
             return self.create_exact_seed(objects, field_manager, dry_run, force_objects, require_existing)
         if profile in RUNTIME_PROFILES:
@@ -327,7 +350,25 @@ def objects(profile):
     if profile not in PROFILES:
         raise ValueError('unknown fixed initial profile')
     filename, namespace = PROFILES[profile]
-    if profile in receiver.PROFILES:
+    if profile in {CENTURION_IMAGE, CENTURION_PROXY}:
+        lock = json.loads((ROOT/'operations/releases/platform-root-seed'/filename).read_text())
+        if digest(canonical(lock)) != 'sha256:87b941733bfa35448125422ace635334ac3ccfd3ddc4746026c30f4dd41801ac':
+            raise ValueError('Centurion image lock changed')
+        docs = []
+        for base in objects(CENTURION):
+            if base['kind'] != 'StatefulSet':
+                continue
+            name = base['metadata']['name']
+            containers = {key: [{'name': container, 'image': lock['image']}]
+                          for key, container in [('containers', 'codex'), ('initContainers', 'acceptance')]}
+            if profile == CENTURION_PROXY:
+                proxy = 'http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891'
+                env = [{'name': key, 'value': proxy} for key in ('HTTPS_PROXY', 'https_proxy')]
+                containers = {'containers': [{'name': 'codex', 'env': env}]}
+            docs.append({'apiVersion': 'apps/v1', 'kind': 'StatefulSet',
+                         'metadata': {'namespace': namespace, 'name': name, 'uid': lock['uids'][name]},
+                         'spec': {'template': {'spec': containers}}})
+    elif profile in receiver.PROFILES:
         docs=receiver.desired_objects(profile)
     elif profile in RUNTIME_PROFILES:
         from independent_runtime_bootstrap import desired_objects
@@ -510,11 +551,34 @@ def objects(profile):
                   for kind in ('Role','RoleBinding')}
         if digest(canonical(sorted(docs,key=object_identity)))!='sha256:d43470a029336872a3f9b03b43a95db11f90aae7155d7fd3e629dca37e0c1f16':
             raise ValueError('customer migration grant differs from approved scope')
+    elif profile=='initial-centurion-retire-access':
+        expected={'rbac.authorization.k8s.io/'+kind+'/supabase-identity/customer-centurion-retire-access'
+                  for kind in ('Role','RoleBinding')}
+        if digest(canonical(sorted(docs,key=object_identity)))!='sha256:b3b2b82c4bc49a5d4d37079f77a4ee1eb7989c6d3cb0783562860fde1f46a5ee':
+            raise ValueError('customer migration grant differs from approved scope')
+    elif profile=='initial-agent-enrollment-access':
+        expected={'rbac.authorization.k8s.io/'+kind+'/supabase-identity/customer-agent-enrollment-access'
+                  for kind in ('Role','RoleBinding')}
+        if digest(canonical(sorted(docs,key=object_identity)))!='sha256:98591a2bd716eba2898212de729453a4e8d54a65ef3c66ac6c6709bd73058393':
+            raise ValueError('customer migration grant differs from approved scope')
+    elif profile=='initial-agent-key-access':
+        expected={'rbac.authorization.k8s.io/'+kind+'/supabase-identity/customer-agent-key-access'
+                  for kind in ('Role','RoleBinding')}
+        if digest(canonical(sorted(docs,key=object_identity)))!='sha256:46c6b7ac9c1a44305d8b73f7cb25f9d7db26be1c9b9fb868a45497e903de8b79':
+            raise ValueError('customer migration grant differs from approved scope')
     elif profile=='initial-tenant-agent-migrations':
         expected={'rbac.authorization.k8s.io/'+kind+'/supabase-identity/customer-tenant-agent-migrations'
                   for kind in ('Role','RoleBinding')}
         if digest(canonical(sorted(docs,key=object_identity)))!='sha256:6bbc21d6f81294d65a8515baefe3b0ee113c4b32a7b0d9983ed969eac2e98274':
             raise ValueError('customer migration grant differs from approved scope')
+    elif profile in {CENTURION_IMAGE, CENTURION_PROXY}:
+        expected = {object_identity(d) for d in objects(CENTURION) if d['kind'] == 'StatefulSet'}
+    elif profile == CENTURION:
+        members = 'aurora eclipse magnetar nebula pulsar quasar redshift solaris supernova zenith'.split()
+        expected = {f'{kind}/re8ch-centurion/centurion-{member}' for member in members
+                    for kind in ('core/ServiceAccount', 'core/Service', 'apps/StatefulSet')}
+        if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:8231a16826c85a824f9f1ed1784957223107ca1235c5741d5171d7808417e61e':
+            raise ValueError('Centurion acceptance inventory changed')
     elif profile == 'initial-tenant-workload-account':
         expected = {'core/ServiceAccount/re8ch-default/tenant-workload'}
         if docs != [{'apiVersion': 'v1', 'kind': 'ServiceAccount',
@@ -636,10 +700,13 @@ def contract(profile):
                                          else 're8ch-release/platform-root-'+profile),
             'resources':sorted({object_identity(d).split('/')[0]+'/'+d['kind'] for d in docs}),
             'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile in {PILLARS,CATALOG_GUARD,'initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-cube-egress-maintenance-access',ACTIVATION_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE},'requireExisting':False,
-            'forceConflictObjects':[object_identity(d) for d in docs if (d['kind']=='Role' and profile not in WORKER_PROFILES|set(receiver.PROFILES)|{ROUTE_PROFILE,ACTIVATION_PROFILE,METADATA_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE,PUMP_CUSTODY_PROFILE,EVENT_STATE_PROFILE,'initial-receipt-writer','initial-tenant-agent-migrations','initial-invocation-rest-access','initial-catalog-approval-access',CATALOG_IMAGE,'initial-catalog-invocation-access','initial-catalog-native-mcp-access','initial-eighti-catalog-supplier-access','initial-eighti-openapi-access','initial-eighti-metered-access','initial-eighti-resolver-access','initial-harbor-dispatch-access','initial-harbor-session-access','initial-harbor-review-access','initial-harbor-membership-access','initial-eighti-publish-access','initial-eighti-install-v2-access','initial-eighti-install-access','initial-billing-provider-access','initial-agent-channel-access','initial-oauth-client-repair'}) or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY) or (profile=='initial-agent-town-codex-access' and object_identity(d)==SUPERVISOR_BINDING)]},
+            'forceConflictObjects':[object_identity(d) for d in docs if (d['kind']=='Role' and profile not in WORKER_PROFILES|set(receiver.PROFILES)|{ROUTE_PROFILE,ACTIVATION_PROFILE,METADATA_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE,PUMP_CUSTODY_PROFILE,EVENT_STATE_PROFILE,'initial-receipt-writer','initial-centurion-retire-access','initial-agent-enrollment-access','initial-agent-key-access','initial-tenant-agent-migrations','initial-invocation-rest-access','initial-catalog-approval-access',CATALOG_IMAGE,'initial-catalog-invocation-access','initial-catalog-native-mcp-access','initial-eighti-catalog-supplier-access','initial-eighti-openapi-access','initial-eighti-metered-access','initial-eighti-resolver-access','initial-harbor-dispatch-access','initial-harbor-session-access','initial-harbor-review-access','initial-harbor-membership-access','initial-eighti-publish-access','initial-eighti-install-v2-access','initial-eighti-install-access','initial-billing-provider-access','initial-agent-channel-access','initial-oauth-client-repair'}) or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY) or (profile=='initial-agent-town-codex-access' and object_identity(d)==SUPERVISOR_BINDING)]},
         'inventory':{'digest':digest(canonical([object_identity(d) for d in docs]))},
         'lifecycle':{'prune':False,'healthTimeoutSeconds':300,'protectedKinds':['Namespace','Secret','PersistentVolumeClaim'],
                      'deletionAllowlist':[]}}}
+    if profile in {CENTURION_IMAGE, CENTURION_PROXY}:
+        result['spec']['authorization']['forceConflictObjects'] = [
+            object_identity(d) for d in docs if d['kind'] == 'StatefulSet']
     if profile in receiver.PROFILES:
         result['spec']['source']['path']=receiver.SOURCE+'/'+receiver.PROFILES[profile][0]
     if profile in RUNTIME_PROFILES:
@@ -968,6 +1035,11 @@ def readback(executor, profile, expected_uids=None):
         live = canonical_optional_empty(json.loads(executor.command(['kubectl','get',desired['kind'],meta['name'],*(['-n',meta['namespace']] if meta.get('namespace') else []),'-o','json']).stdout), desired)
         if expected_uids is not None and live.get('metadata',{}).get('uid') != expected_uids.get(object_identity(desired)):
             raise ValueError('applied object was replaced: '+object_identity(desired))
+        if profile == CENTURION_PROXY and desired['kind'] == 'StatefulSet':
+            # SSA merges env by name. Keep strict list checks for every other field.
+            codex = live['spec']['template']['spec']['containers'][0]
+            codex['env'] = sorted((e for e in codex['env'] if e['name'] in {'HTTPS_PROXY', 'https_proxy'}),
+                                  key=lambda e: e['name'])
         if not live.get('metadata', {}).get('uid') or not contains(live, desired):
             raise ValueError('fixed initial readback differs: '+object_identity(desired))
         if profile=='initial-broker-network' and desired['kind']=='NetworkPolicy':
@@ -1012,9 +1084,9 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     os.environ['KUBECONFIG']=KUBECONFIG
     os.environ.pop('EXECUTOR_AUDIENCE',None)
     executor=executor or Executor()
-    if (profile in EXISTING_TARGETS or profile in CREATE_ONLY_PROFILES or profile in {ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES or profile in RUNTIME_PROFILES) and type(executor).apply is not Executor.apply:
+    if (profile in {CENTURION_IMAGE, CENTURION_PROXY} or profile in EXISTING_TARGETS or profile in CREATE_ONLY_PROFILES or profile in {ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES or profile in RUNTIME_PROFILES) and type(executor).apply is not Executor.apply:
         raise ValueError('fixed existing-object executor guard is required')
-    if profile in EXISTING_TARGETS or profile in CREATE_ONLY_PROFILES or profile in {ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES or profile in RUNTIME_PROFILES:
+    if profile in {CENTURION_IMAGE, CENTURION_PROXY} or profile in EXISTING_TARGETS or profile in CREATE_ONLY_PROFILES or profile in {ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES or profile in RUNTIME_PROFILES:
         executor.initial_profile=profile
     if profile in CREATE_ONLY_PROFILES:
         executor.create_only_uids = {}
