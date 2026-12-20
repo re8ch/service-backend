@@ -82,3 +82,19 @@ def test_ttl_is_required_and_bounded():
     value["spec"]["ttlSeconds"] = 60
     with pytest.raises(contracts.ContractError, match="ttlSeconds"):
         contracts.plan(value, authenticated_tenant="acme")
+
+
+@pytest.mark.parametrize("kind", ["rbd", "cephfs"])
+def test_stored_volume_roundtrip_and_resize(kind):
+    request = volume_claim(1)
+    request["spec"]["parameters"]["plan"] = kind
+    stored = contracts.plan(request, authenticated_tenant="acme")["normalizedClaim"]
+    assert contracts.normalize_stored_claim(stored, authenticated_tenant="acme") == stored
+    with pytest.raises(contracts.ContractError, match="not allowed"):
+        contracts.plan(stored, authenticated_tenant="acme")
+    request["spec"]["parameters"]["sizeGiB"] = 2
+    resized = contracts.validate_update(stored, request, authenticated_tenant="acme")
+    assert resized == contracts.plan(request, authenticated_tenant="acme")["normalizedClaim"]
+    stored["spec"]["parameters"]["storageClass"] = "other"
+    with pytest.raises(contracts.ContractError, match="does not match"):
+        contracts.normalize_stored_claim(stored, authenticated_tenant="acme")
