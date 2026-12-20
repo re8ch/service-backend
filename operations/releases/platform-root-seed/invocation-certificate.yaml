@@ -1,0 +1,14 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: eighti-invocation
+  namespace: tenant-infrastructure
+spec:
+  secretName: eighti-invocation-tls
+  privateKey:
+    rotationPolicy: Always
+  dnsNames: [eighti-invocation.re8ch.com]
+  issuerRef:
+    name: re8ch-service-dns01
+    kind: ClusterIssuer
+    group: cert-manager.io
