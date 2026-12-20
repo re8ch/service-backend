@@ -1757,6 +1757,9 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     observation.initialize("tenant-control")
     KUBE = Kubernetes()
+    if os.getenv("EIGHTI_INVOCATION_TLS_DIR"):
+        import eighti_invocation
+        eighti_invocation.start(invocation_issuer)
     threading.Thread(target=tenant_snapshot_loop, daemon=True).start()
     threading.Thread(target=reconcile_loop, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

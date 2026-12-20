@@ -13,6 +13,7 @@ COPY clusters/re8ch/components/ai-operations/harbor_supply_chain.py /app/harbor_
 COPY clusters/re8ch/components/ai-operations/tenant_infrastructure.py /app/tenant_infrastructure.py
 COPY clusters/re8ch/components/ai-operations/tenant_control_controller.py /app/tenant_control_controller.py
 COPY clusters/re8ch/components/ai-operations/invocation_token_issuer.py /app/invocation_token_issuer.py
+COPY clusters/re8ch/components/ai-operations/eighti_invocation.py /app/eighti_invocation.py
 COPY clusters/re8ch/components/ai-operations/tenant_provider_reconciler.py /app/tenant_provider_reconciler.py
 COPY clusters/re8ch/components/ai-operations/agent_federation_controller.py /app/agent_federation_controller.py
 COPY clusters/re8ch/components/ai-operations/agent_product_worker.py /app/agent_product_worker.py
