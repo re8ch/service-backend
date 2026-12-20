@@ -21,7 +21,7 @@ def test_fixed_initial_profile_roundtrip(profile, tmp_path):
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-catalog-image-guard','initial-pillars-identity','initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-catalog-image-guard-r2','initial-catalog-image-guard','initial-pillars-identity','initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -521,3 +521,37 @@ def test_catalog_access_requires_matching_checked_admission():
     binding['spec']['validationActions'] = ['Audit']
     with pytest.raises(ValueError, match='altered'):
         initial.verify_catalog_guard(ReadOnly())
+
+
+def test_catalog_guard_upgrade_is_existing_only_and_rejects_drift():
+    profile = initial.GUARD_UPGRADE
+    auth = initial.contract(profile)['spec']['authorization']
+    assert auth['forceConflictObjects'] == [initial.GUARD_ID]
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5479'
+    docs = {d['kind']:d for d in initial.objects(initial.CATALOG_GUARD)}
+    policy = docs['ValidatingAdmissionPolicy']
+    policy['metadata'].update(uid='a3e03df4-ac8b-4c7f-b826-e582c4a735e3',resourceVersion='42')
+    binding = docs['ValidatingAdmissionPolicyBinding']
+    binding['metadata']['uid'] = '0f910836-707c-469b-929e-8eb284d5039f'
+    class ReadOnly:
+        def command(self, argv):
+            assert argv[:2] == ['kubectl','get']
+            return SimpleNamespace(stdout=json.dumps(docs[argv[2]]))
+    assert initial.catalog_guard_version(ReadOnly())['resourceVersion'] == '42'
+    binding['spec']['validationActions'] = ['Audit']
+    with pytest.raises(ValueError,match='binding drift'):
+        initial.catalog_guard_version(ReadOnly())
+    binding['spec']['validationActions'] = ['Deny']
+    policy['spec']['validations'].pop()
+    with pytest.raises(ValueError,match='spec drift'):
+        initial.catalog_guard_version(ReadOnly())
+
+
+def test_tenant_workload_identity_has_no_token_or_grants():
+    docs = initial.objects('initial-tenant-workload-account')
+    assert len(docs) == 2
+    account, = (obj for obj in docs if obj['kind'] == 'ServiceAccount')
+    assert account == {'apiVersion': 'v1', 'kind': 'ServiceAccount',
+                       'metadata': {'name': 'tenant-workload', 'namespace': 're8ch-default'},
+                       'automountServiceAccountToken': False}
+    assert {obj['kind'] for obj in docs} == {'ServiceAccount', 'ConfigMap'}
