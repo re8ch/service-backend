@@ -37,7 +37,7 @@ def test_customer_catalog_only_targets_existing_container():
     assert sum(c["name"] == container["name"] for c in containers) == 1
 
 
-def test_release_uses_existing_customer_deployment_without_takeover():
+def test_release_uses_existing_customer_deployment_with_exact_handoff():
     name = "main-commerce-billing-customer-catalog"
     path = ROOT / f"contracts/releases/main-domain/{name}.yaml"
     contract = yaml.safe_load(path.read_text())
@@ -51,6 +51,7 @@ def test_release_uses_existing_customer_deployment_without_takeover():
         "objectNames": ["re8ch-catalog"],
         "allowClusterScoped": False,
         "requireExisting": True,
+        "forceConflictObjects": ["apps/Deployment/payments/re8ch-catalog"],
     }
     assert spec["lifecycle"]["prune"] is False
     assert spec["lifecycle"]["deletionAllowlist"] == []

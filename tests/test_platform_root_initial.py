@@ -21,7 +21,7 @@ def test_fixed_initial_profile_roundtrip(profile, tmp_path):
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-pillars-identity','initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-catalog-image-guard','initial-pillars-identity','initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -119,7 +119,7 @@ def test_cli_creates_fixed_pull_output_before_transport(monkeypatch, tmp_path, c
     (profile, mutation)
     for profile in ['initial-projection-consumer','initial-projection-controller','initial-broker-network']
     for mutation in [None, 'blocked', 'suspended', 'payloadDigest', 'inventoryDigest', 'clusterRef', 'releaseId', 'acceptedDigest', 'bundleReference','brokerUID','brokerBinding']
-] + [(initial.PILLARS, None), (initial.CATALOG_IMAGE, None)])
+] + [(initial.PILLARS, None), (initial.CATALOG_IMAGE, None), (initial.CATALOG_GUARD, None)])
 def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tmp_path, mutation, profile):
     if mutation in {'brokerUID','brokerBinding'} and profile!='initial-broker-network':
         pytest.skip('broker-specific durable identity')
@@ -142,9 +142,9 @@ def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tm
                 if any(arg.startswith('jsonpath=') for arg in argv):
                     return SimpleNamespace(stdout=found['metadata']['uid']+' '+found['metadata']['resourceVersion'],returncode=0)
                 return SimpleNamespace(stdout=json.dumps(found), returncode=0)
-            if argv[1] == ('create' if profile in {initial.PILLARS, initial.CATALOG_IMAGE} else 'apply'):
+            if argv[1] == ('create' if profile in {initial.PILLARS, initial.CATALOG_IMAGE, initial.CATALOG_GUARD} else 'apply'):
                 desired = json.loads(stdin)
-                if profile in {initial.PILLARS, initial.CATALOG_IMAGE}:
+                if profile in {initial.PILLARS, initial.CATALOG_IMAGE, initial.CATALOG_GUARD}:
                     assert object_identity(desired) not in live
                     assert '--force-conflicts' not in argv
                 if desired['kind']=='NetworkPolicy':
@@ -169,7 +169,7 @@ def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tm
     args = (profile,'sha256:'+'a'*64,'a'*40,'1','issue://re8ch/service-backend/4140','audit://window',artifact,'sha256:reviewed')
     first = initial.execute(*args,executor=executor)
     assert first['outcome'] == 'applied' and first['consumerVerified'] is False
-    if profile in {initial.PILLARS, initial.CATALOG_IMAGE}:
+    if profile in {initial.PILLARS, initial.CATALOG_IMAGE, initial.CATALOG_GUARD}:
         assert writes == [object_identity(obj) for obj in initial.objects(profile)] + ['state']
         return
     state = json.loads(next(v for v in live.values() if v['kind']=='ConfigMap' and 'accepted-state.json' in v.get('data',{}))['data']['accepted-state.json'])
@@ -497,3 +497,25 @@ def test_customer_catalog_exact_permissions_and_approval():
     assert binding['roleRef']['name'] == role['metadata']['name']
     assert binding['subjects'] == [{'kind': 'Group', 'apiGroup':'rbac.authorization.k8s.io',
                                     'name': 're8ch:release-executor:commerce-billing'}]
+
+
+def test_catalog_access_requires_matching_checked_admission():
+    items = {d['kind']: d for d in initial.objects(initial.CATALOG_GUARD)}
+    policy = items['ValidatingAdmissionPolicy']
+    binding = items['ValidatingAdmissionPolicyBinding']
+    policy['metadata']['generation'] = 1
+    policy['status'] = {'observedGeneration': 1, 'typeChecking': {}}
+
+    class ReadOnly:
+        def command(self, argv):
+            assert argv[:2] == ['kubectl', 'get']
+            return SimpleNamespace(stdout=json.dumps(items[argv[2]]))
+
+    initial.verify_catalog_guard(ReadOnly())
+    policy['status']['typeChecking']['expressionWarnings'] = ['invalid']
+    with pytest.raises(ValueError, match='type check'):
+        initial.verify_catalog_guard(ReadOnly())
+    policy['status']['typeChecking'] = {}
+    binding['spec']['validationActions'] = ['Audit']
+    with pytest.raises(ValueError, match='altered'):
+        initial.verify_catalog_guard(ReadOnly())
