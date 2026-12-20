@@ -1,0 +1,28 @@
+# Offline bootstrap proposal only. Never include in a release by glob.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pillars-infra-identity
+  labels:
+    tenancy.re8ch.com/tenant: pillars-infra
+---
+apiVersion: tenancy.re8ch.com/v1alpha1
+kind: Tenant
+metadata:
+  name: pillars-infra
+spec:
+  displayName: Pillars Cloud
+  lifecycle: Active
+  visibility: Private
+  deletionPolicy: Retain
+  hostingMode: platform-managed
+  byocAllowed: false
+  nativeAccess: false
+  namespacePolicy:
+    defaultNamespace: pillars-infra-identity
+    allowedPrefixes: [pillars-infra-]
+    maxNamespaces: 1
+    allowCreate: false
+    allowDelete: false
+  # Tenant grants cannot restrict an operator to one database or installation.
+  grants: []
