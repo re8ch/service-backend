@@ -655,3 +655,17 @@ def test_invocation_certificate_preserves_owner_and_rejects_new_identity():
     executor = SimpleNamespace(command=lambda args: SimpleNamespace(stdout=json.dumps(original)))
     with pytest.raises(ValueError, match='changed or already issued'):
         initial.invocation_version(executor)
+
+
+def test_eighti_plugin_does_not_replace_shared_endpoint():
+    profile = 'initial-eighti-plugin-route'
+    resources = {r['kind']: r for r in initial.objects(profile)}
+    assert set(resources) == {'HTTPRoute', 'ConfigMap'}
+    route = resources['HTTPRoute']
+    assert route['metadata']['name'] == 'eighti-plugin-mcp'
+    assert route['spec']['hostnames'] == ['tools.service.re8ch.com']
+    assert route['spec']['rules'] == [{
+        'matches': [{'path': {'type': 'Exact', 'value': path}} for path in (
+            '/8iops/mcp', '/.well-known/oauth-protected-resource/8iops/mcp')],
+        'backendRefs': [{'name': 'eighti-runtime', 'port': 8080}]}]
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5509'
