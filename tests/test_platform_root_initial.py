@@ -628,6 +628,21 @@ def test_eighti_invocation_private_transport():
     assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5506'
 
 
+def test_certificate_placement_is_create_only_and_does_not_override_webhook():
+    profile = 'initial-certificate-placement'
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5511'
+    resources = {r['kind']: r for r in initial.objects(profile)}
+    assert set(resources) == {'HelmChartConfig', 'ConfigMap'}
+    config = resources['HelmChartConfig']
+    assert config['metadata'] == {'namespace': 'kube-system', 'name': 'cert-manager'}
+    assert set(config['spec']) == {'failurePolicy', 'valuesContent'}
+    assert config['spec']['failurePolicy'] == 'abort'
+    selector = {'kubernetes.io/hostname': 'r640'}
+    assert initial.yaml.safe_load(config['spec']['valuesContent']) == {
+        'nodeSelector': selector, 'cainjector': {'nodeSelector': selector}}
+
+
 def test_eighti_plugin_does_not_replace_shared_endpoint():
     profile = 'initial-eighti-plugin-route'
     resources = {r['kind']: r for r in initial.objects(profile)}
