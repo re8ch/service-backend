@@ -118,5 +118,8 @@ func (s *server) invokeCatalogHTTP(ctx context.Context, entry mcpCatalogEntry, a
 	if err != nil || len(raw) > 1<<20 || !json.Valid(raw) || bytes.Contains(raw, []byte(issued.Token)) || bytes.Contains(raw, []byte(caller.Token)) {
 		return nil, errors.New("invalid Catalog provider response")
 	}
+	if err := s.recordEightiRead(caller.Tenant, entry, raw); err != nil {
+		return nil, err
+	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}}, nil
 }
