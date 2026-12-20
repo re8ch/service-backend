@@ -19,7 +19,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, NamedTuple
 
 import tenant_control_controller as control
 from grafana_exploration import tenant_config
@@ -1470,7 +1470,24 @@ def _revoke_grafana_machine(client, identity, org_id, material):
         raise RuntimeError("Grafana machine account revocation was not observed")
 
 
-def siren_viewer_dashboard(client, instance, organization, email, sources):
+class FederationBinding(NamedTuple):
+    issuer: str
+    subject: str
+    org: int
+    user: int
+
+
+def align_siren(expected: FederationBinding, viewer: bool, receipt: FederationBinding | None,
+                previous: FederationBinding | None) -> FederationBinding | None:
+    """Refinement of contracts/siren/Federation.lean. Inputs are trusted connector facts."""
+    if (expected.issuer and expected.subject and expected.org > 1 and expected.user > 0
+            and viewer is True and receipt == expected and previous in (None, expected)):
+        return expected
+    return None
+
+
+def siren_viewer_dashboard(client, instance, organization, email, sources, *,
+                           verified_receipt: FederationBinding | None = None):
     """Only use existing Viewer membership. Never adopt an account or grant a role."""
     org_id = organization["id"]
     namespace = instance["metadata"]["namespace"]
@@ -1488,9 +1505,10 @@ def siren_viewer_dashboard(client, instance, organization, email, sources):
     if not user:
         return identity, GRAFANA_URL
     user_id = user.get("id")
-    if (not isinstance(user_id, int) or user_id <= 0 or user.get("isDisabled")
+    if (type(user_id) is not int or user_id <= 0 or user.get("isDisabled")
             or user.get("isGrafanaAdmin") or user.get("isServiceAccount")
-            or any(str(user.get(k, "")).casefold() != email.casefold() for k in ("email", "login"))):
+            or not isinstance(user.get("login"), str) or not user["login"].strip()
+            or str(user.get("email", "")).casefold() != email.casefold()):
         raise PermissionError("Siren native user mismatch")
     members = client.request("GET", f"/api/orgs/{org_id}/users")
     matches = [m for m in members if m.get("userId") == user_id]
@@ -1498,15 +1516,26 @@ def siren_viewer_dashboard(client, instance, organization, email, sources):
         return identity, GRAFANA_URL
     if (len(matches) != 1 or matches[0].get("role") != "Viewer"
             or matches[0].get("orgId") != org_id
+            or matches[0].get("isDisabled") or matches[0].get("login") != user["login"]
             or str(matches[0].get("email", "")).casefold() != email.casefold()):
         raise PermissionError("Siren native Viewer mismatch")
     prior = ((instance.get("status") or {}).get("access") or {}).get("webIdentity") or {}
     binding = {"organizationId": org_id, "userId": user_id, "role": "Viewer"}
-    if prior.get("nativeMembership") and (
-            prior["nativeMembership"] != binding or prior.get("subjectRef") != identity["subjectRef"]):
-        raise PermissionError("Siren identity binding changed")
-    # A membership read proves neither OAuth session ownership nor query success.
-    identity["nativeMembership"] = binding
+    expected = FederationBinding(identity["issuer"], identity["subjectRef"], org_id, user_id)
+    previous = None
+    if prior.get("nativeMembership"):
+        old = prior["nativeMembership"]
+        previous = FederationBinding(prior.get("issuer"), prior.get("subjectRef"),
+                                     old.get("organizationId"), old.get("userId"))
+        if old != binding or previous != expected:
+            raise PermissionError("Siren identity binding changed")
+    # Grafana 13 lookup returns a profile, not the external auth ID. Even a
+    # matching Viewer may only see existing Org content via Grafana's own ACL.
+    # Do not manufacture an OAuth receipt from login, email or prior status.
+    if align_siren(expected, True, verified_receipt, previous) is not None:
+        identity["nativeMembership"] = binding
+    elif previous is not None or verified_receipt is not None:
+        raise PermissionError("Siren federation receipt unavailable for prior binding")
     uid = "siren-tenant-overview"
     panels = [
         (app, "Scrape targets up", "sum(up)"),
