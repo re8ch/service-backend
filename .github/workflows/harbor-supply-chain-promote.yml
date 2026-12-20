@@ -23,7 +23,7 @@ jobs:
   promote:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 140
     environment: production
     env:
       DOCKER_API_VERSION: ''
@@ -91,7 +91,7 @@ jobs:
           retry() {
             # Allow large layers to finish on slow links and reserve time for signing.
             local budget status
-            for budget in 8m 40m 5m; do
+            for budget in 120m 8m 5m; do
               timeout --signal=TERM --kill-after=30s "$budget" "$@" && return 0
               status=$?
               if [[ "$budget" != 5m ]]; then sleep 5; fi
