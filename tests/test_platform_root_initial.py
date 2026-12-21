@@ -21,7 +21,7 @@ def test_fixed_initial_profile_roundtrip(profile, tmp_path):
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-siren-placement','initial-catalog-image-guard-r2','initial-catalog-image-guard','initial-pillars-identity','initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-siren-placement','initial-catalog-image-guard-r3','initial-catalog-image-guard','initial-pillars-identity','initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -569,7 +569,7 @@ def test_retire_catalog_exact_group_after_verified_delivery(image, monkeypatch):
     profile = initial.RETIRE_GROUP
     assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == [initial.RETIRE_ID]
     assert {initial.object_identity(d) for d in initial.objects(profile)} == {
-        initial.RETIRE_ID, 'core/ConfigMap/payments/ssa-state-platform-root-initial-catalog-group-retire'}
+        initial.RETIRE_ID, 'core/ConfigMap/payments/ssa-state-platform-root-initial-catalog-group-retire-r2'}
     assert next(d for d in initial.objects(profile) if d['kind']=='RoleBinding')['subjects'] == []
     monkeypatch.setattr(initial, 'verify_catalog_guard', lambda executor: None)
     release = initial.CATALOG_RELEASE

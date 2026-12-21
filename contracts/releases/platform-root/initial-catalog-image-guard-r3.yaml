@@ -1,7 +1,7 @@
 apiVersion: delivery.re8ch.com/v1alpha1
 kind: ReleaseContract
 metadata:
-  name: platform-root-initial-catalog-group-retire
+  name: platform-root-initial-catalog-image-guard-r3
 spec:
   authorityDomain: platform-root
   target:
@@ -9,9 +9,9 @@ spec:
     namespace: payments
   source:
     renderer: kustomize
-    revision: sha256:c828158150cd4ad7b044db6629501e432526850a66c60e46188220d98dc04c8a
+    revision: sha256:bdfe9264215b151fd5d480b40fa196c560d73d7a701f5f8db846776c24b33ae0
     repository: re8ch/service-backend
-    path: operations/releases/platform-root-seed/customer-catalog-access.yaml
+    path: operations/releases/platform-root-seed/catalog-image-guard.yaml
   provenance:
     repository: re8ch/service-backend
     workflow: .github/workflows/platform-root-bootstrap.yml
@@ -21,19 +21,19 @@ spec:
     signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
     issuer: https://token.actions.githubusercontent.com
   authorization:
-    fieldManager: re8ch-release/platform-root-initial-catalog-group-retire
+    fieldManager: re8ch-release/platform-root-initial-catalog-image-guard-r3
     resources:
+    - admissionregistration.k8s.io/ValidatingAdmissionPolicy
     - core/ConfigMap
-    - rbac.authorization.k8s.io/RoleBinding
     objectNames:
-    - customer-catalog-image
-    - ssa-state-platform-root-initial-catalog-group-retire
-    allowClusterScoped: false
+    - re8ch-customer-catalog-image
+    - ssa-state-platform-root-initial-catalog-image-guard-r3
+    allowClusterScoped: true
     requireExisting: false
     forceConflictObjects:
-    - rbac.authorization.k8s.io/RoleBinding/payments/customer-catalog-image
+    - admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/re8ch-customer-catalog-image
   inventory:
-    digest: sha256:1045f021cf961d0433acb7f47c7c91d85d3fd78ea65129f92401f98169d3c715
+    digest: sha256:ba22525a5363af74b53e3b1ad9fe94b21ca33ce003e98dfe2e66e48b87e6cb98
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300
