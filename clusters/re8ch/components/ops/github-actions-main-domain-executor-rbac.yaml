@@ -2021,7 +2021,7 @@ rules:
   - configmaps
   resourceNames:
   - node-reservation-profiles
-  - penrose-controller-source-ch24t77mm4
+  - penrose-controller-source-g84b7f4526
   - ssa-state-main-tenant-runtime-scheduling-system
   verbs:
   - get

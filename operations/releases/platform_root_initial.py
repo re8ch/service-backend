@@ -38,7 +38,7 @@ CENTURION_IMAGE = 'initial-centurion-image'
 CENTURION_RPC = 'initial-centurion-rpc'
 CENTURION_GENERATION = {CENTURION_IMAGE: 1, CENTURION_PROXY: 2, CENTURION_RPC: 3}
 CENTURION = 'initial-centurion-r640'
-PENROSE_SOURCE = "initial-penrose-source"
+PENROSE_SOURCE = "initial-penrose-source-r2"
 CREATE_ONLY_PROFILES = {PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
     GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
@@ -142,7 +142,7 @@ EXACT_APPROVALS[CENTURION_PROXY] = 'issue://re8ch/service-backend/5547'
 EXACT_APPROVALS[CENTURION_RPC] = 'issue://re8ch/service-backend/5557'
 EXACT_APPROVALS[CENTURION_IMAGE] = 'issue://re8ch/service-backend/5545'
 EXACT_APPROVALS[CENTURION] = 'issue://re8ch/service-backend/5539'
-EXACT_APPROVALS[PENROSE_SOURCE] = 'issue://re8ch/service-backend/5569'
+EXACT_APPROVALS[PENROSE_SOURCE] = 'issue://re8ch/service-backend/5578'
 EXACT_APPROVALS['initial-tenant-workload-account'] = 'issue://re8ch/service-backend/5488'
 EXACT_APPROVALS.update(dict.fromkeys(receiver.PROFILES, 'issue://re8ch/service-backend/5175'))
 EXACT_APPROVALS.update({name: 'issue://re8ch/service-backend/4665' for name in RUNTIME_PROFILES})
@@ -613,11 +613,11 @@ def objects(profile):
             raise ValueError('Centurion acceptance inventory changed')
     elif profile == PENROSE_SOURCE:
         expected = {
-            'core/ConfigMap/scheduling-system/penrose-controller-source-ch24t77mm4',
-            'rbac.authorization.k8s.io/Role/scheduling-system/penrose-source-ch24t77mm4',
-            'rbac.authorization.k8s.io/RoleBinding/scheduling-system/penrose-source-ch24t77mm4',
+            'core/ConfigMap/scheduling-system/penrose-controller-source-g84b7f4526',
+            'rbac.authorization.k8s.io/Role/scheduling-system/penrose-source-g84b7f4526',
+            'rbac.authorization.k8s.io/RoleBinding/scheduling-system/penrose-source-g84b7f4526',
         }
-        if digest(canonical(docs)) != 'sha256:74c30c213bb1ecf799f225bf70ed4d4ae41a9d92f95a2922d7345f20298f1b9d':
+        if digest(canonical(docs)) != 'sha256:7fe8f22b4b0be155353947f403637b7e93d533dbcca8a3a2559dd22705aa398f':
             raise ValueError('Penrose source seed must grant only exact-name get and patch')
     elif profile == 'initial-tenant-workload-account':
         expected = {'core/ServiceAccount/re8ch-default/tenant-workload'}

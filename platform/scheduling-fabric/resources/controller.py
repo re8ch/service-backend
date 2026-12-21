@@ -17,12 +17,22 @@ HOLDER = os.getenv("POD_NAME", "penrose-controller")
 
 def now(): return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 def clamp(v): return max(0, min(100, round(v)))
+LEASE_PATH = "/apis/coordination.k8s.io/v1/namespaces/scheduling-system/leases/penrose-controller"
+renewed_at = None
+
+def require_leader():
+    if renewed_at is None or time.monotonic() - renewed_at >= 15:
+        if not is_leader(renew_only=True):
+            raise RuntimeError("Penrose lease lost")
+
 def request(path, method="GET", body=None, content_type="application/json"):
     data = json.dumps(body).encode() if body is not None else None
     headers = dict(HEADERS)
     if data is not None: headers["Content-Type"] = content_type
     attempts = 3 if method in ("GET", "PATCH") else 1
     for attempt in range(attempts):
+        if method != "GET" and path not in (LEASE_PATH, LEASE_PATH.rsplit("/", 1)[0]):
+            require_leader()
         req = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)
         try:
             with urllib.request.urlopen(req, context=CTX, timeout=20) as response:
@@ -46,22 +56,31 @@ def items(path):
 def patch(path, body, status=False):
     return request(path + ("/status" if status else ""), "PATCH", body, "application/merge-patch+json")
 
-def is_leader():
-    path = "/apis/coordination.k8s.io/v1/namespaces/scheduling-system/leases/penrose-controller"
+def is_leader(renew_only=False):
+    global renewed_at
+    renewed_at = None
+    path = LEASE_PATH
     lease = request(path)
+    started = time.monotonic()
     timestamp = now()
+    if renew_only and (not lease or lease["spec"].get("holderIdentity") != HOLDER):
+        return False
     if lease is None:
         body = {"apiVersion": "coordination.k8s.io/v1", "kind": "Lease", "metadata": {"name": "penrose-controller"},
                 "spec": {"holderIdentity": HOLDER, "leaseDurationSeconds": 45, "acquireTime": timestamp, "renewTime": timestamp}}
         try: request("/apis/coordination.k8s.io/v1/namespaces/scheduling-system/leases", "POST", body)
         except RuntimeError: return False
-        return True
+        renewed_at = started
+        return time.monotonic() - started < 15
     spec = lease.get("spec", {})
     renewal = spec.get("renewTime") or spec.get("acquireTime")
     expired = not renewal or (datetime.now(timezone.utc) - datetime.fromisoformat(renewal.replace("Z", "+00:00"))).total_seconds() > spec.get("leaseDurationSeconds", 45)
     if spec.get("holderIdentity") != HOLDER and not expired: return False
-    patch(path, {"spec": {"holderIdentity": HOLDER, "leaseDurationSeconds": 45, "renewTime": timestamp}})
-    return True
+    if renew_only and expired:
+        return False
+    patch(path, {"metadata": {"resourceVersion": lease["metadata"]["resourceVersion"]}, "spec": {"holderIdentity": HOLDER, "leaseDurationSeconds": 45, "renewTime": timestamp}})
+    renewed_at = started
+    return time.monotonic() - started < 15
 
 def labels_match(labels, selector): return all(labels.get(k) == v for k, v in (selector or {}).items())
 
@@ -657,7 +676,12 @@ def run():
             reconcile_services(nodes)
             reconcile_disturbances(nodes)
             reconcile_operations()
-        except Exception as exc: print(f"reconcile failed: {exc}", flush=True)
-        time.sleep(int(os.getenv("RECONCILE_SECONDS", "60")))
+            deadline = time.monotonic() + int(os.getenv("RECONCILE_SECONDS", "60"))
+            while (remaining := deadline - time.monotonic()) > 0:
+                time.sleep(min(10, remaining))
+                require_leader()
+        except Exception as exc:
+            print(f"reconcile failed: {exc}", flush=True)
+            time.sleep(15)
 
 if __name__ == "__main__": run()
