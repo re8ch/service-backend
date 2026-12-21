@@ -70,7 +70,7 @@ spec:
         whenUnsatisfiable: ScheduleAnyway
       volumes:
       - configMap:
-          name: penrose-controller-source-ch24t77mm4
+          name: penrose-controller-source-g84b7f4526
         name: source
 ---
 apiVersion: v1
@@ -121,42 +121,51 @@ data:
     )\nANALYTICS = os.getenv(\"TRIMARAN_URL\", \"http://vmsingle-re8ch-analytics.observability-system.svc.cluster.local:8429\"\
     )\nHOLDER = os.getenv(\"POD_NAME\", \"penrose-controller\")\n\ndef now(): return\
     \ datetime.now(timezone.utc).isoformat().replace(\"+00:00\", \"Z\")\ndef clamp(v):\
-    \ return max(0, min(100, round(v)))\ndef request(path, method=\"GET\", body=None,\
-    \ content_type=\"application/json\"):\n    data = json.dumps(body).encode() if\
-    \ body is not None else None\n    headers = dict(HEADERS)\n    if data is not\
+    \ return max(0, min(100, round(v)))\nLEASE_PATH = \"/apis/coordination.k8s.io/v1/namespaces/scheduling-system/leases/penrose-controller\"\
+    \nrenewed_at = None\n\ndef require_leader():\n    if renewed_at is None or time.monotonic()\
+    \ - renewed_at >= 15:\n        if not is_leader(renew_only=True):\n          \
+    \  raise RuntimeError(\"Penrose lease lost\")\n\ndef request(path, method=\"GET\"\
+    , body=None, content_type=\"application/json\"):\n    data = json.dumps(body).encode()\
+    \ if body is not None else None\n    headers = dict(HEADERS)\n    if data is not\
     \ None: headers[\"Content-Type\"] = content_type\n    attempts = 3 if method in\
-    \ (\"GET\", \"PATCH\") else 1\n    for attempt in range(attempts):\n        req\
-    \ = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)\n\
-    \        try:\n            with urllib.request.urlopen(req, context=CTX, timeout=20)\
-    \ as response:\n                return json.load(response) if response.length\
-    \ != 0 else {}\n        except urllib.error.HTTPError as exc:\n            if\
-    \ exc.code == 404: return None\n            raise RuntimeError(f\"{method} {path}:\
-    \ {exc.code} {exc.read().decode()[:500]}\")\n        except (OSError, TimeoutError,\
-    \ urllib.error.URLError):\n            if attempt + 1 == attempts:\n         \
-    \       raise\n            time.sleep(0.5 * (attempt + 1))\n\n# Evicted and completed\
-    \ pods stay as API objects until garbage collected; listing\n# them cluster-wide\
-    \ (13k+ after the R640 eviction storm) OOM-killed the controller.\nACTIVE_PODS\
-    \ = \"fieldSelector=status.phase!%3DSucceeded,status.phase!%3DFailed\"\n\ndef\
-    \ items(path):\n    value = request(path)\n    return value.get(\"items\", [])\
-    \ if value else []\n\ndef patch(path, body, status=False):\n    return request(path\
+    \ (\"GET\", \"PATCH\") else 1\n    for attempt in range(attempts):\n        if\
+    \ method != \"GET\" and path not in (LEASE_PATH, LEASE_PATH.rsplit(\"/\", 1)[0]):\n\
+    \            require_leader()\n        req = urllib.request.Request(BASE + path,\
+    \ data=data, headers=headers, method=method)\n        try:\n            with urllib.request.urlopen(req,\
+    \ context=CTX, timeout=20) as response:\n                return json.load(response)\
+    \ if response.length != 0 else {}\n        except urllib.error.HTTPError as exc:\n\
+    \            if exc.code == 404: return None\n            raise RuntimeError(f\"\
+    {method} {path}: {exc.code} {exc.read().decode()[:500]}\")\n        except (OSError,\
+    \ TimeoutError, urllib.error.URLError):\n            if attempt + 1 == attempts:\n\
+    \                raise\n            time.sleep(0.5 * (attempt + 1))\n\n# Evicted\
+    \ and completed pods stay as API objects until garbage collected; listing\n# them\
+    \ cluster-wide (13k+ after the R640 eviction storm) OOM-killed the controller.\n\
+    ACTIVE_PODS = \"fieldSelector=status.phase!%3DSucceeded,status.phase!%3DFailed\"\
+    \n\ndef items(path):\n    value = request(path)\n    return value.get(\"items\"\
+    , []) if value else []\n\ndef patch(path, body, status=False):\n    return request(path\
     \ + (\"/status\" if status else \"\"), \"PATCH\", body, \"application/merge-patch+json\"\
-    )\n\ndef is_leader():\n    path = \"/apis/coordination.k8s.io/v1/namespaces/scheduling-system/leases/penrose-controller\"\
-    \n    lease = request(path)\n    timestamp = now()\n    if lease is None:\n  \
-    \      body = {\"apiVersion\": \"coordination.k8s.io/v1\", \"kind\": \"Lease\"\
+    )\n\ndef is_leader(renew_only=False):\n    global renewed_at\n    renewed_at =\
+    \ None\n    path = LEASE_PATH\n    lease = request(path)\n    started = time.monotonic()\n\
+    \    timestamp = now()\n    if renew_only and (not lease or lease[\"spec\"].get(\"\
+    holderIdentity\") != HOLDER):\n        return False\n    if lease is None:\n \
+    \       body = {\"apiVersion\": \"coordination.k8s.io/v1\", \"kind\": \"Lease\"\
     , \"metadata\": {\"name\": \"penrose-controller\"},\n                \"spec\"\
     : {\"holderIdentity\": HOLDER, \"leaseDurationSeconds\": 45, \"acquireTime\":\
     \ timestamp, \"renewTime\": timestamp}}\n        try: request(\"/apis/coordination.k8s.io/v1/namespaces/scheduling-system/leases\"\
-    , \"POST\", body)\n        except RuntimeError: return False\n        return True\n\
-    \    spec = lease.get(\"spec\", {})\n    renewal = spec.get(\"renewTime\") or\
-    \ spec.get(\"acquireTime\")\n    expired = not renewal or (datetime.now(timezone.utc)\
-    \ - datetime.fromisoformat(renewal.replace(\"Z\", \"+00:00\"))).total_seconds()\
-    \ > spec.get(\"leaseDurationSeconds\", 45)\n    if spec.get(\"holderIdentity\"\
-    ) != HOLDER and not expired: return False\n    patch(path, {\"spec\": {\"holderIdentity\"\
-    : HOLDER, \"leaseDurationSeconds\": 45, \"renewTime\": timestamp}})\n    return\
-    \ True\n\ndef labels_match(labels, selector): return all(labels.get(k) == v for\
-    \ k, v in (selector or {}).items())\n\nNODE_FAILURE_REASONS = {\"NodeNotReady\"\
-    , \"FreeDiskSpaceFailed\", \"ImageGCFailed\", \"ContainerGCFailed\"}\n\ndef parse_time(value):\n\
-    \    if not value:\n        return None\n    try:\n        return datetime.fromisoformat(value.replace(\"\
+    , \"POST\", body)\n        except RuntimeError: return False\n        renewed_at\
+    \ = started\n        return time.monotonic() - started < 15\n    spec = lease.get(\"\
+    spec\", {})\n    renewal = spec.get(\"renewTime\") or spec.get(\"acquireTime\"\
+    )\n    expired = not renewal or (datetime.now(timezone.utc) - datetime.fromisoformat(renewal.replace(\"\
+    Z\", \"+00:00\"))).total_seconds() > spec.get(\"leaseDurationSeconds\", 45)\n\
+    \    if spec.get(\"holderIdentity\") != HOLDER and not expired: return False\n\
+    \    if renew_only and expired:\n        return False\n    patch(path, {\"metadata\"\
+    : {\"resourceVersion\": lease[\"metadata\"][\"resourceVersion\"]}, \"spec\": {\"\
+    holderIdentity\": HOLDER, \"leaseDurationSeconds\": 45, \"renewTime\": timestamp}})\n\
+    \    renewed_at = started\n    return time.monotonic() - started < 15\n\ndef labels_match(labels,\
+    \ selector): return all(labels.get(k) == v for k, v in (selector or {}).items())\n\
+    \nNODE_FAILURE_REASONS = {\"NodeNotReady\", \"FreeDiskSpaceFailed\", \"ImageGCFailed\"\
+    , \"ContainerGCFailed\"}\n\ndef parse_time(value):\n    if not value:\n      \
+    \  return None\n    try:\n        return datetime.fromisoformat(value.replace(\"\
     Z\", \"+00:00\"))\n    except ValueError:\n        return None\n\ndef node_reliability(node,\
     \ events, spec, measured_at=None):\n    \"\"\"Build a durable scheduling gate\
     \ from Node state and recent history.\"\"\"\n    measured_at = measured_at or\
@@ -665,12 +674,15 @@ data:
     \ events)\n            reconcile_placement_classes(nodes)\n            reconcile_placement_admission_check()\n\
     \            reconcile_placement_admission_checks(nodes)\n            reconcile_scheduler_profiles(nodes)\n\
     \            reconcile_services(nodes)\n            reconcile_disturbances(nodes)\n\
-    \            reconcile_operations()\n        except Exception as exc: print(f\"\
-    reconcile failed: {exc}\", flush=True)\n        time.sleep(int(os.getenv(\"RECONCILE_SECONDS\"\
-    , \"60\")))\n\nif __name__ == \"__main__\": run()\n"
+    \            reconcile_operations()\n            deadline = time.monotonic() +\
+    \ int(os.getenv(\"RECONCILE_SECONDS\", \"60\"))\n            while (remaining\
+    \ := deadline - time.monotonic()) > 0:\n                time.sleep(min(10, remaining))\n\
+    \                require_leader()\n        except Exception as exc:\n        \
+    \    print(f\"reconcile failed: {exc}\", flush=True)\n            time.sleep(15)\n\
+    \nif __name__ == \"__main__\": run()\n"
 kind: ConfigMap
 metadata:
-  name: penrose-controller-source-ch24t77mm4
+  name: penrose-controller-source-g84b7f4526
   namespace: scheduling-system
 ---
 apiVersion: v1

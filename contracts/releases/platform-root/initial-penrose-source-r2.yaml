@@ -1,7 +1,7 @@
 apiVersion: delivery.re8ch.com/v1alpha1
 kind: ReleaseContract
 metadata:
-  name: platform-root-initial-penrose-source
+  name: platform-root-initial-penrose-source-r2
 spec:
   authorityDomain: platform-root
   target:
@@ -9,7 +9,7 @@ spec:
     namespace: scheduling-system
   source:
     renderer: kustomize
-    revision: sha256:39058dc093b3550bc9811031d9da96fb91ae57c13c7790153cc7e6fc074ac31d
+    revision: sha256:431e41051a7aef1031cad7556cf3e87270f7db527f8960fb70496b86965b69d7
     repository: re8ch/service-backend
     path: operations/releases/platform-root-seed/penrose-source.yaml
   provenance:
@@ -21,20 +21,20 @@ spec:
     signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
     issuer: https://token.actions.githubusercontent.com
   authorization:
-    fieldManager: re8ch-release/platform-root-initial-penrose-source
+    fieldManager: re8ch-release/platform-root-initial-penrose-source-r2
     resources:
     - core/ConfigMap
     - rbac.authorization.k8s.io/Role
     - rbac.authorization.k8s.io/RoleBinding
     objectNames:
-    - penrose-controller-source-ch24t77mm4
-    - penrose-source-ch24t77mm4
-    - ssa-state-platform-root-initial-penrose-source
+    - penrose-controller-source-g84b7f4526
+    - penrose-source-g84b7f4526
+    - ssa-state-platform-root-initial-penrose-source-r2
     allowClusterScoped: false
     requireExisting: false
     forceConflictObjects: []
   inventory:
-    digest: sha256:dcf612b0e725d499864e2c5c7eb8216e6c594fbff21043831f85338a678a67cf
+    digest: sha256:b786f3edefc07efbf11d205a398a783963cfac0cb3b0c9dabd2037ace4695da2
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300

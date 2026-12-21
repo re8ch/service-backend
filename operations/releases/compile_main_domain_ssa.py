@@ -284,8 +284,8 @@ def compile_outputs() -> dict[Path, str]:
         if name in reviewed_takeovers:
             contract["spec"]["authorization"]["forceConflictObjects"] = [reviewed_takeovers[name]]
             if name == "main-tenant-runtime-scheduling-system":
-                # Adopt only the empty ConfigMap established by initial-penrose-source.
-                seed = "core/ConfigMap/scheduling-system/penrose-controller-source-ch24t77mm4"
+                # Adopt only the empty ConfigMap established by initial-penrose-source-r2.
+                seed = "core/ConfigMap/scheduling-system/penrose-controller-source-g84b7f4526"
                 if seed in inventory:
                     contract["spec"]["authorization"]["forceConflictObjects"].append(seed)
             if name == "main-operations-ui-headlamp":
