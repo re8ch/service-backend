@@ -885,3 +885,8 @@ def test_eclipse_release_is_exact_and_create_only():
         assert rule['verbs'] == ['get', 'patch']
         assert rule['resourceNames'] == (['ssa-state-main-delivery-products-re8ch-eclipse']
                                          if rule['resources'] == ['configmaps'] else ['eclipse-smoke'])
+
+
+@pytest.mark.parametrize("profile", sorted(initial.CREATE_ONLY_PROFILES))
+def test_atomic_seed_never_requests_force(profile):
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []

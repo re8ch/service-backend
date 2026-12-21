@@ -32,8 +32,7 @@ spec:
     - ssa-state-platform-root-initial-eclipse-access
     allowClusterScoped: false
     requireExisting: false
-    forceConflictObjects:
-    - rbac.authorization.k8s.io/Role/re8ch-default/main-delivery-products-re8ch-eclipse
+    forceConflictObjects: []
   inventory:
     digest: sha256:c5d9749a6f27e0708e0d5a79b5223a14b17b78f1c77b2c2efb86dc0a104e821e
   lifecycle:
