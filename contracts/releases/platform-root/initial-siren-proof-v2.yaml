@@ -1,0 +1,43 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-siren-proof-v2
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: scheduler-system
+  source:
+    renderer: kustomize
+    revision: sha256:4e4be30d4a60ce6fee49f0c674bbff875228c4cfd07ccc95d35b2f3212bc35ed
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/siren-proof-v2.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-siren-proof-v2
+    resources:
+    - batch/Job
+    - core/ConfigMap
+    objectNames:
+    - siren-scheduling-proof-5588
+    - ssa-state-platform-root-initial-siren-proof-v2
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:7f2f880d80526bc311fab6826844b5ffae874ee8e42e5491060581951c10b0d5
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

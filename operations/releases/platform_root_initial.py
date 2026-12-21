@@ -44,8 +44,11 @@ SIREN_ACCESS = {
     'initial-siren-capacity': 'sha256:b3587054683038d1f83faec018f854cdb3f4131f25dca865ee391ff5350ac4cf',
     'initial-siren-admit': 'sha256:c2005262f7a9081abe1132f7c9d9786bf591b6f8221431ee92ce18ed8faa805f',
 }
+SIREN_PLACEMENT = 'initial-siren-placement'
+SIREN_PROOF_V2 = 'initial-siren-proof-v2'
+SIREN_POLICY_ID = 'kyverno.io/ClusterPolicy/_/audit-placement-class-contract'
 SIREN_PROOF = 'initial-siren-proof'
-CREATE_ONLY_PROFILES = set(SIREN_ACCESS) | {SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+CREATE_ONLY_PROFILES = set(SIREN_ACCESS) | {SIREN_PROOF_V2, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
     GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
     CATALOG_GUARD: ('catalog-image-guard.yaml', 'payments'),
@@ -94,6 +97,8 @@ PROFILES = {
     'initial-siren-score': ('siren-score.yaml', 'scheduler-system'),
     'initial-siren-capacity': ('siren-capacity.yaml', 'scheduling-system'),
     'initial-siren-admit': ('siren-admit.yaml', 'kyverno'),
+    SIREN_PLACEMENT: ('siren-placement.yaml', 'kyverno'),
+    SIREN_PROOF_V2: ('siren-proof-v2.yaml', 'scheduler-system'),
     SIREN_PROOF: ('siren-proof.yaml', 'scheduler-system'),
     PENROSE_SOURCE: ('penrose-source.yaml', 'scheduling-system'),
     'initial-tenant-workload-account': ('tenant-workload-account.yaml', 're8ch-default'),
@@ -156,6 +161,7 @@ EXACT_APPROVALS[CENTURION_IMAGE] = 'issue://re8ch/service-backend/5545'
 EXACT_APPROVALS[CENTURION] = 'issue://re8ch/service-backend/5539'
 EXACT_APPROVALS['initial-penrose-authentication']='issue://re8ch/service-backend/5582'
 EXACT_APPROVALS.update(dict.fromkeys(SIREN_ACCESS, 'issue://re8ch/service-backend/5584'))
+EXACT_APPROVALS.update(dict.fromkeys([SIREN_PLACEMENT, SIREN_PROOF_V2], 'issue://re8ch/service-backend/5588'))
 EXACT_APPROVALS[SIREN_PROOF] = 'issue://re8ch/service-backend/5584'
 EXACT_APPROVALS[PENROSE_SOURCE] = 'issue://re8ch/service-backend/5578'
 EXACT_APPROVALS['initial-tenant-workload-account'] = 'issue://re8ch/service-backend/5488'
@@ -238,6 +244,17 @@ class Executor(SharedExecutor):
 
     def apply(self, objects, field_manager, dry_run, force_objects=None, require_existing=False):
         profile=getattr(self,'initial_profile',None)
+        if profile == SIREN_PLACEMENT:
+            for item in objects:
+                if object_identity(item) != SIREN_POLICY_ID:
+                    continue
+                live = json.loads(self.command(['kubectl', 'get', 'clusterpolicy',
+                                               'audit-placement-class-contract', '-o', 'json']).stdout)
+                if (item['metadata'].get('uid') != live['metadata']['uid']
+                        or digest(canonical(live['spec'])) != 'sha256:c4ca18a97b516c289b0afe6c68cc5be217684bbf5263a887704318d6920fefc8'
+                        or live['metadata'].get('deletionTimestamp')):
+                    raise ValueError('original placement policy changed before adoption')
+                item['metadata']['resourceVersion'] = live['metadata']['resourceVersion']
         if profile in CENTURION_GENERATION:
             if profile == CENTURION_RPC:
                 baseline = centurion_baseline()
@@ -634,6 +651,14 @@ def objects(profile):
                     for kind in ('core/ServiceAccount', 'core/Service', 'apps/StatefulSet')}
         if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:8231a16826c85a824f9f1ed1784957223107ca1235c5741d5171d7808417e61e':
             raise ValueError('Centurion acceptance inventory changed')
+    elif profile == SIREN_PLACEMENT:
+        expected = {SIREN_POLICY_ID}
+        if digest(canonical(docs)) != 'sha256:13faaa09889987e7b60b8cb88fcfee6cbd6765983f7bfaef6279e9e5e89a32a9' or docs[0]['spec']['validationFailureAction'] != 'Audit':
+            raise ValueError('only the reviewed Siren placement audit is allowed')
+    elif profile == SIREN_PROOF_V2:
+        expected = {'batch/Job/scheduler-system/siren-scheduling-proof-5588'}
+        if digest(canonical(docs)) != 'sha256:8ff0b57100abcbee2412694a4f193caa8915dd999e5d6f653672d64035b86508':
+            raise ValueError('only the reviewed second scheduling proof is allowed')
     elif profile == SIREN_PROOF:
         expected = {'batch/Job/scheduler-system/siren-scheduling-proof-5584'}
         if digest(canonical(docs)) != 'sha256:ee46687301cd44d26525e3c6de638b0d0d881b8d5a15984cd1c45d9ccd45b0b2':
@@ -798,6 +823,8 @@ def contract(profile):
             {'name': 'health-acceptance', 'kinds': ['Job']}]
     if profile == CERT_ZONE:
         result['spec']['authorization']['fieldManager'] = 're8ch-release/platform-root-initial-eighti-invocation-tls'
+    if profile == SIREN_PLACEMENT:
+        result['spec']['authorization'].update(allowClusterScoped=True, forceConflictObjects=[SIREN_POLICY_ID])
     if profile == RETIRE_GROUP:
         result['spec']['authorization']['forceConflictObjects'] = [RETIRE_ID]
     if profile == GUARD_UPGRADE:

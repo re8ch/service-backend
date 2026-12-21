@@ -21,7 +21,7 @@ def test_fixed_initial_profile_roundtrip(profile, tmp_path):
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-catalog-image-guard-r2','initial-catalog-image-guard','initial-pillars-identity','initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-siren-placement','initial-catalog-image-guard-r2','initial-catalog-image-guard','initial-pillars-identity','initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -843,3 +843,13 @@ def test_centurion_owner_access_has_no_storage_or_delete_permissions():
     assert logins['resourceNames']==[name+'-login' for name in sts['resourceNames']]
     assert all('data' not in d and 'stringData' not in d for d in docs if d['kind']=='Secret')
     assert not initial.contract('initial-centurion-owner-access')['spec']['authorization']['forceConflictObjects']
+
+
+def test_placement_promotion_only_changes_audit_policy_and_never_grants_access():
+    profile = initial.SIREN_PLACEMENT
+    objects = initial.objects(profile)
+    assert {d['kind'] for d in objects} == {'ClusterPolicy', 'ConfigMap'}
+    policy, = [d for d in objects if d['kind'] == 'ClusterPolicy']
+    assert policy['spec']['validationFailureAction'] == 'Audit'
+    assert policy['metadata']['uid'] == '4727a7fd-c13e-4e7c-b5b0-272441ce588d'
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == [initial.SIREN_POLICY_ID]
