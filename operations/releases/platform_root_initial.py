@@ -376,7 +376,7 @@ class Executor(SharedExecutor):
                         item['metadata'].update(invocation_version(self))
                     elif profile in {RESTORE_GROUP, RETIRE_GROUP}:
                         version, delivery = catalog_retirement(self, after=profile == RESTORE_GROUP)
-                        if delivery != self.catalog_delivery or item.get('subjects') != next(d for d in objects(profile) if d['kind']=='RoleBinding')['subjects'] or item['roleRef'] != {'apiGroup':'rbac.authorization.k8s.io','kind':'Role','name':'customer-catalog-image'}:
+                        if delivery != self.catalog_delivery or item.get('subjects') != catalog_binding_subjects(profile) or item['roleRef'] != {'apiGroup':'rbac.authorization.k8s.io','kind':'Role','name':'customer-catalog-image'}:
                             raise ValueError('unexpected Catalog retirement request')
                         item['metadata'].update(version)
                     elif profile == GUARD_UPGRADE:
@@ -934,6 +934,10 @@ def owner_target(executor):
         raise ValueError('initial target is not the exact reviewed main cluster')
     return {'clusterRef':'re8ch','apiServiceUID':binding['apiServiceRef']['uid'],
             'actor':identity['username'],'credentialDigest':OWNER_CREDENTIAL}
+
+
+def catalog_binding_subjects(profile):
+    return next(d['subjects'] for d in objects(profile) if d['kind'] == 'RoleBinding')
 
 
 def catalog_guard_version(executor):

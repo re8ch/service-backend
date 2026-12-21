@@ -897,3 +897,21 @@ def test_eclipse_release_is_exact_and_create_only():
         assert rule['verbs'] == ['get', 'patch']
         assert rule['resourceNames'] == (['ssa-state-main-delivery-products-re8ch-eclipse']
                                          if rule['resources'] == ['configmaps'] else ['eclipse-smoke'])
+
+
+@pytest.mark.parametrize("profile", [initial.RESTORE_GROUP, initial.RETIRE_GROUP])
+def test_catalog_group_executor_rechecks_exact_subjects(profile, monkeypatch):
+    executor = initial.Executor()
+    executor.initial_profile = profile
+    executor.catalog_delivery = {"operation": "verified"}
+    def verify(client, after):
+        assert client is executor and after == (profile == initial.RESTORE_GROUP)
+        return {"uid": "current", "resourceVersion": "42"}, executor.catalog_delivery
+    monkeypatch.setattr(initial, "catalog_retirement", verify)
+    monkeypatch.setattr(initial.SharedExecutor, "apply", lambda self, items, *args: items)
+    binding, = (d for d in initial.objects(profile) if d["kind"] == "RoleBinding")
+    guarded, = executor.apply([binding], "fixed", True, {initial.RETIRE_ID}, False)
+    assert guarded["metadata"]["resourceVersion"] == "42"
+    binding["subjects"] = [{"kind": "Group", "name": "other"}]
+    with pytest.raises(ValueError, match="unexpected Catalog"):
+        executor.apply([binding], "fixed", True, {initial.RETIRE_ID}, False)
