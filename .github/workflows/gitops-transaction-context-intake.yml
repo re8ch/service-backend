@@ -2,6 +2,11 @@ name: GitOps transaction context intake
 
 on:
   workflow_dispatch:
+    inputs:
+      penrose_only:
+        description: Reconcile and verify only the Penrose handoff issue
+        type: boolean
+        default: false
   schedule:
     - cron: '4,19,34,49 * * * *'
 
@@ -14,6 +19,7 @@ concurrency:
 
 jobs:
   reconcile:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -35,6 +41,7 @@ jobs:
           - {owner: siren-observer, repo: .github, project: 3}
     steps:
       - name: Mint repository-scoped maintenance token
+        if: ${{ !inputs.penrose_only || (matrix.owner == 'siren-observer' && matrix.repo == 'penrose') }}
         id: app
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
         env:
@@ -47,11 +54,13 @@ jobs:
           permission-issues: write
           permission-organization-projects: write
       - name: Check out trusted fleet policy
+        if: ${{ !inputs.penrose_only || (matrix.owner == 'siren-observer' && matrix.repo == 'penrose') }}
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: main
           persist-credentials: false
       - name: Fill missing transaction context
+        if: ${{ !inputs.penrose_only }}
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: >-
@@ -61,9 +70,24 @@ jobs:
           --project-number '${{ matrix.project }}'
           --scan
 
+      - name: Verify Penrose handoff and Project fields
+        if: ${{ inputs.penrose_only && matrix.owner == 'siren-observer' && matrix.repo == 'penrose' }}
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        working-directory: operations/github-transaction-context
+        run: |
+          python - <<'PYTHON'
+          import datetime
+          import os
+          from intake import reconcile
+          print(reconcile(os.environ["GH_TOKEN"], "siren-observer/penrose", 1,
+                          datetime.date.today(), "siren-observer", 1,
+                          verify=True, preserve_existing_type=True))
+          PYTHON
+
   product-navigation:
     name: 8iops product navigation
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && !inputs.penrose_only
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -123,7 +147,7 @@ jobs:
 
   siren-product-navigation:
     name: siren-observer product navigation
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && !inputs.penrose_only
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
