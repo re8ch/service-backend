@@ -829,3 +829,17 @@ def test_penrose_seed_only_authorizes_tracked_source():
     assert role['rules'] == [{'apiGroups': [''], 'resources': ['configmaps'],
                               'resourceNames': ['penrose-controller-source-ch24t77mm4'],
                               'verbs': ['get', 'patch']}]
+
+
+def test_centurion_owner_access_has_no_storage_or_delete_permissions():
+    docs = initial.objects('initial-centurion-owner-access')
+    assert {d['metadata']['namespace'] for d in docs} == {'re8ch-centurion'}
+    role, = [d for d in docs if d['kind']=='Role']
+    sts, state, logins = role['rules']
+    assert sts['resources']==['statefulsets'] and sts['verbs']==['get','patch']
+    assert len(sts['resourceNames'])==10
+    assert state['resourceNames']==['ssa-state-agent-runtime-exact-centurion']
+    assert logins['verbs']==['patch'] and logins['resources']==['secrets']
+    assert logins['resourceNames']==[name+'-login' for name in sts['resourceNames']]
+    assert all('data' not in d and 'stringData' not in d for d in docs if d['kind']=='Secret')
+    assert not initial.contract('initial-centurion-owner-access')['spec']['authorization']['forceConflictObjects']
