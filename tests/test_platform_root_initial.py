@@ -21,7 +21,7 @@ def test_fixed_initial_profile_roundtrip(profile, tmp_path):
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-siren-placement','initial-catalog-image-guard-r4','initial-catalog-image-guard','initial-pillars-identity','initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-siren-placement','initial-catalog-image-guard-r5','initial-catalog-image-guard','initial-pillars-identity','initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -534,7 +534,7 @@ def test_catalog_guard_upgrade_is_existing_only_and_rejects_drift():
     profile = initial.GUARD_UPGRADE
     auth = initial.contract(profile)['spec']['authorization']
     assert auth['forceConflictObjects'] == [initial.GUARD_ID]
-    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5596'
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5607'
     docs = {d['kind']:d for d in initial.objects(initial.CATALOG_GUARD)}
     policy = docs['ValidatingAdmissionPolicy']
     policy['metadata'].update(uid='a3e03df4-ac8b-4c7f-b826-e582c4a735e3',resourceVersion='42')
@@ -879,7 +879,7 @@ def test_catalog_restore_only_existing_exact_binding():
     assert binding['subjects'] == [{'kind':'Group', 'apiGroup':'rbac.authorization.k8s.io',
                                     'name':'re8ch:release-executor:commerce-billing'}]
     assert initial.EXISTING_TARGETS[profile][0] == initial.RETIRE_ID
-    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5596'
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5607'
 
 
 def test_eclipse_release_is_exact_and_create_only():
