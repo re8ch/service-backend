@@ -26,9 +26,15 @@ var retiredCenturion = map[string]bool{
 }
 
 func centurionMember(id identity) bool {
-	return retiredCenturion[id.Subject] && !id.Service && !id.PlatformAdmin &&
-		id.Tenant == "re8ch" && id.OrganizationRef == "re8ch" && id.RuntimeTenantRef == "re8ch" &&
-		id.Role == "viewer" && id.AccessStatus == "ready" && id.DefaultNamespace != ""
+	if !retiredCenturion[id.Subject] || id.Service || id.PlatformAdmin ||
+		id.OrganizationRef != id.Tenant || id.AccessStatus != "ready" || id.DefaultNamespace == "" {
+		return false
+	}
+	if id.Tenant == "personal-"+id.Subject {
+		return (id.RuntimeTenantRef == "personal-standard" || id.RuntimeTenantRef == id.Tenant) &&
+			(id.Role == "admin" || id.Role == "operator" || id.Role == "viewer")
+	}
+	return id.Tenant == "re8ch" && id.RuntimeTenantRef == id.Tenant && id.Role == "viewer"
 }
 
 // These are the canonical customer-managed accounts, never a caller-selected
