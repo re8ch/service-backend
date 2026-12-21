@@ -1,7 +1,7 @@
 apiVersion: delivery.re8ch.com/v1alpha1
 kind: ReleaseContract
 metadata:
-  name: platform-root-initial-catalog-image-guard-r2
+  name: platform-root-initial-catalog-group-restore
 spec:
   authorityDomain: platform-root
   target:
@@ -9,9 +9,9 @@ spec:
     namespace: payments
   source:
     renderer: kustomize
-    revision: sha256:77a9e84586b84ca7744b42bffe61b8d23cafd95932ba142d8a41f1723817b262
+    revision: sha256:750db48b784520abd81e63c9d4d7314a28458d4e47a1ef753b2a93dc701dc107
     repository: re8ch/service-backend
-    path: operations/releases/platform-root-seed/catalog-image-guard.yaml
+    path: operations/releases/platform-root-seed/customer-catalog-access.yaml
   provenance:
     repository: re8ch/service-backend
     workflow: .github/workflows/platform-root-bootstrap.yml
@@ -21,19 +21,19 @@ spec:
     signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
     issuer: https://token.actions.githubusercontent.com
   authorization:
-    fieldManager: re8ch-release/platform-root-initial-catalog-image-guard-r2
+    fieldManager: re8ch-release/platform-root-initial-catalog-group-restore
     resources:
-    - admissionregistration.k8s.io/ValidatingAdmissionPolicy
     - core/ConfigMap
+    - rbac.authorization.k8s.io/RoleBinding
     objectNames:
-    - re8ch-customer-catalog-image
-    - ssa-state-platform-root-initial-catalog-image-guard-r2
-    allowClusterScoped: true
+    - customer-catalog-image
+    - ssa-state-platform-root-initial-catalog-group-restore
+    allowClusterScoped: false
     requireExisting: false
     forceConflictObjects:
-    - admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/re8ch-customer-catalog-image
+    - rbac.authorization.k8s.io/RoleBinding/payments/customer-catalog-image
   inventory:
-    digest: sha256:99ad1ae899093350e7befb02aee5562e01708237309d267fc444d50e9b2dd74b
+    digest: sha256:24ebf8299fc99a883b62af145372c1ca51a15559ca5a2a9a1054ec4c4fbee048
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300
