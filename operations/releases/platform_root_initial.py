@@ -85,6 +85,7 @@ PROFILES = {
     'initial-agent-enrollment-access': ('agent-enrollment-access.yaml', 'supabase-identity'),
     'initial-agent-key-access': ('agent-key-access.yaml', 'supabase-identity'),
     'initial-tenant-agent-migrations': ('tenant-agent-migrations.yaml', 'supabase-identity'),
+    'initial-penrose-authentication': ('authentication-penrose.yaml', 'kube-system'),
     'initial-identity-supplier-transfer': ('identity-supplier-transfer.yaml', 'kube-system'),
     CENTURION_PROXY: ('centurion-image.json', 're8ch-centurion'),
     CENTURION_RPC: ('centurion-rpc.json', 're8ch-centurion'),
@@ -153,6 +154,7 @@ EXACT_APPROVALS[CENTURION_PROXY] = 'issue://re8ch/service-backend/5547'
 EXACT_APPROVALS[CENTURION_RPC] = 'issue://re8ch/service-backend/5557'
 EXACT_APPROVALS[CENTURION_IMAGE] = 'issue://re8ch/service-backend/5545'
 EXACT_APPROVALS[CENTURION] = 'issue://re8ch/service-backend/5539'
+EXACT_APPROVALS['initial-penrose-authentication']='issue://re8ch/service-backend/5582'
 EXACT_APPROVALS.update(dict.fromkeys(SIREN_ACCESS, 'issue://re8ch/service-backend/5584'))
 EXACT_APPROVALS[SIREN_PROOF] = 'issue://re8ch/service-backend/5584'
 EXACT_APPROVALS[PENROSE_SOURCE] = 'issue://re8ch/service-backend/5578'
@@ -167,7 +169,7 @@ def egress_namespace(executor,expected=None):
         raise ValueError('the existing egress namespace identity must be preserved')
     return uid
 
-AUTH_PROFILES={'initial-authentication-config-handoff','initial-agent-town-immutable-oidc-subject','initial-identity-supplier-transfer'}
+AUTH_PROFILES={'initial-penrose-authentication','initial-authentication-config-handoff','initial-agent-town-immutable-oidc-subject','initial-identity-supplier-transfer'}
 ACTIVATION_PROFILE='initial-cube-network-activation-access'
 
 ROUTE_PROFILE='initial-agent-custody-route-access'
