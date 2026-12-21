@@ -39,7 +39,12 @@ CENTURION_RPC = 'initial-centurion-rpc'
 CENTURION_GENERATION = {CENTURION_IMAGE: 1, CENTURION_PROXY: 2, CENTURION_RPC: 3}
 CENTURION = 'initial-centurion-r640'
 PENROSE_SOURCE = "initial-penrose-source-r2"
-CREATE_ONLY_PROFILES = {PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+SIREN_ACCESS = {
+    'initial-siren-score': 'sha256:b21d5d584abfc3a6a7afa3ae05a1bd0b0f6d76df76c50356990fbdacf58bc0b2',
+    'initial-siren-capacity': 'sha256:b3587054683038d1f83faec018f854cdb3f4131f25dca865ee391ff5350ac4cf',
+    'initial-siren-admit': 'sha256:c2005262f7a9081abe1132f7c9d9786bf591b6f8221431ee92ce18ed8faa805f',
+}
+CREATE_ONLY_PROFILES = set(SIREN_ACCESS) | {PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
     GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
     CATALOG_GUARD: ('catalog-image-guard.yaml', 'payments'),
@@ -83,6 +88,9 @@ PROFILES = {
     CENTURION_RPC: ('centurion-rpc.json', 're8ch-centurion'),
     CENTURION_IMAGE: ('centurion-image.json', 're8ch-centurion'),
     CENTURION: ('centurion-r640.yaml', 're8ch-centurion'),
+    'initial-siren-score': ('siren-score.yaml', 'scheduler-system'),
+    'initial-siren-capacity': ('siren-capacity.yaml', 'scheduling-system'),
+    'initial-siren-admit': ('siren-admit.yaml', 'kyverno'),
     PENROSE_SOURCE: ('penrose-source.yaml', 'scheduling-system'),
     'initial-tenant-workload-account': ('tenant-workload-account.yaml', 're8ch-default'),
     'initial-installation-reviewer': ('installation-reviewer.yaml', 'auth'),
@@ -142,6 +150,7 @@ EXACT_APPROVALS[CENTURION_PROXY] = 'issue://re8ch/service-backend/5547'
 EXACT_APPROVALS[CENTURION_RPC] = 'issue://re8ch/service-backend/5557'
 EXACT_APPROVALS[CENTURION_IMAGE] = 'issue://re8ch/service-backend/5545'
 EXACT_APPROVALS[CENTURION] = 'issue://re8ch/service-backend/5539'
+EXACT_APPROVALS.update(dict.fromkeys(SIREN_ACCESS, 'issue://re8ch/service-backend/5584'))
 EXACT_APPROVALS[PENROSE_SOURCE] = 'issue://re8ch/service-backend/5578'
 EXACT_APPROVALS['initial-tenant-workload-account'] = 'issue://re8ch/service-backend/5488'
 EXACT_APPROVALS.update(dict.fromkeys(receiver.PROFILES, 'issue://re8ch/service-backend/5175'))
@@ -611,6 +620,13 @@ def objects(profile):
                     for kind in ('core/ServiceAccount', 'core/Service', 'apps/StatefulSet')}
         if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:8231a16826c85a824f9f1ed1784957223107ca1235c5741d5171d7808417e61e':
             raise ValueError('Centurion acceptance inventory changed')
+    elif profile in SIREN_ACCESS:
+        name = profile.removeprefix('initial-')
+        expected = {f'core/ConfigMap/{namespace}/ssa-state-{name}',
+                    f'rbac.authorization.k8s.io/Role/{namespace}/{name}',
+                    f'rbac.authorization.k8s.io/RoleBinding/{namespace}/{name}'}
+        if digest(canonical(docs)) != SIREN_ACCESS[profile]:
+            raise ValueError('Siren access must match the exact reviewed names and verbs')
     elif profile == PENROSE_SOURCE:
         expected = {
             'core/ConfigMap/scheduling-system/penrose-controller-source-g84b7f4526',
@@ -744,7 +760,7 @@ def contract(profile):
         'inventory':{'digest':digest(canonical([object_identity(d) for d in docs]))},
         'lifecycle':{'prune':False,'healthTimeoutSeconds':300,'protectedKinds':['Namespace','Secret','PersistentVolumeClaim'],
                      'deletionAllowlist':[]}}}
-    if profile == PENROSE_SOURCE:
+    if profile == PENROSE_SOURCE or profile in SIREN_ACCESS:
         result['spec']['authorization']['forceConflictObjects'] = []
     if profile in CENTURION_GENERATION:
         result['spec']['authorization']['forceConflictObjects'] = [
