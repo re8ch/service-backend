@@ -915,3 +915,7 @@ def test_catalog_group_executor_rechecks_exact_subjects(profile, monkeypatch):
     binding["subjects"] = [{"kind": "Group", "name": "other"}]
     with pytest.raises(ValueError, match="unexpected Catalog"):
         executor.apply([binding], "fixed", True, {initial.RETIRE_ID}, False)
+
+@pytest.mark.parametrize("profile", sorted(initial.CREATE_ONLY_PROFILES))
+def test_atomic_seed_never_requests_force(profile):
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
