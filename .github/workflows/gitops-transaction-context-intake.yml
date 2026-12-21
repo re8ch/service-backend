@@ -24,6 +24,7 @@ jobs:
           - {owner: pillars-infra, repo: network-gitops, project: 1}
           - {owner: 8iops, repo: agent-gitops, project: 5}
           - {owner: siren-observer, repo: observability-gitops, project: 1}
+          - {owner: siren-observer, repo: penrose, project: 1}
           - {owner: siren-observer, repo: secretary, project: 1}
           - {owner: siren-observer, repo: observable-website, project: 1}
           - {owner: siren-observer, repo: .github, project: 1}
