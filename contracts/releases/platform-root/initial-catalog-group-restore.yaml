@@ -1,7 +1,7 @@
 apiVersion: delivery.re8ch.com/v1alpha1
 kind: ReleaseContract
 metadata:
-  name: platform-root-initial-catalog-group-retire-9f363c1b
+  name: platform-root-initial-catalog-group-restore
 spec:
   authorityDomain: platform-root
   target:
@@ -9,7 +9,7 @@ spec:
     namespace: payments
   source:
     renderer: kustomize
-    revision: sha256:aee6c18217b81b7b7d121933a758f8662619691ed7b9966ddecf260eb06d9037
+    revision: sha256:05a146a5e0b096c4ba2fb2a136070d7d410f23fc1b42e2a612a8d0aa23e8bcbd
     repository: re8ch/service-backend
     path: operations/releases/platform-root-seed/customer-catalog-access.yaml
   provenance:
@@ -21,19 +21,19 @@ spec:
     signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
     issuer: https://token.actions.githubusercontent.com
   authorization:
-    fieldManager: re8ch-release/platform-root-initial-catalog-group-retire-9f363c1b
+    fieldManager: re8ch-release/platform-root-initial-catalog-group-restore
     resources:
     - core/ConfigMap
     - rbac.authorization.k8s.io/RoleBinding
     objectNames:
     - customer-catalog-image
-    - ssa-state-platform-root-initial-catalog-group-retire-9f363c1b
+    - ssa-state-platform-root-initial-catalog-group-restore
     allowClusterScoped: false
     requireExisting: false
     forceConflictObjects:
     - rbac.authorization.k8s.io/RoleBinding/payments/customer-catalog-image
   inventory:
-    digest: sha256:44ea32b5cf4f1473eb38d44f52552fed1150be48513c8b103e49fd3c92aa2b7a
+    digest: sha256:24ebf8299fc99a883b62af145372c1ca51a15559ca5a2a9a1054ec4c4fbee048
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300
