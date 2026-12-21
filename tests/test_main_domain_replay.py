@@ -134,6 +134,7 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
                 'main-operations-ui-headlamp': 'apps/Deployment/headlamp/headlamp',
                 'main-operations-ui-comfy-agent': 'apps/Deployment/comfy-agent/comfyui-amd',
                 'main-tenant-runtime-ai-operations': 'apps/Deployment/ai-operations/re8ch-cloud-platform',
+                'main-tenant-runtime-scheduler-system': 'core/ConfigMap/scheduler-system/scheduler-plugins-config',
                 'main-tenant-runtime-scheduling-system': 'apps/Deployment/scheduling-system/penrose-controller',
                 'main-tenant-runtime-tenant-infrastructure': 'apps/Deployment/tenant-infrastructure/tenant-provider-reconciler',
                 'main-tenant-runtime-platform-bootstrap-admission':
@@ -167,6 +168,7 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
         ('main-operations-ui-headlamp', 'publish', 'true', True),
         ('main-operations-ui-comfy-agent', 'publish', 'true', True),
         ('main-tenant-runtime-ai-operations', 'publish', 'true', True),
+        ('main-tenant-runtime-scheduler-system', 'publish', 'true', True),
         ('main-tenant-runtime-scheduling-system', 'publish', 'true', True),
         ('main-tenant-runtime-tenant-infrastructure', 'publish', 'true', True),
         ('main-tenant-runtime-platform-bootstrap-admission', 'publish', 'true', True),
