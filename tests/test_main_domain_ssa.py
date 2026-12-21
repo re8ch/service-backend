@@ -362,3 +362,10 @@ def test_registry_image_release_cannot_replay_catalog_recovery_or_prune():
     assert contract["authorization"]["requireExisting"] is True
     assert contract["lifecycle"]["prune"] is False
     assert contract["lifecycle"]["deletionAllowlist"] == []
+
+
+def test_penrose_keeps_platform_seeded_sources_for_migration_rollback():
+    path = ROOT / 'contracts/releases/main-domain/main-tenant-runtime-scheduling-system.yaml'
+    lifecycle = yaml.load(path.read_text(), Loader=YAML_SAFE_LOADER)['spec']['lifecycle']
+    assert lifecycle['prune'] is False
+    assert lifecycle['deletionAllowlist'] == []
