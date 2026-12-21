@@ -55,7 +55,7 @@ SIREN_PLACEMENT = 'initial-siren-placement'
 SIREN_PROOF_V2 = 'initial-siren-proof-v2'
 SIREN_POLICY_ID = 'kyverno.io/ClusterPolicy/_/audit-placement-class-contract'
 SIREN_PROOF = 'initial-siren-proof'
-CREATE_ONLY_PROFILES = set(SIREN_ACCESS) | {'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+CREATE_ONLY_PROFILES = set(SIREN_ACCESS) | {'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
     GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
     CATALOG_GUARD: ('catalog-image-guard.yaml', 'payments'),
@@ -112,6 +112,7 @@ PROFILES = {
     SIREN_PROOF_V2: ('siren-proof-v2.yaml', 'scheduler-system'),
     SIREN_PROOF: ('siren-proof.yaml', 'scheduler-system'),
     PENROSE_SOURCE: ('penrose-source.yaml', 'scheduling-system'),
+    'initial-eclipse-create': ('eclipse-create.yaml', 're8ch-default'),
     'initial-eclipse-access': ('eclipse-access.yaml', 're8ch-default'),
     'initial-tenant-workload-account': ('tenant-workload-account.yaml', 're8ch-default'),
     'initial-installation-reviewer': ('installation-reviewer.yaml', 'auth'),
@@ -177,6 +178,7 @@ EXACT_APPROVALS.update(dict.fromkeys(SIREN_CUTOVER, 'issue://re8ch/service-backe
 EXACT_APPROVALS.update(dict.fromkeys([SIREN_PLACEMENT, SIREN_PROOF_V2], 'issue://re8ch/service-backend/5588'))
 EXACT_APPROVALS[SIREN_PROOF] = 'issue://re8ch/service-backend/5584'
 EXACT_APPROVALS[PENROSE_SOURCE] = 'issue://re8ch/service-backend/5578'
+EXACT_APPROVALS['initial-eclipse-create'] = 'issue://re8ch/service-backend/5604'
 EXACT_APPROVALS['initial-eclipse-access'] = 'issue://re8ch/service-backend/5597'
 EXACT_APPROVALS['initial-tenant-workload-account'] = 'issue://re8ch/service-backend/5488'
 EXACT_APPROVALS.update(dict.fromkeys(receiver.PROFILES, 'issue://re8ch/service-backend/5175'))
@@ -712,6 +714,11 @@ def objects(profile):
         }
         if digest(canonical(docs)) != 'sha256:7fe8f22b4b0be155353947f403637b7e93d533dbcca8a3a2559dd22705aa398f':
             raise ValueError('Penrose source seed must grant only exact-name get and patch')
+    elif profile == 'initial-eclipse-create':
+        expected = {'rbac.authorization.k8s.io/Role/re8ch-default/main-delivery-products-re8ch-eclipse-create',
+                    'rbac.authorization.k8s.io/RoleBinding/re8ch-default/main-delivery-products-re8ch-eclipse-create'}
+        if digest(canonical(docs)) != 'sha256:c9c078ad1aa0e33b97a2826e923d66c217c1f632927e3972e36b5b9e45252d52':
+            raise ValueError('Eclipse named creation permissions drifted')
     elif profile == 'initial-eclipse-access':
         expected = {'core/ConfigMap/re8ch-default/ssa-state-main-delivery-products-re8ch-eclipse',
                     'rbac.authorization.k8s.io/Role/re8ch-default/main-delivery-products-re8ch-eclipse',
