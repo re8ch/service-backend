@@ -569,7 +569,7 @@ def test_retire_catalog_exact_group_after_verified_delivery(image, monkeypatch):
     profile = initial.RETIRE_GROUP
     assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == [initial.RETIRE_ID]
     assert {initial.object_identity(d) for d in initial.objects(profile)} == {
-        initial.RETIRE_ID, 'core/ConfigMap/payments/ssa-state-platform-root-initial-catalog-group-retire-r2'}
+        initial.RETIRE_ID, 'core/ConfigMap/payments/ssa-state-platform-root-initial-catalog-group-retire-9f363c1b'}
     assert next(d for d in initial.objects(profile) if d['kind']=='RoleBinding')['subjects'] == []
     monkeypatch.setattr(initial, 'verify_catalog_guard', lambda executor: None)
     release = initial.CATALOG_RELEASE
@@ -870,6 +870,13 @@ def test_placement_promotion_only_changes_audit_policy_and_never_grants_access()
     assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == [initial.SIREN_POLICY_ID]
 
 
+def test_catalog_group_receipts_follow_release_image():
+    manifest = (ROOT / 'operations/releases/customer-catalog/resources.yaml').read_text()
+    prefix = manifest.split('ghcr.io/biziops/catalog@sha256:', 1)[1][:8]
+    assert initial.RESTORE_GROUP == f'initial-catalog-group-restore-{prefix}'
+    assert initial.RETIRE_GROUP == f'initial-catalog-group-retire-{prefix}'
+
+
 def test_catalog_restore_only_existing_exact_binding():
     profile = initial.RESTORE_GROUP
     docs = initial.objects(profile)
@@ -879,7 +886,7 @@ def test_catalog_restore_only_existing_exact_binding():
     assert binding['subjects'] == [{'kind':'Group', 'apiGroup':'rbac.authorization.k8s.io',
                                     'name':'re8ch:release-executor:commerce-billing'}]
     assert initial.EXISTING_TARGETS[profile][0] == initial.RETIRE_ID
-    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5607'
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5615'
 
 
 def test_eclipse_release_is_exact_and_create_only():
