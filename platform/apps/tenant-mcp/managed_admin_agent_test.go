@@ -150,7 +150,7 @@ func TestCenturionMembershipIsLiveAndNeverAdmin(t *testing.T) {
 		allowed        bool
 	}{
 		{"re8ch", "viewer", 200, true}, {"re8ch", "viewer", 403, false}, {"re8ch", "admin", 200, false},
-		{"re8ch", "operator", 200, false}, {"admin", "viewer", 200, false}, {"", "viewer", 200, false},
+		{"re8ch", "operator", 200, true}, {"admin", "viewer", 200, false}, {"", "viewer", 200, false},
 	} {
 		control := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, tc.status, map[string]string{"tenantRef": "re8ch", "runtimeTenantRef": "re8ch", "role": tc.role, "defaultNamespace": "re8ch-default"})
@@ -158,7 +158,7 @@ func TestCenturionMembershipIsLiveAndNeverAdmin(t *testing.T) {
 		t.Setenv("TENANT_CONTROL_URL", control.URL)
 		id, err := s.authenticate(context.Background(), token, tc.selected)
 		control.Close()
-		if (err == nil) != tc.allowed || id.PlatformAdmin || err == errTenantUnassigned {
+		if (err == nil) != tc.allowed || (tc.allowed && id.Role != "viewer") || id.PlatformAdmin || err == errTenantUnassigned {
 			t.Fatalf("case %+v: %v", tc, err)
 		}
 	}

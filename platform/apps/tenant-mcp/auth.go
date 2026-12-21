@@ -305,6 +305,11 @@ func (s *server) authenticateUncoalesced(ctx context.Context, bearer, selected s
 	// tenant. The membership RPC proves the separate Admin-organization grant;
 	// the active tenant continues to scope ordinary resource operations.
 	if retiredCenturion[id.Subject] {
+		// my_tenant_runtime_contexts maps ordinary members to operator.
+		// Centurion receives only viewer capabilities on this transport.
+		if id.Role == "operator" {
+			id.Role = "viewer"
+		}
 		if !centurionMember(id) {
 			return identity{}, errors.New("Centurion membership differs")
 		}
