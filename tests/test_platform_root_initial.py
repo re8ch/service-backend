@@ -534,7 +534,7 @@ def test_catalog_guard_upgrade_is_existing_only_and_rejects_drift():
     profile = initial.GUARD_UPGRADE
     auth = initial.contract(profile)['spec']['authorization']
     assert auth['forceConflictObjects'] == [initial.GUARD_ID]
-    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5479'
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5596'
     docs = {d['kind']:d for d in initial.objects(initial.CATALOG_GUARD)}
     policy = docs['ValidatingAdmissionPolicy']
     policy['metadata'].update(uid='a3e03df4-ac8b-4c7f-b826-e582c4a735e3',resourceVersion='42')
@@ -868,3 +868,15 @@ def test_placement_promotion_only_changes_audit_policy_and_never_grants_access()
     assert policy['spec']['validationFailureAction'] == 'Audit'
     assert policy['metadata']['uid'] == '4727a7fd-c13e-4e7c-b5b0-272441ce588d'
     assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == [initial.SIREN_POLICY_ID]
+
+
+def test_catalog_restore_only_existing_exact_binding():
+    profile = initial.RESTORE_GROUP
+    docs = initial.objects(profile)
+    assert {doc['kind'] for doc in docs} == {'RoleBinding', 'ConfigMap'}
+    binding, = (doc for doc in docs if doc['kind']=='RoleBinding')
+    assert initial.object_identity(binding) == initial.RETIRE_ID
+    assert binding['subjects'] == [{'kind':'Group', 'apiGroup':'rbac.authorization.k8s.io',
+                                    'name':'re8ch:release-executor:commerce-billing'}]
+    assert initial.EXISTING_TARGETS[profile][0] == initial.RETIRE_ID
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5596'
