@@ -955,7 +955,7 @@ data:
         args:
           safeVarianceMargin: 1
           safeVarianceSensitivity: 2
-          metricProvider: {type: Prometheus, address: 'http://vmselect-re8ch-metrics.observability-system.svc.cluster.local:8481/select/0/prometheus'}
+          metricProvider: {type: Prometheus, address: 'http://vmsingle-re8ch-analytics.observability-system.svc.cluster.local:8429'}
       - name: NodeResourcesAllocatable
         args:
           mode: Most
@@ -1025,6 +1025,7 @@ data:
     HEADERS = {"Authorization": f"Bearer {TOKEN}", "Accept": "application/json"}
     GROUP = "/apis/scheduling.re8ch.com/v1alpha1"
     VM = os.getenv("VICTORIA_URL", "http://vmselect-re8ch-metrics.observability-system.svc.cluster.local:8481/select/0/prometheus")
+    ANALYTICS = os.getenv("TRIMARAN_URL", "http://vmsingle-re8ch-analytics.observability-system.svc.cluster.local:8429")
     HOLDER = os.getenv("POD_NAME", "penrose-controller")
 
     def now(): return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -1289,13 +1290,26 @@ data:
     def trimaran_nodes():
         series = []
         try:
-            for query in ("instance:node_cpu_utilisation:rate:sum", "instance:node_memory_utilisation:ratio"):
-                url = VM + "/api/v1/query?" + urllib.parse.urlencode({"query": query})
-                with urllib.request.urlopen(url, timeout=10) as response:
-                    series.append({x.get("metric", {}).get("instance") or x.get("metric", {}).get("node") for x in json.load(response).get("data", {}).get("result", [])})
-        except (OSError, TimeoutError, urllib.error.URLError, json.JSONDecodeError):
+            for metric in ("instance:node_cpu_utilisation:rate:sum", "instance:node_memory_utilisation:ratio"):
+                # A range vector preserves sample timestamps across recording gaps.
+                query = urllib.parse.urlencode({"query": metric + "[2m]"})
+                with urllib.request.urlopen(ANALYTICS + "/api/v1/query?" + query, timeout=10) as response:
+                    payload = json.load(response)
+                if payload.get("status") != "success" or payload["data"]["resultType"] != "matrix":
+                    return set()
+                nodes = set()
+                for row in payload["data"]["result"]:
+                    labels = row["metric"]
+                    node = labels.get("instance")
+                    timestamp, value = row["values"][-1]
+                    if (node and labels.get("node", node) == node
+                            and 0 <= time.time() - float(timestamp) <= 120
+                            and 0 <= float(value) < float("inf")):
+                        nodes.add(node)
+                series.append(nodes)
+        except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
             return set()
-        return set.intersection(*series) if series else set()
+        return set.intersection(*series)
 
     CAPACITY_TAINT = {"key": "scheduling.re8ch.com/capacity-window", "value": "closed", "effect": "NoSchedule"}
     SMALL_NODE_MEMORY_BYTES = 4 * 1024**3
@@ -1653,7 +1667,7 @@ data:
     if __name__ == "__main__": run()
 kind: ConfigMap
 metadata:
-  name: penrose-controller-source-52879hc8gk
+  name: penrose-controller-source-hchfkhmmg8
   namespace: scheduling-system
 ---
 apiVersion: v1
@@ -2246,6 +2260,8 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: metadata.name
+        - name: TRIMARAN_URL
+          value: http://vmsingle-re8ch-analytics.observability-system.svc.cluster.local:8429
         - name: VICTORIA_URL
           value: http://vmselect-re8ch-metrics.observability-system.svc.cluster.local:8481/select/0/prometheus
         image: docker.io/library/python@sha256:2d9aefe2fef018a7eb2c13064c89c71929800fd2e5dccdbf52ea5da5bb8d929a
@@ -2286,7 +2302,7 @@ spec:
         whenUnsatisfiable: ScheduleAnyway
       volumes:
       - configMap:
-          name: penrose-controller-source-52879hc8gk
+          name: penrose-controller-source-hchfkhmmg8
         name: source
 ---
 apiVersion: apps/v1

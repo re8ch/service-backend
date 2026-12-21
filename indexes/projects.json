@@ -424,7 +424,7 @@
   },
   {
     "catalog": "platform",
-    "commit": "2e0f0c3fae30c4a56e3ce3bc4d88c54910324f33",
+    "commit": "eae1d8f6e7466af9b43048277e4100259ce3b045",
     "id": "penrose",
     "ownership": "collaboration",
     "projectType": "kubernetes-controller",

@@ -302,4 +302,29 @@ class ScoreTests(unittest.TestCase):
     def test_trimaran_outage_does_not_block_node_projection(self, _urlopen):
         self.assertEqual(controller.trimaran_nodes(), set())
 
+
+
+class TrimaranTests(unittest.TestCase):
+    @patch.object(controller.time, "time", return_value=1000)
+    @patch.object(controller.urllib.request, "urlopen")
+    def test_analytics_requires_two_recent_series(self, fetch, _time):
+        import io
+        import json
+
+        def response(rows):
+            result = [{"metric": {"instance": node, "node": node}, "values": [[ts, value]]}
+                      for node, ts, value in rows]
+            return io.BytesIO(json.dumps({"status": "success", "data": {
+                "resultType": "matrix", "result": result}}).encode())
+
+        fetch.side_effect = [
+            response([("ok", 970, "0.4"), ("old", 800, "0.3"), ("bad", 990, "NaN")]),
+            response([(n, 990, "0.2") for n in ("ok", "old", "bad", "one")]),
+        ]
+        self.assertEqual(controller.trimaran_nodes(), {"ok"})
+        for call in fetch.call_args_list:
+            self.assertTrue(call.args[0].startswith(controller.ANALYTICS + "/api/v1/query?"))
+            self.assertIn("%5B2m%5D", call.args[0])
+
+
 if __name__ == "__main__": unittest.main()

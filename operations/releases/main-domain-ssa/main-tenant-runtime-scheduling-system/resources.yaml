@@ -26,6 +26,8 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: metadata.name
+        - name: TRIMARAN_URL
+          value: http://vmsingle-re8ch-analytics.observability-system.svc.cluster.local:8429
         - name: VICTORIA_URL
           value: http://vmselect-re8ch-metrics.observability-system.svc.cluster.local:8481/select/0/prometheus
         image: docker.io/library/python@sha256:2d9aefe2fef018a7eb2c13064c89c71929800fd2e5dccdbf52ea5da5bb8d929a
@@ -66,7 +68,7 @@ spec:
         whenUnsatisfiable: ScheduleAnyway
       volumes:
       - configMap:
-          name: penrose-controller-source-52879hc8gk
+          name: penrose-controller-source-hchfkhmmg8
         name: source
 ---
 apiVersion: v1
@@ -114,6 +116,7 @@ data:
     \ = {\"Authorization\": f\"Bearer {TOKEN}\", \"Accept\": \"application/json\"\
     }\nGROUP = \"/apis/scheduling.re8ch.com/v1alpha1\"\nVM = os.getenv(\"VICTORIA_URL\"\
     , \"http://vmselect-re8ch-metrics.observability-system.svc.cluster.local:8481/select/0/prometheus\"\
+    )\nANALYTICS = os.getenv(\"TRIMARAN_URL\", \"http://vmsingle-re8ch-analytics.observability-system.svc.cluster.local:8429\"\
     )\nHOLDER = os.getenv(\"POD_NAME\", \"penrose-controller\")\n\ndef now(): return\
     \ datetime.now(timezone.utc).isoformat().replace(\"+00:00\", \"Z\")\ndef clamp(v):\
     \ return max(0, min(100, round(v)))\ndef request(path, method=\"GET\", body=None,\
@@ -317,18 +320,26 @@ data:
     \             \"m\": 0.001}\n    for suffix, factor in units.items():\n      \
     \  if text.endswith(suffix): return float(text[:-len(suffix)]) * factor\n    return\
     \ float(text or 0)\n\ndef trimaran_nodes():\n    series = []\n    try:\n     \
-    \   for query in (\"instance:node_cpu_utilisation:rate:sum\", \"instance:node_memory_utilisation:ratio\"\
-    ):\n            url = VM + \"/api/v1/query?\" + urllib.parse.urlencode({\"query\"\
-    : query})\n            with urllib.request.urlopen(url, timeout=10) as response:\n\
-    \                series.append({x.get(\"metric\", {}).get(\"instance\") or x.get(\"\
-    metric\", {}).get(\"node\") for x in json.load(response).get(\"data\", {}).get(\"\
-    result\", [])})\n    except (OSError, TimeoutError, urllib.error.URLError, json.JSONDecodeError):\n\
-    \        return set()\n    return set.intersection(*series) if series else set()\n\
-    \nCAPACITY_TAINT = {\"key\": \"scheduling.re8ch.com/capacity-window\", \"value\"\
-    : \"closed\", \"effect\": \"NoSchedule\"}\nSMALL_NODE_MEMORY_BYTES = 4 * 1024**3\n\
-    SMALL_NODE_POD_LIMIT = 20\nSMALL_NODE_DEFAULT_CPU = 0.1\nSMALL_NODE_DEFAULT_MEMORY\
-    \ = 128 * 1024**2\nCEPH_QUORUM_BRIDGE_LABEL = \"storage.re8ch.com/ceph-pilot\"\
-    \nCAPACITY_PATHS = (\"/\", \"/var/lib/kubelet\", \"/var/lib/containerd\", \"/var/lib/rancher/k3s/agent/containerd\"\
+    \   for metric in (\"instance:node_cpu_utilisation:rate:sum\", \"instance:node_memory_utilisation:ratio\"\
+    ):\n            # A range vector preserves sample timestamps across recording\
+    \ gaps.\n            query = urllib.parse.urlencode({\"query\": metric + \"[2m]\"\
+    })\n            with urllib.request.urlopen(ANALYTICS + \"/api/v1/query?\" + query,\
+    \ timeout=10) as response:\n                payload = json.load(response)\n  \
+    \          if payload.get(\"status\") != \"success\" or payload[\"data\"][\"resultType\"\
+    ] != \"matrix\":\n                return set()\n            nodes = set()\n  \
+    \          for row in payload[\"data\"][\"result\"]:\n                labels =\
+    \ row[\"metric\"]\n                node = labels.get(\"instance\")\n         \
+    \       timestamp, value = row[\"values\"][-1]\n                if (node and labels.get(\"\
+    node\", node) == node\n                        and 0 <= time.time() - float(timestamp)\
+    \ <= 120\n                        and 0 <= float(value) < float(\"inf\")):\n \
+    \                   nodes.add(node)\n            series.append(nodes)\n    except\
+    \ (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):\n  \
+    \      return set()\n    return set.intersection(*series)\n\nCAPACITY_TAINT =\
+    \ {\"key\": \"scheduling.re8ch.com/capacity-window\", \"value\": \"closed\", \"\
+    effect\": \"NoSchedule\"}\nSMALL_NODE_MEMORY_BYTES = 4 * 1024**3\nSMALL_NODE_POD_LIMIT\
+    \ = 20\nSMALL_NODE_DEFAULT_CPU = 0.1\nSMALL_NODE_DEFAULT_MEMORY = 128 * 1024**2\n\
+    CEPH_QUORUM_BRIDGE_LABEL = \"storage.re8ch.com/ceph-pilot\"\nCAPACITY_PATHS =\
+    \ (\"/\", \"/var/lib/kubelet\", \"/var/lib/containerd\", \"/var/lib/rancher/k3s/agent/containerd\"\
     )\n\ndef metric_rows(query, max_age=300):\n    \"\"\"Return only recent samples;\
     \ a missing series is never free capacity.\"\"\"\n    url = VM + \"/api/v1/query?\"\
     \ + urllib.parse.urlencode({\"query\": query})\n    with urllib.request.urlopen(url,\
@@ -650,7 +661,7 @@ data:
     , \"60\")))\n\nif __name__ == \"__main__\": run()\n"
 kind: ConfigMap
 metadata:
-  name: penrose-controller-source-52879hc8gk
+  name: penrose-controller-source-hchfkhmmg8
   namespace: scheduling-system
 ---
 apiVersion: v1

@@ -12,6 +12,7 @@ CTX = ssl.create_default_context(cafile=SA + "/ca.crt") if os.path.exists(SA + "
 HEADERS = {"Authorization": f"Bearer {TOKEN}", "Accept": "application/json"}
 GROUP = "/apis/scheduling.re8ch.com/v1alpha1"
 VM = os.getenv("VICTORIA_URL", "http://vmselect-re8ch-metrics.observability-system.svc.cluster.local:8481/select/0/prometheus")
+ANALYTICS = os.getenv("TRIMARAN_URL", "http://vmsingle-re8ch-analytics.observability-system.svc.cluster.local:8429")
 HOLDER = os.getenv("POD_NAME", "penrose-controller")
 
 def now(): return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -276,13 +277,26 @@ def memory(value="0"):
 def trimaran_nodes():
     series = []
     try:
-        for query in ("instance:node_cpu_utilisation:rate:sum", "instance:node_memory_utilisation:ratio"):
-            url = VM + "/api/v1/query?" + urllib.parse.urlencode({"query": query})
-            with urllib.request.urlopen(url, timeout=10) as response:
-                series.append({x.get("metric", {}).get("instance") or x.get("metric", {}).get("node") for x in json.load(response).get("data", {}).get("result", [])})
-    except (OSError, TimeoutError, urllib.error.URLError, json.JSONDecodeError):
+        for metric in ("instance:node_cpu_utilisation:rate:sum", "instance:node_memory_utilisation:ratio"):
+            # A range vector preserves sample timestamps across recording gaps.
+            query = urllib.parse.urlencode({"query": metric + "[2m]"})
+            with urllib.request.urlopen(ANALYTICS + "/api/v1/query?" + query, timeout=10) as response:
+                payload = json.load(response)
+            if payload.get("status") != "success" or payload["data"]["resultType"] != "matrix":
+                return set()
+            nodes = set()
+            for row in payload["data"]["result"]:
+                labels = row["metric"]
+                node = labels.get("instance")
+                timestamp, value = row["values"][-1]
+                if (node and labels.get("node", node) == node
+                        and 0 <= time.time() - float(timestamp) <= 120
+                        and 0 <= float(value) < float("inf")):
+                    nodes.add(node)
+            series.append(nodes)
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
         return set()
-    return set.intersection(*series) if series else set()
+    return set.intersection(*series)
 
 CAPACITY_TAINT = {"key": "scheduling.re8ch.com/capacity-window", "value": "closed", "effect": "NoSchedule"}
 SMALL_NODE_MEMORY_BYTES = 4 * 1024**3

@@ -80,6 +80,7 @@ spec:
         - {name: RECONCILE_SECONDS, value: '60'}
         - name: POD_NAME
           valueFrom: {fieldRef: {fieldPath: metadata.name}}
+        - {name: TRIMARAN_URL, value: 'http://vmsingle-re8ch-analytics.observability-system.svc.cluster.local:8429'}
         - {name: VICTORIA_URL, value: 'http://vmselect-re8ch-metrics.observability-system.svc.cluster.local:8481/select/0/prometheus'}
         resources: {requests: {cpu: 25m, memory: 512Mi}, limits: {cpu: 250m, memory: 1536Mi}}
         securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true, runAsUser: 65532, capabilities: {drop: [ALL]}}
