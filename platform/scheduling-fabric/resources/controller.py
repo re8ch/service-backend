@@ -12,6 +12,7 @@ CTX = ssl.create_default_context(cafile=SA + "/ca.crt") if os.path.exists(SA + "
 HEADERS = {"Authorization": f"Bearer {TOKEN}", "Accept": "application/json"}
 GROUP = "/apis/scheduling.re8ch.com/v1alpha1"
 VM = os.getenv("VICTORIA_URL", "http://vmselect-re8ch-metrics.observability-system.svc.cluster.local:8481/select/0/prometheus")
+ANALYTICS = os.getenv("TRIMARAN_URL", "http://vmsingle-re8ch-analytics.observability-system.svc.cluster.local:8429")
 HOLDER = os.getenv("POD_NAME", "penrose-controller")
 
 def now(): return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -276,13 +277,26 @@ def memory(value="0"):
 def trimaran_nodes():
     series = []
     try:
-        for query in ("instance:node_cpu_utilisation:rate:sum", "instance:node_memory_utilisation:ratio"):
-            url = VM + "/api/v1/query?" + urllib.parse.urlencode({"query": query})
-            with urllib.request.urlopen(url, timeout=10) as response:
-                series.append({x.get("metric", {}).get("instance") or x.get("metric", {}).get("node") for x in json.load(response).get("data", {}).get("result", [])})
-    except (OSError, TimeoutError, urllib.error.URLError, json.JSONDecodeError):
+        for metric in ("instance:node_cpu_utilisation:rate:sum", "instance:node_memory_utilisation:ratio"):
+            # A range vector preserves sample timestamps across recording gaps.
+            query = urllib.parse.urlencode({"query": metric + "[2m]"})
+            with urllib.request.urlopen(ANALYTICS + "/api/v1/query?" + query, timeout=10) as response:
+                payload = json.load(response)
+            if payload.get("status") != "success" or payload["data"]["resultType"] != "matrix":
+                return set()
+            nodes = set()
+            for row in payload["data"]["result"]:
+                labels = row["metric"]
+                node = labels.get("instance")
+                timestamp, value = row["values"][-1]
+                if (node and labels.get("node", node) == node
+                        and 0 <= time.time() - float(timestamp) <= 120
+                        and 0 <= float(value) < float("inf")):
+                    nodes.add(node)
+            series.append(nodes)
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
         return set()
-    return set.intersection(*series) if series else set()
+    return set.intersection(*series)
 
 CAPACITY_TAINT = {"key": "scheduling.re8ch.com/capacity-window", "value": "closed", "effect": "NoSchedule"}
 SMALL_NODE_MEMORY_BYTES = 4 * 1024**3
@@ -334,7 +348,7 @@ def capacity_measurements():
             result.setdefault(node, {})["cpuRatio"] = value
     return result
 
-def capacity_window(node, measurement, reservations=None, previously_closed=False):
+def capacity_window(node, measurement, reservations=None, previously_closed=False, *, migration=False):
     """Choose a new-allocation window from host headroom and Kubernetes limits."""
     conditions = {c.get("type"): c.get("status") for c in node.get("status", {}).get("conditions", [])}
     if conditions.get("Ready") != "True":
@@ -350,6 +364,7 @@ def capacity_window(node, measurement, reservations=None, previously_closed=Fals
     if not relevant or "memoryTotal" not in measurement or "memoryAvailable" not in measurement or "cpuRatio" not in measurement:
         return "unknown", ["capacity-telemetry-missing"]
     reasons = []
+    critical = False
     for identity, values in relevant.items():
         size, available = values.get("size", 0), values.get("available")
         if size <= 0 or available is None or "readonly" not in values or "deviceError" not in values:
@@ -357,6 +372,8 @@ def capacity_window(node, measurement, reservations=None, previously_closed=Fals
         if values["readonly"] or values["deviceError"]:
             reasons.append("filesystem-error:" + identity[0])
         limit = max(size * (0.20 if previously_closed else 0.15), (10 if previously_closed else 5) * 1024**3)
+        if migration and available < max(size * (0.12 if previously_closed else 0.10), 5 * 1024**3):
+            critical = True
         if available < limit:
             reasons.append("filesystem-low:" + identity[0])
         files, free = values.get("files"), values.get("filesFree")
@@ -387,6 +404,11 @@ def capacity_window(node, measurement, reservations=None, previously_closed=Fals
     for pressure in ("DiskPressure", "MemoryPressure", "PIDPressure"):
         if conditions.get(pressure) == "True":
             reasons.append(pressure)
+    if migration:
+        advisory = ("cpu-saturated", "requests-high:", "filesystem-low:", "memory-low")
+        critical |= measurement["memoryAvailable"] < max(memory_total * 0.05, 256 * 1024**2)
+        if not critical and all(reason.startswith(advisory) for reason in reasons):
+            return "open", reasons
     return ("closed" if reasons else "open"), reasons
 
 def reconcile_capacity_windows(nodes):
@@ -439,7 +461,8 @@ def reconcile_capacity_windows(nodes):
             continue
         taints = node.get("spec", {}).get("taints", [])
         owned = any(t.get("key") == CAPACITY_TAINT["key"] for t in taints)
-        state, reasons = capacity_window(node, measurements.get(name, {}), reservations.get(name), owned)
+        state, reasons = capacity_window(node, measurements.get(name, {}), reservations.get(name), owned,
+                                         migration=os.getenv("PENROSE_CAPACITY_MODE") == "migration")
         labels = {"scheduling.re8ch.com/capacity-window": state}
         annotations = {"scheduling.re8ch.com/capacity-reasons": ",".join(reasons)[:240]}
         if (metadata.get("labels", {}).get("scheduling.re8ch.com/capacity-window") != state

@@ -819,3 +819,13 @@ def test_centurion_rpc_refresh_only_uses_prior_workloads(monkeypatch):
     live['spec']['template']['spec']['initContainers'][0]['image'] = 'other'
     with pytest.raises(ValueError, match='image drift'):
         executor.apply(targets, 'test', True)
+
+
+def test_penrose_seed_only_authorizes_tracked_source():
+    profile = initial.PENROSE_SOURCE
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
+    role = next(item for item in initial.objects(profile) if item['kind'] == 'Role')
+    assert role['rules'] == [{'apiGroups': [''], 'resources': ['configmaps'],
+                              'resourceNames': ['penrose-controller-source-ch24t77mm4'],
+                              'verbs': ['get', 'patch']}]

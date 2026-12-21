@@ -223,7 +223,7 @@ modules:
     dependencies: []
     repository: https://github.com/re8ch-observability/observable-website.git
   penrose:
-    commit: 2e0f0c3fae30c4a56e3ce3bc4d88c54910324f33
+    commit: b3c88f6949704b599847b2cf3525b104ae72fe8c
     defaultBranch: main
     dependencies: []
     repository: https://github.com/siren-observer/penrose.git

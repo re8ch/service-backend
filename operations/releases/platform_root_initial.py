@@ -38,7 +38,8 @@ CENTURION_IMAGE = 'initial-centurion-image'
 CENTURION_RPC = 'initial-centurion-rpc'
 CENTURION_GENERATION = {CENTURION_IMAGE: 1, CENTURION_PROXY: 2, CENTURION_RPC: 3}
 CENTURION = 'initial-centurion-r640'
-CREATE_ONLY_PROFILES = {CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+PENROSE_SOURCE = "initial-penrose-source"
+CREATE_ONLY_PROFILES = {PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
     GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
     CATALOG_GUARD: ('catalog-image-guard.yaml', 'payments'),
@@ -82,6 +83,7 @@ PROFILES = {
     CENTURION_RPC: ('centurion-rpc.json', 're8ch-centurion'),
     CENTURION_IMAGE: ('centurion-image.json', 're8ch-centurion'),
     CENTURION: ('centurion-r640.yaml', 're8ch-centurion'),
+    PENROSE_SOURCE: ('penrose-source.yaml', 'scheduling-system'),
     'initial-tenant-workload-account': ('tenant-workload-account.yaml', 're8ch-default'),
     'initial-installation-reviewer': ('installation-reviewer.yaml', 'auth'),
     'initial-agent-event-route-state': ('agent-event-route-state.yaml', 'tenant-infrastructure'),
@@ -140,6 +142,7 @@ EXACT_APPROVALS[CENTURION_PROXY] = 'issue://re8ch/service-backend/5547'
 EXACT_APPROVALS[CENTURION_RPC] = 'issue://re8ch/service-backend/5557'
 EXACT_APPROVALS[CENTURION_IMAGE] = 'issue://re8ch/service-backend/5545'
 EXACT_APPROVALS[CENTURION] = 'issue://re8ch/service-backend/5539'
+EXACT_APPROVALS[PENROSE_SOURCE] = 'issue://re8ch/service-backend/5569'
 EXACT_APPROVALS['initial-tenant-workload-account'] = 'issue://re8ch/service-backend/5488'
 EXACT_APPROVALS.update(dict.fromkeys(receiver.PROFILES, 'issue://re8ch/service-backend/5175'))
 EXACT_APPROVALS.update({name: 'issue://re8ch/service-backend/4665' for name in RUNTIME_PROFILES})
@@ -608,6 +611,14 @@ def objects(profile):
                     for kind in ('core/ServiceAccount', 'core/Service', 'apps/StatefulSet')}
         if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:8231a16826c85a824f9f1ed1784957223107ca1235c5741d5171d7808417e61e':
             raise ValueError('Centurion acceptance inventory changed')
+    elif profile == PENROSE_SOURCE:
+        expected = {
+            'core/ConfigMap/scheduling-system/penrose-controller-source-ch24t77mm4',
+            'rbac.authorization.k8s.io/Role/scheduling-system/penrose-source-ch24t77mm4',
+            'rbac.authorization.k8s.io/RoleBinding/scheduling-system/penrose-source-ch24t77mm4',
+        }
+        if digest(canonical(docs)) != 'sha256:74c30c213bb1ecf799f225bf70ed4d4ae41a9d92f95a2922d7345f20298f1b9d':
+            raise ValueError('Penrose source seed must grant only exact-name get and patch')
     elif profile == 'initial-tenant-workload-account':
         expected = {'core/ServiceAccount/re8ch-default/tenant-workload'}
         if docs != [{'apiVersion': 'v1', 'kind': 'ServiceAccount',
@@ -733,6 +744,8 @@ def contract(profile):
         'inventory':{'digest':digest(canonical([object_identity(d) for d in docs]))},
         'lifecycle':{'prune':False,'healthTimeoutSeconds':300,'protectedKinds':['Namespace','Secret','PersistentVolumeClaim'],
                      'deletionAllowlist':[]}}}
+    if profile == PENROSE_SOURCE:
+        result['spec']['authorization']['forceConflictObjects'] = []
     if profile in CENTURION_GENERATION:
         result['spec']['authorization']['forceConflictObjects'] = [
             object_identity(d) for d in docs if d['kind'] == 'StatefulSet']

@@ -142,6 +142,8 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
         contract = yaml.safe_load(path.read_text())
         allowed = contract['spec']['authorization'].get('forceConflictObjects', [])
         expected_objects = ([expected[path.stem]] if path.stem in expected else [])
+        if path.stem == 'main-tenant-runtime-scheduling-system':
+            expected_objects.append('core/ConfigMap/scheduling-system/penrose-controller-source-ch24t77mm4')
         if path.stem == 'main-operations-ui-headlamp':
             expected_objects.append('core/ConfigMap/headlamp/headlamp-public-edge-v033-mb4t89f2c6')
         if path.stem == 'main-operations-ui-comfy-agent':
@@ -178,6 +180,8 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
         assert (result.returncode == 0) == success
         if success and enabled == 'true':
             expected_args = ['--action', 'force-reconcile', '--force-object', expected[release]]
+            if release == 'main-tenant-runtime-scheduling-system':
+                expected_args += ['--force-object', 'core/ConfigMap/scheduling-system/penrose-controller-source-ch24t77mm4']
             if release == 'main-operations-ui-headlamp':
                 expected_args += ['--force-object', 'core/ConfigMap/headlamp/headlamp-public-edge-v033-mb4t89f2c6']
             if release == 'main-operations-ui-comfy-agent':
