@@ -843,7 +843,7 @@ def contract(profile):
         'inventory':{'digest':digest(canonical([object_identity(d) for d in docs]))},
         'lifecycle':{'prune':False,'healthTimeoutSeconds':300,'protectedKinds':['Namespace','Secret','PersistentVolumeClaim'],
                      'deletionAllowlist':[]}}}
-    if profile in {PENROSE_SOURCE, SIREN_CONTROLLER} or profile in SIREN_ACCESS:
+    if profile in CREATE_ONLY_PROFILES:
         result['spec']['authorization']['forceConflictObjects'] = []
     if profile in CENTURION_GENERATION:
         result['spec']['authorization']['forceConflictObjects'] = [
