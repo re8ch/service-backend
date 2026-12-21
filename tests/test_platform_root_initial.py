@@ -845,6 +845,21 @@ def test_centurion_owner_access_has_no_storage_or_delete_permissions():
     assert not initial.contract('initial-centurion-owner-access')['spec']['authorization']['forceConflictObjects']
 
 
+@pytest.mark.parametrize('profile', sorted(initial.SIREN_CUTOVER))
+def test_siren_cutover_preserves_read_access_without_unrelated_grants(profile):
+    docs = initial.objects(profile)
+    roles = [d for d in docs if d['kind'] == 'Role']
+    assert roles
+    force = initial.contract(profile)['spec']['authorization']['forceConflictObjects']
+    if profile == initial.SIREN_CONTROLLER:
+        assert profile in initial.CREATE_ONLY_PROFILES and not force
+        assert roles[0]['rules'][0]['resourceNames'] == ['siren-controller-source']
+        assert roles[0]['rules'][0]['verbs'] == ['get', 'patch']
+    else:
+        assert set(force) == {initial.object_identity(d) for d in roles}
+        assert all(d['metadata']['uid'] and all(r['verbs'] == ['get'] for r in d['rules']) for d in roles)
+
+
 def test_placement_promotion_only_changes_audit_policy_and_never_grants_access():
     profile = initial.SIREN_PLACEMENT
     objects = initial.objects(profile)
