@@ -32,7 +32,7 @@ def test_malformed_artifact_cannot_be_healthy(tmp_path):
 
 def test_rollback_does_not_mean_target_recovered(tmp_path):
     report(tmp_path, 'rolled-back')
-    assert module.summarize(tmp_path, 'success')['state'] == 'Failed'
+    assert module.summarize(tmp_path, 'success')['state'] == 'Degraded'
 
 
 def test_runtime_health_and_workflow_must_both_pass(tmp_path):
@@ -62,6 +62,8 @@ def test_authorized_node_warning_stays_visible_in_project(tmp_path):
     p.write_text(json.dumps(value))
     evidence = module.summarize(tmp_path, 'success')
     assert evidence['state'] == 'Degraded'
+    siren = module.summarize(tmp_path, 'success', source='siren-observer/observability-gitops')
+    assert siren['resources'] == 'Healthy'
     assert evidence['reports'][0]['warning'].startswith('Warning:')
 
 
@@ -70,3 +72,20 @@ def test_applied_result_uses_separate_health_observation(tmp_path):
     assert module.summarize(tmp_path, 'success')['state'] == 'Degraded'
     report(tmp_path, 'applied', 'healthy')
     assert module.summarize(tmp_path, 'success')['state'] == 'Healthy'
+
+
+def test_drift_is_visible_without_failing_the_checker(tmp_path):
+    report(tmp_path)
+    (tmp_path / 'selection.json').write_text(json.dumps({
+        'customer': 're8ch', 'eligible': ['example'], 'excluded': {'other': 'degraded: inventory changed'}}))
+    summary = module.summarize(tmp_path, 'success')
+    assert summary['state'] == 'Degraded'
+    assert summary['excluded'] == {'other': 'inventory drift'}
+    assert summary['counts'] == {'healthy': 1}
+
+
+def test_execution_failure_does_not_discard_resource_state(tmp_path):
+    report(tmp_path, 'blocked')
+    summary = module.summarize(tmp_path, 'failure')
+    assert summary['state'] == 'Failed'
+    assert summary['resources'] == 'Degraded'
