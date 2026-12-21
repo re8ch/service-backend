@@ -36,5 +36,26 @@ only public payload. Validate candidate payloads with:
 python operations/public-evidence/validate.py evidence.yaml
 ```
 
+## Live anonymized views
+
+The owner decided on 2026-12-21 that anonymous visitors to the Siren site see
+real-time telemetry, not a delayed projection. `spec.liveAnonymized` is that one
+exception and it is narrow:
+
+- Only the origins it lists, and only the provider's own cluster. Customer
+  tenant telemetry is never served this way.
+- Every node, namespace, workload, pod, job and exporter name becomes
+  `h:` + hex of `HMAC-SHA256(epoch_key, scope || real_id)`, at least 64 bits. The
+  key lives in a cluster Secret and rotates at least every 31 days, so a handle
+  is stable across views within an epoch and unlinkable across epochs.
+- Label keys come from a fixed list. IPs, emails and UUIDs are rejected
+  anywhere in the payload. Logs, traces, request content and raw label sets are
+  never served.
+- Validate a payload with `validate.py --live view.json`.
+
+Trade-off accepted with this class: outage timing and the shape of incidents
+become public as they happen, and the number of entities of each kind is
+visible. Signed-in viewers see real names through the authenticated path.
+
 Runtime control and incident response always use the private witness, never a
 delayed, bucketed or privacy-noised public projection.

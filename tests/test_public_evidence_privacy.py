@@ -79,3 +79,56 @@ def test_policy_covers_every_public_surface_and_private_witness_class():
     assert policy["aggregation"]["minimumCohortSize"] == 5
     assert policy["commitment"]["minimumNonceBytes"] >= 32
     assert policy["privateWitness"]["rawEvidenceStore"] == "approved-restricted-system"
+
+
+def live_view():
+    return {
+        "version": 1,
+        "evidenceClass": "live-anonymized",
+        "origin": "https://srn.observer",
+        "scope": "provider-cluster",
+        "handleEpoch": "2026-12",
+        "view": "triage",
+        "generatedAt": "2026-12-21T13:00:00Z",
+        "window": {"start": 1797850000, "end": 1797857200, "stepSeconds": 60},
+        "series": [
+            {"metric": "node_ready", "labels": {"kind": "node", "subject": "h:" + "a" * 16}, "values": [[1797857200, 1]]},
+            {"metric": "alerts_firing", "labels": {"kind": "alert", "alertname": "Re8chScrapeTargetDown", "severity": "warning"}, "value": 22},
+        ],
+    }
+
+
+def test_live_view_is_accepted():
+    MODULE.validate_live_view(live_view())
+
+
+@pytest.mark.parametrize(
+    ("mutate", "reason"),
+    [
+        (lambda v: v["series"][0]["labels"].update(node="r640"), "label-not-allowed"),
+        (lambda v: v["series"][0]["labels"].update(subject="h:" + "a" * 8), "schema-invalid"),
+        (lambda v: v["series"][0]["labels"].update(alertname="10.68.8.53:9100"), "forbidden-value:ipv4"),
+        (lambda v: v.update(origin="https://example.com"), "origin-not-allowed"),
+        (lambda v: v.update(scope="customer"), "schema-invalid"),
+        (lambda v: v["series"].append({"metric": "x", "labels": {}, "namespace": "kube-system"}), "schema-invalid"),
+    ],
+)
+def test_live_view_rejects_names_addresses_and_other_scopes(mutate, reason):
+    candidate = live_view()
+    mutate(candidate)
+    with pytest.raises(MODULE.EvidenceError, match=reason):
+        MODULE.validate_live_view(candidate)
+
+
+def test_live_class_keeps_handles_keyed_and_rotating():
+    policy = yaml.safe_load(
+        (ROOT / "contracts/public-evidence-privacy/policy.yaml").read_text()
+    )["spec"]
+    live = policy["liveAnonymized"]
+    assert live["subjectHandle"]["algorithm"] == "hmac-sha256"
+    assert live["subjectHandle"]["maximumEpochDays"] <= 31
+    assert live["subjectHandle"]["minimumHandleBits"] >= 64
+    assert live["scope"] == "provider-cluster"
+    assert {"customer-telemetry", "logs", "traces", "handle-key"} <= set(live["forbiddenPayloadClasses"])
+    # The delayed envelope for every other public surface is unchanged.
+    assert policy["aggregation"]["minimumPublicationDelayHours"] == 24
