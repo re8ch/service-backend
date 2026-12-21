@@ -383,6 +383,14 @@
         "dockerfile": {
           "type": "string"
         },
+        "files": {
+          "type": "object",
+          "maxProperties": 128,
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Inline UTF-8 source tree including Dockerfile, up to 64 KiB. Omit context and revision. Defaults to the sole verified build-push robot."
+        },
         "idempotency_key": {
           "type": "string"
         },
