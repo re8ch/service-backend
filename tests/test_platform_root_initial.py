@@ -21,7 +21,7 @@ def test_fixed_initial_profile_roundtrip(profile, tmp_path):
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-siren-placement','initial-catalog-image-guard-r3','initial-catalog-image-guard','initial-pillars-identity','initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-siren-placement','initial-catalog-image-guard-r4','initial-catalog-image-guard','initial-pillars-identity','initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -898,6 +898,23 @@ def test_eclipse_release_is_exact_and_create_only():
         assert rule['resourceNames'] == (['ssa-state-main-delivery-products-re8ch-eclipse']
                                          if rule['resources'] == ['configmaps'] else ['eclipse-smoke'])
 
+
+@pytest.mark.parametrize("profile", [initial.RESTORE_GROUP, initial.RETIRE_GROUP])
+def test_catalog_group_executor_rechecks_exact_subjects(profile, monkeypatch):
+    executor = initial.Executor()
+    executor.initial_profile = profile
+    executor.catalog_delivery = {"operation": "verified"}
+    def verify(client, after):
+        assert client is executor and after == (profile == initial.RESTORE_GROUP)
+        return {"uid": "current", "resourceVersion": "42"}, executor.catalog_delivery
+    monkeypatch.setattr(initial, "catalog_retirement", verify)
+    monkeypatch.setattr(initial.SharedExecutor, "apply", lambda self, items, *args: items)
+    binding, = (d for d in initial.objects(profile) if d["kind"] == "RoleBinding")
+    guarded, = executor.apply([binding], "fixed", True, {initial.RETIRE_ID}, False)
+    assert guarded["metadata"]["resourceVersion"] == "42"
+    binding["subjects"] = [{"kind": "Group", "name": "other"}]
+    with pytest.raises(ValueError, match="unexpected Catalog"):
+        executor.apply([binding], "fixed", True, {initial.RETIRE_ID}, False)
 
 @pytest.mark.parametrize("profile", sorted(initial.CREATE_ONLY_PROFILES))
 def test_atomic_seed_never_requests_force(profile):

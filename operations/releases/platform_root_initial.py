@@ -29,7 +29,7 @@ CERT_ID = 'cert-manager.io/Certificate/tenant-infrastructure/eighti-invocation'
 RESTORE_GROUP = 'initial-catalog-group-restore'
 RETIRE_GROUP = 'initial-catalog-group-retire-r2'
 RETIRE_ID = 'rbac.authorization.k8s.io/RoleBinding/payments/customer-catalog-image'
-GUARD_UPGRADE = 'initial-catalog-image-guard-r3'
+GUARD_UPGRADE = 'initial-catalog-image-guard-r4'
 GUARD_ID = 'admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/re8ch-customer-catalog-image'
 CATALOG_GUARD = 'initial-catalog-image-guard'
 CATALOG_IMAGE = 'initial-customer-catalog-access'
@@ -376,11 +376,11 @@ class Executor(SharedExecutor):
                         item['metadata'].update(invocation_version(self))
                     elif profile in {RESTORE_GROUP, RETIRE_GROUP}:
                         version, delivery = catalog_retirement(self, after=profile == RESTORE_GROUP)
-                        if delivery != self.catalog_delivery or item.get('subjects') != next(d for d in objects(profile) if d['kind']=='RoleBinding')['subjects'] or item['roleRef'] != {'apiGroup':'rbac.authorization.k8s.io','kind':'Role','name':'customer-catalog-image'}:
+                        if delivery != self.catalog_delivery or item.get('subjects') != catalog_binding_subjects(profile) or item['roleRef'] != {'apiGroup':'rbac.authorization.k8s.io','kind':'Role','name':'customer-catalog-image'}:
                             raise ValueError('unexpected Catalog retirement request')
                         item['metadata'].update(version)
                     elif profile == GUARD_UPGRADE:
-                        if digest(canonical(item['spec'])) != 'sha256:580c28a385f8b7a5c2bb5372a3459df8a5d59f0dd499141ce4fcae637fda7423':
+                        if digest(canonical(item['spec'])) != 'sha256:301bf59eb3c86892cea8ee611ced600a022c2ffbbfef0ce0c9cc1a41881f996a':
                             raise ValueError('unexpected guard destination')
                         item['metadata'].update(catalog_guard_version(self))
                     elif profile in {'initial-identity-cli-access','initial-user-hub-access'}:
@@ -490,7 +490,7 @@ def objects(profile):
     elif profile in {GUARD_UPGRADE, CATALOG_GUARD}:
         expected = {'admissionregistration.k8s.io/'+kind+'/_/re8ch-customer-catalog-image'
                     for kind in ('ValidatingAdmissionPolicy','ValidatingAdmissionPolicyBinding')}
-        if digest(canonical(docs)) != 'sha256:0cdc2df9a5c41865d87a280125de32b181da66d24cfbfd9b299565f74ad453ec':
+        if digest(canonical(docs)) != 'sha256:2b2a43f4d28d942958333212ca6172125bea153fae4dbe9b0b0bfe268397460d':
             raise ValueError('customer catalog image admission differs from reviewed constraints')
         if profile == GUARD_UPGRADE:
             docs = [d for d in docs if d['kind'] == 'ValidatingAdmissionPolicy']
@@ -936,6 +936,10 @@ def owner_target(executor):
             'actor':identity['username'],'credentialDigest':OWNER_CREDENTIAL}
 
 
+def catalog_binding_subjects(profile):
+    return next(d['subjects'] for d in objects(profile) if d['kind'] == 'RoleBinding')
+
+
 def catalog_guard_version(executor):
     # Recheck immediately before each SSA. Bind the write to this exact read.
     for d in objects(CATALOG_GUARD):
@@ -953,7 +957,7 @@ def catalog_guard_version(executor):
             if (meta['uid'] != 'a3e03df4-ac8b-4c7f-b826-e582c4a735e3' or not meta.get('resourceVersion')
                     or digest(canonical(live['spec'])) not in {
                         'sha256:580c28a385f8b7a5c2bb5372a3459df8a5d59f0dd499141ce4fcae637fda7423',
-                        'sha256:968ebe78bf54a369c5ae08facf5a50b10270b43586b5091719388f3954e46225'}):
+                        'sha256:301bf59eb3c86892cea8ee611ced600a022c2ffbbfef0ce0c9cc1a41881f996a'}):
                 raise ValueError('catalog guard identity or spec drift')
             observed = {'uid':meta['uid'], 'resourceVersion':meta['resourceVersion']}
     return observed
@@ -962,7 +966,7 @@ def catalog_guard_version(executor):
 CATALOG_RELEASE = 'main-commerce-billing-customer-catalog'
 CATALOG_IMAGES = {
     'ghcr.io/biziops/catalog@sha256:38d0f6aca5c1a8d1c62ecd84c96bff8d043e1f807b4a8eed5d9544b3290663c1',
-    'ghcr.io/biziops/catalog@sha256:7676f00c4d4b39dfb2b23bf00305f2afb4a69acce056c2dc2cb0552c65fb01c0',
+    'ghcr.io/biziops/catalog@sha256:7dfb927aff502afd66da64892d098fa34476f3b49360f8f5d8cbb3276e03c6d4',
 }
 
 
