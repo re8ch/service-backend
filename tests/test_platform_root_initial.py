@@ -827,5 +827,5 @@ def test_penrose_seed_only_authorizes_tracked_source():
     assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
     role = next(item for item in initial.objects(profile) if item['kind'] == 'Role')
     assert role['rules'] == [{'apiGroups': [''], 'resources': ['configmaps'],
-                              'resourceNames': ['penrose-controller-source-ch24t77mm4'],
+                              'resourceNames': ['penrose-controller-source-g84b7f4526'],
                               'verbs': ['get', 'patch']}]
