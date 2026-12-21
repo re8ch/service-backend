@@ -229,7 +229,10 @@ def compile_outputs() -> dict[Path, str]:
         profile = profiles[domain]
         # The reconciler is an existing Deployment managed here only for its image.
         image_only = (domain, namespace) == ("tenant-runtime", "tenant-infrastructure")
-        prune = not cluster and not image_only and (domain, namespace) not in retained_rbac_namespaces
+        # Keep platform-seeded source revisions available for migration rollback.
+        retain_penrose = (domain, namespace) == ("tenant-runtime", "scheduling-system")
+        prune = (not cluster and not image_only and not retain_penrose
+                 and (domain, namespace) not in retained_rbac_namespaces)
         items.sort(key=identity)
         name = release_name(domain, partition)
         retirement_refs = retirements.get(name, [])

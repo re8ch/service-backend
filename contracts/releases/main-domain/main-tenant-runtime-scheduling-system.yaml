@@ -38,7 +38,7 @@ spec:
   inventory:
     digest: sha256:316a6a192e1b7fa53ac78e894641fc43c8d1b6d602686eccf3e73b65de1165dc
   lifecycle:
-    prune: true
+    prune: false
     healthTimeoutSeconds: 300
     protectedKinds:
     - Namespace
@@ -46,9 +46,4 @@ spec:
     - PersistentVolume
     - PersistentVolumeClaim
     - StorageClass
-    deletionAllowlist:
-    - apps/Deployment/scheduling-system/penrose-controller
-    - core/ConfigMap/scheduling-system/node-reservation-profiles
-    - core/ConfigMap/scheduling-system/penrose-controller-source-g84b7f4526
-    - core/ServiceAccount/scheduling-system/penrose-controller
-    - policy/PodDisruptionBudget/scheduling-system/penrose-controller
+    deletionAllowlist: []
