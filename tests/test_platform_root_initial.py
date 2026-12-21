@@ -868,3 +868,20 @@ def test_placement_promotion_only_changes_audit_policy_and_never_grants_access()
     assert policy['spec']['validationFailureAction'] == 'Audit'
     assert policy['metadata']['uid'] == '4727a7fd-c13e-4e7c-b5b0-272441ce588d'
     assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == [initial.SIREN_POLICY_ID]
+
+
+def test_eclipse_release_is_exact_and_create_only():
+    profile = 'initial-eclipse-access'
+    assert profile in initial.CREATE_ONLY_PROFILES
+    docs = initial.objects(profile)
+    assert {o['metadata']['namespace'] for o in docs} == {'re8ch-default'}
+    role, = (o for o in docs if o['kind'] == 'Role')
+    binding, = (o for o in docs if o['kind'] == 'RoleBinding')
+    assert binding['roleRef']['name'] == role['metadata']['name']
+    assert [s['name'] for s in binding['subjects']] == ['re8ch:release-executor:delivery-products']
+    assert {r['resources'][0] for r in role['rules']} == {
+        'configmaps', 'services', 'deployments', 'httproutes', 'ciliumnetworkpolicies'}
+    for rule in role['rules']:
+        assert rule['verbs'] == ['get', 'patch']
+        assert rule['resourceNames'] == (['ssa-state-main-delivery-products-re8ch-eclipse']
+                                         if rule['resources'] == ['configmaps'] else ['eclipse-smoke'])
