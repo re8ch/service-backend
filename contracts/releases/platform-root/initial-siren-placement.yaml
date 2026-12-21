@@ -1,0 +1,44 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-siren-placement
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: kyverno
+  source:
+    renderer: kustomize
+    revision: sha256:ce9a20e608a8b46f83435e9dde7a7f9c8816b2bae2fb46358da03cf3677ff9fe
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/siren-placement.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-siren-placement
+    resources:
+    - core/ConfigMap
+    - kyverno.io/ClusterPolicy
+    objectNames:
+    - audit-placement-class-contract
+    - ssa-state-platform-root-initial-siren-placement
+    allowClusterScoped: true
+    requireExisting: false
+    forceConflictObjects:
+    - kyverno.io/ClusterPolicy/_/audit-placement-class-contract
+  inventory:
+    digest: sha256:435e152d42c534f9fbed20ca6472996777a08b4746f2275f0d163d99c24ab196
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
