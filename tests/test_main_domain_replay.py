@@ -208,7 +208,8 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
 
 def test_retired_identity_contracts_cannot_publish_or_replay():
     import pytest
-    retired = {"main-commerce-billing-payments", "main-data-storage-supabase-pg-re8ch",
+    retired = {"main-tenant-runtime-scheduler-system", "main-tenant-runtime-scheduling-system",
+               "main-commerce-billing-payments", "main-data-storage-supabase-pg-re8ch",
                "main-data-storage-toolhive-system", "main-data-storage-cloud-disk", "main-operations-ui-supabase-pg-re8ch"}
     assert set(profile.retired_releases()) == retired
     assert retired.isdisjoint({entry["release-id"] for entry in profile.replay_matrix()})

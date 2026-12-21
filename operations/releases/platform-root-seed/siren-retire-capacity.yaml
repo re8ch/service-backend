@@ -1,0 +1,74 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: main-tenant-runtime-scheduling-system
+  namespace: scheduling-system
+  uid: e83c573b-fc7c-473a-915e-34a297e1d943
+rules:
+- apiGroups:
+  - apps
+  resourceNames:
+  - penrose-controller
+  resources:
+  - deployments
+  verbs:
+  - get
+- apiGroups:
+  - ''
+  resourceNames:
+  - node-reservation-profiles
+  - penrose-controller-source-52879hc8gk
+  - penrose-controller-source-5f7tbkh9db
+  - ssa-state-main-tenant-runtime-scheduling-system
+  resources:
+  - configmaps
+  verbs:
+  - get
+- apiGroups:
+  - ''
+  resourceNames:
+  - penrose-controller
+  resources:
+  - serviceaccounts
+  verbs:
+  - get
+- apiGroups:
+  - policy
+  resourceNames:
+  - penrose-controller
+  resources:
+  - poddisruptionbudgets
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: penrose-source-ch24t77mm4
+  namespace: scheduling-system
+  uid: 4104cca7-f0a7-43f3-ac44-dfe18bc7deef
+rules:
+- apiGroups:
+  - ''
+  resourceNames:
+  - penrose-controller-source-ch24t77mm4
+  resources:
+  - configmaps
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: penrose-source-g84b7f4526
+  namespace: scheduling-system
+  uid: 1fef5d0b-44ef-4a2f-9bb0-748bd93ecf94
+rules:
+- apiGroups:
+  - ''
+  resourceNames:
+  - penrose-controller-source-g84b7f4526
+  resources:
+  - configmaps
+  verbs:
+  - get
