@@ -317,6 +317,11 @@
       "type": "context-provided-by"
     },
     {
+      "from": "penrose",
+      "to": "service-backend-context",
+      "type": "context-provided-by"
+    },
+    {
       "from": "phonaid-android",
       "to": "service-backend-context",
       "type": "context-provided-by"
@@ -1037,6 +1042,18 @@
       "kind": "module",
       "projectType": "web",
       "repository": "https://github.com/re8ch-observability/observable-website.git"
+    },
+    {
+      "catalog": "platform",
+      "context": [
+        "AGENTS.md",
+        "catalogs/_shared/backend-platform-context.md"
+      ],
+      "declaration": "catalogs/platform/modules/penrose/module.yaml",
+      "id": "penrose",
+      "kind": "module",
+      "projectType": "kubernetes-controller",
+      "repository": "https://github.com/siren-observer/penrose.git"
     },
     {
       "catalog": "phonaid",
