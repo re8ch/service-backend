@@ -28,11 +28,5 @@
     "bundleReference": "oci://ghcr.io/re8ch/service-backend-release/main-operations-ui-supabase-pg-re8ch",
     "fromContractDigest": "sha256:61fd7af91338e346d5eb7bbec78e0d9daf105a8f787cd45595e1ebab68f1f11b",
     "toContractDigest": "sha256:904bdf6c217e3d9f19c9343127d914a0ecdb47a2ee99d1574a0b64336e76b212"
-  },
-  "main-tenant-runtime-scheduler-system": {
-    "bundleDigest": "sha256:0de38da325efcaaed08b134a71fe2cac39108f54eaa9d4d4ab1db07ca2b6fefc",
-    "bundleReference": "oci://ghcr.io/re8ch/service-backend-release/main-tenant-runtime-scheduler-system",
-    "fromContractDigest": "sha256:39b50f74c6cc911b567aacf6f93037ae18a7ed912cb839652d31df5227d185d9",
-    "toContractDigest": "sha256:27695a469c986953386c27ee2b7135b61977f16ad74d9e556e5eee7579a5cf26"
   }
 }
