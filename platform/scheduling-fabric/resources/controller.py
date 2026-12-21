@@ -348,7 +348,7 @@ def capacity_measurements():
             result.setdefault(node, {})["cpuRatio"] = value
     return result
 
-def capacity_window(node, measurement, reservations=None, previously_closed=False):
+def capacity_window(node, measurement, reservations=None, previously_closed=False, *, migration=False):
     """Choose a new-allocation window from host headroom and Kubernetes limits."""
     conditions = {c.get("type"): c.get("status") for c in node.get("status", {}).get("conditions", [])}
     if conditions.get("Ready") != "True":
@@ -364,6 +364,7 @@ def capacity_window(node, measurement, reservations=None, previously_closed=Fals
     if not relevant or "memoryTotal" not in measurement or "memoryAvailable" not in measurement or "cpuRatio" not in measurement:
         return "unknown", ["capacity-telemetry-missing"]
     reasons = []
+    critical = False
     for identity, values in relevant.items():
         size, available = values.get("size", 0), values.get("available")
         if size <= 0 or available is None or "readonly" not in values or "deviceError" not in values:
@@ -371,6 +372,8 @@ def capacity_window(node, measurement, reservations=None, previously_closed=Fals
         if values["readonly"] or values["deviceError"]:
             reasons.append("filesystem-error:" + identity[0])
         limit = max(size * (0.20 if previously_closed else 0.15), (10 if previously_closed else 5) * 1024**3)
+        if migration and available < max(size * (0.12 if previously_closed else 0.10), 5 * 1024**3):
+            critical = True
         if available < limit:
             reasons.append("filesystem-low:" + identity[0])
         files, free = values.get("files"), values.get("filesFree")
@@ -401,6 +404,11 @@ def capacity_window(node, measurement, reservations=None, previously_closed=Fals
     for pressure in ("DiskPressure", "MemoryPressure", "PIDPressure"):
         if conditions.get(pressure) == "True":
             reasons.append(pressure)
+    if migration:
+        advisory = ("cpu-saturated", "requests-high:", "filesystem-low:", "memory-low")
+        critical |= measurement["memoryAvailable"] < max(memory_total * 0.05, 256 * 1024**2)
+        if not critical and all(reason.startswith(advisory) for reason in reasons):
+            return "open", reasons
     return ("closed" if reasons else "open"), reasons
 
 def reconcile_capacity_windows(nodes):
@@ -453,7 +461,8 @@ def reconcile_capacity_windows(nodes):
             continue
         taints = node.get("spec", {}).get("taints", [])
         owned = any(t.get("key") == CAPACITY_TAINT["key"] for t in taints)
-        state, reasons = capacity_window(node, measurements.get(name, {}), reservations.get(name), owned)
+        state, reasons = capacity_window(node, measurements.get(name, {}), reservations.get(name), owned,
+                                         migration=os.getenv("PENROSE_CAPACITY_MODE") == "migration")
         labels = {"scheduling.re8ch.com/capacity-window": state}
         annotations = {"scheduling.re8ch.com/capacity-reasons": ",".join(reasons)[:240]}
         if (metadata.get("labels", {}).get("scheduling.re8ch.com/capacity-window") != state

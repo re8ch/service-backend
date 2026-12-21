@@ -20,6 +20,8 @@ spec:
         - python3
         - /opt/penrose/controller.py
         env:
+        - name: PENROSE_CAPACITY_MODE
+          value: migration
         - name: RECONCILE_SECONDS
           value: '60'
         - name: POD_NAME
@@ -68,7 +70,7 @@ spec:
         whenUnsatisfiable: ScheduleAnyway
       volumes:
       - configMap:
-          name: penrose-controller-source-hchfkhmmg8
+          name: penrose-controller-source-ch24t77mm4
         name: source
 ---
 apiVersion: v1
@@ -367,26 +369,28 @@ data:
     \ - avg by (node) (rate(node_cpu_seconds_total{job=\"re8ch-node-storage-exporter\"\
     ,mode=\"idle\"}[5m]))'):\n        node = labels.get(\"node\")\n        if node:\n\
     \            result.setdefault(node, {})[\"cpuRatio\"] = value\n    return result\n\
-    \ndef capacity_window(node, measurement, reservations=None, previously_closed=False):\n\
-    \    \"\"\"Choose a new-allocation window from host headroom and Kubernetes limits.\"\
-    \"\"\n    conditions = {c.get(\"type\"): c.get(\"status\") for c in node.get(\"\
-    status\", {}).get(\"conditions\", [])}\n    if conditions.get(\"Ready\") != \"\
-    True\":\n        return \"unknown\", [\"node-not-ready\"]\n    mounts = measurement.get(\"\
-    mounts\", {})\n    relevant = {}\n    for path in CAPACITY_PATHS:\n        candidates\
-    \ = [(identity, values) for identity, values in mounts.items()\n             \
-    \         if identity[0] and (path == identity[0] or path.startswith(identity[0].rstrip(\"\
+    \ndef capacity_window(node, measurement, reservations=None, previously_closed=False,\
+    \ *, migration=False):\n    \"\"\"Choose a new-allocation window from host headroom\
+    \ and Kubernetes limits.\"\"\"\n    conditions = {c.get(\"type\"): c.get(\"status\"\
+    ) for c in node.get(\"status\", {}).get(\"conditions\", [])}\n    if conditions.get(\"\
+    Ready\") != \"True\":\n        return \"unknown\", [\"node-not-ready\"]\n    mounts\
+    \ = measurement.get(\"mounts\", {})\n    relevant = {}\n    for path in CAPACITY_PATHS:\n\
+    \        candidates = [(identity, values) for identity, values in mounts.items()\n\
+    \                      if identity[0] and (path == identity[0] or path.startswith(identity[0].rstrip(\"\
     /\") + \"/\"))]\n        if candidates:\n            identity, values = max(candidates,\
     \ key=lambda entry: len(entry[0][0]))\n            relevant[identity] = values\n\
     \    if not relevant or \"memoryTotal\" not in measurement or \"memoryAvailable\"\
     \ not in measurement or \"cpuRatio\" not in measurement:\n        return \"unknown\"\
-    , [\"capacity-telemetry-missing\"]\n    reasons = []\n    for identity, values\
-    \ in relevant.items():\n        size, available = values.get(\"size\", 0), values.get(\"\
-    available\")\n        if size <= 0 or available is None or \"readonly\" not in\
-    \ values or \"deviceError\" not in values:\n            return \"unknown\", [\"\
-    filesystem-telemetry-incomplete\"]\n        if values[\"readonly\"] or values[\"\
-    deviceError\"]:\n            reasons.append(\"filesystem-error:\" + identity[0])\n\
-    \        limit = max(size * (0.20 if previously_closed else 0.15), (10 if previously_closed\
-    \ else 5) * 1024**3)\n        if available < limit:\n            reasons.append(\"\
+    , [\"capacity-telemetry-missing\"]\n    reasons = []\n    critical = False\n \
+    \   for identity, values in relevant.items():\n        size, available = values.get(\"\
+    size\", 0), values.get(\"available\")\n        if size <= 0 or available is None\
+    \ or \"readonly\" not in values or \"deviceError\" not in values:\n          \
+    \  return \"unknown\", [\"filesystem-telemetry-incomplete\"]\n        if values[\"\
+    readonly\"] or values[\"deviceError\"]:\n            reasons.append(\"filesystem-error:\"\
+    \ + identity[0])\n        limit = max(size * (0.20 if previously_closed else 0.15),\
+    \ (10 if previously_closed else 5) * 1024**3)\n        if migration and available\
+    \ < max(size * (0.12 if previously_closed else 0.10), 5 * 1024**3):\n        \
+    \    critical = True\n        if available < limit:\n            reasons.append(\"\
     filesystem-low:\" + identity[0])\n        files, free = values.get(\"files\"),\
     \ values.get(\"filesFree\")\n        if files and free is not None and free /\
     \ files < (0.20 if previously_closed else 0.15):\n            reasons.append(\"\
@@ -414,7 +418,11 @@ data:
     \ 0) / limit >= threshold:\n            reasons.append(\"requests-high:\" + resource)\n\
     \    for pressure in (\"DiskPressure\", \"MemoryPressure\", \"PIDPressure\"):\n\
     \        if conditions.get(pressure) == \"True\":\n            reasons.append(pressure)\n\
-    \    return (\"closed\" if reasons else \"open\"), reasons\n\ndef reconcile_capacity_windows(nodes):\n\
+    \    if migration:\n        advisory = (\"cpu-saturated\", \"requests-high:\"\
+    , \"filesystem-low:\", \"memory-low\")\n        critical |= measurement[\"memoryAvailable\"\
+    ] < max(memory_total * 0.05, 256 * 1024**2)\n        if not critical and all(reason.startswith(advisory)\
+    \ for reason in reasons):\n            return \"open\", reasons\n    return (\"\
+    closed\" if reasons else \"open\"), reasons\n\ndef reconcile_capacity_windows(nodes):\n\
     \    # Quorum recovery must not depend on observability. The legacy Rook Pods\n\
     \    # need this taint removed before Ceph can restore the metrics backend.\n\
     \    for node in nodes:\n        metadata = node.get(\"metadata\", {})\n     \
@@ -456,9 +464,10 @@ data:
     \   continue\n        taints = node.get(\"spec\", {}).get(\"taints\", [])\n  \
     \      owned = any(t.get(\"key\") == CAPACITY_TAINT[\"key\"] for t in taints)\n\
     \        state, reasons = capacity_window(node, measurements.get(name, {}), reservations.get(name),\
-    \ owned)\n        labels = {\"scheduling.re8ch.com/capacity-window\": state}\n\
-    \        annotations = {\"scheduling.re8ch.com/capacity-reasons\": \",\".join(reasons)[:240]}\n\
-    \        if (metadata.get(\"labels\", {}).get(\"scheduling.re8ch.com/capacity-window\"\
+    \ owned,\n                                         migration=os.getenv(\"PENROSE_CAPACITY_MODE\"\
+    ) == \"migration\")\n        labels = {\"scheduling.re8ch.com/capacity-window\"\
+    : state}\n        annotations = {\"scheduling.re8ch.com/capacity-reasons\": \"\
+    ,\".join(reasons)[:240]}\n        if (metadata.get(\"labels\", {}).get(\"scheduling.re8ch.com/capacity-window\"\
     ) != state\n                or any(metadata.get(\"annotations\", {}).get(key)\
     \ != value for key, value in annotations.items())):\n            updated = patch(f\"\
     /api/v1/nodes/{name}\", {\"metadata\": {\"labels\": labels, \"annotations\": annotations}})\n\
@@ -661,7 +670,7 @@ data:
     , \"60\")))\n\nif __name__ == \"__main__\": run()\n"
 kind: ConfigMap
 metadata:
-  name: penrose-controller-source-hchfkhmmg8
+  name: penrose-controller-source-ch24t77mm4
   namespace: scheduling-system
 ---
 apiVersion: v1

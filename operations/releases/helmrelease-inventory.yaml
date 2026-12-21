@@ -423,7 +423,7 @@ releases:
       namespace: null
   values:
     inlinePresent: true
-    inlineSha256: sha256:6d36d6ea4bc29636b6dc4fec213f53405c21b51fee111fc5e3af4e9072e6fbf3
+    inlineSha256: sha256:e445f4629ca6fb115c2bc5db97875a095fa63ee22fe9ebffffe0969cef5a6440
     references: []
   lifecycle:
     install:
@@ -442,7 +442,7 @@ releases:
     dependsOn: []
   maxHistory: null
   serviceAccountName: null
-  declarationSha256: sha256:abec7e7909fd239aa1420083c47161b6016e3afb2cd7e65965b8f1a465740ef8
+  declarationSha256: sha256:f8a694bacf3720571da996c5599d4d64a16e6458b34fa3e49fe8aa4bae2d21b2
   occurrences:
   - file: platform/scheduling-fabric/governance/controllers/releases.yaml
     document: 2

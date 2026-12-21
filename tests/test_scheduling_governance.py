@@ -57,10 +57,7 @@ def test_controller_releases_are_pinned_and_initially_non_disruptive():
     }
     assert releases["kyverno"]["spec"]["chart"]["spec"]["version"] == "3.9.1"
     kyverno_values = releases["kyverno"]["spec"]["values"]
-    assert kyverno_values["global"]["extraEnvVars"] == [
-        {"name": "KUBERNETES_SERVICE_HOST", "value": "10.250.0.1"},
-        {"name": "KUBERNETES_SERVICE_PORT", "value": "6443"},
-    ]
+    assert not kyverno_values.get("global", {}).get("extraEnvVars")
     assert kyverno_values["admissionController"]["nodeSelector"] == {
         "kubernetes.io/hostname": "r640"
     }

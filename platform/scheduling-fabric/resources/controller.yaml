@@ -77,6 +77,7 @@ spec:
         image: docker.io/library/python@sha256:2d9aefe2fef018a7eb2c13064c89c71929800fd2e5dccdbf52ea5da5bb8d929a
         command: [python3, /opt/penrose/controller.py]
         env:
+        - {name: PENROSE_CAPACITY_MODE, value: migration}
         - {name: RECONCILE_SECONDS, value: '60'}
         - name: POD_NAME
           valueFrom: {fieldRef: {fieldPath: metadata.name}}
