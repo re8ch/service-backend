@@ -171,6 +171,12 @@ func (s *server) authenticate(ctx context.Context, bearer, selected string) (res
 		}
 		// The managed standing-grant decision is deliberately outside the
 		// in-flight collapse: every native request observes revocation/expiry.
+		if retiredCenturion[id.Subject] {
+			if !centurionMember(id) {
+				return identity{}, errors.New("Centurion tenant resolution denied")
+			}
+			return id, nil
+		}
 		if err := managedAdminAgentAdmission(ctx, bearer, id); err != nil {
 			return identity{}, err
 		}
@@ -186,7 +192,11 @@ func (s *server) authenticateUncoalesced(ctx context.Context, bearer, selected s
 		}
 		return identity{}, fmt.Errorf("%w: %v", errInvalidToken, err)
 	}
-	if managedAdminAgentSubjects[id.Subject] {
+	if retiredCenturion[id.Subject] {
+		if selected != "re8ch" || id.Service || id.PlatformAdmin {
+			return identity{}, errors.New("explicit Centurion member context required")
+		}
+	} else if managedAdminAgentSubjects[id.Subject] {
 		if selected != "" && selected != "admin" && selected != "re8ch" {
 			return identity{}, errInvalidToken
 		}
@@ -219,6 +229,9 @@ func (s *server) authenticateUncoalesced(ctx context.Context, bearer, selected s
 		return identity{}, fmt.Errorf("%w: tenant authorizer: %v", errIdentityUnavailable, err)
 	}
 	defer response2.Body.Close()
+	if retiredCenturion[id.Subject] && (response2.StatusCode == http.StatusForbidden || response2.StatusCode == http.StatusNotFound) {
+		return identity{}, errors.New("active Centurion membership required")
+	}
 	if response2.StatusCode != http.StatusOK {
 		if response2.StatusCode == http.StatusForbidden || response2.StatusCode == http.StatusNotFound {
 			var denied struct {
@@ -291,6 +304,17 @@ func (s *server) authenticateUncoalesced(ctx context.Context, bearer, selected s
 	// Resolve platform administration independently from the active application
 	// tenant. The membership RPC proves the separate Admin-organization grant;
 	// the active tenant continues to scope ordinary resource operations.
+	if retiredCenturion[id.Subject] {
+		// my_tenant_runtime_contexts maps ordinary members to operator.
+		// Centurion receives only viewer capabilities on this transport.
+		if id.Role == "operator" {
+			id.Role = "viewer"
+		}
+		if !centurionMember(id) {
+			return identity{}, errors.New("Centurion membership differs")
+		}
+		return id, nil
+	}
 	if os.Getenv("PLATFORM_SESSION_URL") == "" || managedAdminAgentSubjects[id.Subject] {
 		id.PlatformAdmin = s.platformAdminForSession(ctx, bearer, id.Subject)
 	}
