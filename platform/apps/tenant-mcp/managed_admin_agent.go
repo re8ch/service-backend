@@ -10,6 +10,27 @@ import (
 	"time"
 )
 
+// The ten migrated identities retain the legacy custody exclusions. They must
+// authenticate against GoTrue and resolve live viewer membership on each call.
+var retiredCenturion = map[string]bool{
+	"89231e9b-a323-4034-80a3-c04e068269f7": true,
+	"684ba73e-9b76-4304-a596-b1b79369503c": true,
+	"c0205824-f743-4fb2-829e-fc5787c37332": true,
+	"01c1f48a-4dbb-41c3-b40f-91eaf95601d3": true,
+	"a5881e3d-c8ca-4662-9d0f-bd41b3e79dcd": true,
+	"789281c2-4061-4e77-b9fd-39d7cec19a86": true,
+	"45904ee8-df18-48f2-b5aa-0366a8631a47": true,
+	"c5eb8c4e-b5df-4fdb-85d8-ef0efabe1f82": true,
+	"719d72b1-ce78-467a-9cdf-76c852ebf379": true,
+	"8336188a-26d4-4f98-98e8-04a4afda6bd3": true,
+}
+
+func centurionMember(id identity) bool {
+	return retiredCenturion[id.Subject] && !id.Service && !id.PlatformAdmin &&
+		id.Tenant == "re8ch" && id.OrganizationRef == "re8ch" && id.RuntimeTenantRef == "re8ch" &&
+		id.Role == "viewer" && id.AccessStatus == "ready" && id.DefaultNamespace != ""
+}
+
 // These are the canonical customer-managed accounts, never a caller-selected
 // set or an inference from a display name. Their grants remain database-owned.
 var managedAdminAgentSubjects = map[string]bool{

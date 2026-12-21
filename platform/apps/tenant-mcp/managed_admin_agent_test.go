@@ -71,7 +71,7 @@ func TestManagedAdmissionLeavesHumanUnchanged(t *testing.T) {
 }
 
 func TestManagedAdmissionRunsOutsideAuthenticationFlight(t *testing.T) {
-	subject := "a5881e3d-c8ca-4662-9d0f-bd41b3e79dcd"
+	subject := "53c76433-43ad-48da-9638-2d2ccc40d41e"
 	session := "00000000-0000-4000-8000-000000000001"
 	token := managedFixtureToken(subject, session)
 	goTrue := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]string{"id": subject}) }))
@@ -120,5 +120,46 @@ func TestManagedBearerNeverEntersAutoEntitlementSessionGateway(t *testing.T) {
 	t.Setenv("TENANT_CLAIM_SERVICE_TOKEN", "test")
 	if _, err := (&server{}).authenticate(context.Background(), token, "admin"); err == nil {
 		t.Fatal("pending managed session admitted")
+	}
+}
+
+func TestCenturionMembershipIsLiveAndNeverAdmin(t *testing.T) {
+	const subject = "789281c2-4061-4e77-b9fd-39d7cec19a86"
+	if len(retiredCenturion) != 10 {
+		t.Fatal("unexpected cohort")
+	}
+	for sub := range retiredCenturion {
+		if !managedAdminAgentSubjects[sub] {
+			t.Fatal("legacy custody exclusion lost")
+		}
+	}
+	token := managedFixtureToken(subject, "00000000-0000-4000-8000-000000000001")
+	user := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token {
+			t.Error("wrong bearer")
+		}
+		writeJSON(w, 200, map[string]string{"id": subject})
+	}))
+	defer user.Close()
+	t.Setenv("SUPABASE_USER_URL", user.URL)
+	t.Setenv("TENANT_CLAIM_SERVICE_TOKEN", "test")
+	s := &server{}
+	for _, tc := range []struct {
+		selected, role string
+		status         int
+		allowed        bool
+	}{
+		{"re8ch", "viewer", 200, true}, {"re8ch", "viewer", 403, false}, {"re8ch", "admin", 200, false},
+		{"re8ch", "operator", 200, false}, {"admin", "viewer", 200, false}, {"", "viewer", 200, false},
+	} {
+		control := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(w, tc.status, map[string]string{"tenantRef": "re8ch", "runtimeTenantRef": "re8ch", "role": tc.role, "defaultNamespace": "re8ch-default"})
+		}))
+		t.Setenv("TENANT_CONTROL_URL", control.URL)
+		id, err := s.authenticate(context.Background(), token, tc.selected)
+		control.Close()
+		if (err == nil) != tc.allowed || id.PlatformAdmin || err == errTenantUnassigned {
+			t.Fatalf("case %+v: %v", tc, err)
+		}
 	}
 }
