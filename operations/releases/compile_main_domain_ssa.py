@@ -277,6 +277,7 @@ def compile_outputs() -> dict[Path, str]:
             "main-data-storage-ops": "apps/Deployment/ops/cloudbeaver",
             "main-operations-ui-headlamp": "apps/Deployment/headlamp/headlamp",
             "main-tenant-runtime-ai-operations": "apps/Deployment/ai-operations/re8ch-cloud-platform",
+            "main-tenant-runtime-scheduler-system": "core/ConfigMap/scheduler-system/scheduler-plugins-config",
             "main-tenant-runtime-scheduling-system": "apps/Deployment/scheduling-system/penrose-controller",
             "main-tenant-runtime-tenant-infrastructure": "apps/Deployment/tenant-infrastructure/tenant-provider-reconciler",
             "main-operations-ui-comfy-agent": "apps/Deployment/comfy-agent/comfyui-amd",
