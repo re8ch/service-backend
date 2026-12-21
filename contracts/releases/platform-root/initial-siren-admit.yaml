@@ -1,0 +1,45 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-siren-admit
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: kyverno
+  source:
+    renderer: kustomize
+    revision: sha256:a90c02bd1fe5b91fb6dcfaa0fced7b391fff49d7283e34c208c225a6dfb02a08
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/siren-admit.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-siren-admit
+    resources:
+    - core/ConfigMap
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - siren-admit
+    - ssa-state-platform-root-initial-siren-admit
+    - ssa-state-siren-admit
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:28acc88cad753ce0145b9811541fa167ecc019a2f54b5be640d458898f05d2b0
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
