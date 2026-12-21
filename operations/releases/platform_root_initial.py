@@ -44,8 +44,14 @@ SIREN_ACCESS = {
     'initial-siren-capacity': 'sha256:b3587054683038d1f83faec018f854cdb3f4131f25dca865ee391ff5350ac4cf',
     'initial-siren-admit': 'sha256:c2005262f7a9081abe1132f7c9d9786bf591b6f8221431ee92ce18ed8faa805f',
 }
+SIREN_CONTROLLER = 'initial-siren-controller-source'
+SIREN_CUTOVER = {
+    'initial-siren-retire-score': 'sha256:e6b18fad1d786e1663acdf24b27d659cbcfe1a9d106b3a7a96d9a7118e0870a9',
+    'initial-siren-retire-capacity': 'sha256:d4752748986babcffbbd096f436dd9620c260956b095dfe63b7cb705c72e0a6b',
+    'initial-siren-controller-source': 'sha256:f31359169ff1a89cbee3e98a73f41d21f0daec8c2c492b668da77435549d63f0',
+}
 SIREN_PROOF = 'initial-siren-proof'
-CREATE_ONLY_PROFILES = set(SIREN_ACCESS) | {SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+CREATE_ONLY_PROFILES = set(SIREN_ACCESS) | {SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
     GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
     CATALOG_GUARD: ('catalog-image-guard.yaml', 'payments'),
@@ -94,6 +100,9 @@ PROFILES = {
     'initial-siren-score': ('siren-score.yaml', 'scheduler-system'),
     'initial-siren-capacity': ('siren-capacity.yaml', 'scheduling-system'),
     'initial-siren-admit': ('siren-admit.yaml', 'kyverno'),
+    'initial-siren-retire-score': ('siren-retire-score.yaml', 'scheduler-system'),
+    'initial-siren-retire-capacity': ('siren-retire-capacity.yaml', 'scheduling-system'),
+    'initial-siren-controller-source': ('siren-controller-source.yaml', 'scheduling-system'),
     SIREN_PROOF: ('siren-proof.yaml', 'scheduler-system'),
     PENROSE_SOURCE: ('penrose-source.yaml', 'scheduling-system'),
     'initial-tenant-workload-account': ('tenant-workload-account.yaml', 're8ch-default'),
@@ -156,6 +165,7 @@ EXACT_APPROVALS[CENTURION_IMAGE] = 'issue://re8ch/service-backend/5545'
 EXACT_APPROVALS[CENTURION] = 'issue://re8ch/service-backend/5539'
 EXACT_APPROVALS['initial-penrose-authentication']='issue://re8ch/service-backend/5582'
 EXACT_APPROVALS.update(dict.fromkeys(SIREN_ACCESS, 'issue://re8ch/service-backend/5584'))
+EXACT_APPROVALS.update(dict.fromkeys(SIREN_CUTOVER, 'issue://re8ch/service-backend/5586'))
 EXACT_APPROVALS[SIREN_PROOF] = 'issue://re8ch/service-backend/5584'
 EXACT_APPROVALS[PENROSE_SOURCE] = 'issue://re8ch/service-backend/5578'
 EXACT_APPROVALS['initial-tenant-workload-account'] = 'issue://re8ch/service-backend/5488'
@@ -238,6 +248,18 @@ class Executor(SharedExecutor):
 
     def apply(self, objects, field_manager, dry_run, force_objects=None, require_existing=False):
         profile=getattr(self,'initial_profile',None)
+        if profile in SIREN_CUTOVER and profile != SIREN_CONTROLLER:
+            for item in objects:
+                if item['kind'] != 'Role':
+                    continue
+                meta = item['metadata']
+                live = json.loads(self.command(['kubectl', 'get', 'role', meta['name'],
+                                               '-n', meta['namespace'], '-o', 'json']).stdout)
+                reduced = [{**rule, 'verbs': ['get']} for rule in live['rules'] if 'get' in rule['verbs']]
+                if (meta.get('uid') != live['metadata']['uid'] or reduced != item['rules']
+                        or len(reduced) != len(live['rules']) or live['metadata'].get('deletionTimestamp')):
+                    raise ValueError('legacy scheduling role changed before retirement')
+                meta['resourceVersion'] = live['metadata']['resourceVersion']
         if profile in CENTURION_GENERATION:
             if profile == CENTURION_RPC:
                 baseline = centurion_baseline()
@@ -634,6 +656,14 @@ def objects(profile):
                     for kind in ('core/ServiceAccount', 'core/Service', 'apps/StatefulSet')}
         if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:8231a16826c85a824f9f1ed1784957223107ca1235c5741d5171d7808417e61e':
             raise ValueError('Centurion acceptance inventory changed')
+    elif profile in SIREN_CUTOVER:
+        if digest(canonical(docs)) != SIREN_CUTOVER[profile]:
+            raise ValueError('Siren cutover differs from the approved inventory')
+        expected = {object_identity(item) for item in docs}
+        if profile != SIREN_CONTROLLER and any(
+                d['kind'] != 'Role' or not d['metadata'].get('uid') or
+                any(rule['verbs'] != ['get'] for rule in d['rules']) for d in docs):
+            raise ValueError('retired scheduling roles must be UID-bound and read-only')
     elif profile == SIREN_PROOF:
         expected = {'batch/Job/scheduler-system/siren-scheduling-proof-5584'}
         if digest(canonical(docs)) != 'sha256:ee46687301cd44d26525e3c6de638b0d0d881b8d5a15984cd1c45d9ccd45b0b2':
@@ -778,7 +808,7 @@ def contract(profile):
         'inventory':{'digest':digest(canonical([object_identity(d) for d in docs]))},
         'lifecycle':{'prune':False,'healthTimeoutSeconds':300,'protectedKinds':['Namespace','Secret','PersistentVolumeClaim'],
                      'deletionAllowlist':[]}}}
-    if profile == PENROSE_SOURCE or profile in SIREN_ACCESS:
+    if profile in {PENROSE_SOURCE, SIREN_CONTROLLER} or profile in SIREN_ACCESS:
         result['spec']['authorization']['forceConflictObjects'] = []
     if profile in CENTURION_GENERATION:
         result['spec']['authorization']['forceConflictObjects'] = [

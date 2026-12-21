@@ -1,0 +1,44 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-siren-retire-score
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: scheduler-system
+  source:
+    renderer: kustomize
+    revision: sha256:7f9bee616bc27d0eaa6d8726fc782a1881b962d01f6124635daedf0690a62c57
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/siren-retire-score.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-siren-retire-score
+    resources:
+    - core/ConfigMap
+    - rbac.authorization.k8s.io/Role
+    objectNames:
+    - main-tenant-runtime-scheduler-system
+    - ssa-state-platform-root-initial-siren-retire-score
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects:
+    - rbac.authorization.k8s.io/Role/scheduler-system/main-tenant-runtime-scheduler-system
+  inventory:
+    digest: sha256:abde7662b05a48575a2c405214476e6f1dc88189ecd8fd41d09b1d702109e0a4
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

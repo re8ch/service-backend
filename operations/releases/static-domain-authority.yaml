@@ -31,6 +31,14 @@ spec:
     - networking
   # Retained contracts and accepted state are audit history, never another writer.
   retiredReleases:
+    main-tenant-runtime-scheduling-system:
+      destinationRepository: siren-observer/penrose
+      reason: Siren scheduling executor owns the active release. Preserve historical state for rollback.
+      acceptedDigest: sha256:416c1f2215014b1a570c2a8db9f7c19b6d45286d0e0eae9fded78dd764cbbad7
+    main-tenant-runtime-scheduler-system:
+      destinationRepository: siren-observer/penrose
+      reason: Siren scheduling executor owns the active release. Preserve historical state for rollback.
+      acceptedDigest: sha256:356d5c26280f5f9e23238e33e14f4c5a57a0a46e623eb7c1f0a9d3161ff4ca87
     main-data-storage-cloud-disk:
       destinationRepository: strata-silica/storage-gitops
       reason: invited storage supplier owns file-service delivery; retain accepted state and field manager
