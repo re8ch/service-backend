@@ -919,3 +919,16 @@ def test_catalog_group_executor_rechecks_exact_subjects(profile, monkeypatch):
 @pytest.mark.parametrize("profile", sorted(initial.CREATE_ONLY_PROFILES))
 def test_atomic_seed_never_requests_force(profile):
     assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
+
+
+def test_eclipse_named_ssa_creation_is_not_collection_create():
+    docs = initial.objects('initial-eclipse-create')
+    role, = (d for d in docs if d['kind'] == 'Role')
+    original, = (d for d in initial.objects('initial-eclipse-access') if d['kind'] == 'Role')
+    # PATCH performs a second create check with the URL name for absent objects.
+    assert role['rules'] == [dict(r, verbs=['create']) for r in original['rules']
+                             if r['resourceNames'] == ['eclipse-smoke']]
+    assert len(role['rules']) == 4
+    binding, = (d for d in docs if d['kind'] == 'RoleBinding')
+    assert binding['roleRef']['name'] == role['metadata']['name']
+    assert [s['name'] for s in binding['subjects']] == ['re8ch:release-executor:delivery-products']
