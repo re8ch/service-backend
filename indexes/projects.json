@@ -424,6 +424,15 @@
   },
   {
     "catalog": "platform",
+    "commit": "2e0f0c3fae30c4a56e3ce3bc4d88c54910324f33",
+    "id": "penrose",
+    "ownership": "collaboration",
+    "projectType": "kubernetes-controller",
+    "repository": "https://github.com/siren-observer/penrose.git",
+    "source": "catalogs/platform/modules/penrose/source"
+  },
+  {
+    "catalog": "platform",
     "commit": "f694be0bc4b7d01b499c03b20c1198c0112b7dbf",
     "id": "product-public-data",
     "ownership": "owned",

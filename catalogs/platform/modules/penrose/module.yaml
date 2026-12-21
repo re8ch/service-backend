@@ -1,0 +1,13 @@
+apiVersion: workspace.re8ch.com/v1alpha2
+kind: WorkspaceModule
+metadata: {name: penrose, catalog: platform}
+spec:
+  ownership: collaboration
+  lifecycle: active
+  repository: {provider: github, url: "https://github.com/siren-observer/penrose.git", defaultBranch: main, owner: siren-observer}
+  projectType: kubernetes-controller
+  writePolicy: github-pr
+  knowledge: [platform/scheduling-fabric/resources/README.md]
+  tools: [python, helm, kubectl]
+  dependencies: []
+  source: {kind: submodule, path: source, metadataPolicy: in-repository}
