@@ -17,7 +17,7 @@ def test_customer_catalog_only_targets_existing_container():
     container = {
         "name": "catalog",
         "image": "ghcr.io/biziops/catalog@sha256:"
-        "62d96590386dd84990590c2d95e469263d3ed87c301da9a8c8ac08d7ae669d02",
+        "db7d242f498a0e49027951e72c337041a1789136d699a51af50116e7bb827ad3",
     }
     assert desired == {
         "apiVersion": "apps/v1",

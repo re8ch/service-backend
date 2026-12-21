@@ -382,7 +382,7 @@ class Executor(SharedExecutor):
                             raise ValueError('unexpected Catalog retirement request')
                         item['metadata'].update(version)
                     elif profile == GUARD_UPGRADE:
-                        if digest(canonical(item['spec'])) != 'sha256:a4c036813e989f180893972206abc383e45d297e47ea1414d2d8ef08f47d9c67':
+                        if digest(canonical(item['spec'])) != 'sha256:8f33f9c950cb3c9bf44e9d04bd9f1707f37d9aff053293db66c2bbf6641b7eb4':
                             raise ValueError('unexpected guard destination')
                         item['metadata'].update(catalog_guard_version(self))
                     elif profile in {'initial-identity-cli-access','initial-user-hub-access'}:
@@ -492,7 +492,7 @@ def objects(profile):
     elif profile in {GUARD_UPGRADE, CATALOG_GUARD}:
         expected = {'admissionregistration.k8s.io/'+kind+'/_/re8ch-customer-catalog-image'
                     for kind in ('ValidatingAdmissionPolicy','ValidatingAdmissionPolicyBinding')}
-        if digest(canonical(docs)) != 'sha256:f80c2ee9985b08f684a0ba0b8125daf76008f15713014d21fcd45effad69b462':
+        if digest(canonical(docs)) != 'sha256:caeaaf4418745b20c80fd82c148638817e336f620a005f34d75bf8e31ce1f55e':
             raise ValueError('customer catalog image admission differs from reviewed constraints')
         if profile == GUARD_UPGRADE:
             docs = [d for d in docs if d['kind'] == 'ValidatingAdmissionPolicy']
@@ -964,7 +964,7 @@ def catalog_guard_version(executor):
             if (meta['uid'] != 'a3e03df4-ac8b-4c7f-b826-e582c4a735e3' or not meta.get('resourceVersion')
                     or digest(canonical(live['spec'])) not in {
                         'sha256:301bf59eb3c86892cea8ee611ced600a022c2ffbbfef0ce0c9cc1a41881f996a',
-                        'sha256:a4c036813e989f180893972206abc383e45d297e47ea1414d2d8ef08f47d9c67'}):
+                        'sha256:8f33f9c950cb3c9bf44e9d04bd9f1707f37d9aff053293db66c2bbf6641b7eb4'}):
                 raise ValueError('catalog guard identity or spec drift')
             observed = {'uid':meta['uid'], 'resourceVersion':meta['resourceVersion']}
     return observed
@@ -973,7 +973,7 @@ def catalog_guard_version(executor):
 CATALOG_RELEASE = 'main-commerce-billing-customer-catalog'
 CATALOG_IMAGES = {
     'ghcr.io/biziops/catalog@sha256:7dfb927aff502afd66da64892d098fa34476f3b49360f8f5d8cbb3276e03c6d4',
-    'ghcr.io/biziops/catalog@sha256:62d96590386dd84990590c2d95e469263d3ed87c301da9a8c8ac08d7ae669d02',
+    'ghcr.io/biziops/catalog@sha256:db7d242f498a0e49027951e72c337041a1789136d699a51af50116e7bb827ad3',
 }
 
 
