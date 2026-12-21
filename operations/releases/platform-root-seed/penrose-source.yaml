@@ -1,0 +1,35 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: scheduling-system
+  name: penrose-source-ch24t77mm4
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - penrose-controller-source-ch24t77mm4
+  verbs:
+  - get
+  - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: scheduling-system
+  name: penrose-source-ch24t77mm4
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: penrose-source-ch24t77mm4
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:tenant-runtime
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  namespace: scheduling-system
+  name: penrose-controller-source-ch24t77mm4

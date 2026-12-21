@@ -288,6 +288,9 @@ jobs:
               *) echo 'No reviewed deployment takeover for this release' >&2; exit 1 ;;
             esac
             takeover_args=(--action force-reconcile --force-object "$takeover_object")
+            if [[ "$RELEASE_ID" == main-tenant-runtime-scheduling-system ]]; then
+              takeover_args+=(--force-object core/ConfigMap/scheduling-system/penrose-controller-source-ch24t77mm4)
+            fi
             if [[ "$RELEASE_ID" == main-operations-ui-headlamp ]]; then
               takeover_args+=(--force-object core/ConfigMap/headlamp/headlamp-public-edge-v033-mb4t89f2c6)
             fi

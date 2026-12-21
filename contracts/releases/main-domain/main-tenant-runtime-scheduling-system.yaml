@@ -34,6 +34,7 @@ spec:
     allowClusterScoped: false
     forceConflictObjects:
     - apps/Deployment/scheduling-system/penrose-controller
+    - core/ConfigMap/scheduling-system/penrose-controller-source-ch24t77mm4
   inventory:
     digest: sha256:1b9c3ae64b11e772424eda0fc208a9b9db2c77c3b2c6a9ebe0780602aaf08d11
   lifecycle:
