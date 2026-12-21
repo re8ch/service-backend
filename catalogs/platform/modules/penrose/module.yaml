@@ -6,7 +6,7 @@ spec:
   lifecycle: active
   repository: {provider: github, url: "https://github.com/siren-observer/penrose.git", defaultBranch: main, owner: siren-observer}
   projectType: kubernetes-controller
-  writePolicy: github-pr
+  writePolicy: authorized-upstream-pr
   knowledge: [platform/scheduling-fabric/resources/README.md]
   tools: [python, helm, kubectl]
   dependencies: []
