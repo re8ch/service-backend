@@ -193,8 +193,8 @@ func (s *server) authenticateUncoalesced(ctx context.Context, bearer, selected s
 		return identity{}, fmt.Errorf("%w: %v", errInvalidToken, err)
 	}
 	if retiredCenturion[id.Subject] {
-		if selected != "re8ch" || id.Service || id.PlatformAdmin {
-			return identity{}, errors.New("explicit Centurion member context required")
+		if selected == "admin" || id.Service || id.PlatformAdmin {
+			return identity{}, errors.New("Centurion cannot enter the platform admin context")
 		}
 	} else if managedAdminAgentSubjects[id.Subject] {
 		if selected != "" && selected != "admin" && selected != "re8ch" {
@@ -307,7 +307,7 @@ func (s *server) authenticateUncoalesced(ctx context.Context, bearer, selected s
 	if retiredCenturion[id.Subject] {
 		// my_tenant_runtime_contexts maps ordinary members to operator.
 		// Centurion receives only viewer capabilities on this transport.
-		if id.Role == "operator" {
+		if id.Tenant == "re8ch" && id.Role == "operator" {
 			id.Role = "viewer"
 		}
 		if !centurionMember(id) {

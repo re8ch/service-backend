@@ -150,7 +150,7 @@ func TestCenturionMembershipIsLiveAndNeverAdmin(t *testing.T) {
 		allowed        bool
 	}{
 		{"re8ch", "viewer", 200, true}, {"re8ch", "viewer", 403, false}, {"re8ch", "admin", 200, false},
-		{"re8ch", "operator", 200, true}, {"admin", "viewer", 200, false}, {"", "viewer", 200, false},
+		{"re8ch", "operator", 200, true}, {"admin", "viewer", 200, false}, {"", "viewer", 200, true},
 	} {
 		control := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, tc.status, map[string]string{"tenantRef": "re8ch", "runtimeTenantRef": "re8ch", "role": tc.role, "defaultNamespace": "re8ch-default"})
@@ -160,6 +160,37 @@ func TestCenturionMembershipIsLiveAndNeverAdmin(t *testing.T) {
 		control.Close()
 		if (err == nil) != tc.allowed || (tc.allowed && id.Role != "viewer") || id.PlatformAdmin || err == errTenantUnassigned {
 			t.Fatalf("case %+v: %v", tc, err)
+		}
+	}
+}
+
+func TestCenturionUsesActiveOrganizationAfterSelection(t *testing.T) {
+	const sub = "789281c2-4061-4e77-b9fd-39d7cec19a86"
+	token := managedFixtureToken(sub, "00000000-0000-4000-8000-000000000001")
+	user := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]string{"id": sub})
+	}))
+	defer user.Close()
+	t.Setenv("SUPABASE_USER_URL", user.URL)
+	t.Setenv("TENANT_CLAIM_SERVICE_TOKEN", "test")
+	s := &server{}
+	for _, tc := range []struct {
+		tenant, runtime, role string
+		ok                    bool
+	}{
+		{"personal-" + sub, "personal-standard", "admin", true},
+		{"re8ch", "re8ch", "operator", true},
+		{"personal-other", "personal-standard", "admin", false},
+		{"admin", "admin", "admin", false},
+	} {
+		control := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(w, 200, map[string]string{"tenantRef": tc.tenant, "runtimeTenantRef": tc.runtime, "role": tc.role, "defaultNamespace": "default"})
+		}))
+		t.Setenv("TENANT_CONTROL_URL", control.URL)
+		id, err := s.authenticate(context.Background(), token, "")
+		control.Close()
+		if (err == nil) != tc.ok || id.PlatformAdmin || (tc.ok && id.Tenant != tc.tenant) {
+			t.Fatalf("%+v: %v", tc, err)
 		}
 	}
 }
