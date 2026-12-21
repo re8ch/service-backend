@@ -1,7 +1,7 @@
 apiVersion: delivery.re8ch.com/v1alpha1
 kind: ReleaseContract
 metadata:
-  name: platform-root-initial-catalog-image-guard-r4
+  name: platform-root-initial-catalog-image-guard-r5
 spec:
   authorityDomain: platform-root
   target:
@@ -9,7 +9,7 @@ spec:
     namespace: payments
   source:
     renderer: kustomize
-    revision: sha256:de1296411707e56067788be5dc2f111507a4dccfd1fd9e1f2d36dc5e545ac762
+    revision: sha256:a9ab7d13ebb4ffea4522cc862ac8ca54bdb6c1f3af9545967a5ccbde38ea87a9
     repository: re8ch/service-backend
     path: operations/releases/platform-root-seed/catalog-image-guard.yaml
   provenance:
@@ -21,19 +21,19 @@ spec:
     signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
     issuer: https://token.actions.githubusercontent.com
   authorization:
-    fieldManager: re8ch-release/platform-root-initial-catalog-image-guard-r4
+    fieldManager: re8ch-release/platform-root-initial-catalog-image-guard-r5
     resources:
     - admissionregistration.k8s.io/ValidatingAdmissionPolicy
     - core/ConfigMap
     objectNames:
     - re8ch-customer-catalog-image
-    - ssa-state-platform-root-initial-catalog-image-guard-r4
+    - ssa-state-platform-root-initial-catalog-image-guard-r5
     allowClusterScoped: true
     requireExisting: false
     forceConflictObjects:
     - admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/re8ch-customer-catalog-image
   inventory:
-    digest: sha256:06983abbde32191d418babf3ec8163aa958723f1d53a8d8ca6c8b82ae494d7a4
+    digest: sha256:09c6518ac8a5cedad87f182018fb24fbcb61480e357fcde1e9200811cefc87f6
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300
