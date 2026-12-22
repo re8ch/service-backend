@@ -135,6 +135,8 @@ def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tm
         def command(self, argv, stdin=None, timeout=60):
             if argv[1] == 'get':
                 kind, name = argv[2:4]
+                if kind == "tenants.tenancy.re8ch.com":
+                    kind = "Tenant"
                 found = next((value for value in live.values() if value['kind'].lower() == kind.split('.')[0].lower() and value['metadata']['name'] == name), None)
                 if found is None and '--ignore-not-found' in argv:
                     return SimpleNamespace(stdout='')
