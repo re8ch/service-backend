@@ -1080,3 +1080,19 @@ def test_harbor_claim_verification(monkeypatch):
     for reply in (checks, {**checks, "verifiedImageDigest": image + "0"}, [], None):
         with pytest.raises(PermissionError):
             controller.verify_image_policy("acme", image, "ns")
+
+
+def test_catalog_namespace_delegations(monkeypatch):
+    value = tenant("re8ch")
+    value["metadata"]["uid"] = "uid"
+    monkeypatch.setattr(controller, "KUBE", FakeKube([], [value]))
+    docs = controller.tenant_namespace_resources(value, "re8ch-test")
+    indexed = {(d["kind"], d["metadata"]["name"]): d for d in docs}
+    for role, account in (("catalog-workload-executor", "workload-executor"),
+                          ("catalog-registry-pull", "tenant-provider-reconciler")):
+        binding = indexed["RoleBinding", role]
+        assert binding["metadata"]["namespace"] == "re8ch-test"
+        assert binding["roleRef"]["name"] == role
+        assert binding["subjects"] == [{"kind": "ServiceAccount", "name": account, "namespace": "tenant-infrastructure"}]
+        assert binding["roleRef"]["kind"] == "ClusterRole"
+        assert ("Role", role) not in indexed
