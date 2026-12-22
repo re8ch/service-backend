@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import re
 
-from unified_bundle import canonical, digest, validate_schema
+from operations.releases.unified_bundle import canonical, digest, validate_schema
 
 
 @dataclass(frozen=True)

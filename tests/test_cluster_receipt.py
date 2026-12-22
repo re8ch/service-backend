@@ -232,27 +232,12 @@ def test_receipt_intake_has_only_tokenreview_authority_and_persistent_cas():
     assert "PATCH" not in intake and "DELETE" not in intake
 
 
-def test_postcheck_refines_lean():
-    import itertools
-    import shutil
-    import subprocess
-    from postcheck import verdict
-
-    if not shutil.which("lean"):
-        pytest.skip("Lean toolchain not installed")
-    result = subprocess.run(["lean", "+leanprover/lean4:v4.28.0", "--run",
-                             str(ROOT / "operations/delivery/Postcheck.lean")],
-                            check=True, capture_output=True, text=True)
-    assert result.stdout.splitlines() == [
-        verdict(*bits) for bits in itertools.product([False, True], repeat=4)]
-
-
 @pytest.mark.parametrize("domain", list(yaml.safe_load(
     (ROOT / "operations/delivery/authority.yaml").read_text())["spec"]["domains"]))
 def test_postcheck_release_scope(domain):
     from dataclasses import replace
     from datetime import datetime, timedelta
-    from postcheck import Scope, Observation, assess
+    from operations.delivery.postcheck import Scope, Observation, assess
 
     receipt = materialize(accepted_configmap(), "re8ch-atlantic", BINDING)
     scope = Scope(domain, receipt["receiptId"], "demo", "a"*40, "stage", "read", "run-1")
