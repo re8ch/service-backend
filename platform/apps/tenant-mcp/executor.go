@@ -187,9 +187,6 @@ func (s *server) executorCall(ctx context.Context, id identity, ref, tool string
 		if e != nil {
 			return nil, e
 		}
-		if e = ensureCatalogIngress(ctx, namespace, name); e != nil {
-			return nil, e
-		}
 		return result, nil
 	case "tenant_kubernetes_get":
 		if id.NativeAccess && args["name"] == name && (args["kind"] == "deployment" || args["kind"] == "service") {
