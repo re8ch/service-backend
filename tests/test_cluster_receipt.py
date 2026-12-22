@@ -230,3 +230,72 @@ def test_receipt_intake_has_only_tokenreview_authority_and_persistent_cas():
     assert "INSERT OR IGNORE INTO identity" in intake
     assert "isolation_level=\"IMMEDIATE\"" in intake
     assert "PATCH" not in intake and "DELETE" not in intake
+
+
+def test_postcheck_refines_lean():
+    import itertools
+    import shutil
+    import subprocess
+    from postcheck import verdict
+
+    if not shutil.which("lean"):
+        pytest.skip("Lean toolchain not installed")
+    result = subprocess.run(["lean", "+leanprover/lean4:v4.28.0", "--run",
+                             str(ROOT / "operations/delivery/Postcheck.lean")],
+                            check=True, capture_output=True, text=True)
+    assert result.stdout.splitlines() == [
+        verdict(*bits) for bits in itertools.product([False, True], repeat=4)]
+
+
+@pytest.mark.parametrize("domain", list(yaml.safe_load(
+    (ROOT / "operations/delivery/authority.yaml").read_text())["spec"]["domains"]))
+def test_postcheck_release_scope(domain):
+    from dataclasses import replace
+    from datetime import datetime, timedelta
+    from postcheck import Scope, Observation, assess
+
+    receipt = materialize(accepted_configmap(), "re8ch-atlantic", BINDING)
+    scope = Scope(domain, receipt["receiptId"], "demo", "a"*40, "stage", "read", "run-1")
+    now = datetime.fromisoformat("2026-11-30T01:03:00+00:00")
+    probes = [Observation(scope, k, now, True) for k in ("runtime", "consumer", "cleanup")]
+    telemetry = [Observation(scope, k, now, True) for k in ("sentry", "posthog")]
+
+    def check(items, when=now, source=receipt):
+        return assess(source, scope, items, now=when, window=timedelta(minutes=5))
+
+    assert check(telemetry)["functional"] == "pending"
+    assert check(probes[:-1] + telemetry)["functional"] == "pending"
+    assert check(probes)["functional"] == "verified"
+    assert not check(probes)["sentryDeployRecorded"]
+    retry = assess(receipt, replace(scope, run="run-2"), [], now=now, window=timedelta(minutes=5))
+    assert retry["deploymentKey"] == check(probes)["deploymentKey"]
+    assert retry["functional"] == "pending"
+    for outcome, health, expected in [("applied", "unknown", "pending"),
+                                      ("rolled-back", "healthy", "failed"),
+                                      ("healthy", "degraded", "failed")]:
+        config = accepted_configmap()
+        result = json.loads(config["data"]["last-result.json"])
+        result.update(outcome=outcome, health={"status": health})
+        config["data"]["last-result.json"] = json.dumps(result)
+        changed = materialize(config, "re8ch-atlantic", BINDING)
+        target = replace(scope, receipt_id=changed["receiptId"])
+        report = assess(changed, target, [replace(p, scope=target) for p in probes],
+                        now=now, window=timedelta(minutes=5))
+        assert report["functional"] == expected
+    assert check(probes + telemetry)["posthogAnnotationRecorded"]
+    assert check(probes + [replace(telemetry[0], passed=False)])["functional"] == "verified"
+    assert check(probes, now + timedelta(minutes=6))["functional"] == "pending"
+    for probe in probes:
+        assert check([replace(probe, passed=False)] + probes)["functional"] == "failed"
+    for field in vars(scope):
+        with pytest.raises(ValueError, match="unrelated"):
+            check(probes + [replace(probes[0], scope=replace(scope, **{field: "other"}))])
+    for delta in (-61, 1):
+        with pytest.raises(ValueError, match="unrelated"):
+            check([replace(probes[0], at=now + timedelta(seconds=delta))])
+    with pytest.raises(ValueError, match="predates"):
+        check(probes[:2] + [replace(probes[2], at=now - timedelta(seconds=1))])
+    other = copy.deepcopy(receipt)
+    other["cluster"]["ref"] = "other"
+    with pytest.raises(ValueError, match="unexpected deployment"):
+        check(probes, source=other)
