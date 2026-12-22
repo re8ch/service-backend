@@ -92,3 +92,12 @@ def test_native_receipt_and_conflicting_remote_records(pilot):
     rows["sentry-token"][0]["environment"] = "wrong"
     rows["hog-token"][0]["deleted"] = True
     assert not any(publish(component="tenant-control").values())
+
+
+def test_enabling_sentry_does_not_republish_annotation(pilot):
+    publish, _, rows, _, env = pilot
+    project = env.pop("SENTRY_PROJECT")
+    assert publish() == dict(sentryDeployRecorded=False, posthogAnnotationRecorded=True)
+    env["SENTRY_PROJECT"] = project
+    assert all(publish().values())
+    assert [len(v) for v in rows.values()] == [1, 1]
