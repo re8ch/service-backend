@@ -371,6 +371,9 @@ def test_postgresql_adoption_uses_exact_organization_and_authority_pairs():
     request = {"serviceClass": "database.postgresql.shared.v1", "planRef": "standard", "parameters": {}}
     for tenant, name in (("re8ch", "pg-re8ch"), ("admin", "pg-identity"), ("admin", "pg-billing")):
         assert controller.provider_service_spec(tenant, name, request) == {}
+        assert controller.postgresql_access(tenant, name) == (
+            "pigsty-postgresql-adoption", "DatabaseAdministrationCapability"
+        )
     for tenant, name in (("admin", "pg-re8ch"), ("re8ch", "pg-identity"), ("re8ch", "pg-billing")):
         with pytest.raises(PermissionError, match="storageGiB"):
             controller.provider_service_spec(tenant, name, request)
@@ -1096,3 +1099,9 @@ def test_catalog_namespace_delegations(monkeypatch):
         assert binding["subjects"] == [{"kind": "ServiceAccount", "name": account, "namespace": "tenant-infrastructure"}]
         assert binding["roleRef"]["kind"] == "ClusterRole"
         assert ("Role", role) not in indexed
+
+def test_shared_postgresql_access_matches_published_catalog():
+    catalog = json.loads((ROOT / "platform/apps/tenant-mcp/service_catalog.json").read_text())
+    shared = next(item for item in catalog if item["serviceClass"] == "database.postgresql.shared.v1")
+    for tenant, name in (("re8ch", "orders"), ("personal", "pg-billing"), ("admin", "pg-re8ch")):
+        assert controller.postgresql_access(tenant, name) == (shared["adapter"], shared["accessUnit"])

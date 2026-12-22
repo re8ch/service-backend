@@ -723,6 +723,12 @@ ADOPTED_POSTGRESQL_INSTANCES = {
 }
 
 
+def postgresql_access(tenant, name):
+    if (tenant, name) in ADOPTED_POSTGRESQL_INSTANCES:
+        return "pigsty-postgresql-adoption", "DatabaseAdministrationCapability"
+    return "pigsty-postgresql", "DatabaseRoleSchema"
+
+
 def provider_service_spec(tenant_ref, name, request):
     if not TENANT_NAME_RE.fullmatch(name) or len(name) > 63:
         raise PermissionError("service instance name is invalid")
@@ -1574,7 +1580,7 @@ class Handler(BaseHTTPRequestHandler):
                     adapter, access_unit = {
                         "registry.harbor.v1": ("harbor-project-rbac", "ProjectMembershipRobot"),
                         "observability.grafana.v1": ("grafana-access", "OrganizationFolderDatasourceGrant"),
-                        "database.postgresql.shared.v1": ("pigsty-postgresql-adoption", "DatabaseAdministrationCapability"),
+                        "database.postgresql.shared.v1": postgresql_access(tenant, name),
                         "ai.model-gateway.v1": ("litellm-team-policy", "VirtualKeyTeamModelPolicy"),
                         "collaboration.stalwart.v1": ("stalwart-account", "OrganizationUserMailbox"),
                         "sandbox.runtime.v1": ("cubesandbox-runtime", "SandboxRuntimePool"),
