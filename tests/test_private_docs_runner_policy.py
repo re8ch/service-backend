@@ -15,8 +15,8 @@ def test_cloud_delivery_allowlist_only_permits_reviewed_jobs():
     job = {"runs-on": "ubuntu-24.04"}
     assert policy.reviewed_cloud_job(Path(".github/workflows/main-domain-release.yml"), "execute", job)
     assert policy.reviewed_cloud_job(Path(".github/workflows/tenant-go-release.yml"), "tenant-go-validate", job)
-    assert policy.reviewed_cloud_job(Path(".github/workflows/tenant-go-release.yml"), "release", job)
-    assert policy.reviewed_cloud_job(Path(".github/workflows/tenant-go-release.yml"), "finalize", job)
+    assert not policy.reviewed_cloud_job(Path(".github/workflows/tenant-go-release.yml"), "release", job)
+    assert not policy.reviewed_cloud_job(Path(".github/workflows/tenant-go-release.yml"), "finalize", job)
     assert policy.reviewed_cloud_job(Path(".github/workflows/transaction-context.yml"), "validate", job)
     assert not policy.reviewed_cloud_job(Path(".github/workflows/tenant-go-release.yml"), "unknown", job)
     assert not policy.reviewed_cloud_job(Path(".github/workflows/unknown.yml"), "execute", job)
@@ -28,10 +28,10 @@ def test_transaction_context_prefers_github_hosted_runner():
     assert document['jobs']['validate']['runs-on'] == 'ubuntu-24.04'
 
 
-def test_tenant_publisher_recovery_expression_is_exactly_bounded():
+def test_retired_tenant_publisher_has_no_recovery_runner():
     expression = "${{ inputs.publisher != 'r640' && 'ubuntu-24.04' || fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"r640\",\"untrusted-build\"]') }}"
     job = {"runs-on": expression}
-    assert policy.reviewed_cloud_job(Path(".github/workflows/tenant-go-release.yml"), "release", job)
+    assert not policy.reviewed_cloud_job(Path(".github/workflows/tenant-go-release.yml"), "release", job)
     assert not policy.reviewed_cloud_job(Path(".github/workflows/tenant-go-release.yml"), "finalize", job)
 
 
