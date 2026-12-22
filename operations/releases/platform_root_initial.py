@@ -1265,6 +1265,37 @@ def readback(executor, profile, expected_uids=None):
     return identities
 
 
+# An access revision must name its accepted predecessor in the reviewed change.
+ACCESS_PREDECESSORS = {
+    'initial-workload-executor-access': 'sha256:b30fa52cc2e4bb0e944d8f13a5f8bc7aff9cf759f15afa7a0f138d9fae72e139',
+}
+
+
+def access_revision(profile, accepted, target, inventory):
+    if profile not in ACCESS_PREDECESSORS or accepted.get('acceptedDigest') == target:
+        return None
+    predecessor = ACCESS_PREDECESSORS[profile]
+    if accepted.get('appliedDigest') != predecessor or accepted.get('acceptedDigest') != predecessor:
+        raise ValueError('unexpected access revision predecessor')
+    refs = accepted.get('objectRefs', [])
+    uids = {object_identity(dict(apiVersion=r['apiVersion'], kind=r['kind'], metadata=r)): r.get('uid') for r in refs}
+    if (sorted(uids) != sorted(inventory) or len(refs) != len(uids) or not uids
+            or sorted(accepted.get('inventory', [])) != sorted(inventory) or not all(uids.values())):
+        raise ValueError('access revision requires unchanged inventory and recorded identities')
+    return uids
+
+
+def verify_access_uids(executor, profile, uids):
+    for doc in objects(profile):
+        meta = doc['metadata']
+        args = ['kubectl','get',doc['kind'],meta['name'],'-o','json']
+        if meta.get('namespace'):
+            args.extend(['-n',meta['namespace']])
+        live = json.loads(executor.command(args).stdout)['metadata']
+        if live.get('deletionTimestamp') or live.get('uid') != uids.get(object_identity(doc)):
+            raise ValueError('access revision target was replaced or is deleting')
+
+
 def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,plan_hash=None,*,executor=None):
     # Only an opaque, node-owned reference is selected. No credential values are returned.
     os.environ['KUBECONFIG']=KUBECONFIG
@@ -1319,6 +1350,7 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
             original={'apiVersion':'v1','kind':'ConfigMap','metadata':{'name':state_name,'namespace':namespace},'data':{}}
         original_path=root/'original-state.json';atomic_json(original_path,original)
         accepted_before=json.loads(original.get('data',{}).get('accepted-state.json','null'))
+        access_uids = None
         if profile in CATALOG_PROFILES and not accepted_before:
             raise ValueError('Catalog requires the existing accepted state')
         if accepted_before:
@@ -1340,7 +1372,13 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
                     or accepted_before.get('clusterRef','re8ch')!='re8ch'
                     or accepted_before.get('healthyDigest') not in {None,accepted_before['appliedDigest']}):
                 raise ValueError('initial receipt is not eligible for reconciliation')
-            if profile not in CATALOG_PROFILES or not catalog.advance(profile, original, accepted_before, CATALOG_LOCK):
+            if profile in ACCESS_PREDECESSORS:
+                access_uids = access_revision(profile, accepted_before, oci_digest, plan['inventory'])
+            if access_uids:
+                if value['spec']['authorization']['forceConflictObjects']:
+                    raise ValueError('access revisions cannot force ownership')
+                verify_access_uids(executor, profile, access_uids)
+            elif profile not in CATALOG_PROFILES or not catalog.advance(profile, original, accepted_before, CATALOG_LOCK):
                 if (accepted_before.get('acceptedDigest')!=oci_digest
                         or accepted_before.get('payloadDigest')!=digest((artifact/'release.bundle').read_bytes())
                         or accepted_before.get('appliedDigest')!=oci_digest):
@@ -1370,6 +1408,8 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
                         force_objects=value['spec']['authorization']['forceConflictObjects'],approval_ref=approval_ref)
                 operation=json.loads(operation_path.read_text())
                 if phase=='apply':
+                    if access_uids:
+                        verify_access_uids(executor, profile, access_uids)
                     atomic_json(root/'in-flight.json',plan)
                 executor.apply_only=True
                 if phase=='preview':
@@ -1397,6 +1437,8 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
             evidence=readback(executor,profile,expected_uids=executor.create_only_uids)
         elif profile in RUNTIME_PROFILES:
             evidence=readback(executor,profile,expected_uids=executor.runtime_binding['existing'])
+        elif access_uids:
+            evidence=readback(executor,profile,expected_uids=access_uids)
         else:
             evidence=readback(executor,profile)
         # Same bounded persistence primitive used by protected delivery workflows.
