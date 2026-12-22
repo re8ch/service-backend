@@ -174,3 +174,25 @@ func TestRegistryProjectDenialIsFinal(t *testing.T) {
 		t.Fatal("native denial lost")
 	}
 }
+
+func TestInlineImageBuild(t *testing.T) {
+	args := map[string]any{"files": map[string]any{"Dockerfile": "FROM scratch"}, "repository": "p/app", "tag": "dev", "idempotency_key": "snapshot", "action": "start"}
+	if op, e := runtimeImageOperation("runtime_image_build", args); e != nil || op != "harbor_build_start" {
+		t.Fatal(e)
+	}
+	args["context"] = "https://example.org"
+	if _, e := runtimeImageOperation("runtime_image_build", args); e == nil {
+		t.Fatal("ambiguous source")
+	}
+	ref := "credential://harbor/acme/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	item := map[string]any{"metadata": map[string]any{"generation": 1}, "spec": map[string]any{"tenantRef": "acme", "serviceClass": "registry.harbor.v1", "plan": "build-push", "lifecycle": "Requested"}, "status": map[string]any{"phase": "Ready", "observedGeneration": 1, "access": map[string]any{"credentialVerified": true, "robotCredentialRef": ref}}}
+	if v, e := buildRobot("acme", "", []any{item}); e != nil || v != ref {
+		t.Fatal(e)
+	}
+	if _, e := buildRobot("acme", "", []any{item, item}); e == nil {
+		t.Fatal("multiple registries")
+	}
+	if _, e := buildRobot("other", "", []any{item}); e == nil {
+		t.Fatal("tenant mismatch")
+	}
+}

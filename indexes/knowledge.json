@@ -678,6 +678,20 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
+    "module": "penrose",
+    "ref": "platform/scheduling-fabric/resources/README.md"
+  },
+  {
+    "kind": "catalog-context-index",
+    "module": "penrose",
+    "ref": "catalogs/platform/knowledge/resources.yaml"
+  },
+  {
+    "kind": "shared-platform-context",
+    "module": "penrose",
+    "ref": "catalogs/_shared/backend-platform-context.md"
+  },
+  {
     "module": "product-public-data",
     "ref": "README.md"
   },

@@ -20,12 +20,16 @@ spec:
         - python3
         - /opt/penrose/controller.py
         env:
+        - name: PENROSE_CAPACITY_MODE
+          value: migration
         - name: RECONCILE_SECONDS
           value: '60'
         - name: POD_NAME
           valueFrom:
             fieldRef:
               fieldPath: metadata.name
+        - name: TRIMARAN_URL
+          value: http://vmsingle-re8ch-analytics.observability-system.svc.cluster.local:8429
         - name: VICTORIA_URL
           value: http://vmselect-re8ch-metrics.observability-system.svc.cluster.local:8481/select/0/prometheus
         image: docker.io/library/python@sha256:2d9aefe2fef018a7eb2c13064c89c71929800fd2e5dccdbf52ea5da5bb8d929a
@@ -66,7 +70,7 @@ spec:
         whenUnsatisfiable: ScheduleAnyway
       volumes:
       - configMap:
-          name: penrose-controller-source-52879hc8gk
+          name: penrose-controller-source-g84b7f4526
         name: source
 ---
 apiVersion: v1
@@ -114,44 +118,54 @@ data:
     \ = {\"Authorization\": f\"Bearer {TOKEN}\", \"Accept\": \"application/json\"\
     }\nGROUP = \"/apis/scheduling.re8ch.com/v1alpha1\"\nVM = os.getenv(\"VICTORIA_URL\"\
     , \"http://vmselect-re8ch-metrics.observability-system.svc.cluster.local:8481/select/0/prometheus\"\
+    )\nANALYTICS = os.getenv(\"TRIMARAN_URL\", \"http://vmsingle-re8ch-analytics.observability-system.svc.cluster.local:8429\"\
     )\nHOLDER = os.getenv(\"POD_NAME\", \"penrose-controller\")\n\ndef now(): return\
     \ datetime.now(timezone.utc).isoformat().replace(\"+00:00\", \"Z\")\ndef clamp(v):\
-    \ return max(0, min(100, round(v)))\ndef request(path, method=\"GET\", body=None,\
-    \ content_type=\"application/json\"):\n    data = json.dumps(body).encode() if\
-    \ body is not None else None\n    headers = dict(HEADERS)\n    if data is not\
+    \ return max(0, min(100, round(v)))\nLEASE_PATH = \"/apis/coordination.k8s.io/v1/namespaces/scheduling-system/leases/penrose-controller\"\
+    \nrenewed_at = None\n\ndef require_leader():\n    if renewed_at is None or time.monotonic()\
+    \ - renewed_at >= 15:\n        if not is_leader(renew_only=True):\n          \
+    \  raise RuntimeError(\"Penrose lease lost\")\n\ndef request(path, method=\"GET\"\
+    , body=None, content_type=\"application/json\"):\n    data = json.dumps(body).encode()\
+    \ if body is not None else None\n    headers = dict(HEADERS)\n    if data is not\
     \ None: headers[\"Content-Type\"] = content_type\n    attempts = 3 if method in\
-    \ (\"GET\", \"PATCH\") else 1\n    for attempt in range(attempts):\n        req\
-    \ = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)\n\
-    \        try:\n            with urllib.request.urlopen(req, context=CTX, timeout=20)\
-    \ as response:\n                return json.load(response) if response.length\
-    \ != 0 else {}\n        except urllib.error.HTTPError as exc:\n            if\
-    \ exc.code == 404: return None\n            raise RuntimeError(f\"{method} {path}:\
-    \ {exc.code} {exc.read().decode()[:500]}\")\n        except (OSError, TimeoutError,\
-    \ urllib.error.URLError):\n            if attempt + 1 == attempts:\n         \
-    \       raise\n            time.sleep(0.5 * (attempt + 1))\n\n# Evicted and completed\
-    \ pods stay as API objects until garbage collected; listing\n# them cluster-wide\
-    \ (13k+ after the R640 eviction storm) OOM-killed the controller.\nACTIVE_PODS\
-    \ = \"fieldSelector=status.phase!%3DSucceeded,status.phase!%3DFailed\"\n\ndef\
-    \ items(path):\n    value = request(path)\n    return value.get(\"items\", [])\
-    \ if value else []\n\ndef patch(path, body, status=False):\n    return request(path\
+    \ (\"GET\", \"PATCH\") else 1\n    for attempt in range(attempts):\n        if\
+    \ method != \"GET\" and path not in (LEASE_PATH, LEASE_PATH.rsplit(\"/\", 1)[0]):\n\
+    \            require_leader()\n        req = urllib.request.Request(BASE + path,\
+    \ data=data, headers=headers, method=method)\n        try:\n            with urllib.request.urlopen(req,\
+    \ context=CTX, timeout=20) as response:\n                return json.load(response)\
+    \ if response.length != 0 else {}\n        except urllib.error.HTTPError as exc:\n\
+    \            if exc.code == 404: return None\n            raise RuntimeError(f\"\
+    {method} {path}: {exc.code} {exc.read().decode()[:500]}\")\n        except (OSError,\
+    \ TimeoutError, urllib.error.URLError):\n            if attempt + 1 == attempts:\n\
+    \                raise\n            time.sleep(0.5 * (attempt + 1))\n\n# Evicted\
+    \ and completed pods stay as API objects until garbage collected; listing\n# them\
+    \ cluster-wide (13k+ after the R640 eviction storm) OOM-killed the controller.\n\
+    ACTIVE_PODS = \"fieldSelector=status.phase!%3DSucceeded,status.phase!%3DFailed\"\
+    \n\ndef items(path):\n    value = request(path)\n    return value.get(\"items\"\
+    , []) if value else []\n\ndef patch(path, body, status=False):\n    return request(path\
     \ + (\"/status\" if status else \"\"), \"PATCH\", body, \"application/merge-patch+json\"\
-    )\n\ndef is_leader():\n    path = \"/apis/coordination.k8s.io/v1/namespaces/scheduling-system/leases/penrose-controller\"\
-    \n    lease = request(path)\n    timestamp = now()\n    if lease is None:\n  \
-    \      body = {\"apiVersion\": \"coordination.k8s.io/v1\", \"kind\": \"Lease\"\
+    )\n\ndef is_leader(renew_only=False):\n    global renewed_at\n    renewed_at =\
+    \ None\n    path = LEASE_PATH\n    lease = request(path)\n    started = time.monotonic()\n\
+    \    timestamp = now()\n    if renew_only and (not lease or lease[\"spec\"].get(\"\
+    holderIdentity\") != HOLDER):\n        return False\n    if lease is None:\n \
+    \       body = {\"apiVersion\": \"coordination.k8s.io/v1\", \"kind\": \"Lease\"\
     , \"metadata\": {\"name\": \"penrose-controller\"},\n                \"spec\"\
     : {\"holderIdentity\": HOLDER, \"leaseDurationSeconds\": 45, \"acquireTime\":\
     \ timestamp, \"renewTime\": timestamp}}\n        try: request(\"/apis/coordination.k8s.io/v1/namespaces/scheduling-system/leases\"\
-    , \"POST\", body)\n        except RuntimeError: return False\n        return True\n\
-    \    spec = lease.get(\"spec\", {})\n    renewal = spec.get(\"renewTime\") or\
-    \ spec.get(\"acquireTime\")\n    expired = not renewal or (datetime.now(timezone.utc)\
-    \ - datetime.fromisoformat(renewal.replace(\"Z\", \"+00:00\"))).total_seconds()\
-    \ > spec.get(\"leaseDurationSeconds\", 45)\n    if spec.get(\"holderIdentity\"\
-    ) != HOLDER and not expired: return False\n    patch(path, {\"spec\": {\"holderIdentity\"\
-    : HOLDER, \"leaseDurationSeconds\": 45, \"renewTime\": timestamp}})\n    return\
-    \ True\n\ndef labels_match(labels, selector): return all(labels.get(k) == v for\
-    \ k, v in (selector or {}).items())\n\nNODE_FAILURE_REASONS = {\"NodeNotReady\"\
-    , \"FreeDiskSpaceFailed\", \"ImageGCFailed\", \"ContainerGCFailed\"}\n\ndef parse_time(value):\n\
-    \    if not value:\n        return None\n    try:\n        return datetime.fromisoformat(value.replace(\"\
+    , \"POST\", body)\n        except RuntimeError: return False\n        renewed_at\
+    \ = started\n        return time.monotonic() - started < 15\n    spec = lease.get(\"\
+    spec\", {})\n    renewal = spec.get(\"renewTime\") or spec.get(\"acquireTime\"\
+    )\n    expired = not renewal or (datetime.now(timezone.utc) - datetime.fromisoformat(renewal.replace(\"\
+    Z\", \"+00:00\"))).total_seconds() > spec.get(\"leaseDurationSeconds\", 45)\n\
+    \    if spec.get(\"holderIdentity\") != HOLDER and not expired: return False\n\
+    \    if renew_only and expired:\n        return False\n    patch(path, {\"metadata\"\
+    : {\"resourceVersion\": lease[\"metadata\"][\"resourceVersion\"]}, \"spec\": {\"\
+    holderIdentity\": HOLDER, \"leaseDurationSeconds\": 45, \"renewTime\": timestamp}})\n\
+    \    renewed_at = started\n    return time.monotonic() - started < 15\n\ndef labels_match(labels,\
+    \ selector): return all(labels.get(k) == v for k, v in (selector or {}).items())\n\
+    \nNODE_FAILURE_REASONS = {\"NodeNotReady\", \"FreeDiskSpaceFailed\", \"ImageGCFailed\"\
+    , \"ContainerGCFailed\"}\n\ndef parse_time(value):\n    if not value:\n      \
+    \  return None\n    try:\n        return datetime.fromisoformat(value.replace(\"\
     Z\", \"+00:00\"))\n    except ValueError:\n        return None\n\ndef node_reliability(node,\
     \ events, spec, measured_at=None):\n    \"\"\"Build a durable scheduling gate\
     \ from Node state and recent history.\"\"\"\n    measured_at = measured_at or\
@@ -317,18 +331,26 @@ data:
     \             \"m\": 0.001}\n    for suffix, factor in units.items():\n      \
     \  if text.endswith(suffix): return float(text[:-len(suffix)]) * factor\n    return\
     \ float(text or 0)\n\ndef trimaran_nodes():\n    series = []\n    try:\n     \
-    \   for query in (\"instance:node_cpu_utilisation:rate:sum\", \"instance:node_memory_utilisation:ratio\"\
-    ):\n            url = VM + \"/api/v1/query?\" + urllib.parse.urlencode({\"query\"\
-    : query})\n            with urllib.request.urlopen(url, timeout=10) as response:\n\
-    \                series.append({x.get(\"metric\", {}).get(\"instance\") or x.get(\"\
-    metric\", {}).get(\"node\") for x in json.load(response).get(\"data\", {}).get(\"\
-    result\", [])})\n    except (OSError, TimeoutError, urllib.error.URLError, json.JSONDecodeError):\n\
-    \        return set()\n    return set.intersection(*series) if series else set()\n\
-    \nCAPACITY_TAINT = {\"key\": \"scheduling.re8ch.com/capacity-window\", \"value\"\
-    : \"closed\", \"effect\": \"NoSchedule\"}\nSMALL_NODE_MEMORY_BYTES = 4 * 1024**3\n\
-    SMALL_NODE_POD_LIMIT = 20\nSMALL_NODE_DEFAULT_CPU = 0.1\nSMALL_NODE_DEFAULT_MEMORY\
-    \ = 128 * 1024**2\nCEPH_QUORUM_BRIDGE_LABEL = \"storage.re8ch.com/ceph-pilot\"\
-    \nCAPACITY_PATHS = (\"/\", \"/var/lib/kubelet\", \"/var/lib/containerd\", \"/var/lib/rancher/k3s/agent/containerd\"\
+    \   for metric in (\"instance:node_cpu_utilisation:rate:sum\", \"instance:node_memory_utilisation:ratio\"\
+    ):\n            # A range vector preserves sample timestamps across recording\
+    \ gaps.\n            query = urllib.parse.urlencode({\"query\": metric + \"[2m]\"\
+    })\n            with urllib.request.urlopen(ANALYTICS + \"/api/v1/query?\" + query,\
+    \ timeout=10) as response:\n                payload = json.load(response)\n  \
+    \          if payload.get(\"status\") != \"success\" or payload[\"data\"][\"resultType\"\
+    ] != \"matrix\":\n                return set()\n            nodes = set()\n  \
+    \          for row in payload[\"data\"][\"result\"]:\n                labels =\
+    \ row[\"metric\"]\n                node = labels.get(\"instance\")\n         \
+    \       timestamp, value = row[\"values\"][-1]\n                if (node and labels.get(\"\
+    node\", node) == node\n                        and 0 <= time.time() - float(timestamp)\
+    \ <= 120\n                        and 0 <= float(value) < float(\"inf\")):\n \
+    \                   nodes.add(node)\n            series.append(nodes)\n    except\
+    \ (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):\n  \
+    \      return set()\n    return set.intersection(*series)\n\nCAPACITY_TAINT =\
+    \ {\"key\": \"scheduling.re8ch.com/capacity-window\", \"value\": \"closed\", \"\
+    effect\": \"NoSchedule\"}\nSMALL_NODE_MEMORY_BYTES = 4 * 1024**3\nSMALL_NODE_POD_LIMIT\
+    \ = 20\nSMALL_NODE_DEFAULT_CPU = 0.1\nSMALL_NODE_DEFAULT_MEMORY = 128 * 1024**2\n\
+    CEPH_QUORUM_BRIDGE_LABEL = \"storage.re8ch.com/ceph-pilot\"\nCAPACITY_PATHS =\
+    \ (\"/\", \"/var/lib/kubelet\", \"/var/lib/containerd\", \"/var/lib/rancher/k3s/agent/containerd\"\
     )\n\ndef metric_rows(query, max_age=300):\n    \"\"\"Return only recent samples;\
     \ a missing series is never free capacity.\"\"\"\n    url = VM + \"/api/v1/query?\"\
     \ + urllib.parse.urlencode({\"query\": query})\n    with urllib.request.urlopen(url,\
@@ -356,26 +378,28 @@ data:
     \ - avg by (node) (rate(node_cpu_seconds_total{job=\"re8ch-node-storage-exporter\"\
     ,mode=\"idle\"}[5m]))'):\n        node = labels.get(\"node\")\n        if node:\n\
     \            result.setdefault(node, {})[\"cpuRatio\"] = value\n    return result\n\
-    \ndef capacity_window(node, measurement, reservations=None, previously_closed=False):\n\
-    \    \"\"\"Choose a new-allocation window from host headroom and Kubernetes limits.\"\
-    \"\"\n    conditions = {c.get(\"type\"): c.get(\"status\") for c in node.get(\"\
-    status\", {}).get(\"conditions\", [])}\n    if conditions.get(\"Ready\") != \"\
-    True\":\n        return \"unknown\", [\"node-not-ready\"]\n    mounts = measurement.get(\"\
-    mounts\", {})\n    relevant = {}\n    for path in CAPACITY_PATHS:\n        candidates\
-    \ = [(identity, values) for identity, values in mounts.items()\n             \
-    \         if identity[0] and (path == identity[0] or path.startswith(identity[0].rstrip(\"\
+    \ndef capacity_window(node, measurement, reservations=None, previously_closed=False,\
+    \ *, migration=False):\n    \"\"\"Choose a new-allocation window from host headroom\
+    \ and Kubernetes limits.\"\"\"\n    conditions = {c.get(\"type\"): c.get(\"status\"\
+    ) for c in node.get(\"status\", {}).get(\"conditions\", [])}\n    if conditions.get(\"\
+    Ready\") != \"True\":\n        return \"unknown\", [\"node-not-ready\"]\n    mounts\
+    \ = measurement.get(\"mounts\", {})\n    relevant = {}\n    for path in CAPACITY_PATHS:\n\
+    \        candidates = [(identity, values) for identity, values in mounts.items()\n\
+    \                      if identity[0] and (path == identity[0] or path.startswith(identity[0].rstrip(\"\
     /\") + \"/\"))]\n        if candidates:\n            identity, values = max(candidates,\
     \ key=lambda entry: len(entry[0][0]))\n            relevant[identity] = values\n\
     \    if not relevant or \"memoryTotal\" not in measurement or \"memoryAvailable\"\
     \ not in measurement or \"cpuRatio\" not in measurement:\n        return \"unknown\"\
-    , [\"capacity-telemetry-missing\"]\n    reasons = []\n    for identity, values\
-    \ in relevant.items():\n        size, available = values.get(\"size\", 0), values.get(\"\
-    available\")\n        if size <= 0 or available is None or \"readonly\" not in\
-    \ values or \"deviceError\" not in values:\n            return \"unknown\", [\"\
-    filesystem-telemetry-incomplete\"]\n        if values[\"readonly\"] or values[\"\
-    deviceError\"]:\n            reasons.append(\"filesystem-error:\" + identity[0])\n\
-    \        limit = max(size * (0.20 if previously_closed else 0.15), (10 if previously_closed\
-    \ else 5) * 1024**3)\n        if available < limit:\n            reasons.append(\"\
+    , [\"capacity-telemetry-missing\"]\n    reasons = []\n    critical = False\n \
+    \   for identity, values in relevant.items():\n        size, available = values.get(\"\
+    size\", 0), values.get(\"available\")\n        if size <= 0 or available is None\
+    \ or \"readonly\" not in values or \"deviceError\" not in values:\n          \
+    \  return \"unknown\", [\"filesystem-telemetry-incomplete\"]\n        if values[\"\
+    readonly\"] or values[\"deviceError\"]:\n            reasons.append(\"filesystem-error:\"\
+    \ + identity[0])\n        limit = max(size * (0.20 if previously_closed else 0.15),\
+    \ (10 if previously_closed else 5) * 1024**3)\n        if migration and available\
+    \ < max(size * (0.12 if previously_closed else 0.10), 5 * 1024**3):\n        \
+    \    critical = True\n        if available < limit:\n            reasons.append(\"\
     filesystem-low:\" + identity[0])\n        files, free = values.get(\"files\"),\
     \ values.get(\"filesFree\")\n        if files and free is not None and free /\
     \ files < (0.20 if previously_closed else 0.15):\n            reasons.append(\"\
@@ -403,7 +427,11 @@ data:
     \ 0) / limit >= threshold:\n            reasons.append(\"requests-high:\" + resource)\n\
     \    for pressure in (\"DiskPressure\", \"MemoryPressure\", \"PIDPressure\"):\n\
     \        if conditions.get(pressure) == \"True\":\n            reasons.append(pressure)\n\
-    \    return (\"closed\" if reasons else \"open\"), reasons\n\ndef reconcile_capacity_windows(nodes):\n\
+    \    if migration:\n        advisory = (\"cpu-saturated\", \"requests-high:\"\
+    , \"filesystem-low:\", \"memory-low\")\n        critical |= measurement[\"memoryAvailable\"\
+    ] < max(memory_total * 0.05, 256 * 1024**2)\n        if not critical and all(reason.startswith(advisory)\
+    \ for reason in reasons):\n            return \"open\", reasons\n    return (\"\
+    closed\" if reasons else \"open\"), reasons\n\ndef reconcile_capacity_windows(nodes):\n\
     \    # Quorum recovery must not depend on observability. The legacy Rook Pods\n\
     \    # need this taint removed before Ceph can restore the metrics backend.\n\
     \    for node in nodes:\n        metadata = node.get(\"metadata\", {})\n     \
@@ -445,9 +473,10 @@ data:
     \   continue\n        taints = node.get(\"spec\", {}).get(\"taints\", [])\n  \
     \      owned = any(t.get(\"key\") == CAPACITY_TAINT[\"key\"] for t in taints)\n\
     \        state, reasons = capacity_window(node, measurements.get(name, {}), reservations.get(name),\
-    \ owned)\n        labels = {\"scheduling.re8ch.com/capacity-window\": state}\n\
-    \        annotations = {\"scheduling.re8ch.com/capacity-reasons\": \",\".join(reasons)[:240]}\n\
-    \        if (metadata.get(\"labels\", {}).get(\"scheduling.re8ch.com/capacity-window\"\
+    \ owned,\n                                         migration=os.getenv(\"PENROSE_CAPACITY_MODE\"\
+    ) == \"migration\")\n        labels = {\"scheduling.re8ch.com/capacity-window\"\
+    : state}\n        annotations = {\"scheduling.re8ch.com/capacity-reasons\": \"\
+    ,\".join(reasons)[:240]}\n        if (metadata.get(\"labels\", {}).get(\"scheduling.re8ch.com/capacity-window\"\
     ) != state\n                or any(metadata.get(\"annotations\", {}).get(key)\
     \ != value for key, value in annotations.items())):\n            updated = patch(f\"\
     /api/v1/nodes/{name}\", {\"metadata\": {\"labels\": labels, \"annotations\": annotations}})\n\
@@ -645,12 +674,15 @@ data:
     \ events)\n            reconcile_placement_classes(nodes)\n            reconcile_placement_admission_check()\n\
     \            reconcile_placement_admission_checks(nodes)\n            reconcile_scheduler_profiles(nodes)\n\
     \            reconcile_services(nodes)\n            reconcile_disturbances(nodes)\n\
-    \            reconcile_operations()\n        except Exception as exc: print(f\"\
-    reconcile failed: {exc}\", flush=True)\n        time.sleep(int(os.getenv(\"RECONCILE_SECONDS\"\
-    , \"60\")))\n\nif __name__ == \"__main__\": run()\n"
+    \            reconcile_operations()\n            deadline = time.monotonic() +\
+    \ int(os.getenv(\"RECONCILE_SECONDS\", \"60\"))\n            while (remaining\
+    \ := deadline - time.monotonic()) > 0:\n                time.sleep(min(10, remaining))\n\
+    \                require_leader()\n        except Exception as exc:\n        \
+    \    print(f\"reconcile failed: {exc}\", flush=True)\n            time.sleep(15)\n\
+    \nif __name__ == \"__main__\": run()\n"
 kind: ConfigMap
 metadata:
-  name: penrose-controller-source-52879hc8gk
+  name: penrose-controller-source-g84b7f4526
   namespace: scheduling-system
 ---
 apiVersion: v1

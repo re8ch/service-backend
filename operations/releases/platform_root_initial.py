@@ -21,27 +21,52 @@ import yaml
 from operation_materialize import hydrate, request, state_configmap_name, state_patch, replay_state, replay_decision
 from ssa_executor import Executor as SharedExecutor, Store, load_archive, atomic_json
 import eighti_private_receipts as receipts
+import catalog_release as catalog
 from unified_bundle import canonical, compile_bundle, digest, object_identity, validate_schema
 
 ROOT = Path(__file__).resolve().parents[2]
 CERT_ZONE = 'initial-invocation-certificate'
 CERT_ID = 'cert-manager.io/Certificate/tenant-infrastructure/eighti-invocation'
-RETIRE_GROUP = 'initial-catalog-group-retire'
+RESTORE_GROUP = 'initial-catalog-group-restore'
+RETIRE_GROUP = 'initial-catalog-group-retire-r2'
 RETIRE_ID = 'rbac.authorization.k8s.io/RoleBinding/payments/customer-catalog-image'
-GUARD_UPGRADE = 'initial-catalog-image-guard-r2'
+GUARD_UPGRADE = 'initial-catalog-image-guard-r5'
+CATALOG_PROFILES = {RESTORE_GROUP, RETIRE_GROUP, GUARD_UPGRADE}
+CATALOG_LOCK = catalog.lock()
+CATALOG_IMAGES = {CATALOG_LOCK['target'], CATALOG_LOCK['rollback']}
+CATALOG_APPROVAL = f"issue://re8ch/service-backend/{CATALOG_LOCK['issue']}"
 GUARD_ID = 'admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/re8ch-customer-catalog-image'
 CATALOG_GUARD = 'initial-catalog-image-guard'
 CATALOG_IMAGE = 'initial-customer-catalog-access'
 PILLARS = 'initial-pillars-identity'
 CENTURION_PROXY = 'initial-centurion-proxy'
 CENTURION_IMAGE = 'initial-centurion-image'
+CENTURION_RPC = 'initial-centurion-rpc'
+CENTURION_GENERATION = {CENTURION_IMAGE: 1, CENTURION_PROXY: 2, CENTURION_RPC: 3}
 CENTURION = 'initial-centurion-r640'
-CREATE_ONLY_PROFILES = {CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+PENROSE_SOURCE = "initial-penrose-source-r2"
+SIREN_ACCESS = {
+    'initial-siren-score': 'sha256:b21d5d584abfc3a6a7afa3ae05a1bd0b0f6d76df76c50356990fbdacf58bc0b2',
+    'initial-siren-capacity': 'sha256:b3587054683038d1f83faec018f854cdb3f4131f25dca865ee391ff5350ac4cf',
+    'initial-siren-admit': 'sha256:c2005262f7a9081abe1132f7c9d9786bf591b6f8221431ee92ce18ed8faa805f',
+}
+SIREN_CONTROLLER = 'initial-siren-controller-source'
+SIREN_CUTOVER = {
+    'initial-siren-retire-score': 'sha256:e6b18fad1d786e1663acdf24b27d659cbcfe1a9d106b3a7a96d9a7118e0870a9',
+    'initial-siren-retire-capacity': 'sha256:d4752748986babcffbbd096f436dd9620c260956b095dfe63b7cb705c72e0a6b',
+    'initial-siren-controller-source': 'sha256:f31359169ff1a89cbee3e98a73f41d21f0daec8c2c492b668da77435549d63f0',
+}
+SIREN_PLACEMENT = 'initial-siren-placement'
+SIREN_PROOF_V2 = 'initial-siren-proof-v2'
+SIREN_POLICY_ID = 'kyverno.io/ClusterPolicy/_/audit-placement-class-contract'
+SIREN_PROOF = 'initial-siren-proof'
+CREATE_ONLY_PROFILES = set(SIREN_ACCESS) | {'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
     GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
     CATALOG_GUARD: ('catalog-image-guard.yaml', 'payments'),
     CERT_ZONE: ('invocation-certificate.yaml','tenant-infrastructure'),
     receipts.PROFILE: ('eighti-receipts.yaml','observability-ai'),
+    RESTORE_GROUP: ('customer-catalog-access.yaml','payments'),
     RETIRE_GROUP: ('customer-catalog-access.yaml','payments'),
     CATALOG_IMAGE: ('customer-catalog-access.yaml', 'payments'),
     PILLARS: ('pillars-identity.yaml', 'tenant-infrastructure'),
@@ -64,20 +89,40 @@ PROFILES = {
     'initial-harbor-membership-access': ('harbor-membership-access.yaml', 'supabase-identity'),
     'initial-eighti-publish-access': ('eighti-publish-access.yaml', 'supabase-pg-re8ch'),
     'initial-eighti-install-input': ('eighti-install-input.yaml', 'supabase-pg-re8ch'),
+    'initial-eighti-inbox-v1-access': ('eighti-inbox-v1-access.yaml', 'supabase-pg-re8ch'),
     'initial-eighti-install-v2-access': ('eighti-install-v2-access.yaml', 'supabase-pg-re8ch'),
     'initial-eighti-install-access': ('eighti-install-access.yaml', 'supabase-pg-re8ch'),
     'initial-receiver-membership': ('receiver-membership.yaml', 'tenant-infrastructure'),
     'initial-billing-provider-access': ('billing-provider-access.yaml', 'supabase-pg-re8ch'),
     'initial-agent-channel-access': ('agent-channel-access.yaml', 'supabase-identity'),
     'initial-oauth-client-repair': ('oauth-client-repair.yaml', 'supabase-identity'),
+    'initial-workload-executor-access': ('workload-executor-access.yaml', 'tenant-infrastructure'),
+    'initial-workload-images-access': ('workload-images-access.yaml', 'tenant-infrastructure'),
+    'initial-personal-database': ('personal-database.yaml', 'tenant-infrastructure'),
+    'initial-personal-network': ('personal-network.yaml', 'tenant-infrastructure'),
+    'initial-centurion-owner-access': ('centurion-owner-access.yaml', 're8ch-centurion'),
     'initial-centurion-retire-access': ('centurion-retire-access.yaml', 'supabase-identity'),
     'initial-agent-enrollment-access': ('agent-enrollment-access.yaml', 'supabase-identity'),
     'initial-agent-key-access': ('agent-key-access.yaml', 'supabase-identity'),
     'initial-tenant-agent-migrations': ('tenant-agent-migrations.yaml', 'supabase-identity'),
+    'initial-penrose-authentication': ('authentication-penrose.yaml', 'kube-system'),
     'initial-identity-supplier-transfer': ('identity-supplier-transfer.yaml', 'kube-system'),
     CENTURION_PROXY: ('centurion-image.json', 're8ch-centurion'),
+    CENTURION_RPC: ('centurion-rpc.json', 're8ch-centurion'),
     CENTURION_IMAGE: ('centurion-image.json', 're8ch-centurion'),
     CENTURION: ('centurion-r640.yaml', 're8ch-centurion'),
+    'initial-siren-score': ('siren-score.yaml', 'scheduler-system'),
+    'initial-siren-capacity': ('siren-capacity.yaml', 'scheduling-system'),
+    'initial-siren-admit': ('siren-admit.yaml', 'kyverno'),
+    'initial-siren-retire-score': ('siren-retire-score.yaml', 'scheduler-system'),
+    'initial-siren-retire-capacity': ('siren-retire-capacity.yaml', 'scheduling-system'),
+    'initial-siren-controller-source': ('siren-controller-source.yaml', 'scheduling-system'),
+    SIREN_PLACEMENT: ('siren-placement.yaml', 'kyverno'),
+    SIREN_PROOF_V2: ('siren-proof-v2.yaml', 'scheduler-system'),
+    SIREN_PROOF: ('siren-proof.yaml', 'scheduler-system'),
+    PENROSE_SOURCE: ('penrose-source.yaml', 'scheduling-system'),
+    'initial-eclipse-create': ('eclipse-create.yaml', 're8ch-default'),
+    'initial-eclipse-access': ('eclipse-access.yaml', 're8ch-default'),
     'initial-tenant-workload-account': ('tenant-workload-account.yaml', 're8ch-default'),
     'initial-installation-reviewer': ('installation-reviewer.yaml', 'auth'),
     'initial-agent-event-route-state': ('agent-event-route-state.yaml', 'tenant-infrastructure'),
@@ -130,11 +175,20 @@ R3_PROFILE='initial-cube-network-activation-r3-access'
 EVENT_STATE_PROFILE='initial-agent-event-route-state'
 PUMP_CUSTODY_PROFILE='initial-agent-town-pump-custody-access'
 PUMP_EGRESS_PROFILE='initial-agent-town-pump-api-egress'
-EXACT_APPROVALS={receipts.PROFILE:'issue://re8ch/service-backend/5519',CERT_ZONE:'issue://re8ch/service-backend/5514',RETIRE_GROUP:'issue://re8ch/service-backend/5496',GUARD_UPGRADE:'issue://re8ch/service-backend/5479',CATALOG_GUARD:'issue://re8ch/service-backend/5472',CATALOG_IMAGE:'issue://re8ch/service-backend/5460',PILLARS:'issue://re8ch/service-backend/5438','initial-invocation-rest-access':'issue://re8ch/service-backend/5309','initial-catalog-approval-access':'issue://re8ch/service-backend/5313','initial-catalog-invocation-access':'issue://re8ch/service-backend/5303','initial-catalog-native-mcp-access':'issue://re8ch/service-backend/5298','initial-eighti-catalog-supplier-access':'issue://re8ch/service-backend/5465','initial-certificate-placement':'issue://re8ch/service-backend/5511','initial-eighti-plugin-route':'issue://re8ch/service-backend/5509','initial-eighti-invocation-tls':'issue://re8ch/service-backend/5506','initial-eighti-openapi-access':'issue://re8ch/service-backend/5502','initial-eighti-metered-access':'issue://re8ch/service-backend/5489','initial-eighti-resolver-access':'issue://re8ch/service-backend/5476','initial-harbor-dispatch-access':'issue://re8ch/service-backend/5271','initial-harbor-session-access':'issue://re8ch/service-backend/5268','initial-harbor-review-access':'issue://re8ch/service-backend/5265','initial-receiver-membership':'issue://re8ch/service-backend/5261','initial-eighti-install-v2-access':'issue://re8ch/service-backend/5257','initial-eighti-install-input':'issue://re8ch/service-backend/5250','initial-eighti-install-access':'issue://re8ch/service-backend/5240','initial-harbor-membership-access':'issue://re8ch/service-backend/5237','initial-eighti-publish-access':'issue://re8ch/service-backend/5231','initial-billing-provider-access':'issue://re8ch/service-backend/5227','initial-agent-channel-access':'issue://re8ch/service-backend/5217','initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-centurion-retire-access':'issue://re8ch/service-backend/5555','initial-agent-enrollment-access':'issue://re8ch/service-backend/5552','initial-agent-key-access':'issue://re8ch/service-backend/5540','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
+EXACT_APPROVALS={'initial-personal-database':'issue://re8ch/service-backend/5694','initial-personal-network':'issue://re8ch/service-backend/5659','initial-workload-images-access':'issue://re8ch/service-backend/5639','initial-workload-executor-access':'issue://re8ch/service-backend/5667','initial-centurion-owner-access':'issue://re8ch/service-backend/5577','initial-eighti-inbox-v1-access':'issue://re8ch/service-backend/5558',receipts.PROFILE:'issue://re8ch/service-backend/5519',CERT_ZONE:'issue://re8ch/service-backend/5514',RESTORE_GROUP:CATALOG_APPROVAL,RETIRE_GROUP:CATALOG_APPROVAL,GUARD_UPGRADE:CATALOG_APPROVAL,CATALOG_GUARD:'issue://re8ch/service-backend/5472',CATALOG_IMAGE:'issue://re8ch/service-backend/5460',PILLARS:'issue://re8ch/service-backend/5438','initial-invocation-rest-access':'issue://re8ch/service-backend/5309','initial-catalog-approval-access':'issue://re8ch/service-backend/5313','initial-catalog-invocation-access':'issue://re8ch/service-backend/5303','initial-catalog-native-mcp-access':'issue://re8ch/service-backend/5298','initial-eighti-catalog-supplier-access':'issue://re8ch/service-backend/5465','initial-certificate-placement':'issue://re8ch/service-backend/5511','initial-eighti-plugin-route':'issue://re8ch/service-backend/5509','initial-eighti-invocation-tls':'issue://re8ch/service-backend/5506','initial-eighti-openapi-access':'issue://re8ch/service-backend/5682','initial-eighti-metered-access':'issue://re8ch/service-backend/5489','initial-eighti-resolver-access':'issue://re8ch/service-backend/5476','initial-harbor-dispatch-access':'issue://re8ch/service-backend/5271','initial-harbor-session-access':'issue://re8ch/service-backend/5268','initial-harbor-review-access':'issue://re8ch/service-backend/5265','initial-receiver-membership':'issue://re8ch/service-backend/5261','initial-eighti-install-v2-access':'issue://re8ch/service-backend/5257','initial-eighti-install-input':'issue://re8ch/service-backend/5250','initial-eighti-install-access':'issue://re8ch/service-backend/5240','initial-harbor-membership-access':'issue://re8ch/service-backend/5237','initial-eighti-publish-access':'issue://re8ch/service-backend/5231','initial-billing-provider-access':'issue://re8ch/service-backend/5227','initial-agent-channel-access':'issue://re8ch/service-backend/5217','initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-centurion-retire-access':'issue://re8ch/service-backend/5555','initial-agent-enrollment-access':'issue://re8ch/service-backend/5552','initial-agent-key-access':'issue://re8ch/service-backend/5540','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
 
 EXACT_APPROVALS[CENTURION_PROXY] = 'issue://re8ch/service-backend/5547'
+EXACT_APPROVALS[CENTURION_RPC] = 'issue://re8ch/service-backend/5557'
 EXACT_APPROVALS[CENTURION_IMAGE] = 'issue://re8ch/service-backend/5545'
 EXACT_APPROVALS[CENTURION] = 'issue://re8ch/service-backend/5539'
+EXACT_APPROVALS['initial-penrose-authentication']='issue://re8ch/service-backend/5582'
+EXACT_APPROVALS.update(dict.fromkeys(SIREN_ACCESS, 'issue://re8ch/service-backend/5584'))
+EXACT_APPROVALS.update(dict.fromkeys(SIREN_CUTOVER, 'issue://re8ch/service-backend/5586'))
+EXACT_APPROVALS.update(dict.fromkeys([SIREN_PLACEMENT, SIREN_PROOF_V2], 'issue://re8ch/service-backend/5588'))
+EXACT_APPROVALS[SIREN_PROOF] = 'issue://re8ch/service-backend/5584'
+EXACT_APPROVALS[PENROSE_SOURCE] = 'issue://re8ch/service-backend/5578'
+EXACT_APPROVALS['initial-eclipse-create'] = 'issue://re8ch/service-backend/5604'
+EXACT_APPROVALS['initial-eclipse-access'] = 'issue://re8ch/service-backend/5597'
 EXACT_APPROVALS['initial-tenant-workload-account'] = 'issue://re8ch/service-backend/5488'
 EXACT_APPROVALS.update(dict.fromkeys(receiver.PROFILES, 'issue://re8ch/service-backend/5175'))
 EXACT_APPROVALS.update({name: 'issue://re8ch/service-backend/4665' for name in RUNTIME_PROFILES})
@@ -146,7 +200,7 @@ def egress_namespace(executor,expected=None):
         raise ValueError('the existing egress namespace identity must be preserved')
     return uid
 
-AUTH_PROFILES={'initial-authentication-config-handoff','initial-agent-town-immutable-oidc-subject','initial-identity-supplier-transfer'}
+AUTH_PROFILES={'initial-penrose-authentication','initial-authentication-config-handoff','initial-agent-town-immutable-oidc-subject','initial-identity-supplier-transfer'}
 ACTIVATION_PROFILE='initial-cube-network-activation-access'
 
 ROUTE_PROFILE='initial-agent-custody-route-access'
@@ -162,7 +216,7 @@ def existing_custody_route(executor, expected_uid=None):
     return {'object':ROUTE_ID,'uid':meta['uid']}
 
 
-EXISTING_TARGETS={CERT_ZONE:(CERT_ID,'invocation_certificate_uid'),RETIRE_GROUP:(RETIRE_ID,'catalog_group_uid'),GUARD_UPGRADE:(GUARD_ID,'catalog_guard_uid'),'initial-agent-town-codex-access':(SUPERVISOR_BINDING,'supervisor_binding_uid'),
+EXISTING_TARGETS={CERT_ZONE:(CERT_ID,'invocation_certificate_uid'),RESTORE_GROUP:(RETIRE_ID,'catalog_group_uid'),RETIRE_GROUP:(RETIRE_ID,'catalog_group_uid'),GUARD_UPGRADE:(GUARD_ID,'catalog_guard_uid'),'initial-agent-town-codex-access':(SUPERVISOR_BINDING,'supervisor_binding_uid'),
                   'initial-broker-network':(BROKER_POLICY,'broker_policy_uid'),
                   'initial-identity-cli-access':('rbac.authorization.k8s.io/Role/supabase-identity/identity-access-domain-supabase-identity','identity_role_uid'),
                   'initial-user-hub-access':('rbac.authorization.k8s.io/Role/auth/auth-gateway-runtime-release','user_hub_role_uid')}
@@ -215,16 +269,60 @@ class Executor(SharedExecutor):
 
     def apply(self, objects, field_manager, dry_run, force_objects=None, require_existing=False):
         profile=getattr(self,'initial_profile',None)
-        if profile in {CENTURION_IMAGE, CENTURION_PROXY}:
+        if profile in {'initial-personal-network','initial-personal-database'}:
+            for item in objects:
+                if item['kind'] != 'Tenant':
+                    continue
+                live = json.loads(self.command(['kubectl','get','tenants.tenancy.re8ch.com','personal-standard','-o','json']).stdout)
+                added = 'personal-standard-database' if profile == 'initial-personal-database' else 'personal-standard-network'
+                prior = [g for g in item['spec']['grants'] if g['name'] != added]
+                meta = live['metadata']
+                if (meta['uid'] != item['metadata']['uid'] or meta.get('deletionTimestamp')
+                        or live['spec'].get('lifecycle') != 'Active' or live['spec']['grants'] != prior):
+                    raise ValueError('personal tenant identity or grants changed before publication')
+                item['metadata']['resourceVersion'] = meta['resourceVersion']
+        if profile in SIREN_CUTOVER and profile != SIREN_CONTROLLER:
+            for item in objects:
+                if item['kind'] != 'Role':
+                    continue
+                meta = item['metadata']
+                live = json.loads(self.command(['kubectl', 'get', 'role', meta['name'],
+                                               '-n', meta['namespace'], '-o', 'json']).stdout)
+                reduced = [{**rule, 'verbs': ['get']} for rule in live['rules'] if 'get' in rule['verbs']]
+                if (meta.get('uid') != live['metadata']['uid'] or reduced != item['rules']
+                        or len(reduced) != len(live['rules']) or live['metadata'].get('deletionTimestamp')):
+                    raise ValueError('legacy scheduling role changed before retirement')
+                meta['resourceVersion'] = live['metadata']['resourceVersion']
+        if profile == SIREN_PLACEMENT:
+            for item in objects:
+                if object_identity(item) != SIREN_POLICY_ID:
+                    continue
+                live = json.loads(self.command(['kubectl', 'get', 'clusterpolicy',
+                                               'audit-placement-class-contract', '-o', 'json']).stdout)
+                if (item['metadata'].get('uid') != live['metadata']['uid']
+                        or digest(canonical(live['spec'])) != 'sha256:c4ca18a97b516c289b0afe6c68cc5be217684bbf5263a887704318d6920fefc8'
+                        or live['metadata'].get('deletionTimestamp')):
+                    raise ValueError('original placement policy changed before adoption')
+                item['metadata']['resourceVersion'] = live['metadata']['resourceVersion']
+        if profile in CENTURION_GENERATION:
+            if profile == CENTURION_RPC:
+                baseline = centurion_baseline()
             for item in objects:
                 if item['kind'] != 'StatefulSet':
                     continue
                 meta = item['metadata']
                 live = json.loads(self.command(['kubectl', 'get', 'statefulset', meta['name'],
                                                '-n', meta['namespace'], '-o', 'json']).stdout)
-                if (live['metadata']['uid'] != meta['uid'] or live['metadata']['generation'] != (2 if profile == CENTURION_PROXY else 1)
+                if (live['metadata']['uid'] != meta['uid'] or live['metadata']['generation'] != CENTURION_GENERATION[profile]
                         or live['metadata'].get('deletionTimestamp')):
                     raise ValueError('Centurion workload drift or replacement')
+                if profile == CENTURION_RPC:
+                    original = baseline[meta['name']]
+                    current = live['spec']['template']['spec']
+                    for key, expected in original['spec']['template']['spec'].items():
+                        actual = [{'name': c['name'], 'image': c['image']} for c in current[key]]
+                        if actual != expected:
+                            raise ValueError('Centurion runtime image drift')
                 meta['resourceVersion'] = live['metadata']['resourceVersion']
         if profile in CREATE_ONLY_PROFILES:
             return self.create_exact_seed(objects, field_manager, dry_run, force_objects, require_existing)
@@ -299,13 +397,13 @@ class Executor(SharedExecutor):
                         if item['spec'] != invocation_spec('eighti-invocation.re8ch.com'):
                             raise ValueError('unexpected invocation certificate destination')
                         item['metadata'].update(invocation_version(self))
-                    elif profile == RETIRE_GROUP:
-                        version, delivery = catalog_retirement(self)
-                        if delivery != self.catalog_delivery or item.get('subjects') != [] or item['roleRef'] != {'apiGroup':'rbac.authorization.k8s.io','kind':'Role','name':'customer-catalog-image'}:
+                    elif profile in {RESTORE_GROUP, RETIRE_GROUP}:
+                        version, delivery = catalog_retirement(self, after=profile == RESTORE_GROUP)
+                        if delivery != self.catalog_delivery or item.get('subjects') != catalog_binding_subjects(profile) or item['roleRef'] != {'apiGroup':'rbac.authorization.k8s.io','kind':'Role','name':'customer-catalog-image'}:
                             raise ValueError('unexpected Catalog retirement request')
                         item['metadata'].update(version)
                     elif profile == GUARD_UPGRADE:
-                        if digest(canonical(item['spec'])) != 'sha256:968ebe78bf54a369c5ae08facf5a50b10270b43586b5091719388f3954e46225':
+                        if digest(canonical(item['spec'])) != catalog_destination():
                             raise ValueError('unexpected guard destination')
                         item['metadata'].update(catalog_guard_version(self))
                     elif profile in {'initial-identity-cli-access','initial-user-hub-access'}:
@@ -346,14 +444,24 @@ def invocation_version(executor):
     return {key: meta[key] for key in ('uid', 'resourceVersion')}
 
 
+def centurion_baseline():
+    return {d['metadata']['name']: d for d in objects(CENTURION_IMAGE) if d['kind'] == 'StatefulSet'}
+
+
 def objects(profile):
     if profile not in PROFILES:
         raise ValueError('unknown fixed initial profile')
     filename, namespace = PROFILES[profile]
-    if profile in {CENTURION_IMAGE, CENTURION_PROXY}:
-        lock = json.loads((ROOT/'operations/releases/platform-root-seed'/filename).read_text())
+    if profile in CENTURION_GENERATION:
+        seeds = ROOT/'operations/releases/platform-root-seed'
+        lock = json.loads((seeds/'centurion-image.json').read_text())
         if digest(canonical(lock)) != 'sha256:87b941733bfa35448125422ace635334ac3ccfd3ddc4746026c30f4dd41801ac':
             raise ValueError('Centurion image lock changed')
+        if profile == CENTURION_RPC:
+            release = json.loads((seeds/filename).read_text())
+            if digest(canonical(release)) != 'sha256:c26bfbc63790cc89aab558c0a0e95a3efb5645f8854dfbc230bbe547ee1c802e':
+                raise ValueError('Centurion RPC release changed')
+            lock['image'] = release['image']
         docs = []
         for base in objects(CENTURION):
             if base['kind'] != 'StatefulSet':
@@ -405,20 +513,26 @@ def objects(profile):
     elif profile in {GUARD_UPGRADE, CATALOG_GUARD}:
         expected = {'admissionregistration.k8s.io/'+kind+'/_/re8ch-customer-catalog-image'
                     for kind in ('ValidatingAdmissionPolicy','ValidatingAdmissionPolicyBinding')}
-        if digest(canonical(docs)) != 'sha256:4035db190c46daa735ce2c92a8fab13a12ad144fa1dc654d0361e50099e3e335':
-            raise ValueError('customer catalog image admission differs from reviewed constraints')
+        catalog.guard_spec(docs, CATALOG_LOCK)
         if profile == GUARD_UPGRADE:
             docs = [d for d in docs if d['kind'] == 'ValidatingAdmissionPolicy']
             expected = {GUARD_ID}
-    elif profile in {CATALOG_IMAGE, RETIRE_GROUP}:
+    elif profile in {CATALOG_IMAGE, RESTORE_GROUP, RETIRE_GROUP}:
         expected = {'core/ConfigMap/payments/ssa-state-main-commerce-billing-customer-catalog',
                     'rbac.authorization.k8s.io/Role/payments/customer-catalog-image',
                     'rbac.authorization.k8s.io/RoleBinding/payments/customer-catalog-image'}
         if digest(canonical(docs)) != 'sha256:c6aa86e7ec11c12b56972c91d9fcba4b9247ab637a6ea7cb3ac683cab36f1b39':
             raise ValueError('customer catalog grant differs from approved inventory')
-        if profile == RETIRE_GROUP:
-            docs = [dict(d, subjects=[]) for d in docs if d['kind']=='RoleBinding']
+        if profile in {RESTORE_GROUP, RETIRE_GROUP}:
+            docs = [(d if profile == RESTORE_GROUP else dict(d, subjects=[])) for d in docs if d['kind']=='RoleBinding']
+            docs[0]['metadata'].setdefault('annotations', {})[catalog.GENERATION] = catalog.marker(CATALOG_LOCK)
             expected = {RETIRE_ID}
+    elif profile in {'initial-personal-network','initial-personal-database'}:
+        approved = {'initial-personal-network': 'sha256:99041f80098ef364de2fce32379d8b7c3e9a0118f7f24cc37746380c9a3373f6',
+                    'initial-personal-database': 'sha256:858a238e5f7ca86868f616840080e769e980c0a069b62412e66446528bb2e06f'}
+        if digest(canonical(docs)) != approved[profile]:
+            raise ValueError('personal tenant grants differ from reviewed inventory')
+        expected={'tenancy.re8ch.com/Tenant/_/personal-standard'}
     elif profile == PILLARS:
         if digest(canonical(docs)) != 'sha256:0982cdea3080e8423f04f8337bdb297962a8e8cf1f81201c8d5bc071eb75d3a5':
             raise ValueError('Pillars seed differs from reviewed inventory')
@@ -481,7 +595,7 @@ def objects(profile):
     elif profile=='initial-eighti-openapi-access':
         expected={'rbac.authorization.k8s.io/'+kind+'/supabase-pg-re8ch/customer-eighti-openapi-access'
                   for kind in ('Role','RoleBinding')}
-        if digest(canonical(sorted(docs,key=object_identity)))!='sha256:862b6cf15133848b6b328e922b99822f7f5f2aea8d600e1e1d907b7bfc7d30b7':
+        if digest(canonical(sorted(docs,key=object_identity)))!='sha256:f0d79fccfd6393b8c64ae824843105ae1bb63c7aec24f1b42500a77e93e66d1a':
             raise ValueError('customer migration grant differs from approved scope')
     elif profile=='initial-eighti-metered-access':
         expected={'rbac.authorization.k8s.io/'+kind+'/supabase-pg-re8ch/customer-eighti-metered-access'
@@ -522,6 +636,11 @@ def objects(profile):
         expected={'core/ConfigMap/supabase-pg-re8ch/billing-eighti-install-input-v1'}
         if digest(canonical(docs))!='sha256:1cb68f5a991daa6d0bf2b3ff1e0aaf623da0728096a40374d7b100990bbae47d':
             raise ValueError('8i installation identity differs from reviewed installation')
+    elif profile=='initial-eighti-inbox-v1-access':
+        expected={'rbac.authorization.k8s.io/'+kind+'/supabase-pg-re8ch/customer-eighti-inbox-v1-access'
+                  for kind in ('Role','RoleBinding')}
+        if digest(canonical(sorted(docs,key=object_identity)))!='sha256:8def908652b31f5860898e5644020d6110e766beaa0c04088b03df8b7aebcf1e':
+            raise ValueError('customer migration grant differs from approved scope')
     elif profile=='initial-eighti-install-v2-access':
         expected={'rbac.authorization.k8s.io/'+kind+'/supabase-pg-re8ch/customer-eighti-install-v2-access'
                   for kind in ('Role','RoleBinding')}
@@ -551,6 +670,14 @@ def objects(profile):
                   for kind in ('Role','RoleBinding')}
         if digest(canonical(sorted(docs,key=object_identity)))!='sha256:d43470a029336872a3f9b03b43a95db11f90aae7155d7fd3e629dca37e0c1f16':
             raise ValueError('customer migration grant differs from approved scope')
+    elif profile=='initial-centurion-owner-access':
+        expected={'rbac.authorization.k8s.io/'+kind+'/re8ch-centurion/agent-runtime-exact-centurion'
+                  for kind in ('Role','RoleBinding')}
+        expected.add('core/ConfigMap/re8ch-centurion/ssa-state-agent-runtime-exact-centurion')
+        expected.update('core/Secret/re8ch-centurion/'+name+'-login' for name in
+                        json.loads((ROOT/'operations/releases/platform-root-seed/centurion-image.json').read_text())['uids'])
+        if digest(canonical(sorted(docs,key=object_identity)))!='sha256:ffa13cd1cb2f2c61e6bbdf70366a89927f473a8114a9b3356d65ede14506bf03':
+            raise ValueError('Centurion release access differs from approved scope')
     elif profile=='initial-centurion-retire-access':
         expected={'rbac.authorization.k8s.io/'+kind+'/supabase-identity/customer-centurion-retire-access'
                   for kind in ('Role','RoleBinding')}
@@ -571,7 +698,7 @@ def objects(profile):
                   for kind in ('Role','RoleBinding')}
         if digest(canonical(sorted(docs,key=object_identity)))!='sha256:6bbc21d6f81294d65a8515baefe3b0ee113c4b32a7b0d9983ed969eac2e98274':
             raise ValueError('customer migration grant differs from approved scope')
-    elif profile in {CENTURION_IMAGE, CENTURION_PROXY}:
+    elif profile in CENTURION_GENERATION:
         expected = {object_identity(d) for d in objects(CENTURION) if d['kind'] == 'StatefulSet'}
     elif profile == CENTURION:
         members = 'aurora eclipse magnetar nebula pulsar quasar redshift solaris supernova zenith'.split()
@@ -579,12 +706,78 @@ def objects(profile):
                     for kind in ('core/ServiceAccount', 'core/Service', 'apps/StatefulSet')}
         if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:8231a16826c85a824f9f1ed1784957223107ca1235c5741d5171d7808417e61e':
             raise ValueError('Centurion acceptance inventory changed')
+    elif profile in SIREN_CUTOVER:
+        if digest(canonical(docs)) != SIREN_CUTOVER[profile]:
+            raise ValueError('Siren cutover differs from the approved inventory')
+        expected = {object_identity(item) for item in docs}
+        if profile != SIREN_CONTROLLER and any(
+                d['kind'] != 'Role' or not d['metadata'].get('uid') or
+                any(rule['verbs'] != ['get'] for rule in d['rules']) for d in docs):
+            raise ValueError('retired scheduling roles must be UID-bound and read-only')
+    elif profile == SIREN_PLACEMENT:
+        expected = {SIREN_POLICY_ID}
+        if digest(canonical(docs)) != 'sha256:13faaa09889987e7b60b8cb88fcfee6cbd6765983f7bfaef6279e9e5e89a32a9' or docs[0]['spec']['validationFailureAction'] != 'Audit':
+            raise ValueError('only the reviewed Siren placement audit is allowed')
+    elif profile == SIREN_PROOF_V2:
+        expected = {'batch/Job/scheduler-system/siren-scheduling-proof-5588'}
+        if digest(canonical(docs)) != 'sha256:8ff0b57100abcbee2412694a4f193caa8915dd999e5d6f653672d64035b86508':
+            raise ValueError('only the reviewed second scheduling proof is allowed')
+    elif profile == SIREN_PROOF:
+        expected = {'batch/Job/scheduler-system/siren-scheduling-proof-5584'}
+        if digest(canonical(docs)) != 'sha256:ee46687301cd44d26525e3c6de638b0d0d881b8d5a15984cd1c45d9ccd45b0b2':
+            raise ValueError('only the reviewed short-lived scheduling proof is allowed')
+    elif profile in SIREN_ACCESS:
+        name = profile.removeprefix('initial-')
+        expected = {f'core/ConfigMap/{namespace}/ssa-state-{name}',
+                    f'rbac.authorization.k8s.io/Role/{namespace}/{name}',
+                    f'rbac.authorization.k8s.io/RoleBinding/{namespace}/{name}'}
+        if digest(canonical(docs)) != SIREN_ACCESS[profile]:
+            raise ValueError('Siren access must match the exact reviewed names and verbs')
+    elif profile == PENROSE_SOURCE:
+        expected = {
+            'core/ConfigMap/scheduling-system/penrose-controller-source-g84b7f4526',
+            'rbac.authorization.k8s.io/Role/scheduling-system/penrose-source-g84b7f4526',
+            'rbac.authorization.k8s.io/RoleBinding/scheduling-system/penrose-source-g84b7f4526',
+        }
+        if digest(canonical(docs)) != 'sha256:7fe8f22b4b0be155353947f403637b7e93d533dbcca8a3a2559dd22705aa398f':
+            raise ValueError('Penrose source seed must grant only exact-name get and patch')
+    elif profile == 'initial-eclipse-create':
+        expected = {'rbac.authorization.k8s.io/Role/re8ch-default/main-delivery-products-re8ch-eclipse-create',
+                    'rbac.authorization.k8s.io/RoleBinding/re8ch-default/main-delivery-products-re8ch-eclipse-create'}
+        if digest(canonical(docs)) != 'sha256:c9c078ad1aa0e33b97a2826e923d66c217c1f632927e3972e36b5b9e45252d52':
+            raise ValueError('Eclipse named creation permissions drifted')
+    elif profile == 'initial-eclipse-access':
+        expected = {'core/ConfigMap/re8ch-default/ssa-state-main-delivery-products-re8ch-eclipse',
+                    'rbac.authorization.k8s.io/Role/re8ch-default/main-delivery-products-re8ch-eclipse',
+                    'rbac.authorization.k8s.io/RoleBinding/re8ch-default/main-delivery-products-re8ch-eclipse'}
+        if digest(canonical(docs)) != 'sha256:8a3d8f22c7d69f796d21c83b721721d7973403a072c55c08d5af78d530a53e0a':
+            raise ValueError('Eclipse release permissions drifted')
     elif profile == 'initial-tenant-workload-account':
         expected = {'core/ServiceAccount/re8ch-default/tenant-workload'}
         if docs != [{'apiVersion': 'v1', 'kind': 'ServiceAccount',
                      'metadata': {'name': 'tenant-workload', 'namespace': 're8ch-default'},
                      'automountServiceAccountToken': False}]:
             raise ValueError('tenant workload identity must be tokenless and unbound')
+    elif profile=='initial-workload-executor-access':
+        expected = {
+            'core/ConfigMap/tenant-infrastructure/ssa-state-agent-runtime-exact-workload-executor',
+            'rbac.authorization.k8s.io/Role/tenant-infrastructure/agent-runtime-exact-workload-executor',
+            'rbac.authorization.k8s.io/RoleBinding/tenant-infrastructure/agent-runtime-exact-workload-executor',
+            'rbac.authorization.k8s.io/ClusterRole/_/catalog-workload-executor',
+            'rbac.authorization.k8s.io/ClusterRole/_/catalog-registry-pull',
+            'rbac.authorization.k8s.io/ClusterRole/_/catalog-tenant-delegation',
+            'rbac.authorization.k8s.io/ClusterRoleBinding/_/catalog-tenant-delegation',
+        }
+        if digest(canonical(sorted(docs,key=object_identity)))!='sha256:dea4bc14af94f20c7dc3331e85e586e6c476924d65f5fffb00fef429fc3e8eb0':
+            raise ValueError('workload executor access differs from reviewed role scope')
+    elif profile=='initial-workload-images-access':
+        expected = {
+            'core/ConfigMap/tenant-infrastructure/ssa-state-agent-runtime-exact-workload-images',
+            'rbac.authorization.k8s.io/Role/tenant-infrastructure/agent-runtime-exact-workload-images',
+            'rbac.authorization.k8s.io/RoleBinding/tenant-infrastructure/agent-runtime-exact-workload-images',
+        }
+        if digest(canonical(sorted(docs,key=object_identity)))!='sha256:ef8a132284aab489578464a0d955c402766840b0a62c7c30cefcb8da31c1b7be':
+            raise ValueError('workload image access differs from reviewed role scope')
     elif profile=='initial-installation-reviewer':
         expected={"core/ServiceAccount/auth/biziops-installation-reviewer","rbac.authorization.k8s.io/ClusterRole/_/biziops-installation-reviewer","rbac.authorization.k8s.io/ClusterRoleBinding/_/biziops-installation-reviewer"}
         if digest(canonical(sorted(docs,key=object_identity)))!='sha256:36adecccb22c62b56eeb3ef473040be6f33f6d7dd8441b5ebf79e622504718dd':
@@ -667,6 +860,8 @@ def objects(profile):
         'labels':{'delivery.re8ch.com/state':'accepted','delivery.re8ch.com/authority-domain':'platform-root'}}}
     if profile==ACTIVATION_PROFILE:
         state['data']={'executor-guard.json':json.dumps({'policy':'typed-json-patch-ownership-v2','guardSourceDigest':digest((ROOT/'operations/releases/network_ownership.py').read_bytes())},sort_keys=True,separators=(',',':'))}
+    if profile in CATALOG_PROFILES:
+        state['metadata']['annotations']={catalog.GENERATION:catalog.marker(CATALOG_LOCK)}
     if profile==ACTIVATION_PROFILE:
         state['data']['activation-executor.json']=json.dumps({name:digest((ROOT/'operations/releases'/name).read_bytes()) for name in ('cube_network_activation_access.py','activation_zero_write_recovery.py','platform_root_initial.py')},sort_keys=True,separators=(',',':'))
     if profile==R2_PROFILE:
@@ -699,12 +894,16 @@ def contract(profile):
         'authorization':{'fieldManager':('re8ch-auth-config-self-service' if profile in AUTH_PROFILES else 're8ch-release/main-tenant-runtime-ai-operations' if profile=='initial-journal-install'
                                          else 're8ch-release/platform-root-'+profile),
             'resources':sorted({object_identity(d).split('/')[0]+'/'+d['kind'] for d in docs}),
-            'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile in {PILLARS,CATALOG_GUARD,'initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-cube-egress-maintenance-access',ACTIVATION_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE},'requireExisting':False,
-            'forceConflictObjects':[object_identity(d) for d in docs if (d['kind']=='Role' and profile not in WORKER_PROFILES|set(receiver.PROFILES)|{ROUTE_PROFILE,ACTIVATION_PROFILE,METADATA_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE,PUMP_CUSTODY_PROFILE,EVENT_STATE_PROFILE,'initial-receipt-writer','initial-centurion-retire-access','initial-agent-enrollment-access','initial-agent-key-access','initial-tenant-agent-migrations','initial-invocation-rest-access','initial-catalog-approval-access',CATALOG_IMAGE,'initial-catalog-invocation-access','initial-catalog-native-mcp-access','initial-eighti-catalog-supplier-access','initial-eighti-openapi-access','initial-eighti-metered-access','initial-eighti-resolver-access','initial-harbor-dispatch-access','initial-harbor-session-access','initial-harbor-review-access','initial-harbor-membership-access','initial-eighti-publish-access','initial-eighti-install-v2-access','initial-eighti-install-access','initial-billing-provider-access','initial-agent-channel-access','initial-oauth-client-repair'}) or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY) or (profile=='initial-agent-town-codex-access' and object_identity(d)==SUPERVISOR_BINDING)]},
+            'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile in {PILLARS,CATALOG_GUARD,'initial-personal-network','initial-personal-database','initial-workload-executor-access','initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-cube-egress-maintenance-access',ACTIVATION_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE},'requireExisting':False,
+            'forceConflictObjects':[object_identity(d) for d in docs if (d['kind']=='Role' and profile not in WORKER_PROFILES|set(receiver.PROFILES)|{ROUTE_PROFILE,ACTIVATION_PROFILE,METADATA_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE,PUMP_CUSTODY_PROFILE,EVENT_STATE_PROFILE,'initial-receipt-writer','initial-workload-executor-access','initial-workload-images-access','initial-centurion-owner-access','initial-centurion-retire-access','initial-agent-enrollment-access','initial-agent-key-access','initial-tenant-agent-migrations','initial-invocation-rest-access','initial-catalog-approval-access',CATALOG_IMAGE,'initial-catalog-invocation-access','initial-catalog-native-mcp-access','initial-eighti-catalog-supplier-access','initial-eighti-openapi-access','initial-eighti-metered-access','initial-eighti-resolver-access','initial-harbor-dispatch-access','initial-harbor-session-access','initial-harbor-review-access','initial-harbor-membership-access','initial-eighti-publish-access','initial-eighti-inbox-v1-access','initial-eighti-install-v2-access','initial-eighti-install-access','initial-billing-provider-access','initial-agent-channel-access','initial-oauth-client-repair'}) or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY) or (profile=='initial-agent-town-codex-access' and object_identity(d)==SUPERVISOR_BINDING)]},
         'inventory':{'digest':digest(canonical([object_identity(d) for d in docs]))},
         'lifecycle':{'prune':False,'healthTimeoutSeconds':300,'protectedKinds':['Namespace','Secret','PersistentVolumeClaim'],
                      'deletionAllowlist':[]}}}
-    if profile in {CENTURION_IMAGE, CENTURION_PROXY}:
+    if profile in {'initial-personal-network','initial-personal-database'}:
+        result['spec']['authorization']['forceConflictObjects'] = ['tenancy.re8ch.com/Tenant/_/personal-standard']
+    if profile in CREATE_ONLY_PROFILES:
+        result['spec']['authorization']['forceConflictObjects'] = []
+    if profile in CENTURION_GENERATION:
         result['spec']['authorization']['forceConflictObjects'] = [
             object_identity(d) for d in docs if d['kind'] == 'StatefulSet']
     if profile in receiver.PROFILES:
@@ -722,7 +921,9 @@ def contract(profile):
             {'name': 'health-acceptance', 'kinds': ['Job']}]
     if profile == CERT_ZONE:
         result['spec']['authorization']['fieldManager'] = 're8ch-release/platform-root-initial-eighti-invocation-tls'
-    if profile == RETIRE_GROUP:
+    if profile == SIREN_PLACEMENT:
+        result['spec']['authorization'].update(allowClusterScoped=True, forceConflictObjects=[SIREN_POLICY_ID])
+    if profile in {RESTORE_GROUP, RETIRE_GROUP}:
         result['spec']['authorization']['forceConflictObjects'] = [RETIRE_ID]
     if profile == GUARD_UPGRADE:
         result['spec']['authorization'].update(allowClusterScoped=True, forceConflictObjects=[GUARD_ID])
@@ -793,6 +994,10 @@ def owner_target(executor):
             'actor':identity['username'],'credentialDigest':OWNER_CREDENTIAL}
 
 
+def catalog_binding_subjects(profile):
+    return next(d['subjects'] for d in objects(profile) if d['kind'] == 'RoleBinding')
+
+
 def catalog_guard_version(executor):
     # Recheck immediately before each SSA. Bind the write to this exact read.
     for d in objects(CATALOG_GUARD):
@@ -809,18 +1014,17 @@ def catalog_guard_version(executor):
         else:
             if (meta['uid'] != 'a3e03df4-ac8b-4c7f-b826-e582c4a735e3' or not meta.get('resourceVersion')
                     or digest(canonical(live['spec'])) not in {
-                        'sha256:460b44d35b2cdd94648faa5a3327e8a1e1700cc6ab2681d01efdf651648f75cf',
-                        'sha256:968ebe78bf54a369c5ae08facf5a50b10270b43586b5091719388f3954e46225'}):
+                        CATALOG_LOCK['previousGuard'],
+                        catalog_destination()}):
                 raise ValueError('catalog guard identity or spec drift')
             observed = {'uid':meta['uid'], 'resourceVersion':meta['resourceVersion']}
     return observed
 
 
 CATALOG_RELEASE = 'main-commerce-billing-customer-catalog'
-CATALOG_IMAGES = {
-    'ghcr.io/biziops/catalog@sha256:38d0f6aca5c1a8d1c62ecd84c96bff8d043e1f807b4a8eed5d9544b3290663c1',
-    'ghcr.io/re8ch-business/catalog@sha256:193f96aaad40bc1a3ff0032f39bde3c31586a8bf301ff92f3e9e6b40a30b64d3',
-}
+def catalog_destination():
+    docs = list(yaml.safe_load_all((ROOT/'operations/releases/platform-root-seed/catalog-image-guard.yaml').read_text()))
+    return catalog.guard_spec(docs, CATALOG_LOCK)
 
 
 def catalog_retirement(executor, *, after=False):
@@ -858,6 +1062,10 @@ def catalog_retirement(executor, *, after=False):
     role = read('Role','customer-catalog-image','23ed7405-f444-4e1d-aeb1-9a10a6249ed5')
     binding = read('RoleBinding','customer-catalog-image','b24f2b0f-d1ed-4117-bbb8-5099b669840e')
     meta = binding['metadata']
+    if getattr(executor, 'initial_profile', None) in {RESTORE_GROUP, RETIRE_GROUP}:
+        observed = meta.get('annotations', {}).get(catalog.GENERATION)
+        if not after and observed != catalog.marker(CATALOG_LOCK):
+            raise ValueError('Catalog grant belongs to another occurrence')
     if (role['rules'] != source['Role']['rules'] or binding['roleRef'] != source['RoleBinding']['roleRef']
             or binding.get('subjects',[]) != ([] if after else source['RoleBinding']['subjects'])
             or not meta.get('resourceVersion')):
@@ -912,8 +1120,8 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
         desired=next(d for d in objects(profile) if object_identity(d)==existing_target)
         if profile == CERT_ZONE:
             current = {'metadata': invocation_version(executor)}
-        elif profile == RETIRE_GROUP:
-            version, executor.catalog_delivery = catalog_retirement(executor)
+        elif profile in {RESTORE_GROUP, RETIRE_GROUP}:
+            version, executor.catalog_delivery = catalog_retirement(executor, after=profile == RESTORE_GROUP)
             current = {'metadata':version}
         elif profile == GUARD_UPGRADE:
             current = {'metadata':catalog_guard_version(executor)}
@@ -955,7 +1163,7 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
         executor.custody_route_uid=body['existingRoute']['uid']
     if profile=='initial-receipt-writer':
         body['receiptBoundary']=receipt_boundary(executor)
-    if profile == RETIRE_GROUP:
+    if profile in {RESTORE_GROUP, RETIRE_GROUP}:
         body['catalogDelivery'] = executor.catalog_delivery
     if existing:
         body['existingObjects']=existing
@@ -1032,7 +1240,8 @@ def readback(executor, profile, expected_uids=None):
     identities = []
     for desired in objects(profile):
         meta = desired['metadata']
-        live = canonical_optional_empty(json.loads(executor.command(['kubectl','get',desired['kind'],meta['name'],*(['-n',meta['namespace']] if meta.get('namespace') else []),'-o','json']).stdout), desired)
+        kind = 'tenants.tenancy.re8ch.com' if desired['kind'] == 'Tenant' and desired['apiVersion'].startswith('tenancy.re8ch.com/') else desired['kind']
+        live = canonical_optional_empty(json.loads(executor.command(['kubectl','get',kind,meta['name'],*(['-n',meta['namespace']] if meta.get('namespace') else []),'-o','json']).stdout), desired)
         if expected_uids is not None and live.get('metadata',{}).get('uid') != expected_uids.get(object_identity(desired)):
             raise ValueError('applied object was replaced: '+object_identity(desired))
         if profile == CENTURION_PROXY and desired['kind'] == 'StatefulSet':
@@ -1064,8 +1273,8 @@ def readback(executor, profile, expected_uids=None):
                 raise ValueError('initial CRD schema differs')
         if profile in {'initial-identity-cli-access','initial-user-hub-access'} and desired['kind']=='Role' and live['metadata']['uid']!=getattr(executor,EXISTING_TARGETS[profile][1],None):
             raise ValueError('existing identity Role was replaced')
-        if profile == RETIRE_GROUP and object_identity(desired) == RETIRE_ID:
-            if catalog_retirement(executor, after=True)[1] != executor.catalog_delivery:
+        if profile in {RESTORE_GROUP, RETIRE_GROUP} and object_identity(desired) == RETIRE_ID:
+            if catalog_retirement(executor, after=profile == RETIRE_GROUP)[1] != executor.catalog_delivery:
                 raise ValueError('Catalog changed during retirement')
         if profile=='initial-agent-town-codex-access' and object_identity(desired)==SUPERVISOR_BINDING and live['metadata']['uid']!=getattr(executor,'supervisor_binding_uid',None):
             raise ValueError('existing supervisor writer binding was replaced')
@@ -1079,14 +1288,46 @@ def readback(executor, profile, expected_uids=None):
     return identities
 
 
+# An access revision must name its accepted predecessor in the reviewed change.
+ACCESS_PREDECESSORS = {
+    'initial-eighti-openapi-access': 'sha256:8c4a17528d432afd580a2c2949145da2bc735fb8f4a6d79f77d380b8ff29ea71',
+    'initial-workload-executor-access': 'sha256:04f78bffaeace02059c41c045e3512daa42726baad62e942264cbeb710073d57',
+}
+
+
+def access_revision(profile, accepted, target, inventory):
+    if profile not in ACCESS_PREDECESSORS or accepted.get('acceptedDigest') == target:
+        return None
+    predecessor = ACCESS_PREDECESSORS[profile]
+    if accepted.get('appliedDigest') != predecessor or accepted.get('acceptedDigest') != predecessor:
+        raise ValueError('unexpected access revision predecessor')
+    refs = accepted.get('objectRefs', [])
+    uids = {object_identity(dict(apiVersion=r['apiVersion'], kind=r['kind'], metadata=r)): r.get('uid') for r in refs}
+    if (sorted(uids) != sorted(inventory) or len(refs) != len(uids) or not uids
+            or sorted(accepted.get('inventory', [])) != sorted(inventory) or not all(uids.values())):
+        raise ValueError('access revision requires unchanged inventory and recorded identities')
+    return uids
+
+
+def verify_access_uids(executor, profile, uids):
+    for doc in objects(profile):
+        meta = doc['metadata']
+        args = ['kubectl','get',doc['kind'],meta['name'],'-o','json']
+        if meta.get('namespace'):
+            args.extend(['-n',meta['namespace']])
+        live = json.loads(executor.command(args).stdout)['metadata']
+        if live.get('deletionTimestamp') or live.get('uid') != uids.get(object_identity(doc)):
+            raise ValueError('access revision target was replaced or is deleting')
+
+
 def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,plan_hash=None,*,executor=None):
     # Only an opaque, node-owned reference is selected. No credential values are returned.
     os.environ['KUBECONFIG']=KUBECONFIG
     os.environ.pop('EXECUTOR_AUDIENCE',None)
     executor=executor or Executor()
-    if (profile in {CENTURION_IMAGE, CENTURION_PROXY} or profile in EXISTING_TARGETS or profile in CREATE_ONLY_PROFILES or profile in {ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES or profile in RUNTIME_PROFILES) and type(executor).apply is not Executor.apply:
+    if (profile in CENTURION_GENERATION or profile in EXISTING_TARGETS or profile in CREATE_ONLY_PROFILES or profile in {ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES or profile in RUNTIME_PROFILES) and type(executor).apply is not Executor.apply:
         raise ValueError('fixed existing-object executor guard is required')
-    if profile in {CENTURION_IMAGE, CENTURION_PROXY} or profile in EXISTING_TARGETS or profile in CREATE_ONLY_PROFILES or profile in {ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES or profile in RUNTIME_PROFILES:
+    if profile in CENTURION_GENERATION or profile in EXISTING_TARGETS or profile in CREATE_ONLY_PROFILES or profile in {ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES or profile in RUNTIME_PROFILES:
         executor.initial_profile=profile
     if profile in CREATE_ONLY_PROFILES:
         executor.create_only_uids = {}
@@ -1133,6 +1374,9 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
             original={'apiVersion':'v1','kind':'ConfigMap','metadata':{'name':state_name,'namespace':namespace},'data':{}}
         original_path=root/'original-state.json';atomic_json(original_path,original)
         accepted_before=json.loads(original.get('data',{}).get('accepted-state.json','null'))
+        access_uids = None
+        if profile in CATALOG_PROFILES and not accepted_before:
+            raise ValueError('Catalog requires the existing accepted state')
         if accepted_before:
             if profile in WORKER_PROFILES and json.loads(original.get('data',{}).get('initial-existing-worker.json','null'))!=plan['existingWorkerAccess']:
                 raise ValueError('accepted worker dependency identity changed or is missing')
@@ -1150,24 +1394,32 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
             _,accepted_before,_=replay_state(original_path,contract_path)
             if (replay_decision(original_path,contract_path)!='eligible'
                     or accepted_before.get('clusterRef','re8ch')!='re8ch'
-                    or accepted_before.get('acceptedDigest')!=oci_digest
-                    or accepted_before.get('healthyDigest') not in {None,oci_digest}
-                    or accepted_before.get('payloadDigest')!=digest((artifact/'release.bundle').read_bytes())
-                    or accepted_before.get('appliedDigest')!=oci_digest):
-                raise ValueError('initial establishment already accepted another digest; use the steady-state writer')
-            if profile in RUNTIME_PROFILES:
-                try:
-                    uids=json.loads(original['data']['initial-runtime-identities.json'])
-                    dependencies=json.loads(original['data']['initial-runtime-dependencies.json'])
-                except (KeyError,ValueError,TypeError):
-                    raise ValueError('runtime seed accepted identity receipt is missing') from None
-                if dependencies!=plan['runtimeBinding']['dependencies']:
-                    raise ValueError('runtime seed dependency identity changed')
-                evidence=readback(executor,profile,expected_uids=uids)
-            else:
-                evidence=readback(executor,profile)
-            return {**plan,'outcome':'no-op','acceptedDigest':oci_digest,'objects':evidence,
-                    'consumerVerified':False,'runtimeHealthVerified':False,'ownershipReturnRequired':True}
+                    or accepted_before.get('healthyDigest') not in {None,accepted_before['appliedDigest']}):
+                raise ValueError('initial receipt is not eligible for reconciliation')
+            if profile in ACCESS_PREDECESSORS:
+                access_uids = access_revision(profile, accepted_before, oci_digest, plan['inventory'])
+            if access_uids:
+                if value['spec']['authorization']['forceConflictObjects']:
+                    raise ValueError('access revisions cannot force ownership')
+                verify_access_uids(executor, profile, access_uids)
+            elif profile not in CATALOG_PROFILES or not catalog.advance(profile, original, accepted_before, CATALOG_LOCK):
+                if (accepted_before.get('acceptedDigest')!=oci_digest
+                        or accepted_before.get('payloadDigest')!=digest((artifact/'release.bundle').read_bytes())
+                        or accepted_before.get('appliedDigest')!=oci_digest):
+                    raise ValueError('initial establishment already accepted another digest; use the steady-state writer')
+                if profile in RUNTIME_PROFILES:
+                    try:
+                        uids=json.loads(original['data']['initial-runtime-identities.json'])
+                        dependencies=json.loads(original['data']['initial-runtime-dependencies.json'])
+                    except (KeyError,ValueError,TypeError):
+                        raise ValueError('runtime seed accepted identity receipt is missing') from None
+                    if dependencies!=plan['runtimeBinding']['dependencies']:
+                        raise ValueError('runtime seed dependency identity changed')
+                    evidence=readback(executor,profile,expected_uids=uids)
+                else:
+                    evidence=readback(executor,profile)
+                return {**plan,'outcome':'no-op','acceptedDigest':oci_digest,'objects':evidence,
+                        'consumerVerified':False,'runtimeHealthVerified':False,'ownershipReturnRequired':True}
         original_path=root/'original-state.json';atomic_json(original_path,original)
         context={'GITHUB_REPOSITORY':'re8ch/service-backend','GITHUB_REF':'refs/heads/main','GITHUB_SHA':revision,'GITHUB_RUN_ID':publisher_run}
         # These fields identify the verified artifact publisher, not this native execution.
@@ -1180,6 +1432,8 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
                         force_objects=value['spec']['authorization']['forceConflictObjects'],approval_ref=approval_ref)
                 operation=json.loads(operation_path.read_text())
                 if phase=='apply':
+                    if access_uids:
+                        verify_access_uids(executor, profile, access_uids)
                     atomic_json(root/'in-flight.json',plan)
                 executor.apply_only=True
                 if phase=='preview':
@@ -1207,6 +1461,8 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
             evidence=readback(executor,profile,expected_uids=executor.create_only_uids)
         elif profile in RUNTIME_PROFILES:
             evidence=readback(executor,profile,expected_uids=executor.runtime_binding['existing'])
+        elif access_uids:
+            evidence=readback(executor,profile,expected_uids=access_uids)
         else:
             evidence=readback(executor,profile)
         # Same bounded persistence primitive used by protected delivery workflows.

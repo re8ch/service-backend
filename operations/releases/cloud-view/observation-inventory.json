@@ -762,30 +762,6 @@
   },
   {
     "domain": "main",
-    "namespace": "scheduler-system",
-    "name": "ssa-state-main-tenant-runtime-scheduler-system",
-    "workloads": [
-      {
-        "kind": "Deployment",
-        "namespace": "scheduler-system",
-        "name": "scheduler-plugins"
-      }
-    ]
-  },
-  {
-    "domain": "main",
-    "namespace": "scheduling-system",
-    "name": "ssa-state-main-tenant-runtime-scheduling-system",
-    "workloads": [
-      {
-        "kind": "Deployment",
-        "namespace": "scheduling-system",
-        "name": "penrose-controller"
-      }
-    ]
-  },
-  {
-    "domain": "main",
     "namespace": "studio-toolkit",
     "name": "ssa-state-main-operations-ui-studio-toolkit",
     "workloads": [

@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://re8ch.com/schemas/public-live-view.schema.json",
+  "title": "Live anonymized view",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "evidenceClass", "origin", "scope", "handleEpoch", "view", "generatedAt", "series"],
+  "properties": {
+    "version": {"const": 1},
+    "evidenceClass": {"const": "live-anonymized"},
+    "origin": {"type": "string"},
+    "scope": {"const": "provider-cluster"},
+    "handleEpoch": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$"},
+    "view": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$"},
+    "generatedAt": {"type": "string", "format": "date-time"},
+    "window": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end"],
+      "properties": {
+        "start": {"type": "number"},
+        "end": {"type": "number"},
+        "stepSeconds": {"type": "integer", "minimum": 1}
+      }
+    },
+    "series": {
+      "type": "array",
+      "maxItems": 2000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["metric", "labels"],
+        "properties": {
+          "metric": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
+          "labels": {
+            "type": "object",
+            "additionalProperties": {"type": "string", "maxLength": 128},
+            "properties": {
+              "kind": {"enum": ["cluster", "node", "namespace", "workload", "pod", "job", "exporter", "alert"]},
+              "subject": {"type": "string", "pattern": "^h:[0-9a-f]{16,64}$"}
+            }
+          },
+          "value": {"type": "number"},
+          "values": {
+            "type": "array",
+            "maxItems": 2000,
+            "items": {"type": "array", "prefixItems": [{"type": "number"}, {"type": "number"}], "minItems": 2, "maxItems": 2}
+          }
+        }
+      }
+    }
+  }
+}

@@ -126,6 +126,7 @@
 | `mcp-registry` | `upstream-dependency` | https://github.com/modelcontextprotocol/registry.git | — |
 | `mihomos-cluster` | `kubernetes-network-controller` | https://github.com/public-edge/mihomos-cluster.git | — |
 | `observable-website` | `web` | https://github.com/re8ch-observability/observable-website.git | — |
+| `penrose` | `kubernetes-controller` | https://github.com/siren-observer/penrose.git | — |
 | `product-public-data` | `public-data` | https://github.com/re8ch/product-public-data.git | — |
 | `re8ch-core` | `organization-core` | https://github.com/biziops/re8ch-corporate-site.git | — |
 | `registry-product-site` | `web` | https://github.com/re8ch-image/registry-website.git | — |

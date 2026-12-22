@@ -153,4 +153,18 @@ def test_flux_keeps_customer_edges_after_supplier_handoff():
     for domain, expected in required.items():
         assert expected <= object_identities(domain), domain
 
+def test_postcheck_refines_lean():
+    import itertools
+    import shutil
+    import subprocess
+    import pytest
+    from operations.delivery.postcheck import verdict
+
+    if not shutil.which("lean"):
+        pytest.skip("Lean toolchain not installed")
+    result = subprocess.run(["lean", "+leanprover/lean4:v4.28.0", "--run",
+                             str(ROOT / "operations/delivery/Postcheck.lean")],
+                            check=True, capture_output=True, text=True)
+    assert result.stdout.splitlines() == [
+        verdict(*bits) for bits in itertools.product([False, True], repeat=4)]
 

@@ -1,17 +1,17 @@
 apiVersion: delivery.re8ch.com/v1alpha1
 kind: ReleaseContract
 metadata:
-  name: platform-root-initial-catalog-image-guard-r2
+  name: platform-root-initial-siren-retire-capacity
 spec:
   authorityDomain: platform-root
   target:
     cluster: re8ch
-    namespace: payments
+    namespace: scheduling-system
   source:
     renderer: kustomize
-    revision: sha256:77a9e84586b84ca7744b42bffe61b8d23cafd95932ba142d8a41f1723817b262
+    revision: sha256:536fdb0a2bd7f45bcb28578f17d80a902573962288e28a4c4af172ddad7512c8
     repository: re8ch/service-backend
-    path: operations/releases/platform-root-seed/catalog-image-guard.yaml
+    path: operations/releases/platform-root-seed/siren-retire-capacity.yaml
   provenance:
     repository: re8ch/service-backend
     workflow: .github/workflows/platform-root-bootstrap.yml
@@ -21,19 +21,23 @@ spec:
     signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
     issuer: https://token.actions.githubusercontent.com
   authorization:
-    fieldManager: re8ch-release/platform-root-initial-catalog-image-guard-r2
+    fieldManager: re8ch-release/platform-root-initial-siren-retire-capacity
     resources:
-    - admissionregistration.k8s.io/ValidatingAdmissionPolicy
     - core/ConfigMap
+    - rbac.authorization.k8s.io/Role
     objectNames:
-    - re8ch-customer-catalog-image
-    - ssa-state-platform-root-initial-catalog-image-guard-r2
-    allowClusterScoped: true
+    - main-tenant-runtime-scheduling-system
+    - penrose-source-ch24t77mm4
+    - penrose-source-g84b7f4526
+    - ssa-state-platform-root-initial-siren-retire-capacity
+    allowClusterScoped: false
     requireExisting: false
     forceConflictObjects:
-    - admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/re8ch-customer-catalog-image
+    - rbac.authorization.k8s.io/Role/scheduling-system/main-tenant-runtime-scheduling-system
+    - rbac.authorization.k8s.io/Role/scheduling-system/penrose-source-ch24t77mm4
+    - rbac.authorization.k8s.io/Role/scheduling-system/penrose-source-g84b7f4526
   inventory:
-    digest: sha256:99ad1ae899093350e7befb02aee5562e01708237309d267fc444d50e9b2dd74b
+    digest: sha256:90fa974e11bae3dbdb62bd39cc11a5cc33e40449709d012aa9759c82f08ad9f5
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300

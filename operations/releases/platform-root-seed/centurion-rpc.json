@@ -1,0 +1,5 @@
+{
+  "image": "ghcr.io/8iops/agent-town-runtime@sha256:3fca9c99d63fcb8946cbe5f77af04cfebd5cd32ccb5b94f4b24643a83c0dd315",
+  "sourceCommit": "d4fb4509ebf95e0a5bd81cb40135eadb5dcf5bd9",
+  "publisherRun": "50691955431"
+}

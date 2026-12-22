@@ -229,7 +229,10 @@ def compile_outputs() -> dict[Path, str]:
         profile = profiles[domain]
         # The reconciler is an existing Deployment managed here only for its image.
         image_only = (domain, namespace) == ("tenant-runtime", "tenant-infrastructure")
-        prune = not cluster and not image_only and (domain, namespace) not in retained_rbac_namespaces
+        # Keep platform-seeded source revisions available for migration rollback.
+        retain_penrose = (domain, namespace) == ("tenant-runtime", "scheduling-system")
+        prune = (not cluster and not image_only and not retain_penrose
+                 and (domain, namespace) not in retained_rbac_namespaces)
         items.sort(key=identity)
         name = release_name(domain, partition)
         retirement_refs = retirements.get(name, [])
@@ -277,12 +280,18 @@ def compile_outputs() -> dict[Path, str]:
             "main-data-storage-ops": "apps/Deployment/ops/cloudbeaver",
             "main-operations-ui-headlamp": "apps/Deployment/headlamp/headlamp",
             "main-tenant-runtime-ai-operations": "apps/Deployment/ai-operations/re8ch-cloud-platform",
+            "main-tenant-runtime-scheduler-system": "core/ConfigMap/scheduler-system/scheduler-plugins-config",
             "main-tenant-runtime-scheduling-system": "apps/Deployment/scheduling-system/penrose-controller",
             "main-tenant-runtime-tenant-infrastructure": "apps/Deployment/tenant-infrastructure/tenant-provider-reconciler",
             "main-operations-ui-comfy-agent": "apps/Deployment/comfy-agent/comfyui-amd",
         }
         if name in reviewed_takeovers:
             contract["spec"]["authorization"]["forceConflictObjects"] = [reviewed_takeovers[name]]
+            if name == "main-tenant-runtime-scheduling-system":
+                # Adopt only the empty ConfigMap established by initial-penrose-source-r2.
+                seed = "core/ConfigMap/scheduling-system/penrose-controller-source-g84b7f4526"
+                if seed in inventory:
+                    contract["spec"]["authorization"]["forceConflictObjects"].append(seed)
             if name == "main-operations-ui-headlamp":
                 contract["spec"]["authorization"]["forceConflictObjects"].append(
                     "core/ConfigMap/headlamp/headlamp-public-edge-v033-mb4t89f2c6")

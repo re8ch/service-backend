@@ -1930,9 +1930,6 @@ rules:
   - scheduler-plugins
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - ''
   resources:
@@ -1942,9 +1939,6 @@ rules:
   - ssa-state-main-tenant-runtime-scheduler-system
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - ''
   resources:
@@ -1953,9 +1947,6 @@ rules:
   - scheduler-plugins
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - policy
   resources:
@@ -1964,9 +1955,6 @@ rules:
   - scheduler-plugins
   verbs:
   - get
-  - patch
-  - update
-  - delete
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -2012,22 +2000,16 @@ rules:
   - penrose-controller
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - ''
   resources:
   - configmaps
   resourceNames:
   - node-reservation-profiles
-  - penrose-controller-source-52879hc8gk
+  - penrose-controller-source-g84b7f4526
   - ssa-state-main-tenant-runtime-scheduling-system
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - ''
   resources:
@@ -2036,9 +2018,6 @@ rules:
   - penrose-controller
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - policy
   resources:
@@ -2047,9 +2026,6 @@ rules:
   - penrose-controller
   verbs:
   - get
-  - patch
-  - update
-  - delete
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

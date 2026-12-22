@@ -1,6 +1,7 @@
 """Keep customer image ownership separate from the retired payments release."""
 from pathlib import Path
 
+import json
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,8 +17,7 @@ def test_customer_catalog_only_targets_existing_container():
     desired = yaml.safe_load((SOURCE / "resources.yaml").read_text())
     container = {
         "name": "catalog",
-        "image": "ghcr.io/biziops/catalog@sha256:"
-        "38d0f6aca5c1a8d1c62ecd84c96bff8d043e1f807b4a8eed5d9544b3290663c1",
+        "image": json.loads((SOURCE.parent / "customer-catalog-release.json").read_text())["target"],
     }
     assert desired == {
         "apiVersion": "apps/v1",

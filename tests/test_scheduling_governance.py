@@ -57,10 +57,7 @@ def test_controller_releases_are_pinned_and_initially_non_disruptive():
     }
     assert releases["kyverno"]["spec"]["chart"]["spec"]["version"] == "3.9.1"
     kyverno_values = releases["kyverno"]["spec"]["values"]
-    assert kyverno_values["global"]["extraEnvVars"] == [
-        {"name": "KUBERNETES_SERVICE_HOST", "value": "10.250.0.1"},
-        {"name": "KUBERNETES_SERVICE_PORT", "value": "6443"},
-    ]
+    assert not kyverno_values.get("global", {}).get("extraEnvVars")
     assert kyverno_values["admissionController"]["nodeSelector"] == {
         "kubernetes.io/hostname": "r640"
     }
@@ -265,8 +262,10 @@ def test_dynamic_scheduler_uses_production_metrics_and_hard_spread():
     scheduler = (ROOT / "platform/scheduling-fabric/resources/scheduler.yaml").read_text()
     controller = (ROOT / "platform/scheduling-fabric/resources/controller.yaml").read_text()
     expected = "vmselect-re8ch-metrics.observability-system.svc.cluster.local:8481/select/0/prometheus"
-    assert expected in scheduler
-    assert expected in controller
+    analytics = "vmsingle-re8ch-analytics.observability-system.svc.cluster.local:8429"
+    assert analytics in scheduler and expected not in scheduler
+    assert f"name: VICTORIA_URL, value: 'http://{expected}'" in controller
+    assert f"name: TRIMARAN_URL, value: 'http://{analytics}'" in controller
     assert "whenUnsatisfiable: DoNotSchedule" in scheduler
     assert "replicas: 0" in scheduler
 

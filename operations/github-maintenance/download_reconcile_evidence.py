@@ -35,14 +35,15 @@ def download(repo, run, directory):
             f'repos/{repo}/actions/artifacts/{artifact["id"]}/zip'])
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             # Extract only the known report to a generated path, never archive paths.
-            names = [n for n in archive.namelist() if Path(n).name == 'result.json']
+            filename = 'selection.json' if artifact['name'] == f'reconcile-selection-{run}' else 'result.json'
+            names = [n for n in archive.namelist() if Path(n).name == filename]
             if len(names) != 1:
                 raise ValueError('latest artifact lacks a unique release report')
             report = archive.read(names[0])
             json.loads(report)
         target = directory / str(artifact['id'])
         target.mkdir(parents=True, exist_ok=True)
-        (target / 'result.json').write_bytes(report)
+        (target / filename).write_bytes(report)
 
 
 if __name__ == '__main__':

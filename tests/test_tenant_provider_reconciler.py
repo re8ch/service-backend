@@ -1821,3 +1821,80 @@ def test_observer_project_waits_for_owner_pull_enrollment_without_admin_retry(mo
     assert kube.status["access"]["pullCredentialVerified"] is True
     assert kube.status["access"]["pullRobotCredentialRef"] == staged["robotCredentialRef"]
     assert len(client.robot_items) == 2
+
+
+def test_catalog_verified_pull_only_projection_is_idempotent():
+    kube = FakeKube("registry.harbor.v1")
+    harbor = FakeHarbor()
+    value = instance("registry.harbor.v1", {"project": "acme", "quotaGiB": 1,
+                                            "robotDurationDays": 7}, "build-push")
+    value["metadata"].update(name="acme-build", namespace="acme-default")
+    value["status"] = {"phase": "Ready", "access": provider.reconcile_harbor_robot(kube, value, harbor)}
+    key = ("acme-default", "catalog-registry-pull")
+    writes = []
+
+    def request(method, path, body, content_type):
+        assert method == "PATCH" and content_type == "application/apply-patch+yaml"
+        assert path.startswith("/api/v1/namespaces/acme-default/secrets/catalog-registry-pull?")
+        writes.append(path)
+        kube.secrets[key] = body
+        return body
+
+    kube.request = request
+    kube.patch_status = lambda plural, name, status, ns: setattr(kube, "status", status)
+    for _ in range(2):
+        provider.reconcile_instance(kube, value, harbor_factory=lambda _: harbor)
+        value["status"] = kube.status
+        access = kube.status["access"]
+        assert access["pullSecretName"] == key[1]
+        assert access["pullSecretNamespace"] == key[0]
+        assert "token-never-returned" not in json.dumps(access)
+    assert len(writes) == 1
+    projected = kube.secrets[key]
+    conf = json.loads(base64.b64decode(projected["data"][".dockerconfigjson"]))
+    user = base64.b64decode(conf["auths"]["registry.re8ch.com"]["auth"]).split(b":")[0]
+    assert user.decode() == harbor.robot(access["pullRobotId"])["name"]
+    with pytest.raises(PermissionError):
+        provider.project_catalog_pull(kube, value, access)
+    projected["metadata"]["ownerReferences"] = []
+    provider.reconcile_instance(kube, value, harbor_factory=lambda _: harbor)
+    assert kube.status["access"]["pullCredentialVerified"] is False
+    assert len(writes) == 1
+
+
+def test_catalog_shared_pull_and_revocation(monkeypatch):
+    kube = FakeKube("registry.harbor.v1")
+    value = instance("registry.harbor.v1", {"project": "acme", "quotaGiB": 1,
+                                            "robotDurationDays": 7}, "build-push")
+    value["metadata"].update(name="acme-build", namespace="acme-default")
+    supplier = instance("registry.harbor.v1", {"project": "re8ch"}, "build-push")
+    supplier["spec"].update(tenantRef="re8ch", lifecycle="Requested")
+    supplier["metadata"].update(uid="supplier-uid", generation=3)
+    ref = "credential://harbor/re8ch/" + provider.uuid.uuid5(
+        provider.uuid.NAMESPACE_URL, "harbor:re8ch:supplier-uid:tenant-robot").hex
+    supplier["status"] = {"phase": "Ready", "observedGeneration": 3, "access": {
+        "credentialVerified": True, "project": "re8ch", "robotCredentialRef": ref}}
+    get = kube.get
+    kube.get = lambda kind, *args: supplier if kind == "tenantserviceinstances" else get(kind, *args)
+    kube.patch_status = lambda kind, name, status, ns: setattr(kube, "status", status)
+    kube.request = lambda method, path, body, content: body
+    with pytest.raises(PermissionError, match="grant"):
+        provider.reconcile_instance(kube, value)
+    monkeypatch.setattr(provider.control, "require_tenant_grant", lambda tenant, grant: None)
+    provider.reconcile_instance(kube, value)
+    value["status"] = kube.status
+    assert kube.status["access"]["registryMode"] == "shared"
+    assert ref not in json.dumps(kube.status)
+    secret = kube.secrets["credential-broker", "harbor-workloads-acme"]
+    secret["metadata"]["resourceVersion"] = "1"
+    password = secret["data"]["password"]
+    provider.reconcile_instance(kube, value)
+    assert secret["data"]["password"] == password
+    supplier["status"]["observedGeneration"] = 2
+    with pytest.raises(PermissionError, match="supplier"):
+        provider.reconcile_instance(kube, value)
+    assert secret["data"]["password"] != password
+    value["spec"]["lifecycle"] = "Suspended"
+    provider.reconcile_instance(kube, value)
+    assert kube.status["phase"] == "Suspended"
+    assert not kube.status["access"]["pullCredentialVerified"]

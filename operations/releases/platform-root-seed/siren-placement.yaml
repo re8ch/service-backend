@@ -1,0 +1,52 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: audit-placement-class-contract
+  uid: 4727a7fd-c13e-4e7c-b5b0-272441ce588d
+spec:
+  validationFailureAction: Audit
+  background: true
+  rules:
+  - name: placement-class-must-be-reviewed
+    match:
+      any:
+      - resources:
+          kinds:
+          - Pod
+    preconditions:
+      all:
+      - key: '{{ request.object.metadata.annotations."scheduling.re8ch.com/placement-class"
+          || '''' }}'
+        operator: NotEquals
+        value: ''
+    validate:
+      message: Workloads must select one reviewed PlacementClass.
+      pattern:
+        metadata:
+          annotations:
+            scheduling.re8ch.com/placement-class: control-plane-critical|service-core-local|service-core-ab|service-core-r640|online-reliable|batch-opportunistic|gpu-rocm|stateful-ceph|function-execution|public-edge|egress|node-bootstrap|node-serving-agent
+  - name: placement-class-disallows-unexplained-host-pinning
+    match:
+      any:
+      - resources:
+          kinds:
+          - Pod
+    validate:
+      message: PlacementClass workloads must not combine portable placement with nodeName
+        or hostname selection; use a reviewed pinned-reason for non-portable locality.
+      deny:
+        conditions:
+          all:
+          - key: '{{ request.object.metadata.annotations."scheduling.re8ch.com/placement-class"
+              || '''' }}'
+            operator: NotEquals
+            value: ''
+          - key: '{{ request.object.metadata.annotations."scheduling.re8ch.com/pinned-reason"
+              || '''' }}'
+            operator: Equals
+            value: ''
+          - key: '{{ request.object.spec.nodeSelector."kubernetes.io/hostname" ||
+              (request.operation == ''CREATE'' && request.object.spec.nodeName) ||
+              '''' }}'
+            operator: NotEquals
+            value: ''

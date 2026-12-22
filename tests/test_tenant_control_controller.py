@@ -371,6 +371,9 @@ def test_postgresql_adoption_uses_exact_organization_and_authority_pairs():
     request = {"serviceClass": "database.postgresql.shared.v1", "planRef": "standard", "parameters": {}}
     for tenant, name in (("re8ch", "pg-re8ch"), ("admin", "pg-identity"), ("admin", "pg-billing")):
         assert controller.provider_service_spec(tenant, name, request) == {}
+        assert controller.postgresql_access(tenant, name) == (
+            "pigsty-postgresql-adoption", "DatabaseAdministrationCapability"
+        )
     for tenant, name in (("admin", "pg-re8ch"), ("re8ch", "pg-identity"), ("re8ch", "pg-billing")):
         with pytest.raises(PermissionError, match="storageGiB"):
             controller.provider_service_spec(tenant, name, request)
@@ -1080,3 +1083,44 @@ def test_harbor_claim_verification(monkeypatch):
     for reply in (checks, {**checks, "verifiedImageDigest": image + "0"}, [], None):
         with pytest.raises(PermissionError):
             controller.verify_image_policy("acme", image, "ns")
+
+
+def test_catalog_namespace_delegations(monkeypatch):
+    value = tenant("re8ch")
+    value["metadata"]["uid"] = "uid"
+    monkeypatch.setattr(controller, "KUBE", FakeKube([], [value]))
+    docs = controller.tenant_namespace_resources(value, "re8ch-test")
+    indexed = {(d["kind"], d["metadata"]["name"]): d for d in docs}
+    for role, account in (("catalog-workload-executor", "workload-executor"),
+                          ("catalog-registry-pull", "tenant-provider-reconciler")):
+        binding = indexed["RoleBinding", role]
+        assert binding["metadata"]["namespace"] == "re8ch-test"
+        assert binding["roleRef"]["name"] == role
+        assert binding["subjects"] == [{"kind": "ServiceAccount", "name": account, "namespace": "tenant-infrastructure"}]
+        assert binding["roleRef"]["kind"] == "ClusterRole"
+        assert ("Role", role) not in indexed
+
+def test_shared_postgresql_access_matches_published_catalog():
+    catalog = json.loads((ROOT / "platform/apps/tenant-mcp/service_catalog.json").read_text())
+    shared = next(item for item in catalog if item["serviceClass"] == "database.postgresql.shared.v1")
+    for tenant, name in (("re8ch", "orders"), ("personal", "pg-billing"), ("admin", "pg-re8ch")):
+        assert controller.postgresql_access(tenant, name) == (shared["adapter"], shared["accessUnit"])
+
+
+@pytest.mark.parametrize("path, expected", [
+    ("/openid/v1/jwks", "application/jwk-set+json"),
+    ("/openid/v1/jwks/other", "application/json"),
+    ("/api/v1/namespaces", "application/json"),
+])
+def test_kubernetes_request_negotiates_jwks_only(monkeypatch, path, expected):
+    kube = controller.Kubernetes.__new__(controller.Kubernetes)
+    kube.base, kube.token, kube.ssl = "https://kubernetes.test", "test", None
+
+    def respond(request, **kwargs):
+        assert request.get_header("Accept") == expected
+        assert request.get_header("Authorization") == "Bearer test"
+        assert request.get_header("Content-type") == "application/json"
+        return io.BytesIO(b'{"keys":[]}')
+
+    monkeypatch.setattr(controller.urllib.request, "urlopen", respond)
+    assert kube.request("GET", path) == {"keys": []}

@@ -17,6 +17,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = ROOT / "contracts/public-evidence-privacy/policy.yaml"
 SCHEMA = ROOT / "schemas/public-evidence.schema.json"
+LIVE_SCHEMA = ROOT / "schemas/public-live-view.schema.json"
 
 
 class EvidenceError(ValueError):
@@ -69,14 +70,55 @@ def validate_document(document: object) -> None:
         raise EvidenceError("suppressed-cohort-leaks-metric")
 
 
+def validate_live_view(document: object) -> None:
+    """Validate one real-time view served to anonymous visitors.
+
+    Entity names never appear: every subject is an HMAC handle, label keys come
+    from a fixed list and IPs, emails and UUIDs are rejected anywhere.
+    """
+    policy = yaml.safe_load(POLICY.read_text())["spec"]["liveAnonymized"]
+    schema = json.loads(LIVE_SCHEMA.read_text())
+    try:
+        jsonschema.validate(document, schema, format_checker=jsonschema.FormatChecker())
+    except jsonschema.ValidationError as error:
+        location = ".".join(str(part) for part in error.absolute_path) or "root"
+        raise EvidenceError(f"schema-invalid:{location}") from None
+
+    if document["origin"] not in policy["allowedOrigins"]:
+        raise EvidenceError("origin-not-allowed")
+    if document["scope"] != policy["scope"]:
+        raise EvidenceError("scope-not-allowed")
+    handle_hex = policy["subjectHandle"]["minimumHandleBits"] // 4
+    allowed_labels = set(policy["allowedLabelKeys"])
+    for series in document["series"]:
+        unknown = set(series["labels"]) - allowed_labels
+        if unknown:
+            raise EvidenceError("label-not-allowed")
+        subject = series["labels"].get("subject")
+        if subject is not None and len(subject) - 2 < handle_hex:
+            raise EvidenceError("handle-too-short")
+
+    forbidden_keys = {key.casefold() for key in policy["forbiddenKeys"]}
+    patterns = {name: VALUE_PATTERNS[name] for name in policy["forbiddenValueClasses"]}
+    for key, value in _walk(document):
+        if str(key).casefold() in forbidden_keys:
+            raise EvidenceError("forbidden-key")
+        if isinstance(value, str):
+            for name, pattern in patterns.items():
+                if pattern.search(value):
+                    raise EvidenceError(f"forbidden-value:{name}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--live", action="store_true", help="validate live anonymized views")
     parser.add_argument("paths", nargs="+", type=Path)
     args = parser.parse_args()
+    check = validate_live_view if args.live else validate_document
     failed = False
     for path in args.paths:
         try:
-            validate_document(yaml.safe_load(path.read_text()))
+            check(yaml.safe_load(path.read_text()))
         except (EvidenceError, OSError, yaml.YAMLError) as error:
             print(f"{path}: {error}", file=sys.stderr)
             failed = True

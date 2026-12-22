@@ -83,11 +83,12 @@ class Kubernetes:
     @observation.observed_phase("tenant.kubernetes", service="tenant-control")
     def request(self, method, path, body=None, content_type="application/json"):
         payload = json.dumps(body).encode() if body is not None else None
+        accept = "application/jwk-set+json" if path == "/openid/v1/jwks" else "application/json"
         last_error = None
         for attempt in range(3):
             req = urllib.request.Request(
                 self.base + path, data=payload, method=method,
-                headers={"Authorization": f"Bearer {self.token}", "Accept": "application/json", "Content-Type": content_type},
+                headers={"Authorization": f"Bearer {self.token}", "Accept": accept, "Content-Type": content_type},
             )
             req.headers.update(observation.headers())
             try:
@@ -530,6 +531,14 @@ def tenant_namespace_resources(tenant, namespace):
     ]
     subjects = [{"kind": "ServiceAccount", "name": "tenant-api", "namespace": "tenant-infrastructure"}]
     subjects += [{"apiGroup": "rbac.authorization.k8s.io", "kind": "Group", "name": group} for group in tenant_groups(tenant_ref)]
+
+    def delegation(name, service_account):
+        api = "rbac.authorization.k8s.io/v1"
+        return {"apiVersion": api, "kind": "RoleBinding",
+                "metadata": {"name": name, "namespace": namespace, "labels": labels},
+                "subjects": [{"kind": "ServiceAccount", "name": service_account, "namespace": "tenant-infrastructure"}],
+                "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": name}}
+
     return [
         {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": namespace, "labels": {**labels, "saas.re8ch.com/tenant": tenant_ref}, "annotations": annotation}},
         {"apiVersion": "v1", "kind": "ResourceQuota", "metadata": {"name": "tenant-boundary", "namespace": namespace, "labels": labels}, "spec": {"hard": {"pods": "100", "requests.cpu": "20", "requests.memory": "64Gi", "requests.storage": "1Ti"}}},
@@ -537,6 +546,8 @@ def tenant_namespace_resources(tenant, namespace):
         {"apiVersion": "v1", "kind": "ServiceAccount", "metadata": {"name": "tenant-native-operator", "namespace": namespace, "labels": labels}, "automountServiceAccountToken": False},
         {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": "tenant-native-owner", "namespace": namespace, "labels": labels}, "rules": owner_rules},
         {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding", "metadata": {"name": "tenant-native-owner", "namespace": namespace, "labels": labels}, "subjects": subjects, "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "tenant-native-owner"}},
+        delegation("catalog-workload-executor", "workload-executor"),
+        delegation("catalog-registry-pull", "tenant-provider-reconciler"),
         {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding", "metadata": {"name": "tenant-resource-provisioner", "namespace": namespace, "labels": labels}, "subjects": [{"kind": "ServiceAccount", "name": "tenant-control-controller", "namespace": "tenant-infrastructure"}], "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "tenant-resource-provisioner"}},
         {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": "tenant-publicedge-route-manager", "namespace": namespace, "labels": labels}, "rules": [{"apiGroups": ["gateway.networking.k8s.io"], "resources": ["httproutes"], "verbs": ["get", "list", "watch", "create", "update", "patch", "delete"]}]},
         {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding", "metadata": {"name": "tenant-publicedge-route-manager", "namespace": namespace, "labels": labels}, "subjects": [{"kind": "ServiceAccount", "name": "tenant-api", "namespace": "tenant-infrastructure"}], "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "tenant-publicedge-route-manager"}},
@@ -711,6 +722,12 @@ ADOPTED_POSTGRESQL_INSTANCES = {
     ("admin", "pg-identity"),
     ("admin", "pg-billing"),
 }
+
+
+def postgresql_access(tenant, name):
+    if (tenant, name) in ADOPTED_POSTGRESQL_INSTANCES:
+        return "pigsty-postgresql-adoption", "DatabaseAdministrationCapability"
+    return "pigsty-postgresql", "DatabaseRoleSchema"
 
 
 def provider_service_spec(tenant_ref, name, request):
@@ -1564,7 +1581,7 @@ class Handler(BaseHTTPRequestHandler):
                     adapter, access_unit = {
                         "registry.harbor.v1": ("harbor-project-rbac", "ProjectMembershipRobot"),
                         "observability.grafana.v1": ("grafana-access", "OrganizationFolderDatasourceGrant"),
-                        "database.postgresql.shared.v1": ("pigsty-postgresql-adoption", "DatabaseAdministrationCapability"),
+                        "database.postgresql.shared.v1": postgresql_access(tenant, name),
                         "ai.model-gateway.v1": ("litellm-team-policy", "VirtualKeyTeamModelPolicy"),
                         "collaboration.stalwart.v1": ("stalwart-account", "OrganizationUserMailbox"),
                         "sandbox.runtime.v1": ("cubesandbox-runtime", "SandboxRuntimePool"),

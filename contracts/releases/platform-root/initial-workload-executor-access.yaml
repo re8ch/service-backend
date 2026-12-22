@@ -1,17 +1,17 @@
 apiVersion: delivery.re8ch.com/v1alpha1
 kind: ReleaseContract
 metadata:
-  name: platform-root-initial-catalog-group-retire
+  name: platform-root-initial-workload-executor-access
 spec:
   authorityDomain: platform-root
   target:
     cluster: re8ch
-    namespace: payments
+    namespace: tenant-infrastructure
   source:
     renderer: kustomize
-    revision: sha256:c828158150cd4ad7b044db6629501e432526850a66c60e46188220d98dc04c8a
+    revision: sha256:9bbb81f6e0c9ddaea33211dc9e76fdedee3a2597d3ea8dd709922b30ae6b3dba
     repository: re8ch/service-backend
-    path: operations/releases/platform-root-seed/customer-catalog-access.yaml
+    path: operations/releases/platform-root-seed/workload-executor-access.yaml
   provenance:
     repository: re8ch/service-backend
     workflow: .github/workflows/platform-root-bootstrap.yml
@@ -21,19 +21,25 @@ spec:
     signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
     issuer: https://token.actions.githubusercontent.com
   authorization:
-    fieldManager: re8ch-release/platform-root-initial-catalog-group-retire
+    fieldManager: re8ch-release/platform-root-initial-workload-executor-access
     resources:
     - core/ConfigMap
+    - rbac.authorization.k8s.io/ClusterRole
+    - rbac.authorization.k8s.io/ClusterRoleBinding
+    - rbac.authorization.k8s.io/Role
     - rbac.authorization.k8s.io/RoleBinding
     objectNames:
-    - customer-catalog-image
-    - ssa-state-platform-root-initial-catalog-group-retire
-    allowClusterScoped: false
+    - agent-runtime-exact-workload-executor
+    - catalog-registry-pull
+    - catalog-tenant-delegation
+    - catalog-workload-executor
+    - ssa-state-agent-runtime-exact-workload-executor
+    - ssa-state-platform-root-initial-workload-executor-access
+    allowClusterScoped: true
     requireExisting: false
-    forceConflictObjects:
-    - rbac.authorization.k8s.io/RoleBinding/payments/customer-catalog-image
+    forceConflictObjects: []
   inventory:
-    digest: sha256:1045f021cf961d0433acb7f47c7c91d85d3fd78ea65129f92401f98169d3c715
+    digest: sha256:fd17dcacf314417e6ce68b6546bdeb1e68ded9bcebc22a627f68425f30727397
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300

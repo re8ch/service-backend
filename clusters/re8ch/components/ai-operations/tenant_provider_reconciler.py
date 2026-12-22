@@ -1264,6 +1264,164 @@ def reconcile_harbor_robot(kube, instance: dict[str, Any], client: HarborClient,
             "credentialMaterialReturned": False}
 
 
+def project_catalog_pull(kube, instance, pull):
+    """Project only the verified pull slot associated with this Catalog registry."""
+    meta, spec = instance["metadata"], instance["spec"]
+    tenant, namespace = spec["tenantRef"], meta["namespace"]
+    name = "catalog-registry-pull"
+    uid = meta["uid"]
+    slot = uuid.uuid5(uuid.NAMESPACE_URL, f"harbor:{tenant}:{uid}:workload-pull").hex
+    if (meta["name"] != tenant + "-build" or namespace != tenant + "-default"
+            or meta.get("deletionTimestamp") or spec["plan"] != "build-push"
+            or meta["labels"]["tenancy.re8ch.com/tenant"] != tenant
+            or pull["robotCredentialRef"] != f"credential://harbor/{tenant}/{slot}"
+            or pull["credentialVerified"] is not True):
+        raise PermissionError("invalid Catalog pull projection")
+    source = kube.get("secrets", "harbor-" + slot, "credential-broker", "api/v1")
+    project = control.harbor_project(tenant)
+    labels = source["metadata"]["labels"]
+    expected = {"tenant": tenant, "provider": "harbor", "project": project,
+                "instance-uid": uid, "plan": "pull", "type": "robot"}
+    if any(labels.get("credentials.re8ch.com/" + k) != v for k, v in expected.items()):
+        raise PermissionError("unverified pull source")
+    data = {k: base64.b64decode(source["data"][k], validate=True)
+            for k in ("project", "robot_id", "username", "password")}
+    if (data["project"] != project.encode() or data["robot_id"] != str(pull["robotId"]).encode()
+            or not data["username"] or not data["password"]):
+        raise PermissionError("pull identity mismatch")
+    project_pull_config(kube, meta, "registry.re8ch.com", data["username"], data["password"])
+
+
+def project_pull_config(kube, meta, registry, username, password):
+    namespace, uid, name = meta["namespace"], meta["uid"], "catalog-registry-pull"
+    auth = base64.b64encode(username + b":" + password).decode()
+    config = json.dumps({"auths": {registry: {"auth": auth}}}).encode()
+    key = ".dockerconfigjson"
+    value = base64.b64encode(config).decode()
+    owner = {"apiVersion": f"{control.GROUP}/{control.VERSION}", "kind": "TenantServiceInstance",
+             "name": meta["name"], "uid": uid}
+    manifest = {"apiVersion": "v1", "kind": "Secret", "type": "kubernetes.io/dockerconfigjson",
+                "metadata": {"name": name, "namespace": namespace, "ownerReferences": [owner]},
+                "data": {key: value}}
+    try:
+        current = kube.get("secrets", name, namespace, "api/v1")
+    except urllib.error.HTTPError as exc:
+        if exc.code != 404:
+            raise
+    else:
+        if current["metadata"].get("ownerReferences") != [owner] or current["type"] != manifest["type"]:
+            raise PermissionError("pull destination ownership mismatch")
+        if current["data"] == manifest["data"]:
+            return
+        manifest["metadata"]["resourceVersion"] = current["metadata"]["resourceVersion"]
+    path = f"/api/v1/namespaces/{namespace}/secrets/{name}?fieldManager=catalog-pull-projection"
+    observed = kube.request("PATCH", path, manifest, "application/apply-patch+yaml")
+    if observed.get("data") != manifest["data"] or observed["metadata"].get("ownerReferences") != [owner]:
+        raise RuntimeError("pull projection not confirmed")
+
+
+def broker_secret(kube, name):
+    try:
+        return kube.get("secrets", name, "credential-broker", "api/v1")
+    except urllib.error.HTTPError as exc:
+        if exc.code != 404:
+            raise
+    return None
+
+
+def store_workload_slot(kube, name, current, tenant, uid, plan, values):
+    labels = {"credentials.re8ch.com/" + key: value for key, value in
+              {"tenant": tenant, "provider": "harbor", "instance-uid": uid, "plan": plan}.items()}
+    body = {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": name, "labels": labels},
+            "type": "Opaque", "stringData": values}
+    if current is None:
+        kube.create("secrets", body, "credential-broker", "api/v1")
+    else:
+        previous = current["metadata"]["labels"]
+        for key, value in labels.items():
+            if key != "credentials.re8ch.com/plan" and previous.get(key) != value:
+                raise PermissionError("workload slot ownership conflict")
+        if previous == labels and all(current["data"].get(k) == base64.b64encode(v.encode()).decode()
+                                      for k, v in values.items()):
+            return
+        body["metadata"]["resourceVersion"] = current["metadata"]["resourceVersion"]
+        kube.patch("secrets", name, body, "credential-broker", "api/v1")
+
+
+def project_supplier(kube):
+    source = kube.get("tenantserviceinstances", "re8ch-build-registry", "re8ch-default")
+    meta, spec, status = source["metadata"], source["spec"], source.get("status") or {}
+    access = status.get("access") or {}
+    slot = uuid.uuid5(uuid.NAMESPACE_URL, f"harbor:re8ch:{meta['uid']}:tenant-robot").hex
+    ref = "credential://harbor/re8ch/" + slot
+    if (spec["tenantRef"] != "re8ch" or spec["serviceClass"] != "registry.harbor.v1"
+            or spec["plan"] != "build-push" or spec["lifecycle"] != "Requested"
+            or meta.get("deletionTimestamp") or status.get("phase") != "Ready"
+            or status.get("observedGeneration") != meta["generation"] or access.get("project") != "re8ch"
+            or access.get("credentialVerified") is not True or access.get("robotCredentialRef") != ref):
+        raise PermissionError("verified workload supplier required")
+    name = "harbor-workloads-supplier"
+    store_workload_slot(kube, name, broker_secret(kube, name), "re8ch", meta["uid"], "workload-supplier",
+                        {"credentialRef": ref})
+
+
+def shared_catalog_registry(kube, instance):
+    meta, spec = instance["metadata"], instance["spec"]
+    tenant, uid, namespace = spec["tenantRef"], meta["uid"], meta["namespace"]
+    if (meta["name"] != tenant + "-build" or tenant == "supplier" or namespace != tenant + "-default"
+            or spec["plan"] != "build-push" or spec["parameters"].get("identityUserRef")):
+        return False
+    prior = instance.get("status") or {}
+    access = prior.get("access") or {}
+    if access.get("registryMode") != "shared":
+        if prior.get("phase") == "Ready" or access.get("robotId") or access.get("robotCredentialRef"):
+            return False
+        dedicated = uuid.uuid5(uuid.NAMESPACE_URL, f"harbor:{tenant}:{uid}:tenant-robot").hex
+        if broker_secret(kube, "harbor-" + dedicated) is not None:
+            return False
+    name = "harbor-workloads-" + tenant
+    current = broker_secret(kube, name)
+    lifecycle = spec["lifecycle"]
+    active = lifecycle == "Requested" and not meta.get("deletionTimestamp")
+    if active:
+        try:
+            control.require_tenant_grant(tenant, "registry.harbor.v1")
+            project_supplier(kube)
+        except PermissionError:
+            if current:
+                revoke_workload_slot(kube, name, current, tenant, uid)
+            raise
+        if current and current["metadata"]["labels"].get("credentials.re8ch.com/plan") == "workload-pull":
+            password = base64.b64decode(current["data"]["password"], validate=True).decode()
+            if not password:
+                raise ValueError("invalid pull credential")
+        else:
+            password = secrets.token_urlsafe(32)
+        store_workload_slot(kube, name, current, tenant, uid, "workload-pull",
+                            {"username": tenant, "password": password})
+        project_pull_config(kube, meta, "workload-images.service.re8ch.com", tenant.encode(), password.encode())
+        phase = "Ready"
+    elif lifecycle in {"Suspended", "Deleting"}:
+        if current:
+            revoke_workload_slot(kube, name, current, tenant, uid)
+        phase = "Suspended" if lifecycle == "Suspended" else "Deleted"
+    else:
+        raise PermissionError("invalid shared registry lifecycle")
+    status = {"registryMode": "shared", "project": "re8ch", "repositoryPrefix": "workloads/" + tenant,
+              "credentialVerified": active, "pullCredentialVerified": active, "credentialMaterialReturned": False,
+              "pullSecretName": "catalog-registry-pull", "pullSecretNamespace": namespace}
+    kube.patch_status("tenantserviceinstances", meta["name"], {
+        "observedGeneration": meta.get("generation", 1), "phase": phase, "access": status, "reason": None,
+        "conditions": [control.condition("Ready", active, "WorkloadPullReady" if active else "WorkloadPullRevoked")]}, namespace)
+    return True
+
+
+def revoke_workload_slot(kube, name, current, tenant, uid):
+    if current["metadata"]["labels"].get("credentials.re8ch.com/plan") != "revoked":
+        store_workload_slot(kube, name, current, tenant, uid, "revoked",
+                            {"username": tenant, "password": secrets.token_urlsafe(32)})
+
+
 def revoke_harbor(kube, instance: dict[str, Any], client: HarborClient) -> list[int]:
     tenant = instance["spec"]["tenantRef"]
     project = instance["spec"]["parameters"]["project"]
@@ -1911,6 +2069,8 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
         return
     if lifecycle in {"Suspended", "Deleting"}:
         prior = instance.get("status") or {}
+        if service_class == "registry.harbor.v1" and shared_catalog_registry(kube, instance):
+            return
         suspended_robots = revoke_harbor(kube, instance, harbor_factory(kube)) if service_class == "registry.harbor.v1" else None
         if service_class == "observability.grafana.v1":
             revoke_grafana(instance, grafana_factory(kube), kube=kube)
@@ -1937,6 +2097,8 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
         raise PermissionError("provider service parameters differ from the controller contract")
     subject = spec.get("parameters", {}).get("identityUserRef")
     if service_class == "registry.harbor.v1" and not subject:
+        if shared_catalog_registry(kube, instance):
+            return
         client = harbor_factory(kube)
         access = reconcile_harbor_robot(kube, instance, client)
         pending_restore = []
@@ -1944,6 +2106,9 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
             # A failed pull probe must neither downgrade the builder nor authorize its use by kubelet.
             try:
                 pull = reconcile_harbor_robot(kube, instance, client, workload_pull=True)
+                if meta["name"] == tenant + "-build" and pull["credentialVerified"]:
+                    project_catalog_pull(kube, instance, pull)
+                    access.update(pullSecretName="catalog-registry-pull", pullSecretNamespace=namespace)
             except Exception as exc:
                 LOG.warning("Workload pull robot unavailable for %s/%s (%s)", namespace, meta["name"], type(exc).__name__)
                 access["pullCredentialVerified"] = False
@@ -1968,6 +2133,8 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
         prior = instance.get("status") or {}
         if not prior.get("access") and service_class != "observability.grafana.v1":
             raise
+        if service_class == "registry.harbor.v1" and shared_catalog_registry(kube, instance):
+            return
         suspended_robots = revoke_harbor(kube, instance, harbor_factory(kube)) if service_class == "registry.harbor.v1" else None
         if service_class == "observability.grafana.v1":
             revoke_grafana(instance, grafana_factory(kube), kube=kube)
