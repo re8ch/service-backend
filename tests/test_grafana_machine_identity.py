@@ -356,3 +356,87 @@ def test_revocation_before_status_survives_identity_denial_or_outage(lifecycle, 
     provider.reconcile_instance(kube, value, grafana_factory=lambda _: backend.client(), identity_factory=identity_factory)
     assert backend.account["isDisabled"] is True
     assert statuses[-1]["phase"] == ("Deleted" if lifecycle == "Deleting" else "Suspended")
+
+
+@pytest.mark.parametrize("case", ["verified", "alias", "wrong_receipt", "missing", "admin", "foreign", "other_user", "conflict", "rebound", "missing_source"])
+def test_siren_native_viewer_mapping(case, monkeypatch):
+    monkeypatch.setattr(provider.control, "runtime_namespace", lambda tenant: "re8ch-default")
+    value = instance()
+    value["metadata"].update(name="re8ch-grafana", namespace="re8ch-default")
+    value["spec"]["tenantRef"] = "re8ch"
+    org = {"id": ORG, "name": "Tenant re8ch re8ch-default"}
+    email = "viewer@example.org"
+    sources = {provider.auto_metrics_id("re8ch", "re8ch-default", k) for k in ("app", "kube")}
+
+    class Client:
+        saved = None
+        writes = 0
+
+        def user(self, login):
+            assert login == email
+            return {"id": 13, "email": email, "login": "another" if case in ("alias", "other_user") else email}
+
+        def request(self, method, path, payload=None, org_id=None, **kwargs):
+            if path == f"/api/orgs/{ORG}/users":
+                assert method == "GET"
+                return [] if case == "missing" else [{"userId": 13, "orgId": 1 if case == "foreign" else ORG,
+                    "role": "Admin" if case == "admin" else "Viewer", "email": email,
+                    "login": "another" if case == "alias" else email}]
+            assert org_id == ORG
+            if path == "/api/dashboards/db":
+                assert method == "POST" and payload["overwrite"] is False
+                self.writes += 1
+                self.saved = copy.deepcopy(payload)
+                return {}
+            assert method == "GET" and path == "/api/dashboards/uid/siren-tenant-overview"
+            return {"dashboard": {"title": "unmanaged"}} if case == "conflict" else self.saved
+
+    client = Client()
+    if case == "rebound":
+        value["status"]["access"] = {"webIdentity": {"nativeMembership": {"userId": 99}}}
+    if case == "missing_source":
+        sources.clear()
+    def check():
+        receipt = None
+        if case in ("verified", "wrong_receipt"):
+            subject = value["spec"]["parameters"]["identityUserRef"]
+            receipt = provider.FederationBinding(provider.IDENTITY_OAUTH_ISSUER,
+                "identity://pg-identity/" + subject, ORG, 13 if case == "verified" else 14)
+        return provider.siren_viewer_dashboard(client, value, org, email, sources, verified_receipt=receipt)
+    if case == "verified":
+        web, url = check()
+        assert web["nativeMembership"]["userId"] == 13 and not web["runtimeVerified"]
+        assert url.endswith(f"?orgId={ORG}")
+        value["status"]["access"] = {"webIdentity": web}
+        assert check() == (web, url)
+        assert client.writes == 1
+        assert {p["datasource"]["uid"] for p in client.saved["dashboard"]["panels"]} == sources
+    elif case == "alias":
+        web, url = check()
+        assert "nativeMembership" not in web and not web["runtimeVerified"]
+        assert client.writes == 1 and url.endswith(f"?orgId={ORG}")
+    elif case == "missing":
+        assert "nativeMembership" not in check()[0]
+        assert not client.writes
+    else:
+        with pytest.raises(PermissionError):
+            check()
+        assert not client.writes
+
+
+def test_lean_federation_refinement():
+    import itertools
+    import shutil
+    import subprocess
+
+    if not shutil.which("lean"):
+        pytest.skip("Lean toolchain unavailable")
+    b = provider.FederationBinding("issuer", "subject", 2, 7)
+    cases = [None, b, b._replace(issuer="other"), b._replace(subject="other"),
+             b._replace(org=3), b._replace(user=8)]
+    result = subprocess.run(["lean", "+leanprover/lean4:v4.28.0", "--run",
+                             str(ROOT / "contracts/siren/Federation.lean")],
+                            check=True, capture_output=True, text=True)
+    actual = [str(provider.align_siren(b, viewer, receipt, old) == b).lower()
+              for viewer, receipt, old in itertools.product([False, True], cases, cases)]
+    assert result.stdout.splitlines() == actual

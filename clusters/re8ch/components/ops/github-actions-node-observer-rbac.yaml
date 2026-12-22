@@ -56,6 +56,7 @@ rules:
   resources:
   - deployments
   resourceNames:
+  - advfab-public-api
   - external-dns-advfab
   verbs:
   - get
@@ -1827,80 +1828,6 @@ kind: RoleBinding
 metadata:
   name: github-actions-release-observer
   namespace: regional-routing
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: github-actions-release-observer
-subjects:
-- apiGroup: rbac.authorization.k8s.io
-  kind: Group
-  name: re8ch:credential-contract:node-observer
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: github-actions-release-observer
-  namespace: scheduler-system
-rules:
-- apiGroups:
-  - ''
-  resources:
-  - configmaps
-  resourceNames:
-  - ssa-state-main-tenant-runtime-scheduler-system
-  verbs:
-  - get
-- apiGroups:
-  - apps
-  resources:
-  - deployments
-  resourceNames:
-  - scheduler-plugins
-  verbs:
-  - get
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: github-actions-release-observer
-  namespace: scheduler-system
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: github-actions-release-observer
-subjects:
-- apiGroup: rbac.authorization.k8s.io
-  kind: Group
-  name: re8ch:credential-contract:node-observer
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: github-actions-release-observer
-  namespace: scheduling-system
-rules:
-- apiGroups:
-  - ''
-  resources:
-  - configmaps
-  resourceNames:
-  - ssa-state-main-tenant-runtime-scheduling-system
-  verbs:
-  - get
-- apiGroups:
-  - apps
-  resources:
-  - deployments
-  resourceNames:
-  - penrose-controller
-  verbs:
-  - get
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: github-actions-release-observer
-  namespace: scheduling-system
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role

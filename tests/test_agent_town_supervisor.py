@@ -1,4 +1,4 @@
-"""Bounded scheduling tests for the persistent Agent Town supervisor."""
+"""Lease reconciliation tests for the persistent Agent Town supervisor."""
 import importlib.util
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -18,34 +18,47 @@ def task(**values):
     return result
 
 
-def test_role_selection_and_executor_overrides_are_deterministic():
-    nebula = next(agent for agent in supervisor.AGENTS if agent["ref"] == "centurion-nebula")
-    selected = supervisor.choose_task(nebula, [task(taskRef="low", title="Write report", priority="low"), task(taskRef="code")])
-    assert selected["taskRef"] == "code"
-    assert supervisor.choose_executor(nebula, task(labels=["executor:cube"])) == "cube-sandbox"
-    pulsar = next(agent for agent in supervisor.AGENTS if agent["ref"] == "centurion-pulsar")
-    assert supervisor.choose_executor(pulsar, task()) == "open-sandbox"
-    expired = task(state="in_progress", claimExpiresAt=(datetime.now(UTC)-timedelta(seconds=1)).isoformat())
-    assert supervisor.is_claimable(expired)
-
-
-def test_claim_start_and_child_registration_use_revision_cas(monkeypatch):
+def test_unassigned_expired_and_managed_work_never_triggers_dispatch(monkeypatch):
+    ref = "centurion-aurora"
     calls = []
+
+    def bulletin(name, payload):
+        calls.append(name)
+        if name != "agent_bulletin_for_agent" or payload["p_agent_ref"] != ref:
+            return []
+        future = (datetime.now(UTC) + timedelta(minutes=10)).isoformat()
+        past = (datetime.now(UTC) - timedelta(minutes=1)).isoformat()
+        return [
+            task(labels=["agent:aurora"], priority="urgent"),
+            task(state="claimed", claimedBy=ref, claimExpiresAt=past),
+            task(state="claimed", claimedBy=ref, claimExpiresAt="invalid"),
+            task(state="claimed", claimedBy="other", claimExpiresAt=future),
+            task(state="claimed", claimedBy=ref, claimExpiresAt=future,
+                 labels=["executor:managed-cube"]),
+        ]
+
+    monkeypatch.setattr(supervisor, "rpc", bulletin)
+    supervisor.run_cycle()
+    assert calls == ["agent_bulletin_for_agent"] * len(supervisor.AGENTS)
+
+
+def test_existing_claim_starts_with_revision_cas(monkeypatch):
+    calls = []
+    ref = "centurion-aurora"
+    lease = task(state="claimed", claimedBy=ref, claimRevision=1,
+                 claimExpiresAt=(datetime.now(UTC)+timedelta(minutes=10)).isoformat())
+
     def fake_rpc(name, payload):
         calls.append((name, payload))
         if name == "agent_bulletin_for_agent":
-            return [task()] if payload["p_agent_ref"] == "centurion-aurora" else []
-        if name == "claim_agent_channel_task":
-            return {"state": "claimed", "claimedBy": payload["p_agent_ref"], "claimRevision": 1}
-        if name == "agent_child_runs_for_agent":
-            return []
+            return [lease] if payload["p_agent_ref"] == ref else []
         if name == "transition_agent_channel_task":
             return {"state": "in_progress", "claimRevision": 2}
-        return {}
+        return []
+
     monkeypatch.setattr(supervisor, "rpc", fake_rpc)
-    monkeypatch.setattr(supervisor, "MAX_ACTIVE", 1)
     supervisor.run_cycle()
-    assert len([call for call in calls if call[0] == "record_agent_heartbeat"]) == 10
+    assert not {"claim_agent_channel_task", "record_agent_heartbeat"} & {name for name, _ in calls}
     start = next(payload for name, payload in calls if name == "transition_agent_channel_task")
     assert start["p_expected_revision"] == 1 and start["p_action"] == "start"
     child = next(payload for name, payload in calls if name == "register_agent_child_run")
@@ -64,27 +77,19 @@ def test_terminal_child_completes_parent_with_evidence(monkeypatch):
     assert finish["p_evidence_refs"] == ["https://example.test/evidence"]
 
 
-def test_expired_owned_task_is_reclaimed_instead_of_renewed(monkeypatch):
-    calls = []
-    expired = task(state="in_progress", claimedBy="centurion-aurora", claimRevision=2,
-                   claimExpiresAt=(datetime.now(UTC)-timedelta(seconds=1)).isoformat())
+def test_active_lease_is_reconciled_without_claiming_guest_liveness(monkeypatch):
+    ref = "centurion-eclipse"
+    lease = task(state="in_progress", claimedBy=ref, claimRevision=4,
+                 claimExpiresAt=(datetime.now(UTC) + timedelta(minutes=10)).isoformat())
+    calls, reconciled = [], []
 
-    def fake_rpc(name, payload):
-        calls.append((name, payload))
-        if name == "agent_bulletin_for_agent":
-            return [expired.copy()] if payload["p_agent_ref"] == "centurion-aurora" else []
-        if name == "claim_agent_channel_task":
-            return {"state": "claimed", "claimedBy": payload["p_agent_ref"], "claimRevision": 3,
-                    "claimExpiresAt": (datetime.now(UTC)+timedelta(minutes=15)).isoformat()}
-        if name == "agent_child_runs_for_agent":
-            return []
-        if name == "transition_agent_channel_task":
-            return {"state": "in_progress", "claimRevision": 4}
-        return {}
+    def bulletin(name, payload):
+        calls.append(name)
+        return [lease] if payload.get("p_agent_ref") == ref else []
 
-    monkeypatch.setattr(supervisor, "rpc", fake_rpc)
-    monkeypatch.setattr(supervisor, "MAX_ACTIVE", 1)
+    monkeypatch.setattr(supervisor, "rpc", bulletin)
+    monkeypatch.setattr(supervisor, "reconcile_owned",
+                        lambda agent, current: reconciled.append((agent["ref"], current)))
     supervisor.run_cycle()
-    assert any(name == "claim_agent_channel_task" for name, _ in calls)
-    actions = [payload["p_action"] for name, payload in calls if name == "transition_agent_channel_task"]
-    assert actions == ["start"]
+    assert reconciled == [(ref, lease)]
+    assert set(calls) == {"agent_bulletin_for_agent"}

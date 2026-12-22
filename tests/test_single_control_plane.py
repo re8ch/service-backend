@@ -43,7 +43,7 @@ def test_b1_agent_ignores_server_config_and_has_valid_eviction_args() -> None:
 
 
 def test_root_context_documents_use_authenticated_topology_reference() -> None:
-    for relative in ["README.md", "catalogs/platform/modules/service-backend/MEMORY.md"]:
+    for relative in ["README.md"]:
         text = (ROOT / relative).read_text()
         assert "contracts/network-topology/README.md" in text
         assert "a1-wsl-zt" not in text

@@ -32,6 +32,10 @@ IMMUTABLE_CM_UID='40b86a47-7c1f-4e31-b759-d6fa05e9092b'
 IMMUTABLE_BASELINE='sha256:94c72a8241ebe7f04065828b0ee2e3a34ce624e62f9d9b2c545e43bb68e3db0b'
 IMMUTABLE_OLD_SUB='repo:8iops/agent-gitops:environment:re8ch-agent-town'
 IMMUTABLE_NEW_SUB='repo:8iops@334604670/agent-gitops@1435935941:environment:re8ch-agent-town'
+SCHEDULING_PROFILE='initial-penrose-authentication'
+SCHEDULING_BASELINE='sha256:cd41dede6598d658b55bfe3893097a3f8a5b9de93db942fc448e26c96f073cff'
+SCHEDULING_REVISION='d8c0bd73af303b28edeaeab7277681288c3b9d2b'
+SCHEDULING_DIGEST='sha256:8cf76d62689e70e9a38a446873d0dc415a4430427197e662e11528169c39127d'
 SUPPLIER_PROFILE='initial-identity-supplier-transfer'
 SUPPLIER_BASELINE='sha256:018d5887247fd5a93f85140c82c70be2903ac5f973534d19fbcbadcadbf89017'
 SUPPLIER_OLD_REVISION='800f4679110e2730c240b1dedd08eaba5b7ad2c0'
@@ -41,7 +45,7 @@ FROZEN_SUPPLIER_SOURCE=ROOT/'operations/releases/platform-root-seed/authenticati
 
 
 def profile_state(profile):
-    require(profile in {PROFILE,IMMUTABLE_PROFILE,SUPPLIER_PROFILE},'fixed authentication profile required')
+    require(profile in {PROFILE,IMMUTABLE_PROFILE,SUPPLIER_PROFILE,SCHEDULING_PROFILE},'fixed authentication profile required')
     return 'ssa-state-platform-root-'+profile
 
 
@@ -65,6 +69,8 @@ def validate_supplier_source():
 
 
 def expected_old_owners(profile):
+    if profile==SCHEDULING_PROFILE:
+        return {k:[{'manager':'strata-storage-invitation','operation':'Update','apiVersion':'v1','fieldsType':'FieldsV1'}] for k in OLD}
     if profile==SUPPLIER_PROFILE:
         return {k:[{'manager':MANAGER,'operation':'Update','apiVersion':'v1','fieldsType':'FieldsV1'}] for k in OLD}
     if profile==IMMUTABLE_PROFILE:
@@ -81,6 +87,9 @@ def require(value,message):
 def desired_object(profile=PROFILE):
     # Retired one-time handoff evidence must not track evolving customer trust.
     path=FROZEN_SUPPLIER_SOURCE if profile==SUPPLIER_PROFILE else FROZEN_SOURCE
+    if profile==SCHEDULING_PROFILE:
+        path=ROOT/'operations/releases/platform-root-seed/authentication-penrose.yaml'
+        require(digest(path.read_bytes())==SCHEDULING_DIGEST,'reviewed scheduling source required')
     text=path.read_text()
     require(text and len(text.encode())<524288,'fixed authentication source unavailable')
     return {'apiVersion':'v1','kind':'ConfigMap','metadata':{'name':NAME,'namespace':NAMESPACE},'data':{KEY:text}}
@@ -147,7 +156,7 @@ def source_binding(revision,profile=PROFILE):
     return {'sourceRevision':revision,'desiredDataDigest':digest(desired_object(profile)['data'][KEY].encode()),
             'desiredDaemonSetDigest':digest(canonical(desired_daemonset())),'fieldManager':MANAGER,
             'mutationPaths':['/metadata/annotations/gitops.re8ch.com~1revision','/data/'+KEY],
-            **({'requiredOldDataDigest':IMMUTABLE_BASELINE} if profile==IMMUTABLE_PROFILE else {'requiredOldDataDigest':SUPPLIER_BASELINE} if profile==SUPPLIER_PROFILE else {})}
+            **({'requiredOldDataDigest':SCHEDULING_BASELINE} if profile==SCHEDULING_PROFILE else {'requiredOldDataDigest':IMMUTABLE_BASELINE} if profile==IMMUTABLE_PROFILE else {'requiredOldDataDigest':SUPPLIER_BASELINE} if profile==SUPPLIER_PROFILE else {})}
 
 
 def journal_descriptor(profile=PROFILE):
@@ -206,6 +215,9 @@ def prepare(executor,base,revision,profile=PROFILE):
         validate_supplier_source()
         require(digest(data.encode())==SUPPLIER_BASELINE and rev==SUPPLIER_OLD_REVISION and cm['metadata']['uid']==IMMUTABLE_CM_UID,
                 'supplier handoff requires the exact accepted authentication baseline')
+    if profile==SCHEDULING_PROFILE:
+        require(digest(data.encode())==SCHEDULING_BASELINE and rev==SCHEDULING_REVISION and cm['metadata']['uid']==IMMUTABLE_CM_UID,
+                'scheduling trust requires the exact accepted customer baseline')
     require(data!=desired_object(profile)['data'][KEY] and rev!=revision,'initial handoff requires the reviewed changed values')
     binding={'object':CM_ID,'uid':cm['metadata']['uid'],'resourceVersion':cm['metadata']['resourceVersion'],
              'oldDataDigest':digest(data.encode()),'oldRevision':rev,'oldOwners':o,'preservedDigest':stable(cm),
@@ -232,7 +244,7 @@ def patch(cm,binding,revision,profile=PROFILE):
 def execute(executor,plan,contract,root,profile=PROFILE):
     state_name=profile_state(profile)
     state_id='core/ConfigMap/'+NAMESPACE+'/'+state_name
-    approval='issue://re8ch/service-backend/4544' if profile==SUPPLIER_PROFILE else 'issue://re8ch/service-backend/4472' if profile==IMMUTABLE_PROFILE else POLICY
+    approval='issue://re8ch/service-backend/5582' if profile==SCHEDULING_PROFILE else 'issue://re8ch/service-backend/4544' if profile==SUPPLIER_PROFILE else 'issue://re8ch/service-backend/4472' if profile==IMMUTABLE_PROFILE else POLICY
     require(plan.get('profile')==profile,'profile admission differs')
     require(contract['metadata']['name']=='platform-root-'+profile and
             contract['spec']['authorization']['fieldManager']==MANAGER and

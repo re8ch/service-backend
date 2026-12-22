@@ -123,3 +123,46 @@ func TestAdministrativeProviderAdoptionDerivesOwnerAndBindsActor(t *testing.T) {
 		t.Fatal("non-mailbox instance accepted")
 	}
 }
+
+func TestCallerMailboxProjection(t *testing.T) {
+	s := testServer(t)
+	ctx := context.Background()
+	owner := identity{Tenant: "re8ch", Subject: "owner"}
+	provider := "credential://stalwart/re8ch/0123456789abcdef0123456789abcdef"
+	access := map[string]any{"authorizationState": "WorkloadBindingRequired", "providerCredentialRef": provider, "providerAccountRef": "stalwart-account://a", "accessRef": "account://stalwart/re8ch/mail"}
+	status := map[string]any{"phase": "AuthorizationRequired", "observedGeneration": 1, "access": access}
+	meta := map[string]any{"generation": 1, "uid": "u", "name": "mail"}
+	items := []any{map[string]any{"metadata": meta, "status": status, "spec": map[string]any{"tenantRef": "re8ch", "serviceClass": "collaboration.stalwart.v1", "parameters": map[string]any{"identityUserRef": "owner"}}}}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO collaboration_connections(ref,tenant,subject,workload_subject,provider_credential_ref,request_hash,scopes,state,account_id,expires) VALUES('c','re8ch','owner','owner',?,'hash','["mail.read"]','Ready','a',?)`, provider, time.Now().Unix()+3600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(id identity, want bool) {
+		t.Helper()
+		access["callerConnection"] = "untrusted"
+		s.projectMailboxConnections(ctx, id, items)
+		if (object(access["callerConnection"])["connectionRef"] == "c") != want || (!want && access["callerConnection"] != nil) || status["phase"] != "AuthorizationRequired" {
+			t.Fatal("incorrect caller projection")
+		}
+	}
+	check(owner, true)
+	bindings := providerBindings(items, "re8ch", "")
+	if len(bindings) != 1 || object(bindings[0]["callerConnection"])["connectionRef"] != "c" {
+		t.Fatal("missing caller binding")
+	}
+	check(identity{Tenant: "re8ch", Subject: "other"}, false)
+	check(identity{Tenant: "other", Subject: "owner"}, false)
+	meta["generation"] = 2
+	check(owner, false)
+	meta["generation"] = 1
+	for _, set := range []string{"workload_subject='other'", "provider_credential_ref='other'", "account_id='other'", "expires=0", "state='Revoked'"} {
+		tx, err := s.db.ExecContext(ctx, "UPDATE collaboration_connections SET workload_subject='owner',provider_credential_ref=?,account_id='a',expires=?,state='Ready' WHERE ref='c'", provider, time.Now().Unix()+3600)
+		if err != nil || tx == nil {
+			t.Fatal(err)
+		}
+		if _, err = s.db.ExecContext(ctx, "UPDATE collaboration_connections SET "+set+" WHERE ref='c'"); err != nil {
+			t.Fatal(err)
+		}
+		check(owner, false)
+	}
+}

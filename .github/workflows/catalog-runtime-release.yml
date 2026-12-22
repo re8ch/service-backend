@@ -1,0 +1,48 @@
+name: catalog-runtime-release
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Reviewed main revision to build
+        required: true
+        type: string
+permissions: {contents: read, packages: write, id-token: write, attestations: write}
+concurrency: {group: catalog-runtime-release, cancel-in-progress: false}
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.sha == inputs.revision
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      IMAGE: ghcr.io/re8ch/service-backend-catalog-runtime
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false}
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: publish
+        run: |
+          set -euo pipefail
+          tag="$IMAGE:$GITHUB_SHA"
+          docker buildx build --platform linux/amd64 --load --provenance=false \
+            --file platform/apps/tenant-mcp/Dockerfile.catalog \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" --tag "$tag" .
+          config=$(docker image inspect "$tag" --format '{{.Id}}')
+          for wait in 0 10 30; do
+            sleep "$wait"
+            if docker push --platform linux/amd64 "$tag" | tee "$RUNNER_TEMP/push"; then
+              digest=$(awk '/digest: sha256:/ {print $3}' "$RUNNER_TEMP/push")
+              break
+            fi
+          done
+          [[ "${digest:-}" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker buildx imagetools inspect --raw "$IMAGE@$digest" | jq -e --arg config "$config" '.config.digest == $config'
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "$IMAGE@$digest" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.publish.outputs.digest }}

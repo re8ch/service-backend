@@ -1,0 +1,44 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-receipt-writer
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: re8ch-agent-receipts
+  source:
+    renderer: kustomize
+    revision: sha256:b12b12585901db35befed902a3bb1fde6a09ca61a4655c9e47b84f211657a713
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/agent-receipts.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-receipt-writer
+    resources:
+    - core/ConfigMap
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - session-custody-receipts
+    - ssa-state-platform-root-initial-receipt-writer
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:9341e1d85e63a707a60aa263e951333c88a0f1186c0a7cd8c8c20dc1f3815ebf
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

@@ -22,6 +22,25 @@
 - Safety comes from CI and pre-release verification: attach test or
   validation evidence to every change.
 
+## Pull request context (all agents)
+
+- Start every change from an Issue in the repository that changes. Give it a
+  native Issue Type and `Parent Issue: owner/repository#N` or
+  `Parent Issue: none`.
+- Put the Issue in the repository's approved organization Project and set
+  Status, Lifecycle, Work Type, Context Status, Start Date and a Target or
+  Completed Date. The Project is declared in `governance/context.json`,
+  `.github/context.json`, the pull request template or AGENTS.md.
+- Name the branch with the Issue number. Open the pull request with
+  `Closes #N` first and fill every heading of the repository's template.
+- Reference other repositories and organizations as `owner/repository#N` or a
+  full URL. Link upstream, downstream and runtime evidence in both directions.
+- Work claimed from a Discussion task pool keeps its task ID in the Issue and
+  pull request and links back to the source Discussion.
+- If the session cannot write organization Projects, still create the Issue
+  and closing reference, say in the pull request which Project step is
+  missing, and report it. Never open a pull request without a closing Issue.
+
 ## RE8CH AI tool publication
 
 - Public domain/path routing reaches independently owned services. PG Identity

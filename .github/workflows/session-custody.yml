@@ -1,0 +1,70 @@
+name: session-custody
+on:
+  pull_request:
+    paths: ['platform/apps/session-custody/**', 'platform/apps/tenant-mcp/**', '.github/workflows/session-custody.yml']
+  push:
+    branches: [main]
+    paths: ['platform/apps/session-custody/**', 'platform/apps/tenant-mcp/**', '.github/workflows/session-custody.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          path: custody-src
+          sparse-checkout: |
+            platform/apps/tenant-mcp
+            platform/apps/session-custody
+      - name: Verify checkout and run isolated service tests
+        run: |
+          cd "custody-src"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -f platform/apps/tenant-mcp/go.mod
+          docker build --target verify -f platform/apps/session-custody/Dockerfile .
+      - if: github.event_name == 'pull_request'
+        run: |
+          cd "custody-src"
+          docker build -f platform/apps/session-custody/Dockerfile .
+  publish:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    environment: production
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          path: custody-src
+          sparse-checkout: |
+            platform/apps/tenant-mcp
+            platform/apps/session-custody
+      - name: Publish immutable service image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "custody-src"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          export BUILDX_CONFIG="$HOME/.docker/buildx"
+          docker buildx inspect r640-mihomos >/dev/null
+          export DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/session-custody.XXXXXX")"
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          image=ghcr.io/re8ch/session-custody
+          docker buildx build --builder r640-mihomos -f platform/apps/session-custody/Dockerfile --label "org.opencontainers.image.revision=$GITHUB_SHA" --metadata-file metadata.json -t "$image:$GITHUB_SHA" --push .
+          digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' metadata.json)
+          echo "$image@$digest" | tee "$GITHUB_WORKSPACE/session-custody.image" >> "$GITHUB_STEP_SUMMARY"
+          docker manifest inspect "$image@$digest" >/dev/null
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: session-custody-${{ github.sha }}
+          path: session-custody.image
+          if-no-files-found: error

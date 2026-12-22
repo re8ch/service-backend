@@ -1,0 +1,35 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: siren-controller-source
+  namespace: scheduling-system
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - siren-controller-source
+  verbs:
+  - get
+  - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: siren-controller-source
+  namespace: scheduling-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: siren-controller-source
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:scheduling
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: siren-controller-source
+  namespace: scheduling-system

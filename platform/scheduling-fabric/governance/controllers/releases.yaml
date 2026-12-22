@@ -95,14 +95,6 @@ spec:
                 path: /spec/internalTrafficPolicy
                 value: Cluster
   values:
-    global:
-      # Route controller clients through the health-checked API VIP. The
-      # Kubernetes Service currently load-balances directly across individual
-      # control-plane endpoints, which makes every Kyverno controller inherit
-      # a remote member's transient failure.
-      extraEnvVars:
-        - {name: KUBERNETES_SERVICE_HOST, value: "10.250.0.1"}
-        - {name: KUBERNETES_SERVICE_PORT, value: "6443"}
     crds:
       # This values-only rollout keeps chart 3.9.1 and CRDs unchanged. Its
       # post-upgrade CLI hook cannot pull from reg.kyverno.io on R640 (EOF),

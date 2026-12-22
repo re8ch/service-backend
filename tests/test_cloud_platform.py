@@ -19,8 +19,8 @@ def legacy_unowned_metadata(monkeypatch):
     monkeypatch.setattr(CloudPlatform, "_network_owner_read", lambda self, args, body: "{}")
 
 
-def completed(stdout="{}", returncode=0):
-    return subprocess.CompletedProcess([], returncode, stdout, "")
+def completed(stdout="{}", returncode=0, stderr=""):
+    return subprocess.CompletedProcess([], returncode, stdout, stderr)
 
 
 def test_inventory_loads_only_the_explicit_synthetic_fixture():
@@ -125,7 +125,7 @@ def test_legacy_admin_wrapper_preview_uses_the_exact_reviewed_takeover():
     assert "--force-conflicts" in calls[0][0]
     assert result["fieldOwnershipTakeover"] == {
         "policy": "root-seed/identity-access-pg-re8ch-executor-access",
-        "manifestDigest": "sha256:bda0c24c08c00bb7cb3299edeae4df73560c12fd36182c1ff936ce0c04757551",
+        "manifestDigest": "sha256:572049b67dfab8b1edb8edbb987d1b6d83bfb89886ea2feb79650760e3addce1",
     }
 
 
@@ -170,7 +170,7 @@ def test_reviewed_pg_re8ch_role_takeover_is_exact_in_preview_and_apply(dry_run):
     assert "--force-conflicts" in argv
     assert result["fieldOwnershipTakeover"] == {
         "policy": "root-seed/identity-access-pg-re8ch-executor-access",
-        "manifestDigest": "sha256:bda0c24c08c00bb7cb3299edeae4df73560c12fd36182c1ff936ce0c04757551",
+        "manifestDigest": "sha256:572049b67dfab8b1edb8edbb987d1b6d83bfb89886ea2feb79650760e3addce1",
     }
 
 
@@ -1017,3 +1017,64 @@ def test_platform_root_access_rejects_digest_and_plan_drift(monkeypatch):
         service.apply_platform_root_access(
             "release-transaction-journal-access", digest, apply=True, plan_hash="0" * 64)
     assert plan_error.value.code == "PLAN_HASH_REQUIRED"
+
+
+def _auth_configmap(managers):
+    return json.dumps({"metadata": {
+        "uid": "u-1", "resourceVersion": "7",
+        "annotations": {"gitops.re8ch.com/revision": "f" * 40},
+        "managedFields": [{"manager": m, "operation": op, "fieldsV1": {"f:data": {"f:dex-dual-issuer-authentication.yaml": {}}}}
+                          for m, op in managers],
+    }, "data": {"dex-dual-issuer-authentication.yaml": "old"}})
+
+
+def test_authentication_reconcile_displaces_update_owners_with_guarded_cas(monkeypatch):
+    commit_sha = "d" * 40
+    authentication_git_authority(monkeypatch, commit_sha)
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append((argv, kwargs))
+        if "apply" in argv and "kind: ConfigMap" in (kwargs.get("input") or ""):
+            return completed("", returncode=1, stderr="Apply failed with 1 conflict: conflict with \"legacy\" using v1")
+        if "get" in argv and "configmap" in argv:
+            return completed(_auth_configmap([("legacy", "Update")]))
+        if "get" in argv:
+            return completed("")
+        return completed("configured")
+
+    monkeypatch.setattr(CloudPlatform, "_network_owner_read",
+                        lambda self, args, body: _auth_configmap([("legacy", "Update")]) if "configmap" in args else "")
+    service = CloudPlatform(Inventory([NODE_FIXTURE]), OperationRunner(run), kubeconfig="x", ssh_config="y")
+    result = service.reconcile_control_plane_authentication_config(commit_sha)
+
+    assert result["applied"] is False
+    patch_argv = next(argv for argv, _ in calls if "patch" in argv)
+    assert "--dry-run=server" in patch_argv and "--force-conflicts" not in patch_argv
+    operations = json.loads(patch_argv[patch_argv.index("-p") + 1])
+    assert operations[:3] == [
+        {"op": "test", "path": "/metadata/uid", "value": "u-1"},
+        {"op": "test", "path": "/metadata/resourceVersion", "value": "7"},
+        {"op": "test", "path": "/data/dex-dual-issuer-authentication.yaml", "value": "old"},
+    ]
+    assert {"op": "replace", "path": "/metadata/annotations/gitops.re8ch.com~1revision", "value": commit_sha} in operations
+    assert operations[-1]["op"] == "replace" and operations[-1]["value"].startswith("apiVersion: apiserver")
+    daemonset_apply = [kwargs.get("input") for argv, kwargs in calls if "apply" in argv][-1]
+    assert "kind: DaemonSet" in daemonset_apply and "kind: ConfigMap" not in daemonset_apply
+
+
+def test_authentication_reconcile_cas_refuses_foreign_apply_owner(monkeypatch):
+    commit_sha = "e" * 40
+    authentication_git_authority(monkeypatch, commit_sha)
+
+    def run(argv, **kwargs):
+        if "apply" in argv:
+            return completed("", returncode=1, stderr="conflict")
+        if "get" in argv:
+            return completed(_auth_configmap([("other-gitops", "Apply")]))
+        raise AssertionError(argv)
+
+    service = CloudPlatform(Inventory([NODE_FIXTURE]), OperationRunner(run), kubeconfig="x", ssh_config="y")
+    with pytest.raises(OperationError) as caught:
+        service.reconcile_control_plane_authentication_config(commit_sha)
+    assert caught.value.code == "AUTH_CONFIG_OWNERSHIP_CONFLICT"

@@ -209,6 +209,7 @@ def test_litellm_reconcile_stores_key_and_publishes_only_opaque_reference(monkey
             self.teams = []
             self.generated = []
             self.blocked = []
+        def verify_key_models(self, key, models): assert key == "sk-opaque-provider-material"
         def ensure_team(self, team_id, tenant, models, tpm_limit):
             self.teams.append((team_id, tenant, models, tpm_limit))
         def generate_key(self, team_id, tenant, models, token_budget, concurrency, expires_at):
@@ -854,25 +855,24 @@ class FakeHarbor:
     def robot(self, robot_id):
         return next(item for item in self.robot_items if item["id"] == robot_id)
 
-    def probe_robot_credential(self, username, password, project):
+    def probe_robot_credential(self, username, password, project, *, artifacts=False):
         self.probes.append((username, password, project))
         if self.probe_error:
             raise self.probe_error
 
     def create_robot(self, project, name, permission, duration_days, description=None):
         assert project == "acme" and permission in {"pull", "build-push"}
-        access = [{"resource": "repository", "action": "list"},
-                  {"resource": "repository", "action": "pull"}]
-        if permission == "build-push":
-            access += [{"resource": "repository", "action": "push"},
-                       {"resource": "artifact", "action": "read"},
-                       {"resource": "artifact", "action": "create"},
-                       {"resource": "scan", "action": "create"}]
+        access = [{"resource": r, "action": a, "effect": "allow"} for r, a in provider.ROBOT_ACCESS[permission]]
         robot = {"id": len(self.robot_items) + 1, "name": "robot$acme+" + name,
                  "level": "project", "disable": False, "description": description,
-                 "expires_at": 4102444800, "permissions": [{"namespace": project, "access": access}]}
+                 "expires_at": 4102444800, "permissions": [{"kind": "project", "namespace": project, "access": access}]}
         self.robot_items.append(robot)
         return robot, "token-never-returned-to-tenant"
+
+    def reconcile_robot_access(self, robot, project, plan):
+        robot["disable"] = False
+        robot["permissions"][0]["access"] = [
+            {"resource": r, "action": a, "effect": "allow"} for r, a in provider.ROBOT_ACCESS[plan]]
 
     def disable_robot(self, robot_id, disabled=True):
         next(item for item in self.robot_items if item["id"] == robot_id)["disable"] = disabled
@@ -915,13 +915,18 @@ def test_tenant_build_robot_needs_no_human_membership_and_is_reused():
     ref = kube.status["access"]["robotCredentialRef"]
     assert ref.startswith("credential://harbor/acme/")
     assert "token-never-returned" not in json.dumps(kube.status)
-    assert len(harbor.robot_items) == 1 and not harbor.members
+    assert len(harbor.robot_items) == 2 and not harbor.members
+    pull = kube.status["access"]["pullRobotCredentialRef"]
+    assert pull != ref and pull.startswith("credential://harbor/acme/")
+    assert kube.status["access"]["pullCredentialVerified"] is True
+    assert {e["action"] for e in harbor.robot(2)["permissions"][0]["access"]} == {"list", "pull"}
     value["status"] = kube.status
     provider.reconcile_instance(kube, value, harbor_factory=lambda _kube: harbor,
                                 identity_factory=NoHumanIdentity)
     assert kube.status["access"]["robotCredentialRef"] == ref
     assert kube.status["access"]["credentialVerified"] is True
-    assert len(harbor.robot_items) == 1
+    assert len(harbor.robot_items) == 2
+    assert kube.status["access"]["pullRobotCredentialRef"] == pull
 
 
 def test_harbor_client_reads_the_native_admin_secret(monkeypatch):
@@ -1600,3 +1605,296 @@ def test_harbor_robot_bounded_rotation_and_retry_slot(monkeypatch):
     assert harbor.robot_items[0]["disable"]
     assert provider.reconcile_harbor_robot(kube, value, harbor) == second
     assert len(harbor.robot_items) == 2
+
+
+@pytest.mark.parametrize("plan", ["pull", "build-push"])
+def test_registry_robot_lifecycle_preserves_binding(plan):
+    kube, client = FakeKube("registry.harbor.v1"), FakeHarbor()
+    item = instance("registry.harbor.v1", {"project": "acme", "quotaGiB": 10, "robotDurationDays": 90}, plan)
+    for lifecycle, phase in [("Requested", "Ready"), ("Suspended", "Suspended"),
+                             ("Requested", "Ready"), ("Deleting", "Deleted")]:
+        item["spec"]["lifecycle"] = lifecycle
+        provider.reconcile_instance(kube, item, harbor_factory=lambda _: client)
+        item["status"] = kube.status
+        assert kube.status["phase"] == phase
+        assert kube.status["access"]["robotId"] == 1
+        assert kube.status["access"]["credentialVerified"] == (phase == "Ready")
+        assert len(client.robot_items) == (2 if plan == "build-push" else 1)
+        if plan == "build-push":
+            assert kube.status["access"]["pullCredentialVerified"] == (phase == "Ready")
+            assert client.robot(2)["disable"] == (phase != "Ready")
+        assert client.robot(1)["disable"] == (phase != "Ready")
+
+
+@pytest.mark.parametrize("fault", ["none", "omitted", "empty", "null", "unknown", "deny", "extra", "duplicate", "foreign", "stale", "probe", "expiry"])
+def test_build_robot_migrates_only_exact_legacy_grant(fault, monkeypatch):
+    kube, client = FakeKube("registry.harbor.v1"), FakeHarbor()
+    item = instance("registry.harbor.v1", {"project": "acme", "quotaGiB": 10, "robotDurationDays": 90}, "build-push")
+    first = provider.reconcile_harbor_robot(kube, item, client)
+    item["status"]["access"] = first
+    before = repr(kube.secrets)
+    row = client.robot(1)
+    rule = row["permissions"][0]
+    entries = rule["access"] = [{"resource": r, "action": a, "effect": "allow"} for r, a in provider.LEGACY_BUILD]
+    if fault in ("omitted", "empty"):
+        original = client.robot
+        def native_read(robot_id):
+            result = original(robot_id)
+            for entry in result["permissions"][0]["access"]:
+                if fault == "omitted":
+                    entry.pop("effect", None)
+                else:
+                    entry["effect"] = ""
+            return result
+        monkeypatch.setattr(client, "robot", native_read)
+    elif fault in ("null", "unknown"):
+        entries[0]["effect"] = None if fault == "null" else "unknown"
+    elif fault == "deny":
+        entries[0]["effect"] = "deny"
+    elif fault == "extra":
+        entries.append({"resource": "tag", "action": "delete", "effect": "allow"})
+    elif fault == "duplicate":
+        entries.append(entries[0])
+    elif fault == "foreign":
+        rule["namespace"] = "other"
+    elif fault == "stale":
+        monkeypatch.setattr(client, "reconcile_robot_access", lambda *_: None)
+    elif fault == "probe":
+        client.probe_error = RuntimeError("denied")
+    elif fault == "expiry":
+        row["expires_at"] = 0
+    if fault in ("none", "omitted", "empty"):
+        for _ in range(2):
+            assert provider.reconcile_harbor_robot(kube, item, client) == first
+        actual = {(e["resource"], e["action"]) for e in rule["access"]}
+        assert actual - set(provider.LEGACY_BUILD) == {
+            ("artifact", "list"), ("project", "read"), ("accessory", "list"), ("artifact-addition", "read")}
+    else:
+        with pytest.raises((PermissionError, RuntimeError)):
+            provider.reconcile_harbor_robot(kube, item, client)
+        assert rule["access"] is entries
+    assert len(client.robot_items) == 1 and repr(kube.secrets) == before
+
+
+def test_registry_failure_invalidates_prior_verification(monkeypatch):
+    kube = FakeKube("registry.harbor.v1")
+    item = instance("registry.harbor.v1", {"project": "acme", "quotaGiB": 10, "robotDurationDays": 90}, "build-push")
+    item["status"]["access"] = {"robotCredentialRef": "opaque", "credentialVerified": True}
+    monkeypatch.setattr(kube, "list", lambda _: [item])
+
+    def denied(*_):
+        raise provider.HarborError(401, "unauthorized")
+
+    monkeypatch.setattr(provider, "reconcile_instance", denied)
+    provider.run_once(kube)
+    assert kube.status["phase"] == "Failed" and kube.status["reason"] == "Harbor provider HTTP 401"
+    assert kube.status["access"] == {"credentialVerified": False, "pullCredentialVerified": False}
+
+@pytest.mark.parametrize("fault", ["none", "foreign", "public", "quota", "missing", "denied"])
+def test_project_observer_checks_live_scope_and_quota(fault, monkeypatch):
+    kube, client = FakeKube("registry.harbor.v1"), FakeHarbor()
+    item = instance("registry.harbor.v1", {"project": "acme", "quotaGiB": 10, "robotDurationDays": 90}, "build-push")
+    prior = provider.reconcile_harbor_robot(kube, item, client)
+    item["status"]["access"] = prior
+    kube.create("secrets", {"metadata": {"name": "harbor-acme-observer-v1"},
+                "stringData": {"project": "other" if fault == "foreign" else "acme",
+                               "username": "reader", "password": "fixture"}}, "credential-broker")
+    robot = client.robot(1)
+    def read(self, method, path):
+        assert method == "GET" and self.username == "reader"
+        if fault == "denied":
+            raise PermissionError("denied")
+        if path == "/projects/acme":
+            return {"name": "acme", "metadata": {"public": fault == "public"}}
+        if path == "/projects/acme/summary":
+            return {} if fault == "missing" else {"quota": {"hard": {"storage": (9 if fault == "quota" else 10)*1024**3}}}
+        assert path == "/robots/1"
+        return robot
+    monkeypatch.setattr(provider.HarborClient, "request", read)
+    monkeypatch.setattr(client, "find_project", lambda *_: pytest.fail("operator fallback"))
+    monkeypatch.setattr(client, "robot", lambda *_: pytest.fail("operator fallback"))
+    if fault == "none":
+        assert provider.reconcile_harbor_robot(kube, item, client) == prior
+    else:
+        with pytest.raises(PermissionError):
+            provider.reconcile_harbor_robot(kube, item, client)
+
+
+@pytest.mark.parametrize("change", ["valid", "missing", "blocked", "other", "unpublished", "ungranted", "wildcard"])
+def test_native_model_admission_requires_publication_and_tenant_team(change):
+    client = provider.LiteLLMAdmin("https://example.invalid", "admin-fixture")
+    model = "example-v2"
+    team = {"team_id": "re8ch-acme", "metadata": {"tenant_ref": "other" if change == "other" else "acme",
+            "managed_by": "re8ch-tenant-provider"}, "blocked": change == "blocked",
+            "models": {"wildcard": ["*"], "ungranted": []}.get(change, [model])}
+    client.get = lambda path, query: {
+        "/team/info": None if change == "missing" else {"team_info": team},
+        "/v1/models": {"data": [] if change == "unpublished" else [{"id": model}]},
+    }[path]
+    client.request = lambda *_: pytest.fail("must not modify team grants")
+    if change == "valid":
+        client.ensure_team("re8ch-acme", "acme", [model], 1000)
+    else:
+        with pytest.raises(PermissionError):
+            client.ensure_team("re8ch-acme", "acme", [model], 1000)
+
+
+def test_model_visibility_uses_only_virtual_key():
+    import io
+
+    def opener(req, timeout):
+        assert req.get_header("Authorization") == "Bearer virtual-fixture"
+        return io.BytesIO(b'{"data":[{"id":"example-v2"}]}')
+
+    client = provider.LiteLLMAdmin("https://example.invalid", "admin-fixture", opener)
+    client.verify_key_models("virtual-fixture", ["example-v2"])
+    with pytest.raises(PermissionError):
+        client.verify_key_models("virtual-fixture", ["other"])
+
+
+def test_retained_cube_internet_uses_guest_resolver(monkeypatch):
+    client = provider.CubeSandboxAdmin("http://cube-api:3000", "test")
+    monkeypatch.setattr(client, "list", lambda: [])
+    monkeypatch.setattr(provider.socket, "gethostbyname", lambda host: "10.43.65.40")
+    creates = []
+
+    def request(method, path, payload=None):
+        if method == "POST":
+            creates.append(payload)
+        return {"sandboxID": "sb-new", "state": "running"}
+
+    monkeypatch.setattr(client, "request", request)
+    for mode in ("internet", "restricted"):
+        value = instance("sandbox.runtime.v1", {"ttlSeconds": 3600, "networkClass": mode,
+                         "retentionClass": "checkpoint"}, "artifact-retained")
+        value["metadata"]["uid"] = "uid-1"
+        value["spec"]["tenantRef"] = "re8ch"
+        client.ensure(value)
+    assert creates[0]["allow_internet_access"] is True
+    assert creates[0]["network"] == {"allowOut": ["10.43.65.40/32"]}
+    assert creates[1]["allow_internet_access"] is False and "network" not in creates[1]
+
+@pytest.mark.parametrize("fault", ["scope", "project", "identity", "missing"])
+def test_invalid_workload_pull_binding_preserves_only_builder(fault):
+    kube, client = FakeKube("registry.harbor.v1"), FakeHarbor()
+    item = instance("registry.harbor.v1", {"project": "acme", "quotaGiB": 10, "robotDurationDays": 90}, "build-push")
+    provider.reconcile_instance(kube, item, harbor_factory=lambda _: client)
+    item["status"] = kube.status
+    prior = kube.status["access"]
+    rule = client.robot(2)["permissions"][0]
+    if fault == "scope":
+        rule["access"].append({"resource": "repository", "action": "push"})
+    elif fault == "project":
+        rule["namespace"] = "other"
+    elif fault == "identity":
+        prior["pullRobotCredentialRef"] = prior["robotCredentialRef"]
+    else:
+        kube.secrets.pop(("credential-broker", "harbor-" + prior["pullRobotCredentialRef"].split("/")[-1]))
+    provider.reconcile_instance(kube, item, harbor_factory=lambda _: client)
+    assert kube.status["phase"] == "Ready"
+    assert kube.status["access"]["credentialVerified"] is True
+    assert kube.status["access"]["robotCredentialRef"] == prior["robotCredentialRef"]
+    assert kube.status["access"]["pullCredentialVerified"] is False
+    assert len(client.robot_items) == 2
+
+
+def test_observer_project_waits_for_owner_pull_enrollment_without_admin_retry(monkeypatch):
+    kube, client = FakeKube("registry.harbor.v1"), FakeHarbor()
+    item = instance("registry.harbor.v1", {"project": "acme", "quotaGiB": 10, "robotDurationDays": 90}, "build-push")
+    builder = provider.reconcile_harbor_robot(kube, item, client)
+    item["status"]["access"] = builder
+    with monkeypatch.context() as patches:
+        patches.setattr(provider, "project_observer", lambda *_: client)
+        patches.setattr(provider, "verify_observed_project", lambda *_: None)
+        patches.setattr(client, "find_project", lambda *_: pytest.fail("unexpected admin request"))
+        patches.setattr(client, "create_robot", lambda *a, **kw: pytest.fail("unexpected issuance"))
+        for _ in range(2):
+            provider.reconcile_instance(kube, item, harbor_factory=lambda _: client)
+            item["status"] = kube.status
+            assert kube.status["phase"] == "Ready"
+            assert kube.status["access"] == {**builder, "pullCredentialVerified": False}
+    staged = provider.reconcile_harbor_robot(kube, item, client, workload_pull=True)
+    monkeypatch.setattr(provider, "project_observer", lambda *_: client)
+    monkeypatch.setattr(provider, "verify_observed_project", lambda *_: None)
+    monkeypatch.setattr(client, "find_project", lambda *_: pytest.fail("unexpected admin request"))
+    provider.reconcile_instance(kube, item, harbor_factory=lambda _: client)
+    assert kube.status["access"]["pullCredentialVerified"] is True
+    assert kube.status["access"]["pullRobotCredentialRef"] == staged["robotCredentialRef"]
+    assert len(client.robot_items) == 2
+
+
+def test_catalog_verified_pull_only_projection_is_idempotent():
+    kube = FakeKube("registry.harbor.v1")
+    harbor = FakeHarbor()
+    value = instance("registry.harbor.v1", {"project": "acme", "quotaGiB": 1,
+                                            "robotDurationDays": 7}, "build-push")
+    value["metadata"].update(name="acme-build", namespace="acme-default")
+    value["status"] = {"phase": "Ready", "access": provider.reconcile_harbor_robot(kube, value, harbor)}
+    key = ("acme-default", "catalog-registry-pull")
+    writes = []
+
+    def request(method, path, body, content_type):
+        assert method == "PATCH" and content_type == "application/apply-patch+yaml"
+        assert path.startswith("/api/v1/namespaces/acme-default/secrets/catalog-registry-pull?")
+        writes.append(path)
+        kube.secrets[key] = body
+        return body
+
+    kube.request = request
+    kube.patch_status = lambda plural, name, status, ns: setattr(kube, "status", status)
+    for _ in range(2):
+        provider.reconcile_instance(kube, value, harbor_factory=lambda _: harbor)
+        value["status"] = kube.status
+        access = kube.status["access"]
+        assert access["pullSecretName"] == key[1]
+        assert access["pullSecretNamespace"] == key[0]
+        assert "token-never-returned" not in json.dumps(access)
+    assert len(writes) == 1
+    projected = kube.secrets[key]
+    conf = json.loads(base64.b64decode(projected["data"][".dockerconfigjson"]))
+    user = base64.b64decode(conf["auths"]["registry.re8ch.com"]["auth"]).split(b":")[0]
+    assert user.decode() == harbor.robot(access["pullRobotId"])["name"]
+    with pytest.raises(PermissionError):
+        provider.project_catalog_pull(kube, value, access)
+    projected["metadata"]["ownerReferences"] = []
+    provider.reconcile_instance(kube, value, harbor_factory=lambda _: harbor)
+    assert kube.status["access"]["pullCredentialVerified"] is False
+    assert len(writes) == 1
+
+
+def test_catalog_shared_pull_and_revocation(monkeypatch):
+    kube = FakeKube("registry.harbor.v1")
+    value = instance("registry.harbor.v1", {"project": "acme", "quotaGiB": 1,
+                                            "robotDurationDays": 7}, "build-push")
+    value["metadata"].update(name="acme-build", namespace="acme-default")
+    supplier = instance("registry.harbor.v1", {"project": "re8ch"}, "build-push")
+    supplier["spec"].update(tenantRef="re8ch", lifecycle="Requested")
+    supplier["metadata"].update(uid="supplier-uid", generation=3)
+    ref = "credential://harbor/re8ch/" + provider.uuid.uuid5(
+        provider.uuid.NAMESPACE_URL, "harbor:re8ch:supplier-uid:tenant-robot").hex
+    supplier["status"] = {"phase": "Ready", "observedGeneration": 3, "access": {
+        "credentialVerified": True, "project": "re8ch", "robotCredentialRef": ref}}
+    get = kube.get
+    kube.get = lambda kind, *args: supplier if kind == "tenantserviceinstances" else get(kind, *args)
+    kube.patch_status = lambda kind, name, status, ns: setattr(kube, "status", status)
+    kube.request = lambda method, path, body, content: body
+    with pytest.raises(PermissionError, match="grant"):
+        provider.reconcile_instance(kube, value)
+    monkeypatch.setattr(provider.control, "require_tenant_grant", lambda tenant, grant: None)
+    provider.reconcile_instance(kube, value)
+    value["status"] = kube.status
+    assert kube.status["access"]["registryMode"] == "shared"
+    assert ref not in json.dumps(kube.status)
+    secret = kube.secrets["credential-broker", "harbor-workloads-acme"]
+    secret["metadata"]["resourceVersion"] = "1"
+    password = secret["data"]["password"]
+    provider.reconcile_instance(kube, value)
+    assert secret["data"]["password"] == password
+    supplier["status"]["observedGeneration"] = 2
+    with pytest.raises(PermissionError, match="supplier"):
+        provider.reconcile_instance(kube, value)
+    assert secret["data"]["password"] != password
+    value["spec"]["lifecycle"] = "Suspended"
+    provider.reconcile_instance(kube, value)
+    assert kube.status["phase"] == "Suspended"
+    assert not kube.status["access"]["pullCredentialVerified"]

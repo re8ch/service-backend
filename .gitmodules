@@ -241,3 +241,7 @@
 	path = catalogs/platform/modules/bifurcate/source
 	url = https://github.com/bifurcate-systems/bifurcate.git
 	branch = main
+[submodule "platform/penrose"]
+	path = catalogs/platform/modules/penrose/source
+	url = https://github.com/siren-observer/penrose.git
+	branch = main

@@ -11,6 +11,7 @@ rules:
   resourceNames:
   - centurion-aurora-mail
   - centurion-eclipse-mail
+  - centurion-eclipse-r1-mail
   - centurion-magnetar-mail
   - centurion-nebula-mail
   - centurion-pulsar-mail
@@ -19,6 +20,9 @@ rules:
   - centurion-solaris-mail
   - centurion-supernova-mail
   - centurion-zenith-mail
+  - town-test-courier-mail
+  - town-test-host-mail
+  - town-test-scout-mail
   verbs:
   - get
 ---

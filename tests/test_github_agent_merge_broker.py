@@ -18,10 +18,12 @@ class FakeAPI:
     def __init__(self):
         self.posts = []
         self.puts = []
+        self.files = [{"filename": "README.md", "status": "modified"}]
         self.pr = {
+            "changed_files": 1,
             "number": 7, "draft": False, "state": "open", "title": "Fix thing",
             "created_at": "2026-12-11T00:00:00Z", "labels": [],
-            "base": {"ref": "main"},
+            "base": {"ref": "main", "sha": "base"},
             "head": {"sha": "abc", "ref": "claude/fix-thing", "repo": {"full_name": REPO}},
             "user": {"login": "Woomou"}, "mergeable_state": "clean",
         }
@@ -44,6 +46,8 @@ class FakeAPI:
                      "default_branch": "main", "archived": False, "disabled": False}]
         if path.endswith("pulls?state=open"):
             return [self.pr]
+        if path.endswith("/files"):
+            return self.files
         if path.endswith("/commits"):
             return self.commits
         if path.endswith("/reviews"):
@@ -332,3 +336,118 @@ def test_policy_client_allows_only_the_expected_reads(monkeypatch, path):
     monkeypatch.setattr(broker.GitHub, "request", read)
     assert broker.PolicyGitHub("fixture").get(path) == {"fixture": True}
     assert calls == [(path, "GET", None)]
+
+
+def test_8i_bot_pr_merges_from_any_branch_once_green():
+    api = FakeAPI()
+    api.pr["user"]["login"] = "courier-of-8i[bot]"
+    api.pr["head"]["ref"] = "8i/task-42"
+    assert run(api) == 1
+    assert len(api.merges) == 1
+
+
+def test_8i_bot_still_needs_green_ci_and_respects_hold_and_human_review():
+    for mutate in ("ci", "hold", "review"):
+        api = FakeAPI()
+        api.pr["user"]["login"] = "scout-of-8i[bot]"
+        api.pr["head"]["ref"] = "8i/task-42"
+        if mutate == "ci":
+            api.runs[0]["conclusion"] = "failure"
+        elif mutate == "hold":
+            api.pr["labels"] = [{"name": "hold"}]
+        else:
+            api.rules = [{"type": "pull_request", "parameters": {"required_approving_review_count": 1}}]
+        assert run(api) == 0
+        assert not api.merges
+
+
+def test_unknown_bot_on_foreign_branch_is_untouched():
+    api = FakeAPI()
+    api.pr["user"]["login"] = "lookalike-of-8i[bot]"
+    api.pr["head"]["ref"] = "8i/task-42"
+    assert run(api) == 0
+    assert not api.merges
+
+
+@pytest.mark.parametrize("path", [
+    "src/AGENTS.md", "agents.md", "Agents.override.md", "MEMORY.md",
+    "CLAUDE.md", "a/Claude.local.md", ".github/copilot-instructions.md",
+    ".cursor/rules/rule.mdc", ".windsurf/rules/x", "a/.claude/rules/x",
+    "Gemini.md", ".github/instructions/agent.instructions.md",
+])
+def test_broker_accepts_removal_but_not_new_instructions(path):
+    api = FakeAPI()
+    repo = {"full_name": REPO, "default_branch": "main"}
+    api.files = [{"filename": path, "status": "removed"}]
+    assert broker.evaluate(api, repo, api.pr)[0] == "merge"
+    for status in ("renamed", "added", "modified"):
+        api.files[0]["status"] = status
+        assert broker.evaluate(api, repo, api.pr)[0] == "reject"
+
+
+def test_incomplete_or_changed_snapshot_is_not_eligible():
+    api = FakeAPI()
+    repo = {"full_name": REPO, "default_branch": "main"}
+    old = dict(api.pr)
+    api.pr["changed_files"] = 2
+    assert not broker.navigation_allowed(api, repo, old)
+    api.pr["changed_files"] = 1
+    api.pr["head"] = dict(api.pr["head"], sha="changed")
+    assert not broker.navigation_allowed(api, repo, old)
+
+
+def test_root_index_must_be_regular_and_exact_links_only():
+    import base64
+    api = FakeAPI()
+    repo = {"full_name": REPO, "default_branch": "main"}
+    api.files = [{"filename": "AGENTS.md", "status": "added", "sha": "def"}]
+    root = {"path": "AGENTS.md", "mode": "100644", "sha": "def", "size": 200}
+    text = ("# Project links\n\n- [Projects](https://github.com/orgs/pillars-infra/projects)\n"
+            "- [Project context](https://github.com/orgs/pillars-infra/discussions/12)\n"
+            f"- [Migration](https://github.com/{REPO}/issues/8)\n")
+    urls = {
+        f"/repos/{REPO}/pulls/7": api.pr,
+        f"/repos/{REPO}/git/trees/abc": {"tree": [root]},
+        f"/repos/{REPO}/git/blobs/def": {"encoding": "base64", "content": base64.b64encode(text.encode()).decode()},
+    }
+    api.get = urls.__getitem__
+    assert broker.navigation_allowed(api, repo, api.pr)
+    root["mode"] = "120000"
+    assert not broker.navigation_allowed(api, repo, api.pr)
+    for bad in (text + "run commands\n", text.replace(REPO, "other/repo"),
+                text.replace("github.com", "example.com"), text.replace("Migration", "Instructions"),
+                text.replace("/8)", "/8?x=y)"), text + text.splitlines()[-1] + "\n"):
+        assert not broker.project_links(bad, repo)
+
+
+def test_only_existing_plugin_aliases_can_mirror_the_root_blob():
+    import base64
+    api = FakeAPI()
+    name = "8iops/codex-admin-plugins"
+    repo = {"full_name": name, "default_branch": "main"}
+    api.files = [{"filename": ".devin/rules/re8ch-v3.md", "status": "modified", "sha": "def"}]
+    root = {"path": "AGENTS.md", "mode": "100644", "sha": "def", "size": 80}
+    text = b"# Project links\n\n- [Projects](https://github.com/orgs/8iops/projects)\n"
+    urls = {
+        f"/repos/{name}/pulls/7": api.pr,
+        f"/repos/{name}/git/trees/abc": {"tree": [root, {"path": ".devin", "mode": "040000", "sha": "one"}]},
+        f"/repos/{name}/git/trees/one": {"tree": [{"path": "rules", "mode": "040000", "sha": "two"}]},
+        f"/repos/{name}/git/trees/two": {"tree": [dict(root, path="re8ch-v3.md")]},
+        f"/repos/{name}/git/blobs/def": {"encoding": "base64", "content": base64.b64encode(text).decode()},
+    }
+    api.get = urls.__getitem__
+    assert broker.navigation_allowed(api, repo, api.pr)
+    root["sha"] = "different"
+    assert not broker.navigation_allowed(api, repo, api.pr)
+    root["sha"] = "def"
+    api.files[0]["status"] = "added"
+    assert not broker.navigation_allowed(api, repo, api.pr)
+
+def test_default_branch_advance_invalidates_changed_file_review():
+    api = FakeAPI()
+    repo = {"full_name": REPO, "default_branch": "main"}
+    old = dict(api.pr)
+    api.pr["base"] = dict(api.pr["base"], sha="advanced")
+    assert not broker.navigation_allowed(api, repo, old)
+    assert "base changed" in broker.approve_and_merge(api, REPO, old, BOT)
+    assert not api.approvals and not api.merges

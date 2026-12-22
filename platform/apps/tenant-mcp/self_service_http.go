@@ -10,29 +10,37 @@ import (
 
 // The User Hub reads the same owner-scoped backend as MCP. A requested tenant
 // is only a selector; authenticate verifies the caller's active membership.
-func (s *server) selfServiceCapabilitiesHTTP(w http.ResponseWriter, r *http.Request) {
+func (s *server) selfServiceMember(w http.ResponseWriter, r *http.Request) (identity, bool) {
 	billingHeaders(w, r)
 	selected := r.Header.Get("X-RE8CH-Tenant")
 	if selected == "" || !tenantName.MatchString(selected) {
 		writeJSON(w, 400, map[string]string{"error": "select an organization"})
-		return
+		return identity{}, false
 	}
 	header := r.Header.Get("Authorization")
 	if !strings.HasPrefix(header, "Bearer ") {
 		writeJSON(w, 401, map[string]string{"error": "unauthorized"})
-		return
+		return identity{}, false
 	}
 	id, err := s.authenticate(r.Context(), strings.TrimPrefix(header, "Bearer "), selected)
 	if errors.Is(err, errIdentityUnavailable) {
 		writeJSON(w, 503, map[string]string{"error": "identity_unavailable"})
-		return
+		return identity{}, false
 	}
 	if errors.Is(err, errInvalidToken) || id.Service {
 		writeJSON(w, 401, map[string]string{"error": "unauthorized"})
-		return
+		return identity{}, false
 	}
 	if err != nil || id.Tenant != selected {
 		writeJSON(w, 403, map[string]string{"error": "organization access denied"})
+		return identity{}, false
+	}
+	return id, true
+}
+
+func (s *server) selfServiceCapabilitiesHTTP(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.selfServiceMember(w, r)
+	if !ok {
 		return
 	}
 	result, err := selfServiceCapabilities(r.Context(), id)

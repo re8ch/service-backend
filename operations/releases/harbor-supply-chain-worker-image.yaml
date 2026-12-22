@@ -3,9 +3,9 @@ kind: ImageSource
 metadata:
   name: harbor-supply-chain-worker
 spec:
-  source: ghcr.io/re8ch/harbor-supply-chain-worker@sha256:3f82f56cd05ca047fb96ff322fa3846c33eaa45e7e714328b7b003cb592453ac
+  source: ghcr.io/re8ch/harbor-supply-chain-worker@sha256:afe3a1748083faa0e6bc04f4115e2c90991ca78ed697eea011cd1a79d4f9485a
   sourceRepository: https://github.com/re8ch/harbor-supply-chain-worker
-  sourceRevision: 235d22fc73eda71bb0b4b103378b2b883c901ee9
-  releaseRun: https://github.com/re8ch/harbor-supply-chain-worker/actions/runs/48802218568
-  signer: https://github.com/re8ch/harbor-supply-chain-worker/.github/workflows/release.yaml@refs/tags/v0.1.6
+  sourceRevision: 9ae6df862ad0d1788b534f409ad1f6a00cb5edd6
+  releaseRun: https://github.com/re8ch/harbor-supply-chain-worker/actions/runs/50955713053
+  signer: https://github.com/re8ch/harbor-supply-chain-worker/.github/workflows/release.yaml@refs/tags/v0.1.12
   issuer: https://token.actions.githubusercontent.com

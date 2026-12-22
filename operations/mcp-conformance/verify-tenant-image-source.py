@@ -26,10 +26,15 @@ MAPPINGS = (
     *((PREFIX + name, "/app/" + name) for name in (
         "ai_operations_mcp.py", "grafana_exploration.py", "grafana_capabilities.json",
         "harbor_integration.py", "harbor_supply_chain.py", "tenant_infrastructure.py",
-        "tenant_control_controller.py", "invocation_token_issuer.py", "tenant_provider_reconciler.py",
+        "tenant_control_controller.py", "invocation_token_issuer.py", "eighti_invocation.py",
+        "tenant_provider_reconciler.py",
         "agent_federation_controller.py", "agent_product_worker.py", "agent_product_scope.json",
         "agent_town_supervisor.py", "tenant_claims.py")),
     ("operations/tenant-broker/contracts.py", "/app/tenant_claim_contracts.py"),
+    ("operations/registry-promotion-broker/registry_promotion_runtime.py", "/app/registry-promotion-broker/registry_promotion_runtime.py"),
+    ("operations/registry-promotion-broker/server.py", "/app/registry-promotion-broker/server.py"),
+    ("operations/registry-promotion-broker/provider.py", "/app/registry-promotion-broker/provider.py"),
+    ("operations/releases/registry_promotion_client.py", "/app/registry_promotion_client.py"),
     ("operations/cloud-platform/native_gitops_auth.py", "/app/native_gitops_auth.py"),
 )
 MAX_FILE = 2 * 1024 * 1024

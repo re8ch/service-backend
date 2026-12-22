@@ -254,3 +254,31 @@ def test_realistic_settings_replication_delay_keeps_separate_writer_and_succeeds
     assert result["projects_enabled"] == 1
     assert settings.calls == 1
     assert len(reads) == 3
+
+
+def test_policy_projects_by_number_link_every_repository_and_skip_documents(monkeypatch):
+    fake = Fake()
+    fake.memberships = [{"id": "p1", "url": "u1", "owner": {"login": "siren-observer"}}]
+    fake.repo["nameWithOwner"] = "siren-observer/product-prd"
+    fake.project_side = [{"id": "p1", "number": 1, "url": "u1"}, {"id": "p3", "number": 3, "url": "u3"}]
+    fake.graphql_project_repos = []
+    original = fake.graphql
+    def graphql(query, **variables):
+        if query == nav.PROJECT_REPOS:
+            return {"node": {"repositories": connection([])}}
+        return original(query, **variables)
+    fake.graphql = graphql
+    monkeypatch.setattr(nav, "check_product_documents", lambda *_: pytest.fail("documents checked"))
+    policy = {"organization": "siren-observer", "company": "Reachieve LLC",
+              "requiredRepositories": ["product-prd"], "fallbackProjectId": 1,
+              "linkedProjects": [3], "productDocuments": False}
+    result = nav.reconcile(fake, policy, apply=True)
+    assert not result["gaps"]
+    assert {variables["project"] for query, variables in fake.writes if query == nav.LINK} == {"p1", "p3"}
+
+
+def test_unknown_policy_project_number_fails_closed():
+    fake = Fake()
+    policy = {**POLICY, "linkedProjects": [9]}
+    with pytest.raises(RuntimeError):
+        nav.reconcile(fake, policy)

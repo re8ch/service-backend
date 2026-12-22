@@ -347,3 +347,25 @@ def test_reset_requires_certified_reuse_and_materializes_only_reset():
     commands = '\n'.join(s.get('run', '') for s in workflow['jobs']['execute']['steps'])
     assert 'if [[ "$RELEASE_MODE" == reset ]]; then takeover_args=(--action reset); fi' in commands
     assert 'if [[ "$RELEASE_MODE" != publish ]]; then exit 1; fi' in commands
+
+
+def test_registry_image_release_cannot_replay_catalog_recovery_or_prune():
+    release = "main-tenant-runtime-tenant-infrastructure"
+    package = ROOT / "operations/releases/main-domain-ssa" / release
+    deployment, = documents(package / "resources.yaml")
+    assert deployment["kind"] == "Deployment"
+    assert deployment["metadata"] == {"namespace": "tenant-infrastructure", "name": "tenant-provider-reconciler"}
+    container, = deployment["spec"]["template"]["spec"]["containers"]
+    assert set(container) == {"name", "image"} and container["name"] == "reconciler"
+    contract = yaml.load((ROOT / "contracts/releases/main-domain" / f"{release}.yaml").read_text(), Loader=YAML_SAFE_LOADER)["spec"]
+    assert contract["authorization"]["objectNames"] == ["tenant-provider-reconciler"]
+    assert contract["authorization"]["requireExisting"] is True
+    assert contract["lifecycle"]["prune"] is False
+    assert contract["lifecycle"]["deletionAllowlist"] == []
+
+
+def test_penrose_keeps_platform_seeded_sources_for_migration_rollback():
+    path = ROOT / 'contracts/releases/main-domain/main-tenant-runtime-scheduling-system.yaml'
+    lifecycle = yaml.load(path.read_text(), Loader=YAML_SAFE_LOADER)['spec']['lifecycle']
+    assert lifecycle['prune'] is False
+    assert lifecycle['deletionAllowlist'] == []

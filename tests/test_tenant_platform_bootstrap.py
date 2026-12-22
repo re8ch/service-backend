@@ -153,8 +153,11 @@ def test_bootstrap_profiles_are_exact_and_credential_safe():
     assert 're8ch-catalog-runtime-backend' in service_accounts['resourceNames']
     expected_verbs = ['get','create','patch','update','delete']
     assert service_accounts['verbs'] == expected_verbs
-    assert all(rule['verbs'] == expected_verbs for rule in toolhive[0]['rules']
-               if rule.get('resourceNames'))
+    probe = {'apiGroups':['gateway.networking.k8s.io'], 'resources':['httproutes'],
+             'resourceNames':['catalog-native-probe'], 'verbs':['get','create','patch','update']}
+    named = [r for r in toolhive[0]['rules'] if r.get('resourceNames')]
+    assert [r for r in named if 'catalog-native-probe' in r['resourceNames']] == [probe]
+    assert all(r['verbs'] == expected_verbs for r in named if r != probe)
     assert all(rule['verbs'] == ['get','list'] for rule in toolhive[0]['rules']
                if not rule.get('resourceNames'))
     assert all('secrets' not in rule['resources'] for rule in toolhive[0]['rules'])
@@ -318,12 +321,21 @@ def test_mailbox_adoption_grant_is_exact_and_read_only():
     assert role['rules'] == [{'apiGroups': ['tenancy.re8ch.com'],
         'resources': ['tenantserviceinstances'],
         'resourceNames': [
-            'centurion-aurora-mail', 'centurion-eclipse-mail',
+            'centurion-aurora-mail', 'centurion-eclipse-mail', 'centurion-eclipse-r1-mail',
             'centurion-magnetar-mail', 'centurion-nebula-mail',
             'centurion-pulsar-mail', 'centurion-quasar-mail',
             'centurion-redshift-mail', 'centurion-solaris-mail',
-            'centurion-supernova-mail', 'centurion-zenith-mail'],
+            'centurion-supernova-mail', 'centurion-zenith-mail',
+            'town-test-courier-mail', 'town-test-host-mail', 'town-test-scout-mail'],
         'verbs': ['get']}]
     assert binding['roleRef']['name'] == role['metadata']['name']
     assert binding['subjects'] == [{'kind': 'ServiceAccount', 'name': 'tenant-api',
         'namespace': 'tenant-infrastructure'}]
+    policy = docs('operations/releases/tenant-platform-bootstrap-access.yaml')[0]
+    predicate, = [v['expression'] for v in policy['spec']['validations']
+                  if 'bootstrap bindings' in v['message']]
+    mailbox = predicate.split("object.metadata.name == 'tenant-api-mailbox-adoption-read'")[1].split(
+        "object.metadata.namespace in")[0]
+    assert "object.subjects.size() == 1 && object.subjects[0].kind == 'ServiceAccount'" in mailbox
+    assert "object.subjects[0].name == 'tenant-api' && object.subjects[0].namespace == 'tenant-infrastructure'" in mailbox
+    assert "(!has(object.subjects[0].apiGroup) || object.subjects[0].apiGroup == '')" in mailbox

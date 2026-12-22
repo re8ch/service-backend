@@ -126,12 +126,26 @@ func providerBindings(instances []any, tenant, ref string) []map[string]any {
 				if status["phase"] == "AuthorizationRequired" {
 					state = "AuthorizationRequired"
 				}
-				bindings = append(bindings, map[string]any{
+				binding := map[string]any{
 					"bindingRef": "binding://" + tenant + "/provider/" + uid, "resourceRef": resourceRef,
 					"bindingType": "access:broker-reference", "accessRef": accessRef, "serviceClass": serviceClass,
 					"source": "provider-status", "state": state, "revocable": false,
 					"revokeWith": "service_instance_suspend", "credentialMaterialReturned": false,
-				})
+				}
+				if conn, ok := object(status["access"])["callerConnection"]; ok && serviceClass == "collaboration.stalwart.v1" {
+					binding["callerConnection"] = conn
+				}
+				bindings = append(bindings, binding)
+			}
+			continue
+		}
+		if serviceClass == oauthInstanceClass {
+			binding, client, err := oauthInstanceBinding(tenant, resourceRef, instance)
+			if err == nil && (ref == "" || ref == resourceRef) {
+				bindings = append(bindings, map[string]any{"bindingRef": binding, "resourceRef": resourceRef,
+					"bindingType": "oauth:client-reference", "clientRef": client, "serviceClass": serviceClass,
+					"source": "provider-status", "state": "Ready", "revocable": false,
+					"revokeWith": "service_instance_suspend", "credentialMaterialReturned": false})
 			}
 			continue
 		}
@@ -240,7 +254,8 @@ func providerBindings(instances []any, tenant, ref string) []map[string]any {
 	return bindings
 }
 
-func (s *server) serviceBindings(ctx context.Context, tenant, ref string) ([]map[string]any, error) {
+func (s *server) serviceBindings(ctx context.Context, id identity, ref string) ([]map[string]any, error) {
+	tenant := id.Tenant
 	items, err := s.bindingList(tenant, ref)
 	if err != nil {
 		return nil, err
@@ -249,6 +264,7 @@ func (s *server) serviceBindings(ctx context.Context, tenant, ref string) ([]map
 	if err != nil {
 		return nil, err
 	}
+	s.projectMailboxConnections(ctx, id, slice(controlled["items"]))
 	return append(items, providerBindings(slice(controlled["items"]), tenant, ref)...), nil
 }
 
@@ -276,6 +292,39 @@ func normalizedServiceSpec(value map[string]any) (map[string]any, error) {
 	return spec, nil
 }
 
+func harborPullRobotRef(tenant string, instance map[string]any) (string, error) {
+	meta, spec, status := object(instance["metadata"]), object(instance["spec"]), object(instance["status"])
+	access := object(status["access"])
+	denied := errors.New("a current verified tenant Harbor pull robot is required")
+	if spec["tenantRef"] != tenant || spec["serviceClass"] != "registry.harbor.v1" ||
+		spec["lifecycle"] != "Requested" || meta["deletionTimestamp"] != nil ||
+		status["phase"] != "Ready" || meta["generation"] == nil || status["observedGeneration"] != meta["generation"] ||
+		asString(access, "project") == "" || access["project"] != object(spec["parameters"])["project"] {
+		return "", denied
+	}
+	robot := asString(access, "robotCredentialRef")
+	var ref string
+	switch spec["plan"] {
+	case "pull":
+		if access["credentialVerified"] != true {
+			return "", denied
+		}
+		ref = robot
+	case "build-push":
+		ref = asString(access, "pullRobotCredentialRef")
+		if access["pullCredentialVerified"] != true || robot == "" || ref == robot {
+			return "", denied
+		}
+	default:
+		return "", denied
+	}
+	match := credentialRef.FindStringSubmatch(ref)
+	if match == nil || match[1] != "harbor" || match[2] != tenant {
+		return "", denied
+	}
+	return ref, nil
+}
+
 func projectHarborPullSecret(ctx context.Context, id identity, resourceRef string, instance, parameters map[string]any) (map[string]any, error) {
 	if err := requireOperator(id); err != nil {
 		return nil, err
@@ -290,15 +339,15 @@ func projectHarborPullSecret(ctx context.Context, id identity, resourceRef strin
 	if err := readyNamespace(ctx, id.Tenant, namespace); err != nil {
 		return nil, err
 	}
-	meta, spec, status := object(instance["metadata"]), object(instance["spec"]), object(instance["status"])
-	credentialRef := asString(object(status["access"]), "robotCredentialRef")
-	if asString(spec, "tenantRef") != id.Tenant || asString(spec, "serviceClass") != "registry.harbor.v1" ||
-		asString(status, "phase") != "Ready" || !strings.HasPrefix(credentialRef, "credential://harbor/"+id.Tenant+"/") {
-		return nil, errors.New("Ready tenant Harbor robot credential is required")
+	meta := object(instance["metadata"])
+	pullRef, err := harborPullRobotRef(id.Tenant, instance)
+	if err != nil {
+		return nil, err
 	}
-	provider, material, err := credentialMaterial(ctx, id.Tenant, credentialRef)
-	if err != nil || provider != "harbor" || material["username"] == "" || material["password"] == "" {
-		return nil, errors.New("Harbor robot credential is unavailable")
+	provider, material, err := credentialMaterial(ctx, id.Tenant, pullRef)
+	if err != nil || provider != "harbor" || material["project"] != asString(object(object(instance["status"])["access"]), "project") ||
+		material["username"] == "" || material["password"] == "" {
+		return nil, errors.New("Harbor pull robot credential is unavailable")
 	}
 	auth := base64.StdEncoding.EncodeToString([]byte(material["username"] + ":" + material["password"]))
 	dockerconfig, err := json.Marshal(map[string]any{"auths": map[string]any{"registry.re8ch.com": map[string]any{
@@ -366,11 +415,15 @@ func bindStalwartSelfIdentity(id identity, spec map[string]any) (map[string]any,
 }
 
 func (s *server) registerServiceTools(ms *mcp.Server) {
+	s.registerSelectedServiceTools(ms, "service_catalog_list", "service_instance_plan", "service_instance_create", "service_instance_get", "service_instance_list", "service_instance_update", "service_instance_suspend", "service_instance_resume", "service_instance_delete", "service_binding_create", "service_binding_list", "service_binding_revoke", "usage_summary_get", "usage_events_list", "operation_get")
+}
+
+func (s *server) registerSelectedServiceTools(ms *mcp.Server, names ...string) {
 	definitions, err := legacyDefinitions()
 	if err != nil {
 		panic(err)
 	}
-	for _, name := range []string{"service_catalog_list", "service_instance_plan", "service_instance_create", "service_instance_get", "service_instance_list", "service_instance_update", "service_instance_suspend", "service_instance_resume", "service_instance_delete", "service_binding_create", "service_binding_list", "service_binding_revoke", "usage_summary_get", "usage_events_list", "operation_get"} {
+	for _, name := range names {
 		definition := definitions[name]
 		if definition.Name == "" {
 			panic("missing tenant schema: " + name)
@@ -469,6 +522,7 @@ func (s *server) callService(ctx context.Context, id identity, name string, args
 		if candidate, err := resourceName(tenant, ref); err == nil {
 			value, err := controlRequest(ctx, tenant, "/v1/services/"+url.PathEscape(candidate))
 			if err == nil {
+				s.projectMailboxConnections(ctx, id, []any{value})
 				return value, nil
 			}
 			if !fallbackControl(err) {
@@ -493,6 +547,7 @@ func (s *server) callService(ctx context.Context, id identity, name string, args
 		for _, item := range local {
 			combined = append(combined, legacyIntentOnly(item))
 		}
+		s.projectMailboxConnections(ctx, id, slice(controlled["items"]))
 		combined = append(combined, slice(controlled["items"])...)
 		managed, err := managedToolInstallations(ctx, tenant)
 		if err != nil {
@@ -557,7 +612,7 @@ func (s *server) callService(ctx context.Context, id identity, name string, args
 		}
 		return nil, noLiveServiceProvisioner(asString(current, "service_class"))
 	case "service_binding_list":
-		items, err := s.serviceBindings(ctx, tenant, ref)
+		items, err := s.serviceBindings(ctx, id, ref)
 		if err != nil {
 			return nil, err
 		}

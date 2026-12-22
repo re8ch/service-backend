@@ -129,17 +129,22 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
     workflow = yaml.safe_load((ROOT / '.github/workflows/main-domain-release.yml').read_text())
     script = next(step['run'] for step in workflow['jobs']['execute']['steps'] if 'takeover_args=(--action reconcile)' in step.get('run', ''))
     script = script[script.index('takeover_args=(--action reconcile)'):script.index('python operations/releases/operation_materialize.py request')]
-    expected = {'main-data-storage-ops': 'apps/Deployment/ops/cloudbeaver',
+    expected = {'main-commerce-billing-customer-catalog': 'apps/Deployment/payments/re8ch-catalog',
+                'main-data-storage-ops': 'apps/Deployment/ops/cloudbeaver',
                 'main-operations-ui-headlamp': 'apps/Deployment/headlamp/headlamp',
                 'main-operations-ui-comfy-agent': 'apps/Deployment/comfy-agent/comfyui-amd',
                 'main-tenant-runtime-ai-operations': 'apps/Deployment/ai-operations/re8ch-cloud-platform',
+                'main-tenant-runtime-scheduler-system': 'core/ConfigMap/scheduler-system/scheduler-plugins-config',
                 'main-tenant-runtime-scheduling-system': 'apps/Deployment/scheduling-system/penrose-controller',
+                'main-tenant-runtime-tenant-infrastructure': 'apps/Deployment/tenant-infrastructure/tenant-provider-reconciler',
                 'main-tenant-runtime-platform-bootstrap-admission':
                     'admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/github-tenant-platform-bootstrap'}
     for path in (ROOT / 'contracts/releases/main-domain').glob('*.yaml'):
         contract = yaml.safe_load(path.read_text())
         allowed = contract['spec']['authorization'].get('forceConflictObjects', [])
         expected_objects = ([expected[path.stem]] if path.stem in expected else [])
+        if path.stem == 'main-tenant-runtime-scheduling-system':
+            expected_objects.append('core/ConfigMap/scheduling-system/penrose-controller-source-g84b7f4526')
         if path.stem == 'main-operations-ui-headlamp':
             expected_objects.append('core/ConfigMap/headlamp/headlamp-public-edge-v033-mb4t89f2c6')
         if path.stem == 'main-operations-ui-comfy-agent':
@@ -157,11 +162,15 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
                 'admissionregistration.k8s.io/ValidatingAdmissionPolicyBinding/_/github-tenant-platform-bootstrap')
         assert allowed == expected_objects
     for release, mode, enabled, success in [
+        ('main-commerce-billing-customer-catalog', 'publish', 'true', True),
+        ('main-commerce-billing-customer-catalog', 'reconcile', 'true', False),
         ('main-data-storage-ops', 'publish', 'true', True),
         ('main-operations-ui-headlamp', 'publish', 'true', True),
         ('main-operations-ui-comfy-agent', 'publish', 'true', True),
         ('main-tenant-runtime-ai-operations', 'publish', 'true', True),
+        ('main-tenant-runtime-scheduler-system', 'publish', 'true', True),
         ('main-tenant-runtime-scheduling-system', 'publish', 'true', True),
+        ('main-tenant-runtime-tenant-infrastructure', 'publish', 'true', True),
         ('main-tenant-runtime-platform-bootstrap-admission', 'publish', 'true', True),
         ('main-tenant-runtime-platform-bootstrap-admission', 'reconcile', 'true', False),
         ('main-data-storage-ops', 'reconcile', 'true', False),
@@ -173,6 +182,8 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
         assert (result.returncode == 0) == success
         if success and enabled == 'true':
             expected_args = ['--action', 'force-reconcile', '--force-object', expected[release]]
+            if release == 'main-tenant-runtime-scheduling-system':
+                expected_args += ['--force-object', 'core/ConfigMap/scheduling-system/penrose-controller-source-g84b7f4526']
             if release == 'main-operations-ui-headlamp':
                 expected_args += ['--force-object', 'core/ConfigMap/headlamp/headlamp-public-edge-v033-mb4t89f2c6']
             if release == 'main-operations-ui-comfy-agent':
@@ -197,7 +208,8 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
 
 def test_retired_identity_contracts_cannot_publish_or_replay():
     import pytest
-    retired = {"main-commerce-billing-payments", "main-data-storage-supabase-pg-re8ch",
+    retired = {"main-tenant-runtime-scheduler-system", "main-tenant-runtime-scheduling-system",
+               "main-commerce-billing-payments", "main-data-storage-supabase-pg-re8ch",
                "main-data-storage-toolhive-system", "main-data-storage-cloud-disk", "main-operations-ui-supabase-pg-re8ch"}
     assert set(profile.retired_releases()) == retired
     assert retired.isdisjoint({entry["release-id"] for entry in profile.replay_matrix()})

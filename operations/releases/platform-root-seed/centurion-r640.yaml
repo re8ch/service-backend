@@ -1,0 +1,1359 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-aurora
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-aurora
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: centurion-aurora
+  ports:
+  - name: identity
+    port: 8765
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-aurora
+spec:
+  replicas: 1
+  serviceName: centurion-aurora
+  selector:
+    matchLabels: &id001
+      app.kubernetes.io/name: centurion-aurora
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      serviceAccountName: centurion-aurora
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      securityContext:
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: 512Mi
+      initContainers:
+      - image: ghcr.io/8iops/agent-town-runtime@sha256:11761659274ca2986bdba7b736f52ca1c3d9d1bfe0f989322f97465bd9c98ece
+        securityContext: &id002
+          runAsNonRoot: true
+          runAsUser: 10001
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources: &id003
+          requests:
+            cpu: 200m
+            memory: 512Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
+        name: acceptance
+        volumeMounts: &id004
+        - name: home
+          mountPath: /state
+        - name: tmp
+          mountPath: /tmp
+        workingDir: /state
+        env:
+        - name: CENTURION_CHECK_CONTAINER
+          value: '1'
+        command:
+        - python3
+        - /app/verify.py
+        - /state
+        - --local
+      containers:
+      - image: ghcr.io/8iops/agent-town-runtime@sha256:11761659274ca2986bdba7b736f52ca1c3d9d1bfe0f989322f97465bd9c98ece
+        securityContext: *id002
+        resources: *id003
+        name: codex
+        volumeMounts: *id004
+        command:
+        - python3
+        - /app/native.py
+        - acceptance
+        env:
+        - name: CENTURION_NATIVE
+          value: '1'
+        - name: HOME
+          value: /state
+        - name: CODEX_HOME
+          value: /state/codex
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-aurora
+        - name: AGENT_TOWN_TENANT_ONLY
+          value: '1'
+        - name: HTTPS_PROXY
+          value: http://identity-egress.egress-fabric.svc.cluster.local:17893
+        - name: https_proxy
+          value: http://identity-egress.egress-fabric.svc.cluster.local:17893
+        - name: NO_PROXY
+          value: localhost,127.0.0.1,.svc,.cluster.local,.re8ch.com
+        readinessProbe:
+          exec: &id005
+            command:
+            - curl
+            - -fsS
+            - --max-time
+            - '2'
+            - http://127.0.0.1:8765/healthz
+          timeoutSeconds: 3
+          periodSeconds: 15
+        livenessProbe:
+          exec: *id005
+          timeoutSeconds: 3
+          periodSeconds: 15
+          failureThreshold: 5
+  volumeClaimTemplates:
+  - metadata:
+      name: home
+    spec:
+      storageClassName: rbd-r640
+      accessModes:
+      - ReadWriteOncePod
+      resources:
+        requests:
+          storage: 5Gi
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-eclipse
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-eclipse
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: centurion-eclipse
+  ports:
+  - name: identity
+    port: 8765
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-eclipse
+spec:
+  replicas: 1
+  serviceName: centurion-eclipse
+  selector:
+    matchLabels: &id001
+      app.kubernetes.io/name: centurion-eclipse
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      serviceAccountName: centurion-eclipse
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      securityContext:
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: 512Mi
+      initContainers:
+      - image: ghcr.io/8iops/agent-town-runtime@sha256:11761659274ca2986bdba7b736f52ca1c3d9d1bfe0f989322f97465bd9c98ece
+        securityContext: &id002
+          runAsNonRoot: true
+          runAsUser: 10001
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources: &id003
+          requests:
+            cpu: 200m
+            memory: 512Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
+        name: acceptance
+        volumeMounts: &id004
+        - name: home
+          mountPath: /state
+        - name: tmp
+          mountPath: /tmp
+        workingDir: /state
+        env:
+        - name: CENTURION_CHECK_CONTAINER
+          value: '1'
+        command:
+        - python3
+        - /app/verify.py
+        - /state
+        - --local
+      containers:
+      - image: ghcr.io/8iops/agent-town-runtime@sha256:11761659274ca2986bdba7b736f52ca1c3d9d1bfe0f989322f97465bd9c98ece
+        securityContext: *id002
+        resources: *id003
+        name: codex
+        volumeMounts: *id004
+        command:
+        - python3
+        - /app/native.py
+        - acceptance
+        env:
+        - name: CENTURION_NATIVE
+          value: '1'
+        - name: HOME
+          value: /state
+        - name: CODEX_HOME
+          value: /state/codex
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-eclipse
+        - name: AGENT_TOWN_TENANT_ONLY
+          value: '1'
+        - name: HTTPS_PROXY
+          value: http://identity-egress.egress-fabric.svc.cluster.local:17893
+        - name: https_proxy
+          value: http://identity-egress.egress-fabric.svc.cluster.local:17893
+        - name: NO_PROXY
+          value: localhost,127.0.0.1,.svc,.cluster.local,.re8ch.com
+        readinessProbe:
+          exec: &id005
+            command:
+            - curl
+            - -fsS
+            - --max-time
+            - '2'
+            - http://127.0.0.1:8765/healthz
+          timeoutSeconds: 3
+          periodSeconds: 15
+        livenessProbe:
+          exec: *id005
+          timeoutSeconds: 3
+          periodSeconds: 15
+          failureThreshold: 5
+  volumeClaimTemplates:
+  - metadata:
+      name: home
+    spec:
+      storageClassName: rbd-r640
+      accessModes:
+      - ReadWriteOncePod
+      resources:
+        requests:
+          storage: 5Gi
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-magnetar
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-magnetar
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: centurion-magnetar
+  ports:
+  - name: identity
+    port: 8765
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-magnetar
+spec:
+  replicas: 1
+  serviceName: centurion-magnetar
+  selector:
+    matchLabels: &id001
+      app.kubernetes.io/name: centurion-magnetar
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      serviceAccountName: centurion-magnetar
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      securityContext:
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: 512Mi
+      initContainers:
+      - image: ghcr.io/8iops/agent-town-runtime@sha256:11761659274ca2986bdba7b736f52ca1c3d9d1bfe0f989322f97465bd9c98ece
+        securityContext: &id002
+          runAsNonRoot: true
+          runAsUser: 10001
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources: &id003
+          requests:
+            cpu: 200m
+            memory: 512Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
+        name: acceptance
+        volumeMounts: &id004
+        - name: home
+          mountPath: /state
+        - name: tmp
+          mountPath: /tmp
+        workingDir: /state
+        env:
+        - name: CENTURION_CHECK_CONTAINER
+          value: '1'
+        command:
+        - python3
+        - /app/verify.py
+        - /state
+        - --local
+      containers:
+      - image: ghcr.io/8iops/agent-town-runtime@sha256:11761659274ca2986bdba7b736f52ca1c3d9d1bfe0f989322f97465bd9c98ece
+        securityContext: *id002
+        resources: *id003
+        name: codex
+        volumeMounts: *id004
+        command:
+        - python3
+        - /app/native.py
+        - acceptance
+        env:
+        - name: CENTURION_NATIVE
+          value: '1'
+        - name: HOME
+          value: /state
+        - name: CODEX_HOME
+          value: /state/codex
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-magnetar
+        - name: AGENT_TOWN_TENANT_ONLY
+          value: '1'
+        - name: HTTPS_PROXY
+          value: http://identity-egress.egress-fabric.svc.cluster.local:17893
+        - name: https_proxy
+          value: http://identity-egress.egress-fabric.svc.cluster.local:17893
+        - name: NO_PROXY
+          value: localhost,127.0.0.1,.svc,.cluster.local,.re8ch.com
+        readinessProbe:
+          exec: &id005
+            command:
+            - curl
+            - -fsS
+            - --max-time
+            - '2'
+            - http://127.0.0.1:8765/healthz
+          timeoutSeconds: 3
+          periodSeconds: 15
+        livenessProbe:
+          exec: *id005
+          timeoutSeconds: 3
+          periodSeconds: 15
+          failureThreshold: 5
+  volumeClaimTemplates:
+  - metadata:
+      name: home
+    spec:
+      storageClassName: rbd-r640
+      accessModes:
+      - ReadWriteOncePod
+      resources:
+        requests:
+          storage: 5Gi
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-nebula
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-nebula
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: centurion-nebula
+  ports:
+  - name: identity
+    port: 8765
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-nebula
+spec:
+  replicas: 1
+  serviceName: centurion-nebula
+  selector:
+    matchLabels: &id001
+      app.kubernetes.io/name: centurion-nebula
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      serviceAccountName: centurion-nebula
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      securityContext:
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: 512Mi
+      initContainers:
+      - image: ghcr.io/8iops/agent-town-runtime@sha256:11761659274ca2986bdba7b736f52ca1c3d9d1bfe0f989322f97465bd9c98ece
+        securityContext: &id002
+          runAsNonRoot: true
+          runAsUser: 10001
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources: &id003
+          requests:
+            cpu: 200m
+            memory: 512Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
+        name: acceptance
+        volumeMounts: &id004
+        - name: home
+          mountPath: /state
+        - name: tmp
+          mountPath: /tmp
+        workingDir: /state
+        env:
+        - name: CENTURION_CHECK_CONTAINER
+          value: '1'
+        command:
+        - python3
+        - /app/verify.py
+        - /state
+        - --local
+      containers:
+      - image: ghcr.io/8iops/agent-town-runtime@sha256:11761659274ca2986bdba7b736f52ca1c3d9d1bfe0f989322f97465bd9c98ece
+        securityContext: *id002
+        resources: *id003
+        name: codex
+        volumeMounts: *id004
+        command:
+        - python3
+        - /app/native.py
+        - acceptance
+        env:
+        - name: CENTURION_NATIVE
+          value: '1'
+        - name: HOME
+          value: /state
+        - name: CODEX_HOME
+          value: /state/codex
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-nebula
+        - name: AGENT_TOWN_TENANT_ONLY
+          value: '1'
+        - name: HTTPS_PROXY
+          value: http://identity-egress.egress-fabric.svc.cluster.local:17893
+        - name: https_proxy
+          value: http://identity-egress.egress-fabric.svc.cluster.local:17893
+        - name: NO_PROXY
+          value: localhost,127.0.0.1,.svc,.cluster.local,.re8ch.com
+        readinessProbe:
+          exec: &id005
+            command:
+            - curl
+            - -fsS
+            - --max-time
+            - '2'
+            - http://127.0.0.1:8765/healthz
+          timeoutSeconds: 3
+          periodSeconds: 15
+        livenessProbe:
+          exec: *id005
+          timeoutSeconds: 3
+          periodSeconds: 15
+          failureThreshold: 5
+  volumeClaimTemplates:
+  - metadata:
+      name: home
+    spec:
+      storageClassName: rbd-r640
+      accessModes:
+      - ReadWriteOncePod
+      resources:
+        requests:
+          storage: 5Gi
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-pulsar
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-pulsar
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: centurion-pulsar
+  ports:
+  - name: identity
+    port: 8765
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-pulsar
+spec:
+  replicas: 1
+  serviceName: centurion-pulsar
+  selector:
+    matchLabels: &id001
+      app.kubernetes.io/name: centurion-pulsar
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      serviceAccountName: centurion-pulsar
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      securityContext:
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: 512Mi
+      initContainers:
+      - image: ghcr.io/8iops/agent-town-runtime@sha256:11761659274ca2986bdba7b736f52ca1c3d9d1bfe0f989322f97465bd9c98ece
+        securityContext: &id002
+          runAsNonRoot: true
+          runAsUser: 10001
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources: &id003
+          requests:
+            cpu: 200m
+            memory: 512Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
+        name: acceptance
+        volumeMounts: &id004
+        - name: home
+          mountPath: /state
+        - name: tmp
+          mountPath: /tmp
+        workingDir: /state
+        env:
+        - name: CENTURION_CHECK_CONTAINER
+          value: '1'
+        command:
+        - python3
+        - /app/verify.py
+        - /state
+        - --local
+      containers:
+      - image: ghcr.io/8iops/agent-town-runtime@sha256:11761659274ca2986bdba7b736f52ca1c3d9d1bfe0f989322f97465bd9c98ece
+        securityContext: *id002
+        resources: *id003
+        name: codex
+        volumeMounts: *id004
+        command:
+        - python3
+        - /app/native.py
+        - acceptance
+        env:
+        - name: CENTURION_NATIVE
+          value: '1'
+        - name: HOME
+          value: /state
+        - name: CODEX_HOME
+          value: /state/codex
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-pulsar
+        - name: AGENT_TOWN_TENANT_ONLY
+          value: '1'
+        - name: HTTPS_PROXY
+          value: http://identity-egress.egress-fabric.svc.cluster.local:17893
+        - name: https_proxy
+          value: http://identity-egress.egress-fabric.svc.cluster.local:17893
+        - name: NO_PROXY
+          value: localhost,127.0.0.1,.svc,.cluster.local,.re8ch.com
+        readinessProbe:
+          exec: &id005
+            command:
+            - curl
+            - -fsS
+            - --max-time
+            - '2'
+            - http://127.0.0.1:8765/healthz
+          timeoutSeconds: 3
+          periodSeconds: 15
+        livenessProbe:
+          exec: *id005
+          timeoutSeconds: 3
+          periodSeconds: 15
+          failureThreshold: 5
+  volumeClaimTemplates:
+  - metadata:
+      name: home
+    spec:
+      storageClassName: rbd-r640
+      accessModes:
+      - ReadWriteOncePod
+      resources:
+        requests:
+          storage: 5Gi
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-quasar
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-quasar
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: centurion-quasar
+  ports:
+  - name: identity
+    port: 8765
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-quasar
+spec:
+  replicas: 1
+  serviceName: centurion-quasar
+  selector:
+    matchLabels: &id001
+      app.kubernetes.io/name: centurion-quasar
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      serviceAccountName: centurion-quasar
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      securityContext:
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: 512Mi
+      initContainers:
+      - image: ghcr.io/8iops/agent-town-runtime@sha256:11761659274ca2986bdba7b736f52ca1c3d9d1bfe0f989322f97465bd9c98ece
+        securityContext: &id002
+          runAsNonRoot: true
+          runAsUser: 10001
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources: &id003
+          requests:
+            cpu: 200m
+            memory: 512Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
+        name: acceptance
+        volumeMounts: &id004
+        - name: home
+          mountPath: /state
+        - name: tmp
+          mountPath: /tmp
+        workingDir: /state
+        env:
+        - name: CENTURION_CHECK_CONTAINER
+          value: '1'
+        command:
+        - python3
+        - /app/verify.py
+        - /state
+        - --local
+      containers:
+      - image: ghcr.io/8iops/agent-town-runtime@sha256:11761659274ca2986bdba7b736f52ca1c3d9d1bfe0f989322f97465bd9c98ece
+        securityContext: *id002
+        resources: *id003
+        name: codex
+        volumeMounts: *id004
+        command:
+        - python3
+        - /app/native.py
+        - acceptance
+        env:
+        - name: CENTURION_NATIVE
+          value: '1'
+        - name: HOME
+          value: /state
+        - name: CODEX_HOME
+          value: /state/codex
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-quasar
+        - name: AGENT_TOWN_TENANT_ONLY
+          value: '1'
+        - name: HTTPS_PROXY
+          value: http://identity-egress.egress-fabric.svc.cluster.local:17893
+        - name: https_proxy
+          value: http://identity-egress.egress-fabric.svc.cluster.local:17893
+        - name: NO_PROXY
+          value: localhost,127.0.0.1,.svc,.cluster.local,.re8ch.com
+        readinessProbe:
+          exec: &id005
+            command:
+            - curl
+            - -fsS
+            - --max-time
+            - '2'
+            - http://127.0.0.1:8765/healthz
+          timeoutSeconds: 3
+          periodSeconds: 15
+        livenessProbe:
+          exec: *id005
+          timeoutSeconds: 3
+          periodSeconds: 15
+          failureThreshold: 5
+  volumeClaimTemplates:
+  - metadata:
+      name: home
+    spec:
+      storageClassName: rbd-r640
+      accessModes:
+      - ReadWriteOncePod
+      resources:
+        requests:
+          storage: 5Gi
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-redshift
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-redshift
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: centurion-redshift
+  ports:
+  - name: identity
+    port: 8765
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-redshift
+spec:
+  replicas: 1
+  serviceName: centurion-redshift
+  selector:
+    matchLabels: &id001
+      app.kubernetes.io/name: centurion-redshift
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      serviceAccountName: centurion-redshift
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      securityContext:
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: 512Mi
+      initContainers:
+      - image: ghcr.io/8iops/agent-town-runtime@sha256:11761659274ca2986bdba7b736f52ca1c3d9d1bfe0f989322f97465bd9c98ece
+        securityContext: &id002
+          runAsNonRoot: true
+          runAsUser: 10001
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources: &id003
+          requests:
+            cpu: 200m
+            memory: 512Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
+        name: acceptance
+        volumeMounts: &id004
+        - name: home
+          mountPath: /state
+        - name: tmp
+          mountPath: /tmp
+        workingDir: /state
+        env:
+        - name: CENTURION_CHECK_CONTAINER
+          value: '1'
+        command:
+        - python3
+        - /app/verify.py
+        - /state
+        - --local
+      containers:
+      - image: ghcr.io/8iops/agent-town-runtime@sha256:11761659274ca2986bdba7b736f52ca1c3d9d1bfe0f989322f97465bd9c98ece
+        securityContext: *id002
+        resources: *id003
+        name: codex
+        volumeMounts: *id004
+        command:
+        - python3
+        - /app/native.py
+        - acceptance
+        env:
+        - name: CENTURION_NATIVE
+          value: '1'
+        - name: HOME
+          value: /state
+        - name: CODEX_HOME
+          value: /state/codex
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-redshift
+        - name: AGENT_TOWN_TENANT_ONLY
+          value: '1'
+        - name: HTTPS_PROXY
+          value: http://identity-egress.egress-fabric.svc.cluster.local:17893
+        - name: https_proxy
+          value: http://identity-egress.egress-fabric.svc.cluster.local:17893
+        - name: NO_PROXY
+          value: localhost,127.0.0.1,.svc,.cluster.local,.re8ch.com
+        readinessProbe:
+          exec: &id005
+            command:
+            - curl
+            - -fsS
+            - --max-time
+            - '2'
+            - http://127.0.0.1:8765/healthz
+          timeoutSeconds: 3
+          periodSeconds: 15
+        livenessProbe:
+          exec: *id005
+          timeoutSeconds: 3
+          periodSeconds: 15
+          failureThreshold: 5
+  volumeClaimTemplates:
+  - metadata:
+      name: home
+    spec:
+      storageClassName: rbd-r640
+      accessModes:
+      - ReadWriteOncePod
+      resources:
+        requests:
+          storage: 5Gi
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-solaris
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-solaris
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: centurion-solaris
+  ports:
+  - name: identity
+    port: 8765
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-solaris
+spec:
+  replicas: 1
+  serviceName: centurion-solaris
+  selector:
+    matchLabels: &id001
+      app.kubernetes.io/name: centurion-solaris
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      serviceAccountName: centurion-solaris
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      securityContext:
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: 512Mi
+      initContainers:
+      - image: ghcr.io/8iops/agent-town-runtime@sha256:11761659274ca2986bdba7b736f52ca1c3d9d1bfe0f989322f97465bd9c98ece
+        securityContext: &id002
+          runAsNonRoot: true
+          runAsUser: 10001
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources: &id003
+          requests:
+            cpu: 200m
+            memory: 512Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
+        name: acceptance
+        volumeMounts: &id004
+        - name: home
+          mountPath: /state
+        - name: tmp
+          mountPath: /tmp
+        workingDir: /state
+        env:
+        - name: CENTURION_CHECK_CONTAINER
+          value: '1'
+        command:
+        - python3
+        - /app/verify.py
+        - /state
+        - --local
+      containers:
+      - image: ghcr.io/8iops/agent-town-runtime@sha256:11761659274ca2986bdba7b736f52ca1c3d9d1bfe0f989322f97465bd9c98ece
+        securityContext: *id002
+        resources: *id003
+        name: codex
+        volumeMounts: *id004
+        command:
+        - python3
+        - /app/native.py
+        - acceptance
+        env:
+        - name: CENTURION_NATIVE
+          value: '1'
+        - name: HOME
+          value: /state
+        - name: CODEX_HOME
+          value: /state/codex
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-solaris
+        - name: AGENT_TOWN_TENANT_ONLY
+          value: '1'
+        - name: HTTPS_PROXY
+          value: http://identity-egress.egress-fabric.svc.cluster.local:17893
+        - name: https_proxy
+          value: http://identity-egress.egress-fabric.svc.cluster.local:17893
+        - name: NO_PROXY
+          value: localhost,127.0.0.1,.svc,.cluster.local,.re8ch.com
+        readinessProbe:
+          exec: &id005
+            command:
+            - curl
+            - -fsS
+            - --max-time
+            - '2'
+            - http://127.0.0.1:8765/healthz
+          timeoutSeconds: 3
+          periodSeconds: 15
+        livenessProbe:
+          exec: *id005
+          timeoutSeconds: 3
+          periodSeconds: 15
+          failureThreshold: 5
+  volumeClaimTemplates:
+  - metadata:
+      name: home
+    spec:
+      storageClassName: rbd-r640
+      accessModes:
+      - ReadWriteOncePod
+      resources:
+        requests:
+          storage: 5Gi
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-supernova
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-supernova
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: centurion-supernova
+  ports:
+  - name: identity
+    port: 8765
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-supernova
+spec:
+  replicas: 1
+  serviceName: centurion-supernova
+  selector:
+    matchLabels: &id001
+      app.kubernetes.io/name: centurion-supernova
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      serviceAccountName: centurion-supernova
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      securityContext:
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: 512Mi
+      initContainers:
+      - image: ghcr.io/8iops/agent-town-runtime@sha256:11761659274ca2986bdba7b736f52ca1c3d9d1bfe0f989322f97465bd9c98ece
+        securityContext: &id002
+          runAsNonRoot: true
+          runAsUser: 10001
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources: &id003
+          requests:
+            cpu: 200m
+            memory: 512Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
+        name: acceptance
+        volumeMounts: &id004
+        - name: home
+          mountPath: /state
+        - name: tmp
+          mountPath: /tmp
+        workingDir: /state
+        env:
+        - name: CENTURION_CHECK_CONTAINER
+          value: '1'
+        command:
+        - python3
+        - /app/verify.py
+        - /state
+        - --local
+      containers:
+      - image: ghcr.io/8iops/agent-town-runtime@sha256:11761659274ca2986bdba7b736f52ca1c3d9d1bfe0f989322f97465bd9c98ece
+        securityContext: *id002
+        resources: *id003
+        name: codex
+        volumeMounts: *id004
+        command:
+        - python3
+        - /app/native.py
+        - acceptance
+        env:
+        - name: CENTURION_NATIVE
+          value: '1'
+        - name: HOME
+          value: /state
+        - name: CODEX_HOME
+          value: /state/codex
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-supernova
+        - name: AGENT_TOWN_TENANT_ONLY
+          value: '1'
+        - name: HTTPS_PROXY
+          value: http://identity-egress.egress-fabric.svc.cluster.local:17893
+        - name: https_proxy
+          value: http://identity-egress.egress-fabric.svc.cluster.local:17893
+        - name: NO_PROXY
+          value: localhost,127.0.0.1,.svc,.cluster.local,.re8ch.com
+        readinessProbe:
+          exec: &id005
+            command:
+            - curl
+            - -fsS
+            - --max-time
+            - '2'
+            - http://127.0.0.1:8765/healthz
+          timeoutSeconds: 3
+          periodSeconds: 15
+        livenessProbe:
+          exec: *id005
+          timeoutSeconds: 3
+          periodSeconds: 15
+          failureThreshold: 5
+  volumeClaimTemplates:
+  - metadata:
+      name: home
+    spec:
+      storageClassName: rbd-r640
+      accessModes:
+      - ReadWriteOncePod
+      resources:
+        requests:
+          storage: 5Gi
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-zenith
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-zenith
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: centurion-zenith
+  ports:
+  - name: identity
+    port: 8765
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  namespace: re8ch-centurion
+  name: centurion-zenith
+spec:
+  replicas: 1
+  serviceName: centurion-zenith
+  selector:
+    matchLabels: &id001
+      app.kubernetes.io/name: centurion-zenith
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      serviceAccountName: centurion-zenith
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      securityContext:
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: 512Mi
+      initContainers:
+      - image: ghcr.io/8iops/agent-town-runtime@sha256:11761659274ca2986bdba7b736f52ca1c3d9d1bfe0f989322f97465bd9c98ece
+        securityContext: &id002
+          runAsNonRoot: true
+          runAsUser: 10001
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources: &id003
+          requests:
+            cpu: 200m
+            memory: 512Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
+        name: acceptance
+        volumeMounts: &id004
+        - name: home
+          mountPath: /state
+        - name: tmp
+          mountPath: /tmp
+        workingDir: /state
+        env:
+        - name: CENTURION_CHECK_CONTAINER
+          value: '1'
+        command:
+        - python3
+        - /app/verify.py
+        - /state
+        - --local
+      containers:
+      - image: ghcr.io/8iops/agent-town-runtime@sha256:11761659274ca2986bdba7b736f52ca1c3d9d1bfe0f989322f97465bd9c98ece
+        securityContext: *id002
+        resources: *id003
+        name: codex
+        volumeMounts: *id004
+        command:
+        - python3
+        - /app/native.py
+        - acceptance
+        env:
+        - name: CENTURION_NATIVE
+          value: '1'
+        - name: HOME
+          value: /state
+        - name: CODEX_HOME
+          value: /state/codex
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-zenith
+        - name: AGENT_TOWN_TENANT_ONLY
+          value: '1'
+        - name: HTTPS_PROXY
+          value: http://identity-egress.egress-fabric.svc.cluster.local:17893
+        - name: https_proxy
+          value: http://identity-egress.egress-fabric.svc.cluster.local:17893
+        - name: NO_PROXY
+          value: localhost,127.0.0.1,.svc,.cluster.local,.re8ch.com
+        readinessProbe:
+          exec: &id005
+            command:
+            - curl
+            - -fsS
+            - --max-time
+            - '2'
+            - http://127.0.0.1:8765/healthz
+          timeoutSeconds: 3
+          periodSeconds: 15
+        livenessProbe:
+          exec: *id005
+          timeoutSeconds: 3
+          periodSeconds: 15
+          failureThreshold: 5
+  volumeClaimTemplates:
+  - metadata:
+      name: home
+    spec:
+      storageClassName: rbd-r640
+      accessModes:
+      - ReadWriteOncePod
+      resources:
+        requests:
+          storage: 5Gi
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain

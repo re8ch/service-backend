@@ -1,0 +1,43 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-invocation-certificate
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: tenant-infrastructure
+  source:
+    renderer: kustomize
+    revision: sha256:c3152760ff0dc31786ba7627130ffc1ec5bb938204a768c602b9bbb5ecfc63e5
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/invocation-certificate.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-eighti-invocation-tls
+    resources:
+    - cert-manager.io/Certificate
+    - core/ConfigMap
+    objectNames:
+    - eighti-invocation
+    - ssa-state-platform-root-initial-invocation-certificate
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:b92de5bc92cb27668e1db3124ff3f760f9c4da608dc6ecf5f0c4e9f775b9adcd
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

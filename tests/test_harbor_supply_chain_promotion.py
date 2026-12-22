@@ -18,7 +18,7 @@ def test_source_lock_is_immutable_and_reviewed():
     spec = document["spec"]
     assert spec["source"].startswith("ghcr.io/re8ch/harbor-supply-chain-worker@sha256:")
     assert len(spec["sourceRevision"]) == 40
-    assert spec["signer"].endswith("@refs/tags/v0.1.6")
+    assert spec["signer"].endswith("@refs/tags/v0.1.12")
     assert spec["issuer"] == "https://token.actions.githubusercontent.com"
 
 
@@ -40,6 +40,12 @@ def test_promotion_cannot_write_or_deploy_observability_authority():
     assert "gh pr merge" not in commands
     assert "gh workflow run" not in commands
     assert "r640-mihomos" not in commands
+    assert job["timeout-minutes"] == 140
+    assert "for budget in 120m 8m 5m" in commands
+    assert 'timeout --signal=TERM --kill-after=30s "$budget" "$@"' in commands
+    assert commands.index("sha256sum -c -") < commands.index("docker login")
+    assert "registry set registry.re8ch.com --blob-max 1048576 --blob-chunk 1048576" in commands
+    assert 'retry "$RUNNER_TEMP/regctl" image copy "$SOURCE" "$staging"' in commands
     assert "source-index.json" in commands
     assert "target-index.json" in commands
     assert '--certificate-github-workflow-sha "$SOURCE_REVISION"' in commands

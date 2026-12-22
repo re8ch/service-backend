@@ -182,6 +182,11 @@ func (s *server) pluginMCP(id identity) *mcp.Server {
 	s.registerHarborTools(ms, true)
 	s.registerGrafanaTools(ms)
 	s.registerDynamicSkillTools(ms)
+	if s.catalogAuthority != nil && !id.Service && id.Tenant != "" {
+		if ops, err := s.openAPICatalog(context.Background(), id.Tenant); err == nil && len(ops) > 0 {
+			s.installCatalogProjection(ms, id, ops)
+		}
+	}
 	s.registerResources(ms, id)
 	return ms
 }
@@ -369,7 +374,7 @@ func isMCPDiscoveryMethod(r *http.Request) bool {
 	}
 	method, _ := rpc["method"].(string)
 	switch method {
-	case "initialize", "notifications/initialized", "tools/list":
+	case "server/discover", "initialize", "notifications/initialized", "tools/list":
 		return true
 	default:
 		return false
@@ -444,18 +449,7 @@ func (s *server) handler() http.Handler {
 		}
 		return s.skillMCP(id)
 	}
-	mcpHandler := mcp.NewStreamableHTTPHandler(serverFor,
-		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 1 << 20})
-	s.catalogServersOnce.Do(func() { s.catalogServers = &activeMCPServers{} })
-	activeServers := s.catalogServers
-	activeServers.names = s.catalogProjectionNames
-	modernHandler := activeServers.handler(mcpHandler, serverFor)
-	// Initialized clients retain a server session and a standalone SSE or
-	// subscriptions/listen stream. That is the channel used for true dynamic
-	// tools/list_changed delivery. Calls without a session remain compatible
-	// with the historical stateless endpoint above.
-	statefulMCPHandler := mcp.NewStreamableHTTPHandler(serverFor,
-		&mcp.StreamableHTTPOptions{JSONResponse: true, MaxRequestBodyBytes: 1 << 20, SessionTimeout: 30 * time.Minute})
+	mcpEndpoint, mcpHandler, modernHandler, statefulMCPHandler := s.authenticatedTransports(serverFor)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openai-apps-challenge", openAIChallenge)
 	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) {
@@ -503,6 +497,8 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /.well-known/oauth-protected-resource/", metadataHandler)
 	mux.HandleFunc("POST /oauth/token", s.exchangeToken)
 	mux.HandleFunc("POST /oauth/token/compat", oauthTokenCompat)
+	mux.HandleFunc("OPTIONS /doubao/auth/pair", s.doubaoPair)
+	mux.HandleFunc("POST /doubao/auth/pair", s.doubaoPair)
 	mux.HandleFunc("POST /doubao/auth/login", s.doubaoLogin)
 	mux.HandleFunc("POST /doubao/auth/fetch-token", s.doubaoFetchToken)
 	mux.HandleFunc("POST /doubao/auth/refresh-token", s.doubaoRefreshToken)
@@ -531,12 +527,16 @@ func (s *server) handler() http.Handler {
 		w.WriteHeader(204)
 	})
 	mux.HandleFunc("GET /self-service/capabilities", s.selfServiceCapabilitiesHTTP)
+	for _, operation := range modelOperations {
+		mux.HandleFunc(strings.ToUpper(operation.method)+" "+operation.path, s.modelOpenAPIHTTP)
+	}
 	mux.HandleFunc("POST /internal/usage-events", s.receiveUsageHTTP)
 	mux.HandleFunc("POST /internal/agent-session-custody", s.agentSessionCustodyHTTP)
 	mux.HandleFunc("POST /internal/managed-agent-session-custody", s.managedAgentCustodyHTTP)
 	mux.HandleFunc("POST /internal/managed-agent-event", s.managedAgentEventHTTP)
 	mux.HandleFunc("POST /internal/source-credentials/revoke", s.githubSourceRevokeHTTP)
 	mux.HandleFunc("POST /v1/collaboration/resolve", s.collaborationBrokerResolveHTTP)
+	mux.Handle("POST /internal/openapi/mcp", s.diagnostics().http(http.HandlerFunc(s.catalogOpenAPIMCP)))
 	mux.Handle("GET /internal/mcp/catalog", s.diagnostics().http(http.HandlerFunc(s.mcpCatalogHTTP)))
 	mux.HandleFunc("GET /internal/mcp/catalog/events", s.mcpCatalogEventsHTTP)
 	mux.HandleFunc("GET /credentials/redeem", func(w http.ResponseWriter, _ *http.Request) { credentialPage(w, redeemPage) })
@@ -544,77 +544,6 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("POST /credentials/redeem", s.redeemHTTP)
 	mux.HandleFunc("POST /credentials/adopt", s.adoptHTTP)
 	mux.HandleFunc("GET /collaboration/oauth/callback", s.collaborationOAuthCallback)
-	mcpEndpoint := func(w http.ResponseWriter, r *http.Request) {
-		isPublic := r.URL.Path == "/self-service/mcp"
-		isPlugin := r.URL.Path == "/plugin/mcp" || r.URL.Path == "/tenant-plugin/mcp"
-		if isPublic {
-			r = r.WithContext(context.WithValue(r.Context(), publicSelfServiceKey{}, true))
-		}
-		if isPlugin {
-			r = r.WithContext(context.WithValue(r.Context(), pluginPublicationKey{}, true))
-		}
-		if r.URL.Path == "/pg-re8ch/mcp" {
-			r = r.WithContext(context.WithValue(r.Context(), pgRe8chPublicationKey{}, true))
-		}
-		header := r.Header.Get("Authorization")
-		challenge := func() {
-			metadata := os.Getenv("PUBLIC_RESOURCE_METADATA_URL")
-			if metadata == "" {
-				metadata = "https://tenant.tools.re8ch.com/.well-known/oauth-protected-resource/mcp"
-			}
-			if isPublic {
-				metadata = "https://tools.service.re8ch.com/.well-known/oauth-protected-resource/tenant-self-service/mcp"
-			}
-			if r.URL.Path == "/tenant-plugin/mcp" {
-				metadata = "https://tools.service.re8ch.com/.well-known/oauth-protected-resource/tenant-plugin/mcp"
-			}
-			if pgRe8chPublication(r.Context()) {
-				metadata = os.Getenv("PG_RE8CH_RESOURCE_METADATA_URL")
-				if metadata == "" {
-					metadata = "https://pg-re8ch-mcp.service.re8ch.com/.well-known/oauth-protected-resource/mcp"
-				}
-			}
-			w.Header().Set("WWW-Authenticate", `Bearer realm="`+supabaseIssuer+`", resource_metadata="`+metadata+`"`)
-		}
-		if !strings.HasPrefix(header, "Bearer ") {
-			challenge()
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_token"})
-			return
-		}
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-		if err := rewriteReviewDemoToolCall(r); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"})
-			return
-		}
-		id, err := s.authenticate(r.Context(), strings.TrimPrefix(header, "Bearer "), r.Header.Get("X-RE8CH-Tenant"))
-		if err != nil {
-			if errors.Is(err, errTenantUnassigned) {
-				recordToolAliasUses(r.Context())
-				mcpHandler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)))
-				return
-			}
-			if errors.Is(err, errIdentityUnavailable) {
-				log.Printf("tenant MCP identity authority unavailable: %v", err)
-				writeJSON(w, 503, diagnosticErrorResponse(r.Context(), "identity_unavailable"))
-				return
-			}
-			if errors.Is(err, errInvalidToken) {
-				log.Print("tenant MCP rejected bearer during GoTrue verification")
-				challenge()
-				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_token"})
-				return
-			}
-			log.Print("tenant MCP rejected verified bearer during tenant resolution")
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden"})
-			return
-		}
-		recordToolAliasUses(r.Context())
-		if r.Method == http.MethodDelete && automaticMCPSessionPresence(r) {
-			endMCPSessionPresence(r.Context(), id, verifiedMCPPresenceSessionRef(r, id))
-		}
-		handler := mcpRequestHandler(r, mcpHandler, modernHandler, statefulMCPHandler)
-		withVerifiedMCPSession(handler).ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)))
-	}
 	mux.Handle("/mcp", s.diagnostics().http(http.HandlerFunc(mcpEndpoint)))
 	mux.Handle("/plugin/mcp", s.diagnostics().http(http.HandlerFunc(mcpEndpoint)))
 	mux.Handle("/tenant-plugin/mcp", s.diagnostics().http(http.HandlerFunc(mcpEndpoint)))
@@ -845,7 +774,7 @@ func (s *server) skillAdminHTTP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, result)
 }
 
-func main() {
+func runTenantServer() {
 	var s *server
 	var err error
 	catalogDSN := os.Getenv("MCP_CATALOG_DATABASE_URL")
@@ -935,4 +864,91 @@ func main() {
 		log.Printf("tenant drain deadline: %v", err)
 	}
 	<-adminDone
+}
+
+func (s *server) authenticatedTransports(serverFor func(*http.Request) *mcp.Server) (http.HandlerFunc, http.Handler, http.Handler, http.Handler) {
+	mcpHandler := mcp.NewStreamableHTTPHandler(serverFor,
+		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 1 << 20})
+	s.catalogServersOnce.Do(func() { s.catalogServers = &activeMCPServers{} })
+	activeServers := s.catalogServers
+	activeServers.names = s.catalogProjectionNames
+	modernHandler := activeServers.handler(mcpHandler, serverFor)
+	// Initialized clients retain a server session and a standalone SSE or
+	// subscriptions/listen stream. That is the channel used for true dynamic
+	// tools/list_changed delivery. Calls without a session remain compatible
+	// with the historical stateless endpoint above.
+	statefulMCPHandler := mcp.NewStreamableHTTPHandler(serverFor,
+		&mcp.StreamableHTTPOptions{JSONResponse: true, MaxRequestBodyBytes: 1 << 20, SessionTimeout: 30 * time.Minute})
+	mcpEndpoint := func(w http.ResponseWriter, r *http.Request) {
+		isPublic := r.URL.Path == "/self-service/mcp"
+		isPlugin := r.URL.Path == "/plugin/mcp" || r.URL.Path == "/tenant-plugin/mcp"
+		if isPublic {
+			r = r.WithContext(context.WithValue(r.Context(), publicSelfServiceKey{}, true))
+		}
+		if isPlugin {
+			r = r.WithContext(context.WithValue(r.Context(), pluginPublicationKey{}, true))
+		}
+		if r.URL.Path == "/pg-re8ch/mcp" {
+			r = r.WithContext(context.WithValue(r.Context(), pgRe8chPublicationKey{}, true))
+		}
+		header := r.Header.Get("Authorization")
+		challenge := func() {
+			metadata := os.Getenv("PUBLIC_RESOURCE_METADATA_URL")
+			if metadata == "" {
+				metadata = "https://tenant.tools.re8ch.com/.well-known/oauth-protected-resource/mcp"
+			}
+			if isPublic {
+				metadata = "https://tools.service.re8ch.com/.well-known/oauth-protected-resource/tenant-self-service/mcp"
+			}
+			if r.URL.Path == "/tenant-plugin/mcp" {
+				metadata = "https://tools.service.re8ch.com/.well-known/oauth-protected-resource/tenant-plugin/mcp"
+			}
+			if pgRe8chPublication(r.Context()) {
+				metadata = os.Getenv("PG_RE8CH_RESOURCE_METADATA_URL")
+				if metadata == "" {
+					metadata = "https://pg-re8ch-mcp.service.re8ch.com/.well-known/oauth-protected-resource/mcp"
+				}
+			}
+			w.Header().Set("WWW-Authenticate", `Bearer realm="`+supabaseIssuer+`", resource_metadata="`+metadata+`"`)
+		}
+		if !strings.HasPrefix(header, "Bearer ") {
+			challenge()
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_token"})
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		if err := rewriteReviewDemoToolCall(r); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"})
+			return
+		}
+		id, err := s.authenticate(r.Context(), strings.TrimPrefix(header, "Bearer "), r.Header.Get("X-RE8CH-Tenant"))
+		if err != nil {
+			if errors.Is(err, errTenantUnassigned) {
+				recordToolAliasUses(r.Context())
+				mcpHandler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)))
+				return
+			}
+			if errors.Is(err, errIdentityUnavailable) {
+				log.Printf("tenant MCP identity authority unavailable: %v", err)
+				writeJSON(w, 503, diagnosticErrorResponse(r.Context(), "identity_unavailable"))
+				return
+			}
+			if errors.Is(err, errInvalidToken) {
+				log.Print("tenant MCP rejected bearer during GoTrue verification")
+				challenge()
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_token"})
+				return
+			}
+			log.Print("tenant MCP rejected verified bearer during tenant resolution")
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden"})
+			return
+		}
+		recordToolAliasUses(r.Context())
+		if r.Method == http.MethodDelete && automaticMCPSessionPresence(r) {
+			endMCPSessionPresence(r.Context(), id, verifiedMCPPresenceSessionRef(r, id))
+		}
+		handler := mcpRequestHandler(r, mcpHandler, modernHandler, statefulMCPHandler)
+		withVerifiedMCPSession(handler).ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)))
+	}
+	return mcpEndpoint, mcpHandler, modernHandler, statefulMCPHandler
 }

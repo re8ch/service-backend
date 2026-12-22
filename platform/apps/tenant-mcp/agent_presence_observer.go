@@ -169,10 +169,11 @@ func publishMCPSessionPresence(ctx context.Context, id identity, update presence
 
 // recordMCPActivity appends one RSI activity event. It never carries tool
 // arguments or results and never fails the tool call.
-func recordMCPActivity(ctx context.Context, id identity, sessionRef, version, tool, activity string, result mcp.Result, callErr error, elapsed time.Duration) {
+func recordMCPActivity(ctx context.Context, id identity, sessionRef, harness, version, tool, activity string, result mcp.Result, callErr error, elapsed time.Duration) {
 	if id.Service || id.Subject == "" || id.Tenant == "" || sessionRef == "" {
 		return
 	}
+	occurred := time.Now().UTC().Add(-elapsed)
 	outcome, errorClass := "ok", any(nil)
 	if status, category := observedToolOutcome(ctx, result, callErr); status != "success" {
 		outcome = "tool_error"
@@ -187,6 +188,12 @@ func recordMCPActivity(ctx context.Context, id identity, sessionRef, version, to
 	if version != "" {
 		versionValue = version
 	}
+	logAgentActivity(agentActivityRecord{
+		AgentRef: sessionAgentRef(id.Subject, sessionRef), TenantRef: id.Tenant, Harness: harness,
+		ClientVersion: versionValue, ToolName: tool, ActivityCategory: activity, Outcome: outcome,
+		ErrorClass: errorClass, LatencyMS: elapsed.Milliseconds(),
+		AttemptSeq: agentActivityAttempts.next(sessionRef, tool), OccurredAt: occurred,
+	})
 	requestCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
 	_, _ = identityRPC(requestCtx, id, contextRPCURL("record_my_agent_activity"), map[string]any{
@@ -219,7 +226,7 @@ func agentPresenceObserver(next mcp.MethodHandler) mcp.MethodHandler {
 		_, _ = publishMCPSessionPresence(ctx, id, presenceUpdate{SessionRef: sessionRef, Harness: harness, ActivityCategory: activity})
 		started := time.Now()
 		result, err := next(ctx, method, request)
-		go recordMCPActivity(ctx, id, sessionRef, version, call.Params.Name, activity, result, err, time.Since(started))
+		go recordMCPActivity(ctx, id, sessionRef, harness, version, call.Params.Name, activity, result, err, time.Since(started))
 		return result, err
 	}
 }

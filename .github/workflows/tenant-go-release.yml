@@ -1,27 +1,6 @@
-name: tenant-go-release
+name: Tenant Go validation
 on:
   pull_request:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/tenant-go-release.yml
-      - platform/apps/tenant-mcp/**
-  workflow_dispatch:
-    inputs:
-      publisher:
-        description: Publisher route; GitHub-hosted is the default and R640 is the fallback
-        required: false
-        type: choice
-        options: [r640, cloud]
-        default: cloud
-      reuse_run_id:
-        description: Existing successful release run whose immutable image needs finalization
-        required: false
-        type: string
-      promotion_issue:
-        description: Issue that owns the image promotion transaction
-        required: false
-        type: string
 permissions:
   contents: read
 concurrency:
@@ -57,6 +36,9 @@ jobs:
         if: steps.select.outputs.run == 'true'
         with: {version: v4.2.3}
       - if: steps.select.outputs.run == 'true'
+        name: Exercise OpenAPI Catalog activation and revocation with PostgreSQL
+        run: PATH="$(pg_config --bindir):$PATH" platform/apps/tenant-mcp/test-openapi-catalog.sh
+      - if: steps.select.outputs.run == 'true'
         run: go test -race ./... && go vet ./...
         working-directory: platform/apps/tenant-mcp
       - if: steps.select.outputs.run == 'true'
@@ -66,257 +48,22 @@ jobs:
       - if: steps.select.outputs.run == 'true'
         run: python3 platform/apps/tenant-mcp/differential_test.py
       - if: steps.select.outputs.run == 'true' && github.event_name == 'pull_request'
-        run: docker build -f platform/apps/tenant-mcp/Dockerfile -t re8ch-tenant-mcp:pr .
-  release:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && inputs.reuse_run_id == ''
-    needs: tenant-go-validate
-    runs-on: ${{ inputs.publisher != 'r640' && 'ubuntu-24.04' || fromJSON('["self-hosted","Linux","X64","r640","untrusted-build"]') }}
-    timeout-minutes: 30
-    environment: production
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-      packages: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Prepare isolated cloud release authentication
-        run: |
-          export DOCKER_CONFIG="${RUNNER_TEMP}/tenant-go-release-docker"
-          install -d -m 700 "$DOCKER_CONFIG"
-          umask 077
-          printf '{}\n' > "$DOCKER_CONFIG/config.json"
-          echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
-      - id: builder
-        if: inputs.publisher != 'r640'
-        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-        with:
-          # The BuildKit daemon, not only the buildx client, uploads layers.
-          driver-opts: env.GODEBUG=http2client=0
-      - if: inputs.publisher != 'r640'
-        run: echo "TENANT_IMAGE_BUILDER=${{ steps.builder.outputs.name }}" >> "$GITHUB_ENV"
-      - if: inputs.publisher == 'r640'
-        name: Reuse the governed R640 host-proxy builder
-        run: |
-          export BUILDX_CONFIG="$HOME/.docker/buildx"
-          docker buildx inspect r640-mihomos >/dev/null
-          echo "BUILDX_CONFIG=$BUILDX_CONFIG" >> "$GITHUB_ENV"
-          echo 'TENANT_IMAGE_BUILDER=r640-mihomos' >> "$GITHUB_ENV"
-      - run: ./operations/mcp-conformance/release-tenant-infrastructure.sh
-        env:
-          IMAGE_REGISTRY_USERNAME: ${{ github.actor }}
-          IMAGE_REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
-          TENANT_IMAGE_REPOSITORY: ghcr.io/re8ch/service-backend-tenant-mcp
-          TENANT_IMAGE_DOCKERFILE: platform/apps/tenant-mcp/Dockerfile
-          TENANT_IMAGE_ARTIFACT_NAME: tenant-mcp
-          TENANT_IMAGE_INLINE_AUTH: "1"
-          TENANT_IMAGE_SKIP_FINALIZE: "1"
-          # The hosted finalize job generates the SBOM and attestations for the
-          # immutable digest, so avoid the redundant BuildKit SBOM generator.
-          TENANT_IMAGE_DOCKER_PUSH: "1"
-          GODEBUG: http2client=0
-          # Bound cold pulls and uploads on the disposable cloud builder.
-          TENANT_IMAGE_PUSH_TIMEOUT_SECONDS: "900"
-          BUILDKIT_NO_CLIENT_TOKEN: "1"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: tenant-go-release-${{ github.sha }}
-          path: tenant-mcp.image
-          if-no-files-found: error
-      - name: Remove temporary registry authorization
-        if: always()
-        run: |
-          rm -f "$DOCKER_CONFIG/config.json"
-          rmdir "$DOCKER_CONFIG" || true
-  finalize:
-    if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.tenant-go-validate.result == 'success' && (needs.release.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.reuse_run_id != ''))
-    needs: [tenant-go-validate, release]
-    runs-on: ubuntu-24.04
-    environment: production
-    timeout-minutes: 20
-    permissions:
-      actions: write
-      contents: read
-      id-token: write
-      attestations: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Resolve immutable build source
-        id: source
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REUSE_RUN_ID: ${{ inputs.reuse_run_id }}
-        run: |
-          source_sha="$GITHUB_SHA"
-          build_run="$GITHUB_RUN_ID"
-          if [[ -n "$REUSE_RUN_ID" ]]; then
-            [[ "$REUSE_RUN_ID" =~ ^[0-9]+$ ]] || exit 2
-            source_sha="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REUSE_RUN_ID" --jq '.head_sha')"
-            workflow="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REUSE_RUN_ID" --jq '.name')"
-            [[ "$workflow" == 'tenant-go-release' && "$source_sha" =~ ^[0-9a-f]{40}$ ]] || exit 2
-            build_run="$REUSE_RUN_ID"
-          fi
-          echo "sha=$source_sha" >> "$GITHUB_OUTPUT"
-          echo "build_run=$build_run" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: tenant-go-release-${{ steps.source.outputs.sha }}
-          run-id: ${{ steps.source.outputs.build_run }}
-          github-token: ${{ github.token }}
-      - name: Prepare immutable GHCR subject
-        id: subject
-        timeout-minutes: 1
-        run: |
-          image="$(cat tenant-mcp.image)"
-          if [[ ! "$image" =~ ^ghcr\.io/re8ch/service-backend-tenant-mcp@sha256:[0-9a-f]{64}$ ]]; then
-            echo "Invalid tenant MCP image reference" >&2
-            exit 1
-          fi
-
-          {
-            echo "name=${image%@*}"
-            echo "digest=${image##*@}"
-            echo "image=$image"
-          } >> "$GITHUB_OUTPUT"
-          echo "TENANT_MCP_IMAGE=$image" >> "$GITHUB_ENV"
-      - name: Verify anonymous cluster pull access
-        timeout-minutes: 2
-        run: docker manifest inspect "${{ steps.subject.outputs.image }}" >/dev/null
-      - name: Attest immutable GHCR image
-        id: attest
-        timeout-minutes: 2
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
-        with:
-          subject-name: ${{ steps.subject.outputs.name }}
-          subject-digest: ${{ steps.subject.outputs.digest }}
-          push-to-registry: false
-      - name: Check out attested source for Sentry commit association
-        if: vars.SENTRY_RELEASE_ENABLED == 'true'
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ steps.source.outputs.sha }}
-          fetch-depth: 0
-          path: sentry-source
-      - name: Associate native Sentry release commits
-        if: vars.SENTRY_RELEASE_ENABLED == 'true'
-        uses: getsentry/action-release@2e505a70ff06dac263413242aa3617fec90134e5 # v3.9.1
-        env:
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
-          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
-        with:
-          release: tenant-mcp@${{ steps.source.outputs.sha }}
-          working_directory: sentry-source
-          set_commits: auto
-          disable_telemetry: true
-      - name: Create scoped promotion token
-        id: promoter
-        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
-        with:
-          app-id: ${{ vars.DOMAIN_PROMOTER_APP_ID }}
-          private-key: ${{ secrets.DOMAIN_PROMOTER_PRIVATE_KEY }}
-          owner: re8ch
-          repositories: service-backend
-          permission-contents: write
-          permission-pull-requests: write
-      - name: Resolve promotion transaction
-        id: transaction
-        env:
-          GH_TOKEN: ${{ steps.promoter.outputs.token }}
-          REQUESTED_ISSUE: ${{ inputs.promotion_issue }}
-          SOURCE_SHA: ${{ steps.source.outputs.sha }}
-        run: |
-          issue="$REQUESTED_ISSUE"
-          if [[ -z "$issue" ]]; then
-            pr="$(gh api "repos/$GITHUB_REPOSITORY/commits/$SOURCE_SHA/pulls" --jq '.[0].number')"
-            issue="$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json closingIssuesReferences --jq '.closingIssuesReferences[0].number')"
-          fi
-          if [[ ! "$issue" =~ ^[1-9][0-9]*$ ]]; then
-            echo 'A numeric promotion Issue is required.' >&2
-            exit 1
-          fi
-          gh issue view "$issue" --repo "$GITHUB_REPOSITORY" >/dev/null
-          echo "issue=$issue" >> "$GITHUB_OUTPUT"
-      - name: Check out current desired state
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: main
-          fetch-depth: 0
-          path: desired-state
-      - name: Update the single image reference
-        id: image
-        working-directory: desired-state
-        env:
-          SOURCE_SHA: ${{ steps.source.outputs.sha }}
-        run: |
-          # Do not let an old rerun roll back a newer source or build definition.
-          if ! git diff --quiet "$SOURCE_SHA" HEAD -- platform/apps/tenant-mcp .github/workflows/tenant-go-release.yml operations/mcp-conformance/release-tenant-infrastructure.sh; then
-            echo 'Source changed since this build; leave desired state unchanged.'
-            exit 0
-          fi
-          python - "$TENANT_MCP_IMAGE" <<'PY'
-          import sys, yaml
-          path = "operations/releases/tenant-mcp-image.yaml"
-          lock = yaml.safe_load(open(path))
-          lock["spec"]["source"] = sys.argv[1]
-          with open(path, "w") as stream:
-              yaml.safe_dump(lock, stream, sort_keys=False)
-          PY
-          echo 'current=true' >> "$GITHUB_OUTPUT"
-      - name: Open one GitHub-signed image PR
-        if: steps.image.outputs.current == 'true'
-        id: image-pr
-        uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7
-        with:
-          token: ${{ steps.promoter.outputs.token }}
-          path: desired-state
-          base: main
-          branch: codex/${{ steps.transaction.outputs.issue }}-tenant-mcp-image
-          sign-commits: true
-          add-paths: operations/releases/tenant-mcp-image.yaml
-          commit-message: 'chore(tenant-mcp): advance verified image reference'
-          title: 'chore(tenant-mcp): advance verified image reference'
-          body: |
-            Image: `${{ env.TENANT_MCP_IMAGE }}`
-            Source: ${{ steps.source.outputs.sha }}
-            GitHub attestation: ${{ steps.attest.outputs.attestation-url }}
-            Build run: https://github.com/${{ github.repository }}/actions/runs/${{ steps.source.outputs.build_run }}
-            After this reviewed lock merges, the Harbor promotion workflow copies and
-            verifies the same artifact only. Runtime delivery requires a separate reviewed
-            Agent exact-authority change and bounded Cloud SSA release. This lock
-            does not deploy tenant-api, Catalog or the PG facade.
-
-            Closes #${{ steps.transaction.outputs.issue }}
-      - name: Request merge through repository rules
-        if: steps.image-pr.outputs.pull-request-number != ''
-        env:
-          GH_TOKEN: ${{ steps.promoter.outputs.token }}
-          PR: ${{ steps.image-pr.outputs.pull-request-number }}
-        run: gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --auto --squash
-      - name: Dispatch governed Harbor promotion after the lock merges
-        if: steps.image-pr.outputs.pull-request-number != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ steps.image-pr.outputs.pull-request-number }}
-          SOURCE_DIGEST: ${{ steps.subject.outputs.digest }}
         run: |
           set -euo pipefail
-          for _ in $(seq 1 60); do
-            state="$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json state --jq .state)"
-            if [[ "$state" == MERGED ]]; then
-              gh workflow run tenant-mcp-harbor-promote.yml --repo "$GITHUB_REPOSITORY" --ref main \
-                -f source_digest="$SOURCE_DIGEST" -f execute=true -f publisher=cloud -f copy_only=true
-              exit 0
-            fi
-            [[ "$state" == OPEN ]] || { echo "Promotion PR ended in state $state" >&2; exit 1; }
-            sleep 10
-          done
-          echo 'Promotion PR did not merge within the bounded wait.' >&2
-          exit 1
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: tenant-go-finalized-${{ github.sha }}
-          path: |
-            tenant-mcp.image
-            ${{ steps.attest.outputs.bundle-path }}
-          if-no-files-found: error
+          # Seed only the PR runner cache. Check that the compatibility Dockerfile still compiles.
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/public-docker.XXXXXXXX")
+          seed_image() {
+            local tag="$1" digest="$2" ref registry
+            for registry in public.ecr.aws/docker/library docker.io/library; do
+              ref="$registry/${tag%%:*}@$digest"
+              if docker pull --platform linux/amd64 "$ref"; then
+                docker tag "$ref" "$tag"
+                return
+              fi
+            done
+            return 1
+          }
+          seed_image golang:1.25-alpine sha256:78c9e40f10516d7070156948a1747347cc5093022f06deeff3c9decd5faa3af7
+          seed_image alpine:3.22 sha256:9db2934886712d877c932e07249c75a59e6ca27adfbccc05261987a17bef2d63
+          docker build -f platform/apps/tenant-mcp/Dockerfile -t re8ch-tenant-mcp:pr .

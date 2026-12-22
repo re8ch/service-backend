@@ -73,6 +73,8 @@ jobs:
           curl --fail --location --silent --show-error https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64 -o "$RUNNER_TEMP/kind"
           printf '%s  %s\n' aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d "$RUNNER_TEMP/kind" | sha256sum --check --status
           chmod 755 "$RUNNER_TEMP/kind"
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/public-docker.XXXXXXXX")
           "$RUNNER_TEMP/kind" create cluster --name codex-4140-handoff --image kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed --kubeconfig "$cluster_config" --wait 120s
       - name: Verify real SSA handoff and interruption recovery
         run: |

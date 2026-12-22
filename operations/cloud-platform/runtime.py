@@ -50,7 +50,7 @@ AGENT_FEDERATION_COLLABORATION_WEBHOOK_CREDENTIAL_REF = "credential://tenant-sec
 HARBOR_CREDENTIAL_REF = re.compile(r"^credential://harbor/([a-z0-9](?:[-a-z0-9]*[a-z0-9])?)/([0-9a-f]{32})$")
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 HARBOR_OIDC_ISSUER = "https://db-rw.re8ch.com/auth/v1"
-PG_RE8CH_EXECUTOR_ROLE_DIGEST = "bda0c24c08c00bb7cb3299edeae4df73560c12fd36182c1ff936ce0c04757551"
+PG_RE8CH_EXECUTOR_ROLE_DIGEST = "572049b67dfab8b1edb8edbb987d1b6d83bfb89886ea2feb79650760e3addce1"
 SUPABASE_IDENTITY_EXECUTOR_ROLE_DIGEST = "ca84858e07129e3a011d027bf150a9f081399ab89b8fd19275691a61e235652c"
 REVIEWED_ROLE_TAKEOVERS = {
     PG_RE8CH_EXECUTOR_ROLE_DIGEST: (
@@ -307,6 +307,8 @@ class CloudPlatform:
         if not apply:
             argv.insert(1, "--dry-run=server")
         operation = self._kubectl(argv, stdin=manifest)
+        if operation["exitCode"] and "conflict" in str(operation.get("stderr", "")).lower():
+            operation = self._guarded_authentication_config_cas(configmap, reconciler, apply)
         if operation["exitCode"]:
             raise OperationError("AUTH_CONFIG_RECONCILE_FAILED", "server-side authentication reconciliation failed", retryable=True)
         result: dict[str, Any] = {
@@ -1025,6 +1027,49 @@ SELECT json_build_object(
             except (ValueError, TypeError) as error:
                 raise OperationError("NETWORK_PRODUCT_OWNS_RESOURCE", str(error) if isinstance(error, NetworkProductOwned) else "ownership preflight invalid; refusing native write") from None
         return request(self.kubeconfig, method, path, body, content_type)
+
+    def _guarded_authentication_config_cas(self, configmap: dict[str, Any], reconciler: dict[str, Any], apply: bool) -> dict[str, Any]:
+        """Replace the reviewed authentication values with a compare-and-swap Update.
+
+        Server-side apply without force cannot take values that legacy Update
+        managers own. Only Update owners are displaced; an Apply owner other than
+        this tool still conflicts. The test operations bind the write to the exact
+        object, revision and value that were read, so a concurrent writer fails it.
+        """
+        name, namespace = configmap["metadata"]["name"], configmap["metadata"]["namespace"]
+        key, annotation = "dex-dual-issuer-authentication.yaml", "gitops.re8ch.com/revision"
+        read = self._kubectl(["get", "configmap", name, "-n", namespace, "--show-managed-fields", "-o", "json"])
+        if read["exitCode"]:
+            return read
+        try:
+            live = json.loads(read["stdout"])
+        except (json.JSONDecodeError, KeyError) as exc:
+            raise OperationError("AUTH_CONFIG_RECONCILE_FAILED", "authentication ConfigMap read-back is invalid") from exc
+        metadata = live.get("metadata", {})
+        for entry in metadata.get("managedFields", []):
+            owns_data = f"f:{key}" in ((entry.get("fieldsV1") or {}).get("f:data") or {})
+            if owns_data and entry.get("operation") != "Update" and entry.get("manager") != "re8ch-auth-config-self-service":
+                raise OperationError("AUTH_CONFIG_OWNERSHIP_CONFLICT", "another server-side apply manager owns the authentication config")
+        annotations = metadata.get("annotations") or {}
+        path = "/metadata/annotations/" + annotation.replace("~", "~0").replace("/", "~1")
+        patch = [
+            {"op": "test", "path": "/metadata/uid", "value": metadata.get("uid")},
+            {"op": "test", "path": "/metadata/resourceVersion", "value": metadata.get("resourceVersion")},
+            {"op": "test", "path": "/data/" + key, "value": (live.get("data") or {}).get(key)},
+        ]
+        if annotation in annotations:
+            patch.append({"op": "test", "path": path, "value": annotations[annotation]})
+            patch.append({"op": "replace", "path": path, "value": configmap["metadata"]["annotations"][annotation]})
+        else:
+            patch.append({"op": "add", "path": path, "value": configmap["metadata"]["annotations"][annotation]})
+        patch.append({"op": "replace", "path": "/data/" + key, "value": configmap["data"][key]})
+        dry_run = [] if apply else ["--dry-run=server"]
+        operation = self._kubectl(["apply", "--server-side", *dry_run, "--field-manager=re8ch-auth-config-self-service", "-f", "-", "-o", "name"],
+                                  stdin=yaml.safe_dump(reconciler, sort_keys=False))
+        if operation["exitCode"]:
+            return operation
+        return self._kubectl(["patch", "configmap", name, "-n", namespace, "--type=json", *dry_run,
+                              "--field-manager=re8ch-auth-config-self-service", "-p", json.dumps(patch, separators=(",", ":")), "-o", "name"])
 
     def _kubectl(self, argv: list[str], stdin: str | None = None) -> dict[str, Any]:
         return self.kubectl_exec(argv, stdin=stdin)

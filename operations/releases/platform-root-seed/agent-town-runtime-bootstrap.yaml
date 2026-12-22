@@ -317,8 +317,6 @@ spec:
               key: service-role-key
         - name: AGENT_FEDERATION_CHANNEL_REF
           value: re8ch-github-enterprise
-        - name: AGENT_TOWN_MAX_ACTIVE
-          value: '10'
         - name: AGENT_TOWN_POLL_SECONDS
           value: '45'
         resources:

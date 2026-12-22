@@ -37,3 +37,11 @@ def test_settings_authority_does_not_need_code_or_issue_writes():
     module.validate_installation(record, "settings")
     with pytest.raises(RuntimeError):
         module.validate_installation(record, "navigation")
+
+
+def test_siren_organization_is_checked_against_its_own_installation():
+    record = installation()
+    record["account"]["login"] = "siren-observer"
+    module.validate_installation(record, organization="siren-observer")
+    with pytest.raises(RuntimeError):
+        module.validate_installation(record)

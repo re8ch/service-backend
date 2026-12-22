@@ -48,7 +48,7 @@ func TestModelGatewayBindingIsolation(t *testing.T) {
 		t.Fatal("expected configured binding")
 	}
 	for _, tenant := range []string{"admin", "other", "personal-standard"} {
-		if _, err := tenantModelGatewayBinding(context.Background(), tenant); err == nil {
+		if _, err := tenantModelGatewayBindings(context.Background(), tenant); err == nil {
 			t.Fatalf("cross-tenant binding accepted: %s", tenant)
 		}
 	}
@@ -251,7 +251,8 @@ func TestModelGatewayAuthenticatedSDKCallsUseTenantKeyOnce(t *testing.T) {
 			}
 		}
 	}
-	if posts != 2 {
+	testCatalogModels(t, s)
+	if posts != 3 {
 		t.Fatalf("expected one POST per call, got %d", posts)
 	}
 }
@@ -422,5 +423,69 @@ func TestModelGatewaySafeProviderErrorEvidence(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestModelGatewaySelectsOnlyUniqueTenantBinding(t *testing.T) {
+	modelGatewayFixture(t)
+	const a = "credential://litellm/re8ch/0123456789abcdef0123456789abcdef"
+	const b = "credential://litellm/re8ch/1123456789abcdef0123456789abcdef"
+	control := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/capabilities" {
+			writeJSON(w, 200, map[string]any{"tenantRef": "re8ch", "grants": []any{map[string]any{"consumableRef": modelGatewayCapability, "roleRef": "operator", "lifecycle": "Active"}}})
+			return
+		}
+		var items []any
+		for _, spec := range []struct{ tenant, ref, model string }{{"re8ch", b, "auto"}, {"re8ch", a, "legacy"}, {"other", a, "legacy"}} {
+			items = append(items, slice(modelGatewayServices(spec.tenant, spec.ref, []any{spec.model, "overlap", "hidden-" + spec.model})["items"])...)
+		}
+		stale := slice(modelGatewayServices("re8ch", a, []any{"auto"})["items"])[0]
+		object(object(stale)["status"])["observedGeneration"] = float64(0)
+		writeJSON(w, 200, map[string]any{"items": append(items, stale)})
+	}))
+	defer control.Close()
+	t.Setenv("TENANT_CONTROL_URL", control.URL)
+	lookups := 0
+	modelGatewayCredentialMaterial = func(_ context.Context, tenant, ref string) (string, map[string]string, error) {
+		lookups++
+		if tenant != "re8ch" || (ref != a && ref != b) {
+			return "", nil, errors.New("unexpected key")
+		}
+		return "litellm", map[string]string{"key": map[string]string{a: "legacy", b: "auto"}[ref]}, nil
+	}
+	gateway := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		model := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if r.URL.Path == "/v1/models" {
+			other := map[string]string{"legacy": "auto", "auto": "legacy"}[model]
+			writeJSON(w, 200, map[string]any{"data": []any{map[string]any{"id": model}, map[string]any{"id": "hidden-" + other}, map[string]any{"id": "overlap"}}})
+			return
+		}
+		var payload map[string]any
+		if json.NewDecoder(r.Body).Decode(&payload) != nil || payload["model"] != model {
+			t.Error("wrong model credential")
+		}
+		writeJSON(w, 200, map[string]any{"model": model, "choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]any{"role": "assistant", "content": "ok"}}}})
+	}))
+	defer gateway.Close()
+	old := http.DefaultTransport
+	http.DefaultTransport = gateway.Client().Transport
+	defer func() { http.DefaultTransport = old }()
+	t.Setenv("LITELLM_GATEWAY_URL", gateway.URL)
+	s := &server{}
+	id := identity{Subject: "member", Tenant: "re8ch", Role: "operator"}
+	for _, model := range []string{"overlap", "unknown", "legacy", "auto"} {
+		before := lookups
+		_, err := s.callModelGateway(context.Background(), id, "model_gateway_chat", map[string]any{"model": model, "messages": []any{map[string]any{"role": "user", "content": "hello"}}})
+		if model == "overlap" || model == "unknown" {
+			if err == nil || lookups != before {
+				t.Fatalf("unsafe resolution: %s", model)
+			}
+		} else if err != nil || lookups != before+1 {
+			t.Fatalf("%s %v", model, err)
+		}
+	}
+	result, err := s.callModelGateway(context.Background(), id, "model_gateway_catalog", nil)
+	if err != nil || fmt.Sprint(object(result)["models"]) != "[auto legacy]" {
+		t.Fatalf("bad intersection: %v %v", result, err)
 	}
 }

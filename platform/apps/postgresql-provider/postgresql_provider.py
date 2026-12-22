@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import logging
 import os
 import re
@@ -173,6 +174,39 @@ class Pigsty:
         for extension in extensions:
             with self.connect(database) as connection, connection.cursor() as cursor:
                 cursor.execute(sql.SQL("CREATE EXTENSION IF NOT EXISTS {}").format(sql.Identifier(extension)))
+
+    def ensure_service(self, database: str, role: str, password: str) -> None:
+        from psycopg import sql
+        with self.connect("postgres") as connection, connection.cursor() as cursor:
+            cursor.execute("SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls FROM pg_roles WHERE rolname=%s", (role,))
+            row = cursor.fetchone()
+            if row is None:
+                cursor.execute(sql.SQL("CREATE ROLE {} LOGIN NOINHERIT PASSWORD {}").format(
+                    sql.Identifier(role), sql.Literal(password)))
+            elif row[0]:
+                raise PermissionError("unexpected service role")
+            else:
+                cursor.execute(sql.SQL("ALTER ROLE {} LOGIN").format(sql.Identifier(role)))
+            cursor.execute("SELECT datdba=current_user::regrole FROM pg_database WHERE datname=%s", (database,))
+            row = cursor.fetchone()
+            if row is None:
+                cursor.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database)))
+            elif not row[0]:
+                raise PermissionError("unexpected database owner")
+            cursor.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(sql.Identifier(database)))
+            cursor.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
+                sql.Identifier(database), sql.Identifier(role)))
+        with self.connect(database) as connection, connection.cursor() as cursor:
+            cursor.execute("REVOKE CREATE ON SCHEMA public FROM PUBLIC")
+            cursor.execute(sql.SQL("GRANT USAGE, CREATE ON SCHEMA public TO {}").format(sql.Identifier(role)))
+
+    def personal_usage(self, database: str, role: str) -> int:
+        from psycopg import sql
+        with self.connect("postgres") as connection, connection.cursor() as cursor:
+            cursor.execute(sql.SQL("ALTER ROLE {} CONNECTION LIMIT 4").format(sql.Identifier(role)))
+            cursor.execute(sql.SQL("ALTER DATABASE {} CONNECTION LIMIT 4").format(sql.Identifier(database)))
+            cursor.execute("SELECT pg_database_size(%s)", (database,))
+            return cursor.fetchone()[0]
 
     def ensure_catalog_runtime(self, role: str, password: str) -> None:
         """Create the one bounded login used by the dynamic Catalog projector."""
@@ -578,6 +612,18 @@ def reconcile(kube: control.Kubernetes, instance: dict[str, Any], pigsty_factory
     if (tenant, name) in {("admin", "pg-identity"), ("admin", "pg-billing")}:
         return
     parameters = validate_parameters(spec.get("parameters") or {})
+    personal = bool(control.PERSONAL_OWNER_RE.fullmatch(tenant))
+    if personal and lifecycle == "Requested":
+        if parameters["storageGiB"] != 1 or parameters["connectionClass"] == "large":
+            raise PermissionError("Personal PostgreSQL allows 1 GiB and four connections")
+        # Concurrent creates can pass the controller's first list before either exists.
+        candidates = [item for item in kube.list("tenantserviceinstances")
+                      if item.get("spec", {}).get("tenantRef") == tenant
+                      and item["spec"].get("serviceClass") == SERVICE_CLASS
+                      and (item.get("status") or {}).get("phase") != "Deleted"]
+        first = min(candidates, key=lambda item: (item["metadata"]["creationTimestamp"], item["metadata"]["uid"]))
+        if first["metadata"]["uid"] != meta["uid"]:
+            raise PermissionError("Personal PostgreSQL permits one active instance")
     database, role = database_identity(tenant, name, meta.get("uid"))
     access_ref, password = credential(kube, tenant, meta["uid"], database, role)
     pigsty = pigsty_factory(kube)
@@ -586,7 +632,15 @@ def reconcile(kube: control.Kubernetes, instance: dict[str, Any], pigsty_factory
               "allocatedStorageGiB": parameters["storageGiB"], "backupClass": parameters["backupClass"],
               "retentionClass": parameters["retentionClass"]}
     if lifecycle == "Requested":
-        pigsty.ensure(database, role, password, parameters["extensions"])
+        if re.fullmatch(r"db-[0-9a-f]{32}", name):
+            if parameters["extensions"]:
+                raise PermissionError("service databases do not install extensions")
+            pigsty.ensure_service(database, role, password)
+        else:
+            pigsty.ensure(database, role, password, parameters["extensions"])
+        if personal:
+            used = pigsty.personal_usage(database, role)
+            access.update(usageBytes=used, quotaBytes=1 << 30, connectionLimit=4, quotaExceeded=used >= 1 << 30)
         status(kube, instance, "Ready", "TenantDatabaseReady", access)
     elif lifecycle == "Suspended":
         pigsty.login(role, False)
@@ -617,6 +671,168 @@ def run_once(kube: control.Kubernetes) -> None:
             }, meta["namespace"])
 
 
+def authenticate_executor(kube, authorization):
+    import jwt
+    prefix, _, token = authorization.partition(" ")
+    if prefix != "Bearer" or not token:
+        raise PermissionError
+    kid = jwt.get_unverified_header(token)["kid"]
+    jwks = kube.request("GET", "/openid/v1/jwks")
+    key, = [key for key in jwks["keys"] if key.get("kid") == kid and key["kty"] == "RSA"]
+    claims = jwt.decode(token, jwt.PyJWK.from_dict(key, algorithm="RS256").key,
+                        algorithms=["RS256"], audience="biziops-postgresql-provider",
+                        issuer="https://kubernetes.default.svc.cluster.local",
+                        options={"require": ["exp", "iat", "sub"]})
+    if claims["sub"] != "system:serviceaccount:tenant-infrastructure:workload-executor":
+        raise PermissionError
+
+
+def query_target(kube, tenant, ref):
+    if (tenant in {"admin", "platform", "personal-standard"} or not NAME_RE.fullmatch(tenant)
+            or not ref.startswith(tenant + "/")
+            or not re.fullmatch(r"[a-z0-9-]+(/[a-z0-9][a-z0-9._-]*){2}", ref)):
+        raise PermissionError
+    name = "db-" + hashlib.sha256(ref.encode()).hexdigest()[:32]
+    item, = [i for i in kube.list("tenantserviceinstances")
+             if i["metadata"]["name"] == name and i["spec"].get("tenantRef") == tenant]
+    meta, spec, status = item["metadata"], item["spec"], item["status"]
+    database, role = database_identity(tenant, name, meta["uid"])
+    if (meta.get("deletionTimestamp") or meta["labels"]["tenancy.re8ch.com/tenant"] != tenant
+            or spec["serviceClass"] != SERVICE_CLASS or spec["plan"] != "standard"
+            or spec["lifecycle"] != "Requested" or status["phase"] != "Ready"
+            or status["observedGeneration"] != meta["generation"]
+            or status["access"]["databaseRef"] != f"pigsty://pg-re8ch/{database}"):
+        raise PermissionError
+    credential_id = hashlib.sha256(f"postgresql\0{tenant}\0{meta['uid']}".encode()).hexdigest()[:32]
+    if status["access"]["accessRef"] != f"credential://postgresql/{tenant}/{credential_id}":
+        raise PermissionError
+    secret = kube.get("secrets", "postgresql-" + credential_id, "credential-broker", "api/v1")
+    labels = secret["metadata"]["labels"]
+    data = secret["data"]
+    if (labels["credentials.re8ch.com/tenant"] != tenant
+            or labels["credentials.re8ch.com/provider"] != "postgresql"
+            or base64.b64decode(data["database"]).decode() != database
+            or base64.b64decode(data["username"]).decode() != role):
+        raise PermissionError
+    return database, role, base64.b64decode(data["password"]).decode(), int(spec["parameters"]["storageGiB"]) * 2**30
+
+
+def public_metadata_select(stmt):
+    """Allow only simple projections of the caller's visible public tables and columns."""
+    select = stmt.get("SelectStmt", {})
+    sources = select.get("fromClause", [])
+    if len(sources) != 1:
+        return False
+    source = sources[0].get("RangeVar", {})
+    if source.get("schemaname") != "information_schema":
+        return False
+    if (source.get("relname") not in {"tables", "columns"}
+            or set(source) - {"relname", "schemaname", "inh", "relpersistence", "location"}
+            or set(select) - {"fromClause", "targetList", "whereClause", "sortClause", "limitOption", "op"}):
+        raise PermissionError
+
+    def column(expr):
+        fields = expr.get("ColumnRef", {}).get("fields", [])
+        if len(fields) != 1 or "String" not in fields[0]:
+            raise PermissionError
+        return fields[0]["String"]["sval"]
+
+    for target in select["targetList"]:
+        column(target["ResTarget"]["val"])
+    for sort in select.get("sortClause", []):
+        if "useOp" in sort["SortBy"]:
+            raise PermissionError
+        column(sort["SortBy"]["node"])
+
+    where = select.get("whereClause", {})
+    if where.get("BoolExpr", {}).get("boolop") == "AND_EXPR":
+        filters = where["BoolExpr"]["args"]
+    else:
+        filters = [where]
+    public = False
+    for predicate in filters:
+        expr = predicate.get("A_Expr", {})
+        if expr.get("kind") != "AEXPR_OP" or expr.get("name") != [{"String": {"sval": "="}}]:
+            raise PermissionError
+        name = column(expr["lexpr"])
+        value = expr["rexpr"].get("A_Const", {}).get("sval", {}).get("sval")
+        if name == "table_schema" and value == "public":
+            public = True
+        elif name != "table_name" or not isinstance(value, str):
+            raise PermissionError
+    if not public:
+        raise PermissionError
+    return True
+
+
+def query_kind(query):
+    from pglast.parser import parse_sql_json
+    stmt, = json.loads(parse_sql_json(query))["stmts"]
+    kind, = stmt["stmt"]
+    allowed = {"CreateStmt", "InsertStmt", "SelectStmt", "UpdateStmt", "DeleteStmt",
+               "TruncateStmt", "DropStmt", "IndexStmt", "AlterTableStmt"}
+    if kind not in allowed:
+        raise PermissionError
+    if kind == "DropStmt" and stmt["stmt"][kind]["removeType"] != "OBJECT_TABLE":
+        raise PermissionError
+
+    def check(value):
+        if isinstance(value, list):
+            for item in value:
+                check(item)
+        elif isinstance(value, dict):
+            if value.get("schemaname", "public") != "public":
+                raise PermissionError
+            if "FuncCall" in value:
+                names = [n["String"]["sval"] for n in value["FuncCall"]["funcname"]]
+                if len(names) != 1 or names[0] not in {"count", "min", "max", "avg", "sum", "now", "lower", "upper", "length", "gen_random_uuid"}:
+                    raise PermissionError
+            if "withClause" in value or "intoClause" in value or "AlterOwnerStmt" in value:
+                raise PermissionError
+            for child in value.values():
+                check(child)
+    if not public_metadata_select(stmt["stmt"]):
+        check(stmt)
+    return kind
+
+
+def run_query(target, query):
+    import psycopg
+    database, role, password, quota = target
+    if not isinstance(query, str) or not 1 <= len(query.encode()) <= 16384:
+        raise ValueError
+    kind = query_kind(query)
+    # A dedicated tenant login on a fresh connection. No elevated session or SET ROLE.
+    with psycopg.connect(host=os.getenv("PIGSTY_PRIMARY_HOST", "pg-re8ch-primary.pigsty-external.svc.cluster.local"),
+                         port=os.getenv("PIGSTY_PRIMARY_PORT", "5432"), user=role, password=password,
+                         dbname=database, connect_timeout=5, options="-c search_path=pg_catalog,public -c statement_timeout=10000 -c lock_timeout=2000") as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("SET LOCAL search_path=pg_catalog")
+            cursor.execute("""SELECT current_database(), current_user FROM pg_roles WHERE rolname=current_user
+                AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)
+                AND NOT EXISTS (SELECT FROM pg_database WHERE datname=current_database() AND datdba=pg_roles.oid)
+                AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member=pg_roles.oid)""")
+            if cursor.fetchone() != (database, role):
+                raise PermissionError
+            cursor.execute("SELECT pg_database_size(current_database())")
+            before = cursor.fetchone()[0]
+            if before >= quota and kind not in {"DropStmt", "TruncateStmt", "SelectStmt"}:
+                raise PermissionError
+            cursor.execute("SET LOCAL search_path=public")
+            cursor.execute(query, prepare=True)
+            columns = [c.name for c in cursor.description or []]
+            rows = cursor.fetchmany(101) if columns else []
+            payload = json.dumps(dict(columns=columns, rows=rows[:100], rowCount=cursor.rowcount,
+                                      truncated=len(rows) > 100), default=str, allow_nan=False).encode()
+            if len(payload) > 262144:
+                raise ValueError
+            cursor.execute("SET LOCAL search_path=pg_catalog")
+            cursor.execute("SELECT pg_database_size(current_database())")
+            if cursor.fetchone()[0] > max(before, quota):
+                raise PermissionError
+            return payload
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if self.path in {"/livez", "/readyz"}:
@@ -624,7 +840,30 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self) -> None:
-        self.send_error(404)
+        if self.path != "/v1/query":
+            self.send_error(404)
+            return
+        try:
+            kube = control.Kubernetes()
+            authenticate_executor(kube, self.headers.get("Authorization", ""))
+            length = int(self.headers["Content-Length"])
+            if not 1 <= length <= 131072:
+                raise ValueError
+            body = json.loads(self.rfile.read(length))
+            target = query_target(kube, body["tenantRef"], body["serviceRef"])
+        except Exception:
+            self.send_error(403)
+            return
+        try:
+            payload = run_query(target, body["query"])
+        except Exception:
+            self.send_error(422)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
 
     def log_message(self, fmt: str, *args: Any) -> None:
         LOG.info(fmt, *args)

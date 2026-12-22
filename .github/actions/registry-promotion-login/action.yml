@@ -1,0 +1,42 @@
+name: Runtime Registry promotion login
+description: Exchange an exact GitHub OIDC identity for one repository-bound push session
+inputs:
+  endpoint:
+    description: Platform-managed registry promotion broker endpoint
+    required: true
+  binding-ref:
+    description: Opaque Ready Runtime Registry binding reference
+    required: true
+  source:
+    description: Signed immutable source image
+    required: true
+  target-repository:
+    description: Exact destination repository without a tag
+    required: true
+  docker-config:
+    description: Isolated Docker configuration directory deleted by the caller
+    required: true
+  idempotency-key:
+    description: Unique key bound to the GitHub run and attempt
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Exchange one-run registry session
+      shell: bash
+      env:
+        BROKER_ENDPOINT: ${{ inputs.endpoint }}
+        BINDING_REF: ${{ inputs.binding-ref }}
+        SOURCE: ${{ inputs.source }}
+        TARGET_REPOSITORY: ${{ inputs.target-repository }}
+        DOCKER_CONFIG_PATH: ${{ inputs.docker-config }}
+        IDEMPOTENCY_KEY: ${{ inputs.idempotency-key }}
+      run: |
+        set -euo pipefail
+        python "$GITHUB_ACTION_PATH/../../../operations/releases/registry_promotion_client.py" \
+          --endpoint "$BROKER_ENDPOINT" \
+          --binding-ref "$BINDING_REF" \
+          --source "$SOURCE" \
+          --target-repository "$TARGET_REPOSITORY" \
+          --idempotency-key "$IDEMPOTENCY_KEY" \
+          --docker-config "$DOCKER_CONFIG_PATH"

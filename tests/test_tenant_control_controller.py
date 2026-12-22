@@ -6,6 +6,7 @@ import re
 import urllib.error
 from datetime import datetime, timedelta, timezone
 
+from types import SimpleNamespace
 import pytest
 
 
@@ -196,7 +197,9 @@ def test_model_gateway_provider_contract_is_bounded(monkeypatch):
     assert value["models"] == ["deepseek-v4-flash", "kimi-k2-5"]
     assert value["tokenBudget"] == 50_000
     for change, message in [
-        ({"models": ["unpublished"]}, "allowlist"),
+        ({"models": ["*"]}, "allowlist"),
+        ({"models": ["all-team-models"]}, "allowlist"),
+        ({"models": [None]}, "allowlist"),
         ({"tokenBudget": 999}, "tokenBudget"),
         ({"concurrency": 33}, "concurrency"),
         ({"expiresAt": (now + timedelta(days=91)).isoformat().replace("+00:00", "Z")}, "90 days"),
@@ -241,6 +244,10 @@ def test_cubesandbox_provider_contract_requires_immutable_bounded_runtime():
     invalid = json.loads(json.dumps(request)); invalid["parameters"]["imageDigest"] = "ghcr.io/re8ch/codex:latest"
     with pytest.raises(PermissionError, match="immutable"):
         controller.provider_service_spec("re8ch", "agent-sandbox", invalid)
+    defaults = json.loads(json.dumps(request))
+    del defaults["parameters"]["networkClass"]
+    assert controller.provider_service_spec("re8ch", "agent-sandbox", defaults)["networkClass"] == "internet"
+    assert controller.provider_service_spec("acme", "agent-sandbox", defaults)["networkClass"] == "restricted"
     invalid = json.loads(json.dumps(request)); invalid["parameters"]["networkClass"] = "host"
     with pytest.raises(PermissionError, match="network"):
         controller.provider_service_spec("re8ch", "agent-sandbox", invalid)
@@ -364,6 +371,9 @@ def test_postgresql_adoption_uses_exact_organization_and_authority_pairs():
     request = {"serviceClass": "database.postgresql.shared.v1", "planRef": "standard", "parameters": {}}
     for tenant, name in (("re8ch", "pg-re8ch"), ("admin", "pg-identity"), ("admin", "pg-billing")):
         assert controller.provider_service_spec(tenant, name, request) == {}
+        assert controller.postgresql_access(tenant, name) == (
+            "pigsty-postgresql-adoption", "DatabaseAdministrationCapability"
+        )
     for tenant, name in (("admin", "pg-re8ch"), ("re8ch", "pg-identity"), ("re8ch", "pg-billing")):
         with pytest.raises(PermissionError, match="storageGiB"):
             controller.provider_service_spec(tenant, name, request)
@@ -941,3 +951,176 @@ def test_admitted_exposure_parent_survives_reconciliation_without_policy_churn(m
     controller.reconcile_exposure_policies("re8ch", namespace, granted=True)
     assert len(fake.applied) == 2 and fake.policies == {}
     assert fake.deleted == ["tenant-exposure-web"]
+
+
+@pytest.mark.parametrize("desired", ["Active", "Released"])
+def test_reconcile_persisted_volume_without_user_storage_class(monkeypatch, desired):
+    from unittest.mock import Mock
+
+    request = {"metadata": {"name": "disk"}, "spec": {
+        "tenantRef": "acme", "idempotencyKey": "disk-4281", "ttlSeconds": 3600,
+        "capability": "storage.volume.v1", "parameters": {"plan": "rbd", "sizeGiB": 1},
+    }}
+    claim = controller.plan(request, authenticated_tenant="acme")["normalizedClaim"]
+    claim["metadata"].update(namespace="acme", generation=1, creationTimestamp=controller.iso(controller.utcnow()))
+    claim["spec"]["desiredState"] = desired
+    fake = Mock()
+    fake.get.return_value = {"status": {"phase": "Pending"}}
+    monkeypatch.setattr(controller, "KUBE", fake)
+    monkeypatch.setattr(controller, "harbor_project", lambda tenant: tenant)
+    monkeypatch.setattr(controller, "enforce_quota", lambda *args: None)
+    controller.reconcile_claim(claim)
+    status = fake.patch_status.call_args.args[2]
+    if desired == "Active":
+        assert status["phase"] == "Provisioning"
+        assert fake.apply.call_args.args[0]["spec"]["storageClassName"] == "rbd-r640"
+    else:
+        assert status["phase"] == "Released"
+        fake.apply.assert_not_called()
+        fake.delete.assert_not_called()
+
+
+@pytest.mark.parametrize("invalid", [None, "tenant", "namespace", "claim-uid", "released", "expired",
+                                     "stale", "reference", "deleting", "missing", "bound", "failed"])
+def test_wait_for_first_consumer_requires_observed_managed_pvc(monkeypatch, invalid):
+    volume = controller.plan({"metadata": {"name": "data"}, "spec": {
+        "tenantRef": "acme", "capability": "storage.volume.v1", "idempotencyKey": "volume-123",
+        "ttlSeconds": 3600, "parameters": {"sizeGiB": 1}}}, authenticated_tenant="acme")["normalizedClaim"]
+    volume["metadata"].update(uid="uid", namespace="ns", generation=1)
+    status = volume["status"] = {
+        **controller.binding_status(volume, "ns"), "phase": "Provisioning",
+        "runtimeNamespaceRef": "ns", "volumeAllocation": {"state": "Pending"},
+        "expiresAt": controller.iso(controller.utcnow() + timedelta(hours=1)), "observedGeneration": 1,
+    }
+    pvc = controller.render_resources(volume, "ns")[0]
+    pvc["status"] = {"phase": "Pending"}
+    if invalid == "tenant":
+        volume["spec"]["tenantRef"] = "other"
+    elif invalid == "namespace":
+        pvc["metadata"]["namespace"] = "other"
+    elif invalid == "claim-uid":
+        pvc["metadata"]["labels"]["tenancy.re8ch.com/claim-uid"] = "stale"
+    elif invalid == "released":
+        volume["spec"]["desiredState"] = "Released"
+    elif invalid == "expired":
+        status["expiresAt"] = "2000-01-01T00:00:00Z"
+    elif invalid == "stale":
+        status["observedGeneration"] = 0
+    elif invalid == "reference":
+        status["volumeRef"]["name"] = "other"
+    elif invalid == "deleting":
+        pvc["metadata"]["deletionTimestamp"] = "now"
+    elif invalid == "bound":
+        pvc["status"]["phase"] = "Bound"
+    elif invalid == "failed":
+        status["phase"] = "Failed"
+
+    class Fake:
+        def get(self, kind, name, namespace, api=None):
+            assert namespace == "ns"
+            if kind == "tenantresourceclaims":
+                return volume
+            assert (kind, name) == ("persistentvolumeclaims", "trc-data")
+            if invalid == "missing":
+                raise urllib.error.HTTPError("", 404, "missing", {}, None)
+            return pvc
+
+    monkeypatch.setattr(controller, "KUBE", Fake())
+    workload = {"spec": {"tenantRef": "acme", "capability": "compute.workload.v1",
+                         "parameters": {"volumeMounts": [{"claimName": "data", "mountPath": "/data"}]}}}
+    if invalid:
+        with pytest.raises(PermissionError):
+            controller.validate_volume_mounts(workload, "ns")
+    else:
+        controller.validate_volume_mounts(workload, "ns")
+        assert status["phase"] == "Provisioning"
+
+
+def test_harbor_claim_verification(monkeypatch):
+    image = "registry.example/acme/probe@sha256:" + "a" * 64
+    monkeypatch.setattr(controller, "IMAGE_POLICY_URL", "https://worker.example")
+    monkeypatch.setattr(controller, "IMAGE_POLICY_TOKEN", "test-token")
+    reference = "credential://harbor/acme/" + "c" * 32
+    item = {
+        "metadata": {"generation": 2},
+        "spec": {"tenantRef": "acme", "serviceClass": "registry.harbor.v1", "lifecycle": "Requested"},
+        "status": {"phase": "Ready", "observedGeneration": 2, "access": {
+            "credentialVerified": True, "project": "acme", "robotCredentialRef": reference}},
+    }
+    instances = [item]
+
+    def list_instances(plural, namespace):
+        assert (plural, namespace) == ("tenantserviceinstances", "ns")
+        return instances
+
+    monkeypatch.setattr(controller, "KUBE", SimpleNamespace(list=list_instances))
+    assert controller.registry_verification_ref("acme", "ns") == reference
+    for instances in ([], [item, item], [{**item, "metadata": {"generation": 3}}],
+                      [{**item, "spec": {**item["spec"], "tenantRef": "other"}}],
+                      [{**item, "spec": {**item["spec"], "lifecycle": "Suspended"}}]):
+        with pytest.raises(PermissionError):
+            controller.registry_verification_ref("acme", "ns")
+    instances = [item]
+    checks = dict(signatureVerified=True, scanPassed=True, sbomPresent=True, provenancePresent=True)
+    reply = {"verifiedImageDigest": image, **checks}
+
+    def verify(request, timeout):
+        assert request.full_url == "https://worker.example/v1/images/verify"
+        assert request.get_method() == "POST"
+        assert request.get_header("Authorization") == "Bearer test-token"
+        assert json.loads(request.data) == {"tenant": "acme", "imageDigest": image, "credentialRef": reference}
+        if reply is None:
+            raise urllib.error.HTTPError(request.full_url, 422, "rejected", {}, None)
+        return io.BytesIO(json.dumps(reply).encode())
+
+    monkeypatch.setattr(controller.urllib.request, "urlopen", verify)
+    assert controller.verify_image_policy("acme", image, "ns") == {**reply, "digestVerified": True}
+    for key in checks:
+        for value in (False, "false", None):
+            reply = {"verifiedImageDigest": image, **checks, key: value}
+            with pytest.raises(PermissionError):
+                controller.verify_image_policy("acme", image, "ns")
+    for reply in (checks, {**checks, "verifiedImageDigest": image + "0"}, [], None):
+        with pytest.raises(PermissionError):
+            controller.verify_image_policy("acme", image, "ns")
+
+
+def test_catalog_namespace_delegations(monkeypatch):
+    value = tenant("re8ch")
+    value["metadata"]["uid"] = "uid"
+    monkeypatch.setattr(controller, "KUBE", FakeKube([], [value]))
+    docs = controller.tenant_namespace_resources(value, "re8ch-test")
+    indexed = {(d["kind"], d["metadata"]["name"]): d for d in docs}
+    for role, account in (("catalog-workload-executor", "workload-executor"),
+                          ("catalog-registry-pull", "tenant-provider-reconciler")):
+        binding = indexed["RoleBinding", role]
+        assert binding["metadata"]["namespace"] == "re8ch-test"
+        assert binding["roleRef"]["name"] == role
+        assert binding["subjects"] == [{"kind": "ServiceAccount", "name": account, "namespace": "tenant-infrastructure"}]
+        assert binding["roleRef"]["kind"] == "ClusterRole"
+        assert ("Role", role) not in indexed
+
+def test_shared_postgresql_access_matches_published_catalog():
+    catalog = json.loads((ROOT / "platform/apps/tenant-mcp/service_catalog.json").read_text())
+    shared = next(item for item in catalog if item["serviceClass"] == "database.postgresql.shared.v1")
+    for tenant, name in (("re8ch", "orders"), ("personal", "pg-billing"), ("admin", "pg-re8ch")):
+        assert controller.postgresql_access(tenant, name) == (shared["adapter"], shared["accessUnit"])
+
+
+@pytest.mark.parametrize("path, expected", [
+    ("/openid/v1/jwks", "application/jwk-set+json"),
+    ("/openid/v1/jwks/other", "application/json"),
+    ("/api/v1/namespaces", "application/json"),
+])
+def test_kubernetes_request_negotiates_jwks_only(monkeypatch, path, expected):
+    kube = controller.Kubernetes.__new__(controller.Kubernetes)
+    kube.base, kube.token, kube.ssl = "https://kubernetes.test", "test", None
+
+    def respond(request, **kwargs):
+        assert request.get_header("Accept") == expected
+        assert request.get_header("Authorization") == "Bearer test"
+        assert request.get_header("Content-type") == "application/json"
+        return io.BytesIO(b'{"keys":[]}')
+
+    monkeypatch.setattr(controller.urllib.request, "urlopen", respond)
+    assert kube.request("GET", path) == {"keys": []}

@@ -30,7 +30,7 @@ from pathlib import Path
 import re8ch_observability as observation
 
 try:
-    from tenant_claim_contracts import ContractError, normalize_claim, plan, validate_update
+    from tenant_claim_contracts import ContractError, normalize_stored_claim, plan, validate_update
     from tenant_claims import binding_status, render_resources, resource_name
 except ModuleNotFoundError:  # repository-local unit tests; the image uses /app modules
     component_dir = Path(__file__).resolve().parent
@@ -40,7 +40,7 @@ except ModuleNotFoundError:  # repository-local unit tests; the image uses /app 
     contract_spec = importlib.util.spec_from_file_location("tenant_claim_contracts", contract_path)
     contract_module = importlib.util.module_from_spec(contract_spec)
     contract_spec.loader.exec_module(contract_module)
-    ContractError, normalize_claim, plan, validate_update = contract_module.ContractError, contract_module.normalize_claim, contract_module.plan, contract_module.validate_update
+    ContractError, normalize_stored_claim, plan, validate_update = contract_module.ContractError, contract_module.normalize_stored_claim, contract_module.plan, contract_module.validate_update
 
 GROUP = "tenancy.re8ch.com"
 VERSION = "v1alpha1"
@@ -83,11 +83,12 @@ class Kubernetes:
     @observation.observed_phase("tenant.kubernetes", service="tenant-control")
     def request(self, method, path, body=None, content_type="application/json"):
         payload = json.dumps(body).encode() if body is not None else None
+        accept = "application/jwk-set+json" if path == "/openid/v1/jwks" else "application/json"
         last_error = None
         for attempt in range(3):
             req = urllib.request.Request(
                 self.base + path, data=payload, method=method,
-                headers={"Authorization": f"Bearer {self.token}", "Accept": "application/json", "Content-Type": content_type},
+                headers={"Authorization": f"Bearer {self.token}", "Accept": accept, "Content-Type": content_type},
             )
             req.headers.update(observation.headers())
             try:
@@ -530,6 +531,14 @@ def tenant_namespace_resources(tenant, namespace):
     ]
     subjects = [{"kind": "ServiceAccount", "name": "tenant-api", "namespace": "tenant-infrastructure"}]
     subjects += [{"apiGroup": "rbac.authorization.k8s.io", "kind": "Group", "name": group} for group in tenant_groups(tenant_ref)]
+
+    def delegation(name, service_account):
+        api = "rbac.authorization.k8s.io/v1"
+        return {"apiVersion": api, "kind": "RoleBinding",
+                "metadata": {"name": name, "namespace": namespace, "labels": labels},
+                "subjects": [{"kind": "ServiceAccount", "name": service_account, "namespace": "tenant-infrastructure"}],
+                "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": name}}
+
     return [
         {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": namespace, "labels": {**labels, "saas.re8ch.com/tenant": tenant_ref}, "annotations": annotation}},
         {"apiVersion": "v1", "kind": "ResourceQuota", "metadata": {"name": "tenant-boundary", "namespace": namespace, "labels": labels}, "spec": {"hard": {"pods": "100", "requests.cpu": "20", "requests.memory": "64Gi", "requests.storage": "1Ti"}}},
@@ -537,6 +546,8 @@ def tenant_namespace_resources(tenant, namespace):
         {"apiVersion": "v1", "kind": "ServiceAccount", "metadata": {"name": "tenant-native-operator", "namespace": namespace, "labels": labels}, "automountServiceAccountToken": False},
         {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": "tenant-native-owner", "namespace": namespace, "labels": labels}, "rules": owner_rules},
         {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding", "metadata": {"name": "tenant-native-owner", "namespace": namespace, "labels": labels}, "subjects": subjects, "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "tenant-native-owner"}},
+        delegation("catalog-workload-executor", "workload-executor"),
+        delegation("catalog-registry-pull", "tenant-provider-reconciler"),
         {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding", "metadata": {"name": "tenant-resource-provisioner", "namespace": namespace, "labels": labels}, "subjects": [{"kind": "ServiceAccount", "name": "tenant-control-controller", "namespace": "tenant-infrastructure"}], "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "tenant-resource-provisioner"}},
         {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": "tenant-publicedge-route-manager", "namespace": namespace, "labels": labels}, "rules": [{"apiGroups": ["gateway.networking.k8s.io"], "resources": ["httproutes"], "verbs": ["get", "list", "watch", "create", "update", "patch", "delete"]}]},
         {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding", "metadata": {"name": "tenant-publicedge-route-manager", "namespace": namespace, "labels": labels}, "subjects": [{"kind": "ServiceAccount", "name": "tenant-api", "namespace": "tenant-infrastructure"}], "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "tenant-publicedge-route-manager"}},
@@ -713,6 +724,12 @@ ADOPTED_POSTGRESQL_INSTANCES = {
 }
 
 
+def postgresql_access(tenant, name):
+    if (tenant, name) in ADOPTED_POSTGRESQL_INSTANCES:
+        return "pigsty-postgresql-adoption", "DatabaseAdministrationCapability"
+    return "pigsty-postgresql", "DatabaseRoleSchema"
+
+
 def provider_service_spec(tenant_ref, name, request):
     if not TENANT_NAME_RE.fullmatch(name) or len(name) > 63:
         raise PermissionError("service instance name is invalid")
@@ -764,10 +781,11 @@ def provider_service_spec(tenant_ref, name, request):
         if set(parameters) - {"models", "tokenBudget", "concurrency", "expiresAt"}:
             raise PermissionError("Model gateway parameters are not published")
         models = parameters.get("models")
-        allowed_models = {"deepseek-v4-flash", "kimi-k2-5"}
-        if (not isinstance(models, list) or not 1 <= len(models) <= len(allowed_models)
-                or any(model not in allowed_models for model in models)):
-            raise PermissionError("Model gateway models must be a non-empty published allowlist")
+        # The provider checks published inventory and team grants before issuing a key.
+        if (not isinstance(models, list) or not 1 <= len(models) <= 100
+                or any(not isinstance(model, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}", model)
+                       or model in {"all-team-models", "all-proxy-models"} for model in models)):
+            raise PermissionError("Model gateway models must be a bounded exact allowlist")
         budget = parameters.get("tokenBudget")
         concurrency = parameters.get("concurrency", 2)
         if type(budget) is not int or not 1_000 <= budget <= 100_000_000:
@@ -816,9 +834,11 @@ def provider_service_spec(tenant_ref, name, request):
             raise PermissionError("sandbox cpu or memory is outside published limits")
         if type(storage) is not int or not 1 <= storage <= 100 or type(ttl) is not int or not 300 <= ttl <= 86400:
             raise PermissionError("sandbox storage or ttl is outside published limits")
-        network = parameters.get("networkClass", "restricted")
+        retained_agent = tenant_ref == "re8ch" and request["planRef"] == "artifact-retained"
+        network = parameters.get("networkClass", "internet" if retained_agent else "restricted")
+        networks = {"none", "restricted", "internet"} if retained_agent else {"none", "restricted"}
         retention = parameters.get("retentionClass", "delete")
-        if network not in {"none", "restricted"} or retention not in {"delete", "checkpoint"}:
+        if network not in networks or retention not in {"delete", "checkpoint"}:
             raise PermissionError("sandbox network or retention class is not published")
         if request.get("planRef") == "ephemeral" and retention != "delete":
             raise PermissionError("ephemeral sandboxes require delete retention")
@@ -997,6 +1017,31 @@ def enforce_quota(tenant_ref, normalized, exclude_name=None):
             raise PermissionError("Managed claim maxStorageGiB quota exceeded")
 
 
+def first_consumer_allowed(volume, namespace):
+    # A WaitForFirstConsumer PVC needs a schedulable pod before it can bind.
+    meta, status = volume["metadata"], volume.get("status", {})
+    name = resource_name(meta["name"])
+    if (status.get("phase") != "Provisioning" or not meta.get("uid")
+            or not meta.get("generation") or status.get("observedGeneration") != meta["generation"]
+            or status.get("runtimeNamespaceRef") != namespace
+            or status.get("volumeRef") != {"name": name, "namespace": namespace}
+            or status.get("volumeAllocation", {}).get("state") != "Pending"):
+        return False
+    try:
+        pvc = kube().get("persistentvolumeclaims", name, namespace, "api/v1")
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return False
+        raise
+    actual = pvc["metadata"]
+    desired = render_resources(volume, namespace)[0]
+    return (actual.get("namespace") == namespace and actual.get("name") == name
+            and not actual.get("deletionTimestamp") and not pvc["spec"].get("volumeName")
+            and pvc.get("status", {}).get("phase") == "Pending"
+            and pvc["spec"].get("storageClassName") == desired["spec"]["storageClassName"]
+            and desired["metadata"]["labels"].items() <= actual.get("labels", {}).items())
+
+
 def validate_volume_mounts(normalized, namespace):
     if normalized["spec"]["capability"] != "compute.workload.v1":
         return
@@ -1008,8 +1053,14 @@ def validate_volume_mounts(normalized, namespace):
             if exc.code == 404:
                 raise PermissionError(f"volume claim {mount['claimName']} is unavailable") from None
             raise
-        if volume.get("spec", {}).get("tenantRef") != tenant or volume.get("spec", {}).get("capability") != "storage.volume.v1" or volume.get("status", {}).get("phase") != "Ready":
-            raise PermissionError(f"volume claim {mount['claimName']} must be a Ready same-tenant volume")
+        meta, spec, status = volume["metadata"], volume["spec"], volume.get("status", {})
+        if (spec.get("tenantRef") != tenant or spec.get("capability") != "storage.volume.v1"
+                or meta.get("namespace") != namespace or meta.get("name") != mount["claimName"]
+                or meta.get("deletionTimestamp") or spec.get("desiredState", "Active") != "Active"
+                or not status.get("expiresAt")
+                or datetime.fromisoformat(status["expiresAt"].replace("Z", "+00:00")) <= utcnow()
+                or (status.get("phase") != "Ready" and not first_consumer_allowed(volume, namespace))):
+            raise PermissionError(f"volume claim {mount['claimName']} is unavailable for mounting")
 
 
 def operation_annotations(current, action, body):
@@ -1026,20 +1077,41 @@ def operation_annotations(current, action, body):
     return {**annotations, "tenancy.re8ch.com/last-operation-key": key, "tenancy.re8ch.com/last-operation-hash": digest}
 
 
-def verify_image_policy(image):
+def registry_verification_ref(tenant, namespace):
+    refs = []
+    for item in kube().list("tenantserviceinstances", namespace):
+        meta, spec, status = item["metadata"], item["spec"], item.get("status") or {}
+        access = status.get("access") or {}
+        reference = access.get("robotCredentialRef")
+        if (spec.get("tenantRef") == tenant and spec.get("serviceClass") == "registry.harbor.v1"
+                and spec.get("lifecycle") == "Requested" and not meta.get("deletionTimestamp")
+                and status.get("phase") == "Ready" and meta.get("generation") is not None
+                and status.get("observedGeneration") == meta["generation"]
+                and access.get("project") == tenant and access.get("credentialVerified") is True
+                and isinstance(reference, str) and reference.startswith(f"credential://harbor/{tenant}/")):
+            refs.append(reference)
+    if len(refs) != 1:
+        raise PermissionError("one verified tenant registry robot is required")
+    return refs[0]
+
+
+def verify_image_policy(tenant, image, namespace):
     if not IMAGE_POLICY_URL or not IMAGE_POLICY_TOKEN:
         raise PermissionError("image policy verifier is unavailable")
-    request = urllib.request.Request(IMAGE_POLICY_URL + "/v1/verify", data=json.dumps({"imageDigest": image}).encode(), method="POST", headers={"Authorization": f"Bearer {IMAGE_POLICY_TOKEN}", "Content-Type": "application/json", "Accept": "application/json"})
+    payload = {"tenant": tenant, "imageDigest": image, "credentialRef": registry_verification_ref(tenant, namespace)}
+    request = urllib.request.Request(IMAGE_POLICY_URL + "/v1/images/verify", data=json.dumps(payload).encode(), method="POST", headers={"Authorization": f"Bearer {IMAGE_POLICY_TOKEN}", "Content-Type": "application/json", "Accept": "application/json"})
     request.headers.update(observation.headers())
     try:
-        with urllib.request.urlopen(request, timeout=10) as response:
+        with urllib.request.urlopen(request, timeout=20) as response:
             result = json.load(response)
-    except (urllib.error.URLError, ValueError) as exc:
+    except (OSError, ValueError) as exc:
         raise PermissionError("image policy verification failed") from exc
-    policy = {key: bool(result.get(key)) for key in ("digestVerified", "signatureVerified", "scanPassed", "sbomPresent", "provenancePresent")}
+    if not isinstance(result, dict) or result.get("verifiedImageDigest") != image:
+        raise PermissionError("image verifier returned a different digest")
+    policy = {key: result.get(key) is True for key in ("signatureVerified", "scanPassed", "sbomPresent", "provenancePresent")}
     if not all(policy.values()):
         raise PermissionError("image signature, scan, SBOM and provenance are required")
-    return {"verifiedImageDigest": image, **policy}
+    return {"verifiedImageDigest": image, "digestVerified": True, **policy}
 
 
 def claim_ready(claim, namespace):
@@ -1115,7 +1187,7 @@ def reconcile_claim(claim):
     meta, spec = claim["metadata"], claim["spec"]
     namespace = meta["namespace"]
     existing = claim.get("status", {})
-    normalized = normalize_claim(claim, authenticated_tenant=spec["tenantRef"], harbor_project=harbor_project(spec["tenantRef"]))
+    normalized = normalize_stored_claim(claim, authenticated_tenant=spec["tenantRef"], harbor_project=harbor_project(spec["tenantRef"]))
     if normalized["spec"]["parameters"] != spec["parameters"]:
         raise ContractError("claim must contain the controller-normalized parameters")
     expires_at = existing.get("expiresAt")
@@ -1135,7 +1207,7 @@ def reconcile_claim(claim):
     validate_volume_mounts(normalized, namespace)
     image_policy = existing.get("imagePolicy", {})
     if spec["capability"] == "compute.workload.v1" and image_policy.get("verifiedImageDigest") != spec["parameters"]["imageDigest"]:
-        image_policy = verify_image_policy(spec["parameters"]["imageDigest"])
+        image_policy = verify_image_policy(spec["tenantRef"], spec["parameters"]["imageDigest"], namespace)
     pull_secret = image_pull_secret(spec["tenantRef"]) if spec["capability"] == "compute.workload.v1" else "tenant-harbor-pull"
     for resource in render_resources(claim, namespace, pull_secret):
         kube().apply(resource)
@@ -1509,7 +1581,7 @@ class Handler(BaseHTTPRequestHandler):
                     adapter, access_unit = {
                         "registry.harbor.v1": ("harbor-project-rbac", "ProjectMembershipRobot"),
                         "observability.grafana.v1": ("grafana-access", "OrganizationFolderDatasourceGrant"),
-                        "database.postgresql.shared.v1": ("pigsty-postgresql-adoption", "DatabaseAdministrationCapability"),
+                        "database.postgresql.shared.v1": postgresql_access(tenant, name),
                         "ai.model-gateway.v1": ("litellm-team-policy", "VirtualKeyTeamModelPolicy"),
                         "collaboration.stalwart.v1": ("stalwart-account", "OrganizationUserMailbox"),
                         "sandbox.runtime.v1": ("cubesandbox-runtime", "SandboxRuntimePool"),
@@ -1600,7 +1672,7 @@ class Handler(BaseHTTPRequestHandler):
                 validate_volume_mounts(normalized, namespace)
                 image_policy = {}
                 if normalized["spec"]["capability"] == "compute.workload.v1":
-                    image_policy = verify_image_policy(normalized["spec"]["parameters"]["imageDigest"])
+                    image_policy = verify_image_policy(tenant, normalized["spec"]["parameters"]["imageDigest"], namespace)
                 normalized["metadata"]["namespace"] = namespace
                 normalized["metadata"]["labels"] = {"tenancy.re8ch.com/tenant": tenant, "birfucate.re8ch.com/metered": "true"}
                 normalized["spec"]["desiredState"] = "Active"
@@ -1649,14 +1721,14 @@ class Handler(BaseHTTPRequestHandler):
                 project = harbor_project(tenant)
                 proposed = validate_update(current, body["claim"], authenticated_tenant=tenant, harbor_project=project)
                 require_tenant_grant(tenant, proposed["spec"]["capability"])
-                result = plan(proposed, authenticated_tenant=tenant, harbor_project=project)
+                result = plan(body["claim"], authenticated_tenant=tenant, harbor_project=project)
                 if not hmac.compare_digest(str(body.get("claimHash", "")), result["claimHash"]):
                     raise PermissionError("claimHash does not match the normalized claim")
                 enforce_quota(tenant, proposed, name)
                 validate_volume_mounts(proposed, namespace)
                 image_policy = current.get("status", {}).get("imagePolicy", {})
                 if proposed["spec"]["capability"] == "compute.workload.v1" and proposed["spec"]["parameters"]["imageDigest"] != current["spec"]["parameters"]["imageDigest"]:
-                    image_policy = verify_image_policy(proposed["spec"]["parameters"]["imageDigest"])
+                    image_policy = verify_image_policy(tenant, proposed["spec"]["parameters"]["imageDigest"], namespace)
                 value = kube().patch("tenantresourceclaims", name, {"metadata": {"annotations": annotations}, "spec": proposed["spec"]}, namespace)
                 kube().patch_status("tenantresourceclaims", name, {**current.get("status", {}), "phase": "Updating", "claimHash": result["claimHash"], "imagePolicy": image_policy}, namespace)
             self.send_json(200, value)
@@ -1702,6 +1774,9 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     observation.initialize("tenant-control")
     KUBE = Kubernetes()
+    if os.getenv("EIGHTI_INVOCATION_TLS_DIR"):
+        import eighti_invocation
+        eighti_invocation.start(invocation_issuer)
     threading.Thread(target=tenant_snapshot_loop, daemon=True).start()
     threading.Thread(target=reconcile_loop, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

@@ -12,7 +12,6 @@ spec:
     context:
       - AGENTS.md
       - catalogs/_shared/backend-platform-context.md
-      - catalogs/*/modules/*/MEMORY.md
   surfaces:
     wiki:
       repository: re8ch/service-backend.wiki.git

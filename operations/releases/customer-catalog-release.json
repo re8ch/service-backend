@@ -1,0 +1,6 @@
+{
+  "issue": 5705,
+  "target": "ghcr.io/biziops/catalog@sha256:bfc675e829bc95b081bd5ebef36a84a7f9df1a2b419e5ffaef084bcf036dbb0c",
+  "rollback": "ghcr.io/biziops/catalog@sha256:746ae623c94aacde71aaf4404b633c2a18cde21f2da8d01fc723a30aecc5bab7",
+  "previousGuard": "sha256:59ae83ecaac563dcc2b6d1d41fe6e9aacc4f14ae422661d97dc57a939ea9a85c"
+}

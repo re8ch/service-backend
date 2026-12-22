@@ -75,6 +75,9 @@ class FakePigsty:
     def verify_database(self, database):
         self.calls.append(("verify_database", database))
 
+    def ensure_service(self, database, role, password):
+        self.ensure(database, role, password, [])
+
     def login(self, role, enabled):
         self.calls.append(("login", role, enabled))
 
@@ -272,3 +275,124 @@ def test_provider_is_not_an_mcp_server_or_catalog_registrant():
     assert "postgresql_provider_status" not in source
     assert "def register(" not in source
     assert 'self.path in {"/livez", "/readyz"}' in source
+
+
+def test_query_target_is_bound_to_service_and_current_generation():
+    import hashlib
+    import pytest
+    ref = "acme/demo/orders"
+    item = instance(name="db-" + hashlib.sha256(ref.encode()).hexdigest()[:32])
+    kube = FakeKube()
+    provider.reconcile(kube, item, FakePigsty)
+    item["status"] = kube.status
+    kube.list = lambda _: [item]
+    assert provider.query_target(kube, "acme", ref)[:2] == provider.database_identity(
+        "acme", item["metadata"]["name"], item["metadata"]["uid"])
+    with pytest.raises(PermissionError):
+        provider.query_target(kube, "other", ref)
+    with pytest.raises(ValueError):
+        provider.query_target(kube, "acme", "acme/demo/other")
+    item["metadata"]["generation"] += 1
+    with pytest.raises(PermissionError):
+        provider.query_target(kube, "acme", ref)
+
+
+def test_personal_database_quota_and_usage():
+    import pytest
+    owner = "personal-11111111-1111-1111-1111-111111111111"
+    kube = FakeKube()
+    first = instance(owner, parameters={"storageGiB": 1})
+    first["metadata"]["creationTimestamp"] = "2026-01-01"
+    second = instance(owner, "another", parameters={"storageGiB": 1})
+    second["metadata"].update(creationTimestamp="2026-01-02", uid="uid-456")
+    kube.list = lambda _: [second, first]
+    with pytest.raises(PermissionError, match="1 GiB"):
+        provider.reconcile(kube, instance(owner), FakePigsty)
+    with pytest.raises(PermissionError, match="one active"):
+        provider.reconcile(kube, second, FakePigsty)
+
+    class Metered(FakePigsty):
+        def personal_usage(self, database, role):
+            return 1 << 30
+
+    provider.reconcile(kube, first, Metered)
+    access = kube.status["access"]
+    assert access["quotaExceeded"] and access["usageBytes"] == access["quotaBytes"] == 1 << 30
+    assert access["connectionLimit"] == 4
+
+
+def test_service_query_statement_scope():
+    import pytest
+    pytest.importorskip("pglast")
+    assert provider.query_kind("create table app(id int)") == "CreateStmt"
+    assert provider.query_kind("select count(*) from app") == "SelectStmt"
+    for stmt in ("alter role app password 'x'", "select 1; select 2", "do $$begin end$$",
+                 "select * from pg_catalog.pg_roles", "select pg_sleep(1)", "drop database app"):
+        with pytest.raises((PermissionError, ValueError)):
+            provider.query_kind(stmt)
+
+
+def test_public_metadata_is_scoped_to_simple_reads():
+    import pytest
+    pytest.importorskip("pglast")
+    for sql in (
+        "SELECT table_name,column_name FROM information_schema.columns WHERE table_schema='public' ORDER BY table_name,ordinal_position",
+        "select table_name from information_schema.tables where table_schema='public'",
+        "select data_type from information_schema.columns where table_schema='public' and table_name='demo'",
+    ):
+        assert provider.query_kind(sql) == "SelectStmt"
+    for sql in (
+        "select table_name from information_schema.tables",
+        "select table_name from information_schema.tables where table_schema='private'",
+        "select table_name from information_schema.tables where table_schema='public' or true",
+        "select table_name from information_schema.tables as t(table_schema) where table_schema='public'",
+        "select table_name from information_schema.views where table_schema='public'",
+        "select (select rolname from pg_catalog.pg_roles) from information_schema.tables where table_schema='public'",
+        "select table_name from information_schema.tables where table_schema='public' for update",
+        "delete from information_schema.tables where table_schema='public'",
+    ):
+        with pytest.raises(PermissionError):
+            provider.query_kind(sql)
+
+
+def test_public_metadata_on_disposable_postgres(tmp_path, monkeypatch):
+    import os
+    import shutil
+    import subprocess
+    import pytest
+    pytest.importorskip("pglast")
+    pytest.importorskip("psycopg")
+    if os.geteuid() == 0 or not all(shutil.which(name) for name in ("initdb", "pg_ctl", "createuser")):
+        pytest.skip("requires local non-root PostgreSQL tools")
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="dbtest-", dir="/tmp") as sock:
+        monkeypatch.setenv("PGHOST", sock)
+        monkeypatch.setenv("PGPORT", "55172")
+        monkeypatch.setenv("PIGSTY_PRIMARY_HOST", sock)
+        monkeypatch.setenv("PIGSTY_PRIMARY_PORT", "55172")
+        db = str(tmp_path / "db")
+        subprocess.run(["initdb", "-D", db, "-U", "postgres", "-A", "trust", "--no-locale", "-E", "UTF8"], check=True)
+        subprocess.run(["pg_ctl", "-D", db, "-l", str(tmp_path / "log"), "-o",
+                        f"-c listen_addresses='' -k {sock} -p 55172", "-w", "start"], check=True)
+        try:
+            subprocess.run(["createuser", "-U", "postgres", "-h", sock, "-p", "55172", "-d", "-r", "provision"], check=True)
+            pigsty = provider.Pigsty.__new__(provider.Pigsty)
+            pigsty.host, pigsty.port, pigsty.user, pigsty.password = sock, "55172", "provision", ""
+            pigsty.ensure_service("sample", "app", "test")
+            target = ("sample", "app", "test", 2**30)
+            provider.run_query(target, "create table demo(id int, label text)")
+            with pigsty.connect("sample") as conn:
+                conn.execute("create schema hidden")
+                conn.execute("create table hidden.other(id int)")
+                conn.execute("grant usage on schema hidden to app")
+                conn.execute("grant select on hidden.other to app")
+            for view, projection, order, expected in [
+                ("tables", "table_name", "table_name", [["demo"]]),
+                ("columns", "table_name,column_name", "table_name,ordinal_position", [["demo", "id"], ["demo", "label"]]),
+            ]:
+                sql = f"SELECT {projection} FROM information_schema.{view} WHERE table_schema='public' ORDER BY {order}"
+                assert json.loads(provider.run_query(target, sql))["rows"] == expected
+                with pytest.raises(PermissionError):
+                    provider.run_query(target, sql.replace("'public'", "'hidden'"))
+        finally:
+            subprocess.run(["pg_ctl", "-D", db, "-m", "fast", "-w", "stop"], check=True)

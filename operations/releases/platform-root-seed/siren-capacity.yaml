@@ -1,0 +1,48 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: siren-capacity
+  namespace: scheduling-system
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - penrose-controller
+  verbs:
+  - get
+  - patch
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - penrose-controller-source-g84b7f4526
+  - ssa-state-siren-capacity
+  verbs:
+  - get
+  - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: siren-capacity
+  namespace: scheduling-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: siren-capacity
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:scheduling
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-state-siren-capacity
+  namespace: scheduling-system
+  labels:
+    delivery.re8ch.com/state: accepted
+    delivery.re8ch.com/authority-domain: scheduling

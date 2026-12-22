@@ -206,3 +206,23 @@ def test_exact_manager_schema_exception_cannot_be_used_by_other_contracts(tmp_pa
         with pytest.raises(ValueError,match='descriptor'):h.prepare(e,base(),'b'*40)
         return
     with pytest.raises(Exception):validate_schema(c,'release-contract.schema.json')
+
+
+def test_penrose_authentication_denies_changed_baseline_and_owner(monkeypatch):
+    profile = h.SCHEDULING_PROFILE
+    fake = Fake()
+    cm = fake.live[h.NAME]
+    cm['metadata']['uid'] = h.IMMUTABLE_CM_UID
+    cm['metadata']['annotations'][h.ANNOTATION] = h.SCHEDULING_REVISION
+    for field in cm['metadata']['managedFields']:
+        field['manager'] = 'strata-storage-invitation'
+    args = (fake, {**base(), 'profile': profile}, 'b'*40, profile)
+    with pytest.raises(ValueError, match='exact accepted customer baseline'):
+        h.prepare(*args)
+    monkeypatch.setattr(h, 'SCHEDULING_BASELINE', digest(cm['data'][h.KEY].encode()))
+    plan = h.prepare(*args)
+    assert plan['authenticationHandoff']['source']['desiredDataDigest'] == h.SCHEDULING_DIGEST
+    cm['metadata']['managedFields'][0]['manager'] = 'other'
+    with pytest.raises(ValueError, match='owners'):
+        h.prepare(*args)
+    assert not fake.writes

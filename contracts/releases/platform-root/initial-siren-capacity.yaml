@@ -1,0 +1,45 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-siren-capacity
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: scheduling-system
+  source:
+    renderer: kustomize
+    revision: sha256:1970182e1420e0b7575d1c2963a5050067affe06c3071d54c8836ba4bba5051d
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/siren-capacity.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-siren-capacity
+    resources:
+    - core/ConfigMap
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - siren-capacity
+    - ssa-state-platform-root-initial-siren-capacity
+    - ssa-state-siren-capacity
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:fc590297f507a080215dd738cc6d3d6dd172cd38798a5beed8da15e3ae45fc7b
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

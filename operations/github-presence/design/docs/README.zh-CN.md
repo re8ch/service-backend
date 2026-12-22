@@ -17,7 +17,6 @@ Wiki 页面用上 GitHub 能渲染的所有图表、表格和提示块；Discuss
 flowchart LR
   src["re8ch/service-backend<br/>operations/github-presence/design"] -->|github-presence content| org["&lt;org&gt;/.github<br/>docs/design + DISCUSSION_TEMPLATE"]
   org -->|组织默认社区文件| repo["所有没有自带模板的仓库"]
-  src -->|agent-rules-sync| agents["每个仓库的<br/>AGENTS.md / CLAUDE.md"]
   repo --> wiki["Wiki"] & disc["Discussions"]
   wiki -->|build-live| site["品牌官网"]
   disc -->|白名单分类| site
@@ -31,7 +30,6 @@ flowchart LR
   写入 `docs/design/` 和 `.github/DISCUSSION_TEMPLATE/`，CI 绿后由 agent-merge-broker 合并。
 - `<org>/.github` 里的 Discussion 表单是 GitHub 的组织级默认值：
   自己没有 `.github/DISCUSSION_TEMPLATE/` 的仓库都会使用它们。
-- 每个仓库的智能体通过 `AGENTS.md` 里受管的 agent-operating-rules 段落读到这些规范。
 
 ## 一致性检查
 

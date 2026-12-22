@@ -26,11 +26,19 @@ def test_deployment_is_hardened_and_has_private_network_denies():
     deployment = rendered[0]
     container = deployment["spec"]["template"]["spec"]["containers"][0]
     assert deployment["kind"] == "Deployment"
+    assert "restartPolicy" not in deployment["spec"]["template"]["spec"]
     assert container["securityContext"]["capabilities"]["drop"] == ["ALL"]
     assert deployment["spec"]["template"]["spec"]["automountServiceAccountToken"] is False
     assert deployment["spec"]["template"]["spec"]["serviceAccountName"] == "tenant-workload"
     policy = rendered[1]
     assert "10.0.0.0/8" in policy["spec"]["egress"][1]["to"][0]["ipBlock"]["except"]
+
+
+def test_job_leaves_retries_to_the_job_controller():
+    job = claims.render_resources(claim(kind="Job"), "acme-runtime")[0]
+    assert job["kind"] == "Job"
+    assert job["spec"]["template"]["spec"]["restartPolicy"] == "Never"
+    assert job["spec"]["backoffLimit"] == 1
 
 
 def test_public_exposure_has_deterministic_anonymous_route():

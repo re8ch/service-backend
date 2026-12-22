@@ -30,14 +30,15 @@ spec:
     objectNames:
     - node-reservation-profiles
     - penrose-controller
-    - penrose-controller-source-52879hc8gk
+    - penrose-controller-source-g84b7f4526
     allowClusterScoped: false
     forceConflictObjects:
     - apps/Deployment/scheduling-system/penrose-controller
+    - core/ConfigMap/scheduling-system/penrose-controller-source-g84b7f4526
   inventory:
-    digest: sha256:2aff912dc174eadc040e30bcae585aaad9d5c894fdb3c2bbcc245d1fdd0d4b2d
+    digest: sha256:316a6a192e1b7fa53ac78e894641fc43c8d1b6d602686eccf3e73b65de1165dc
   lifecycle:
-    prune: true
+    prune: false
     healthTimeoutSeconds: 300
     protectedKinds:
     - Namespace
@@ -45,9 +46,4 @@ spec:
     - PersistentVolume
     - PersistentVolumeClaim
     - StorageClass
-    deletionAllowlist:
-    - apps/Deployment/scheduling-system/penrose-controller
-    - core/ConfigMap/scheduling-system/node-reservation-profiles
-    - core/ConfigMap/scheduling-system/penrose-controller-source-52879hc8gk
-    - core/ServiceAccount/scheduling-system/penrose-controller
-    - policy/PodDisruptionBudget/scheduling-system/penrose-controller
+    deletionAllowlist: []

@@ -21,7 +21,7 @@ def test_fixed_initial_profile_roundtrip(profile, tmp_path):
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-siren-placement','initial-catalog-image-guard-r5','initial-catalog-image-guard','initial-pillars-identity','initial-personal-network','initial-personal-database','initial-receipt-namespace','initial-workload-executor-access','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -115,8 +115,11 @@ def test_cli_creates_fixed_pull_output_before_transport(monkeypatch, tmp_path, c
     assert json.loads(capsys.readouterr().out)['outcome'] == 'planned'
 
 
-@pytest.mark.parametrize('profile', ['initial-projection-consumer','initial-projection-controller','initial-broker-network'])
-@pytest.mark.parametrize('mutation', [None, 'blocked', 'suspended', 'payloadDigest', 'inventoryDigest', 'clusterRef', 'releaseId', 'acceptedDigest', 'bundleReference','brokerUID','brokerBinding'])
+@pytest.mark.parametrize('profile,mutation', [
+    (profile, mutation)
+    for profile in ['initial-projection-consumer','initial-projection-controller','initial-broker-network']
+    for mutation in [None, 'blocked', 'suspended', 'payloadDigest', 'inventoryDigest', 'clusterRef', 'releaseId', 'acceptedDigest', 'bundleReference','brokerUID','brokerBinding']
+] + [(initial.PILLARS, None), (initial.CATALOG_IMAGE, None), (initial.CATALOG_GUARD, None)])
 def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tmp_path, mutation, profile):
     if mutation in {'brokerUID','brokerBinding'} and profile!='initial-broker-network':
         pytest.skip('broker-specific durable identity')
@@ -132,6 +135,8 @@ def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tm
         def command(self, argv, stdin=None, timeout=60):
             if argv[1] == 'get':
                 kind, name = argv[2:4]
+                if kind == "tenants.tenancy.re8ch.com":
+                    kind = "Tenant"
                 found = next((value for value in live.values() if value['kind'].lower() == kind.split('.')[0].lower() and value['metadata']['name'] == name), None)
                 if found is None and '--ignore-not-found' in argv:
                     return SimpleNamespace(stdout='')
@@ -139,8 +144,11 @@ def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tm
                 if any(arg.startswith('jsonpath=') for arg in argv):
                     return SimpleNamespace(stdout=found['metadata']['uid']+' '+found['metadata']['resourceVersion'],returncode=0)
                 return SimpleNamespace(stdout=json.dumps(found), returncode=0)
-            if argv[1] == 'apply':
+            if argv[1] == ('create' if profile in {initial.PILLARS, initial.CATALOG_IMAGE, initial.CATALOG_GUARD} else 'apply'):
                 desired = json.loads(stdin)
+                if profile in {initial.PILLARS, initial.CATALOG_IMAGE, initial.CATALOG_GUARD}:
+                    assert object_identity(desired) not in live
+                    assert '--force-conflicts' not in argv
                 if desired['kind']=='NetworkPolicy':
                     assert desired['metadata']['uid']=='fixed-uid' and desired['metadata']['resourceVersion']=='1'
                     assert '--force-conflicts' in argv
@@ -163,6 +171,9 @@ def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tm
     args = (profile,'sha256:'+'a'*64,'a'*40,'1','issue://re8ch/service-backend/4140','audit://window',artifact,'sha256:reviewed')
     first = initial.execute(*args,executor=executor)
     assert first['outcome'] == 'applied' and first['consumerVerified'] is False
+    if profile in {initial.PILLARS, initial.CATALOG_IMAGE, initial.CATALOG_GUARD}:
+        assert writes == [object_identity(obj) for obj in initial.objects(profile)] + ['state']
+        return
     state = json.loads(next(v for v in live.values() if v['kind']=='ConfigMap' and 'accepted-state.json' in v.get('data',{}))['data']['accepted-state.json'])
     assert 'healthyDigest' not in state
     assert state['acceptedDigest'] == state['appliedDigest'] == args[1]
@@ -330,3 +341,693 @@ def test_installation_verifier_has_no_operator_or_issuance_rights():
                                     'name': 'biziops-installation-reviewer'}]
     assert binding['roleRef'] == {'kind': 'ClusterRole', 'apiGroup': 'rbac.authorization.k8s.io',
                                   'name': by_kind['ClusterRole']['metadata']['name']}
+
+
+@pytest.mark.parametrize('profile,names', [
+    ('initial-tenant-agent-migrations', ['supabase-tenant-agent-directory-v1', 'supabase-tenant-agent-grants-v1']),
+    ('initial-agent-enrollment-access', ['supabase-tenant-agent-enrollment-v1']),
+    ('initial-node-device-access', ['supabase-identity-node-device-v1']),
+    ('initial-centurion-retire-access', ['supabase-centurion-retire-v1']),
+    ('initial-agent-key-access', ['supabase-tenant-agent-key-v1']),
+])
+def test_customer_migration_grant_is_bounded(monkeypatch, profile, names):
+    docs = {doc['kind']: doc for doc in initial.objects(profile)}
+    assert set(docs) == {'Role', 'RoleBinding', 'ConfigMap'}
+    assert all(d['metadata']['namespace'] == 'supabase-identity' for d in docs.values())
+    assert docs['RoleBinding']['subjects'] == [{
+        'kind': 'Group', 'apiGroup': 'rbac.authorization.k8s.io',
+        'name': 're8ch:release-executor:identity-access'}]
+    assert docs['RoleBinding']['roleRef']['name'] == docs['Role']['metadata']['name']
+    assert docs['Role']['rules'] == [
+        {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch'],
+         'resourceNames': names}
+        for group, resource in [('', 'configmaps'), ('batch', 'jobs')]]
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
+    docs['Role']['rules'][0]['verbs'].append('delete')
+    monkeypatch.setattr(initial.yaml, 'safe_load_all', lambda _: [docs['Role'], docs['RoleBinding']])
+    with pytest.raises(ValueError, match='approved scope'):
+        initial.objects(profile)
+
+
+@pytest.mark.parametrize('profile,namespace,resource_names', [
+    ('initial-oauth-client-repair', 'supabase-identity', ['supabase-oauth-client-type-v1']),
+    ('initial-agent-channel-access', 'supabase-identity', ['supabase-tenant-agent-channel-v1']),
+    ('initial-catalog-approval-access', 'supabase-pg-re8ch', ['billing-catalog-approval-v1']),
+    ('initial-catalog-invocation-access', 'supabase-pg-re8ch', ['billing-catalog-invocation-v1']),
+    ('initial-catalog-native-mcp-access', 'supabase-pg-re8ch', ['billing-catalog-native-mcp-v1']),
+    ('initial-eighti-catalog-supplier-access', 'supabase-pg-re8ch', ['billing-catalog-publication-v1', 'billing-eighti-services-v1']),
+    ('initial-eighti-openapi-access', 'supabase-pg-re8ch', ['billing-catalog-direct-v1','billing-catalog-openapi-grant-v1']),
+    ('initial-eighti-metered-access', 'supabase-pg-re8ch', ['billing-eighti-resolver-v2', 'billing-eighti-subscription-v1']),
+    ('initial-eighti-resolver-access', 'supabase-pg-re8ch', ['billing-eighti-resolver-v1', 'billing-eighti-read-v1', 'billing-eighti-confirm-v1', 'billing-eighti-health-v1']),
+    ('initial-harbor-dispatch-access', 'supabase-identity', ['supabase-harbor-membership-v4']),
+    ('initial-harbor-session-access', 'supabase-identity', ['supabase-harbor-membership-v3']),
+    ('initial-harbor-review-access', 'supabase-identity', ['supabase-harbor-membership-v2']),
+    ('initial-harbor-membership-access', 'supabase-identity', ['supabase-harbor-membership-v1']),
+    ('initial-eighti-publish-access', 'supabase-pg-re8ch', ['billing-catalog-eighti-meta-v1', 'billing-catalog-provider-v1', 'billing-eighti-meta-v1']),
+    ('initial-eighti-install-access', 'supabase-pg-re8ch', ['billing-eighti-install-v1']),
+    ('initial-eighti-inbox-v1-access', 'supabase-pg-re8ch', ['billing-eighti-inbox-v1']),
+    ('initial-eighti-install-v2-access', 'supabase-pg-re8ch', ['billing-eighti-install-v2']),
+    ('initial-billing-provider-access', 'supabase-pg-re8ch', ['billing-catalog-provider-v1', 'billing-eighti-meta-v1']),
+])
+def test_migration_grant_is_bounded(monkeypatch, profile, namespace, resource_names):
+    docs = {doc['kind']: doc for doc in initial.objects(profile)}
+    assert set(docs) == {'Role', 'RoleBinding', 'ConfigMap'}
+    assert all(d['metadata']['namespace'] == namespace for d in docs.values())
+    assert docs['RoleBinding']['subjects'] == [{
+        'kind': 'Group', 'apiGroup': 'rbac.authorization.k8s.io',
+        'name': 're8ch:release-executor:identity-access'}]
+    assert docs['RoleBinding']['roleRef']['name'] == docs['Role']['metadata']['name']
+    assert docs['Role']['rules'] == [
+        {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch', 'create'] if profile in {'initial-eighti-inbox-v1-access','initial-eighti-install-v2-access','initial-eighti-install-access','initial-eighti-publish-access','initial-catalog-approval-access','initial-catalog-invocation-access','initial-catalog-native-mcp-access','initial-eighti-catalog-supplier-access','initial-eighti-openapi-access','initial-eighti-metered-access','initial-eighti-resolver-access','initial-harbor-dispatch-access','initial-harbor-session-access','initial-harbor-review-access','initial-harbor-membership-access'} else ['get', 'patch'],
+         'resourceNames': resource_names}
+        for group, resource in [('', 'configmaps'), ('batch', 'jobs')]]
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
+    docs['Role']['rules'][0]['verbs'].append('delete')
+    monkeypatch.setattr(initial.yaml, 'safe_load_all', lambda _: [docs['Role'], docs['RoleBinding']])
+    with pytest.raises(ValueError, match='approved scope'):
+        initial.objects(profile)
+
+
+def test_receipt_writer_requires_live_restricted_admission():
+    live = {d['kind']: d for d in initial.objects('initial-receipt-namespace') if d['kind'] != 'ConfigMap'}
+    for kind, doc in live.items():
+        doc['metadata']['uid'] = kind
+    live['Namespace']['status'] = {'phase': 'Active'}
+    policy = live['ValidatingAdmissionPolicy']['spec']
+    policy['matchConstraints'].update(matchPolicy='Equivalent', namespaceSelector={}, objectSelector={})
+    executor = SimpleNamespace(command=lambda cmd: SimpleNamespace(stdout=json.dumps(live[cmd[2]])))
+    assert initial.receipt_boundary(executor) == {kind: kind for kind in live}
+    policy['matchConstraints']['objectSelector'] = {'matchLabels': {'optional': 'true'}}
+    with pytest.raises(ValueError, match='admission policy differs'):
+        initial.receipt_boundary(executor)
+    assert initial.contract('initial-receipt-writer')['spec']['authorization']['forceConflictObjects'] == []
+
+
+def test_receiver_membership_is_read_replica_only(monkeypatch):
+    profile = 'initial-receiver-membership'
+    policy, = [d for d in initial.objects(profile) if d['kind'] != 'ConfigMap']
+    assert policy['kind'] == 'CiliumNetworkPolicy'
+    assert policy['spec'] == {
+        'endpointSelector': {'matchLabels': {'app': 'session-custody'}},
+        'egress': [{'toEndpoints': [{'matchLabels': {
+            'k8s:io.kubernetes.pod.namespace': 'supabase-identity',
+            'k8s:app.kubernetes.io/component': 'rest-ro'}}],
+            'toPorts': [{'ports': [{'port': '3000', 'protocol': 'TCP'}]}]}]}
+    policy['spec']['egress'][0]['toEndpoints'] = [{}]
+    monkeypatch.setattr(initial.yaml, 'safe_load_all', lambda _: [policy])
+    with pytest.raises(ValueError, match='approved scope'):
+        initial.objects(profile)
+
+
+def test_invocation_rest_delivery_is_limited_to_named_objects():
+    profile = 'initial-invocation-rest-access'
+    docs = {doc['kind']: doc for doc in initial.objects(profile)}
+    assert all(d['metadata']['namespace'] == 'supabase-billing' for d in docs.values())
+    assert docs['Role']['rules'] == [
+        {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch'],
+         'resourceNames': [name]}
+        for group, resource, name in [
+            ('apps', 'deployments', 'billing-invocation-rest'),
+            ('', 'services', 'supabase-billing-rest-rw'),
+            ('networking.k8s.io', 'networkpolicies', 'billing-invocation-rest')]]
+    assert docs['RoleBinding']['subjects'] == [{
+        'kind': 'Group', 'apiGroup': 'rbac.authorization.k8s.io',
+        'name': 're8ch:release-executor:identity-access'}]
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
+
+
+def test_pillars_requires_own_approval_and_never_adopts(tmp_path):
+    profile = initial.PILLARS
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5438'
+    with pytest.raises(ValueError, match='owner approval'):
+        initial.prepare(profile, 'sha256:'+'a'*64, 'a'*40, '1',
+                        'issue://re8ch/service-backend/4140', 'audit://test', tmp_path, None)
+    spec = initial.contract(profile)['spec']
+    assert spec['authorization']['forceConflictObjects'] == []
+    assert set(spec['authorization']['resources']) == {
+        'core/ConfigMap', 'core/Namespace', 'tenancy.re8ch.com/Tenant'}
+    calls = []
+    class Race(initial.Executor):
+        def command(self, argv, stdin=None, timeout=60):
+            calls.append(argv)
+            assert argv[:2] == ['kubectl', 'create']
+            raise RuntimeError('AlreadyExists')
+
+    executor = Race()
+    executor.initial_profile = profile
+    executor.create_only_expected = {initial.object_identity(obj): obj for obj in initial.objects(profile)}
+    tenant = next(obj for obj in initial.objects(profile) if obj['kind'] == 'Tenant')
+    manager = spec['authorization']['fieldManager']
+    changed = copy.deepcopy(tenant)
+    changed['spec']['grants'] = [{'name': 'host-db'}]
+    with pytest.raises(ValueError, match='create-only'):
+        executor.apply([changed], manager, False)
+    with pytest.raises(ValueError, match='create-only'):
+        executor.apply([tenant], manager, False, {'anything'})
+    assert not calls
+    with pytest.raises(RuntimeError, match='AlreadyExists'):
+        executor.apply([tenant], manager, False)
+    assert len(calls) == 1
+
+
+def test_customer_catalog_exact_permissions_and_approval():
+    profile = initial.CATALOG_IMAGE
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5460'
+    spec = initial.contract(profile)['spec']
+    assert spec['authorization']['forceConflictObjects'] == []
+    assert not spec['authorization']['allowClusterScoped']
+    docs = initial.objects(profile)
+    assert {d['metadata']['namespace'] for d in docs} == {'payments'}
+    role, = [d for d in docs if d['kind'] == 'Role']
+    assert role['rules'] == [
+        {'apiGroups': ['apps'], 'resources': ['deployments'],
+         'verbs': ['get','patch'], 'resourceNames': ['re8ch-catalog']},
+        {'apiGroups': [''], 'resources': ['configmaps'],
+         'verbs': ['get','patch'], 'resourceNames': ['ssa-state-main-commerce-billing-customer-catalog']},
+    ]
+    binding, = [d for d in docs if d['kind'] == 'RoleBinding']
+    assert binding['roleRef']['name'] == role['metadata']['name']
+    assert binding['subjects'] == [{'kind': 'Group', 'apiGroup':'rbac.authorization.k8s.io',
+                                    'name': 're8ch:release-executor:commerce-billing'}]
+
+
+def test_catalog_access_requires_matching_checked_admission():
+    items = {d['kind']: d for d in initial.objects(initial.CATALOG_GUARD)}
+    policy = items['ValidatingAdmissionPolicy']
+    binding = items['ValidatingAdmissionPolicyBinding']
+    policy['metadata']['generation'] = 1
+    policy['status'] = {'observedGeneration': 1, 'typeChecking': {}}
+
+    class ReadOnly:
+        def command(self, argv):
+            assert argv[:2] == ['kubectl', 'get']
+            return SimpleNamespace(stdout=json.dumps(items[argv[2]]))
+
+    initial.verify_catalog_guard(ReadOnly())
+    policy['status']['typeChecking']['expressionWarnings'] = ['invalid']
+    with pytest.raises(ValueError, match='type check'):
+        initial.verify_catalog_guard(ReadOnly())
+    policy['status']['typeChecking'] = {}
+    binding['spec']['validationActions'] = ['Audit']
+    with pytest.raises(ValueError, match='altered'):
+        initial.verify_catalog_guard(ReadOnly())
+
+
+def test_catalog_guard_upgrade_is_existing_only_and_rejects_drift():
+    profile = initial.GUARD_UPGRADE
+    auth = initial.contract(profile)['spec']['authorization']
+    assert auth['forceConflictObjects'] == [initial.GUARD_ID]
+    assert initial.EXACT_APPROVALS[profile] == initial.CATALOG_APPROVAL
+    docs = {d['kind']:d for d in initial.objects(initial.CATALOG_GUARD)}
+    policy = docs['ValidatingAdmissionPolicy']
+    policy['metadata'].update(uid='a3e03df4-ac8b-4c7f-b826-e582c4a735e3',resourceVersion='42')
+    binding = docs['ValidatingAdmissionPolicyBinding']
+    binding['metadata']['uid'] = '0f910836-707c-469b-929e-8eb284d5039f'
+    class ReadOnly:
+        def command(self, argv):
+            assert argv[:2] == ['kubectl','get']
+            return SimpleNamespace(stdout=json.dumps(docs[argv[2]]))
+    assert initial.catalog_guard_version(ReadOnly())['resourceVersion'] == '42'
+    binding['spec']['validationActions'] = ['Audit']
+    with pytest.raises(ValueError,match='binding drift'):
+        initial.catalog_guard_version(ReadOnly())
+    binding['spec']['validationActions'] = ['Deny']
+    policy['spec']['validations'].pop()
+    with pytest.raises(ValueError,match='spec drift'):
+        initial.catalog_guard_version(ReadOnly())
+
+
+def test_tenant_workload_identity_has_no_token_or_grants():
+    docs = initial.objects('initial-tenant-workload-account')
+    assert len(docs) == 2
+    account, = (obj for obj in docs if obj['kind'] == 'ServiceAccount')
+    assert account == {'apiVersion': 'v1', 'kind': 'ServiceAccount',
+                       'metadata': {'name': 'tenant-workload', 'namespace': 're8ch-default'},
+                       'automountServiceAccountToken': False}
+    assert {obj['kind'] for obj in docs} == {'ServiceAccount', 'ConfigMap'}
+
+
+@pytest.mark.parametrize('image', sorted(initial.CATALOG_IMAGES))
+def test_retire_catalog_exact_group_after_verified_delivery(image, monkeypatch):
+    profile = initial.RETIRE_GROUP
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == [initial.RETIRE_ID]
+    assert {initial.object_identity(d) for d in initial.objects(profile)} == {
+        initial.RETIRE_ID, 'core/ConfigMap/payments/ssa-state-platform-root-initial-catalog-group-retire-r2'}
+    assert next(d for d in initial.objects(profile) if d['kind']=='RoleBinding')['subjects'] == []
+    monkeypatch.setattr(initial, 'verify_catalog_guard', lambda executor: None)
+    release = initial.CATALOG_RELEASE
+    artifact = 'sha256:'+'1'*64
+    state = dict(releaseId=release, blocked=False, lastOperationId='abc', appliedDigest=artifact,
+                 acceptedDigest=artifact, inventory=['apps/Deployment/payments/re8ch-catalog'])
+    result = dict(releaseId=release, observedDigest=artifact, operationId='abc',
+                  outcome='applied', application=dict(status='complete'))
+    live = {d['kind']: d for d in initial.objects(initial.CATALOG_IMAGE) if d['kind'] != 'ConfigMap'}
+    live['Role']['metadata']['uid'] = '23ed7405-f444-4e1d-aeb1-9a10a6249ed5'
+    binding = live['RoleBinding']
+    binding['metadata'].update(uid='b24f2b0f-d1ed-4117-bbb8-5099b669840e',resourceVersion='15')
+    live['ConfigMap'] = dict(kind='ConfigMap',metadata=dict(namespace='payments',name='ssa-state-'+release),
+                             data={'accepted-state.json':json.dumps(state),'last-result.json':json.dumps(result)})
+    live['Deployment'] = dict(kind='Deployment',
+        metadata=dict(name='re8ch-catalog',namespace='payments',generation=4,uid='a100e25c-102d-491b-9f02-86f1f6023b76',
+                      annotations={'delivery.re8ch.com/artifact-digest':artifact,'delivery.re8ch.com/release-id':release}),
+        spec=dict(replicas=1,template=dict(spec=dict(containers=[dict(name='catalog',image=image)]))),
+        status=dict(observedGeneration=4,availableReplicas=1,replicas=1,updatedReplicas=1,readyReplicas=1))
+
+    class Reader:
+        def command(self, argv):
+            assert argv[:2] == ['kubectl','get']
+            return SimpleNamespace(stdout=json.dumps(live[argv[2]]))
+
+    reader = Reader()
+    proof = initial.catalog_retirement(reader)
+    binding['subjects'].append(dict(kind='Group',name='extra'))
+    with pytest.raises(ValueError,match='group drift'):
+        initial.catalog_retirement(reader)
+    binding.pop('subjects')
+    with pytest.raises(ValueError,match='group drift'):
+        initial.catalog_retirement(reader)
+    assert initial.catalog_retirement(reader,after=True) == proof
+    live['Deployment']['status']['readyReplicas'] = 0
+    with pytest.raises(ValueError,match='incomplete'):
+        initial.catalog_retirement(reader,after=True)
+    live['Deployment']['status']['readyReplicas'] = 1
+    live['ConfigMap']['data']['accepted-state.json'] = json.dumps(dict(state,blocked=True))
+    with pytest.raises(ValueError,match='receipt'):
+        initial.catalog_retirement(reader,after=True)
+
+
+def test_eighti_invocation_private_transport():
+    profile = 'initial-eighti-invocation-tls'
+    resources = {r['kind']: r for r in initial.objects(profile)}
+    assert set(resources) == {'NetworkPolicy', 'Certificate', 'Service', 'ConfigMap'}
+    service = resources['Service']['spec']
+    assert service['type'] == 'ClusterIP'
+    assert service['selector'] == {'app': 'tenant-control-controller'}
+    assert service['ports'] == [dict(name='https', protocol='TCP', port=19451, targetPort=19451)]
+    cert = resources['Certificate']['spec']
+    assert cert['dnsNames'] == ['eighti-invocation.service.re8ch.com']
+    assert cert['secretName'] == 'eighti-invocation-tls'
+    assert cert['issuerRef']['name'] == 're8ch-service-dns01'
+    policy = resources['NetworkPolicy']['spec']
+    assert policy['podSelector']['matchLabels'] == service['selector']
+    assert policy['ingress'] == [{
+        'from': [{'podSelector': {'matchLabels': {
+            'app.kubernetes.io/name': 'eighti-runtime', 'app.kubernetes.io/part-of': '8i'}}}],
+        'ports': [{'protocol': 'TCP', 'port': 19451}]}]
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5506'
+
+
+def test_certificate_placement_is_create_only_and_does_not_override_webhook():
+    profile = 'initial-certificate-placement'
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5511'
+    resources = {r['kind']: r for r in initial.objects(profile)}
+    assert set(resources) == {'HelmChartConfig', 'ConfigMap'}
+    config = resources['HelmChartConfig']
+    assert config['metadata'] == {'namespace': 'kube-system', 'name': 'cert-manager'}
+    assert set(config['spec']) == {'failurePolicy', 'valuesContent'}
+    assert config['spec']['failurePolicy'] == 'abort'
+    selector = {'kubernetes.io/hostname': 'r640'}
+    assert initial.yaml.safe_load(config['spec']['valuesContent']) == {
+        'nodeSelector': selector, 'cainjector': {'nodeSelector': selector}}
+
+
+def test_invocation_certificate_preserves_owner_and_rejects_new_identity():
+    profile = initial.CERT_ZONE
+    original = next(d for d in initial.objects('initial-eighti-invocation-tls') if d['kind'] == 'Certificate')
+    replacement = next(d for d in initial.objects(profile) if d['kind'] == 'Certificate')
+    original['spec']['dnsNames'] = ['eighti-invocation.re8ch.com']
+    assert original == replacement
+    auth = initial.contract(profile)['spec']['authorization']
+    assert auth['forceConflictObjects'] == []
+    assert auth['fieldManager'] == initial.contract('initial-eighti-invocation-tls')['spec']['authorization']['fieldManager']
+    executor = SimpleNamespace(command=lambda args: SimpleNamespace(stdout=json.dumps(original)))
+    with pytest.raises(ValueError, match='changed or already issued'):
+        initial.invocation_version(executor)
+
+
+def test_eighti_plugin_does_not_replace_shared_endpoint():
+    profile = 'initial-eighti-plugin-route'
+    resources = {r['kind']: r for r in initial.objects(profile)}
+    assert set(resources) == {'HTTPRoute', 'ConfigMap'}
+    route = resources['HTTPRoute']
+    assert route['metadata']['name'] == 'eighti-plugin-mcp'
+    assert route['spec']['hostnames'] == ['tools.service.re8ch.com']
+    assert route['spec']['rules'] == [{
+        'matches': [{'path': {'type': 'Exact', 'value': path}} for path in (
+            '/8iops/mcp', '/.well-known/oauth-protected-resource/8iops/mcp')],
+        'backendRefs': [{'name': 'eighti-runtime', 'port': 8080}]}]
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5509'
+
+
+def test_sponsored_job_private_projection_and_expiry(monkeypatch):
+    module = initial.receipts
+    ref = 'audit://ssh-broker/ssh_' + 'a' * 32 + '/1800000000'
+    monkeypatch.setattr(module.time, 'time', lambda: 1800000001)
+    assert module.window(ref) == 1800000900
+    template = initial.objects(module.PROFILE)
+    secret = next(d for d in template if d['kind'] == 'Secret')
+    job = next(d for d in template if d['kind'] == 'Job')
+    assert secret['immutable'] and 'data' not in secret
+    assert module.PROFILE in initial.CREATE_ONLY_PROFILES
+    assert initial.contract(module.PROFILE)['spec']['lifecycle']['stages'][1]['kinds'] == ['Job']
+    pod = job['spec']['template']['spec']
+    assert pod['serviceAccountName'] == 'birfucate-metering'
+    assert pod['automountServiceAccountToken'] is False
+    assert not any('persistentVolumeClaim' in v for v in pod['volumes'])
+    source = pod['containers'][0]['command'][-1]
+    compile(source, '<signed-job>', 'exec')
+    assert all(digest in source for digest in module.APPROVED.values())
+    assert 'api.re8ch.com' in source and 'usage-settle' not in source
+    rows = [{'service': name} for name in module.APPROVED]
+    with pytest.raises(ValueError):
+        module.verified(rows)
+    monkeypatch.setattr(module, 'snapshot', lambda: rows)
+    executor = SimpleNamespace(receipt_window=ref, command=lambda args, stdin, timeout: SimpleNamespace(stdout=stdin))
+    assert module.create(executor, [], secret) == secret
+    assert 'data' not in secret
+    monkeypatch.setattr(module.time, 'time', lambda: 1800000900)
+    with pytest.raises(ValueError):
+        module.create(executor, [], secret)
+
+
+def test_centurion_initial_acceptance_only(monkeypatch):
+    profile = initial.CENTURION
+    assert profile in initial.CREATE_ONLY_PROFILES
+    docs = initial.objects(profile)
+    assert len(docs) == 31
+    assert all(o["metadata"]["namespace"] == "re8ch-centurion" for o in docs)
+    servers = [o for o in docs if o["kind"] == "StatefulSet"]
+    assert len(servers) == 10
+    for obj in servers:
+        pod = obj["spec"]["template"]["spec"]
+        assert pod["automountServiceAccountToken"] is False
+        assert pod["nodeSelector"] == {"kubernetes.io/hostname": "r640"}
+        assert pod["serviceAccountName"] == obj["metadata"]["name"]
+        app, = pod["containers"]
+        assert app["command"] == ["python3", "/app/native.py", "acceptance"]
+        assert all("secret" not in v for v in pod["volumes"])
+        claim, = obj["spec"]["volumeClaimTemplates"]
+        assert claim["spec"]["accessModes"] == ["ReadWriteOncePod"]
+    changed = [o for o in docs if o["kind"] != "ConfigMap"]
+    servers[0]["spec"]["replicas"] = 2
+    monkeypatch.setattr(initial.yaml, "safe_load_all", lambda _: changed)
+    with pytest.raises(ValueError, match="Centurion acceptance"):
+        initial.objects(profile)
+
+
+def test_centurion_repair_is_image_only():
+    profile = initial.CENTURION_IMAGE
+    docs = initial.objects(profile)
+    targets = [d for d in docs if d['kind'] == 'StatefulSet']
+    assert len(docs) == 11 and len(targets) == 10
+    assert len({d['metadata']['uid'] for d in targets}) == 10
+    assert set(initial.contract(profile)['spec']['authorization']['forceConflictObjects']) == {
+        initial.object_identity(d) for d in targets}
+    for d in targets:
+        pod = d['spec']['template']['spec']
+        image = pod['containers'][0]['image']
+        assert image.startswith('ghcr.io/8iops/agent-town-runtime@sha256:')
+        assert d['spec'] == {'template': {'spec': {
+            'containers': [{'name': 'codex', 'image': image}],
+            'initContainers': [{'name': 'acceptance', 'image': image}]}}}
+
+
+def test_centurion_repair_rejects_replacement(monkeypatch):
+    from types import SimpleNamespace
+    executor = initial.Executor()
+    executor.initial_profile = initial.CENTURION_IMAGE
+    monkeypatch.setattr(executor, 'command', lambda *a, **kw: SimpleNamespace(
+        stdout='{"metadata":{"uid":"replacement","generation":1}}'))
+    with pytest.raises(ValueError, match='drift or replacement'):
+        executor.apply(initial.objects(initial.CENTURION_IMAGE), 'test', True)
+
+
+def test_centurion_proxy_only(monkeypatch):
+    from types import SimpleNamespace
+    profile = initial.CENTURION_PROXY
+    targets = [d for d in initial.objects(profile) if d['kind'] == 'StatefulSet']
+    assert len(targets) == 10
+    assert [d['metadata'] for d in targets] == [
+        d['metadata'] for d in initial.objects(initial.CENTURION_IMAGE) if d['kind'] == 'StatefulSet']
+    proxy = 'http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891'
+    for d in targets:
+        assert d['spec'] == {'template': {'spec': {'containers': [{'name': 'codex', 'env': [
+            {'name': key, 'value': proxy} for key in ('HTTPS_PROXY', 'https_proxy')]}]}}}
+    executor = initial.Executor()
+    executor.initial_profile = profile
+    for generation in (1, 3):
+        monkeypatch.setattr(executor, 'command', lambda *a, **kw: SimpleNamespace(
+            stdout=initial.json.dumps({'metadata': {**targets[0]['metadata'], 'generation': generation}})))
+        with pytest.raises(ValueError, match='drift or replacement'):
+            executor.apply(targets, 'test', True)
+    live = {d['metadata']['name']: d for d in initial.objects(profile)}
+    for d in live.values():
+        d['metadata'].setdefault('uid', 'state')
+        if d['kind'] == 'StatefulSet':
+            d['spec']['template']['spec']['containers'][0]['env'].insert(0, {'name': 'NO_PROXY', 'value': 'localhost'})
+    monkeypatch.setattr(executor, 'command', lambda args: SimpleNamespace(stdout=initial.json.dumps(live[args[3]])))
+    assert len(initial.readback(executor, profile)) == 11
+    live[targets[0]['metadata']['name']]['spec']['template']['spec']['containers'][0]['env'].pop()
+    with pytest.raises(ValueError, match='readback differs'):
+        initial.readback(executor, profile)
+
+
+def test_centurion_rpc_refresh_only_uses_prior_workloads(monkeypatch):
+    from types import SimpleNamespace
+    profile = initial.CENTURION_RPC
+    baseline = initial.centurion_baseline()
+    targets = [d for d in initial.objects(profile) if d['kind'] == 'StatefulSet']
+    assert len(targets) == len(baseline) == 10
+    assert set(initial.contract(profile)['spec']['authorization']['forceConflictObjects']) == {
+        initial.object_identity(d) for d in targets}
+    image, = {d['spec']['template']['spec']['containers'][0]['image'] for d in targets}
+    assert image.startswith('ghcr.io/8iops/agent-town-runtime@sha256:')
+    for target in targets:
+        original = baseline[target['metadata']['name']]
+        assert target['metadata'] == original['metadata']
+        assert target['spec'] == {'template': {'spec': {
+            'containers': [{'name': 'codex', 'image': image}],
+            'initContainers': [{'name': 'acceptance', 'image': image}]}}}
+        assert image != original['spec']['template']['spec']['containers'][0]['image']
+    executor = initial.Executor()
+    executor.initial_profile = profile
+    live = baseline[targets[0]['metadata']['name']]
+    monkeypatch.setattr(executor, 'command', lambda *a, **kw: SimpleNamespace(stdout=initial.json.dumps(live)))
+    for generation in (2, 4):
+        live['metadata']['generation'] = generation
+        with pytest.raises(ValueError, match='drift or replacement'):
+            executor.apply(targets, 'test', True)
+    live['metadata']['generation'] = 3
+    live['spec']['template']['spec']['initContainers'][0]['image'] = 'other'
+    with pytest.raises(ValueError, match='image drift'):
+        executor.apply(targets, 'test', True)
+
+
+def test_penrose_seed_only_authorizes_tracked_source():
+    profile = initial.PENROSE_SOURCE
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
+    role = next(item for item in initial.objects(profile) if item['kind'] == 'Role')
+    assert role['rules'] == [{'apiGroups': [''], 'resources': ['configmaps'],
+                              'resourceNames': ['penrose-controller-source-g84b7f4526'],
+                              'verbs': ['get', 'patch']}]
+
+
+def test_centurion_owner_access_has_no_storage_or_delete_permissions():
+    docs = initial.objects('initial-centurion-owner-access')
+    assert {d['metadata']['namespace'] for d in docs} == {'re8ch-centurion'}
+    role, = [d for d in docs if d['kind']=='Role']
+    sts, state, logins = role['rules']
+    assert sts['resources']==['statefulsets'] and sts['verbs']==['get','patch']
+    assert len(sts['resourceNames'])==10
+    assert state['resourceNames']==['ssa-state-agent-runtime-exact-centurion']
+    assert logins['verbs']==['patch'] and logins['resources']==['secrets']
+    assert logins['resourceNames']==[name+'-login' for name in sts['resourceNames']]
+    assert all('data' not in d and 'stringData' not in d for d in docs if d['kind']=='Secret')
+    assert not initial.contract('initial-centurion-owner-access')['spec']['authorization']['forceConflictObjects']
+
+
+@pytest.mark.parametrize('profile', sorted(initial.SIREN_CUTOVER))
+def test_siren_cutover_preserves_read_access_without_unrelated_grants(profile):
+    docs = initial.objects(profile)
+    roles = [d for d in docs if d['kind'] == 'Role']
+    assert roles
+    force = initial.contract(profile)['spec']['authorization']['forceConflictObjects']
+    if profile == initial.SIREN_CONTROLLER:
+        assert profile in initial.CREATE_ONLY_PROFILES and not force
+        assert roles[0]['rules'][0]['resourceNames'] == ['siren-controller-source']
+        assert roles[0]['rules'][0]['verbs'] == ['get', 'patch']
+    else:
+        assert set(force) == {initial.object_identity(d) for d in roles}
+        assert all(d['metadata']['uid'] and all(r['verbs'] == ['get'] for r in d['rules']) for d in roles)
+
+
+def test_placement_promotion_only_changes_audit_policy_and_never_grants_access():
+    profile = initial.SIREN_PLACEMENT
+    objects = initial.objects(profile)
+    assert {d['kind'] for d in objects} == {'ClusterPolicy', 'ConfigMap'}
+    policy, = [d for d in objects if d['kind'] == 'ClusterPolicy']
+    assert policy['spec']['validationFailureAction'] == 'Audit'
+    assert policy['metadata']['uid'] == '4727a7fd-c13e-4e7c-b5b0-272441ce588d'
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == [initial.SIREN_POLICY_ID]
+
+
+def test_catalog_restore_only_existing_exact_binding():
+    profile = initial.RESTORE_GROUP
+    docs = initial.objects(profile)
+    assert {doc['kind'] for doc in docs} == {'RoleBinding', 'ConfigMap'}
+    binding, = (doc for doc in docs if doc['kind']=='RoleBinding')
+    assert initial.object_identity(binding) == initial.RETIRE_ID
+    assert binding['subjects'] == [{'kind':'Group', 'apiGroup':'rbac.authorization.k8s.io',
+                                    'name':'re8ch:release-executor:commerce-billing'}]
+    assert initial.EXISTING_TARGETS[profile][0] == initial.RETIRE_ID
+    assert initial.EXACT_APPROVALS[profile] == initial.CATALOG_APPROVAL
+
+
+def test_eclipse_release_is_exact_and_create_only():
+    profile = 'initial-eclipse-access'
+    assert profile in initial.CREATE_ONLY_PROFILES
+    docs = initial.objects(profile)
+    assert {o['metadata']['namespace'] for o in docs} == {'re8ch-default'}
+    role, = (o for o in docs if o['kind'] == 'Role')
+    binding, = (o for o in docs if o['kind'] == 'RoleBinding')
+    assert binding['roleRef']['name'] == role['metadata']['name']
+    assert [s['name'] for s in binding['subjects']] == ['re8ch:release-executor:delivery-products']
+    assert {r['resources'][0] for r in role['rules']} == {
+        'configmaps', 'services', 'deployments', 'httproutes', 'ciliumnetworkpolicies'}
+    for rule in role['rules']:
+        assert rule['verbs'] == ['get', 'patch']
+        assert rule['resourceNames'] == (['ssa-state-main-delivery-products-re8ch-eclipse']
+                                         if rule['resources'] == ['configmaps'] else ['eclipse-smoke'])
+
+
+@pytest.mark.parametrize("profile", [initial.RESTORE_GROUP, initial.RETIRE_GROUP])
+def test_catalog_group_executor_rechecks_exact_subjects(profile, monkeypatch):
+    executor = initial.Executor()
+    executor.initial_profile = profile
+    executor.catalog_delivery = {"operation": "verified"}
+    def verify(client, after):
+        assert client is executor and after == (profile == initial.RESTORE_GROUP)
+        return {"uid": "current", "resourceVersion": "42"}, executor.catalog_delivery
+    monkeypatch.setattr(initial, "catalog_retirement", verify)
+    monkeypatch.setattr(initial.SharedExecutor, "apply", lambda self, items, *args: items)
+    binding, = (d for d in initial.objects(profile) if d["kind"] == "RoleBinding")
+    guarded, = executor.apply([binding], "fixed", True, {initial.RETIRE_ID}, False)
+    assert guarded["metadata"]["resourceVersion"] == "42"
+    binding["subjects"] = [{"kind": "Group", "name": "other"}]
+    with pytest.raises(ValueError, match="unexpected Catalog"):
+        executor.apply([binding], "fixed", True, {initial.RETIRE_ID}, False)
+
+@pytest.mark.parametrize("profile", sorted(initial.CREATE_ONLY_PROFILES))
+def test_atomic_seed_never_requests_force(profile):
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
+
+
+def test_eclipse_named_ssa_creation_is_not_collection_create():
+    docs = initial.objects('initial-eclipse-create')
+    role, = (d for d in docs if d['kind'] == 'Role')
+    original, = (d for d in initial.objects('initial-eclipse-access') if d['kind'] == 'Role')
+    # PATCH performs a second create check with the URL name for absent objects.
+    assert role['rules'] == [dict(r, verbs=['create']) for r in original['rules']
+                             if r['resourceNames'] == ['eclipse-smoke']]
+    assert len(role['rules']) == 4
+    binding, = (d for d in docs if d['kind'] == 'RoleBinding')
+    assert binding['roleRef']['name'] == role['metadata']['name']
+    assert [s['name'] for s in binding['subjects']] == ['re8ch:release-executor:delivery-products']
+
+
+@pytest.mark.parametrize("profile", sorted(initial.CATALOG_PROFILES))
+def test_catalog_delivery_occurrence(profile, tmp_path, monkeypatch):
+    import shutil
+    import catalog_release as catalog
+
+    for name in ('customer-catalog/resources.yaml', 'customer-catalog-release.json',
+                 'platform-root-seed/catalog-image-guard.yaml'):
+        dest = tmp_path / name
+        dest.parent.mkdir(exist_ok=True)
+        shutil.copyfile(catalog.ROOT / name, dest)
+    monkeypatch.setattr(catalog, 'ROOT', tmp_path)
+    original = {'metadata': {'annotations': {}}}
+    accepted = {'acceptedDigest': catalog.LEGACY[profile]}
+    first = catalog.lock()
+    assert catalog.advance(profile, original, accepted, first)
+    with pytest.raises(ValueError, match='legacy'):
+        catalog.advance(profile, original, {'acceptedDigest': 'unrelated'}, first)
+    original['metadata']['annotations'][catalog.GENERATION] = catalog.marker(first)
+    assert not catalog.advance(profile, original, accepted, first)
+    catalog.promote(first['issue'] + 1, first['rollback'])
+    second = catalog.lock()
+    assert catalog.advance(profile, original, accepted, second)
+    original['metadata']['annotations'][catalog.GENERATION] = catalog.marker(second)
+    with pytest.raises(ValueError, match='superseded'):
+        catalog.advance(profile, original, accepted, first)
+    with pytest.raises(ValueError, match='conflicting'):
+        catalog.advance(profile, original, accepted, dict(first, issue=second['issue']))
+    catalog.promote(second['issue'] + 1, first['target'])
+    rollback = catalog.lock()
+    assert first['target'] == rollback['target']
+    assert catalog.marker(first) != catalog.marker(rollback)
+    assert catalog.advance(profile, original, accepted, rollback)
+
+
+@pytest.mark.parametrize('profile', ['initial-workload-executor-access', 'initial-eighti-openapi-access'])
+def test_access_revision_requires_reviewed_parent_and_complete_identity_set(profile):
+    old = initial.ACCESS_PREDECESSORS[profile]
+    refs = [dict(apiVersion='v1', kind='ConfigMap', name='state', namespace='tenant', uid='uid')]
+    inventory = ['core/ConfigMap/tenant/state']
+    accepted = dict(acceptedDigest=old, appliedDigest=old, inventory=inventory, objectRefs=refs)
+    assert initial.access_revision(profile, accepted, 'next', inventory) == {inventory[0]: 'uid'}
+    assert initial.access_revision(profile, accepted, old, inventory) is None
+    assert initial.access_revision('initial-workload-images-access', accepted, 'next', inventory) is None
+    for changed in [dict(acceptedDigest='unknown'), dict(appliedDigest='unknown'), dict(inventory=[]),
+                    dict(objectRefs=refs*2), dict(objectRefs=[]), dict(objectRefs=[dict(refs[0], uid='')])]:
+        with pytest.raises(ValueError):
+            initial.access_revision(profile, {**accepted, **changed}, 'next', inventory)
+    with pytest.raises(ValueError, match='replaced'):
+        initial.verify_access_uids(SimpleNamespace(command=lambda _: SimpleNamespace(
+            stdout='{"metadata":{"uid":"different"}}')), profile, {})
+
+
+def test_personal_network_uses_tenancy_api_and_preserves_grant_order():
+    profile = 'initial-personal-network'
+    tenant = next(doc for doc in initial.objects(profile) if doc['kind'] == 'Tenant')
+    grants = tenant['spec']['grants']
+    assert len(grants) == 5
+    assert grants[2] == dict(name='personal-standard-network', consumableRef='network.tenant.v1',
+                             roleRef='operator', lifecycle='Active')
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == [initial.object_identity(tenant)]
+    def get(argv):
+        if argv[2] == 'ConfigMap':
+            doc = next(doc for doc in initial.objects(profile) if doc['kind'] == 'ConfigMap')
+            doc['metadata']['uid'] = 'state'
+            return SimpleNamespace(stdout=json.dumps(doc))
+        assert argv[2] == 'tenants.tenancy.re8ch.com'
+        return SimpleNamespace(stdout=json.dumps(tenant))
+    initial.readback(SimpleNamespace(command=get), profile)
+
+
+def test_executor_diagnostics_only_read_namespace_resources():
+    import yaml
+    seed = ROOT / 'operations/releases/platform-root-seed/workload-executor-access.yaml'
+    docs = list(yaml.safe_load_all(seed.read_text()))
+    role = next(d for d in docs if d['metadata']['name'] == 'catalog-workload-executor')
+    reads = {(g, r): sorted(rule['verbs']) for rule in role['rules']
+             for g in rule['apiGroups'] for r in rule['resources']
+             if r not in {'services', 'deployments', 'httproutes'}}
+    assert reads == {
+        ('apps', 'replicasets'): ['list'], ('', 'pods'): ['get', 'list'],
+        ('', 'events'): ['list'], ('', 'pods/log'): ['get'],
+        ('metrics.k8s.io', 'pods'): ['get'],
+    }
+    assert not any(d['kind'] == 'ClusterRoleBinding' and d['roleRef']['name'] == role['metadata']['name']
+                   for d in docs)
+
+
+def test_personal_database_appends_one_scoped_grant():
+    old, new = [next(d for d in initial.objects(profile) if d['kind'] == 'Tenant')
+                for profile in ('initial-personal-network', 'initial-personal-database')]
+    assert new['spec']['grants'][:-1] == old['spec']['grants']
+    assert new['spec']['grants'][-1] == dict(name='personal-standard-database',
+        consumableRef='database.postgresql.shared.v1', roleRef='operator', lifecycle='Active')
+    assert new['metadata'] == old['metadata']

@@ -188,8 +188,8 @@ credentials fail with HTTP 401.
 
 The platform callbacks are `/doubao/auth/fetch-token`, `/doubao/auth/refresh-token`, and
 `/doubao/auth/delete-userinfo`. The preceding `/doubao/auth/login` exchange
-requires an already authenticated Re8ch bearer
-and exchanges the host's one-time `login_code` only with Doubao's official
+accepts either a verified Re8ch bearer or a single-use pairing code
+from User Hub. It exchanges the host's one-time `login_code` only with Doubao's official
 OpenID endpoint. The application secret and the 32-byte, base64-encoded
 `DOUBAO_TOKEN_ENCRYPTION_KEY` are runtime secrets; neither has a Git value.
 Setting `DOUBAO_APP_ID`, `DOUBAO_APP_SECRET`, and that encryption key enables
@@ -205,10 +205,13 @@ records `request_id` idempotently and deletes
 only host-provided profile fields; the adapter currently stores none, so it
 does not revoke tokens, delete a Page session, or unlink the Re8ch account.
 
-This server core does not implement the standalone application's login page or
-an OAuth callback UI. That thin client must obtain the Re8ch login session,
-call `/tenant-native/doubao/auth/login`, pass only the returned developer login
-code to `postLoginResult`, and never store an MCP token. The PublicEdge route
+User Hub sends an authenticated POST to `/tenant-native/doubao/auth/pair`
+after explicit consent. The plugin sends `pairing_code`, `app_id` and the host
+`login_code` to `/tenant-native/doubao/auth/login`. Pairing expires after five
+minutes. Consumption is atomic and precedes session revalidation and OpenID
+exchange, so any failure requires a new code. Only the resulting developer
+code goes to `postLoginResult`. Never log or persist codes on the client.
+The PublicEdge route
 rewrites `/tenant-native/doubao/*` to the internal `/doubao/*` handlers.
 
 The chart records the public AppID and the exact runtime Secret object/key names
@@ -404,19 +407,9 @@ is normalized because the Go SDK sorts the list by URI.
 Build locally from the repository root with
 `docker build -f platform/apps/tenant-mcp/Dockerfile -t re8ch-tenant-mcp:local .`.
 
-The `tenant-go-release` GitHub workflow validates PRs. On `main`, a GitHub-hosted
-runner publishes one amd64 GHCR image with provenance and SBOM, then attests its
-immutable digest. Its scoped promotion PR updates
-`operations/releases/tenant-mcp-image.yaml`; automatic promotion copies and
-verifies the same artifact to Harbor with `publisher=cloud`, `copy_only=true`.
-Explicit non-copy mode fails closed before the protected Environment. These
-steps produce compatibility build evidence, not permission to deploy the shared
-runtime. Do not use `agent-runtime-exact-tenant-api-manager` to fix a missing tool;
-that legacy release is frozen in Agent GitOps. Catalog and PG facade have
-independent exact contracts. Resolve tool publication in its owning service and
-Catalog revision. A canonical migration must separately prove authentication,
-metadata, callbacks, self-service and accepted-state ownership handoff with real
-consumers. Restoring a prior shared image is not the canonical migration path.
+The PR workflow validates Go code and the local build. Publish changes through
+the owning service and its reviewed Catalog binding. Verify with an authenticated
+consumer after Cloud SSA delivery.
 
 The public HTTP routes and ToolHive backend URL do not change during cutover.
 No credentials or submitted workflow records are committed to Git. Reviewed
@@ -610,17 +603,6 @@ The cloud runtime must contain the product adapter and an explicitly reviewed
 installation binding for delivery to execute. Without one, the actual native
 `NETWORK_PRODUCT_UNCONFIGURED` outcome is preserved. Deploying this forwarder
 does not install a management profile into an existing platform cluster.
-
-`tenant-go-release.yml` builds and attests the tenant image. Its generated
-`operations/releases/tenant-mcp-image.yaml` promotion lock and copy-only Harbor
-promotion provide artifact evidence; they do not activate `tenant-api`.
-Runtime activation belongs to `8iops/agent-gitops`, workflow
-`.github/workflows/static-release.yml`, contract
-`contracts/agent-runtime-exact-tenant-api-manager.yaml`. The reviewed runtime
-pin and normal bounded release must follow there. Acceptance requires an
-actual authenticated Re8ch Admin `tools/list`, fresh capabilities call, and an
-unconfigured plan response through this front door after rollout; source or
-image presence alone does not establish activation.
 
 For daily delivery, use `phase: start` with `requestID` (a canonical UUID), the
 approved `expectedDigest` and `approve: true`; poll `phase: status` with the

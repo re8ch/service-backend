@@ -1,0 +1,13 @@
+# Partial SSA intent for an existing Deployment only. Reviewed field handoff only.
+# biziops/catalog 6b88adac7015afb32ea875a42e88ce1851e818e8, Actions 50570776356.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: re8ch-catalog
+  namespace: payments
+spec:
+  template:
+    spec:
+      containers:
+        - name: catalog
+          image: ghcr.io/biziops/catalog@sha256:bfc675e829bc95b081bd5ebef36a84a7f9df1a2b419e5ffaef084bcf036dbb0c

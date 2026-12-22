@@ -62,7 +62,14 @@ func (s *server) authoritativeCatalog(ctx context.Context, tenant string) ([]mcp
 		}
 		entries = append(entries, entry)
 	}
-	return entries, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	operations, err := s.openAPICatalog(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	return append(entries, operations...), nil
 }
 
 // The outbox remains available to legacy consumers. Refreshing a gateway never

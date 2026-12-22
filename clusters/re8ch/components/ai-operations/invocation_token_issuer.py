@@ -104,9 +104,13 @@ class Issuer:
                 or len(set(requested_scopes)) != len(requested_scopes)
                 or any(not isinstance(v, str) or not SCOPE.fullmatch(v) for v in requested_scopes)):
             raise ValueError("invalid scopes")
-        for name in ("toolRef", "bindingRef"):
-            if not isinstance(request.get(name), str) or not REF.fullmatch(request[name]):
-                raise ValueError("invalid invocation reference")
+        tool, binding = request.get("toolRef"), request.get("bindingRef")
+        # Catalog bindings are primary keys in bifurcate.tool_bindings. The
+        # authority below must still confirm the exact binding, tool and org.
+        if (not isinstance(tool, str) or not REF.fullmatch(tool)
+                or not isinstance(binding, str)
+                or not (REF.fullmatch(binding) or re.fullmatch(r"toolbind_[a-f0-9]{32}", binding))):
+            raise ValueError("invalid invocation reference")
         if not all((self.issuer, self.identity_user_url, self.identity_contexts_url,
                     self.binding_authority_url, self.binding_authority_token)):
             raise AuthorityUnavailable("invocation authority is not configured")

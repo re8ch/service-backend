@@ -316,6 +316,18 @@
     "ref": "npm"
   },
   {
+    "module": "penrose",
+    "ref": "python"
+  },
+  {
+    "module": "penrose",
+    "ref": "helm"
+  },
+  {
+    "module": "penrose",
+    "ref": "kubectl"
+  },
+  {
     "module": "product-public-data",
     "ref": "git"
   },

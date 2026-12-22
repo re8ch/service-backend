@@ -76,6 +76,16 @@ func TestDoubaoTokenProtocolAndMCP(t *testing.T) {
 		handler.ServeHTTP(response, req)
 		return response
 	}
+	modernHeaders := map[string]string{"Accept": "application/json, text/event-stream", "Mcp-Protocol-Version": "2026-07-28", "Mcp-Method": "server/discover"}
+	const probe = `{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"dbx","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}`
+	modern := call("/doubao/mcp", probe, modernHeaders)
+	if modern.Code != http.StatusOK || !strings.Contains(modern.Body.String(), "supportedVersions") {
+		t.Fatalf("anonymous modern discovery failed: %d %s", modern.Code, modern.Body.String())
+	}
+	modernHeaders["X-DB-OPENID"] = "openid-1"
+	if partial := call("/doubao/mcp", probe, modernHeaders); partial.Code != http.StatusUnauthorized {
+		t.Fatalf("partial credentials returned %d", partial.Code)
+	}
 	initialize := call("/doubao/mcp", `{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"doubao-builder","version":"1"}}}`, map[string]string{"Accept": "application/json, text/event-stream"})
 	if initialize.Code != http.StatusOK {
 		t.Fatalf("anonymous initialize failed: %d %s", initialize.Code, initialize.Body.String())
@@ -88,7 +98,8 @@ func TestDoubaoTokenProtocolAndMCP(t *testing.T) {
 	if deniedCall.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous tool call was accepted: %d %s", deniedCall.Code, deniedCall.Body.String())
 	}
-	login := call("/doubao/auth/login", `{"app_id":"db_test","login_code":"doubao-code"}`, map[string]string{"Authorization": "Bearer " + fixtureToken()})
+	upstream := fixtureToken()
+	login := call("/doubao/auth/login", `{"app_id":"db_test","login_code":"doubao-code"}`, map[string]string{"Authorization": "Bearer " + upstream})
 	if login.Code != 200 {
 		t.Fatalf("login failed: %d %s", login.Code, login.Body.String())
 	}
@@ -139,6 +150,22 @@ func TestDoubaoTokenProtocolAndMCP(t *testing.T) {
 	mcp := call("/doubao/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`, map[string]string{"X-DB-OPENID": "openid-1", "X-DB-ACCESS-TOKEN": refreshed.Data.Access, "Accept": "application/json, text/event-stream"})
 	if mcp.Code != 200 || !strings.Contains(mcp.Body.String(), "tenant_organization_context_list") {
 		t.Fatalf("MCP failed: %d %s", mcp.Code, mcp.Body.String())
+	}
+	contexts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/rpc/my_tenant_runtime_contexts" || r.Header.Get("Authorization") != "Bearer "+upstream {
+			http.Error(w, "unexpected identity request", http.StatusForbidden)
+			return
+		}
+		writeJSON(w, 200, []organizationContext{{TenantRef: "re8ch", Name: "Doubao fixture", Active: true}})
+	}))
+	defer contexts.Close()
+	t.Setenv("IDENTITY_REST_URL", contexts.URL)
+	modernHeaders["X-DB-ACCESS-TOKEN"] = refreshed.Data.Access
+	modernHeaders["Mcp-Method"] = "tools/call"
+	modernHeaders["Mcp-Name"] = "tenant_organization_context_list"
+	organizations := call("/doubao/mcp", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"tenant_organization_context_list","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"dbx","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}`, modernHeaders)
+	if organizations.Code != http.StatusOK || !strings.Contains(organizations.Body.String(), "Doubao fixture") {
+		t.Fatalf("organization query failed: %d %s", organizations.Code, organizations.Body.String())
 	}
 	mismatch := call("/doubao/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`, map[string]string{"X-DB-OPENID": "other-openid", "X-DB-ACCESS-TOKEN": refreshed.Data.Access})
 	if mismatch.Code != http.StatusUnauthorized {

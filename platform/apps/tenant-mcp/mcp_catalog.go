@@ -61,6 +61,7 @@ type mcpCatalogCommand struct {
 }
 
 type mcpCatalogEntry struct {
+	operation          *catalogOperation
 	DefinitionSHA256   string               `json:"definitionSha256,omitempty"`
 	ActivationSequence int64                `json:"activationSequence,omitempty"`
 	Revision           string               `json:"revision"`

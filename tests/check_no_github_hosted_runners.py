@@ -40,8 +40,10 @@ CLOUD_JOBS = {
     ".github/workflows/github-security-checks.yml": {"dependency-review"},
     ".github/workflows/transaction-context.yml": {"validate"},
     ".github/workflows/transaction-context-intake.yml": {"reconcile"},
-    ".github/workflows/gitops-transaction-context-intake.yml": {"reconcile", "product-navigation"},
-    ".github/workflows/tenant-go-release.yml": {"tenant-go-validate", "release", "finalize"},
+    ".github/workflows/gitops-transaction-context-intake.yml": {"reconcile", "product-navigation", "siren-product-navigation"},
+    ".github/workflows/cross-org-transaction-context.yml": {"publish"},
+    ".github/workflows/catalog-runtime-release.yml": {"publish"},
+    ".github/workflows/tenant-go-release.yml": {"tenant-go-validate"},
     ".github/workflows/postgresql-provider-release.yml": {"validate", "release"},
     ".github/workflows/main-domain-release.yml": {"validate", "verify-reuse", "compile-sign", "execute"},
     ".github/workflows/unified-release.yml": {"validate", "verify-reuse"},
@@ -66,6 +68,7 @@ CLOUD_JOBS = {
     ".github/workflows/payment-registry-release.yml": {"finalize"},
     ".github/workflows/studio-toolkit-release.yml": {"publish"},
     ".github/workflows/workspace-memory-audit.yml": {"audit"},
+    ".github/workflows/project-navigation.yml": {"navigation"},
     ".github/workflows/architecture-ledger-publish.yml": {"publish"},
     ".github/workflows/agent-town.yml": {"route", "effect"},
     ".github/workflows/reusable-static-site-build.yml": {"build"},
@@ -97,25 +100,9 @@ def reviewed_cloud_job(path: Path, job_name: str, job: dict) -> bool:
                     and job.get('needs') == 'validate'
                     and job.get('if') == "github.event_name == 'workflow_dispatch' && github.repository == 're8ch/service-backend' && github.ref == 'refs/heads/main'")
         return False
-    if path == Path('.github/workflows/tenant-mcp-harbor-promote.yml') and job_name == 'validate':
-        return (job.get('runs-on') == 'ubuntu-24.04' and job.get('permissions') == {'contents':'read'}
-                and 'environment' not in job and job.get('timeout-minutes') == 2
-                and job.get('if') == "github.ref == 'refs/heads/main'")
-    if (path == Path('.github/workflows/tenant-mcp-harbor-promote.yml')
-            and job_name == 'promote'
-            and job.get('needs') == 'validate'
-            and job.get('if') == "github.ref == 'refs/heads/main'"
-            and job.get('environment') == 'production'
-            and job.get('permissions') == {'contents':'read','id-token':'write','packages':'read','attestations':'read','actions':'read'}
-            and job.get('runs-on') == "${{ inputs.publisher == 'cloud' && 'ubuntu-24.04' || fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"r640\",\"untrusted-build\"]') }}"):
-        return True
     if (path == Path('.github/workflows/cloud-platform-release.yml')
             and job_name == 'release'
             and job.get('runs-on') == "${{ inputs.publisher == 'r640' && fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"r640\",\"untrusted-build\"]') || 'ubuntu-24.04' }}"):
-        return True
-    if (path == Path('.github/workflows/tenant-go-release.yml')
-            and job_name == 'release'
-            and job.get('runs-on') == "${{ inputs.publisher != 'r640' && 'ubuntu-24.04' || fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"r640\",\"untrusted-build\"]') }}"):
         return True
     return (job_name in CLOUD_JOBS.get(path.as_posix(), set())
             and job.get("runs-on") == "ubuntu-24.04")
@@ -194,7 +181,7 @@ def isolated_operation_journal(path: Path, job_name: str, document: dict, job: d
         and 'if' not in job
         and set(services) == {'postgres'}
         and set(postgres) <= {'image', 'env', 'ports', 'options'}
-        and postgres.get('image') == 'postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73'
+        and postgres.get('image') == 'public.ecr.aws/docker/library/postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73'
         and postgres.get('env') == {'POSTGRES_DB': 'journal_test', 'POSTGRES_HOST_AUTH_METHOD': 'trust'}
         and postgres.get('ports') == ['5432/tcp']
         and len(steps) == 3

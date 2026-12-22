@@ -30,6 +30,7 @@ rules:
   resources:
   - cronjobs
   resourceNames:
+  - dissosy-ops-analyst
   - workspace-mirror-sync
   verbs:
   - get
@@ -43,6 +44,7 @@ rules:
   - ai-operations-inventory
   - ai-operations-ssh-config
   - controlled-cluster-kubeconfigs
+  - dissosy-runner
   - harbor-tenant-catalog
   - ops-capsule-policy
   - ssa-state-agent-runtime-domain-ai-operations
@@ -69,6 +71,7 @@ rules:
   - serviceaccounts
   resourceNames:
   - ai-operations
+  - dissosy
   - workspace-controller
   verbs:
   - get
@@ -3078,6 +3081,7 @@ rules:
   - httproutes
   resourceNames:
   - ops-lens-public
+  - siren-public
   verbs:
   - get
   - patch
@@ -4096,7 +4100,17 @@ rules:
   resources:
   - deployments
   resourceNames:
+  - advfab-public-api
   - external-dns-advfab
+  verbs:
+  - get
+  - patch
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - advfab-public-api
   verbs:
   - get
   - patch
@@ -4105,7 +4119,26 @@ rules:
   resources:
   - serviceaccounts
   resourceNames:
+  - advfab-public-api
   - external-dns-advfab
+  verbs:
+  - get
+  - patch
+- apiGroups:
+  - ''
+  resources:
+  - services
+  resourceNames:
+  - advfab-public-api
+  verbs:
+  - get
+  - patch
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - httproutes
+  resourceNames:
+  - advfab-public-api
   verbs:
   - get
   - patch
@@ -5384,6 +5417,7 @@ rules:
   - ingresses
   resourceNames:
   - grafana-dns-authority
+  - ops-lens-public-dns
   verbs:
   - get
   - patch

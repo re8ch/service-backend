@@ -122,7 +122,6 @@ domains:
       - operations/developer-context/**
       - operations/github-policy-reviewer/**
       - operations/github-agent-merge/**
-      - operations/github-agent-rules/**
       - operations/github-presence/**
       - contracts/agent-operating-rules/**
       - operations/github-environment-gates/**
@@ -152,7 +151,7 @@ domains:
     tests:
       - tests/test_github_policy_reviewer.py
       - tests/test_github_agent_merge_broker.py
-      - tests/test_github_agent_rules_sync.py
+      - tests/test_project_navigation.py
       - tests/test_github_presence.py
       - tests/test_github_environment_gates.py
       - tests/test_workspace_controller.py
@@ -265,11 +264,8 @@ domains:
       - operations/supabase-billing/dynamic-mcp-catalog-authority.sql
       - operations/supabase-billing/tool-publication-authority.sql
       - .github/workflows/tenant-go-release.yml
-      - .github/workflows/tenant-mcp-harbor-promote.yml
-      - operations/releases/verify_tenant_mcp_promotion.py
       - .github/workflows/tenant-provider-contracts.yml
       - platform/apps/tenant-mcp/**
-      - operations/releases/tenant-mcp-image.yaml
       - platform/cloud-platform/**
       - platform/runtime-anatomy/**
       - platform/scheduling-fabric/**
@@ -309,8 +305,6 @@ domains:
       - tests/test_tenant_infrastructure.py
       - tests/test_tenant_infrastructure_gitops.py
       - tests/test_tenant_image_delivery.py
-      - tests/test_tenant_mcp_harbor_promotion.py
-      - tests/test_verified_tenant_mcp_promotion.py
       - tests/test_scheduling_governance.py
       - tests/test_ssa_release_executor.py
       - tests/test_job_evidence.py
