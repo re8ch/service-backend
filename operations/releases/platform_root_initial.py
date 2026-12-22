@@ -1372,7 +1372,8 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
                     or accepted_before.get('clusterRef','re8ch')!='re8ch'
                     or accepted_before.get('healthyDigest') not in {None,accepted_before['appliedDigest']}):
                 raise ValueError('initial receipt is not eligible for reconciliation')
-            access_uids = access_revision(profile, accepted_before, oci_digest, plan['inventory'])
+            if profile in ACCESS_PREDECESSORS:
+                access_uids = access_revision(profile, accepted_before, oci_digest, plan['inventory'])
             if access_uids:
                 if value['spec']['authorization']['forceConflictObjects']:
                     raise ValueError('access revisions cannot force ownership')
@@ -1436,8 +1437,10 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
             evidence=readback(executor,profile,expected_uids=executor.create_only_uids)
         elif profile in RUNTIME_PROFILES:
             evidence=readback(executor,profile,expected_uids=executor.runtime_binding['existing'])
-        else:
+        elif access_uids:
             evidence=readback(executor,profile,expected_uids=access_uids)
+        else:
+            evidence=readback(executor,profile)
         # Same bounded persistence primitive used by protected delivery workflows.
         live=json.loads(executor.command(['kubectl','get','configmap',state_name,'-n',namespace,'-o','json']).stdout)
         atomic_json(original_path,live)
