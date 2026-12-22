@@ -21,7 +21,7 @@ def test_fixed_initial_profile_roundtrip(profile, tmp_path):
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-siren-placement','initial-catalog-image-guard-r5','initial-catalog-image-guard','initial-pillars-identity','initial-personal-network','initial-receipt-namespace','initial-workload-executor-access','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-siren-placement','initial-catalog-image-guard-r5','initial-catalog-image-guard','initial-pillars-identity','initial-personal-network','initial-personal-database','initial-receipt-namespace','initial-workload-executor-access','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -1021,3 +1021,12 @@ def test_executor_diagnostics_only_read_namespace_resources():
     }
     assert not any(d['kind'] == 'ClusterRoleBinding' and d['roleRef']['name'] == role['metadata']['name']
                    for d in docs)
+
+
+def test_personal_database_appends_one_scoped_grant():
+    old, new = [next(d for d in initial.objects(profile) if d['kind'] == 'Tenant')
+                for profile in ('initial-personal-network', 'initial-personal-database')]
+    assert new['spec']['grants'][:-1] == old['spec']['grants']
+    assert new['spec']['grants'][-1] == dict(name='personal-standard-database',
+        consumableRef='database.postgresql.shared.v1', roleRef='operator', lifecycle='Active')
+    assert new['metadata'] == old['metadata']
