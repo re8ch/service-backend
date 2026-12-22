@@ -966,3 +966,21 @@ def test_catalog_delivery_occurrence(profile, tmp_path, monkeypatch):
     assert first['target'] == rollback['target']
     assert catalog.marker(first) != catalog.marker(rollback)
     assert catalog.advance(profile, original, accepted, rollback)
+
+
+def test_access_revision_requires_reviewed_parent_and_complete_identity_set():
+    profile = 'initial-workload-executor-access'
+    old = initial.ACCESS_PREDECESSORS[profile]
+    refs = [dict(apiVersion='v1', kind='ConfigMap', name='state', namespace='tenant', uid='uid')]
+    inventory = ['core/ConfigMap/tenant/state']
+    accepted = dict(acceptedDigest=old, appliedDigest=old, inventory=inventory, objectRefs=refs)
+    assert initial.access_revision(profile, accepted, 'next', inventory) == {inventory[0]: 'uid'}
+    assert initial.access_revision(profile, accepted, old, inventory) is None
+    assert initial.access_revision('initial-workload-images-access', accepted, 'next', inventory) is None
+    for changed in [dict(acceptedDigest='unknown'), dict(appliedDigest='unknown'), dict(inventory=[]),
+                    dict(objectRefs=refs*2), dict(objectRefs=[]), dict(objectRefs=[dict(refs[0], uid='')])]:
+        with pytest.raises(ValueError):
+            initial.access_revision(profile, {**accepted, **changed}, 'next', inventory)
+    with pytest.raises(ValueError, match='replaced'):
+        initial.verify_access_uids(SimpleNamespace(command=lambda _: SimpleNamespace(
+            stdout='{"metadata":{"uid":"different"}}')), profile, {})
