@@ -83,9 +83,12 @@ func (s *server) connectStalwartTools(ctx context.Context, id identity, bindingR
 }
 
 func (s *server) serviceInstanceCapabilities(ctx context.Context, id identity, input serviceInstanceCapabilitiesInput) (any, error) {
-	serviceClass, _, err := s.serviceInstanceProvider(ctx, id, input.ResourceRef)
+	serviceClass, instance, err := s.serviceInstanceProvider(ctx, id, input.ResourceRef)
 	if err != nil {
 		return nil, err
+	}
+	if serviceClass == oauthInstanceClass {
+		return s.oauthInstanceCapabilities(ctx, id, input, instance)
 	}
 	if serviceClass != "collaboration.stalwart.v1" {
 		return nil, errors.New("service instance does not publish an invocation provider")
@@ -112,9 +115,12 @@ func (s *server) serviceInstanceCapabilities(ctx context.Context, id identity, i
 }
 
 func (s *server) serviceInstanceInvoke(ctx context.Context, id identity, input serviceInstanceInvokeInput) (any, error) {
-	serviceClass, _, err := s.serviceInstanceProvider(ctx, id, input.ResourceRef)
+	serviceClass, instance, err := s.serviceInstanceProvider(ctx, id, input.ResourceRef)
 	if err != nil {
 		return nil, err
+	}
+	if serviceClass == oauthInstanceClass {
+		return s.oauthInstanceInvoke(ctx, id, input, instance)
 	}
 	if serviceClass != "collaboration.stalwart.v1" {
 		return nil, errors.New("service instance does not publish an invocation provider")
