@@ -77,3 +77,17 @@ func TestExecutorProjection(t *testing.T) {
 		t.Fatal("cross-tenant projection")
 	}
 }
+
+func TestCatalogExposureService(t *testing.T) {
+	ref, name := "tenant/project/service", "catalog-example"
+	port := map[string]any{"port": 80, "targetPort": "http"}
+	selector := map[string]any{"app.kubernetes.io/name": name}
+	svc := map[string]any{"metadata": map[string]any{"annotations": map[string]any{"catalog.re8ch.com/service": ref}}, "spec": map[string]any{"type": "ClusterIP", "selector": selector, "ports": []any{port}}}
+	if !catalogExposureService(svc, ref, name) || catalogExposureService(svc, ref+"x", name) || catalogExposureService(svc, ref, name+"x") {
+		t.Fatal("invalid service ownership check")
+	}
+	port["targetPort"] = "admin"
+	if catalogExposureService(svc, ref, name) {
+		t.Fatal("exposed non-HTTP target")
+	}
+}
