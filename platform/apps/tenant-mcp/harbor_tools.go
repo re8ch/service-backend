@@ -12,11 +12,15 @@ import (
 )
 
 func (s *server) registerHarborTools(ms *mcp.Server, public bool) {
+	s.registerSelectedHarborTools(ms, public, "tenant_human_access_issue", "runtime_image_catalog", "runtime_image_manage", "runtime_image_build")
+}
+
+func (s *server) registerSelectedHarborTools(ms *mcp.Server, public bool, names ...string) {
 	definitions, err := legacyDefinitions()
 	if err != nil {
 		panic(err)
 	}
-	for _, name := range []string{"tenant_human_access_issue", "runtime_image_catalog", "runtime_image_manage", "runtime_image_build"} {
+	for _, name := range names {
 		if name == "tenant_human_access_issue" && public {
 			continue
 		}
