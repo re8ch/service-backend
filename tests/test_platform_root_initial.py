@@ -970,8 +970,8 @@ def test_catalog_delivery_occurrence(profile, tmp_path, monkeypatch):
     assert catalog.advance(profile, original, accepted, rollback)
 
 
-def test_access_revision_requires_reviewed_parent_and_complete_identity_set():
-    profile = 'initial-workload-executor-access'
+@pytest.mark.parametrize('profile', ['initial-workload-executor-access', 'initial-eighti-openapi-access'])
+def test_access_revision_requires_reviewed_parent_and_complete_identity_set(profile):
     old = initial.ACCESS_PREDECESSORS[profile]
     refs = [dict(apiVersion='v1', kind='ConfigMap', name='state', namespace='tenant', uid='uid')]
     inventory = ['core/ConfigMap/tenant/state']
