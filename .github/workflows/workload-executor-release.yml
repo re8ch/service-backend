@@ -1,0 +1,48 @@
+name: workload-executor-release
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Reviewed main revision containing Dockerfile.executor
+        required: true
+        type: string
+permissions: {contents: read, id-token: write, attestations: write}
+concurrency: {group: workload-executor-release, cancel-in-progress: false}
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.sha == inputs.revision
+    environment: production
+    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    timeout-minutes: 30
+    env:
+      IMAGE: registry.re8ch.com/image/re8ch-workload-executor
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false}
+      - name: Prepare isolated builder credentials
+        run: |
+          set -eu
+          echo "DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/workload-executor.XXXXXXXX")" >> "$GITHUB_ENV"
+          echo "BUILDX_CONFIG=$HOME/.docker/buildx" >> "$GITHUB_ENV"
+      - id: publish
+        env:
+          HARBOR_USERNAME: ${{ secrets.TENANT_IMAGE_REGISTRY_USERNAME }}
+          HARBOR_PASSWORD: ${{ secrets.TENANT_IMAGE_REGISTRY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$DOCKER_CONFIG/config.json"' EXIT
+          printf '%s' "$HARBOR_PASSWORD" | docker login registry.re8ch.com -u "$HARBOR_USERNAME" --password-stdin
+          meta="$RUNNER_TEMP/workload-executor.json"
+          docker buildx build --builder r640-mihomos --platform linux/amd64 \
+            --file platform/apps/tenant-mcp/Dockerfile.executor --metadata-file "$meta" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$IMAGE:$GITHUB_SHA" --push .
+          digest=$(jq -er '."containerimage.digest"' "$meta")
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker buildx imagetools inspect "$IMAGE@$digest" >/dev/null
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "$IMAGE@$digest" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.publish.outputs.digest }}
