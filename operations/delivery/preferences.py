@@ -11,7 +11,7 @@ import sqlite3
 from uuid import uuid4
 
 from operations.delivery.postcheck import Observation, Scope, assess
-from operations.releases.unified_bundle import canonical, digest
+from operations.releases.unified_bundle import canonical, digest, validate_schema
 
 
 def check_preferences(*, binding, revision, environment, read_current, runtime, hot,
@@ -58,7 +58,8 @@ def check_preferences(*, binding, revision, environment, read_current, runtime, 
         raise ValueError("preferences deployment changed during check")
     report = assess(receipt, scope, observations, now=clock(), window=window)
     key = digest(canonical([binding, report["release"], environment, accepted])) if accepted else None
-    report.update(clusterBindingDigest=binding, deployedAt=accepted, deploymentKey=key)
+    report.update(deploymentSource="preferences-sql", deployedAt=accepted, deploymentKey=key)
+    validate_schema(report, "release-postcheck.schema.json")
     if record is not None and key and report["functional"] == "verified":
         try:
             confirmations = record(dict(report))

@@ -13,7 +13,10 @@ def pilot(tmp_path):
                POSTHOG_PROJECT_ID="42")
     release = "identity-preferences@" + "b"*40
     when = "2026-12-22T01:02:03+00:00"
-    report = dict(receiptId="sha256:" + "c"*64, release=release, deploymentAccepted=True,
+    report = dict(apiVersion="delivery.re8ch.com/postcheck/v1alpha1", functional="verified",
+                  domain="identity-access", scenario="identity.preferences", deploymentSource="preferences-sql",
+                  sentryDeployRecorded=False, posthogAnnotationRecorded=False,
+                  receiptId="sha256:" + "c"*64, release=release, deploymentAccepted=True,
                   environment="stage", deployedAt=when, clusterBindingDigest="a"*64, run="private-run",
                   deploymentKey=digest(canonical(["a"*64, release, "stage", when])))
     rows = {"sentry-token": [], "hog-token": []}
@@ -63,7 +66,10 @@ def test_ambiguous_write_is_never_replayed(pilot):
     assert len(rows["hog-token"]) == 1
 
 
-@pytest.mark.parametrize("mutation", [dict(deploymentAccepted=False), dict(clusterBindingDigest=""),
+@pytest.mark.parametrize("mutation", [dict(functional="pending"), dict(functional="failed"),
+                                      dict(deploymentSource="cloud-ssa"), dict(domain="storage"),
+                                      dict(deployedAt=None, deploymentKey=None), dict(rawPayload="private"),
+                                      dict(deploymentAccepted=False), dict(clusterBindingDigest=""),
                                       dict(deploymentKey="bad"), dict(environment="other"),
                                       dict(deployedAt="2026-12-23T00:00:00+00:00")])
 def test_unbound_input(pilot, mutation):
@@ -86,6 +92,7 @@ def test_incomplete_lookup_and_untrusted_host(pilot):
 
 def test_native_receipt_and_conflicting_remote_records(pilot):
     publish, report, rows, _, _ = pilot
+    report.update(deploymentSource="cloud-ssa", scenario="tenant.control")
     report["release"] = "tenant-control@"+"f"*40
     report["deploymentKey"] = digest(canonical([report["receiptId"], report["release"], "stage"]))
     assert all(publish(component="tenant-control").values())
