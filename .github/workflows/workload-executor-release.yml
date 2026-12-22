@@ -30,7 +30,11 @@ jobs:
           HARBOR_PASSWORD: ${{ secrets.TENANT_IMAGE_REGISTRY_PASSWORD }}
         run: |
           set -euo pipefail
-          trap 'rm -f "$DOCKER_CONFIG/config.json"' EXIT
+          context=$(mktemp -d "$RUNNER_TEMP/executor-build.XXXXXXXX")
+          trap 'rm -f "$DOCKER_CONFIG/config.json"; rm -rf "$context"' EXIT
+          git archive "$GITHUB_SHA" -- platform/apps/tenant-mcp | tar -x -C "$context"
+          test -f "$context/platform/apps/tenant-mcp/Dockerfile.executor"
+          cd "$context"
           printf '%s' "$HARBOR_PASSWORD" | docker login registry.re8ch.com -u "$HARBOR_USERNAME" --password-stdin
           meta="$RUNNER_TEMP/workload-executor.json"
           docker buildx build --builder r640-mihomos --platform linux/amd64 \
