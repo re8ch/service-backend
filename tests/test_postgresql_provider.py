@@ -272,3 +272,47 @@ def test_provider_is_not_an_mcp_server_or_catalog_registrant():
     assert "postgresql_provider_status" not in source
     assert "def register(" not in source
     assert 'self.path in {"/livez", "/readyz"}' in source
+
+
+def test_query_target_is_bound_to_service_and_current_generation():
+    import hashlib
+    import pytest
+    ref = "acme/demo/orders"
+    item = instance(name="db-" + hashlib.sha256(ref.encode()).hexdigest()[:32])
+    kube = FakeKube()
+    provider.reconcile(kube, item, FakePigsty)
+    item["status"] = kube.status
+    kube.list = lambda _: [item]
+    assert provider.query_target(kube, "acme", ref)[:2] == provider.database_identity(
+        "acme", item["metadata"]["name"], item["metadata"]["uid"])
+    with pytest.raises(PermissionError):
+        provider.query_target(kube, "other", ref)
+    with pytest.raises(ValueError):
+        provider.query_target(kube, "acme", "acme/demo/other")
+    item["metadata"]["generation"] += 1
+    with pytest.raises(PermissionError):
+        provider.query_target(kube, "acme", ref)
+
+
+def test_personal_database_quota_and_usage():
+    import pytest
+    owner = "personal-11111111-1111-1111-1111-111111111111"
+    kube = FakeKube()
+    first = instance(owner, parameters={"storageGiB": 1})
+    first["metadata"]["creationTimestamp"] = "2026-01-01"
+    second = instance(owner, "another", parameters={"storageGiB": 1})
+    second["metadata"].update(creationTimestamp="2026-01-02", uid="uid-456")
+    kube.list = lambda _: [second, first]
+    with pytest.raises(PermissionError, match="1 GiB"):
+        provider.reconcile(kube, instance(owner), FakePigsty)
+    with pytest.raises(PermissionError, match="one active"):
+        provider.reconcile(kube, second, FakePigsty)
+
+    class Metered(FakePigsty):
+        def personal_usage(self, database, role):
+            return 1 << 30
+
+    provider.reconcile(kube, first, Metered)
+    access = kube.status["access"]
+    assert access["quotaExceeded"] and access["usageBytes"] == access["quotaBytes"] == 1 << 30
+    assert access["connectionLimit"] == 4
