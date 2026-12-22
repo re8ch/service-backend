@@ -1,0 +1,50 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-workload-executor-access
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: tenant-infrastructure
+  source:
+    renderer: kustomize
+    revision: sha256:35387a50ad90928faacf01f72e5d7ef0d3cd49efe73da39840ea2dcc2e53fa1a
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/workload-executor-access.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-workload-executor-access
+    resources:
+    - core/ConfigMap
+    - rbac.authorization.k8s.io/ClusterRole
+    - rbac.authorization.k8s.io/ClusterRoleBinding
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - agent-runtime-exact-workload-executor
+    - catalog-registry-pull
+    - catalog-tenant-delegation
+    - catalog-workload-executor
+    - ssa-state-agent-runtime-exact-workload-executor
+    - ssa-state-platform-root-initial-workload-executor-access
+    allowClusterScoped: true
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:fd17dcacf314417e6ce68b6546bdeb1e68ded9bcebc22a627f68425f30727397
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

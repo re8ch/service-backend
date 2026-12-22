@@ -1264,6 +1264,57 @@ def reconcile_harbor_robot(kube, instance: dict[str, Any], client: HarborClient,
             "credentialMaterialReturned": False}
 
 
+def project_catalog_pull(kube, instance, pull):
+    """Project only the verified pull slot associated with this Catalog registry."""
+    meta, spec = instance["metadata"], instance["spec"]
+    tenant, namespace = spec["tenantRef"], meta["namespace"]
+    name = "catalog-registry-pull"
+    uid = meta["uid"]
+    slot = uuid.uuid5(uuid.NAMESPACE_URL, f"harbor:{tenant}:{uid}:workload-pull").hex
+    if (meta["name"] != tenant + "-build" or namespace != tenant + "-default"
+            or meta.get("deletionTimestamp") or spec["plan"] != "build-push"
+            or meta["labels"]["tenancy.re8ch.com/tenant"] != tenant
+            or pull["robotCredentialRef"] != f"credential://harbor/{tenant}/{slot}"
+            or pull["credentialVerified"] is not True):
+        raise PermissionError("invalid Catalog pull projection")
+    source = kube.get("secrets", "harbor-" + slot, "credential-broker", "api/v1")
+    project = control.harbor_project(tenant)
+    labels = source["metadata"]["labels"]
+    expected = {"tenant": tenant, "provider": "harbor", "project": project,
+                "instance-uid": uid, "plan": "pull", "type": "robot"}
+    if any(labels.get("credentials.re8ch.com/" + k) != v for k, v in expected.items()):
+        raise PermissionError("unverified pull source")
+    data = {k: base64.b64decode(source["data"][k], validate=True)
+            for k in ("project", "robot_id", "username", "password")}
+    if (data["project"] != project.encode() or data["robot_id"] != str(pull["robotId"]).encode()
+            or not data["username"] or not data["password"]):
+        raise PermissionError("pull identity mismatch")
+    auth = base64.b64encode(data["username"] + b":" + data["password"]).decode()
+    config = json.dumps({"auths": {"registry.re8ch.com": {"auth": auth}}}).encode()
+    key = ".dockerconfigjson"
+    value = base64.b64encode(config).decode()
+    owner = {"apiVersion": f"{control.GROUP}/{control.VERSION}", "kind": "TenantServiceInstance",
+             "name": meta["name"], "uid": uid}
+    manifest = {"apiVersion": "v1", "kind": "Secret", "type": "kubernetes.io/dockerconfigjson",
+                "metadata": {"name": name, "namespace": namespace, "ownerReferences": [owner]},
+                "data": {key: value}}
+    try:
+        current = kube.get("secrets", name, namespace, "api/v1")
+    except urllib.error.HTTPError as exc:
+        if exc.code != 404:
+            raise
+    else:
+        if current["metadata"].get("ownerReferences") != [owner] or current["type"] != manifest["type"]:
+            raise PermissionError("pull destination ownership mismatch")
+        if current["data"] == manifest["data"]:
+            return
+        manifest["metadata"]["resourceVersion"] = current["metadata"]["resourceVersion"]
+    path = f"/api/v1/namespaces/{namespace}/secrets/{name}?fieldManager=catalog-pull-projection"
+    observed = kube.request("PATCH", path, manifest, "application/apply-patch+yaml")
+    if observed.get("data") != manifest["data"] or observed["metadata"].get("ownerReferences") != [owner]:
+        raise RuntimeError("pull projection not confirmed")
+
+
 def revoke_harbor(kube, instance: dict[str, Any], client: HarborClient) -> list[int]:
     tenant = instance["spec"]["tenantRef"]
     project = instance["spec"]["parameters"]["project"]
@@ -1944,6 +1995,9 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
             # A failed pull probe must neither downgrade the builder nor authorize its use by kubelet.
             try:
                 pull = reconcile_harbor_robot(kube, instance, client, workload_pull=True)
+                if meta["name"] == tenant + "-build" and pull["credentialVerified"]:
+                    project_catalog_pull(kube, instance, pull)
+                    access.update(pullSecretName="catalog-registry-pull", pullSecretNamespace=namespace)
             except Exception as exc:
                 LOG.warning("Workload pull robot unavailable for %s/%s (%s)", namespace, meta["name"], type(exc).__name__)
                 access["pullCredentialVerified"] = False

@@ -1,4 +1,4 @@
-//go:build !sessioncustody
+//go:build !sessioncustody && !workloadexecutor
 
 package main
 
