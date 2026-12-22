@@ -1004,3 +1004,20 @@ def test_personal_network_uses_tenancy_api_and_preserves_grant_order():
         assert argv[2] == 'tenants.tenancy.re8ch.com'
         return SimpleNamespace(stdout=json.dumps(tenant))
     initial.readback(SimpleNamespace(command=get), profile)
+
+
+def test_executor_diagnostics_only_read_namespace_resources():
+    import yaml
+    seed = ROOT / 'operations/releases/platform-root-seed/workload-executor-access.yaml'
+    docs = list(yaml.safe_load_all(seed.read_text()))
+    role = next(d for d in docs if d['metadata']['name'] == 'catalog-workload-executor')
+    reads = {(g, r): sorted(rule['verbs']) for rule in role['rules']
+             for g in rule['apiGroups'] for r in rule['resources']
+             if r not in {'services', 'deployments', 'httproutes'}}
+    assert reads == {
+        ('apps', 'replicasets'): ['list'], ('', 'pods'): ['get', 'list'],
+        ('', 'events'): ['list'], ('', 'pods/log'): ['get'],
+        ('metrics.k8s.io', 'pods'): ['get'],
+    }
+    assert not any(d['kind'] == 'ClusterRoleBinding' and d['roleRef']['name'] == role['metadata']['name']
+                   for d in docs)
