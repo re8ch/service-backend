@@ -284,3 +284,59 @@ def test_postcheck_release_scope(domain):
     other["cluster"]["ref"] = "other"
     with pytest.raises(ValueError, match="unexpected deployment"):
         check(probes, source=other)
+
+
+def test_preferences_composition():
+    from datetime import datetime, timedelta
+    from operations.delivery.preferences import check_preferences
+
+    config = accepted_configmap()
+    for key, value in config["data"].items():
+        data = json.loads(value)
+        data["releaseId"] = "identity-access-domain-supabase-identity"
+        if "clusterRef" in data:
+            data["clusterRef"] = "re8ch"
+        config["data"][key] = json.dumps(data)
+    receipt = materialize(config, "re8ch", BINDING)
+    status = dict(outcome="accepted", accepted_head="a"*40, pending=False,
+                  fingerprint="b"*64, current_fingerprint="b"*64,
+                  accepted_at="2026-11-30T01:02:45Z")
+    now = datetime.fromisoformat("2026-11-30T01:03:00+00:00")
+    marks = []
+
+    def rows(scope, *kinds):
+        return [dict(scope=scope, kind=k, passed=True, at=now.isoformat()) for k in kinds]
+
+    args = dict(binding=BINDING, revision="a"*40, environment="stage",
+                read_current=lambda: (receipt, dict(status)),
+                hot=lambda s: rows(s, "consumer", "cleanup"),
+                runtime=lambda s, r, read: rows(s, "runtime"),
+                window=timedelta(minutes=5), clock=lambda: now,
+                record=lambda r: marks.append(r) or {"sentryDeployRecorded": True})
+
+    def check(**overrides):
+        return check_preferences(**(args | overrides))
+
+    first, retry = check(), check(record=None)
+    assert first["functional"] == "verified" and first["sentryDeployRecorded"]
+    assert first["deploymentKey"] == retry["deploymentKey"] and first["run"] != retry["run"]
+    assert first["deployedAt"] == "2026-11-30T01:02:45+00:00"
+    assert check(runtime=lambda *args: [])["functional"] == "pending"
+    assert check(hot=lambda s: rows(s, "consumer"))["functional"] == "pending"
+    with pytest.raises(ValueError, match="unrelated"):
+        check(hot=lambda s: rows(s, "runtime"))
+    with pytest.raises(ValueError, match="target"):
+        check(binding="d"*64)
+    with pytest.raises(ValueError, match="unconfirmed"):
+        check(revision="f"*40)
+    reads = iter([(receipt, status), (receipt, dict(status, pending=True))])
+    with pytest.raises(ValueError, match="changed"):
+        check(read_current=lambda: next(reads))
+    def unavailable(report):
+        raise OSError("unavailable journal")
+
+    offline = check(record=unavailable)
+    assert offline["functional"] == "verified" and not offline["sentryDeployRecorded"]
+    status["accepted_at"] = None
+    assert check()["deploymentKey"] is None
+    assert len(marks) == 1
