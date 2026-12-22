@@ -19,6 +19,11 @@ func (s *server) catalogRuntimeHandler() http.Handler {
 		ms.AddReceivingMiddleware(verifiedMCPSessionIdentity, catalogEpochMiddleware, s.diagnostics().middleware, mcpToolTelemetry.middleware)
 		s.registerTenantAccessStatusTool(ms)
 		s.registerOrganizationContextTools(ms)
+		// Strata's deployed registry reader checks both descriptors before a lookup.
+		if id.Service || id.Tenant != "" {
+			s.registerSelectedServiceTools(ms, "service_instance_list")
+			s.registerSelectedHarborTools(ms, true, "runtime_image_catalog")
+		}
 		if !id.Service && id.Tenant != "" {
 			_, _ = s.registerCatalogProjection(ms, id)
 		}

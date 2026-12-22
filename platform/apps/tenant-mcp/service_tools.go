@@ -405,11 +405,15 @@ func bindStalwartSelfIdentity(id identity, spec map[string]any) (map[string]any,
 }
 
 func (s *server) registerServiceTools(ms *mcp.Server) {
+	s.registerSelectedServiceTools(ms, "service_catalog_list", "service_instance_plan", "service_instance_create", "service_instance_get", "service_instance_list", "service_instance_update", "service_instance_suspend", "service_instance_resume", "service_instance_delete", "service_binding_create", "service_binding_list", "service_binding_revoke", "usage_summary_get", "usage_events_list", "operation_get")
+}
+
+func (s *server) registerSelectedServiceTools(ms *mcp.Server, names ...string) {
 	definitions, err := legacyDefinitions()
 	if err != nil {
 		panic(err)
 	}
-	for _, name := range []string{"service_catalog_list", "service_instance_plan", "service_instance_create", "service_instance_get", "service_instance_list", "service_instance_update", "service_instance_suspend", "service_instance_resume", "service_instance_delete", "service_binding_create", "service_binding_list", "service_binding_revoke", "usage_summary_get", "usage_events_list", "operation_get"} {
+	for _, name := range names {
 		definition := definitions[name]
 		if definition.Name == "" {
 			panic("missing tenant schema: " + name)
