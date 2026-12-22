@@ -83,11 +83,12 @@ class Kubernetes:
     @observation.observed_phase("tenant.kubernetes", service="tenant-control")
     def request(self, method, path, body=None, content_type="application/json"):
         payload = json.dumps(body).encode() if body is not None else None
+        accept = "application/jwk-set+json" if path == "/openid/v1/jwks" else "application/json"
         last_error = None
         for attempt in range(3):
             req = urllib.request.Request(
                 self.base + path, data=payload, method=method,
-                headers={"Authorization": f"Bearer {self.token}", "Accept": "application/json", "Content-Type": content_type},
+                headers={"Authorization": f"Bearer {self.token}", "Accept": accept, "Content-Type": content_type},
             )
             req.headers.update(observation.headers())
             try:

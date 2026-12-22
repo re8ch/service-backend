@@ -1105,3 +1105,22 @@ def test_shared_postgresql_access_matches_published_catalog():
     shared = next(item for item in catalog if item["serviceClass"] == "database.postgresql.shared.v1")
     for tenant, name in (("re8ch", "orders"), ("personal", "pg-billing"), ("admin", "pg-re8ch")):
         assert controller.postgresql_access(tenant, name) == (shared["adapter"], shared["accessUnit"])
+
+
+@pytest.mark.parametrize("path, expected", [
+    ("/openid/v1/jwks", "application/jwk-set+json"),
+    ("/openid/v1/jwks/other", "application/json"),
+    ("/api/v1/namespaces", "application/json"),
+])
+def test_kubernetes_request_negotiates_jwks_only(monkeypatch, path, expected):
+    kube = controller.Kubernetes.__new__(controller.Kubernetes)
+    kube.base, kube.token, kube.ssl = "https://kubernetes.test", "test", None
+
+    def respond(request, **kwargs):
+        assert request.get_header("Accept") == expected
+        assert request.get_header("Authorization") == "Bearer test"
+        assert request.get_header("Content-type") == "application/json"
+        return io.BytesIO(b'{"keys":[]}')
+
+    monkeypatch.setattr(controller.urllib.request, "urlopen", respond)
+    assert kube.request("GET", path) == {"keys": []}
