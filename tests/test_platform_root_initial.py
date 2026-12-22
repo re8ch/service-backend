@@ -375,7 +375,7 @@ def test_customer_migration_grant_is_bounded(monkeypatch, profile, names):
     ('initial-catalog-invocation-access', 'supabase-pg-re8ch', ['billing-catalog-invocation-v1']),
     ('initial-catalog-native-mcp-access', 'supabase-pg-re8ch', ['billing-catalog-native-mcp-v1']),
     ('initial-eighti-catalog-supplier-access', 'supabase-pg-re8ch', ['billing-catalog-publication-v1', 'billing-eighti-services-v1']),
-    ('initial-eighti-openapi-access', 'supabase-pg-re8ch', ['billing-catalog-openapi-grant-v1']),
+    ('initial-eighti-openapi-access', 'supabase-pg-re8ch', ['billing-catalog-direct-v1','billing-catalog-openapi-grant-v1']),
     ('initial-eighti-metered-access', 'supabase-pg-re8ch', ['billing-eighti-resolver-v2', 'billing-eighti-subscription-v1']),
     ('initial-eighti-resolver-access', 'supabase-pg-re8ch', ['billing-eighti-resolver-v1', 'billing-eighti-read-v1', 'billing-eighti-confirm-v1', 'billing-eighti-health-v1']),
     ('initial-harbor-dispatch-access', 'supabase-identity', ['supabase-harbor-membership-v4']),

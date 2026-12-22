@@ -126,6 +126,26 @@ func TestOpenAPICatalogLiveProjection(t *testing.T) {
 	if err == nil && !result.IsError {
 		t.Fatal("invalid parameters accepted")
 	}
+	// Internal HTTP callers perform stateless JSON-RPC without initialize.
+	rpc := func(body string) string {
+		r := httptest.NewRequest("POST", "/internal/openapi/mcp", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Accept", "application/json, text/event-stream")
+		r.Header.Set("Authorization", "Bearer "+id.Token)
+		w := httptest.NewRecorder()
+		s.serveCatalogOperations(w, r, id)
+		if w.Code != 200 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	const discover = `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
+	if got := rpc(discover); !strings.Contains(got, "oas_demo_check") || strings.Count(got, `"name":`) != 1 {
+		t.Fatal(got)
+	}
+	if got := rpc(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"oas_demo_check","arguments":{"value":"hello"}}}`); !strings.Contains(got, "ok") {
+		t.Fatal(got)
+	}
 	invoke(true)
 	if _, err := db.ExecContext(ctx, disable); err != nil {
 		t.Fatal(err)
@@ -133,7 +153,10 @@ func TestOpenAPICatalogLiveProjection(t *testing.T) {
 	invoke(false)
 	signal()
 	list(0)
-	if calls.Load() != 1 {
+	if got := rpc(discover); strings.Contains(got, "oas_demo_check") {
+		t.Fatal(got)
+	}
+	if calls.Load() != 2 {
 		t.Fatal("wrong provider call count", calls.Load())
 	}
 }
