@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -151,6 +153,39 @@ func (s *server) executorCall(ctx context.Context, id identity, ref, tool string
 	}
 	name := fmt.Sprintf("catalog-%x", sha256.Sum256([]byte(ref)))[:32]
 	switch tool {
+	case "service_database_query":
+		if err := requireGrantedConsumable(ctx, id, sharedDatabaseClass); err != nil {
+			return nil, err
+		}
+		query, ok := args["query"].(string)
+		if !ok || len(args) != 1 || len(query) == 0 || len(query) > 16384 {
+			return nil, errExecutorScope
+		}
+		token, err := os.ReadFile("/var/run/secrets/biziops-postgresql-provider/token")
+		if err != nil {
+			return nil, errExecutorScope
+		}
+		payload, err := json.Marshal(map[string]string{"tenantRef": tenant, "serviceRef": ref, "query": query})
+		if err != nil {
+			return nil, errExecutorScope
+		}
+		req, err := http.NewRequestWithContext(ctx, "POST", "http://postgresql-provider.tenant-infrastructure.svc:8080/v1/query", bytes.NewReader(payload))
+		if err != nil {
+			return nil, errExecutorScope
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
+		client := http.Client{Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		res, err := client.Do(req)
+		if err != nil {
+			return nil, errExecutorScope
+		}
+		defer res.Body.Close()
+		var result map[string]any
+		if res.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(res.Body, 262145)).Decode(&result) != nil {
+			return nil, errExecutorScope
+		}
+		return result, nil
 	case "runtime_image_build":
 		if args["action"] == "get" && executorOperation.MatchString(asString(args, "operation_id")) {
 			return s.callBuild(ctx, tenant, "harbor_build_get", args)
