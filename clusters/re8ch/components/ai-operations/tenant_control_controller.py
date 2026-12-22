@@ -530,15 +530,13 @@ def tenant_namespace_resources(tenant, namespace):
     ]
     subjects = [{"kind": "ServiceAccount", "name": "tenant-api", "namespace": "tenant-infrastructure"}]
     subjects += [{"apiGroup": "rbac.authorization.k8s.io", "kind": "Group", "name": group} for group in tenant_groups(tenant_ref)]
-    def delegation(name, service_account, rules):
-        metadata = {"name": name, "namespace": namespace, "labels": labels}
+
+    def delegation(name, service_account):
         api = "rbac.authorization.k8s.io/v1"
-        return [
-            {"apiVersion": api, "kind": "Role", "metadata": metadata, "rules": rules},
-            {"apiVersion": api, "kind": "RoleBinding", "metadata": metadata,
-             "subjects": [{"kind": "ServiceAccount", "name": service_account, "namespace": "tenant-infrastructure"}],
-             "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": name}},
-        ]
+        return {"apiVersion": api, "kind": "RoleBinding",
+                "metadata": {"name": name, "namespace": namespace, "labels": labels},
+                "subjects": [{"kind": "ServiceAccount", "name": service_account, "namespace": "tenant-infrastructure"}],
+                "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": name}}
 
     return [
         {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": namespace, "labels": {**labels, "saas.re8ch.com/tenant": tenant_ref}, "annotations": annotation}},
@@ -547,13 +545,8 @@ def tenant_namespace_resources(tenant, namespace):
         {"apiVersion": "v1", "kind": "ServiceAccount", "metadata": {"name": "tenant-native-operator", "namespace": namespace, "labels": labels}, "automountServiceAccountToken": False},
         {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": "tenant-native-owner", "namespace": namespace, "labels": labels}, "rules": owner_rules},
         {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding", "metadata": {"name": "tenant-native-owner", "namespace": namespace, "labels": labels}, "subjects": subjects, "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "tenant-native-owner"}},
-        *delegation("catalog-workload-executor", "workload-executor", [
-            {"apiGroups": [""], "resources": ["services"], "verbs": ["get", "create", "patch"]},
-            {"apiGroups": ["apps"], "resources": ["deployments"], "verbs": ["get", "create", "patch"]},
-        ]),
-        *delegation("catalog-registry-pull", "tenant-provider-reconciler", [
-            {"apiGroups": [""], "resources": ["secrets"], "resourceNames": ["catalog-registry-pull"], "verbs": ["get", "patch"]},
-        ]),
+        delegation("catalog-workload-executor", "workload-executor"),
+        delegation("catalog-registry-pull", "tenant-provider-reconciler"),
         {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding", "metadata": {"name": "tenant-resource-provisioner", "namespace": namespace, "labels": labels}, "subjects": [{"kind": "ServiceAccount", "name": "tenant-control-controller", "namespace": "tenant-infrastructure"}], "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "tenant-resource-provisioner"}},
         {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": "tenant-publicedge-route-manager", "namespace": namespace, "labels": labels}, "rules": [{"apiGroups": ["gateway.networking.k8s.io"], "resources": ["httproutes"], "verbs": ["get", "list", "watch", "create", "update", "patch", "delete"]}]},
         {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding", "metadata": {"name": "tenant-publicedge-route-manager", "namespace": namespace, "labels": labels}, "subjects": [{"kind": "ServiceAccount", "name": "tenant-api", "namespace": "tenant-infrastructure"}], "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "tenant-publicedge-route-manager"}},

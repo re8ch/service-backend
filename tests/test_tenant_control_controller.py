@@ -1094,8 +1094,5 @@ def test_catalog_namespace_delegations(monkeypatch):
         assert binding["metadata"]["namespace"] == "re8ch-test"
         assert binding["roleRef"]["name"] == role
         assert binding["subjects"] == [{"kind": "ServiceAccount", "name": account, "namespace": "tenant-infrastructure"}]
-    assert indexed["Role", "catalog-registry-pull"]["rules"] == [
-        {"apiGroups": [""], "resources": ["secrets"], "resourceNames": ["catalog-registry-pull"], "verbs": ["get", "patch"]}]
-    assert indexed["Role", "catalog-workload-executor"]["rules"] == [
-        {"apiGroups": [""], "resources": ["services"], "verbs": ["get", "create", "patch"]},
-        {"apiGroups": ["apps"], "resources": ["deployments"], "verbs": ["get", "create", "patch"]}]
+        assert binding["roleRef"]["kind"] == "ClusterRole"
+        assert ("Role", role) not in indexed
