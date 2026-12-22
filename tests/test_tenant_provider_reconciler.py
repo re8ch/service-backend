@@ -1821,3 +1821,41 @@ def test_observer_project_waits_for_owner_pull_enrollment_without_admin_retry(mo
     assert kube.status["access"]["pullCredentialVerified"] is True
     assert kube.status["access"]["pullRobotCredentialRef"] == staged["robotCredentialRef"]
     assert len(client.robot_items) == 2
+
+
+def test_catalog_verified_pull_only_projection_is_idempotent():
+    kube = FakeKube("registry.harbor.v1")
+    harbor = FakeHarbor()
+    value = instance("registry.harbor.v1", {"project": "acme", "quotaGiB": 1,
+                                            "robotDurationDays": 7}, "build-push")
+    value["metadata"].update(name="acme-build", namespace="acme-default")
+    key = ("acme-default", "catalog-registry-pull")
+    writes = []
+
+    def request(method, path, body, content_type):
+        assert method == "PATCH" and content_type == "application/apply-patch+yaml"
+        assert path.startswith("/api/v1/namespaces/acme-default/secrets/catalog-registry-pull?")
+        writes.append(path)
+        kube.secrets[key] = body
+        return body
+
+    kube.request = request
+    kube.patch_status = lambda plural, name, status, ns: setattr(kube, "status", status)
+    for _ in range(2):
+        provider.reconcile_instance(kube, value, harbor_factory=lambda _: harbor)
+        value["status"] = kube.status
+        access = kube.status["access"]
+        assert access["pullSecretName"] == key[1]
+        assert access["pullSecretNamespace"] == key[0]
+        assert "token-never-returned" not in json.dumps(access)
+    assert len(writes) == 1
+    projected = kube.secrets[key]
+    conf = json.loads(base64.b64decode(projected["data"][".dockerconfigjson"]))
+    user = base64.b64decode(conf["auths"]["registry.re8ch.com"]["auth"]).split(b":")[0]
+    assert user.decode() == harbor.robot(access["pullRobotId"])["name"]
+    with pytest.raises(PermissionError):
+        provider.project_catalog_pull(kube, value, access)
+    projected["metadata"]["ownerReferences"] = []
+    provider.reconcile_instance(kube, value, harbor_factory=lambda _: harbor)
+    assert kube.status["access"]["pullCredentialVerified"] is False
+    assert len(writes) == 1
