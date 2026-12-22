@@ -154,6 +154,22 @@ func TestSelfServiceCapabilitiesAreBoundToSelectedOrganization(t *testing.T) {
 	t.Setenv("SUPABASE_USER_URL", goTrue.URL)
 	t.Setenv("TENANT_CONTROL_URL", control.URL)
 	t.Setenv("TENANT_CLAIM_SERVICE_TOKEN", "claim-secret")
+	// The internal Catalog surface uses the same membership check before discovery.
+	for _, tc := range []struct {
+		org, token string
+		want       int
+	}{
+		{"", fixtureToken(), 400}, {"re8ch", "invalid", 401}, {"other", fixtureToken(), 403}, {"re8ch", fixtureToken(), 503},
+	} {
+		r := httptest.NewRequest("POST", "/internal/openapi/mcp", nil)
+		r.Header.Set("X-RE8CH-Tenant", tc.org)
+		r.Header.Set("Authorization", "Bearer "+tc.token)
+		w := httptest.NewRecorder()
+		s.handler().ServeHTTP(w, r)
+		if w.Code != tc.want {
+			t.Errorf("internal catalog org=%q: got %d, want %d (%s)", tc.org, w.Code, tc.want, w.Body.String())
+		}
+	}
 	call := func(selected, token string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, "/self-service/capabilities", nil)
 		r.Header.Set("X-RE8CH-Tenant", selected)
