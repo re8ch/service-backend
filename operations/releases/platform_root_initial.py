@@ -1236,7 +1236,8 @@ def readback(executor, profile, expected_uids=None):
     identities = []
     for desired in objects(profile):
         meta = desired['metadata']
-        live = canonical_optional_empty(json.loads(executor.command(['kubectl','get',desired['kind'],meta['name'],*(['-n',meta['namespace']] if meta.get('namespace') else []),'-o','json']).stdout), desired)
+        kind = 'tenants.tenancy.re8ch.com' if desired['kind'] == 'Tenant' and desired['apiVersion'].startswith('tenancy.re8ch.com/') else desired['kind']
+        live = canonical_optional_empty(json.loads(executor.command(['kubectl','get',kind,meta['name'],*(['-n',meta['namespace']] if meta.get('namespace') else []),'-o','json']).stdout), desired)
         if expected_uids is not None and live.get('metadata',{}).get('uid') != expected_uids.get(object_identity(desired)):
             raise ValueError('applied object was replaced: '+object_identity(desired))
         if profile == CENTURION_PROXY and desired['kind'] == 'StatefulSet':

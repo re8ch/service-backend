@@ -984,3 +984,21 @@ def test_access_revision_requires_reviewed_parent_and_complete_identity_set():
     with pytest.raises(ValueError, match='replaced'):
         initial.verify_access_uids(SimpleNamespace(command=lambda _: SimpleNamespace(
             stdout='{"metadata":{"uid":"different"}}')), profile, {})
+
+
+def test_personal_network_uses_tenancy_api_and_preserves_grant_order():
+    profile = 'initial-personal-network'
+    tenant = next(doc for doc in initial.objects(profile) if doc['kind'] == 'Tenant')
+    grants = tenant['spec']['grants']
+    assert len(grants) == 5
+    assert grants[2] == dict(name='personal-standard-network', consumableRef='network.tenant.v1',
+                             roleRef='operator', lifecycle='Active')
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == [initial.object_identity(tenant)]
+    def get(argv):
+        if argv[2] == 'ConfigMap':
+            doc = next(doc for doc in initial.objects(profile) if doc['kind'] == 'ConfigMap')
+            doc['metadata']['uid'] = 'state'
+            return SimpleNamespace(stdout=json.dumps(doc))
+        assert argv[2] == 'tenants.tenancy.re8ch.com'
+        return SimpleNamespace(stdout=json.dumps(tenant))
+    initial.readback(SimpleNamespace(command=get), profile)

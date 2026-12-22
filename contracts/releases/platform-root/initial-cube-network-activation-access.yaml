@@ -9,7 +9,7 @@ spec:
     namespace: cube-trial
   source:
     renderer: kustomize
-    revision: sha256:db0d4bf1b734addb8542e8f8d0a90920a8fe4084be188b0e941ed4a81abfc63e
+    revision: sha256:22ee7259a46858cd0edc07a0e1a563b650b8417e291f45c365e46b7a2f4490de
     repository: re8ch/service-backend
     path: operations/releases/platform-root-seed/cube-network-activation-runtime-access.yaml
   provenance:
