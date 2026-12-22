@@ -188,6 +188,10 @@ func (s *server) executorCall(ctx context.Context, id identity, ref, tool string
 			return nil, e
 		}
 		return result, nil
+	case "tenant_workload_diagnostics":
+		if id.NativeAccess && id.DefaultNamespace != "" && args["namespace"] == id.DefaultNamespace && args["name"] == name {
+			return workloadDiagnostics(ctx, id.DefaultNamespace, name, ref)
+		}
 	case "tenant_kubernetes_get":
 		if id.NativeAccess && args["name"] == name && (args["kind"] == "deployment" || args["kind"] == "service") {
 			return s.callKubernetes(ctx, id, tool, args)
