@@ -28,6 +28,11 @@ def checks(tenant):
         yield PROVIDER, ns, verb, "", "secrets", "other-credential", False
         yield EXECUTOR, ns, verb, "", "secrets", PULL, False
         yield PROVIDER, broker, verb, "", "secrets", "", True
+    for verb in ("get", "list", "create", "patch", "delete"):
+        yield EXECUTOR, ns, verb, "gateway.networking.k8s.io", "httproutes", "", True
+        yield EXECUTOR, ns, verb, "cilium.io", "ciliumnetworkpolicies", "", False
+    yield EXECUTOR, ns, "patch", "gateway.networking.k8s.io", "gateways", "", False
+    yield EXECUTOR, ns, "create", "cilium.io", "ciliumclusterwidenetworkpolicies", "", False
     for name in ("harbor-workloads-supplier", "harbor-workloads-" + tenant):
         yield WORKER, broker, "get", "", "secrets", name, True
         yield WORKER, broker, "patch", "", "secrets", name, False

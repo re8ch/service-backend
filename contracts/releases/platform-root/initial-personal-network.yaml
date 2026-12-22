@@ -1,0 +1,44 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-personal-network
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: tenant-infrastructure
+  source:
+    renderer: kustomize
+    revision: sha256:f092fb00033584871850180466335bb89241afaae1aea43428379acb0c45cdb9
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/personal-network.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-personal-network
+    resources:
+    - core/ConfigMap
+    - tenancy.re8ch.com/Tenant
+    objectNames:
+    - personal-standard
+    - ssa-state-platform-root-initial-personal-network
+    allowClusterScoped: true
+    requireExisting: false
+    forceConflictObjects:
+    - tenancy.re8ch.com/Tenant/_/personal-standard
+  inventory:
+    digest: sha256:d03ade263454d3e21db9f819948bc928df561940836505ed07e330f3826280c1
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

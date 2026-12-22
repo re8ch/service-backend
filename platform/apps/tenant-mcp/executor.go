@@ -159,6 +159,35 @@ func (s *server) executorCall(ctx context.Context, id identity, ref, tool string
 			}
 			return executorBinding(id, args, row)
 		}
+	case "tenant_exposure_create", "tenant_exposure_get", "tenant_exposure_delete":
+		namespace := id.DefaultNamespace
+		if !id.NativeAccess || namespace == "" || args["namespace"] != namespace || args["name"] != name {
+			return nil, errExecutorScope
+		}
+		if tool == "tenant_exposure_get" {
+			return s.readExposures(ctx, id, exposureReadInput{Namespace: namespace, Name: name})
+		}
+		if args["apply"] != true {
+			return nil, errExecutorScope
+		}
+		if tool == "tenant_exposure_delete" {
+			return s.deleteExposure(ctx, id, exposureDeleteInput{Namespace: namespace, Name: name, Apply: true})
+		}
+		if args["service"] != name || args["port"] != float64(80) || (args["path"] != nil && args["path"] != "/") {
+			return nil, errExecutorScope
+		}
+		service, e := commandJSON(ctx, []string{"kubectl", "--namespace", namespace, "get", "service", name, "-o", "json"})
+		if e != nil {
+			return nil, e
+		}
+		if !catalogExposureService(service, ref, name) {
+			return nil, errExecutorScope
+		}
+		result, e := s.createExposure(ctx, id, exposureCreateInput{Namespace: namespace, Name: name, Service: name, Port: 80, Path: "/", Apply: true})
+		if e != nil {
+			return nil, e
+		}
+		return result, nil
 	case "tenant_kubernetes_get":
 		if id.NativeAccess && args["name"] == name && (args["kind"] == "deployment" || args["kind"] == "service") {
 			return s.callKubernetes(ctx, id, tool, args)
@@ -200,4 +229,21 @@ func executorBinding(id identity, args, row map[string]any) (any, error) {
 		return nil, errExecutorScope
 	}
 	return map[string]any{"state": "Ready", "resourceRef": ref, "bindingType": kind, "namespace": id.DefaultNamespace, "secretName": secret, "credentialMaterialReturned": false}, nil
+}
+
+// The edge policy selects this single Catalog workload on its named HTTP port.
+func catalogExposureService(service map[string]any, ref, name string) bool {
+	spec := object(service["spec"])
+	selector := object(spec["selector"])
+	if object(object(service["metadata"])["annotations"])["catalog.re8ch.com/service"] != ref ||
+		len(selector) != 1 || selector["app.kubernetes.io/name"] != name || validateExposureServiceSpec(spec, 80) != nil {
+		return false
+	}
+	for _, p := range slice(spec["ports"]) {
+		port := object(p)
+		if exposureIntValue(port["port"]) == 80 && port["targetPort"] == "http" {
+			return true
+		}
+	}
+	return false
 }

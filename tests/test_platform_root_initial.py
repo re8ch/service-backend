@@ -21,7 +21,7 @@ def test_fixed_initial_profile_roundtrip(profile, tmp_path):
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-siren-placement','initial-catalog-image-guard-r5','initial-catalog-image-guard','initial-pillars-identity','initial-receipt-namespace','initial-workload-executor-access','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-siren-placement','initial-catalog-image-guard-r5','initial-catalog-image-guard','initial-pillars-identity','initial-personal-network','initial-receipt-namespace','initial-workload-executor-access','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -135,6 +135,8 @@ def test_actual_first_apply_only_envelope_replays_without_writes(monkeypatch, tm
         def command(self, argv, stdin=None, timeout=60):
             if argv[1] == 'get':
                 kind, name = argv[2:4]
+                if kind == "tenants.tenancy.re8ch.com":
+                    kind = "Tenant"
                 found = next((value for value in live.values() if value['kind'].lower() == kind.split('.')[0].lower() and value['metadata']['name'] == name), None)
                 if found is None and '--ignore-not-found' in argv:
                     return SimpleNamespace(stdout='')
@@ -984,3 +986,21 @@ def test_access_revision_requires_reviewed_parent_and_complete_identity_set():
     with pytest.raises(ValueError, match='replaced'):
         initial.verify_access_uids(SimpleNamespace(command=lambda _: SimpleNamespace(
             stdout='{"metadata":{"uid":"different"}}')), profile, {})
+
+
+def test_personal_network_uses_tenancy_api_and_preserves_grant_order():
+    profile = 'initial-personal-network'
+    tenant = next(doc for doc in initial.objects(profile) if doc['kind'] == 'Tenant')
+    grants = tenant['spec']['grants']
+    assert len(grants) == 5
+    assert grants[2] == dict(name='personal-standard-network', consumableRef='network.tenant.v1',
+                             roleRef='operator', lifecycle='Active')
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == [initial.object_identity(tenant)]
+    def get(argv):
+        if argv[2] == 'ConfigMap':
+            doc = next(doc for doc in initial.objects(profile) if doc['kind'] == 'ConfigMap')
+            doc['metadata']['uid'] = 'state'
+            return SimpleNamespace(stdout=json.dumps(doc))
+        assert argv[2] == 'tenants.tenancy.re8ch.com'
+        return SimpleNamespace(stdout=json.dumps(tenant))
+    initial.readback(SimpleNamespace(command=get), profile)
