@@ -68,6 +68,20 @@ class HarborClient:
 
     def request(self, method: str, path: str, payload: Any | None = None,
                 *, expected: tuple[int, ...] = (200, 201, 202, 204), sanitize_response: bool = True) -> Any:
+        try:
+            return self._request_once(method, path, payload, expected, sanitize_response)
+        except HarborError as exc:
+            # The public gateway consumes one encoding layer before Harbor.
+            # Never replay a write or change the project, reference or query.
+            if method != "GET" or exc.status != 404:
+                raise
+            match = re.fullmatch(r"(/projects/[a-z0-9._-]+/repositories/)([a-z0-9._-]+(?:%2F[a-z0-9._-]+)+)(/artifacts(?:[/?].*)?)", path)
+            if not match or any(part in (".", "..") for part in match[2].split("%2F")):
+                raise
+            retry = match[1] + self.quote(match[2]) + match[3]
+            return self._request_once(method, retry, payload, expected, sanitize_response)
+
+    def _request_once(self, method, path, payload, expected, sanitize_response):
         raw = None if payload is None else json.dumps(payload, separators=(",", ":")).encode()
         auth = base64.b64encode(f"{self.username}:{self.password}".encode()).decode()
         request = urllib.request.Request(
