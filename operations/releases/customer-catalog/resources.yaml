@@ -10,4 +10,4 @@ spec:
     spec:
       containers:
         - name: catalog
-          image: ghcr.io/biziops/catalog@sha256:9f363c1be979f13a7403049a12318c03c15344d8af2ea2c3ca68fde05534e716
+          image: ghcr.io/biziops/catalog@sha256:8339bbcf4cbaabc5eb36052fcf1f4210a4afc2b300b9899a40e3bccfc99c3a44
