@@ -9,7 +9,7 @@ spec:
     namespace: tenant-infrastructure
   source:
     renderer: kustomize
-    revision: sha256:35387a50ad90928faacf01f72e5d7ef0d3cd49efe73da39840ea2dcc2e53fa1a
+    revision: sha256:02ac8307d2d4e9cdcb012bda6451ad87381f6ac503dbcec7baa4af7b37d66a86
     repository: re8ch/service-backend
     path: operations/releases/platform-root-seed/workload-executor-access.yaml
   provenance:
