@@ -53,9 +53,17 @@ jobs:
           # Seed only the PR runner cache. Check that the compatibility Dockerfile still compiles.
           export DOCKER_CONFIG
           DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/public-docker.XXXXXXXX")
-          for image in golang:1.25-alpine alpine:3.22; do
-            mirror="public.ecr.aws/docker/library/$image"
-            docker pull "$mirror"
-            docker tag "$mirror" "$image"
-          done
+          seed_image() {
+            local tag="$1" digest="$2" ref registry
+            for registry in public.ecr.aws/docker/library docker.io/library; do
+              ref="$registry/${tag%%:*}@$digest"
+              if docker pull --platform linux/amd64 "$ref"; then
+                docker tag "$ref" "$tag"
+                return
+              fi
+            done
+            return 1
+          }
+          seed_image golang:1.25-alpine sha256:78c9e40f10516d7070156948a1747347cc5093022f06deeff3c9decd5faa3af7
+          seed_image alpine:3.22 sha256:9db2934886712d877c932e07249c75a59e6ca27adfbccc05261987a17bef2d63
           docker build -f platform/apps/tenant-mcp/Dockerfile -t re8ch-tenant-mcp:pr .
