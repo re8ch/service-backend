@@ -547,6 +547,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("POST /internal/managed-agent-event", s.managedAgentEventHTTP)
 	mux.HandleFunc("POST /internal/source-credentials/revoke", s.githubSourceRevokeHTTP)
 	mux.HandleFunc("POST /v1/collaboration/resolve", s.collaborationBrokerResolveHTTP)
+	mux.Handle("POST /internal/openapi/mcp", s.diagnostics().http(http.HandlerFunc(s.catalogOpenAPIMCP)))
 	mux.Handle("GET /internal/mcp/catalog", s.diagnostics().http(http.HandlerFunc(s.mcpCatalogHTTP)))
 	mux.HandleFunc("GET /internal/mcp/catalog/events", s.mcpCatalogEventsHTTP)
 	mux.HandleFunc("GET /credentials/redeem", func(w http.ResponseWriter, _ *http.Request) { credentialPage(w, redeemPage) })
