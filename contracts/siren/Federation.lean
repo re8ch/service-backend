@@ -54,3 +54,60 @@ def main : IO Unit := do
     for r in cases do
       for p in cases do
         IO.println (align b v r p).isSome
+
+namespace Delegation
+
+structure Target where
+  provider : String
+  account : String
+  resource : String
+  deriving DecidableEq
+
+inductive Operation where
+  | observe | attach | delete
+  deriving DecidableEq
+
+structure Grant where
+  principal : Binding
+  target : Target
+  operations : List Operation
+  epoch : Nat
+  revoked : Bool
+
+-- The connector supplies the current epoch and grant independently of the request.
+def permits (g : Grant) (current : Nat) (actor : Binding) (viewer : Bool)
+    (receipt previous : Option Binding) (target : Target) (op : Operation) : Bool :=
+  decide (align actor viewer receipt previous = some actor ∧
+    actor = g.principal ∧ target = g.target ∧
+    target.provider ≠ "" ∧ target.account ≠ "" ∧ target.resource ≠ "" ∧
+    g.revoked = false ∧ current = g.epoch ∧ op ∈ g.operations ∧ op ≠ .delete)
+
+theorem exactScope (g : Grant) (n : Nat) (a : Binding) (v : Bool)
+    (r p : Option Binding) (t : Target) (op : Operation)
+    (h : permits g n a v r p t op = true) :
+    a = g.principal ∧ r = some a ∧ (p = none ∨ p = some a) ∧
+    t = g.target ∧ n = g.epoch ∧ op ∈ g.operations ∧ op ≠ .delete := by
+  unfold permits at h
+  have hs := of_decide_eq_true h
+  have hb := sound _ _ _ _ _ hs.1
+  grind
+
+theorem revoked (g : Grant) (n : Nat) (a : Binding) (v : Bool)
+    (r p : Option Binding) (t : Target) (op : Operation) :
+    permits {g with revoked := true} n a v r p t op = false := by
+  simp [permits]
+
+private def actor : Binding := ⟨"issuer", "subject", 2, 7⟩
+private def bucket : Target := ⟨"provider", "account", "bucket"⟩
+private def grant : Grant := ⟨actor, bucket, [.observe, .delete], 4, false⟩
+private def probe := permits grant 4 actor true (some actor) none
+
+example : probe bucket .observe = true := by decide
+example : probe bucket .attach = false := by decide
+example : probe bucket .delete = false := by decide
+example : probe {bucket with account := "other"} .observe = false := by decide
+example : permits grant 5 actor true (some actor) none bucket .observe = false := by decide
+example : permits grant 4 actor true (some actor) (some {actor with org := 3})
+    bucket .observe = false := by decide
+
+end Delegation
