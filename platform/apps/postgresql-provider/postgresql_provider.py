@@ -717,6 +717,54 @@ def query_target(kube, tenant, ref):
     return database, role, base64.b64decode(data["password"]).decode(), int(spec["parameters"]["storageGiB"]) * 2**30
 
 
+def public_metadata_select(stmt):
+    """Allow only simple projections of the caller's visible public tables and columns."""
+    select = stmt.get("SelectStmt", {})
+    sources = select.get("fromClause", [])
+    if len(sources) != 1:
+        return False
+    source = sources[0].get("RangeVar", {})
+    if source.get("schemaname") != "information_schema":
+        return False
+    if (source.get("relname") not in {"tables", "columns"}
+            or set(source) - {"relname", "schemaname", "inh", "relpersistence", "location"}
+            or set(select) - {"fromClause", "targetList", "whereClause", "sortClause", "limitOption", "op"}):
+        raise PermissionError
+
+    def column(expr):
+        fields = expr.get("ColumnRef", {}).get("fields", [])
+        if len(fields) != 1 or "String" not in fields[0]:
+            raise PermissionError
+        return fields[0]["String"]["sval"]
+
+    for target in select["targetList"]:
+        column(target["ResTarget"]["val"])
+    for sort in select.get("sortClause", []):
+        if "useOp" in sort["SortBy"]:
+            raise PermissionError
+        column(sort["SortBy"]["node"])
+
+    where = select.get("whereClause", {})
+    if where.get("BoolExpr", {}).get("boolop") == "AND_EXPR":
+        filters = where["BoolExpr"]["args"]
+    else:
+        filters = [where]
+    public = False
+    for predicate in filters:
+        expr = predicate.get("A_Expr", {})
+        if expr.get("kind") != "AEXPR_OP" or expr.get("name") != [{"String": {"sval": "="}}]:
+            raise PermissionError
+        name = column(expr["lexpr"])
+        value = expr["rexpr"].get("A_Const", {}).get("sval", {}).get("sval")
+        if name == "table_schema" and value == "public":
+            public = True
+        elif name != "table_name" or not isinstance(value, str):
+            raise PermissionError
+    if not public:
+        raise PermissionError
+    return True
+
+
 def query_kind(query):
     from pglast.parser import parse_sql_json
     stmt, = json.loads(parse_sql_json(query))["stmts"]
@@ -733,7 +781,7 @@ def query_kind(query):
             for item in value:
                 check(item)
         elif isinstance(value, dict):
-            if "RangeVar" in value and value["RangeVar"].get("schemaname", "public") != "public":
+            if value.get("schemaname", "public") != "public":
                 raise PermissionError
             if "FuncCall" in value:
                 names = [n["String"]["sval"] for n in value["FuncCall"]["funcname"]]
@@ -743,7 +791,8 @@ def query_kind(query):
                 raise PermissionError
             for child in value.values():
                 check(child)
-    check(stmt)
+    if not public_metadata_select(stmt["stmt"]):
+        check(stmt)
     return kind
 
 
