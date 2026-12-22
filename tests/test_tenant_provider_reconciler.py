@@ -1823,7 +1823,8 @@ def test_observer_project_waits_for_owner_pull_enrollment_without_admin_retry(mo
     assert len(client.robot_items) == 2
 
 
-def test_catalog_verified_pull_only_projection_is_idempotent():
+def test_catalog_verified_pull_only_projection_is_idempotent(monkeypatch):
+    monkeypatch.setattr(provider, "registry_operator", lambda _, k, factory: factory(k))
     kube = FakeKube("registry.harbor.v1")
     harbor = FakeHarbor()
     value = instance("registry.harbor.v1", {"project": "acme", "quotaGiB": 1,
@@ -1859,3 +1860,27 @@ def test_catalog_verified_pull_only_projection_is_idempotent():
     provider.reconcile_instance(kube, value, harbor_factory=lambda _: harbor)
     assert kube.status["access"]["pullCredentialVerified"] is False
     assert len(writes) == 1
+
+
+def test_catalog_supplier_rereads_rotation_and_never_uses_bootstrap(monkeypatch):
+    from io import StringIO
+    value = instance("registry.harbor.v1", {"project": "acme"}, "build-push")
+    value["metadata"]["name"] = "acme-build"
+    data = {"registry": "https://registry.re8ch.com", "username": "robot$catalog-provisioner",
+            "password": "synthetic-one"}
+    def load(path, **kwargs):
+        assert path == "/var/run/re8ch/harbor-provisioner/binding.json"
+        return StringIO(json.dumps(data))
+    monkeypatch.setattr(provider, "open", load, raising=False)
+    def forbidden(k):
+        pytest.fail("attempted bootstrap fallback")
+    assert provider.registry_operator(value, None, forbidden).password == "synthetic-one"
+    data["password"] = "synthetic-two"
+    assert provider.registry_operator(value, None, forbidden).password == "synthetic-two"
+    for k, v in (("username", "admin"), ("password", ""), ("registry", "https://example.org")):
+        old, data[k] = data[k], v
+        with pytest.raises(provider.HarborError):
+            provider.registry_operator(value, None, forbidden)
+        data[k] = old
+    value["metadata"]["name"] = "existing"
+    assert provider.registry_operator(value, None, lambda k: "unchanged") == "unchanged"

@@ -859,6 +859,25 @@ def harbor_client(kube) -> HarborClient:
     )
 
 
+def registry_operator(instance, kube, legacy_factory):
+    """Read a fresh projected supplier binding only for Catalog-owned machine registries."""
+    spec = instance["spec"]
+    if (spec["plan"] != "build-push" or spec["parameters"].get("identityUserRef")
+            or instance["metadata"]["name"] != spec["tenantRef"] + "-build"):
+        return legacy_factory(kube)
+    try:
+        with open("/var/run/re8ch/harbor-provisioner/binding.json", encoding="utf-8") as source:
+            binding = json.loads(source.read(16384))
+        if (set(binding) != {"registry", "username", "password"}
+                or binding["registry"] != HARBOR_URL or HARBOR_URL != "https://registry.re8ch.com"
+                or not re.fullmatch(r"robot[$]catalog-provisioner", binding["username"])
+                or not isinstance(binding["password"], str) or not binding["password"]):
+            raise ValueError
+    except (OSError, TypeError, KeyError, ValueError):
+        raise HarborError(503, "Catalog registry provisioner unavailable") from None
+    return HarborClient(HARBOR_URL, binding["username"], binding["password"])
+
+
 def grafana_client(kube) -> GrafanaAdmin:
     return GrafanaAdmin(GRAFANA_ADMIN_URL, secret_value(kube, "observability-system", "re8ch-grafana-admin", "user"), secret_value(kube, "observability-system", "re8ch-grafana-admin", "password"))
 
@@ -1962,7 +1981,7 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
         return
     if lifecycle in {"Suspended", "Deleting"}:
         prior = instance.get("status") or {}
-        suspended_robots = revoke_harbor(kube, instance, harbor_factory(kube)) if service_class == "registry.harbor.v1" else None
+        suspended_robots = revoke_harbor(kube, instance, registry_operator(instance, kube, harbor_factory)) if service_class == "registry.harbor.v1" else None
         if service_class == "observability.grafana.v1":
             revoke_grafana(instance, grafana_factory(kube), kube=kube)
         phase = "Suspended" if lifecycle == "Suspended" else "Deleted"
@@ -1988,7 +2007,7 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
         raise PermissionError("provider service parameters differ from the controller contract")
     subject = spec.get("parameters", {}).get("identityUserRef")
     if service_class == "registry.harbor.v1" and not subject:
-        client = harbor_factory(kube)
+        client = registry_operator(instance, kube, harbor_factory)
         access = reconcile_harbor_robot(kube, instance, client)
         pending_restore = []
         if spec["plan"] == "build-push":
@@ -2022,7 +2041,7 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
         prior = instance.get("status") or {}
         if not prior.get("access") and service_class != "observability.grafana.v1":
             raise
-        suspended_robots = revoke_harbor(kube, instance, harbor_factory(kube)) if service_class == "registry.harbor.v1" else None
+        suspended_robots = revoke_harbor(kube, instance, registry_operator(instance, kube, harbor_factory)) if service_class == "registry.harbor.v1" else None
         if service_class == "observability.grafana.v1":
             revoke_grafana(instance, grafana_factory(kube), kube=kube)
         status = {
