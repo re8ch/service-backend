@@ -264,3 +264,44 @@ def test_robot_probe_checks_artifact_response_as_robot(status):
         with pytest.raises(RuntimeError, match=f"robot probe HTTP {status}"):
             client.probe_robot_credential("robot", "pw", "acme", artifacts=True)
     assert calls[-1].endswith("/projects/acme/repositories/app/artifacts?page_size=1")
+
+
+def test_probe_nested_repo_public_gateway():
+    calls = []
+
+    def opener(request, timeout):
+        calls.append(request.full_url)
+        assert request.get_header("Authorization") == "Basic cm9ib3Q6cHc="
+        if len(calls) == 1:
+            return Response([{"name": "acme/workloads/team/demo.v1"}])
+        if len(calls) == 2:
+            raise urllib.error.HTTPError(request.full_url, 404, "missing", {}, io.BytesIO(b""))
+        return Response([])
+
+    harbor.HarborClient("https://registry.example", "admin", "ignore", opener).probe_robot_credential(
+        "robot", "pw", "acme", artifacts=True)
+    assert len(calls) == 3
+    assert calls[1].endswith("/projects/acme/repositories/workloads%2Fteam%2Fdemo.v1/artifacts?page_size=1")
+    assert calls[2] == calls[1].replace("%2F", "%252F")
+
+
+@pytest.mark.parametrize("method,status,repo,attempts", [
+    ("GET", 404, "apps%2Fdemo", 2), ("GET", 404, "demo", 1),
+    ("GET", 401, "apps%2Fdemo", 1), ("GET", 403, "apps%2Fdemo", 1),
+    ("POST", 404, "apps%2Fdemo", 1), ("DELETE", 404, "apps%2Fdemo", 1),
+    ("GET", 404, "..%2Fdemo", 1), ("GET", 404, "apps%252Fdemo", 1),
+])
+def test_nested_retry_is_bounded(method, status, repo, attempts):
+    calls = []
+
+    def opener(request, timeout):
+        calls.append(request.full_url)
+        raise urllib.error.HTTPError(request.full_url, status, "failure", {}, io.BytesIO(b""))
+
+    client = harbor.HarborClient("https://registry.example", "robot", "pw", opener)
+    with pytest.raises(harbor.HarborError) as exc:
+        client.request(method, f"/projects/acme/repositories/{repo}/artifacts/sha256%3Aabc/accessories?page=1")
+    assert exc.value.status == status
+    assert len(calls) == attempts
+    if attempts == 2:
+        assert calls[1] == calls[0].replace("apps%2Fdemo", "apps%252Fdemo")
