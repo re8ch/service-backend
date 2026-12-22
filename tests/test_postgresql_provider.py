@@ -75,6 +75,9 @@ class FakePigsty:
     def verify_database(self, database):
         self.calls.append(("verify_database", database))
 
+    def ensure_service(self, database, role, password):
+        self.ensure(database, role, password, [])
+
     def login(self, role, enabled):
         self.calls.append(("login", role, enabled))
 
@@ -316,3 +319,14 @@ def test_personal_database_quota_and_usage():
     access = kube.status["access"]
     assert access["quotaExceeded"] and access["usageBytes"] == access["quotaBytes"] == 1 << 30
     assert access["connectionLimit"] == 4
+
+
+def test_service_query_statement_scope():
+    import pytest
+    pytest.importorskip("pglast")
+    assert provider.query_kind("create table app(id int)") == "CreateStmt"
+    assert provider.query_kind("select count(*) from app") == "SelectStmt"
+    for stmt in ("alter role app password 'x'", "select 1; select 2", "do $$begin end$$",
+                 "select * from pg_catalog.pg_roles", "select pg_sleep(1)", "drop database app"):
+        with pytest.raises((PermissionError, ValueError)):
+            provider.query_kind(stmt)

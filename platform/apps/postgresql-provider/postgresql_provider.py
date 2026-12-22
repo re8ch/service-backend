@@ -175,6 +175,31 @@ class Pigsty:
             with self.connect(database) as connection, connection.cursor() as cursor:
                 cursor.execute(sql.SQL("CREATE EXTENSION IF NOT EXISTS {}").format(sql.Identifier(extension)))
 
+    def ensure_service(self, database: str, role: str, password: str) -> None:
+        from psycopg import sql
+        with self.connect("postgres") as connection, connection.cursor() as cursor:
+            cursor.execute("SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls FROM pg_roles WHERE rolname=%s", (role,))
+            row = cursor.fetchone()
+            if row is None:
+                cursor.execute(sql.SQL("CREATE ROLE {} LOGIN NOINHERIT PASSWORD {}").format(
+                    sql.Identifier(role), sql.Literal(password)))
+            elif row[0]:
+                raise PermissionError("unexpected service role")
+            else:
+                cursor.execute(sql.SQL("ALTER ROLE {} LOGIN").format(sql.Identifier(role)))
+            cursor.execute("SELECT datdba=current_user::regrole FROM pg_database WHERE datname=%s", (database,))
+            row = cursor.fetchone()
+            if row is None:
+                cursor.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database)))
+            elif not row[0]:
+                raise PermissionError("unexpected database owner")
+            cursor.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(sql.Identifier(database)))
+            cursor.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
+                sql.Identifier(database), sql.Identifier(role)))
+        with self.connect(database) as connection, connection.cursor() as cursor:
+            cursor.execute("REVOKE CREATE ON SCHEMA public FROM PUBLIC")
+            cursor.execute(sql.SQL("GRANT USAGE, CREATE ON SCHEMA public TO {}").format(sql.Identifier(role)))
+
     def personal_usage(self, database: str, role: str) -> int:
         from psycopg import sql
         with self.connect("postgres") as connection, connection.cursor() as cursor:
@@ -607,7 +632,12 @@ def reconcile(kube: control.Kubernetes, instance: dict[str, Any], pigsty_factory
               "allocatedStorageGiB": parameters["storageGiB"], "backupClass": parameters["backupClass"],
               "retentionClass": parameters["retentionClass"]}
     if lifecycle == "Requested":
-        pigsty.ensure(database, role, password, parameters["extensions"])
+        if re.fullmatch(r"db-[0-9a-f]{32}", name):
+            if parameters["extensions"]:
+                raise PermissionError("service databases do not install extensions")
+            pigsty.ensure_service(database, role, password)
+        else:
+            pigsty.ensure(database, role, password, parameters["extensions"])
         if personal:
             used = pigsty.personal_usage(database, role)
             access.update(usageBytes=used, quotaBytes=1 << 30, connectionLimit=4, quotaExceeded=used >= 1 << 30)
@@ -687,24 +717,59 @@ def query_target(kube, tenant, ref):
     return database, role, base64.b64decode(data["password"]).decode(), int(spec["parameters"]["storageGiB"]) * 2**30
 
 
+def query_kind(query):
+    from pglast.parser import parse_sql_json
+    stmt, = json.loads(parse_sql_json(query))["stmts"]
+    kind, = stmt["stmt"]
+    allowed = {"CreateStmt", "InsertStmt", "SelectStmt", "UpdateStmt", "DeleteStmt",
+               "TruncateStmt", "DropStmt", "IndexStmt", "AlterTableStmt"}
+    if kind not in allowed:
+        raise PermissionError
+    if kind == "DropStmt" and stmt["stmt"][kind]["removeType"] != "OBJECT_TABLE":
+        raise PermissionError
+
+    def check(value):
+        if isinstance(value, list):
+            for item in value:
+                check(item)
+        elif isinstance(value, dict):
+            if "RangeVar" in value and value["RangeVar"].get("schemaname", "public") != "public":
+                raise PermissionError
+            if "FuncCall" in value:
+                names = [n["String"]["sval"] for n in value["FuncCall"]["funcname"]]
+                if len(names) != 1 or names[0] not in {"count", "min", "max", "avg", "sum", "now", "lower", "upper", "length", "gen_random_uuid"}:
+                    raise PermissionError
+            if "withClause" in value or "intoClause" in value or "AlterOwnerStmt" in value:
+                raise PermissionError
+            for child in value.values():
+                check(child)
+    check(stmt)
+    return kind
+
+
 def run_query(target, query):
     import psycopg
     database, role, password, quota = target
     if not isinstance(query, str) or not 1 <= len(query.encode()) <= 16384:
         raise ValueError
+    kind = query_kind(query)
     # A dedicated tenant login on a fresh connection. No elevated session or SET ROLE.
     with psycopg.connect(host=os.getenv("PIGSTY_PRIMARY_HOST", "pg-re8ch-primary.pigsty-external.svc.cluster.local"),
                          port=os.getenv("PIGSTY_PRIMARY_PORT", "5432"), user=role, password=password,
-                         dbname=database, connect_timeout=5, options="-c statement_timeout=10000 -c lock_timeout=2000") as conn:
+                         dbname=database, connect_timeout=5, options="-c search_path=pg_catalog,public -c statement_timeout=10000 -c lock_timeout=2000") as conn:
         with conn.cursor() as cursor:
+            cursor.execute("SET LOCAL search_path=pg_catalog")
             cursor.execute("""SELECT current_database(), current_user FROM pg_roles WHERE rolname=current_user
                 AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)
+                AND NOT EXISTS (SELECT FROM pg_database WHERE datname=current_database() AND datdba=pg_roles.oid)
                 AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member=pg_roles.oid)""")
             if cursor.fetchone() != (database, role):
                 raise PermissionError
             cursor.execute("SELECT pg_database_size(current_database())")
-            if cursor.fetchone()[0] >= quota:
+            before = cursor.fetchone()[0]
+            if before >= quota and kind not in {"DropStmt", "TruncateStmt", "SelectStmt"}:
                 raise PermissionError
+            cursor.execute("SET LOCAL search_path=public")
             cursor.execute(query, prepare=True)
             columns = [c.name for c in cursor.description or []]
             rows = cursor.fetchmany(101) if columns else []
@@ -712,6 +777,10 @@ def run_query(target, query):
                                       truncated=len(rows) > 100), default=str, allow_nan=False).encode()
             if len(payload) > 262144:
                 raise ValueError
+            cursor.execute("SET LOCAL search_path=pg_catalog")
+            cursor.execute("SELECT pg_database_size(current_database())")
+            if cursor.fetchone()[0] > max(before, quota):
+                raise PermissionError
             return payload
 
 
