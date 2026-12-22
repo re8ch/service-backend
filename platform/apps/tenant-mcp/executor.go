@@ -25,6 +25,19 @@ func executorMux() http.Handler {
 	return mux
 }
 
+const sharedDatabaseClass = "database.postgresql.shared.v1"
+
+func executorDatabaseName(ref string) string {
+	digest := sha256.Sum256([]byte(ref))
+	return fmt.Sprintf("db-%x", digest[:16])
+}
+
+func executorDatabaseRequest(name any, ref string, spec map[string]any) bool {
+	params := object(spec["parameters"])
+	size, ok := params["storageGiB"].(float64)
+	return name == executorDatabaseName(ref) && len(spec) == 3 && spec["serviceClass"] == sharedDatabaseClass && spec["planRef"] == "standard" && len(params) == 1 && ok && size >= 1 && size <= 1024 && float64(int(size)) == size
+}
+
 func (s *server) executorRPC(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		JSONRPC string
@@ -118,6 +131,17 @@ func (s *server) executorCall(ctx context.Context, id identity, ref, tool string
 			spec := object(object(item)["spec"])
 			if spec["tenantRef"] == tenant && spec["serviceClass"] == "registry.harbor.v1" {
 				instances = append(instances, item)
+			} else if spec["tenantRef"] == tenant && spec["serviceClass"] == sharedDatabaseClass && executorRef.MatchString(ref) && strings.HasPrefix(ref, tenant+"/") && requireOperator(id) == nil {
+				meta := object(object(item)["metadata"])
+				if meta["name"] != executorDatabaseName(ref) {
+					continue
+				}
+				status := object(object(item)["status"])
+				instances = append(instances, map[string]any{
+					"metadata": map[string]any{"name": meta["name"], "generation": meta["generation"], "deletionTimestamp": meta["deletionTimestamp"]},
+					"spec":     map[string]any{"tenantRef": tenant, "serviceClass": sharedDatabaseClass, "plan": spec["plan"], "lifecycle": spec["lifecycle"], "parameters": map[string]any{"storageGiB": object(spec["parameters"])["storageGiB"]}},
+					"status":   map[string]any{"phase": status["phase"], "observedGeneration": status["observedGeneration"]},
+				})
 			}
 		}
 		return map[string]any{"tenantRef": tenant, "instances": instances}, nil
@@ -137,8 +161,9 @@ func (s *server) executorCall(ctx context.Context, id identity, ref, tool string
 		}
 	case "service_instance_plan", "service_instance_create":
 		spec := object(args["spec"])
-		if spec["serviceClass"] == "registry.harbor.v1" && spec["planRef"] == "build-push" && args["name"] == tenant+"-build" {
-			if err := requireGrantedConsumable(ctx, id, "registry.harbor.v1"); err != nil {
+		harbor := spec["serviceClass"] == "registry.harbor.v1" && spec["planRef"] == "build-push" && args["name"] == tenant+"-build"
+		if harbor || executorDatabaseRequest(args["name"], ref, spec) {
+			if err := requireGrantedConsumable(ctx, id, asString(spec, "serviceClass")); err != nil {
 				return nil, err
 			}
 			payload := map[string]any{"name": args["name"], "spec": spec}

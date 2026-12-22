@@ -91,3 +91,24 @@ func TestCatalogExposureService(t *testing.T) {
 		t.Fatal("exposed non-HTTP target")
 	}
 }
+
+func TestExecutorDatabaseRequest(t *testing.T) {
+	const ref = "org/demo/app"
+	name := executorDatabaseName(ref)
+	params := map[string]any{"storageGiB": 1.0}
+	spec := map[string]any{"serviceClass": sharedDatabaseClass, "parameters": params, "planRef": "standard"}
+	if !executorDatabaseRequest(name, ref, spec) || executorDatabaseRequest(name, "org/demo/b", spec) || executorDatabaseRequest("pg-identity", ref, spec) {
+		t.Fatal("wrong service scope")
+	}
+	for _, v := range []any{0.0, 1.5, 1025.0, "1"} {
+		params["storageGiB"] = v
+		if executorDatabaseRequest(name, ref, spec) {
+			t.Fatal(v)
+		}
+	}
+	params["storageGiB"] = 1.0
+	params["role"] = "owner"
+	if executorDatabaseRequest(name, ref, spec) {
+		t.Fatal("arbitrary role accepted")
+	}
+}
