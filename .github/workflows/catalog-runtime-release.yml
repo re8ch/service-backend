@@ -11,7 +11,7 @@ concurrency: {group: catalog-runtime-release, cancel-in-progress: false}
 jobs:
   publish:
     if: github.ref == 'refs/heads/main' && github.sha == inputs.revision
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       IMAGE: ghcr.io/re8ch/service-backend-catalog-runtime
@@ -22,7 +22,7 @@ jobs:
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
-          password: ${{ github.token }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - id: publish
         run: |
           set -euo pipefail
