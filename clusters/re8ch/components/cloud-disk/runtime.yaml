@@ -29,18 +29,6 @@ metadata:
   namespace: cloud-disk
 automountServiceAccountToken: false
 ---
-# User Hub accounts allowed through the cloud-disk login, one email per line.
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: cloud-disk-allowed-emails
-  namespace: cloud-disk
-  labels:
-    app.kubernetes.io/name: cloud-disk
-data:
-  allowed-emails.txt: |
-    harry@re8ch.com
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -70,6 +58,19 @@ spec:
         runAsGroup: 1000
         fsGroup: 1000
         seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        # User Hub accounts allowed through the cloud-disk login, one email per line.
+        - name: allowed-emails
+          image: docker.io/rclone/rclone:1.75.1@sha256:45401ad7410db1d67ffdb58e19059ad20b0d8e0285a60e38bbec55cc1019c7a5
+          command: [/bin/sh, -ec]
+          args:
+            - printf '%s\n' harry@re8ch.com > /allowlist/allowed-emails.txt
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+          volumeMounts:
+            - {name: allowed-emails, mountPath: /allowlist}
       containers:
         - name: rclone
           image: docker.io/rclone/rclone:1.75.1@sha256:45401ad7410db1d67ffdb58e19059ad20b0d8e0285a60e38bbec55cc1019c7a5
@@ -173,7 +174,7 @@ spec:
             - {name: allowed-emails, mountPath: /etc/oauth2-proxy, readOnly: true}
       volumes:
         - name: allowed-emails
-          configMap: {name: cloud-disk-allowed-emails}
+          emptyDir: {sizeLimit: 1Mi}
         - name: credentials
           secret:
             secretName: cloud-disk-credentials

@@ -223,6 +223,30 @@ spec:
           readOnly: true
       imagePullSecrets:
       - name: ghcr-re8ch
+      initContainers:
+      - args:
+        - printf '%s\n' harry@re8ch.com > /allowlist/allowed-emails.txt
+        command:
+        - /bin/sh
+        - -ec
+        image: docker.io/rclone/rclone:1.75.1@sha256:45401ad7410db1d67ffdb58e19059ad20b0d8e0285a60e38bbec55cc1019c7a5
+        name: allowed-emails
+        resources:
+          limits:
+            cpu: 100m
+            memory: 64Mi
+          requests:
+            cpu: 10m
+            memory: 16Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /allowlist
+          name: allowed-emails
       nodeSelector:
         kubernetes.io/hostname: r640
       securityContext:
@@ -234,8 +258,8 @@ spec:
           type: RuntimeDefault
       serviceAccountName: cloud-disk
       volumes:
-      - configMap:
-          name: cloud-disk-allowed-emails
+      - emptyDir:
+          sizeLimit: 1Mi
         name: allowed-emails
       - name: credentials
         secret:
@@ -280,18 +304,6 @@ spec:
     - ports:
       - port: '8081'
         protocol: TCP
----
-apiVersion: v1
-data:
-  allowed-emails.txt: 'harry@re8ch.com
-
-    '
-kind: ConfigMap
-metadata:
-  labels:
-    app.kubernetes.io/name: cloud-disk
-  name: cloud-disk-allowed-emails
-  namespace: cloud-disk
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

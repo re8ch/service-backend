@@ -111,7 +111,6 @@ rules:
   resources:
   - configmaps
   resourceNames:
-  - cloud-disk-allowed-emails
   - ssa-state-main-data-storage-cloud-disk
   verbs:
   - get

@@ -12,7 +12,7 @@ sourceDomains:
 - operations-ui
 - tenant-runtime
 releaseCount: 24
-objectCount: 177
+objectCount: 176
 legacyObjectCount: 44
 deferredSSAObjects: []
 remainingCapabilities:
@@ -209,7 +209,7 @@ releases:
   domain: data-storage
   namespace: cloud-disk
   scope: namespaced
-  objects: 9
+  objects: 8
 - name: main-data-storage-cluster-bootstrap
   domain: data-storage
   namespace: ops
