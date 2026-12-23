@@ -21,7 +21,7 @@ documented break-glass migration procedure before workloads reconcile:
   `harbor-functions-shared-pull`
 - `re8ch-neo4j`: `neo4j-auth`, `ledger-casegraph-auth`,
   `ledger-economicsgraph-auth`
-- `re8ch-anysite`: `anysite-db-credentials`
+- `re8ch-anysite`: `anysite-db-credentials`, `ghcr-re8ch`
 - `re8ch-dataspace`: `dataspace-gateway`
 
 The existing `ledger-wechat-auth-agent-token-20260727` ConfigMap is also a
