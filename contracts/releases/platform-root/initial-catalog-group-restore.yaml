@@ -9,7 +9,7 @@ spec:
     namespace: payments
   source:
     renderer: kustomize
-    revision: sha256:dc583a6b5dd061c33b50eba6950e44e67e342bece1ffe7fd6b7d124d5c18ec3f
+    revision: sha256:e12ff12ce05a2b9f7fb0db557a2c4a4ffd0f48603d976ca3aa7ad9d8cf9d83c3
     repository: re8ch/service-backend
     path: operations/releases/platform-root-seed/customer-catalog-access.yaml
   provenance:
