@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -153,6 +154,18 @@ func checkedSpec(spec, previous map[string]any) (map[string]any, error) {
 		}
 	}
 	switch serviceClass {
+	case "compute.cloud-functions.v1":
+		for key, pattern := range map[string]string{
+			"registryInstance": "^[a-z][a-z0-9-]{0,61}[a-z0-9]$",
+			"imageRepository":  "^[a-z0-9]+([._-][a-z0-9]+)*$",
+			"imageDigest":      "^sha256:[0-9a-f]{64}$",
+			"sourceRevision":   "^[0-9a-f]{40}$",
+		} {
+			value := asString(parameters, key)
+			if len(value) > 128 || !regexp.MustCompile(pattern).MatchString(value) {
+				return nil, errors.New("invalid function revision field: " + key)
+			}
+		}
 	case "database.postgresql.shared.v1":
 		if asString(spec, "planRef") != "standard" {
 			return nil, errors.New("PostgreSQL publishes only the standard plan")
@@ -270,5 +283,14 @@ func provisioningIntent(tenant, name string, spec map[string]any) (map[string]an
 		value = strings.ReplaceAll(strings.ReplaceAll(value, "{tenant}", tenant), "{name}", name)
 		bindings = append(bindings, value)
 	}
-	return map[string]any{"adapter": product["adapter"], "accessUnit": product["accessUnit"], "bindings": bindings, "resourceRef": "service://" + tenant + "/" + name, "tenantRef": tenant, "desiredState": spec["desiredState"], "credentialMaterialReturned": false}, nil
+	intent := map[string]any{"adapter": product["adapter"], "accessUnit": product["accessUnit"], "bindings": bindings, "resourceRef": "service://" + tenant + "/" + name, "tenantRef": tenant, "desiredState": spec["desiredState"], "credentialMaterialReturned": false}
+	if asString(spec, "serviceClass") == "compute.cloud-functions.v1" {
+		params := object(spec["parameters"])
+		intent["registryRef"] = "service://" + tenant + "/" + asString(params, "registryInstance")
+		intent["artifact"] = asString(params, "imageRepository") + "@" + asString(params, "imageDigest")
+		intent["sourceRevision"] = params["sourceRevision"]
+		intent["runtime"] = spec["planRef"]
+		intent["provisioning"] = "preview-only"
+	}
+	return intent, nil
 }

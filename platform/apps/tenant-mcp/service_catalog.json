@@ -1,5 +1,32 @@
 [
   {
+    "accessUnit": "FunctionRevision",
+    "adapter": "cloud-functions-platform",
+    "bindings": [
+      "registry.harbor.v1:pull",
+      "function:private-http"
+    ],
+    "meters": {
+      "duration": "millisecond",
+      "invocations": "request"
+    },
+    "parameters": [
+      "imageDigest",
+      "imageRepository",
+      "registryInstance",
+      "sourceRevision"
+    ],
+    "plans": [
+      "standalone-http",
+      "nuclio-processor"
+    ],
+    "provisioning": "preview-only",
+    "regions": [
+      "global"
+    ],
+    "serviceClass": "compute.cloud-functions.v1"
+  },
+  {
     "accessUnit": "VirtualKeyTeamModelPolicy",
     "adapter": "litellm-team-policy",
     "bindings": [
