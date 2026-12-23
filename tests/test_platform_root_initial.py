@@ -21,7 +21,7 @@ def test_fixed_initial_profile_roundtrip(profile, tmp_path):
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-siren-placement','initial-catalog-image-guard-r5','initial-catalog-image-guard','initial-pillars-identity','initial-personal-network','initial-personal-database','initial-receipt-namespace','initial-workload-executor-access','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-siren-payment-guard','initial-siren-placement','initial-catalog-image-guard-r5','initial-catalog-image-guard','initial-pillars-identity','initial-personal-network','initial-personal-database','initial-receipt-namespace','initial-workload-executor-access','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -1031,3 +1031,60 @@ def test_personal_database_appends_one_scoped_grant():
     assert new['spec']['grants'][-1] == dict(name='personal-standard-database',
         consumableRef='database.postgresql.shared.v1', roleRef='operator', lifecycle='Active')
     assert new['metadata'] == old['metadata']
+
+
+def test_siren_guard_is_unbound_and_rejects_scope_drift(monkeypatch):
+    profile = 'initial-siren-payment-guard'
+    resources = {d['kind']: d for d in initial.objects(profile) if d['kind'] != 'ConfigMap'}
+    assert set(resources) == {'Role', 'ValidatingAdmissionPolicy', 'ValidatingAdmissionPolicyBinding'}
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5725'
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
+    role = resources['Role']
+    assert role['metadata']['namespace'] == 'payments'
+    assert role['rules'] == [{'apiGroups': [''], 'resources': ['secrets'],
+                              'resourceNames': ['siren-stripe-live', 'siren-paypal-live'], 'verbs': ['patch']}]
+    policy = resources['ValidatingAdmissionPolicy']['spec']
+    assert policy['failurePolicy'] == 'Fail'
+    assert policy['matchConditions'][0]['expression'] == (
+        "request.userInfo.username == 'system:serviceaccount:siren-payment-executor:siren-payment-credential-writer'")
+    assert resources['ValidatingAdmissionPolicyBinding']['spec'] == {
+        'policyName': 'siren-payment-credential-writer', 'validationActions': ['Deny']}
+    for path, value in [(('Role', 'rules', 0, 'verbs'), ['get', 'patch']),
+                        (('ValidatingAdmissionPolicy', 'spec', 'validations'), []),
+                        (('ValidatingAdmissionPolicyBinding', 'spec', 'validationActions'), ['Warn'])]:
+        changed = copy.deepcopy(resources)
+        cursor = changed
+        for part in path[:-1]:
+            cursor = cursor[part]
+        cursor[path[-1]] = value
+        monkeypatch.setattr(initial.yaml, 'safe_load_all', lambda _: list(changed.values()))
+        with pytest.raises(ValueError, match='approved scope'):
+            initial.objects(profile)
+
+
+def test_siren_guard_refuses_preexisting_binding():
+    data = {'items': []}
+    executor = SimpleNamespace(command=lambda cmd: SimpleNamespace(stdout=json.dumps(data)))
+    initial.require_unbound_siren_role(executor)
+    data['items'].append({'roleRef': {'kind': 'Role', 'name': 'siren-payment-credential-writer'}})
+    with pytest.raises(ValueError, match='unbound Role'):
+        initial.require_unbound_siren_role(executor)
+    data.update(items=[], metadata={'continue': 'more'})
+    with pytest.raises(ValueError, match='incomplete'):
+        initial.require_unbound_siren_role(executor)
+
+
+def test_siren_guard_readback_rejects_mutated_selector():
+    profile = 'initial-siren-payment-guard'
+    docs = {d['kind']: d for d in initial.objects(profile)}
+    for kind, obj in docs.items():
+        obj['metadata']['uid'] = kind
+    policy = docs['ValidatingAdmissionPolicy']['spec']['matchConstraints']
+    policy.update(matchPolicy='Equivalent', namespaceSelector={}, objectSelector={})
+    docs['rolebindings.rbac.authorization.k8s.io'] = {'items': []}
+    executor = SimpleNamespace(command=lambda cmd: SimpleNamespace(stdout=json.dumps(docs[cmd[2]])))
+    initial.readback(executor, profile)
+    policy['objectSelector'] = {'matchLabels': {'ignore': 'true'}}
+    with pytest.raises(ValueError, match='scope drift'):
+        initial.readback(executor, profile)
