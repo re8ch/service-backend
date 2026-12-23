@@ -62,8 +62,8 @@ SIREN_POLICY_ID = 'kyverno.io/ClusterPolicy/_/audit-placement-class-contract'
 SIREN_PROOF = 'initial-siren-proof'
 INPUT_AUTH = 'initial-input-auth-egress'
 NUCLIO_OBSERVER = 'initial-nuclio-observer'
-READER_DNS = 'initial-reader-dns01'
-READER_DNS_ID = 'core/ConfigMap/regional-routing/public-edge-manager-records'
+READER_CERT = 'initial-reader-certificate'
+READER_CERT_ID = 'cert-manager.io/Certificate/storage-fabric/workload-inputs-reader'
 READER_PROFILES = ('initial-reader-storage', 'initial-reader-seed', 'initial-reader-runtime')
 CREATE_ONLY_PROFILES = set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
@@ -132,7 +132,7 @@ PROFILES = {
     SIREN_PROOF_V2: ('siren-proof-v2.yaml', 'scheduler-system'),
     SIREN_PROOF: ('siren-proof.yaml', 'scheduler-system'),
     PENROSE_SOURCE: ('penrose-source.yaml', 'scheduling-system'),
-    READER_DNS: ('reader-dns01.yaml', 'regional-routing'),
+    READER_CERT: ('reader-certificate.yaml', 'storage-fabric'),
     **{name: (name[8:]+'.yaml', 'storage-fabric') for name in READER_PROFILES},
     'initial-eclipse-create': ('eclipse-create.yaml', 're8ch-default'),
     'initial-eclipse-access': ('eclipse-access.yaml', 're8ch-default'),
@@ -190,7 +190,7 @@ PUMP_CUSTODY_PROFILE='initial-agent-town-pump-custody-access'
 PUMP_EGRESS_PROFILE='initial-agent-town-pump-api-egress'
 EXACT_APPROVALS={'initial-input-grant-access':'issue://re8ch/service-backend/5757',INPUT_AUTH:'issue://re8ch/service-backend/5757',NUCLIO_OBSERVER:'issue://re8ch/service-backend/5746','initial-siren-payment-guard':'issue://re8ch/service-backend/5751','initial-personal-database':'issue://re8ch/service-backend/5694','initial-personal-network':'issue://re8ch/service-backend/5659','initial-workload-images-access':'issue://re8ch/service-backend/5639','initial-workload-executor-access':'issue://re8ch/service-backend/5667','initial-centurion-owner-access':'issue://re8ch/service-backend/5577','initial-eighti-inbox-v1-access':'issue://re8ch/service-backend/5558',receipts.PROFILE:'issue://re8ch/service-backend/5519',CERT_ZONE:'issue://re8ch/service-backend/5514',RESTORE_GROUP:CATALOG_APPROVAL,RETIRE_GROUP:CATALOG_APPROVAL,GUARD_UPGRADE:CATALOG_APPROVAL,CATALOG_GUARD:'issue://re8ch/service-backend/5472',CATALOG_IMAGE:'issue://re8ch/service-backend/5460',PILLARS:'issue://re8ch/service-backend/5438','initial-invocation-rest-access':'issue://re8ch/service-backend/5309','initial-catalog-approval-access':'issue://re8ch/service-backend/5313','initial-catalog-invocation-access':'issue://re8ch/service-backend/5303','initial-catalog-native-mcp-access':'issue://re8ch/service-backend/5298','initial-eighti-catalog-supplier-access':'issue://re8ch/service-backend/5465','initial-certificate-placement':'issue://re8ch/service-backend/5511','initial-eighti-plugin-route':'issue://re8ch/service-backend/5509','initial-eighti-invocation-tls':'issue://re8ch/service-backend/5506','initial-eighti-openapi-access':'issue://re8ch/service-backend/5682','initial-eighti-metered-access':'issue://re8ch/service-backend/5489','initial-eighti-resolver-access':'issue://re8ch/service-backend/5476','initial-harbor-dispatch-access':'issue://re8ch/service-backend/5271','initial-harbor-session-access':'issue://re8ch/service-backend/5268','initial-harbor-review-access':'issue://re8ch/service-backend/5265','initial-receiver-membership':'issue://re8ch/service-backend/5261','initial-eighti-install-v2-access':'issue://re8ch/service-backend/5257','initial-eighti-install-input':'issue://re8ch/service-backend/5250','initial-eighti-install-access':'issue://re8ch/service-backend/5240','initial-harbor-membership-access':'issue://re8ch/service-backend/5237','initial-eighti-publish-access':'issue://re8ch/service-backend/5231','initial-billing-provider-access':'issue://re8ch/service-backend/5227','initial-agent-channel-access':'issue://re8ch/service-backend/5217','initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-centurion-retire-access':'issue://re8ch/service-backend/5555','initial-agent-enrollment-access':'issue://re8ch/service-backend/5552','initial-node-device-access':'issue://re8ch/service-backend/5709','initial-siren-preflight-access':'issue://re8ch/service-backend/5722','initial-agent-key-access':'issue://re8ch/service-backend/5540','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
 
-EXACT_APPROVALS[READER_DNS] = 'issue://re8ch/service-backend/5773'
+EXACT_APPROVALS[READER_CERT] = 'issue://re8ch/service-backend/5775'
 EXACT_APPROVALS.update(dict.fromkeys(READER_PROFILES, 'issue://re8ch/service-backend/5769'))
 EXACT_APPROVALS[CENTURION_PROXY] = 'issue://re8ch/service-backend/5547'
 EXACT_APPROVALS[CENTURION_RPC] = 'issue://re8ch/service-backend/5557'
@@ -231,7 +231,7 @@ def existing_custody_route(executor, expected_uid=None):
     return {'object':ROUTE_ID,'uid':meta['uid']}
 
 
-EXISTING_TARGETS={READER_DNS:(READER_DNS_ID,'reader_dns_uid'),
+EXISTING_TARGETS={READER_CERT:(READER_CERT_ID,'reader_certificate_uid'),
                   CERT_ZONE:(CERT_ID,'invocation_certificate_uid'),RESTORE_GROUP:(RETIRE_ID,'catalog_group_uid'),RETIRE_GROUP:(RETIRE_ID,'catalog_group_uid'),GUARD_UPGRADE:(GUARD_ID,'catalog_guard_uid'),'initial-agent-town-codex-access':(SUPERVISOR_BINDING,'supervisor_binding_uid'),
                   'initial-broker-network':(BROKER_POLICY,'broker_policy_uid'),
                   'initial-identity-cli-access':('rbac.authorization.k8s.io/Role/supabase-identity/identity-access-domain-supabase-identity','identity_role_uid'),
@@ -420,8 +420,8 @@ class Executor(SharedExecutor):
                         if delivery != self.catalog_delivery or item.get('subjects') != catalog_binding_subjects(profile) or item['roleRef'] != {'apiGroup':'rbac.authorization.k8s.io','kind':'Role','name':'customer-catalog-image'}:
                             raise ValueError('unexpected Catalog retirement request')
                         item['metadata'].update(version)
-                    elif profile == READER_DNS:
-                        item['metadata'].update(reader_dns_version(self, item))
+                    elif profile == READER_CERT:
+                        item['metadata'].update(reader_certificate_version(self, item))
                     elif profile == GUARD_UPGRADE:
                         if digest(canonical(item['spec'])) != catalog_destination():
                             raise ValueError('unexpected guard destination')
@@ -795,10 +795,10 @@ def objects(profile):
         }
         if digest(canonical(docs)) != 'sha256:7fe8f22b4b0be155353947f403637b7e93d533dbcca8a3a2559dd22705aa398f':
             raise ValueError('Penrose source seed must grant only exact-name get and patch')
-    elif profile == READER_DNS:
-        expected = {READER_DNS_ID}
-        if digest(canonical(docs)) != 'sha256:a747e8bbff1bfc327673ef38d3b3e8500b74efc023a26a16368db63de8163399':
-            raise ValueError('fixed DNS validation record changed')
+    elif profile == READER_CERT:
+        expected = {READER_CERT_ID}
+        if digest(canonical(docs)) != 'sha256:b0e492b17e6dba0b0275aeb9a968ca7685cdaada60877b49ad2041afb225690e':
+            raise ValueError('fixed reader certificate changed')
     elif profile == 'initial-reader-storage':
         if digest(canonical(docs)) != 'sha256:39994e9e586ab4036e799018cc17645f03f1c78e0be694ea5673e98b60c90f30':
             raise ValueError('fixed reader inventory changed')
@@ -976,8 +976,8 @@ def contract(profile):
                      'deletionAllowlist':[]}}}
     if profile in {'initial-personal-network','initial-personal-database'}:
         result['spec']['authorization']['forceConflictObjects'] = ['tenancy.re8ch.com/Tenant/_/personal-standard']
-    if profile == READER_DNS:
-        result['spec']['authorization']['forceConflictObjects'] = [READER_DNS_ID]
+    if profile == READER_CERT:
+        result['spec']['authorization']['fieldManager'] = 're8ch-release/platform-root-initial-reader-storage'
     if profile == 'initial-reader-runtime':
         result['spec']['lifecycle']['stages'] = [
             {'name': 'runtime', 'kinds': ['ConfigMap', 'NetworkPolicy', 'Service']},
@@ -1170,29 +1170,28 @@ def verify_catalog_guard(executor):
                 raise ValueError('catalog admission pending type check or expression warnings')
 
 
-def reader_dns_version(executor, desired):
-    def get(name):
-        return json.loads(executor.command([
-            'kubectl', 'get', 'configmap', name, '-n', 'regional-routing', '-o', 'json']).stdout)
-
-    state = get('ssa-state-networking-helm-public-edge-manager-regional-routing')
-    accepted = json.loads(state['data']['accepted-state.json'])
-    if accepted.get('suspended') is not True:
-        raise ValueError('legacy DNS publisher must remain suspended')
-    live = get('public-edge-manager-records')
+def reader_certificate_version(executor, desired):
+    original = READER_PROFILES[0]
+    receipt = json.loads((STATE_ROOT/original/'receipt.json').read_text())
+    uid = next(item['uid'] for item in receipt['objects'] if item['object'] == READER_CERT_ID)
+    live = json.loads(executor.command(['kubectl', 'get', 'certificate', 'workload-inputs-reader',
+                                        '-n', 'storage-fabric', '-o', 'json']).stdout)
     meta = live['metadata']
-    if (not meta.get('uid') or not meta.get('resourceVersion') or meta.get('deletionTimestamp')
-            or getattr(executor, 'reader_dns_uid', meta['uid']) != meta['uid']):
-        raise ValueError('DNS ConfigMap replaced or unavailable')
-    before = json.loads(desired['data']['records.json'])
-    delegation = before['externalRecords'].pop('_acme-challenge.workload-inputs-reader.service.re8ch.com.')
-    if delegation != [{'type': 'CNAME', 'externalCDN': True, 'provider': 'cloudflare-dns01',
-                       'value': '_acme-challenge.workload-inputs-reader.re8ch.com.'}]:
-        raise ValueError('unexpected DNS delegation')
-    baseline = json.dumps(before, sort_keys=True, separators=(',', ':'))
-    if (digest(baseline.encode()) != 'sha256:d3bc39733e894077efde733d2ba182439e28ca8a75bf27763180889c50e12101'
-            or live.get('binaryData') or live['data'] not in ({'records.json': baseline}, desired['data'])):
-        raise ValueError('DNS baseline drift')
+    baseline = next(d for d in objects(original) if d['kind'] == 'Certificate')['spec']
+    if (receipt['outcome'] != 'applied' or receipt['profile'] != original
+            or receipt['contractDigest'] != digest(canonical(contract(original)))
+            or not uid or meta.get('uid') != uid or getattr(executor, 'reader_certificate_uid', uid) != uid
+            or not meta.get('resourceVersion') or meta.get('generation') != 1 or meta.get('deletionTimestamp')
+            or meta['annotations'].get('delivery.re8ch.com/artifact-digest') != receipt['acceptedDigest']
+            or meta['annotations'].get('delivery.re8ch.com/release-id') != 'platform-root-' + original
+            or live['spec'] != baseline
+            or desired['spec'] != dict(baseline, dnsNames=['workload-inputs-reader.re8ch.com'])
+            or not any(c['type'] == 'Ready' and c['status'] == 'False' and c['reason'] == 'DoesNotExist'
+                       for c in live['status']['conditions'])):
+        raise ValueError('reader certificate changed or already issued')
+    if executor.command(['kubectl', 'get', 'secret', 'workload-inputs-reader-tls', '-n', 'storage-fabric',
+                         '--ignore-not-found', '-o', 'name']).stdout.strip():
+        raise ValueError('reader TLS target already exists')
     return {key: meta[key] for key in ('uid', 'resourceVersion')}
 
 
@@ -1223,7 +1222,7 @@ def reader_dependencies(executor, profile):
                 or receipt['readerDependencies'] != binding):
             raise ValueError('reader initial receipt drift')
         uids = {item['object']: item['uid'] for item in receipt['objects']}
-        readback(executor, prior, expected_uids=uids)
+        readback(executor, prior, expected_uids=uids, reader_successor=True)
         binding[prior] = uids
     if profile != READER_PROFILES[0]:
         pvc = live('persistentvolumeclaim', 'workload-inputs-fixture')
@@ -1271,8 +1270,8 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
         elif profile in {RESTORE_GROUP, RETIRE_GROUP}:
             version, executor.catalog_delivery = catalog_retirement(executor, after=profile == RESTORE_GROUP)
             current = {'metadata':version}
-        elif profile == READER_DNS:
-            current = {'metadata': reader_dns_version(executor, desired)}
+        elif profile == READER_CERT:
+            current = {'metadata': reader_certificate_version(executor, desired)}
         elif profile == GUARD_UPGRADE:
             current = {'metadata':catalog_guard_version(executor)}
         elif profile in {'initial-identity-cli-access','initial-user-hub-access'}:
@@ -1430,7 +1429,7 @@ def receipt_boundary(executor):
     return identities
 
 
-def readback(executor, profile, expected_uids=None):
+def readback(executor, profile, expected_uids=None, *, reader_successor=False):
     """Prove each fixed desired field; RBAC authority is compared without defaults."""
     if profile in RUNTIME_PROFILES:
         from independent_runtime_bootstrap import readback as runtime_readback
@@ -1460,6 +1459,17 @@ def readback(executor, profile, expected_uids=None):
                 check_input_bindings(executor, installed=True)
             if kind == 'ConfigMap' and (live.get('data') or live.get('binaryData') or live.get('immutable')):
                 raise ValueError('input grant bootstrap requires empty mutable ConfigMaps')
+        if profile == READER_CERT and kind == 'Certificate' and live['metadata']['uid'] != executor.reader_certificate_uid:
+            raise ValueError('reader certificate was replaced')
+        if reader_successor and profile == READER_PROFILES[0] and kind == 'Certificate':
+            # Keep the original claim and UID proofs. Only a signed, accepted name change supersedes its spec.
+            change = json.loads((STATE_ROOT/READER_CERT/'receipt.json').read_text())
+            if (change['outcome'] != 'applied' or change['profile'] != READER_CERT
+                    or change['contractDigest'] != digest(canonical(contract(READER_CERT)))
+                    or change['acceptedDigest'] != live['metadata']['annotations']['delivery.re8ch.com/artifact-digest']
+                    or {'object': READER_CERT_ID, 'uid': live['metadata']['uid']} not in change['objects']):
+                raise ValueError('reader certificate receipt differs')
+            desired = next(d for d in objects(READER_CERT) if d['kind'] == 'Certificate')
         if profile == 'initial-siren-payment-guard':
             if live['metadata'].get('deletionTimestamp'):
                 raise ValueError('Siren payment guard is being removed')
@@ -1481,9 +1491,6 @@ def readback(executor, profile, expected_uids=None):
         if profile=='initial-broker-network' and desired['kind']=='NetworkPolicy':
             if live.get('spec')!=desired['spec'] or live['metadata']['uid']!=getattr(executor,'broker_policy_uid',None):
                 raise ValueError('fixed broker network policy differs or was replaced')
-        if profile == READER_DNS and object_identity(desired) == READER_DNS_ID:
-            if live['metadata']['uid'] != executor.reader_dns_uid:
-                raise ValueError('DNS ConfigMap replaced after apply')
         if desired['kind']=='ConfigMap' and 'data' in desired:
             actual_data=live.get('data')
             if profile in {ACTIVATION_PROFILE,R2_PROFILE,R3_PROFILE} and meta['name']==state_configmap_name('platform-root-'+profile):

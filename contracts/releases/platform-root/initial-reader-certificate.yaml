@@ -1,17 +1,17 @@
 apiVersion: delivery.re8ch.com/v1alpha1
 kind: ReleaseContract
 metadata:
-  name: platform-root-initial-reader-dns01
+  name: platform-root-initial-reader-certificate
 spec:
   authorityDomain: platform-root
   target:
     cluster: re8ch
-    namespace: regional-routing
+    namespace: storage-fabric
   source:
     renderer: kustomize
-    revision: sha256:f5e268673afcb9e897b2ec28ab850a602f76e656cf08262d565de9a9e5b5c565
+    revision: sha256:6216a3908d35cf3732b78a1c559eb581f4ebf8fe4441110ef51d2eefc97671af
     repository: re8ch/service-backend
-    path: operations/releases/platform-root-seed/reader-dns01.yaml
+    path: operations/releases/platform-root-seed/reader-certificate.yaml
   provenance:
     repository: re8ch/service-backend
     workflow: .github/workflows/platform-root-bootstrap.yml
@@ -21,18 +21,18 @@ spec:
     signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
     issuer: https://token.actions.githubusercontent.com
   authorization:
-    fieldManager: re8ch-release/platform-root-initial-reader-dns01
+    fieldManager: re8ch-release/platform-root-initial-reader-storage
     resources:
+    - cert-manager.io/Certificate
     - core/ConfigMap
     objectNames:
-    - public-edge-manager-records
-    - ssa-state-platform-root-initial-reader-dns01
+    - ssa-state-platform-root-initial-reader-certificate
+    - workload-inputs-reader
     allowClusterScoped: false
     requireExisting: false
-    forceConflictObjects:
-    - core/ConfigMap/regional-routing/public-edge-manager-records
+    forceConflictObjects: []
   inventory:
-    digest: sha256:f496ee02932aff67d9c321536db68df34168fe749e3d1b1563468741dcb3a9b4
+    digest: sha256:5635070b9a9283f7335c5752c2928a9aa00595dd50c76ee7670adb414659603b
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300
