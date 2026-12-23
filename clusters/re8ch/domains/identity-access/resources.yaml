@@ -5877,7 +5877,7 @@ spec:
           value: "3001"
         - name: PGRST_ADMIN_SERVER_HOST
           value: 127.0.0.1
-        image: mjhsdd6xkcym4k.xuanyuan.run/postgrest/postgrest:v14.12
+        image: docker.io/postgrest/postgrest:v14.12@sha256:54000f24847d01a2c2302e0041cf0618b875c57fb48507d743cfa9aaa50bf43c
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3
@@ -5960,7 +5960,7 @@ spec:
         - "8000"
         env:
         - name: SCALE_DATABASE_URL
-          value: http://10.43.70.93:3000
+          value: http://anysite-postgrest.re8ch-anysite.svc.cluster.local:3000
         - name: SCALE_POSTGREST_JWT_SECRET
           valueFrom:
             secretKeyRef:
@@ -6065,7 +6065,7 @@ spec:
         - scale.worker
         env:
         - name: SCALE_DATABASE_URL
-          value: http://10.43.70.93:3000
+          value: http://anysite-postgrest.re8ch-anysite.svc.cluster.local:3000
         - name: SCALE_POSTGREST_JWT_SECRET
           valueFrom:
             secretKeyRef:
