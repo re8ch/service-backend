@@ -26,6 +26,10 @@ tenantPlatform:
     schedule: "17 */12 * * *"
   image: registry.re8ch.com/image/re8ch-ai-operations@sha256:IMAGE_REQUIRES_VERIFIED_DIGEST
   tenantAPI:
+    workloadInputs:
+      enabled: false
+      decisionURL: ""
+      storageURL: ""
     enabled: false
     image: registry.re8ch.com/image/re8ch-tenant-mcp@sha256:IMAGE_REQUIRES_VERIFIED_DIGEST
     platformSessionURL: ""

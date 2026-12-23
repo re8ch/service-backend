@@ -226,6 +226,11 @@ func (client *harborClient) execute(ctx context.Context, tenant, project, name s
 		}
 		return preview, nil
 	case "harbor_build_start":
+		if _, present := args["external_inputs"]; present {
+			if _, err := buildInputs(tenant, args); err != nil {
+				return nil, err
+			}
+		}
 		preview := mutationPreview("harbor/"+project+"/"+repository+":"+asString(args, "tag"), nil, map[string]any{"sbom": true, "provenance": "mode=max", "sign": flag(args, "sign", true), "scan": flag(args, "scan", true)}, flag(args, "apply", false), "cancel build and explicitly delete its artifact")
 		if flag(args, "apply", false) {
 			result, err := startBuild(ctx, tenant, project, args)
@@ -312,6 +317,14 @@ func startBuild(ctx context.Context, tenant, project string, args map[string]any
 	}
 	if sourceCredential != "" {
 		payload["sourceCredentialRef"] = sourceCredential
+	}
+	if _, present := args["external_inputs"]; present {
+		inputs, err := buildInputs(tenant, args)
+		if err != nil {
+			return nil, err
+		}
+		payload["externalInputs"] = inputs
+		return supplyChainRequest(ctx, http.MethodPost, "/v1/builds/with-inputs", payload)
 	}
 	return supplyChainRequest(ctx, http.MethodPost, "/v1/builds", payload)
 }

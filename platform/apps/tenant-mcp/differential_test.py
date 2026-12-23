@@ -215,6 +215,12 @@ def main():
             # the provider-neutral monitoring_* and runtime_image_* surfaces.
             p_tools = {item["name"]: {key: item[key] for key in ("name", "description", "inputSchema")} for item in mcp(python_url, "tools/list", {})["tools"] if not item["name"].startswith(("artc_", "grafana_", "harbor_"))}
             g_tools = {item["name"]: {key: item[key] for key in ("name", "description", "inputSchema")} for item in mcp(go_url, "tools/list", {})["tools"] if item["name"] in p_tools}
+            # Versioned bindings are available only to the Go workload executor.
+            workload_inputs = g_tools["tenant_kubernetes_apply"]["inputSchema"]["properties"].pop("external_inputs")
+            equivalent("build/runtime binding schemas", workload_inputs, next(
+                item["inputSchema"]["properties"]["external_inputs"]
+                for item in mcp(go_url, "tools/list", {})["tools"] if item["name"] == "runtime_image_build"
+            ))
             equivalent("tools/list legacy schemas", p_tools, g_tools)
             go_tool_names = {item["name"] for item in mcp(go_url, "tools/list", {})["tools"]}
             assert not any(name.startswith("artc_") for name in go_tool_names), "Artchais tools leaked into acme catalog"

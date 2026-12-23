@@ -1514,6 +1514,8 @@ def call_tenant_kubernetes_tool(name: str, args: dict[str, Any], identity: dict[
     if role not in {"operator", "admin"}:
         raise PermissionError("operator or admin role is required")
     if name == "tenant_kubernetes_apply":
+        if "external_inputs" in args:
+            raise PermissionError("external inputs require the Go workload executor")
         obj = args["object"]
         if not isinstance(obj, dict) or (str(obj.get("apiVersion") or ""), str(obj.get("kind") or "")) not in TENANT_KUBERNETES_KINDS:
             raise PermissionError("object kind is not in the tenant workload allowlist")

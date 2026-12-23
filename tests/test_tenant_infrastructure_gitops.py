@@ -930,3 +930,25 @@ def test_source_credential_repositories_are_exact_allowlist():
         'name: GITHUB_SOURCE_REPOSITORIES, '
         'value: "re8ch/mobile-device-remote-operations,compocv/compocv"'
     ) in runtime
+
+
+def test_workload_input_token_is_opt_in_and_scoped_to_tenant_api():
+    url = "https://auth.re8ch.com/auth/v1/workload-input-decision"
+    options = {"enabled": True, "decisionURL": url, "storageURL": "https://reader.test/v1/workload-inputs/read"}
+    for enabled in (False, True):
+        values = {"tenantPlatform": {"tenantAPI": {"workloadInputs": options}}} if enabled else {}
+        docs = tenant_chart_documents(tenant_go_enabled=True, extra_values=values)
+        recipients = []
+        for doc in docs:
+            if doc["kind"] != "Deployment":
+                continue
+            pod = doc["spec"]["template"]["spec"]
+            for volume in pod.get("volumes", []):
+                if volume["name"] == "workload-input-identity":
+                    recipients.append(doc["metadata"]["name"])
+                    assert volume["projected"]["sources"] == [
+                        {"serviceAccountToken": {"audience": url, "expirationSeconds": 600, "path": "token"}}
+                    ]
+                    assert any(m["mountPath"] == "/var/run/secrets/workload-inputs" and m["readOnly"]
+                               for m in pod["containers"][0]["volumeMounts"])
+        assert recipients == (["tenant-api"] if enabled else [])
