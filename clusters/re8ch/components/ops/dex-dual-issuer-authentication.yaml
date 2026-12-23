@@ -691,7 +691,16 @@ jwt:
               : claims.aud == 'https://kube-api.re8ch.com/release-executor-auth-gateway'
                 ? ['re8ch:release-executor:auth-gateway']
                 : claims.aud == 'https://kube-api.re8ch.com/release-executor-identity-access'
-                ? ['re8ch:release-executor:identity-access']
+                ? (claims.repository_id == '1423312101' && claims.repository_owner_id == '334604683' &&
+                   claims.repository == 'biziops/identity-gitops' && claims.repository_visibility == 'public' &&
+                   claims.ref == 'refs/heads/main' && claims.event_name == 'workflow_dispatch' &&
+                   claims.workflow_ref == 'biziops/identity-gitops/.github/workflows/static-release.yml@refs/heads/main' &&
+                   claims.environment == 'release-executor-identity-access' &&
+                   claims.runner_environment == 'github-hosted' &&
+                   has(claims.workflow_sha) && has(claims.sha) && claims.sha == claims.workflow_sha &&
+                   claims.workflow_sha == '19e43a54e6ab2905fe7e26a340627a458932c4a4'
+                   ? ['re8ch:release-executor:identity-access', 're8ch:release-executor:siren-preflight']
+                   : ['re8ch:release-executor:identity-access'])
                 : claims.aud == 'https://kube-api.re8ch.com/release-executor-scheduling'
                   ? ['re8ch:release-executor:scheduling']
                 : claims.aud == 'https://kube-api.re8ch.com/release-executor-observability-metering'
