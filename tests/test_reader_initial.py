@@ -36,7 +36,7 @@ def test_reader_requires_original_bound_fixture_and_completed_job(tmp_path, monk
             refs.append(dict(object=uid, uid=uid))
         (tmp_path / profile).mkdir()
         (tmp_path / profile / 'receipt.json').write_text(json.dumps(dict(
-            outcome='applied', profile=profile, objects=refs, readerDependencies=binding,
+            outcome='applied', profile=profile, objects=refs, readerDependencies=binding, acceptedDigest='v1',
             contractDigest=initial.digest(initial.canonical(initial.contract(profile))))))
 
     resources, seed, runtime = initial.READER_PROFILES
@@ -49,6 +49,41 @@ def test_reader_requires_original_bound_fixture_and_completed_job(tmp_path, monk
         bind(resources)
     storage['reclaimPolicy'] = 'Retain'
     install(resources)
+    cert = live['certificate', 'workload-inputs-reader']
+    cert['metadata'].update(resourceVersion='22', generation=1, annotations={
+        'delivery.re8ch.com/artifact-digest': 'v1',
+        'delivery.re8ch.com/release-id': 'platform-root-' + resources,
+    })
+    assert initial.contract(initial.READER_CERT)['spec']['authorization']['forceConflictObjects'] == [
+        initial.READER_CERT_ID]
+    cert['metadata']['managedFields'] = [{
+        'manager': 're8ch-release/platform-root-initial-reader-storage', 'operation': 'Update',
+        'fieldsV1': {'f:spec': {'f:dnsNames': {}}, 'f:metadata': {'f:annotations': {
+            'f:delivery.re8ch.com/artifact-digest': {}, 'f:delivery.re8ch.com/release-id': {}}}}}]
+    cert['status'] = {'conditions': [{'type': 'Ready', 'status': 'False', 'reason': 'DoesNotExist'}]}
+    change = initial.READER_CERT
+    desired = next(d for d in initial.objects(change) if d['kind'] == 'Certificate')
+    with pytest.raises(FileNotFoundError):
+        bind(seed)
+    assert initial.reader_certificate_version(Fake(), desired)['resourceVersion'] == '22'
+    cert['metadata']['managedFields'].append({
+        'manager': 'other', 'operation': 'Apply', 'fieldsV1': {'f:spec': {'f:dnsNames': {}}}})
+    with pytest.raises(ValueError, match='owner drift'):
+        initial.reader_certificate_version(Fake(), desired)
+    cert['metadata']['managedFields'].pop()
+    existing = 'secret/workload-inputs-reader-tls'
+    with pytest.raises(ValueError, match='already exists'):
+        initial.reader_certificate_version(Fake(), desired)
+    existing = ''
+    cert['spec'] = desired['spec']
+    cert['metadata']['annotations']['delivery.re8ch.com/artifact-digest'] = 'v2'
+    with pytest.raises(ValueError, match='changed'):
+        initial.reader_certificate_version(Fake(), desired)
+    (tmp_path / change).mkdir()
+    (tmp_path / change / 'receipt.json').write_text(json.dumps(dict(
+        outcome='applied', profile=change, acceptedDigest='v2', objects=[
+            dict(object=initial.READER_CERT_ID, uid=cert['metadata']['uid'])],
+        contractDigest=initial.digest(initial.canonical(initial.contract(change))))))
     with pytest.raises(ValueError, match='not ready'):
         bind(seed)
     pvc = live['persistentvolumeclaim', 'workload-inputs-fixture']
@@ -62,41 +97,3 @@ def test_reader_requires_original_bound_fixture_and_completed_job(tmp_path, monk
     pvc['metadata']['uid'] = 'replacement'
     with pytest.raises(ValueError, match='replaced'):
         bind(runtime)
-
-
-def test_reader_dns_only_adds_validation_cname_to_suspended_baseline():
-    desired = next(d for d in initial.objects(initial.READER_DNS)
-                   if initial.object_identity(d) == initial.READER_DNS_ID)
-    assert initial.contract(initial.READER_DNS)['spec']['authorization']['forceConflictObjects'] == [
-        initial.READER_DNS_ID]
-    live = json.loads(json.dumps(desired))
-    live['metadata'].update(uid='first', resourceVersion='32')
-    state = {'suspended': True}
-
-    class Fake:
-        reader_dns_uid = 'first'
-
-        def command(self, args):
-            record = live if args[3] == 'public-edge-manager-records' else {
-                'data': {'accepted-state.json': json.dumps(state)}}
-            return SimpleNamespace(stdout=json.dumps(record))
-
-    def version():
-        return initial.reader_dns_version(Fake(), desired)
-
-    assert version() == {'uid': 'first', 'resourceVersion': '32'}
-    previous = json.loads(live['data']['records.json'])
-    previous['externalRecords'].pop('_acme-challenge.workload-inputs-reader.service.re8ch.com.')
-    live['data']['records.json'] = json.dumps(previous, sort_keys=True, separators=(',', ':'))
-    assert version()['uid'] == 'first'
-    state['suspended'] = False
-    with pytest.raises(ValueError, match='suspended'):
-        version()
-    state['suspended'] = True
-    live['metadata']['uid'] = 'other'
-    with pytest.raises(ValueError, match='replaced'):
-        version()
-    live['metadata']['uid'] = 'first'
-    live['data']['records.json'] = '{}'
-    with pytest.raises(ValueError, match='drift'):
-        version()
