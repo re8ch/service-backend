@@ -396,3 +396,48 @@ def test_public_metadata_on_disposable_postgres(tmp_path, monkeypatch):
                     provider.run_query(target, sql.replace("'public'", "'hidden'"))
         finally:
             subprocess.run(["pg_ctl", "-D", db, "-m", "fast", "-w", "stop"], check=True)
+
+
+def test_tenant_database_lifecycle_without_superuser(tmp_path):
+    import os
+    import shutil
+    import subprocess
+    import tempfile
+    import pytest
+    psycopg = pytest.importorskip("psycopg")
+    if os.geteuid() == 0 or not all(shutil.which(name) for name in ("initdb", "pg_ctl", "createuser")):
+        pytest.skip("requires local non-root PostgreSQL tools")
+    with tempfile.TemporaryDirectory(prefix="dbtest-", dir="/tmp") as sock:
+        db = str(tmp_path / "db")
+        subprocess.run(["initdb", "-D", db, "-U", "postgres", "-A", "trust", "--no-locale", "-E", "UTF8"], check=True)
+        subprocess.run(["pg_ctl", "-D", db, "-l", str(tmp_path / "log"), "-o",
+                        f"-c listen_addresses='' -k {sock} -p 55173", "-w", "start"], check=True)
+        try:
+            subprocess.run(["createuser", "-U", "postgres", "-h", sock, "-p", "55173", "-d", "-r", "provision"], check=True)
+            pigsty = provider.Pigsty.__new__(provider.Pigsty)
+            pigsty.host, pigsty.port, pigsty.user, pigsty.password = sock, "55173", "provision", ""
+            pigsty.ensure("books", "books_owner", "first", [])
+            pigsty.ensure("books", "books_owner", "second", [])
+            with pigsty.connect("postgres") as conn:
+                assert conn.execute("SELECT datdba::regrole::text FROM pg_database WHERE datname='books'").fetchone() == ("books_owner",)
+                assert conn.execute("SELECT rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolcanlogin "
+                                    "FROM pg_roles WHERE rolname='books_owner'").fetchone() == (False,) * 5 + (True,)
+            with psycopg.connect(host=sock, port="55173", user="books_owner", dbname="books") as owner:
+                owner.execute("CREATE SCHEMA books")
+            pigsty.login("books_owner", False)
+            with pytest.raises(psycopg.OperationalError):
+                psycopg.connect(host=sock, port="55173", user="books_owner", dbname="books")
+            pigsty.drop("books", "books_owner")
+            with pigsty.connect("postgres") as conn:
+                assert conn.execute("SELECT count(*) FROM pg_roles WHERE rolname='books_owner'").fetchone() == (0,)
+                assert conn.execute("SELECT count(*) FROM pg_database WHERE datname='books'").fetchone() == (0,)
+            subprocess.run(["createuser", "-U", "postgres", "-h", sock, "-p", "55173", "-d", "elevated"], check=True)
+            with pytest.raises(PermissionError):
+                pigsty.ensure("other", "elevated", "test", [])
+        finally:
+            subprocess.run(["pg_ctl", "-D", db, "-m", "fast", "-w", "stop"], check=True)
+
+
+def test_tenant_database_sql_needs_no_superuser_attributes():
+    source = inspect.getsource(provider.Pigsty.ensure)
+    assert not any(word in source for word in ("NOSUPERUSER", "NOCREATEDB", "NOCREATEROLE", "NOREPLICATION"))
