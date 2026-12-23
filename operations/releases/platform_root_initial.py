@@ -62,7 +62,8 @@ SIREN_POLICY_ID = 'kyverno.io/ClusterPolicy/_/audit-placement-class-contract'
 SIREN_PROOF = 'initial-siren-proof'
 INPUT_AUTH = 'initial-input-auth-egress'
 NUCLIO_OBSERVER = 'initial-nuclio-observer'
-CREATE_ONLY_PROFILES = set(SIREN_ACCESS) | {INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+READER_PROFILES = ('initial-reader-storage', 'initial-reader-seed', 'initial-reader-runtime')
+CREATE_ONLY_PROFILES = set(READER_PROFILES) | set(SIREN_ACCESS) | {INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
     GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
     CATALOG_GUARD: ('catalog-image-guard.yaml', 'payments'),
@@ -128,6 +129,7 @@ PROFILES = {
     SIREN_PROOF_V2: ('siren-proof-v2.yaml', 'scheduler-system'),
     SIREN_PROOF: ('siren-proof.yaml', 'scheduler-system'),
     PENROSE_SOURCE: ('penrose-source.yaml', 'scheduling-system'),
+    **{name: (name[8:]+'.yaml', 'storage-fabric') for name in READER_PROFILES},
     'initial-eclipse-create': ('eclipse-create.yaml', 're8ch-default'),
     'initial-eclipse-access': ('eclipse-access.yaml', 're8ch-default'),
     'initial-tenant-workload-account': ('tenant-workload-account.yaml', 're8ch-default'),
@@ -184,6 +186,7 @@ PUMP_CUSTODY_PROFILE='initial-agent-town-pump-custody-access'
 PUMP_EGRESS_PROFILE='initial-agent-town-pump-api-egress'
 EXACT_APPROVALS={INPUT_AUTH:'issue://re8ch/service-backend/5757',NUCLIO_OBSERVER:'issue://re8ch/service-backend/5746','initial-siren-payment-guard':'issue://re8ch/service-backend/5751','initial-personal-database':'issue://re8ch/service-backend/5694','initial-personal-network':'issue://re8ch/service-backend/5659','initial-workload-images-access':'issue://re8ch/service-backend/5639','initial-workload-executor-access':'issue://re8ch/service-backend/5667','initial-centurion-owner-access':'issue://re8ch/service-backend/5577','initial-eighti-inbox-v1-access':'issue://re8ch/service-backend/5558',receipts.PROFILE:'issue://re8ch/service-backend/5519',CERT_ZONE:'issue://re8ch/service-backend/5514',RESTORE_GROUP:CATALOG_APPROVAL,RETIRE_GROUP:CATALOG_APPROVAL,GUARD_UPGRADE:CATALOG_APPROVAL,CATALOG_GUARD:'issue://re8ch/service-backend/5472',CATALOG_IMAGE:'issue://re8ch/service-backend/5460',PILLARS:'issue://re8ch/service-backend/5438','initial-invocation-rest-access':'issue://re8ch/service-backend/5309','initial-catalog-approval-access':'issue://re8ch/service-backend/5313','initial-catalog-invocation-access':'issue://re8ch/service-backend/5303','initial-catalog-native-mcp-access':'issue://re8ch/service-backend/5298','initial-eighti-catalog-supplier-access':'issue://re8ch/service-backend/5465','initial-certificate-placement':'issue://re8ch/service-backend/5511','initial-eighti-plugin-route':'issue://re8ch/service-backend/5509','initial-eighti-invocation-tls':'issue://re8ch/service-backend/5506','initial-eighti-openapi-access':'issue://re8ch/service-backend/5682','initial-eighti-metered-access':'issue://re8ch/service-backend/5489','initial-eighti-resolver-access':'issue://re8ch/service-backend/5476','initial-harbor-dispatch-access':'issue://re8ch/service-backend/5271','initial-harbor-session-access':'issue://re8ch/service-backend/5268','initial-harbor-review-access':'issue://re8ch/service-backend/5265','initial-receiver-membership':'issue://re8ch/service-backend/5261','initial-eighti-install-v2-access':'issue://re8ch/service-backend/5257','initial-eighti-install-input':'issue://re8ch/service-backend/5250','initial-eighti-install-access':'issue://re8ch/service-backend/5240','initial-harbor-membership-access':'issue://re8ch/service-backend/5237','initial-eighti-publish-access':'issue://re8ch/service-backend/5231','initial-billing-provider-access':'issue://re8ch/service-backend/5227','initial-agent-channel-access':'issue://re8ch/service-backend/5217','initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-centurion-retire-access':'issue://re8ch/service-backend/5555','initial-agent-enrollment-access':'issue://re8ch/service-backend/5552','initial-node-device-access':'issue://re8ch/service-backend/5709','initial-siren-preflight-access':'issue://re8ch/service-backend/5722','initial-agent-key-access':'issue://re8ch/service-backend/5540','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
 
+EXACT_APPROVALS.update(dict.fromkeys(READER_PROFILES, 'issue://re8ch/service-backend/5769'))
 EXACT_APPROVALS[CENTURION_PROXY] = 'issue://re8ch/service-backend/5547'
 EXACT_APPROVALS[CENTURION_RPC] = 'issue://re8ch/service-backend/5557'
 EXACT_APPROVALS[CENTURION_IMAGE] = 'issue://re8ch/service-backend/5545'
@@ -775,6 +778,23 @@ def objects(profile):
         }
         if digest(canonical(docs)) != 'sha256:7fe8f22b4b0be155353947f403637b7e93d533dbcca8a3a2559dd22705aa398f':
             raise ValueError('Penrose source seed must grant only exact-name get and patch')
+    elif profile == 'initial-reader-storage':
+        if digest(canonical(docs)) != 'sha256:39994e9e586ab4036e799018cc17645f03f1c78e0be694ea5673e98b60c90f30':
+            raise ValueError('fixed reader inventory changed')
+        expected = {'cert-manager.io/Certificate/storage-fabric/workload-inputs-reader',
+                    'core/PersistentVolumeClaim/storage-fabric/workload-inputs-fixture',
+                    'networking.k8s.io/NetworkPolicy/storage-fabric/workload-inputs-fixture'}
+    elif profile == 'initial-reader-seed':
+        if digest(canonical(docs)) != 'sha256:8cf3a1d6e3fb0a749a73117e0623fc5121fb90920fa1a72feb7e9e30fbdd46e3':
+            raise ValueError('fixed reader inventory changed')
+        expected = {'batch/Job/storage-fabric/workload-inputs-fixture-v1'}
+    elif profile == 'initial-reader-runtime':
+        if digest(canonical(docs)) != 'sha256:6480fea4481418369eed9bdc5ff51ad24d5dcb0162c5bf8393936a9545a09bed':
+            raise ValueError('fixed reader inventory changed')
+        expected = {'apps/Deployment/storage-fabric/workload-inputs-reader',
+                    'core/ConfigMap/storage-fabric/workload-inputs-reader-a31caf62a8107bed',
+                    'core/Service/storage-fabric/workload-inputs-reader',
+                    'networking.k8s.io/NetworkPolicy/storage-fabric/workload-inputs-reader'}
     elif profile == 'initial-eclipse-create':
         expected = {'rbac.authorization.k8s.io/Role/re8ch-default/main-delivery-products-re8ch-eclipse-create',
                     'rbac.authorization.k8s.io/RoleBinding/re8ch-default/main-delivery-products-re8ch-eclipse-create'}
@@ -935,6 +955,10 @@ def contract(profile):
                      'deletionAllowlist':[]}}}
     if profile in {'initial-personal-network','initial-personal-database'}:
         result['spec']['authorization']['forceConflictObjects'] = ['tenancy.re8ch.com/Tenant/_/personal-standard']
+    if profile == 'initial-reader-runtime':
+        result['spec']['lifecycle']['stages'] = [
+            {'name': 'runtime', 'kinds': ['ConfigMap', 'NetworkPolicy', 'Service']},
+            {'name': 'health-acceptance', 'kinds': ['Deployment']}]
     if profile in CREATE_ONLY_PROFILES:
         result['spec']['authorization']['forceConflictObjects'] = []
     if profile in CENTURION_GENERATION:
@@ -1123,6 +1147,47 @@ def verify_catalog_guard(executor):
                 raise ValueError('catalog admission pending type check or expression warnings')
 
 
+def reader_dependencies(executor, profile):
+    def live(kind, name):
+        value = json.loads(executor.command(['kubectl', 'get', kind, name, '-n', 'storage-fabric', '-o', 'json']).stdout)
+        if not value['metadata'].get('uid') or value['metadata'].get('deletionTimestamp'):
+            raise ValueError('reader prerequisite unavailable')
+        return value
+
+    if profile == READER_PROFILES[0] and executor.command([
+            'kubectl', 'get', 'secret', 'workload-inputs-reader-tls', '-n', 'storage-fabric',
+            '--ignore-not-found', '-o', 'name']).stdout.strip():
+        raise ValueError('TLS target already exists')
+    storage = live('storageclass', 'cephfs-r640')
+    issuer = live('clusterissuer', 're8ch-service-dns01')
+    def ready(obj, condition='Ready'):
+        return any(c['type'] == condition and c['status'] == 'True'
+                   for c in obj.get('status', {}).get('conditions', []))
+
+    if storage['reclaimPolicy'] != 'Retain' or storage['provisioner'] != 'rook-ceph.cephfs.csi.ceph.com' or not ready(issuer):
+        raise ValueError('retained storage and ready issuer required')
+    binding = {'storage': storage['metadata']['uid'], 'issuer': issuer['metadata']['uid']}
+    for prior in READER_PROFILES[:READER_PROFILES.index(profile)]:
+        receipt = json.loads((STATE_ROOT/prior/'receipt.json').read_text())
+        if (receipt['outcome'] != 'applied' or receipt['profile'] != prior
+                or receipt['contractDigest'] != digest(canonical(contract(prior)))
+                or receipt['readerDependencies'] != binding):
+            raise ValueError('reader initial receipt drift')
+        uids = {item['object']: item['uid'] for item in receipt['objects']}
+        readback(executor, prior, expected_uids=uids)
+        binding[prior] = uids
+    if profile != READER_PROFILES[0]:
+        pvc = live('persistentvolumeclaim', 'workload-inputs-fixture')
+        cert = live('certificate', 'workload-inputs-reader')
+        if pvc.get('status', {}).get('phase') != 'Bound' or not ready(cert):
+            raise ValueError('fixture claim and certificate not ready')
+    if profile == READER_PROFILES[-1]:
+        seed = live('job', 'workload-inputs-fixture-v1')
+        if not ready(seed, 'Complete') or seed['status'].get('active'):
+            raise ValueError('fixture Job not complete')
+    return binding
+
+
 def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor):
     if (profile not in PROFILES or not re.fullmatch('sha256:[0-9a-f]{64}',oci_digest)
             or approval_ref!=(EXACT_APPROVALS[profile] if profile in EXACT_APPROVALS else 'issue://re8ch/service-backend/4480' if profile==CUSTOMER_ARTIFACT_PROFILE else 'issue://re8ch/service-backend/4471' if profile==ACTIVATION_PROFILE else 'issue://re8ch/service-backend/4472' if profile=='initial-agent-town-immutable-oidc-subject' else 'issue://re8ch/service-backend/4468' if profile in WORKER_PROFILES else 'issue://re8ch/service-backend/4462' if profile==ROUTE_PROFILE else 'issue://re8ch/service-backend/4459' if profile in AUTH_PROFILES else 'issue://re8ch/service-backend/3797' if profile=='initial-user-hub-access' else 'issue://re8ch/service-backend/4140')
@@ -1173,6 +1238,8 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
           'contractDigest':digest(canonical(value)),'runtimeWriter':('typed-runtime-metadata-projection' if profile==METADATA_PROFILE else 'typed-activation-r3-authority-projection' if profile==R3_PROFILE else 'typed-activation-r2-authority-projection' if profile==R2_PROFILE else 'typed-customer-artifact-projection' if profile==CUSTOMER_ARTIFACT_PROFILE else 'typed-authentication-config-reconciler' if profile in AUTH_PROFILES else 'bounded-cloud-ssa'),
           'publisherRunAttempt':completion['runAttempt'],'publisherReceiptDigest':completion['receiptPredicateDigest'],
           'executionIdentity':'audited-native-owner','ownershipMode':'owner-reviewed-initial-establishment','publisherIdentity':value['spec']['provenance']['signer']}
+    if profile in READER_PROFILES:
+        body['readerDependencies'] = reader_dependencies(executor, profile)
     if profile==R2_PROFILE:
         from cube_network_activation_r2_access import binding
         body['existingActivationR2']=binding(executor)
@@ -1430,6 +1497,8 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     root.mkdir(parents=True,exist_ok=True,mode=0o700)
     with (STATE_ROOT/'native-owner.lock').open('a+') as lock:
         fcntl.flock(lock.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if profile in READER_PROFILES and reader_dependencies(executor, profile) != plan['readerDependencies']:
+            raise ValueError('reader dependency changed after plan')
         if profile == NUCLIO_OBSERVER:
             require_unused_nuclio_observers(executor)
         if profile=='initial-siren-payment-guard':
