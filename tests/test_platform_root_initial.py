@@ -1172,3 +1172,33 @@ def test_nuclio_observer_rejects_dormant_bindings(kind, subject, extra):
     result['items'] = [target]
     with pytest.raises(ValueError, match='Nuclio observer'):
         initial.require_unused_nuclio_observers(executor)
+
+
+def test_workload_input_auth_uses_exact_identity_and_tls(tmp_path, monkeypatch):
+    profile = initial.INPUT_AUTH
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5757'
+    policy, state = initial.objects(profile)
+    assert policy['kind'] == 'CiliumNetworkPolicy'
+    assert state['kind'] == 'ConfigMap'
+    assert policy['metadata']['namespace'] == 'tenant-infrastructure'
+    assert policy['spec']['endpointSelector']['matchLabels'] == {
+        'k8s:app': 'workload-executor',
+        'k8s:io.cilium.k8s.policy.serviceaccount': 'workload-executor',
+    }
+    resolver, auth = policy['spec']['egress']
+    assert resolver['toEndpoints'] == [{'matchLabels': {
+        'k8s:io.kubernetes.pod.namespace': 'kube-system',
+        'k8s:app.kubernetes.io/name': 'advanced-fabric-doh',
+    }}]
+    assert auth == {
+        'toFQDNs': [{'matchName': 'auth.re8ch.com'}],
+        'toPorts': [{'ports': [{'port': '443', 'protocol': 'TCP'}],
+                     'serverNames': ['auth.re8ch.com']}],
+    }
+    path = Path('operations/releases/platform-root-seed/input-auth-egress.yaml')
+    (tmp_path / path).parent.mkdir(parents=True)
+    (tmp_path / path).write_text((ROOT / path).read_text().replace('auth.re8ch.com', 'other.re8ch.com'))
+    monkeypatch.setattr(initial, 'ROOT', tmp_path)
+    with pytest.raises(ValueError, match='Workload decision egress'):
+        initial.objects(profile)

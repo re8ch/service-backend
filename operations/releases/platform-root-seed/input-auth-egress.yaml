@@ -1,0 +1,30 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: tenant-infrastructure
+  name: workload-input-auth
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: workload-executor
+      k8s:io.cilium.k8s.policy.serviceaccount: workload-executor
+  egress:
+  # Preserve service discovery on the existing resolver when enabling DNS tracking.
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - {port: "53", protocol: TCP}
+      - {port: "53", protocol: UDP}
+      rules:
+        dns:
+        - matchPattern: "*"
+  - toFQDNs:
+    - matchName: auth.re8ch.com
+    toPorts:
+    - ports:
+      - {port: "443", protocol: TCP}
+      serverNames:
+      - auth.re8ch.com
