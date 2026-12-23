@@ -18,6 +18,7 @@ spec:
             nodeSelectorTerms:
               - matchExpressions:
                   - {key: scheduling.re8ch.com/service-plane, operator: In, values: [core]}
+                  - {key: scheduling.re8ch.com/pool-service-core-local, operator: In, values: ["true"]}
         podAntiAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
             - weight: 100

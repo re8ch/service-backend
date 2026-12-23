@@ -19,6 +19,10 @@ def test_cloud_platform_uses_the_owned_core_service_plane():
         "key": "scheduling.re8ch.com/service-plane",
         "operator": "In",
         "values": ["core"],
+    }, {
+        "key": "scheduling.re8ch.com/pool-service-core-local",
+        "operator": "In",
+        "values": ["true"],
     }]
     anti_affinity = affinity["podAntiAffinity"]["preferredDuringSchedulingIgnoredDuringExecution"]
     assert anti_affinity == [{
