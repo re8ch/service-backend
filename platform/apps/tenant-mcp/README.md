@@ -635,3 +635,30 @@ mutation after an uncertain result; inspect the same operation instead. Expired
 legacy public dial metadata is archived by content hash before the unchanged
 renewal worker publishes fresh0600 metadata from an actual network lease.
 No session, permission, arbitrary network rule or Internet access is created.
+
+### Versioned workload inputs
+
+Use the optional external_inputs array on runtime_image_build start or
+tenant_kubernetes_apply. Each entry declares kind (file, config or secret),
+binding_ref (binding://TENANT/provider/32hex), version and a relative target.
+Non-secret entries must include sha256 (64 lowercase hex digits) and size_bytes.
+The limit is 16 entries and 1 MiB total. Inline source files remain separate.
+
+Builds use a GitHub HTTPS context, a 40-digit commit, the root Dockerfile and
+the versioned worker route. A secret target is a BuildKit secret ID.
+Use trusted Dockerfiles and omit build arguments with secrets.
+
+Preview a digest-pinned single-container Deployment or Job to get inputPlan
+before authorizing the exact template and inputs. The hash covers the metering
+labels and normalized input list. Preview performs no provider reads.
+Apply requires tenant-specific grants, trusted HTTPS endpoints and a dedicated
+projected executor identity. Use a workload fsGroup for non-root access.
+The executor verifies file bytes before applying an immutable ConfigMap.
+It projects only the approved keys from pre-provisioned versioned Secrets.
+The directory /run/re8ch/inputs is read-only. Restrict native Secret mounts
+and ConfigMap replacement with namespace admission before granting access.
+
+Rotate by approving a new version and applying the same image digest with
+the updated inputs. Revoking a grant stops new resolutions after propagation.
+Retire old pods and unreferenced configuration separately. No automatic
+deletion or revocation of previously read bytes is implied.

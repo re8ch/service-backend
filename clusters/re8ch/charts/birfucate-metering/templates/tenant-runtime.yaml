@@ -193,6 +193,10 @@ spec:
             - {name: AUTH_DISCOVERY_URL, value: "http://supabase-identity-auth.supabase-identity.svc:9999/.well-known/oauth-authorization-server"}
             - {name: DEX_USERINFO_URL, value: "https://api.re8ch.com/auth/userinfo"}
             - {name: SUPABASE_USER_URL, value: "http://supabase-identity-auth.supabase-identity.svc:9999/user"}
+            {{- if and .Values.tenantPlatform.tenantAPI.enabled .Values.tenantPlatform.tenantAPI.workloadInputs.enabled }}
+            - {name: WORKLOAD_INPUT_DECISION_URL, value: {{ required "workload decision URL" .Values.tenantPlatform.tenantAPI.workloadInputs.decisionURL | quote }}}
+            - {name: WORKLOAD_INPUT_STORAGE_URL, value: {{ required "workload storage URL" .Values.tenantPlatform.tenantAPI.workloadInputs.storageURL | quote }}}
+            {{- end }}
             - {name: HARBOR_SUPPLY_CHAIN_URL, value: "http://harbor-supply-chain.tenant-infrastructure.svc"}
             - {name: HARBOR_SUPPLY_CHAIN_REQUIRED, value: {{ .Values.tenantPlatform.supplyChain.required | quote }}}
             - {name: SOURCE_CREDENTIAL_REVOKE_TOKEN, valueFrom: {secretKeyRef: {name: source-credential-revoke-auth, key: token, optional: true}}}
@@ -270,11 +274,23 @@ spec:
             - {name: runtime-state, mountPath: /var/lib/tenant-platform}
             {{- if .Values.tenantPlatform.tenantAPI.enabled }}
             # Directory projection keeps kubelet's atomic ConfigMap updates visible.
+            {{- if .Values.tenantPlatform.tenantAPI.workloadInputs.enabled }}
+            - {name: workload-input-identity, mountPath: /var/run/secrets/workload-inputs, readOnly: true}
+            {{- end }}
             - {name: platform-modules, mountPath: /etc/re8ch/modules, readOnly: true}
             {{- end }}
       volumes:
         - {name: runtime-state, persistentVolumeClaim: {claimName: tenant-platform-state}}
         {{- if .Values.tenantPlatform.tenantAPI.enabled }}
+        {{- if .Values.tenantPlatform.tenantAPI.workloadInputs.enabled }}
+        - name: workload-input-identity
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: https://auth.re8ch.com/auth/v1/workload-input-decision
+                  expirationSeconds: 600
+                  path: token
+        {{- end }}
         - {name: platform-modules, configMap: {name: tenant-platform-modules}}
         {{- end }}
 ---
