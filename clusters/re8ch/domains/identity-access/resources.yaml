@@ -5973,13 +5973,13 @@ spec:
         - name: SCALE_SCENE_GPU_ENABLED
           value: "false"
         - name: SCALE_CORS_ORIGINS
-          value: https://anysiteonearth.re8ch.com,https://anysiteonearth.pages.dev,https://agent-scale-v1-1.anysiteonearth.pages.dev,https://agent-scale-v1-1-ek2j.anysiteonearth.pages.dev,http://localhost:3000
+          value: https://anysiteonearth.re8ch.com,https://cn.anysiteonearth.re8ch.com,https://anysite.re8ch.com,https://anysiteonearth.pages.dev,https://agent-scale-v1-1.anysiteonearth.pages.dev,https://agent-scale-v1-1-ek2j.anysiteonearth.pages.dev,http://localhost:3000
         - name: SCALE_SENTINEL1_COLLECTION
           value: sentinel-1-rtc
         - name: SCALE_ERA5_URL
           value: https://archive-api.open-meteo.com/v1/archive
-        image: registry.re8ch.com/anysite/scale:1.4.1-20260728.1
-        imagePullPolicy: Never
+        image: ghcr.io/anysiteonearth/scale@sha256:b482c60d9fe1b11ee69b46ec83426bef35343e78b05b381b07c8e82a01ccb159
+        imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3
           httpGet:
@@ -5997,12 +5997,12 @@ spec:
         readinessProbe:
           failureThreshold: 3
           httpGet:
-            path: /healthz
+            path: /readyz
             port: http
             scheme: HTTP
           periodSeconds: 10
           successThreshold: 1
-          timeoutSeconds: 1
+          timeoutSeconds: 5
         resources:
           limits:
             cpu: "1"
@@ -6079,8 +6079,8 @@ spec:
           value: sentinel-1-rtc
         - name: SCALE_ERA5_URL
           value: https://archive-api.open-meteo.com/v1/archive
-        image: registry.re8ch.com/anysite/scale:1.4.0-20260723.1
-        imagePullPolicy: Never
+        image: ghcr.io/anysiteonearth/scale@sha256:b482c60d9fe1b11ee69b46ec83426bef35343e78b05b381b07c8e82a01ccb159
+        imagePullPolicy: IfNotPresent
         name: worker
         resources:
           limits:
