@@ -31,9 +31,7 @@ class SirenPreflight(unittest.TestCase):
         expected = {
             "payments/siren-stripe-live": ["STRIPE_RESTRICTED_KEY", "STRIPE_SIGNING_SECRET",
                                           "USAGE_STRIPE_SIGNING_SECRET"],
-            "payments/siren-paypal-live": ["PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET",
-                                           "PAYPAL_APP_ID", "PAYPAL_MERCHANT",
-                                           "PAYPAL_WEBHOOK_ID", "USAGE_PAYPAL_WEBHOOK_ID"],
+            "payments/siren-paypal-live": ["PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET"],
         }
         inputs = {k: ["SIREN_" + name for name in keys] for k, keys in expected.items()}
         for supplied in ([], sum(inputs.values(), [])):
@@ -71,7 +69,8 @@ class SirenPreflight(unittest.TestCase):
 
     def test_inert_permission_proposal_matches_only_supplier_and_two_targets(self):
         proposal = json.loads((PROFILE / "permission-proposal.json").read_text())
-        self.assertEqual(set(proposal), {"state", "trigger", "executor", "permission"})
+        self.assertEqual(set(proposal), {"state", "bindingVersion", "trigger", "executor", "permission"})
+        self.assertEqual(proposal["bindingVersion"], 2)
         self.assertEqual(proposal["state"], "review-only")
         self.assertEqual(proposal["permission"], {
             "namespace": "payments", "apiGroups": [""], "resources": ["secrets"],

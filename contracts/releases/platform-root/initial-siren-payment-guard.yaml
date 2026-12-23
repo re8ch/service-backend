@@ -9,7 +9,7 @@ spec:
     namespace: payments
   source:
     renderer: kustomize
-    revision: sha256:1787613780765fbb267763286aed0c6125fccf0a1b102c9a2e4c63ea8d02177d
+    revision: sha256:88c8a0473fb96587b1264dc76bf94b234f0c1fd46262d41133e82b27e68c5e67
     repository: re8ch/service-backend
     path: operations/releases/platform-root-seed/siren-payment-guard.yaml
   provenance:

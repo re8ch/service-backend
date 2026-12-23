@@ -17,6 +17,11 @@ only checks metadata. A reviewed platform injection capability is required
 before any materialization. Keep supplier references and deployment in
 identity-gitops. Never put credential material into release bundles or logs.
 
+Binding v2 accepts the three Stripe keys and only the PayPal client ID
+and secret. The PayPal app, merchant and two webhook IDs belong in the
+billing configuration. Old approval digests and the six-key guard cannot
+be reused. Require an independently reviewed v2 guard (#5751) before use.
+
 ## Permission review and bootstrap dependencies
 
 `permission-proposal.json` is inert review data. No Kubernetes manifests,

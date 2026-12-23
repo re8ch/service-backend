@@ -13,11 +13,10 @@ from typing import Protocol
 
 
 PROFILE = Path(__file__).with_name("permission-proposal.json")
-PROFILE_DIGEST = "5052074207c13b4862e80ae0747da18ff576db2a1c94b73dfec36bc3e6ecb1d2"
+PROFILE_DIGEST = "fbe3d26f4fc48ca20c5285270c88f0ffb742edc3c83bd8354d0e58ca9bbbec5b"
 KEYS = {
     "siren-stripe-live": ("STRIPE_RESTRICTED_KEY", "STRIPE_SIGNING_SECRET", "USAGE_STRIPE_SIGNING_SECRET"),
-    "siren-paypal-live": ("PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET", "PAYPAL_APP_ID",
-                          "PAYPAL_MERCHANT", "PAYPAL_WEBHOOK_ID", "USAGE_PAYPAL_WEBHOOK_ID"),
+    "siren-paypal-live": ("PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET"),
 }
 METADATA = "application/json;as=PartialObjectMetadata;g=meta.k8s.io;v=v1"
 
