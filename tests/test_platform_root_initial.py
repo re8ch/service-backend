@@ -346,6 +346,7 @@ def test_installation_verifier_has_no_operator_or_issuance_rights():
 @pytest.mark.parametrize('profile,names', [
     ('initial-tenant-agent-migrations', ['supabase-tenant-agent-directory-v1', 'supabase-tenant-agent-grants-v1']),
     ('initial-agent-enrollment-access', ['supabase-tenant-agent-enrollment-v1']),
+    ('initial-siren-preflight-access', ['billing-siren-preflight-v1']),
     ('initial-node-device-access', ['supabase-identity-node-device-v1']),
     ('initial-centurion-retire-access', ['supabase-centurion-retire-v1']),
     ('initial-agent-key-access', ['supabase-tenant-agent-key-v1']),
@@ -353,10 +354,12 @@ def test_installation_verifier_has_no_operator_or_issuance_rights():
 def test_customer_migration_grant_is_bounded(monkeypatch, profile, names):
     docs = {doc['kind']: doc for doc in initial.objects(profile)}
     assert set(docs) == {'Role', 'RoleBinding', 'ConfigMap'}
-    assert all(d['metadata']['namespace'] == 'supabase-identity' for d in docs.values())
+    namespace = 'supabase-pg-re8ch' if profile == 'initial-siren-preflight-access' else 'supabase-identity'
+    assert all(d['metadata']['namespace'] == namespace for d in docs.values())
     assert docs['RoleBinding']['subjects'] == [{
         'kind': 'Group', 'apiGroup': 'rbac.authorization.k8s.io',
-        'name': 're8ch:release-executor:identity-access'}]
+        'name': ('re8ch:release-executor:siren-preflight' if profile == 'initial-siren-preflight-access'
+                 else 're8ch:release-executor:identity-access')}]
     assert docs['RoleBinding']['roleRef']['name'] == docs['Role']['metadata']['name']
     assert docs['Role']['rules'] == [
         {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch'],
@@ -1088,3 +1091,29 @@ def test_siren_guard_readback_rejects_mutated_selector():
     policy['objectSelector'] = {'matchLabels': {'ignore': 'true'}}
     with pytest.raises(ValueError, match='scope drift'):
         initial.readback(executor, profile)
+
+
+def test_siren_preflight_never_adopts_or_binds_the_shared_group(tmp_path, monkeypatch):
+    profile = 'initial-siren-preflight-access'
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5722'
+    with pytest.raises(ValueError, match='owner approval'):
+        initial.prepare(profile, 'sha256:' + 'a' * 64, 'a' * 40, '1',
+                        'issue://re8ch/service-backend/5709', 'audit://test', tmp_path, None)
+    executor = initial.Executor()
+    executor.initial_profile = profile
+    executor.create_only_expected = {initial.object_identity(d): d for d in initial.objects(profile)}
+    manager = initial.contract(profile)['spec']['authorization']['fieldManager']
+    binding = next(d for d in initial.objects(profile) if d['kind'] == 'RoleBinding')
+    shared = copy.deepcopy(binding)
+    shared['subjects'][0]['name'] = 're8ch:release-executor:identity-access'
+
+    def occupied(argv, *args, **kwargs):
+        assert argv[:2] == ['kubectl', 'create']
+        raise RuntimeError('AlreadyExists')
+
+    monkeypatch.setattr(executor, 'command', occupied)
+    with pytest.raises(ValueError, match='create-only'):
+        executor.apply([shared], manager, False)
+    with pytest.raises(RuntimeError, match='AlreadyExists'):
+        executor.apply([binding], manager, False)
