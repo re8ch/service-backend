@@ -78,6 +78,17 @@ type platformAdminDecision struct {
 	retryAt time.Time
 }
 
+const (
+	// platformAdminDecisionTTL bounds how long a successful PlatformAdmin
+	// decision is cached before it is re-verified. Without it a successful
+	// decision was trusted for the whole login session, so a later revocation
+	// of admin membership was not honored until the session ended (red-team F3).
+	platformAdminDecisionTTL = 45 * time.Second
+	// platformAdminErrorRetry is the backoff before retrying after a failed
+	// membership lookup.
+	platformAdminErrorRetry = 30 * time.Second
+)
+
 // Cache the organization decision for this verified login session. A bearer
 // fingerprint is used for tokens without a session_id claim.
 func (s *server) platformAdminForSession(ctx context.Context, bearer, subject string) bool {
@@ -99,7 +110,11 @@ func (s *server) platformAdminForSession(ctx context.Context, bearer, subject st
 	allowed, lookupErr := currentPlatformAdmin(ctx, bearer)
 	decision = platformAdminDecision{allowed: allowed && lookupErr == nil}
 	if lookupErr != nil {
-		decision.retryAt = time.Now().Add(30 * time.Second)
+		decision.retryAt = time.Now().Add(platformAdminErrorRetry)
+	} else {
+		// Bound a successful decision so a later membership change (e.g. admin
+		// revocation) is re-checked instead of trusted for the whole session.
+		decision.retryAt = time.Now().Add(platformAdminDecisionTTL)
 	}
 	s.platformAdminMu.Lock()
 	if s.platformAdminSessions == nil {
