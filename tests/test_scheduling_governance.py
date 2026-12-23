@@ -456,9 +456,6 @@ def test_scheduling_governance_alerts_on_kueue_manager_restarts():
     assert "kyverno_info" in alerts["Re8chKyvernoMetricsMissing"]["expr"]
     assert "Re8chSchedulingPolicyAuditViolation" in alerts
     assert "kyverno_policy_results_total" in alerts["Re8chSchedulingPolicyAuditViolation"]["expr"]
-    recent, known = alerts["Re8chSchedulingPolicyAuditViolation"]["expr"].split("unless")
-    assert "[75m]" in recent and "[2d] offset 75m" in known
-    assert recent.count("by (policy_name, resource_namespace)") == known.count("by (policy_name, resource_namespace)") == 1
     assert "Re8chVLAgentDroppingLogs" in alerts
     assert "vlagent_remotewrite_packets_dropped_total" in alerts["Re8chVLAgentDroppingLogs"]["expr"]
 

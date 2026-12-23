@@ -306,6 +306,7 @@ domains:
       - tests/test_tenant_infrastructure_gitops.py
       - tests/test_tenant_image_delivery.py
       - tests/test_scheduling_governance.py
+      - tests/test_penrose_source.py
       - tests/test_ssa_release_executor.py
       - tests/test_job_evidence.py
       - tests/test_github_diagnostics.py
