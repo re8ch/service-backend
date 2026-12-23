@@ -1787,7 +1787,7 @@ spec:
               - key: scheduling.re8ch.com/pool-service-core-local
                 operator: In
                 values:
-                - 'true'
+                - "true"
         podAntiAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
           - podAffinityTerm:
