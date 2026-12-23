@@ -1041,7 +1041,7 @@ def test_siren_guard_is_unbound_and_rejects_scope_drift(monkeypatch):
     resources = {d['kind']: d for d in initial.objects(profile) if d['kind'] != 'ConfigMap'}
     assert set(resources) == {'Role', 'ValidatingAdmissionPolicy', 'ValidatingAdmissionPolicyBinding'}
     assert profile in initial.CREATE_ONLY_PROFILES
-    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5725'
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5751'
     assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
     role = resources['Role']
     assert role['metadata']['namespace'] == 'payments'
@@ -1049,6 +1049,9 @@ def test_siren_guard_is_unbound_and_rejects_scope_drift(monkeypatch):
                               'resourceNames': ['siren-stripe-live', 'siren-paypal-live'], 'verbs': ['patch']}]
     policy = resources['ValidatingAdmissionPolicy']['spec']
     assert policy['failurePolicy'] == 'Fail'
+    keys = policy['validations'][-1]['expression']
+    assert "size(object.data) == 2" in keys
+    assert "['PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET']" in keys
     assert policy['matchConditions'][0]['expression'] == (
         "request.userInfo.username == 'system:serviceaccount:siren-payment-executor:siren-payment-credential-writer'")
     assert resources['ValidatingAdmissionPolicyBinding']['spec'] == {

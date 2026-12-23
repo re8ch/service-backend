@@ -1,5 +1,6 @@
 {
   "state": "review-only",
+  "bindingVersion": 2,
   "trigger": {
     "iss": "https://token.actions.githubusercontent.com",
     "aud": "https://kube-api.re8ch.com/release-executor-identity-access",

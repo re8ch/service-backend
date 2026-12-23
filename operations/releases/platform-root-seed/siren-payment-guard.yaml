@@ -33,9 +33,8 @@ spec:
       object.data.all(k, size(object.data[k]) > 0 && size(object.data[k]) <= 4096) &&
       ((object.metadata.name == 'siren-stripe-live' && size(object.data) == 3 &&
       object.data.all(k, k in ['STRIPE_RESTRICTED_KEY', 'STRIPE_SIGNING_SECRET', 'USAGE_STRIPE_SIGNING_SECRET'])) ||
-      (object.metadata.name == 'siren-paypal-live' && size(object.data) == 6 &&
-      object.data.all(k, k in ['PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET', 'PAYPAL_APP_ID',
-      'PAYPAL_MERCHANT', 'PAYPAL_WEBHOOK_ID', 'USAGE_PAYPAL_WEBHOOK_ID'])))
+      (object.metadata.name == 'siren-paypal-live' && size(object.data) == 2 &&
+      object.data.all(k, k in ['PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET'])))
     message: An exact Siren payment credential key set is required.
 ---
 apiVersion: admissionregistration.k8s.io/v1
