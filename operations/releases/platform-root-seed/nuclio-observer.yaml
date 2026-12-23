@@ -1,0 +1,74 @@
+# Observer inventory from re8ch/cloud-functions@3e0830c3e279647744215d99547e645b127d21f4
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nuclio-controller-observer
+  namespace: nuclio
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nuclio-dashboard-observer
+  namespace: nuclio
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: nuclio-pod-observer
+  namespace: nuclio
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - pods
+  verbs:
+  - list
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: nuclio-runtime-observer
+  namespace: nuclio
+rules:
+- apiGroups:
+  - nuclio.io
+  resources:
+  - nucliofunctions
+  - nuclioprojects
+  - nucliofunctionevents
+  - nuclioapigateways
+  verbs:
+  - get
+  - list
+  - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: nuclio-pod-observer
+  namespace: nuclio
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: nuclio-pod-observer
+subjects:
+- kind: ServiceAccount
+  name: nuclio-controller-observer
+  namespace: nuclio
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: nuclio-runtime-observer
+  namespace: nuclio
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: nuclio-runtime-observer
+subjects:
+- kind: ServiceAccount
+  name: nuclio-controller-observer
+  namespace: nuclio
+- kind: ServiceAccount
+  name: nuclio-dashboard-observer
+  namespace: nuclio
