@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -86,5 +87,37 @@ func TestServiceOperationsSurviveAdditiveSchema(t *testing.T) {
 	replay, err := s.instanceMutate("acme", "volume-expanded", spec, "expanded-schema-key", "create")
 	if err != nil || replay["idempotentReplay"] != true || replay["operationId"] != first["operationId"] {
 		t.Fatalf("expanded-schema replay: %v %v", replay, err)
+	}
+}
+
+func TestFunctionRevisionPreview(t *testing.T) {
+	s := testServer(t)
+	params := map[string]any{"imageRepository": "payment-registry-api", "registryInstance": "functions", "imageDigest": "sha256:" + strings.Repeat("a", 64), "sourceRevision": strings.Repeat("b", 40)}
+	spec := map[string]any{"serviceClass": "compute.cloud-functions.v1", "planRef": "standalone-http", "regionRef": "global", "parameters": params}
+	plan, err := s.instancePlan("re8ch", "payments", spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent := object(plan["intent"])
+	if intent["registryRef"] != "service://re8ch/functions" || intent["artifact"] != "payment-registry-api@"+params["imageDigest"].(string) || intent["provisioning"] != "preview-only" {
+		t.Fatal(intent)
+	}
+	if _, err = s.instanceMutate("re8ch", "payments", spec, "preview-01", "create"); err == nil {
+		t.Fatal("allowed mutation")
+	}
+	if providerBacked["compute.cloud-functions.v1"] {
+		t.Fatal("unverified adapter advertised")
+	}
+	for key, value := range map[string]string{"imageDigest": "latest", "registryInstance": "service://admin/repo", "sourceRevision": "master", "imageRepository": "other/project", "token": "invalid"} {
+		old := params[key]
+		params[key] = value
+		if _, err = s.instancePlan("re8ch", "payments", spec); err == nil {
+			t.Errorf("accepted %s", key)
+		}
+		if old == nil {
+			delete(params, key)
+		} else {
+			params[key] = old
+		}
 	}
 }

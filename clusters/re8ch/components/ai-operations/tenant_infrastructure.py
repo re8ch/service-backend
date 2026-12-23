@@ -21,6 +21,14 @@ FORBIDDEN = ("password", "token", "secret", "kubeconfig", "privatekey", "private
 SAFE_CONTROL_FIELDS = {"tokenbudget"}
 
 CATALOG: dict[str, dict[str, Any]] = {
+    "compute.cloud-functions.v1": {
+        "adapter": "cloud-functions-platform", "accessUnit": "FunctionRevision",
+        "plans": ["standalone-http", "nuclio-processor"], "regions": ["global"],
+        "parameters": {"imageDigest", "imageRepository", "registryInstance", "sourceRevision"},
+        "bindings": ["registry.harbor.v1:pull", "function:private-http"],
+        "meters": {"invocations": "request", "duration": "millisecond"},
+        "provisioning": "preview-only",
+    },
     "infrastructure.ssh-broker.v1": {
         "plans": ["admin-managed"], "regions": ["global"],
         "parameters": set(), "meters": {"operations": "operation"},
@@ -167,6 +175,16 @@ def validate_spec(spec: dict[str, Any], *, previous: dict[str, Any] | None = Non
     extra = set(parameters) - product["parameters"]
     if extra:
         raise ServiceError("unknown parameters: " + ", ".join(sorted(extra)))
+    if service_class == "compute.cloud-functions.v1":
+        for key, pattern in {
+            "registryInstance": r"[a-z][a-z0-9-]{0,61}[a-z0-9]",
+            "imageRepository": r"[a-z0-9]+(?:[._-][a-z0-9]+)*",
+            "imageDigest": r"sha256:[0-9a-f]{64}",
+            "sourceRevision": r"[0-9a-f]{40}",
+        }.items():
+            value = parameters.get(key)
+            if not isinstance(value, str) or len(value) > 128 or not re.fullmatch(pattern, value):
+                raise ServiceError("invalid function revision field: " + key)
     if service_class == "storage.volume.v1":
         size = int(parameters.get("sizeGiB", 0))
         if size < 1:
@@ -215,7 +233,13 @@ def provisioning_intent(tenant: str, name: str, spec: dict[str, Any]) -> dict[st
     service_class = spec["serviceClass"]
     product = CATALOG[service_class]
     bindings = [value.format(tenant=tenant, name=name) for value in product["bindings"]]
-    return {"adapter": product["adapter"], "accessUnit": product["accessUnit"], "bindings": bindings, "resourceRef": resource_ref, "tenantRef": tenant, "desiredState": spec["desiredState"], "credentialMaterialReturned": False}
+    intent = {"adapter": product["adapter"], "accessUnit": product["accessUnit"], "bindings": bindings, "resourceRef": resource_ref, "tenantRef": tenant, "desiredState": spec["desiredState"], "credentialMaterialReturned": False}
+    if service_class == "compute.cloud-functions.v1":
+        params = spec["parameters"]
+        intent.update(registryRef=f"service://{tenant}/{params['registryInstance']}",
+                      artifact=params["imageRepository"] + "@" + params["imageDigest"],
+                      sourceRevision=params["sourceRevision"], runtime=spec["planRef"], provisioning="preview-only")
+    return intent
 
 
 class ServiceStore:
@@ -501,6 +525,8 @@ class ServiceStore:
         return [self._row(row) for row in rows]
 
     def mutate(self, tenant: str, name: str, spec: dict[str, Any], idempotency_key: str, action: str = "create") -> dict[str, Any]:
+        if spec.get("serviceClass") == "compute.cloud-functions.v1":
+            raise ServiceError("function delivery is preview-only")
         if len(idempotency_key) < 8:
             raise ServiceError("idempotencyKey must contain at least 8 characters")
         resource_ref, created = f"service://{tenant}/{name}", timestamp()
