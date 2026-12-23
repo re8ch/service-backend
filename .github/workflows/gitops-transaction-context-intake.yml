@@ -39,6 +39,7 @@ jobs:
           - {owner: siren-observer, repo: secretary, project: 3}
           - {owner: siren-observer, repo: observable-website, project: 3}
           - {owner: siren-observer, repo: .github, project: 3}
+          - {owner: re8ch, repo: product-portfolio, project: 13}
     steps:
       - name: Mint repository-scoped maintenance token
         if: ${{ !inputs.penrose_only || (matrix.owner == 'siren-observer' && matrix.repo == 'penrose') }}
