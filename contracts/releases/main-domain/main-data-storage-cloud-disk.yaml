@@ -25,6 +25,7 @@ spec:
     resources:
     - apps/Deployment
     - cilium.io/CiliumNetworkPolicy
+    - core/ConfigMap
     - core/PersistentVolumeClaim
     - core/Service
     - core/ServiceAccount
@@ -32,6 +33,7 @@ spec:
     - networking.k8s.io/NetworkPolicy
     objectNames:
     - cloud-disk
+    - cloud-disk-allowed-emails
     - cloud-disk-deny-ingress
     - cloud-disk-entrypoints
     - cloud-disk-internal
@@ -40,7 +42,7 @@ spec:
     - cloud-disk-workspace
     allowClusterScoped: false
   inventory:
-    digest: sha256:34663a49997e25c77424655adce90c6602ad2eca7a587d18c989d64a427bbb72
+    digest: sha256:fcf1e2ed5f2c488bdcc8b98f504b3a98a364cee2aa93eb548b749b8e55f41b91
   lifecycle:
     prune: true
     healthTimeoutSeconds: 300
@@ -53,6 +55,7 @@ spec:
     deletionAllowlist:
     - apps/Deployment/cloud-disk/cloud-disk
     - cilium.io/CiliumNetworkPolicy/cloud-disk/cloud-disk-entrypoints
+    - core/ConfigMap/cloud-disk/cloud-disk-allowed-emails
     - core/Service/cloud-disk/cloud-disk-internal
     - core/Service/cloud-disk/cloud-disk-web
     - core/ServiceAccount/cloud-disk/cloud-disk

@@ -29,6 +29,18 @@ metadata:
   namespace: cloud-disk
 automountServiceAccountToken: false
 ---
+# User Hub accounts allowed through the cloud-disk login, one email per line.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cloud-disk-allowed-emails
+  namespace: cloud-disk
+  labels:
+    app.kubernetes.io/name: cloud-disk
+data:
+  allowed-emails.txt: |
+    harry@re8ch.com
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -131,14 +143,13 @@ spec:
           image: quay.io/oauth2-proxy/oauth2-proxy:v7.9.0@sha256:37c1570c0427e02fc7c947ef2c04e8995b8347b7abc9fcf1dbb4e376a4b221a7
           args:
             - --provider=oidc
-            - --oidc-issuer-url=https://auth.re8ch.com
-            - --client-id=re8ch-cloud-disk-web
+            - --oidc-issuer-url=https://db-rw.re8ch.com/auth/v1
+            - --oidc-extra-audience=authenticated
             - --redirect-url=https://cloud-disk.service.re8ch.com/oauth2/callback
             - --upstream=http://127.0.0.1:8080
             - --http-address=0.0.0.0:4180
-            - --email-domain=*
-            - --scope=openid email profile groups offline_access
-            - --allowed-group=re8ch:k8s-admins
+            - --authenticated-emails-file=/etc/oauth2-proxy/allowed-emails.txt
+            - --scope=openid email profile offline_access
             - --code-challenge-method=S256
             - --cookie-secure=true
             - --cookie-samesite=lax
@@ -148,7 +159,8 @@ spec:
             - --skip-provider-button=true
             - --pass-user-headers=true
           env:
-            - {name: OAUTH2_PROXY_CLIENT_SECRET, valueFrom: {secretKeyRef: {name: cloud-disk-edge, key: oidc-client-secret}}}
+            - {name: OAUTH2_PROXY_CLIENT_ID, valueFrom: {secretKeyRef: {name: cloud-disk-pg-identity-oauth, key: client-id}}}
+            - {name: OAUTH2_PROXY_CLIENT_SECRET, valueFrom: {secretKeyRef: {name: cloud-disk-pg-identity-oauth, key: client-secret}}}
             - {name: OAUTH2_PROXY_COOKIE_SECRET, valueFrom: {secretKeyRef: {name: cloud-disk-edge, key: cookie-secret}}}
           ports: [{name: web, containerPort: 4180}]
           readinessProbe: {httpGet: {path: /ping, port: web}, periodSeconds: 10}
@@ -157,7 +169,11 @@ spec:
           resources:
             requests: {cpu: 25m, memory: 64Mi}
             limits: {cpu: 250m, memory: 256Mi}
+          volumeMounts:
+            - {name: allowed-emails, mountPath: /etc/oauth2-proxy, readOnly: true}
       volumes:
+        - name: allowed-emails
+          configMap: {name: cloud-disk-allowed-emails}
         - name: credentials
           secret:
             secretName: cloud-disk-credentials
