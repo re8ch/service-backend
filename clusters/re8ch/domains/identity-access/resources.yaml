@@ -6016,6 +6016,8 @@ spec:
         - mountPath: /var/cache/scale
           name: cache
       dnsPolicy: ClusterFirst
+      imagePullSecrets:
+      - name: ghcr-re8ch
       nodeSelector:
         kubernetes.io/hostname: r640
       restartPolicy: Always
@@ -6095,6 +6097,8 @@ spec:
         - mountPath: /var/cache/scale
           name: cache
       dnsPolicy: ClusterFirst
+      imagePullSecrets:
+      - name: ghcr-re8ch
       nodeSelector:
         kubernetes.io/hostname: r640
       restartPolicy: Always
