@@ -1,0 +1,43 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-reader-seed
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: storage-fabric
+  source:
+    renderer: kustomize
+    revision: sha256:41d4a9ba8114ca0f6da707123e1b7cf1903096ad2976c0d61898ea166a3dfe03
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/reader-seed.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-reader-seed
+    resources:
+    - batch/Job
+    - core/ConfigMap
+    objectNames:
+    - ssa-state-platform-root-initial-reader-seed
+    - workload-inputs-fixture-v1
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:c62ab5df31574002115cffcc572cb39ed5f68460ebf9043a73714acf2907cc2e
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
