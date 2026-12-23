@@ -54,12 +54,23 @@ def test_reader_requires_original_bound_fixture_and_completed_job(tmp_path, monk
         'delivery.re8ch.com/artifact-digest': 'v1',
         'delivery.re8ch.com/release-id': 'platform-root-' + resources,
     })
+    assert initial.contract(initial.READER_CERT)['spec']['authorization']['forceConflictObjects'] == [
+        initial.READER_CERT_ID]
+    cert['metadata']['managedFields'] = [{
+        'manager': 're8ch-release/platform-root-initial-reader-storage', 'operation': 'Update',
+        'fieldsV1': {'f:spec': {'f:dnsNames': {}}, 'f:metadata': {'f:annotations': {
+            'f:delivery.re8ch.com/artifact-digest': {}, 'f:delivery.re8ch.com/release-id': {}}}}}]
     cert['status'] = {'conditions': [{'type': 'Ready', 'status': 'False', 'reason': 'DoesNotExist'}]}
     change = initial.READER_CERT
     desired = next(d for d in initial.objects(change) if d['kind'] == 'Certificate')
     with pytest.raises(FileNotFoundError):
         bind(seed)
     assert initial.reader_certificate_version(Fake(), desired)['resourceVersion'] == '22'
+    cert['metadata']['managedFields'].append({
+        'manager': 'other', 'operation': 'Apply', 'fieldsV1': {'f:spec': {'f:dnsNames': {}}}})
+    with pytest.raises(ValueError, match='owner drift'):
+        initial.reader_certificate_version(Fake(), desired)
+    cert['metadata']['managedFields'].pop()
     existing = 'secret/workload-inputs-reader-tls'
     with pytest.raises(ValueError, match='already exists'):
         initial.reader_certificate_version(Fake(), desired)
