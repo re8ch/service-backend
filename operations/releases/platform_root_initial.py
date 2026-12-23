@@ -688,7 +688,7 @@ def objects(profile):
     elif profile=='initial-siren-preflight-access':
         expected={'rbac.authorization.k8s.io/'+kind+'/supabase-pg-re8ch/customer-siren-preflight-access'
                   for kind in ('Role','RoleBinding')}
-        if digest(canonical(sorted(docs,key=object_identity)))!='sha256:f5507ef6f3df89a07ca6ed07e967e58b333d68e1c6ed3fe021a951f4cdcdd56e':
+        if digest(canonical(sorted(docs,key=object_identity)))!='sha256:90bf46626b396726faaf47100843f169901ec7ad5b5d00f74132273f404dbbfd':
             raise ValueError('customer migration grant differs from approved scope')
     elif profile=='initial-node-device-access':
         expected={'rbac.authorization.k8s.io/'+kind+'/supabase-identity/customer-node-device-access'

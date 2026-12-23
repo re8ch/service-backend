@@ -358,7 +358,8 @@ def test_customer_migration_grant_is_bounded(monkeypatch, profile, names):
     assert all(d['metadata']['namespace'] == namespace for d in docs.values())
     assert docs['RoleBinding']['subjects'] == [{
         'kind': 'Group', 'apiGroup': 'rbac.authorization.k8s.io',
-        'name': 're8ch:release-executor:identity-access'}]
+        'name': ('re8ch:release-executor:siren-preflight' if profile == 'initial-siren-preflight-access'
+                 else 're8ch:release-executor:identity-access')}]
     assert docs['RoleBinding']['roleRef']['name'] == docs['Role']['metadata']['name']
     assert docs['Role']['rules'] == [
         {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch'],

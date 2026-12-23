@@ -35,4 +35,4 @@ roleRef:
 subjects:
 - kind: Group
   apiGroup: rbac.authorization.k8s.io
-  name: re8ch:release-executor:identity-access
+  name: re8ch:release-executor:siren-preflight

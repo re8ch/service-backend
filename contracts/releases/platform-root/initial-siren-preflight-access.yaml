@@ -9,7 +9,7 @@ spec:
     namespace: supabase-pg-re8ch
   source:
     renderer: kustomize
-    revision: sha256:05d75ea2756b883949c9fb9b8fdbf96aa87035bddb593a1ae4c00ab237f8fa2b
+    revision: sha256:d3a0ced2da77c73778ee44c8e8e62b57882dbef241c0db8a0c97f8c60c3b2f7e
     repository: re8ch/service-backend
     path: operations/releases/platform-root-seed/siren-preflight-access.yaml
   provenance:
