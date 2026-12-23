@@ -1,0 +1,44 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-siren-payment-targets
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: payments
+  source:
+    renderer: kustomize
+    revision: sha256:05ccb04b6468f380bf3920849dc8ea70abb48b718467e23155dc2df548485fb1
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/siren-payment-targets.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-siren-payment-targets
+    resources:
+    - core/ConfigMap
+    - core/Secret
+    objectNames:
+    - siren-paypal-live
+    - siren-stripe-live
+    - ssa-state-platform-root-initial-siren-payment-targets
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:e212aec848cd32fa00bd37908a1e90b379d56c24879a1792f73c424579666237
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

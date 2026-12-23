@@ -1238,3 +1238,18 @@ def test_input_grant_role_rejects_dormant_or_extra_bindings():
     result['metadata'] = {'continue': 'page'}
     with pytest.raises(ValueError, match='incomplete'):
         initial.check_input_bindings(executor, installed=False)
+
+
+def test_payment_targets_only_empty_and_unbound(monkeypatch):
+    profile = initial.PAYMENT_TARGETS
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5791'
+    docs = [item for item in initial.objects(profile) if item['kind'] != 'ConfigMap']
+    assert docs == [{'apiVersion':'v1', 'kind':'Secret', 'type':'Opaque',
+                     'metadata':{'namespace':'payments', 'name':name}}
+                    for name in ['siren-paypal-live','siren-stripe-live']]
+    assert not initial.contract(profile)['spec']['authorization']['forceConflictObjects']
+    docs[0]['data'] = {'unexpected': 'eA=='}
+    monkeypatch.setattr(initial.yaml, 'safe_load_all', lambda _: reversed(docs))
+    with pytest.raises(ValueError, match='only two empty'):
+        initial.objects(profile)
