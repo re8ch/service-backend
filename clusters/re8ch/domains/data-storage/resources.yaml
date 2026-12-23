@@ -590,14 +590,13 @@ spec:
           name: state
       - args:
         - --provider=oidc
-        - --oidc-issuer-url=https://auth.re8ch.com
-        - --client-id=re8ch-cloud-disk-web
+        - --oidc-issuer-url=https://db-rw.re8ch.com/auth/v1
+        - --oidc-extra-audience=authenticated
         - --redirect-url=https://cloud-disk.service.re8ch.com/oauth2/callback
         - --upstream=http://127.0.0.1:8080
         - --http-address=0.0.0.0:4180
-        - --email-domain=*
-        - --scope=openid email profile groups offline_access
-        - --allowed-group=re8ch:k8s-admins
+        - --authenticated-emails-file=/etc/oauth2-proxy/allowed-emails.txt
+        - --scope=openid email profile offline_access
         - --code-challenge-method=S256
         - --cookie-secure=true
         - --cookie-samesite=lax
@@ -607,11 +606,16 @@ spec:
         - --skip-provider-button=true
         - --pass-user-headers=true
         env:
+        - name: OAUTH2_PROXY_CLIENT_ID
+          valueFrom:
+            secretKeyRef:
+              key: client-id
+              name: cloud-disk-pg-identity-oauth
         - name: OAUTH2_PROXY_CLIENT_SECRET
           valueFrom:
             secretKeyRef:
-              key: oidc-client-secret
-              name: cloud-disk-edge
+              key: client-secret
+              name: cloud-disk-pg-identity-oauth
         - name: OAUTH2_PROXY_COOKIE_SECRET
           valueFrom:
             secretKeyRef:
@@ -645,8 +649,36 @@ spec:
             drop:
             - ALL
           readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /etc/oauth2-proxy
+          name: allowed-emails
+          readOnly: true
       imagePullSecrets:
       - name: ghcr-re8ch
+      initContainers:
+      - args:
+        - printf '%s\n' harry@re8ch.com > /allowlist/allowed-emails.txt
+        command:
+        - /bin/sh
+        - -ec
+        image: docker.io/rclone/rclone:1.75.1@sha256:45401ad7410db1d67ffdb58e19059ad20b0d8e0285a60e38bbec55cc1019c7a5
+        name: allowed-emails
+        resources:
+          limits:
+            cpu: 100m
+            memory: 64Mi
+          requests:
+            cpu: 10m
+            memory: 16Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /allowlist
+          name: allowed-emails
       nodeSelector:
         kubernetes.io/hostname: r640
       securityContext:
@@ -658,6 +690,9 @@ spec:
           type: RuntimeDefault
       serviceAccountName: cloud-disk
       volumes:
+      - emptyDir:
+          sizeLimit: 1Mi
+        name: allowed-emails
       - name: credentials
         secret:
           defaultMode: 288
