@@ -108,7 +108,17 @@ func TestFunctionRevisionPreview(t *testing.T) {
 	if providerBacked["compute.cloud-functions.v1"] {
 		t.Fatal("unverified adapter advertised")
 	}
-	for key, value := range map[string]string{"imageDigest": "latest", "registryInstance": "service://admin/repo", "sourceRevision": "master", "imageRepository": "other/project", "token": "invalid"} {
+	params["databaseInstance"] = "pg-billing"
+	params["runtimeBindingID"] = strings.Repeat("c", 32)
+	bound, err := s.instancePlan("re8ch", "payments", spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refs := object(bound["intent"])
+	if refs["databaseRef"] != "service://re8ch/pg-billing" || refs["secretBindingRef"] != "binding://re8ch/provider/"+strings.Repeat("c", 32) {
+		t.Fatal(refs)
+	}
+	for key, value := range map[string]string{"databaseInstance": "admin/billing", "runtimeBindingID": "binding://admin/provider/key", "imageDigest": "latest", "registryInstance": "service://admin/repo", "sourceRevision": "master", "imageRepository": "other/project", "token": "invalid"} {
 		old := params[key]
 		params[key] = value
 		if _, err = s.instancePlan("re8ch", "payments", spec); err == nil {

@@ -11,9 +11,11 @@
       "invocations": "request"
     },
     "parameters": [
+      "databaseInstance",
       "imageDigest",
       "imageRepository",
       "registryInstance",
+      "runtimeBindingID",
       "sourceRevision"
     ],
     "plans": [

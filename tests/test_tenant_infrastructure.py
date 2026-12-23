@@ -193,7 +193,12 @@ def test_cloud_functions_catalog_preview(tmp_path):
     assert preview["intent"]["artifact"] == "payment-registry-api@" + params["imageDigest"]
     assert preview["intent"]["provisioning"] == "preview-only"
     assert not preview["credentialMaterialReturned"]
-    for field, value in [("imageRepository", "other/project"), ("registryInstance", "service://admin/repo"),
+    params.update(databaseInstance="pg-billing", runtimeBindingID="c" * 32)
+    intent = store.plan("re8ch", "payments", item)["intent"]
+    assert intent["databaseRef"] == "service://re8ch/pg-billing"
+    assert intent["secretBindingRef"] == "binding://re8ch/provider/" + "c" * 32
+    for field, value in [("databaseInstance", "admin/billing"), ("runtimeBindingID", "binding://admin/provider/key"),
+                         ("runtimeBindingID", None), ("imageRepository", "other/project"), ("registryInstance", "service://admin/repo"),
                          ("imageDigest", "latest"), ("sourceRevision", "master"), ("token", "invalid")]:
         with pytest.raises(tenant_infrastructure.ServiceError):
             store.plan("re8ch", "payments", {**item, "parameters": {**params, field: value}})
