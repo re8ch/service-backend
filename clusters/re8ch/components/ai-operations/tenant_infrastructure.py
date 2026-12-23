@@ -24,7 +24,7 @@ CATALOG: dict[str, dict[str, Any]] = {
     "compute.cloud-functions.v1": {
         "adapter": "cloud-functions-platform", "accessUnit": "FunctionRevision",
         "plans": ["standalone-http", "nuclio-processor"], "regions": ["global"],
-        "parameters": {"imageDigest", "imageRepository", "registryInstance", "sourceRevision"},
+        "parameters": {"databaseInstance", "imageDigest", "imageRepository", "registryInstance", "runtimeBindingID", "sourceRevision"},
         "bindings": ["registry.harbor.v1:pull", "function:private-http"],
         "meters": {"invocations": "request", "duration": "millisecond"},
         "provisioning": "preview-only",
@@ -177,11 +177,15 @@ def validate_spec(spec: dict[str, Any], *, previous: dict[str, Any] | None = Non
         raise ServiceError("unknown parameters: " + ", ".join(sorted(extra)))
     if service_class == "compute.cloud-functions.v1":
         for key, pattern in {
+            "databaseInstance": r"[a-z][a-z0-9-]{0,61}[a-z0-9]",
+            "runtimeBindingID": r"[a-f0-9]{32}",
             "registryInstance": r"[a-z][a-z0-9-]{0,61}[a-z0-9]",
             "imageRepository": r"[a-z0-9]+(?:[._-][a-z0-9]+)*",
             "imageDigest": r"sha256:[0-9a-f]{64}",
             "sourceRevision": r"[0-9a-f]{40}",
         }.items():
+            if key in {"databaseInstance", "runtimeBindingID"} and key not in parameters:
+                continue
             value = parameters.get(key)
             if not isinstance(value, str) or len(value) > 128 or not re.fullmatch(pattern, value):
                 raise ServiceError("invalid function revision field: " + key)
@@ -236,6 +240,10 @@ def provisioning_intent(tenant: str, name: str, spec: dict[str, Any]) -> dict[st
     intent = {"adapter": product["adapter"], "accessUnit": product["accessUnit"], "bindings": bindings, "resourceRef": resource_ref, "tenantRef": tenant, "desiredState": spec["desiredState"], "credentialMaterialReturned": False}
     if service_class == "compute.cloud-functions.v1":
         params = spec["parameters"]
+        if "databaseInstance" in params:
+            intent["databaseRef"] = f"service://{tenant}/{params['databaseInstance']}"
+        if "runtimeBindingID" in params:
+            intent["secretBindingRef"] = f"binding://{tenant}/provider/{params['runtimeBindingID']}"
         intent.update(registryRef=f"service://{tenant}/{params['registryInstance']}",
                       artifact=params["imageRepository"] + "@" + params["imageDigest"],
                       sourceRevision=params["sourceRevision"], runtime=spec["planRef"], provisioning="preview-only")

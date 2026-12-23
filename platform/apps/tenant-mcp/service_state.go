@@ -156,6 +156,14 @@ func checkedSpec(spec, previous map[string]any) (map[string]any, error) {
 	switch serviceClass {
 	case "compute.cloud-functions.v1":
 		for key, pattern := range map[string]string{
+			"databaseInstance": "^[a-z][a-z0-9-]{0,61}[a-z0-9]$",
+			"runtimeBindingID": "^[a-f0-9]{32}$",
+		} {
+			if _, present := parameters[key]; present && !regexp.MustCompile(pattern).MatchString(asString(parameters, key)) {
+				return nil, errors.New("invalid function revision field: " + key)
+			}
+		}
+		for key, pattern := range map[string]string{
 			"registryInstance": "^[a-z][a-z0-9-]{0,61}[a-z0-9]$",
 			"imageRepository":  "^[a-z0-9]+([._-][a-z0-9]+)*$",
 			"imageDigest":      "^sha256:[0-9a-f]{64}$",
@@ -286,6 +294,12 @@ func provisioningIntent(tenant, name string, spec map[string]any) (map[string]an
 	intent := map[string]any{"adapter": product["adapter"], "accessUnit": product["accessUnit"], "bindings": bindings, "resourceRef": "service://" + tenant + "/" + name, "tenantRef": tenant, "desiredState": spec["desiredState"], "credentialMaterialReturned": false}
 	if asString(spec, "serviceClass") == "compute.cloud-functions.v1" {
 		params := object(spec["parameters"])
+		if db := asString(params, "databaseInstance"); db != "" {
+			intent["databaseRef"] = "service://" + tenant + "/" + db
+		}
+		if binding := asString(params, "runtimeBindingID"); binding != "" {
+			intent["secretBindingRef"] = "binding://" + tenant + "/provider/" + binding
+		}
 		intent["registryRef"] = "service://" + tenant + "/" + asString(params, "registryInstance")
 		intent["artifact"] = asString(params, "imageRepository") + "@" + asString(params, "imageDigest")
 		intent["sourceRevision"] = params["sourceRevision"]
