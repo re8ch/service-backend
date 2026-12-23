@@ -1172,3 +1172,22 @@ def test_nuclio_observer_rejects_dormant_bindings(kind, subject, extra):
     result['items'] = [target]
     with pytest.raises(ValueError, match='Nuclio observer'):
         initial.require_unused_nuclio_observers(executor)
+
+
+def test_input_grant_seed_is_empty_and_named_only():
+    profile = 'initial-input-grant-access'
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5757'
+    docs = initial.objects(profile)
+    assert len(docs) == 5
+    assert all(d['metadata']['namespace'] == 'auth' for d in docs)
+    assert all('data' not in d and 'binaryData' not in d for d in docs if d['kind'] == 'ConfigMap')
+    role = next(d for d in docs if d['kind'] == 'Role')
+    assert role['rules'] == [{'apiGroups': [''], 'resources': ['configmaps'],
+                              'resourceNames': ['ssa-state-identity-access-workload-inputs', 'workload-input-grants'],
+                              'verbs': ['get', 'patch']}]
+    binding = next(d for d in docs if d['kind'] == 'RoleBinding')
+    assert binding['roleRef']['name'] == role['metadata']['name']
+    assert binding['subjects'] == [{'apiGroup': 'rbac.authorization.k8s.io', 'kind': 'Group',
+                                   'name': 're8ch:release-executor:identity-access'}]
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
