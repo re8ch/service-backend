@@ -1,0 +1,44 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-siren-preflight-access
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: supabase-pg-re8ch
+  source:
+    renderer: kustomize
+    revision: sha256:05d75ea2756b883949c9fb9b8fdbf96aa87035bddb593a1ae4c00ab237f8fa2b
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/siren-preflight-access.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-siren-preflight-access
+    resources:
+    - core/ConfigMap
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - customer-siren-preflight-access
+    - ssa-state-platform-root-initial-siren-preflight-access
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:9f752082d6ccbb38b82e9947e7fb48fc2ad0977a2c6a5d46f60caaf91c6d5dba
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

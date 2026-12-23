@@ -346,6 +346,7 @@ def test_installation_verifier_has_no_operator_or_issuance_rights():
 @pytest.mark.parametrize('profile,names', [
     ('initial-tenant-agent-migrations', ['supabase-tenant-agent-directory-v1', 'supabase-tenant-agent-grants-v1']),
     ('initial-agent-enrollment-access', ['supabase-tenant-agent-enrollment-v1']),
+    ('initial-siren-preflight-access', ['billing-siren-preflight-v1']),
     ('initial-node-device-access', ['supabase-identity-node-device-v1']),
     ('initial-centurion-retire-access', ['supabase-centurion-retire-v1']),
     ('initial-agent-key-access', ['supabase-tenant-agent-key-v1']),
@@ -353,7 +354,8 @@ def test_installation_verifier_has_no_operator_or_issuance_rights():
 def test_customer_migration_grant_is_bounded(monkeypatch, profile, names):
     docs = {doc['kind']: doc for doc in initial.objects(profile)}
     assert set(docs) == {'Role', 'RoleBinding', 'ConfigMap'}
-    assert all(d['metadata']['namespace'] == 'supabase-identity' for d in docs.values())
+    namespace = 'supabase-pg-re8ch' if profile == 'initial-siren-preflight-access' else 'supabase-identity'
+    assert all(d['metadata']['namespace'] == namespace for d in docs.values())
     assert docs['RoleBinding']['subjects'] == [{
         'kind': 'Group', 'apiGroup': 'rbac.authorization.k8s.io',
         'name': 're8ch:release-executor:identity-access'}]
