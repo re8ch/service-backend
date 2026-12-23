@@ -9,7 +9,7 @@ spec:
     namespace: payments
   source:
     renderer: kustomize
-    revision: sha256:0a4d92f1582a37ab03ef33b461b954910c665581b59972cb7d568c9af3853481
+    revision: sha256:d886ed5b7c8c20c8d50ccc2052ac87c9fdc14bbfa92e848529de8c11b74cb49e
     repository: re8ch/service-backend
     path: operations/releases/platform-root-seed/catalog-image-guard.yaml
   provenance:

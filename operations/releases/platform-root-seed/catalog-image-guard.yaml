@@ -26,8 +26,8 @@ spec:
   - expression: request.operation == 'UPDATE' && oldObject != null && oldObject.metadata.uid == 'a100e25c-102d-491b-9f02-86f1f6023b76' && object.metadata.uid == oldObject.metadata.uid
     message: Only the existing customer Catalog may be updated
   - expression: size(object.spec.template.spec.containers) == 1 && size(oldObject.spec.template.spec.containers) == 1 && object.spec.template.spec.containers[0].name
-      == 'catalog' && oldObject.spec.template.spec.containers[0].image in ['ghcr.io/biziops/catalog@sha256:cbd1399a6ec7fd6aeba35091c00fdf02c6aa99d7425871333360a96043bcb7d7','ghcr.io/biziops/catalog@sha256:bfc675e829bc95b081bd5ebef36a84a7f9df1a2b419e5ffaef084bcf036dbb0c']
-      && object.spec.template.spec.containers[0].image in ['ghcr.io/biziops/catalog@sha256:cbd1399a6ec7fd6aeba35091c00fdf02c6aa99d7425871333360a96043bcb7d7','ghcr.io/biziops/catalog@sha256:bfc675e829bc95b081bd5ebef36a84a7f9df1a2b419e5ffaef084bcf036dbb0c']
+      == 'catalog' && oldObject.spec.template.spec.containers[0].image in ['ghcr.io/biziops/catalog@sha256:19067b713feb3cd440e0f279812f38bc544fcd74aa5b71d3f9c7fbbd831e1e31','ghcr.io/biziops/catalog@sha256:cbd1399a6ec7fd6aeba35091c00fdf02c6aa99d7425871333360a96043bcb7d7']
+      && object.spec.template.spec.containers[0].image in ['ghcr.io/biziops/catalog@sha256:19067b713feb3cd440e0f279812f38bc544fcd74aa5b71d3f9c7fbbd831e1e31','ghcr.io/biziops/catalog@sha256:cbd1399a6ec7fd6aeba35091c00fdf02c6aa99d7425871333360a96043bcb7d7']
     message: Only approved Catalog and rollback digests are permitted
   - expression: |-
       (has(object.spec.minReadySeconds) == has(oldObject.spec.minReadySeconds) && (!has(object.spec.minReadySeconds) || object.spec.minReadySeconds == oldObject.spec.minReadySeconds)) &&
