@@ -1,5 +1,5 @@
 # Partial SSA intent for an existing Deployment only. Reviewed field handoff only.
-# biziops/catalog 6b88adac7015afb32ea875a42e88ce1851e818e8, Actions 50570776356.
+# biziops/catalog d220d7016be1dbb3529bc647f202c3e84eaae99c, Actions 51404992263.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -10,4 +10,4 @@ spec:
     spec:
       containers:
         - name: catalog
-          image: ghcr.io/biziops/catalog@sha256:bfc675e829bc95b081bd5ebef36a84a7f9df1a2b419e5ffaef084bcf036dbb0c
+          image: ghcr.io/biziops/catalog@sha256:cbd1399a6ec7fd6aeba35091c00fdf02c6aa99d7425871333360a96043bcb7d7
