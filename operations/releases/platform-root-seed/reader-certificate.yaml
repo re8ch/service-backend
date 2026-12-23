@@ -1,0 +1,14 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: workload-inputs-reader
+  namespace: storage-fabric
+spec:
+  secretName: workload-inputs-reader-tls
+  dnsNames:
+  - workload-inputs-reader.re8ch.com
+  issuerRef:
+    kind: ClusterIssuer
+    name: re8ch-service-dns01
+  privateKey:
+    rotationPolicy: Always
