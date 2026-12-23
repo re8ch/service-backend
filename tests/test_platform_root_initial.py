@@ -1117,3 +1117,55 @@ def test_siren_preflight_never_adopts_or_binds_the_shared_group(tmp_path, monkey
         executor.apply([shared], manager, False)
     with pytest.raises(RuntimeError, match='AlreadyExists'):
         executor.apply([binding], manager, False)
+
+
+def test_nuclio_observer_requires_exact_issue_and_immutable_readers(tmp_path, monkeypatch):
+    profile = initial.NUCLIO_OBSERVER
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5746'
+    with pytest.raises(ValueError, match='owner approval'):
+        initial.prepare(profile, 'sha256:' + 'a' * 64, 'a' * 40, '1',
+                        'issue://re8ch/service-backend/5725', 'audit://test', tmp_path, None)
+    docs = initial.objects(profile)
+    assert len(docs) == 7
+    assert all(item['metadata']['namespace'] == 'nuclio' for item in docs)
+    for item in docs:
+        if item['kind'] == 'Role':
+            for rule in item['rules']:
+                assert set(rule['verbs']) <= {'get', 'list', 'watch'}
+                assert set(rule['resources']) <= {
+                    'pods', 'nucliofunctions', 'nuclioprojects', 'nucliofunctionevents', 'nuclioapigateways'
+                }
+    path = Path('operations/releases/platform-root-seed/nuclio-observer.yaml')
+    (tmp_path / path).parent.mkdir(parents=True)
+    (tmp_path / path).write_text((ROOT / path).read_text().replace('nucliofunctions', 'secrets'))
+    monkeypatch.setattr(initial, 'ROOT', tmp_path)
+    with pytest.raises(ValueError, match='Nuclio observer inventory differs'):
+        initial.objects(profile)
+
+
+@pytest.mark.parametrize('kind,subject,extra', [
+    ('rolebindings', {'kind': 'ServiceAccount', 'name': 'nuclio-controller-observer'}, {}),
+    ('clusterrolebindings', {'kind': 'User', 'name': 'system:serviceaccount:nuclio:nuclio-dashboard-observer'}, {}),
+    ('rolebindings', {'kind': 'ServiceAccount', 'namespace': 'nuclio', 'name': 'nuclio-dashboard-observer'},
+     {'metadata': {'namespace': 'other'}}),
+    ('rolebindings', {'kind': 'User', 'name': 'other'}, {'roleRef': {'kind': 'Role', 'name': 'nuclio-pod-observer'}}),
+])
+def test_nuclio_observer_rejects_dormant_bindings(kind, subject, extra):
+    target = {'metadata': {'namespace': 'nuclio'} if kind == 'rolebindings' else {},
+              'roleRef': {'kind': 'ClusterRole', 'name': 'other'}, 'subjects': [subject], **extra}
+    result = {'items': []}
+
+    def command(args):
+        data = result if args[2].split('.')[0] == kind else {'items': []}
+        return SimpleNamespace(stdout=json.dumps(data))
+
+    executor = SimpleNamespace(command=command)
+    initial.require_unused_nuclio_observers(executor)
+    result['metadata'] = {'continue': 'truncated'}
+    with pytest.raises(ValueError, match='incomplete Nuclio'):
+        initial.require_unused_nuclio_observers(executor)
+    result.clear()
+    result['items'] = [target]
+    with pytest.raises(ValueError, match='Nuclio observer'):
+        initial.require_unused_nuclio_observers(executor)
