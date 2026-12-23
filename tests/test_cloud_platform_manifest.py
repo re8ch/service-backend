@@ -143,3 +143,17 @@ def test_network_product_binding_keeps_shared_native_state_and_existing_identity
     contract = yaml.safe_load((ROOT / 'contracts/releases/main-domain/main-tenant-runtime-ai-operations.yaml').read_text())
     assert contract['spec']['authorization']['requireExisting'] is True
     assert not {'network-product-bindings', 'network-product-state'} & set(contract['spec']['authorization']['objectNames'])
+
+
+def test_cloud_platform_uses_siren_without_sentry_ingestion():
+    for path in (
+        "platform/cloud-platform/runtime.yaml",
+        "clusters/re8ch/domains/tenant-runtime/resources.yaml",
+        "operations/releases/main-domain-ssa/main-tenant-runtime-ai-operations/resources.yaml",
+    ):
+        deployment, = (d for d in yaml.safe_load_all((ROOT / path).read_text())
+                       if d and d["kind"] == "Deployment" and d["metadata"]["name"] == "re8ch-cloud-platform")
+        container = deployment["spec"]["template"]["spec"]["containers"][0]
+        env = {item["name"] for item in container["env"]}
+        assert "SENTRY_DSN" not in env
+        assert {"SENTRY_RELEASE", "SENTRY_ENVIRONMENT"} <= env

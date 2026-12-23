@@ -1795,8 +1795,6 @@ spec:
       automountServiceAccountToken: false
       containers:
       - env:
-        - name: SENTRY_DSN
-          value: https://2b6b17d602c68bbb6789de55c05afa1a@o4509349085577216.ingest.us.sentry.io/4509349088985088
         - name: SENTRY_ENVIRONMENT
           value: production
         - name: SENTRY_RELEASE
