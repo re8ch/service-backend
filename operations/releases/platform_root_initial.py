@@ -190,7 +190,7 @@ PUMP_CUSTODY_PROFILE='initial-agent-town-pump-custody-access'
 PUMP_EGRESS_PROFILE='initial-agent-town-pump-api-egress'
 EXACT_APPROVALS={'initial-input-grant-access':'issue://re8ch/service-backend/5757',INPUT_AUTH:'issue://re8ch/service-backend/5757',NUCLIO_OBSERVER:'issue://re8ch/service-backend/5746','initial-siren-payment-guard':'issue://re8ch/service-backend/5751','initial-personal-database':'issue://re8ch/service-backend/5694','initial-personal-network':'issue://re8ch/service-backend/5659','initial-workload-images-access':'issue://re8ch/service-backend/5639','initial-workload-executor-access':'issue://re8ch/service-backend/5667','initial-centurion-owner-access':'issue://re8ch/service-backend/5577','initial-eighti-inbox-v1-access':'issue://re8ch/service-backend/5558',receipts.PROFILE:'issue://re8ch/service-backend/5519',CERT_ZONE:'issue://re8ch/service-backend/5514',RESTORE_GROUP:CATALOG_APPROVAL,RETIRE_GROUP:CATALOG_APPROVAL,GUARD_UPGRADE:CATALOG_APPROVAL,CATALOG_GUARD:'issue://re8ch/service-backend/5472',CATALOG_IMAGE:'issue://re8ch/service-backend/5460',PILLARS:'issue://re8ch/service-backend/5438','initial-invocation-rest-access':'issue://re8ch/service-backend/5309','initial-catalog-approval-access':'issue://re8ch/service-backend/5313','initial-catalog-invocation-access':'issue://re8ch/service-backend/5303','initial-catalog-native-mcp-access':'issue://re8ch/service-backend/5298','initial-eighti-catalog-supplier-access':'issue://re8ch/service-backend/5465','initial-certificate-placement':'issue://re8ch/service-backend/5511','initial-eighti-plugin-route':'issue://re8ch/service-backend/5509','initial-eighti-invocation-tls':'issue://re8ch/service-backend/5506','initial-eighti-openapi-access':'issue://re8ch/service-backend/5682','initial-eighti-metered-access':'issue://re8ch/service-backend/5489','initial-eighti-resolver-access':'issue://re8ch/service-backend/5476','initial-harbor-dispatch-access':'issue://re8ch/service-backend/5271','initial-harbor-session-access':'issue://re8ch/service-backend/5268','initial-harbor-review-access':'issue://re8ch/service-backend/5265','initial-receiver-membership':'issue://re8ch/service-backend/5261','initial-eighti-install-v2-access':'issue://re8ch/service-backend/5257','initial-eighti-install-input':'issue://re8ch/service-backend/5250','initial-eighti-install-access':'issue://re8ch/service-backend/5240','initial-harbor-membership-access':'issue://re8ch/service-backend/5237','initial-eighti-publish-access':'issue://re8ch/service-backend/5231','initial-billing-provider-access':'issue://re8ch/service-backend/5227','initial-agent-channel-access':'issue://re8ch/service-backend/5217','initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-centurion-retire-access':'issue://re8ch/service-backend/5555','initial-agent-enrollment-access':'issue://re8ch/service-backend/5552','initial-node-device-access':'issue://re8ch/service-backend/5709','initial-siren-preflight-access':'issue://re8ch/service-backend/5722','initial-agent-key-access':'issue://re8ch/service-backend/5540','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
 
-EXACT_APPROVALS[READER_CERT] = 'issue://re8ch/service-backend/5775'
+EXACT_APPROVALS[READER_CERT] = 'issue://re8ch/service-backend/5777'
 EXACT_APPROVALS.update(dict.fromkeys(READER_PROFILES, 'issue://re8ch/service-backend/5769'))
 EXACT_APPROVALS[CENTURION_PROXY] = 'issue://re8ch/service-backend/5547'
 EXACT_APPROVALS[CENTURION_RPC] = 'issue://re8ch/service-backend/5557'
@@ -978,6 +978,7 @@ def contract(profile):
         result['spec']['authorization']['forceConflictObjects'] = ['tenancy.re8ch.com/Tenant/_/personal-standard']
     if profile == READER_CERT:
         result['spec']['authorization']['fieldManager'] = 're8ch-release/platform-root-initial-reader-storage'
+        result['spec']['authorization']['forceConflictObjects'] = [READER_CERT_ID]
     if profile == 'initial-reader-runtime':
         result['spec']['lifecycle']['stages'] = [
             {'name': 'runtime', 'kinds': ['ConfigMap', 'NetworkPolicy', 'Service']},
@@ -1175,8 +1176,19 @@ def reader_certificate_version(executor, desired):
     receipt = json.loads((STATE_ROOT/original/'receipt.json').read_text())
     uid = next(item['uid'] for item in receipt['objects'] if item['object'] == READER_CERT_ID)
     live = json.loads(executor.command(['kubectl', 'get', 'certificate', 'workload-inputs-reader',
-                                        '-n', 'storage-fabric', '-o', 'json']).stdout)
+                                        '-n', 'storage-fabric', '--show-managed-fields', '-o', 'json']).stdout)
     meta = live['metadata']
+    # Atomic create records Update ownership even when the later SSA manager has the same name.
+    owners = []
+    annotations = {'f:delivery.re8ch.com/artifact-digest', 'f:delivery.re8ch.com/release-id'}
+    for manager in meta.get('managedFields', []):
+        fields = manager.get('fieldsV1', {})
+        owned = annotations.intersection(fields.get('f:metadata', {}).get('f:annotations', {}))
+        spec = fields.get('f:spec', {})
+        if owned or 'f:dnsNames' in spec:
+            owners.append((manager.get('manager'), manager.get('operation'), owned, 'f:dnsNames' in spec))
+    if owners != [('re8ch-release/platform-root-initial-reader-storage', 'Update', annotations, True)]:
+        raise ValueError('reader certificate owner drift')
     baseline = next(d for d in objects(original) if d['kind'] == 'Certificate')['spec']
     if (receipt['outcome'] != 'applied' or receipt['profile'] != original
             or receipt['contractDigest'] != digest(canonical(contract(original)))

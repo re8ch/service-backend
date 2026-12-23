@@ -30,7 +30,8 @@ spec:
     - workload-inputs-reader
     allowClusterScoped: false
     requireExisting: false
-    forceConflictObjects: []
+    forceConflictObjects:
+    - cert-manager.io/Certificate/storage-fabric/workload-inputs-reader
   inventory:
     digest: sha256:5635070b9a9283f7335c5752c2928a9aa00595dd50c76ee7670adb414659603b
   lifecycle:
