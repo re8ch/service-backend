@@ -60,7 +60,7 @@ SIREN_PLACEMENT = 'initial-siren-placement'
 SIREN_PROOF_V2 = 'initial-siren-proof-v2'
 SIREN_POLICY_ID = 'kyverno.io/ClusterPolicy/_/audit-placement-class-contract'
 SIREN_PROOF = 'initial-siren-proof'
-CREATE_ONLY_PROFILES = set(SIREN_ACCESS) | {'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+CREATE_ONLY_PROFILES = set(SIREN_ACCESS) | {'initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
     GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
     CATALOG_GUARD: ('catalog-image-guard.yaml', 'payments'),

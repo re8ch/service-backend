@@ -1034,3 +1034,29 @@ def test_personal_database_appends_one_scoped_grant():
     assert new['spec']['grants'][-1] == dict(name='personal-standard-database',
         consumableRef='database.postgresql.shared.v1', roleRef='operator', lifecycle='Active')
     assert new['metadata'] == old['metadata']
+
+
+def test_siren_preflight_never_adopts_or_binds_the_shared_group(tmp_path, monkeypatch):
+    profile = 'initial-siren-preflight-access'
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5722'
+    with pytest.raises(ValueError, match='owner approval'):
+        initial.prepare(profile, 'sha256:' + 'a' * 64, 'a' * 40, '1',
+                        'issue://re8ch/service-backend/5709', 'audit://test', tmp_path, None)
+    executor = initial.Executor()
+    executor.initial_profile = profile
+    executor.create_only_expected = {initial.object_identity(d): d for d in initial.objects(profile)}
+    manager = initial.contract(profile)['spec']['authorization']['fieldManager']
+    binding = next(d for d in initial.objects(profile) if d['kind'] == 'RoleBinding')
+    shared = copy.deepcopy(binding)
+    shared['subjects'][0]['name'] = 're8ch:release-executor:identity-access'
+
+    def occupied(argv, *args, **kwargs):
+        assert argv[:2] == ['kubectl', 'create']
+        raise RuntimeError('AlreadyExists')
+
+    monkeypatch.setattr(executor, 'command', occupied)
+    with pytest.raises(ValueError, match='create-only'):
+        executor.apply([shared], manager, False)
+    with pytest.raises(RuntimeError, match='AlreadyExists'):
+        executor.apply([binding], manager, False)
