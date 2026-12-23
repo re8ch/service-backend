@@ -63,7 +63,7 @@ SIREN_PROOF = 'initial-siren-proof'
 INPUT_AUTH = 'initial-input-auth-egress'
 NUCLIO_OBSERVER = 'initial-nuclio-observer'
 READER_PROFILES = ('initial-reader-storage', 'initial-reader-seed', 'initial-reader-runtime')
-CREATE_ONLY_PROFILES = set(READER_PROFILES) | set(SIREN_ACCESS) | {INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+CREATE_ONLY_PROFILES = set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
     GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
     CATALOG_GUARD: ('catalog-image-guard.yaml', 'payments'),
@@ -109,6 +109,7 @@ PROFILES = {
     'initial-siren-payment-guard': ('siren-payment-guard.yaml', 'payments'),
     INPUT_AUTH: ('input-auth-egress.yaml', 'tenant-infrastructure'),
     NUCLIO_OBSERVER: ('nuclio-observer.yaml', 'nuclio'),
+    'initial-input-grant-access': ('input-grant-access.yaml', 'auth'),
     'initial-siren-preflight-access': ('siren-preflight-access.yaml', 'supabase-pg-re8ch'),
     'initial-node-device-access': ('node-device-access.yaml', 'supabase-identity'),
     'initial-agent-key-access': ('agent-key-access.yaml', 'supabase-identity'),
@@ -184,7 +185,7 @@ R3_PROFILE='initial-cube-network-activation-r3-access'
 EVENT_STATE_PROFILE='initial-agent-event-route-state'
 PUMP_CUSTODY_PROFILE='initial-agent-town-pump-custody-access'
 PUMP_EGRESS_PROFILE='initial-agent-town-pump-api-egress'
-EXACT_APPROVALS={INPUT_AUTH:'issue://re8ch/service-backend/5757',NUCLIO_OBSERVER:'issue://re8ch/service-backend/5746','initial-siren-payment-guard':'issue://re8ch/service-backend/5751','initial-personal-database':'issue://re8ch/service-backend/5694','initial-personal-network':'issue://re8ch/service-backend/5659','initial-workload-images-access':'issue://re8ch/service-backend/5639','initial-workload-executor-access':'issue://re8ch/service-backend/5667','initial-centurion-owner-access':'issue://re8ch/service-backend/5577','initial-eighti-inbox-v1-access':'issue://re8ch/service-backend/5558',receipts.PROFILE:'issue://re8ch/service-backend/5519',CERT_ZONE:'issue://re8ch/service-backend/5514',RESTORE_GROUP:CATALOG_APPROVAL,RETIRE_GROUP:CATALOG_APPROVAL,GUARD_UPGRADE:CATALOG_APPROVAL,CATALOG_GUARD:'issue://re8ch/service-backend/5472',CATALOG_IMAGE:'issue://re8ch/service-backend/5460',PILLARS:'issue://re8ch/service-backend/5438','initial-invocation-rest-access':'issue://re8ch/service-backend/5309','initial-catalog-approval-access':'issue://re8ch/service-backend/5313','initial-catalog-invocation-access':'issue://re8ch/service-backend/5303','initial-catalog-native-mcp-access':'issue://re8ch/service-backend/5298','initial-eighti-catalog-supplier-access':'issue://re8ch/service-backend/5465','initial-certificate-placement':'issue://re8ch/service-backend/5511','initial-eighti-plugin-route':'issue://re8ch/service-backend/5509','initial-eighti-invocation-tls':'issue://re8ch/service-backend/5506','initial-eighti-openapi-access':'issue://re8ch/service-backend/5682','initial-eighti-metered-access':'issue://re8ch/service-backend/5489','initial-eighti-resolver-access':'issue://re8ch/service-backend/5476','initial-harbor-dispatch-access':'issue://re8ch/service-backend/5271','initial-harbor-session-access':'issue://re8ch/service-backend/5268','initial-harbor-review-access':'issue://re8ch/service-backend/5265','initial-receiver-membership':'issue://re8ch/service-backend/5261','initial-eighti-install-v2-access':'issue://re8ch/service-backend/5257','initial-eighti-install-input':'issue://re8ch/service-backend/5250','initial-eighti-install-access':'issue://re8ch/service-backend/5240','initial-harbor-membership-access':'issue://re8ch/service-backend/5237','initial-eighti-publish-access':'issue://re8ch/service-backend/5231','initial-billing-provider-access':'issue://re8ch/service-backend/5227','initial-agent-channel-access':'issue://re8ch/service-backend/5217','initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-centurion-retire-access':'issue://re8ch/service-backend/5555','initial-agent-enrollment-access':'issue://re8ch/service-backend/5552','initial-node-device-access':'issue://re8ch/service-backend/5709','initial-siren-preflight-access':'issue://re8ch/service-backend/5722','initial-agent-key-access':'issue://re8ch/service-backend/5540','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
+EXACT_APPROVALS={'initial-input-grant-access':'issue://re8ch/service-backend/5757',INPUT_AUTH:'issue://re8ch/service-backend/5757',NUCLIO_OBSERVER:'issue://re8ch/service-backend/5746','initial-siren-payment-guard':'issue://re8ch/service-backend/5751','initial-personal-database':'issue://re8ch/service-backend/5694','initial-personal-network':'issue://re8ch/service-backend/5659','initial-workload-images-access':'issue://re8ch/service-backend/5639','initial-workload-executor-access':'issue://re8ch/service-backend/5667','initial-centurion-owner-access':'issue://re8ch/service-backend/5577','initial-eighti-inbox-v1-access':'issue://re8ch/service-backend/5558',receipts.PROFILE:'issue://re8ch/service-backend/5519',CERT_ZONE:'issue://re8ch/service-backend/5514',RESTORE_GROUP:CATALOG_APPROVAL,RETIRE_GROUP:CATALOG_APPROVAL,GUARD_UPGRADE:CATALOG_APPROVAL,CATALOG_GUARD:'issue://re8ch/service-backend/5472',CATALOG_IMAGE:'issue://re8ch/service-backend/5460',PILLARS:'issue://re8ch/service-backend/5438','initial-invocation-rest-access':'issue://re8ch/service-backend/5309','initial-catalog-approval-access':'issue://re8ch/service-backend/5313','initial-catalog-invocation-access':'issue://re8ch/service-backend/5303','initial-catalog-native-mcp-access':'issue://re8ch/service-backend/5298','initial-eighti-catalog-supplier-access':'issue://re8ch/service-backend/5465','initial-certificate-placement':'issue://re8ch/service-backend/5511','initial-eighti-plugin-route':'issue://re8ch/service-backend/5509','initial-eighti-invocation-tls':'issue://re8ch/service-backend/5506','initial-eighti-openapi-access':'issue://re8ch/service-backend/5682','initial-eighti-metered-access':'issue://re8ch/service-backend/5489','initial-eighti-resolver-access':'issue://re8ch/service-backend/5476','initial-harbor-dispatch-access':'issue://re8ch/service-backend/5271','initial-harbor-session-access':'issue://re8ch/service-backend/5268','initial-harbor-review-access':'issue://re8ch/service-backend/5265','initial-receiver-membership':'issue://re8ch/service-backend/5261','initial-eighti-install-v2-access':'issue://re8ch/service-backend/5257','initial-eighti-install-input':'issue://re8ch/service-backend/5250','initial-eighti-install-access':'issue://re8ch/service-backend/5240','initial-harbor-membership-access':'issue://re8ch/service-backend/5237','initial-eighti-publish-access':'issue://re8ch/service-backend/5231','initial-billing-provider-access':'issue://re8ch/service-backend/5227','initial-agent-channel-access':'issue://re8ch/service-backend/5217','initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-centurion-retire-access':'issue://re8ch/service-backend/5555','initial-agent-enrollment-access':'issue://re8ch/service-backend/5552','initial-node-device-access':'issue://re8ch/service-backend/5709','initial-siren-preflight-access':'issue://re8ch/service-backend/5722','initial-agent-key-access':'issue://re8ch/service-backend/5540','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
 
 EXACT_APPROVALS.update(dict.fromkeys(READER_PROFILES, 'issue://re8ch/service-backend/5769'))
 EXACT_APPROVALS[CENTURION_PROXY] = 'issue://re8ch/service-backend/5547'
@@ -254,6 +255,8 @@ class Executor(SharedExecutor):
             args = ['kubectl', 'create', '--field-manager=' + manager, '-f', '-', '-o', 'json']
             if dry_run:
                 args.append('--dry-run=server')
+            if self.initial_profile == 'initial-input-grant-access' and item['kind'] == 'Role':
+                check_input_bindings(self, installed=False)
             if self.initial_profile == receipts.PROFILE and item['kind'] == 'Secret':
                 result = receipts.create(self, args, item)
             else:
@@ -710,6 +713,13 @@ def objects(profile):
                         for kind in ('Role', 'RoleBinding') for name in ('runtime', 'pod'))
         if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:800e7d0b70758f52bddd925182fc11e70978acca954b3d1a024a081ed696e920':
             raise ValueError('Nuclio observer inventory differs from approved scope')
+    elif profile == 'initial-input-grant-access':
+        expected = {'core/ConfigMap/auth/workload-input-grants',
+                    'core/ConfigMap/auth/ssa-state-identity-access-workload-inputs',
+                    'rbac.authorization.k8s.io/Role/auth/identity-access-workload-inputs',
+                    'rbac.authorization.k8s.io/RoleBinding/auth/identity-access-workload-inputs'}
+        if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:a401b47c9a951e111eb02485e9f1e69a6f357275619292fd892c4285516be000':
+            raise ValueError('workload input grant access differs from approved scope')
     elif profile=='initial-siren-preflight-access':
         expected={'rbac.authorization.k8s.io/'+kind+'/supabase-pg-re8ch/customer-siren-preflight-access'
                   for kind in ('Role','RoleBinding')}
@@ -1264,6 +1274,8 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
         executor.custody_route_uid=body['existingRoute']['uid']
     if profile == NUCLIO_OBSERVER:
         require_unused_nuclio_observers(executor)
+    if profile == 'initial-input-grant-access':
+        check_input_bindings(executor, installed=False)
     if profile=='initial-siren-payment-guard':
         require_unbound_siren_role(executor)
     if profile=='initial-receipt-writer':
@@ -1326,6 +1338,20 @@ def require_unused_nuclio_observers(executor):
                     raise ValueError('Nuclio observer identity already bound')
 
 
+def check_input_bindings(executor, *, installed):
+    # Creating a Role also activates any preexisting bindings to its name.
+    result = json.loads(executor.command([
+        'kubectl', 'get', 'rolebindings.rbac.authorization.k8s.io', '-n', 'auth', '-o', 'json'
+    ]).stdout)
+    if not isinstance(result.get('items'), list) or result.get('metadata', {}).get('continue'):
+        raise ValueError('incomplete input grant RoleBinding inventory')
+    name = 'identity-access-workload-inputs'
+    refs = [item['metadata']['name'] for item in result['items']
+            if item['roleRef']['kind'] == 'Role' and item['roleRef']['name'] == name]
+    if refs != ([name] if installed else []):
+        raise ValueError('unexpected binding to input policy publisher')
+
+
 def require_unbound_siren_role(executor):
     # Even a dormant RoleBinding would activate on first installation of its Role.
     result = json.loads(executor.command([
@@ -1386,6 +1412,13 @@ def readback(executor, profile, expected_uids=None):
         live = canonical_optional_empty(json.loads(executor.command(['kubectl','get',kind,meta['name'],*(['-n',meta['namespace']] if meta.get('namespace') else []),'-o','json']).stdout), desired)
         if expected_uids is not None and live.get('metadata',{}).get('uid') != expected_uids.get(object_identity(desired)):
             raise ValueError('applied object was replaced: '+object_identity(desired))
+        if profile == 'initial-input-grant-access':
+            if live['metadata'].get('deletionTimestamp'):
+                raise ValueError('input grant bootstrap target is being removed')
+            if kind == 'Role':
+                check_input_bindings(executor, installed=True)
+            if kind == 'ConfigMap' and (live.get('data') or live.get('binaryData') or live.get('immutable')):
+                raise ValueError('input grant bootstrap requires empty mutable ConfigMaps')
         if profile == 'initial-siren-payment-guard':
             if live['metadata'].get('deletionTimestamp'):
                 raise ValueError('Siren payment guard is being removed')

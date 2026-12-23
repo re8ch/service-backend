@@ -1202,3 +1202,39 @@ def test_workload_input_auth_uses_exact_identity_and_tls(tmp_path, monkeypatch):
     monkeypatch.setattr(initial, 'ROOT', tmp_path)
     with pytest.raises(ValueError, match='Workload decision egress'):
         initial.objects(profile)
+
+
+def test_input_grant_seed_is_empty_and_named_only():
+    profile = 'initial-input-grant-access'
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5757'
+    docs = initial.objects(profile)
+    assert len(docs) == 5
+    assert all(d['metadata']['namespace'] == 'auth' for d in docs)
+    assert all('data' not in d and 'binaryData' not in d for d in docs if d['kind'] == 'ConfigMap')
+    role = next(d for d in docs if d['kind'] == 'Role')
+    assert role['rules'] == [{'apiGroups': [''], 'resources': ['configmaps'],
+                              'resourceNames': ['ssa-state-identity-access-workload-inputs', 'workload-input-grants'],
+                              'verbs': ['get', 'patch']}]
+    binding = next(d for d in docs if d['kind'] == 'RoleBinding')
+    assert binding['roleRef']['name'] == role['metadata']['name']
+    assert binding['subjects'] == [{'apiGroup': 'rbac.authorization.k8s.io', 'kind': 'Group',
+                                   'name': 're8ch:release-executor:identity-access'}]
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
+
+
+def test_input_grant_role_rejects_dormant_or_extra_bindings():
+    role = 'identity-access-workload-inputs'
+    result = {'items': []}
+    executor = SimpleNamespace(command=lambda args: SimpleNamespace(stdout=json.dumps(result)))
+    initial.check_input_bindings(executor, installed=False)
+    result['items'].append({'roleRef': {'kind': 'Role', 'name': role}, 'metadata': {'name': role}})
+    initial.check_input_bindings(executor, installed=True)
+    with pytest.raises(ValueError, match='unexpected binding'):
+        initial.check_input_bindings(executor, installed=False)
+    result['items'].append({'roleRef': {'kind': 'Role', 'name': role}, 'metadata': {'name': 'another'}})
+    with pytest.raises(ValueError, match='unexpected binding'):
+        initial.check_input_bindings(executor, installed=True)
+    result['metadata'] = {'continue': 'page'}
+    with pytest.raises(ValueError, match='incomplete'):
+        initial.check_input_bindings(executor, installed=False)
