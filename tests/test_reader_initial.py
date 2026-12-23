@@ -62,3 +62,41 @@ def test_reader_requires_original_bound_fixture_and_completed_job(tmp_path, monk
     pvc['metadata']['uid'] = 'replacement'
     with pytest.raises(ValueError, match='replaced'):
         bind(runtime)
+
+
+def test_reader_dns_only_adds_validation_cname_to_suspended_baseline():
+    desired = next(d for d in initial.objects(initial.READER_DNS)
+                   if initial.object_identity(d) == initial.READER_DNS_ID)
+    assert initial.contract(initial.READER_DNS)['spec']['authorization']['forceConflictObjects'] == [
+        initial.READER_DNS_ID]
+    live = json.loads(json.dumps(desired))
+    live['metadata'].update(uid='first', resourceVersion='32')
+    state = {'suspended': True}
+
+    class Fake:
+        reader_dns_uid = 'first'
+
+        def command(self, args):
+            record = live if args[3] == 'public-edge-manager-records' else {
+                'data': {'accepted-state.json': json.dumps(state)}}
+            return SimpleNamespace(stdout=json.dumps(record))
+
+    def version():
+        return initial.reader_dns_version(Fake(), desired)
+
+    assert version() == {'uid': 'first', 'resourceVersion': '32'}
+    previous = json.loads(live['data']['records.json'])
+    previous['externalRecords'].pop('_acme-challenge.workload-inputs-reader.service.re8ch.com.')
+    live['data']['records.json'] = json.dumps(previous, sort_keys=True, separators=(',', ':'))
+    assert version()['uid'] == 'first'
+    state['suspended'] = False
+    with pytest.raises(ValueError, match='suspended'):
+        version()
+    state['suspended'] = True
+    live['metadata']['uid'] = 'other'
+    with pytest.raises(ValueError, match='replaced'):
+        version()
+    live['metadata']['uid'] = 'first'
+    live['data']['records.json'] = '{}'
+    with pytest.raises(ValueError, match='drift'):
+        version()

@@ -1,0 +1,43 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-reader-dns01
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: regional-routing
+  source:
+    renderer: kustomize
+    revision: sha256:f5e268673afcb9e897b2ec28ab850a602f76e656cf08262d565de9a9e5b5c565
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/reader-dns01.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-reader-dns01
+    resources:
+    - core/ConfigMap
+    objectNames:
+    - public-edge-manager-records
+    - ssa-state-platform-root-initial-reader-dns01
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects:
+    - core/ConfigMap/regional-routing/public-edge-manager-records
+  inventory:
+    digest: sha256:f496ee02932aff67d9c321536db68df34168fe749e3d1b1563468741dcb3a9b4
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
