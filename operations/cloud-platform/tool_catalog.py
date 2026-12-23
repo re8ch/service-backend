@@ -10,6 +10,7 @@ TOOLS = {
     "credentials.litellm-openoauth.project": "project_litellm_openoauth_credential",
     "credentials.harbor-openoauth.project": "project_platform_openoauth_credential",
     "credentials.grafana-openoauth.project": "project_platform_openoauth_credential",
+    "credentials.cloud-disk-openoauth.project": "project_platform_openoauth_credential",
     "credentials.ledger-postgrest.project": "project_ledger_postgrest_credential",
     "credentials.agent-federation-webhook.project": "project_agent_federation_webhook_credential",
     "credentials.agent-federation-collaboration-webhook.project": "project_agent_federation_collaboration_webhook_credential",
