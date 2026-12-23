@@ -8,7 +8,7 @@ import (
 
 func TestSirenPreflightRequiresExactPublisherRevision(t *testing.T) {
 	gates, mappings, audiences := compileConfiguration(t)
-	const rev = "90c177612a8baa781615604c91a97d8f46f24506"
+	const rev = "821e19961d48a6267c6f511c657104e07e4bf1bc"
 	const group = "re8ch:release-executor:siren-preflight"
 	claims := releaseClaims()
 	claims["repository"] = "biziops/identity-gitops"

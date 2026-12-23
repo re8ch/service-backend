@@ -698,7 +698,7 @@ jwt:
                    claims.environment == 'release-executor-identity-access' &&
                    claims.runner_environment == 'github-hosted' &&
                    has(claims.workflow_sha) && has(claims.sha) && claims.sha == claims.workflow_sha &&
-                   claims.workflow_sha == '90c177612a8baa781615604c91a97d8f46f24506'
+                   claims.workflow_sha == '821e19961d48a6267c6f511c657104e07e4bf1bc'
                    ? ['re8ch:release-executor:identity-access', 're8ch:release-executor:siren-preflight']
                    : ['re8ch:release-executor:identity-access'])
                 : claims.aud == 'https://kube-api.re8ch.com/release-executor-scheduling'
