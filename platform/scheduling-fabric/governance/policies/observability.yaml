@@ -66,15 +66,10 @@ spec:
           labels: {severity: warning}
           annotations: {summary: Kyverno controller metrics have been missing for fifteen minutes}
         - alert: Re8chSchedulingPolicyAuditViolation
-          # Kyverno re-counts every standing failure in its hourly background scan. 75m always
-          # spans one scan; pairs that already failed in the two days before are not new.
-          expr: |-
-            sum(increase(kyverno_policy_results_total{policy_name=~"audit-(control-plane-tolerations|workload-resource-bounds|privileged-workloads)",rule_result="fail"}[75m])) by (policy_name, resource_namespace) > 0
-            unless
-            sum(increase(kyverno_policy_results_total{policy_name=~"audit-(control-plane-tolerations|workload-resource-bounds|privileged-workloads)",rule_result="fail"}[2d] offset 75m)) by (policy_name, resource_namespace) > 0
+          expr: sum(increase(kyverno_policy_results_total{policy_name=~"audit-(control-plane-tolerations|workload-resource-bounds|privileged-workloads)",rule_result="fail"}[15m])) by (policy_name, resource_namespace) > 0
           for: 2m
           labels: {severity: warning}
-          annotations: {summary: A scheduling governance audit policy started failing in a namespace where it did not fail before}
+          annotations: {summary: A scheduling governance audit policy found a new violation}
         - alert: Re8chVLAgentDroppingLogs
           expr: sum(increase(vlagent_remotewrite_packets_dropped_total[5m])) > 0
           for: 2m
