@@ -24,10 +24,11 @@ type platformOAuthApplication struct {
 }
 
 var platformOAuthApplications = map[string]platformOAuthApplication{
-	"litellm":   {"RE8CH LiteLLM", litellmOAuthCallback, "https://litellm.service.re8ch.com", "litellm-gotrue-sso", "client_secret_basic"},
-	"harbor":    {"RE8CH Harbor", "https://registry.re8ch.com/c/oidc/callback", "https://registry.re8ch.com", "harbor-pg-identity-oauth", "client_secret_post"},
-	"grafana":   {"RE8CH Grafana", "https://grafana.service.re8ch.com/grafana/login/generic_oauth", "https://grafana.service.re8ch.com/grafana", "grafana-pg-identity-oauth", "client_secret_basic"},
-	"rendering": {"RE8CH Agent Rendering", "https://api.re8ch.com/rendering/oauth/callback", "https://api.re8ch.com/rendering", "agent-rendering-openoauth", "client_secret_basic"},
+	"litellm":    {"RE8CH LiteLLM", litellmOAuthCallback, "https://litellm.service.re8ch.com", "litellm-gotrue-sso", "client_secret_basic"},
+	"harbor":     {"RE8CH Harbor", "https://registry.re8ch.com/c/oidc/callback", "https://registry.re8ch.com", "harbor-pg-identity-oauth", "client_secret_post"},
+	"grafana":    {"RE8CH Grafana", "https://grafana.service.re8ch.com/grafana/login/generic_oauth", "https://grafana.service.re8ch.com/grafana", "grafana-pg-identity-oauth", "client_secret_basic"},
+	"rendering":  {"RE8CH Agent Rendering", "https://api.re8ch.com/rendering/oauth/callback", "https://api.re8ch.com/rendering", "agent-rendering-openoauth", "client_secret_basic"},
+	"cloud-disk": {"Strata Silica Cloud Disk", "https://cloud-disk.service.re8ch.com/oauth2/callback", "https://cloud-disk.service.re8ch.com", "cloud-disk-pg-identity-oauth", "client_secret_basic"},
 }
 
 var oauthApplicationID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
@@ -40,7 +41,7 @@ type openOAuthRegisterInput struct {
 }
 
 type platformOAuthRegisterInput struct {
-	Service      string `json:"service" jsonschema:"Fixed platform service: harbor, grafana, or rendering"`
+	Service      string `json:"service" jsonschema:"Fixed platform service: harbor, grafana, rendering, or cloud-disk"`
 	OperationKey string `json:"operationKey" jsonschema:"Unique operation key, 1 to 200 characters; reuse only for an exact replay"`
 }
 
@@ -161,7 +162,7 @@ func openOAuthCredentialExists(ctx context.Context, tenant, clientID string) boo
 func registerPlatformOAuth(ctx context.Context, id identity, service, operationKey string) (map[string]any, error) {
 	application, ok := platformOAuthApplications[service]
 	if !ok || service == "litellm" {
-		return nil, errors.New("platform OAuth service must be harbor, grafana, or rendering")
+		return nil, errors.New("platform OAuth service must be harbor, grafana, rendering, or cloud-disk")
 	}
 	if id.Tenant != "re8ch" || !id.PlatformAdmin || (id.Role != "owner" && id.Role != "admin" && id.Role != "operator") {
 		return nil, errors.New("Re8ch platform administrator membership is required")

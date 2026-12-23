@@ -40,9 +40,10 @@ func TestOpenOAuthRegisterUsesFixedConfidentialLiteLLMContract(t *testing.T) {
 
 func TestPlatformOAuthApplicationsUseExactReviewedCallbacks(t *testing.T) {
 	want := map[string]struct{ callback, method string }{
-		"harbor":    {"https://registry.re8ch.com/c/oidc/callback", "client_secret_post"},
-		"grafana":   {"https://grafana.service.re8ch.com/grafana/login/generic_oauth", "client_secret_basic"},
-		"rendering": {"https://api.re8ch.com/rendering/oauth/callback", "client_secret_basic"},
+		"harbor":     {"https://registry.re8ch.com/c/oidc/callback", "client_secret_post"},
+		"grafana":    {"https://grafana.service.re8ch.com/grafana/login/generic_oauth", "client_secret_basic"},
+		"rendering":  {"https://api.re8ch.com/rendering/oauth/callback", "client_secret_basic"},
+		"cloud-disk": {"https://cloud-disk.service.re8ch.com/oauth2/callback", "client_secret_basic"},
 	}
 	for service, expected := range want {
 		application := platformOAuthApplications[service]
