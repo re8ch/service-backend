@@ -1,0 +1,923 @@
+# Rendered once from biziops/identity-gitops@ca5e5b632f71db29e3206fd1837062d7039d8cb6 (#643), settlement target.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: billing-siren-settlement-636
+  namespace: supabase-pg-re8ch
+spec:
+  storageClassName: rbd-r640
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: billing-siren-settlement-636
+  namespace: supabase-pg-re8ch
+immutable: true
+data:
+  install.sql: |
+    do $siren_bundle$
+    declare prior text;
+    begin
+     if current_database()<>'re8ch_billing' or current_user<>'supabase_admin' or pg_is_in_recovery()
+        or current_setting('server_version_num')::integer<160000
+     then raise exception 'unexpected Siren migration target'; end if;
+     perform set_config('search_path','pg_catalog,pg_temp',true);
+     perform set_config('lock_timeout','5s',true);
+     perform pg_advisory_xact_lock(hashtextextended('biziops-billing-schema',0));
+
+     if exists (
+       select * from (values ('sql/124_payment_usage_closeout.sql','01c12b70dc2f37dad6b55c97d1320e94f3dd8169de2f6525923224387cfdd3a4'),('sql/126_siren_consumer_quota.sql','e9682b251937148748983fde42ab91a47660f8ebf74380e91202b09dbc1ddd29'),('sql/128_siren_usage_export.sql','0085a081649c0ae90ad5c08aba4a8fd7e03a9b5e4500c4a5bf4c7bfab555f9cb'),('sql/133_siren_quota_proof.sql','aa5afba136911f39d22a2633f55536dad02e7e664b063c4a3fd7a46d8b89a0ea')) as required(source,sha256)
+       except select source,sha256 from billing.siren_schema_revisions
+     ) then raise exception 'unverified Siren billing prerequisites'; end if;
+     if exists (
+       select * from (values ('sql/122_payment_software_checkout.sql','453b8314376ad5951b8df6c71e949736d2b2b6d01a19e259fcacc87191a8b684'),('sql/123_software_access.sql','2c9e8da29c5147fadad66067c0370737f4e083a50856353fefb1cb33d1bb5d7f'),('sql/125_siren_contract_approval.sql','26000c021669ed739fa2266958e10d092a030eb02d19f3ac67fb70138dcb4431'),('sql/127_software_checkout_window.sql','4fc551d310746e7f691f72eb52c126b813e8144c8479b417008348a2ddbec894'),('sql/129_siren_usage_import.sql','94057fc5d87b66bab323f14be11488e40566542a56830250ba7dff9a9edbc092'),('sql/130_siren_paypal_offer.sql','5222c3153d53a1877429bedc4fe9ebd635c8839b63a284ecd83bb590a228034f'),('sql/131_siren_usage_receipts.sql','18dcb6eaa8edcd4d1547654d1e95dfc9002ebac6c7c2afffcad6dc3f4f6899cb'),('sql/132_siren_quota_access.sql','d8c68aeeaddd5336797d88ad9b3404d1ce6018c09b12959ffef229e76757eb9e'),('sql/134_siren_provider_config.sql','95bc553164922cbf001698deb1258fda4722b05ec0cd8065be9219491bc2a06c')) as required(source,sha256)
+       except select source,sha256 from payment.siren_schema_revisions
+     ) then raise exception 'unverified Siren payment prerequisites'; end if;
+     create table if not exists payment.siren_schema_revisions (
+        source text primary key, sha256 text not null, installed_at timestamptz not null default now());
+     revoke all on payment.siren_schema_revisions from public,payment_app_rw,payment_app_ro,payment_pgrst;
+
+     select sha256 into prior from payment.siren_schema_revisions where source='sql/135_siren_wallet.sql';
+     if found then
+       if prior<>'986f6a085328a1c098d27f9c1c339db109be32fbc12c5fea1277ac15edfb626f' then raise exception 'revision conflict: sql/135_siren_wallet.sql'; end if;
+     else
+       execute $siren_sql$
+    -- Both ledgers must be on the verified shared installation. Never move a
+    -- signed sandbox approval into the production agreement table.
+    create table payment.siren_settings (
+     singleton boolean primary key default true check(singleton),
+     auto_topup_amount_cents integer not null default 500 check(auto_topup_amount_cents between 1 and 2000)
+    );
+    insert into payment.siren_settings default values;
+    create table payment.siren_accounts (
+     agreement uuid primary key default gen_random_uuid(),
+     signed_contract text unique not null check(btrim(signed_contract)<>''),
+     consent_sha256 text not null check(consent_sha256 ~ '^[a-f0-9]{64}$'),
+     tenant text not null check(btrim(tenant)<>''),
+     payer text not null check(payer ~ '^re8ch:user:[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$'),
+     provider text not null, merchant text not null,
+     provider_customer text not null check(btrim(provider_customer)<>''),
+     foreign key(provider,merchant) references bifurcate_metering.siren_merchants,
+     revision text not null check(revision in ('siren-monthly-v1','siren-usage-v1')),
+     approved_at timestamptz not null default clock_timestamp(),
+     revoked_at timestamptz,
+     balance_minor bigint not null default 0,
+     deferred_minor integer not null default 0 check(deferred_minor>=0),
+     settlement text not null default 'prepaid' check(settlement in ('prepaid','postpaid'))
+    );
+    create unique index siren_active_agreement on payment.siren_accounts(tenant) where revoked_at is null;
+    create table payment.siren_windows (
+     obligation uuid primary key default gen_random_uuid(),
+     agreement uuid not null references payment.siren_accounts,
+     starts timestamptz not null, ends timestamptz not null,
+     check(isfinite(starts) and isfinite(ends) and ends>starts and ends-starts<=interval '32 days'),
+     unique(agreement,starts),
+     prepaid_minor integer not null default 0 check(prepaid_minor between 0 and 2000),
+     postpaid_minor integer not null default 0 check(postpaid_minor between 0 and 2000),
+     check(prepaid_minor+postpaid_minor<=2000),
+     finalized_at timestamptz
+    );
+    create table payment.siren_wallet_orders (
+     order_id uuid primary key default gen_random_uuid(),
+     agreement uuid not null references payment.siren_accounts,
+     obligation uuid not null references payment.siren_windows,
+     request_id uuid not null,
+     unique(agreement,request_id),
+     mode text not null check(mode in ('prepaid','auto_topup','postpaid')),
+     amount_minor integer not null check(amount_minor>=0),
+     state text not null default 'pending' check(state in ('pending','paid','refunded','authorized','revoked','failed')),
+     approval_id text,
+     charge text,
+     method_id text,
+     authorized_limit integer,
+     refunded_minor integer not null default 0 check(refunded_minor between 0 and amount_minor),
+     created_at timestamptz not null default clock_timestamp(),
+     dispatched_at timestamptz,
+     last_claimed_at timestamptz,
+     unique(approval_id), unique(charge)
+    );
+    create unique index siren_one_auto_topup on payment.siren_wallet_orders(agreement)
+     where mode='auto_topup' and state='pending' and amount_minor>0;
+    create unique index siren_one_authorization on payment.siren_wallet_orders(agreement,mode)
+     where state='authorized';
+    create table payment.siren_wallet_events (
+     provider text not null, merchant text not null, event text not null check(btrim(event)<>''),
+     fingerprint text not null,
+     primary key(provider,merchant,event)
+    );
+    -- Positive entries represent settled money. Debit and metering writes share
+    -- one transaction, so a rejected or rolled back measurement cannot spend cash.
+    create table payment.siren_cash_entries (
+     entry_id uuid primary key default gen_random_uuid(),
+     agreement uuid not null references payment.siren_accounts,
+     order_id uuid references payment.siren_wallet_orders,
+     measurement uuid unique references bifurcate_metering.measurements,
+     event text, amount_minor integer not null check(amount_minor<>0),
+     created_at timestamptz not null default clock_timestamp(),
+     check((order_id is not null)<>(measurement is not null)), unique(order_id,event)
+    );
+    revoke all on payment.siren_settings,payment.siren_accounts,payment.siren_windows,
+     payment.siren_wallet_orders,payment.siren_wallet_events,payment.siren_cash_entries
+     from public,anon,authenticated,payment_app_ro,payment_app_rw,payment_pgrst,
+     software_contract_approver,software_event_writer,software_usage_importer;
+
+    create function payment.siren_order(p_order uuid) returns jsonb language sql stable set search_path=pg_catalog as $$
+     select jsonb_build_object('order_id',o.order_id,'contract',o.obligation,'provider',a.provider,
+     'merchant',a.merchant,'provider_customer',a.provider_customer,'currency','USD','amount_minor',o.amount_minor,
+     'authorized_limit',o.authorized_limit,'mode',o.mode,'status',o.state,'approval_id',coalesce(o.approval_id,''),'charge',coalesce(o.charge,''))
+     from payment.siren_wallet_orders o join payment.siren_accounts a using(agreement) where o.order_id=p_order
+    $$;
+
+    create function payment_api.siren_wallet_request(p_tenant text,p_payer text,p_action text,p_request jsonb)
+    returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
+    declare
+     a payment.siren_accounts; w payment.siren_windows; o payment.siren_wallet_orders;
+     claims jsonb:=nullif(current_setting('request.jwt.claims',true),'')::jsonb;
+     k uuid:=nullif(p_request->>'idempotency_key','')::uuid;
+     mode_name text:=p_request->>'mode';
+     amount integer:=case when p_action='topup' then (p_request->>'amount_minor')::integer else 0 end;
+    begin
+     if claims->>'tenant_id' is distinct from p_tenant or (claims->>'identity_subject') is distinct from p_payer or
+        ('re8ch:user:'||(claims->>'sub')) is distinct from p_payer then
+       raise insufficient_privilege using message='invalid wallet customer'; end if;
+     select acc.* into strict a from payment.siren_accounts acc
+     join payment.siren_windows win using(agreement)
+     join bifurcate_metering.siren_merchants sm using(provider,merchant)
+     where win.obligation=(p_request->>'contract')::uuid and acc.tenant=p_tenant and acc.payer=p_payer
+       and acc.provider=p_request->>'provider' and sm.enabled and acc.revoked_at is null for update of acc;
+     select * into strict w from payment.siren_windows where obligation=(p_request->>'contract')::uuid;
+     if p_action='status' then
+       select * into strict w from payment.siren_windows where agreement=a.agreement order by starts desc limit 1;
+     end if;
+     if p_action='revoke' and mode_name in ('auto_topup','postpaid') then
+       update payment.siren_wallet_orders set state='revoked'
+       where agreement=a.agreement and mode=mode_name and amount_minor=0 and state in ('pending','authorized');
+       update payment.siren_wallet_orders set state='failed'
+       where agreement=a.agreement and mode=mode_name and amount_minor>0 and state='pending' and dispatched_at is null;
+     elsif p_action<>'status' then
+       if k is null or (p_action in ('authorize','confirm') and mode_name in ('auto_topup','postpaid')
+           or p_action='topup' and mode_name='prepaid' and amount between
+           case when a.provider='stripe' then 50 else 1 end and 2000) is not true then
+         raise exception 'invalid wallet request';
+       end if;
+       select * into o from payment.siren_wallet_orders where agreement=a.agreement and request_id=k;
+       if found then
+         if (o.mode,o.amount_minor,o.obligation) is distinct from (mode_name,amount,w.obligation)
+           then raise exception 'wallet request conflict'; end if;
+         if o.state='pending' and o.created_at<=clock_timestamp()-interval '5 hours' then raise exception 'wallet request expired'; end if;
+         return payment.siren_order(o.order_id);
+       end if;
+       if p_action='confirm' or not (w.starts<=statement_timestamp() and statement_timestamp()<w.ends)
+         or a.revision='siren-monthly-v1' and mode_name<>'postpaid' then raise exception 'invalid wallet scope'; end if;
+       insert into payment.siren_wallet_orders(agreement,obligation,request_id,mode,amount_minor,authorized_limit)
+       values(a.agreement,w.obligation,k,mode_name,amount,case when mode_name='auto_topup'
+         then (select auto_topup_amount_cents from payment.siren_settings) else 2000 end)
+       returning * into o;
+       return payment.siren_order(o.order_id);
+     end if;
+     return jsonb_build_object('status','active','contract',w.obligation,'balance_minor',a.balance_minor,
+      'auto_topup_enabled',exists(select from payment.siren_wallet_orders where agreement=a.agreement and mode='auto_topup' and state='authorized'),
+      'postpaid_enabled',exists(select from payment.siren_wallet_orders where agreement=a.agreement and mode='postpaid' and state='authorized'));
+    end $$;
+
+    create function payment_api.siren_wallet_lookup(p_provider text,p_merchant text,p_approval_id text,p_charge text,p_order_id uuid default null)
+    returns jsonb language sql stable security definer set search_path=pg_catalog as $$
+     select coalesce((select payment.siren_order(o.order_id) from payment.siren_wallet_orders o
+     join payment.siren_accounts a using(agreement)
+     where a.provider=p_provider and a.merchant=p_merchant
+       and ((p_order_id is null and (o.approval_id=nullif(p_approval_id,'') or o.charge=nullif(p_charge,'')))
+         or (p_order_id=o.order_id and nullif(p_charge,'') is null and nullif(p_approval_id,'') is null))
+       and (nullif(p_approval_id,'') is null or o.approval_id=p_approval_id)
+       and (nullif(p_charge,'') is null or o.charge=p_charge or o.charge is null)), '{}'::jsonb)
+    $$;
+
+    create function payment_api.siren_wallet_event(p_provider text,p_merchant text,p_event text,p_payload jsonb)
+    returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
+    declare
+     kind text:=p_payload->>'kind';
+     incoming_charge text:=nullif(p_payload->>'charge','');
+     approval text:=nullif(p_payload->>'approval_id','');
+     method text:=nullif(p_payload->>'payment_method','');
+     request_order uuid:=nullif(p_payload->>'order_id','')::uuid;
+     amount integer:=(p_payload->>'amount_minor')::integer;
+     fingerprint_hex text:=encode(sha256(convert_to(p_payload::text,'UTF8')),'hex');
+     o payment.siren_wallet_orders; a payment.siren_accounts;
+     delta integer:=0;
+    begin
+     insert into payment.siren_wallet_events values(p_provider,p_merchant,p_event,fingerprint_hex)
+     on conflict do nothing;
+     if not found then
+      if not exists(select from payment.siren_wallet_events where provider=p_provider and merchant=p_merchant
+        and event=p_event and fingerprint=fingerprint_hex) then raise exception 'wallet event conflict'; end if;
+      return '{"result":"replay"}';
+     end if;
+     if kind='revoked' and method is not null then
+      -- Provider token removal can affect multiple user-approved purposes.
+      perform 1 from payment.siren_accounts a1 where a1.provider=p_provider and a1.merchant=p_merchant
+       and exists(select from payment.siren_wallet_orders o1 where o1.agreement=a1.agreement and o1.method_id=method)
+       order by a1.agreement for update;
+      update payment.siren_wallet_orders x set state=case when x.state='authorized' then 'revoked' else 'failed' end
+       from payment.siren_accounts y where x.agreement=y.agreement and y.provider=p_provider and y.merchant=p_merchant
+        and x.method_id=method and (x.state='authorized' or (x.state='pending' and x.dispatched_at is null));
+      return '{"result":"accepted"}';
+     end if;
+     select acc.* into strict a from payment.siren_accounts acc join payment.siren_wallet_orders ord using(agreement)
+     where acc.provider=p_provider and acc.merchant=p_merchant and
+      (ord.order_id=request_order or (request_order is null and kind='refunded' and ord.charge=incoming_charge))
+     for update of acc;
+     select * into strict o from payment.siren_wallet_orders where agreement=a.agreement
+      and (order_id=request_order or (request_order is null and charge=incoming_charge)) for update;
+     if (nullif(p_payload->>'provider_customer','') is not null and p_payload->>'provider_customer'<>a.provider_customer)
+       or (approval is not null and o.approval_id is not null and approval<>o.approval_id)
+     then raise exception 'wallet scope mismatch'; end if;
+     if kind='approval' and approval is not null and o.state='pending' and o.dispatched_at is null then
+       update payment.siren_wallet_orders set approval_id=approval where order_id=o.order_id;
+     elsif kind='authorized' and o.amount_minor=0 and o.state='pending' and method is not null
+       and a.revoked_at is null and o.approval_id is not null and o.approval_id=approval
+       and p_payload->>'provider_customer'=a.provider_customer then
+       update payment.siren_wallet_orders set state='revoked'
+        where agreement=a.agreement and mode=o.mode and state='authorized';
+       update payment.siren_wallet_orders set state='authorized',method_id=method where order_id=o.order_id;
+       update payment.siren_accounts set settlement=case when o.mode='postpaid' then 'postpaid' else 'prepaid' end
+        where agreement=a.agreement;
+     elsif kind='failed' and o.state='pending' then
+       update payment.siren_wallet_orders set state='failed' where order_id=o.order_id;
+     elsif kind in ('paid','refunded') and p_payload->>'currency'='USD' and amount>0 and incoming_charge is not null then
+       if kind='paid' then
+         if o.amount_minor<>amount or (p_payload->>'provider_customer') is distinct from a.provider_customer
+           or (o.mode='prepaid' and (approval is null or o.approval_id is distinct from approval))
+           or (o.mode<>'prepaid' and o.dispatched_at is null)
+         then raise exception 'wallet payment mismatch'; end if;
+         if o.state in ('paid','refunded') and o.charge=incoming_charge then return '{"result":"replay"}'; end if;
+         if o.state<>'pending' then raise exception 'wallet payment unavailable'; end if;
+         update payment.siren_wallet_orders set state='paid',charge=incoming_charge where order_id=o.order_id;
+         delta:=amount;
+       else
+         if o.state<>'paid' or o.charge is distinct from incoming_charge or o.refunded_minor+amount>o.amount_minor
+           then raise exception 'wallet refund mismatch'; end if;
+         update payment.siren_wallet_orders set refunded_minor=refunded_minor+amount,
+           state=case when refunded_minor+amount=amount_minor then 'refunded' else 'paid' end where order_id=o.order_id;
+         delta:=-amount;
+       end if;
+       if o.mode<>'postpaid' then
+         insert into payment.siren_cash_entries(agreement,order_id,event,amount_minor) values(a.agreement,o.order_id,p_event,delta);
+         update payment.siren_accounts set balance_minor=balance_minor+delta where agreement=a.agreement;
+       end if;
+     else raise exception 'unsupported wallet transition'; end if;
+     return '{"result":"accepted"}';
+    end $$;
+
+    -- The caller must reuse the issued order_id as the provider idempotency key.
+    -- An ambiguous payment beyond the retry window waits for reconciliation.
+    create function payment_api.siren_wallet_due(p_provider text,p_merchant text)
+    returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
+    declare
+     o payment.siren_wallet_orders;
+    begin
+     perform payment.prepare_siren_orders(p_provider,p_merchant);
+     select x.* into o from payment.siren_wallet_orders x join payment.siren_accounts a using(agreement)
+     join bifurcate_metering.siren_merchants sm using(provider,merchant)
+     join payment.siren_windows w on w.obligation=x.obligation
+     where a.provider=p_provider and a.merchant=p_merchant and sm.enabled and a.revoked_at is null
+      and x.amount_minor>0 and x.state='pending' and x.mode in ('auto_topup','postpaid')
+      and (x.last_claimed_at is null or x.last_claimed_at<=clock_timestamp()-interval '2 minutes')
+      and (x.dispatched_at is null or x.dispatched_at>clock_timestamp()-interval '5 hours')
+      and exists(select from payment.siren_wallet_orders auth where auth.agreement=a.agreement
+        and auth.mode=x.mode and auth.state='authorized' and auth.method_id=x.method_id)
+      and (x.mode='postpaid' or (a.settlement='prepaid' and a.balance_minor=0 and w.ends>statement_timestamp()
+        and x.amount_minor<=2000-w.prepaid_minor-w.postpaid_minor))
+     order by x.dispatched_at nulls first,x.created_at limit 1 for update of a,x skip locked;
+     if not found then return '{}'; end if;
+     update payment.siren_wallet_orders set last_claimed_at=clock_timestamp(),dispatched_at=coalesce(dispatched_at,clock_timestamp()) where order_id=o.order_id;
+     return payment.siren_order(o.order_id)||jsonb_build_object('payment_method',o.method_id);
+    end $$;
+
+    revoke all on function payment.siren_order(uuid),payment_api.siren_wallet_request(text,text,text,jsonb),
+     payment_api.siren_wallet_event(text,text,text,jsonb),payment_api.siren_wallet_due(text,text),
+     payment_api.siren_wallet_lookup(text,text,text,text,uuid)
+     from public,anon,authenticated,payment_app_ro,payment_app_rw,payment_pgrst,software_event_writer;
+    grant execute on function payment_api.siren_wallet_request(text,text,text,jsonb) to payment_pgrst;
+    grant execute on function payment_api.siren_wallet_event(text,text,text,jsonb),payment_api.siren_wallet_due(text,text),
+     payment_api.siren_wallet_lookup(text,text,text,text,uuid) to software_event_writer;
+    notify pgrst,'reload schema';
+    $siren_sql$;
+       insert into payment.siren_schema_revisions(source,sha256) values('sql/135_siren_wallet.sql','986f6a085328a1c098d27f9c1c339db109be32fbc12c5fea1277ac15edfb626f');
+     end if;
+
+     select sha256 into prior from payment.siren_schema_revisions where source='sql/136_siren_periods.sql';
+     if found then
+       if prior<>'4e8efbe40b0a18599ec7e1d55ef101e58b03dfc3fb11a6eefe86826001cf689b' then raise exception 'revision conflict: sql/136_siren_periods.sql'; end if;
+     else
+       execute $siren_sql$
+    -- A provider period can straddle two calendar months. Preserve the original
+    -- month-only contract for legacy records. Window rows bind the exact end.
+    alter table payment.siren_usage_consents
+     drop constraint siren_usage_consents_period_start_check,
+     drop constraint siren_usage_consents_check,
+     add check(isfinite(period_start) and approved_at<=period_start);
+    alter table bifurcate_metering.software_usage_terms drop constraint software_usage_terms_period_start_check;
+    create function payment.siren_end(p_obligation uuid,p_start timestamptz) returns timestamptz
+    language sql stable set search_path=pg_catalog set timezone='UTC' as $$
+     select coalesce((select ends from payment.siren_windows where obligation=p_obligation and starts=p_start),p_start+interval '1 month')
+    $$;
+
+    -- Non-secret, verified destinations from protected provider check 51463855545.
+    do $$
+    begin
+     update payment.siren_provider_config set paypal_webhook_id='6HY91155016619535',
+       paypal_usage_webhook_id='3YV8279634895790W'
+     where service='siren-observer/observability.v1'
+       and (paypal_webhook_id is null or paypal_webhook_id='6HY91155016619535')
+       and (paypal_usage_webhook_id is null or paypal_usage_webhook_id='3YV8279634895790W');
+     if not found then raise exception 'unexpected PayPal destinations'; end if;
+    end $$;
+
+    -- Keep publication of verified, non-secret routing data separate from charges.
+    create function payment.configure_siren_paypal(p_merchant text,p_app text,p_subscription_hook text,p_usage_hook text)
+    returns void language plpgsql set search_path=pg_catalog as $$
+    begin
+     if num_nonnulls(p_merchant,p_app,p_subscription_hook,p_usage_hook)<>4 then raise exception 'incomplete PayPal routing'; end if;
+     update payment.siren_provider_config set paypal_merchant=p_merchant,paypal_app_id=p_app,
+      paypal_webhook_id=p_subscription_hook,paypal_usage_webhook_id=p_usage_hook
+     where service='siren-observer/observability.v1' and (paypal_merchant is null or paypal_merchant=p_merchant)
+       and (paypal_app_id is null or paypal_app_id=p_app)
+       and (paypal_webhook_id is null or paypal_webhook_id=p_subscription_hook)
+       and (paypal_usage_webhook_id is null or paypal_usage_webhook_id=p_usage_hook);
+     if not found then raise exception 'PayPal routing conflict'; end if;
+    end $$;
+
+    -- Only a prepared agreement admitted by the private contract verifier may be
+    -- opened. Resolving the model cannot create a new tenant, owner or price.
+    create function payment.open_siren_window(p_agreement uuid,p_start timestamptz,p_end timestamptz)
+    returns uuid language plpgsql set search_path=pg_catalog set timezone='UTC' as $$
+    declare
+     a payment.siren_accounts; w payment.siren_windows;
+     actor_id uuid; model uuid; wallet uuid; quota uuid;
+    begin
+     select * into strict a from payment.siren_accounts where agreement=p_agreement and revoked_at is null for update;
+     select * into w from payment.siren_windows where agreement=p_agreement and starts=p_start;
+     if found then
+      if w.ends<>p_end then raise exception 'Siren period replay conflict'; end if;
+      return w.obligation;
+     end if;
+     if p_start<a.approved_at or exists(select from payment.siren_windows where agreement=p_agreement and
+       tstzrange(starts,ends) && tstzrange(p_start,p_end)) then raise exception 'invalid Siren period'; end if;
+     actor_id:=split_part(a.payer,':',3)::uuid;
+     select id into strict wallet from billing.accounts where owner_kind='organization' and owner_ref=a.tenant and unit='CREDITS';
+     select m.id into strict model from bifurcate_metering.models m join billing.accounts supplier on supplier.id=m.owner_account
+     where supplier.owner_kind='organization' and supplier.owner_ref='siren-observer' and supplier.unit='CREDITS'
+     and m.name='siren-observer/observability.v1' and m.revision=a.revision and m.price_atoms=0 and m.active and m.public;
+     insert into payment.siren_windows(agreement,starts,ends) values(a.agreement,p_start,p_end) returning * into w;
+     -- The monetary cap does not limit request counts. This is the maximum
+     -- integral count representable by the existing numeric(30,9) quota field.
+     quota:=(payment_api.bifurcate_quota_create(actor_id,array[a.tenant],model,wallet,'siren-observer/observability.v1',
+      999999999999999999999,p_start,p_end,true,0,'software-usage:'||w.obligation)->>'id')::uuid;
+     insert into payment.siren_usage_consents(obligation,quota_id,tenant,payer,provider,merchant,provider_customer,
+       signed_contract,consent_sha256,revision,period_start,approved_at)
+     values(w.obligation,quota,a.tenant,a.payer,a.provider,a.merchant,a.provider_customer,
+       a.signed_contract,a.consent_sha256,a.revision,p_start,a.approved_at);
+     insert into bifurcate_metering.software_usage_terms(quota_id,obligation,tenant,actor,model_id,resource_ref,merchant,
+      provider,revision,consent_sha256,included,bundle_minor,ceiling_minor,period_start,environment,signed_contract,provider_customer)
+     values(quota,w.obligation,a.tenant,actor_id,model,'siren-observer/observability.v1',a.merchant,a.provider,a.revision,a.consent_sha256,
+      case when a.revision='siren-monthly-v1' then 1000 else 0 end,1,2000,p_start,'production',a.signed_contract,a.provider_customer);
+     return w.obligation;
+    end $$;
+
+    create function payment.siren_enroll(p_signed_contract text,p_consent_sha256 text,p_tenant text,p_payer text,
+     p_provider text,p_merchant text,p_provider_customer text,p_revision text)
+    returns uuid language plpgsql security definer set search_path=pg_catalog set timezone='UTC' as $$
+    declare a payment.siren_accounts; t timestamptz;
+    begin
+     if not exists(select from payment.siren_provider_config where
+       (p_provider='stripe' and stripe_account=p_merchant and p_provider_customer ~ '^cus_[A-Za-z0-9]+$')
+       or (p_provider='paypal' and paypal_merchant=p_merchant and paypal_app_id is not null
+        and paypal_webhook_id is not null and paypal_usage_webhook_id is not null and p_provider_customer ~ '^[2-9A-HJ-NP-Z]{13}$'))
+      or not exists(select from bifurcate_metering.siren_merchants where provider=p_provider and merchant=p_merchant and enabled)
+      then raise exception 'unverified provider'; end if;
+     if p_revision='siren-monthly-v1' and not exists(select from payment.software_contract_approvals x
+      join payment.software_contract_offers o using(provider,provider_plan)
+      where (x.signed_contract,x.evidence_sha256,x.tenant,x.payer,x.provider,x.merchant,x.customer)=
+       (p_signed_contract,p_consent_sha256,p_tenant,p_payer,p_provider,p_merchant,p_provider_customer)
+       and x.revoked_at is null and o.plan=p_revision and o.service='siren-observer/observability.v1' and o.amount_minor=900)
+     then raise exception 'signed agreement missing'; end if;
+     insert into payment.siren_accounts(signed_contract,consent_sha256,tenant,payer,provider,merchant,provider_customer,revision,settlement)
+     values(p_signed_contract,p_consent_sha256,p_tenant,p_payer,p_provider,p_merchant,p_provider_customer,p_revision,
+      case when p_revision='siren-monthly-v1' then 'postpaid' else 'prepaid' end)
+     on conflict(signed_contract) do nothing;
+     select * into strict a from payment.siren_accounts where signed_contract=p_signed_contract and revoked_at is null and
+      (consent_sha256,tenant,payer,provider,merchant,provider_customer,revision)=
+      (p_consent_sha256,p_tenant,p_payer,p_provider,p_merchant,p_provider_customer,p_revision) for update;
+     if p_revision='siren-usage-v1' then
+       select starts into t from payment.siren_windows where agreement=a.agreement order by starts desc limit 1;
+       if t is null then t:=clock_timestamp(); end if;
+       return payment.open_siren_window(a.agreement,t,date_trunc('month',t)+interval '1 month');
+     end if;
+     return a.agreement;
+    end $$;
+
+    create function payment.on_siren_paid() returns trigger language plpgsql security definer set search_path=pg_catalog as $$
+    declare a payment.siren_accounts;
+    begin
+     select acc.* into a from payment.siren_accounts acc join payment.software_contract_approvals x
+      on x.signed_contract=acc.signed_contract and x.evidence_sha256=acc.consent_sha256
+     where x.subscription=new.subscription and x.provider=new.provider and x.merchant=new.merchant
+      and x.revoked_at is null and acc.revoked_at is null and acc.revision='siren-monthly-v1';
+     if found and new.ends>statement_timestamp() then
+       perform payment.open_siren_window(a.agreement,greatest(a.approved_at,new.starts),new.ends);
+     end if;
+     return new;
+    end $$;
+    create trigger activate_siren after insert on payment.software_access_events for each row
+     when(new.kind='paid' and new.amount_minor=900 and new.currency='USD') execute function payment.on_siren_paid();
+
+    create function payment_api.siren_checkout_quota(p_actor uuid,p_tenants text[],p_tenant text,p_plan text)
+    returns jsonb language sql stable security definer set search_path=pg_catalog as $$
+     select coalesce((select jsonb_build_object('allowed',true,'provider',a.provider,'merchant',a.merchant,
+     'signed_contract',a.signed_contract,'provider_customer',a.provider_customer,'proof',
+     jsonb_build_object('agreement',a.agreement,'consent_sha256',a.consent_sha256))
+     from payment.siren_accounts a join bifurcate_metering.siren_merchants sm using(provider,merchant)
+     where sm.enabled and a.tenant=p_tenant and p_tenant=any(p_tenants) and a.payer='re8ch:user:'||p_actor
+     and a.revision=p_plan and p_plan='siren-monthly-v1' and a.revoked_at is null),
+     payment_api.siren_consumer_quota(p_actor,p_tenants,p_tenant,p_plan))
+    $$;
+
+    -- Pinned v1 guards are retained for contracts without a verified window.
+    create or replace function bifurcate_metering.bind_software_usage_terms() returns trigger language plpgsql
+    set search_path=pg_catalog as $$
+    begin
+     if tg_op='UPDATE' then
+       if old.revoked_at is not null or new.revoked_at is null or
+          (to_jsonb(new)-'revoked_at')<>(to_jsonb(old)-'revoked_at') then
+         raise exception 'immutable usage terms';
+       end if;
+       new.revoked_at:=clock_timestamp();
+       return new;
+     end if;
+     select acc.approved_at into new.approved_at
+     from payment.siren_windows w join payment.siren_accounts acc using(agreement)
+     where w.obligation=new.obligation and w.starts=new.period_start and acc.revoked_at is null
+      and (acc.tenant,acc.payer,acc.signed_contract,acc.consent_sha256,acc.provider,acc.merchant,acc.provider_customer,acc.revision)=
+       (new.tenant,'re8ch:user:'||new.actor,new.signed_contract,new.consent_sha256,new.provider,new.merchant,new.provider_customer,new.revision);
+     if not found then
+       new.approved_at:=clock_timestamp();
+       if new.period_start<>date_trunc('month',new.period_start,'UTC') then raise exception 'legacy period must start at UTC month boundary'; end if;
+     end if;
+     if not exists (
+       select 1 from bifurcate_metering.quotas q
+       join bifurcate_metering.models m on m.id=q.model_id
+       join billing.accounts a on a.id=q.consumer_account
+       join billing.accounts supplier on supplier.id=m.owner_account
+       where supplier.owner_kind='organization' and supplier.owner_ref='siren-observer'
+       and m.name='siren-observer/observability.v1' and m.revision=new.revision
+       and m.meter='catalog.siren.request' and m.measurement_unit='successful request'
+       and m.bundle_quantity=1 and (q.capacity<=new.included+2000 or exists(
+         select from payment.siren_windows where obligation=new.obligation and starts=q.starts_at and ends=q.ends_at))
+       and q.starts_at=new.period_start and q.ends_at=payment.siren_end(new.obligation,new.period_start)
+       and q.id=new.quota_id and q.actor=new.actor and q.model_id=new.model_id
+       and a.owner_kind='organization' and a.owner_ref=new.tenant
+       and q.allow_provider and q.resource_ref=new.resource_ref and q.request_key='software-usage:'||new.obligation::text
+       and q.starts_at>=new.approved_at and q.state='active' and q.consumed=0
+       and m.price_atoms=0 and q.budget_atoms=0
+       for update of q
+     ) then raise exception 'unapproved usage scope'; end if;
+     return new;
+    end $$;
+    create or replace function payment_api.close_software_usage(p_quota uuid) returns jsonb
+    language plpgsql security invoker set search_path=pg_catalog as $$
+    declare
+     t bifurcate_metering.software_usage_terms;
+     q bifurcate_metering.quotas;
+     m bifurcate_metering.models;
+     s bifurcate_metering.software_usage_statements;
+     n numeric;
+     fingerprint text;
+     overage numeric;
+     cents numeric;
+    begin
+     select * into strict t from bifurcate_metering.software_usage_terms where quota_id=p_quota for update;
+     if t.revoked_at is not null then raise exception 'revoked usage terms'; end if;
+     select * into s from bifurcate_metering.software_usage_statements where quota_id=p_quota;
+     if found then return to_jsonb(s); end if;
+     select * into strict q from bifurcate_metering.quotas where id=p_quota for update;
+     select * into strict m from bifurcate_metering.models where id=q.model_id;
+     if q.state<>'closed' or q.ends_at>now() or q.committed_atoms<>0 or q.settled_atoms<>0
+        or q.budget_atoms<>0 or m.price_atoms<>0 or t.model_id<>q.model_id
+        or t.period_start<>q.starts_at or t.approved_at>q.starts_at
+        or q.ends_at<>payment.siren_end(t.obligation,t.period_start)
+        or t.resource_ref<>q.resource_ref or t.actor<>q.actor then
+       raise exception 'quota cannot be collected';
+     end if;
+     select coalesce(sum(quantity),0),
+       encode(sha256(convert_to(coalesce(string_agg(id::text||':'||quantity::text||':'||evidence_sha256,',' order by id),''),'UTF8')),'hex')
+     into n,fingerprint from bifurcate_metering.measurements
+     where quota_id=p_quota and state='settled' and charge_atoms=0 and refunded_atoms=0
+     and period_start>=q.starts_at and period_end<=q.ends_at;
+     if n<>q.consumed or exists(select from bifurcate_metering.measurements where quota_id=p_quota
+        and (state<>'settled' or charge_atoms<>0 or refunded_atoms<>0 or period_start<q.starts_at or period_end>q.ends_at or quantity<>trunc(quantity)))
+     then raise exception 'usage evidence mismatch'; end if;
+     if exists (
+       select from bifurcate_metering.measurements own
+       join bifurcate_metering.measurements other on other.event_id=own.event_id and other.quota_id<>own.quota_id
+       join bifurcate_metering.quotas oq on oq.id=other.quota_id
+       join bifurcate_metering.models om on om.id=oq.model_id
+       where own.quota_id=p_quota and oq.consumer_account=q.consumer_account and om.meter=m.meter
+     ) then raise exception 'repeated source event'; end if;
+     overage:=greatest(n-t.included,0);
+     -- Prorate across the whole period. Round fractional cents up once.
+     cents:=div(overage*t.bundle_minor,m.bundle_quantity)
+           + case when mod(overage*t.bundle_minor,m.bundle_quantity)>0 then 1 else 0 end;
+     cents:=least(cents,t.ceiling_minor);
+     insert into bifurcate_metering.software_usage_statements(quota_id,quantity,excess,amount_minor,evidence_sha256)
+     values(p_quota,n,overage,cents,fingerprint) returning * into s;
+     return to_jsonb(s);
+    end $$;
+    create or replace view bifurcate_metering.active_siren_terms as
+     select t.tenant,t.actor,t.revision,t.obligation,t.quota_id,t.model_id,t.provider,t.merchant,t.signed_contract,t.provider_customer
+     from bifurcate_metering.software_usage_terms t
+     join bifurcate_metering.siren_merchants sm on sm.provider=t.provider and sm.merchant=t.merchant and sm.enabled
+     join bifurcate_metering.quotas q on q.id=t.quota_id
+     join bifurcate_metering.models m on m.id=q.model_id
+     join billing.accounts a on a.id=q.consumer_account
+     join billing.accounts supplier on supplier.id=m.owner_account
+     where t.environment='production' and supplier.owner_kind='organization' and supplier.owner_ref='siren-observer'
+     and t.revoked_at is null and t.approved_at<=q.starts_at and t.period_start=q.starts_at
+     and q.actor=t.actor and q.resource_ref=t.resource_ref and q.model_id=t.model_id
+     and q.request_key='software-usage:'||t.obligation::text and (q.capacity<=t.included+2000 or exists(
+      select from payment.siren_windows w join payment.siren_accounts acc using(agreement)
+      where w.obligation=t.obligation and w.starts=q.starts_at and w.ends=q.ends_at and acc.revoked_at is null))
+     and a.owner_kind='organization' and a.owner_ref=t.tenant and q.allow_provider
+     and q.ends_at=payment.siren_end(t.obligation,t.period_start)
+     and q.state='active' and q.starts_at<=statement_timestamp() and statement_timestamp()<q.ends_at
+     and q.capacity-q.consumed>=1 and q.budget_atoms=0 and m.price_atoms=0 and m.active
+     and m.name='siren-observer/observability.v1' and m.revision=t.revision
+     and m.meter='catalog.siren.request' and m.measurement_unit='successful request' and m.bundle_quantity=1;
+
+    create or replace function payment_api.export_siren_usage(p_quota uuid,p_provider text,p_merchant text)
+    returns jsonb language plpgsql security invoker set search_path=pg_catalog set timezone='UTC' as $$
+    declare
+     t bifurcate_metering.software_usage_terms;
+     s bifurcate_metering.software_usage_statements;
+     result jsonb;
+    begin
+     select * into strict t from bifurcate_metering.software_usage_terms where quota_id=p_quota for update;
+     -- Wallet settlement is the sole collector for enrolled periods.
+     if exists(select from payment.siren_windows where obligation=t.obligation) then return null; end if;
+     if t.environment<>'production' or t.revoked_at is not null
+        or (p_provider,p_merchant) is distinct from (t.provider,t.merchant)
+        or not exists(select from bifurcate_metering.siren_merchants
+           where (provider,merchant)=(t.provider,t.merchant) and enabled for share)
+     then raise exception 'unapproved usage export'; end if;
+
+     select payload into result from bifurcate_metering.siren_usage_exports where quota_id=p_quota;
+     if found then return result; end if;
+     perform payment_api.close_software_usage(p_quota);
+     select * into strict s from bifurcate_metering.software_usage_statements where quota_id=p_quota;
+     -- Keep subminimum amounts on the statement without rounding up.
+     if s.amount_minor=0 or (t.provider='stripe' and s.amount_minor<50) then return null; end if;
+     result:=jsonb_build_object('obligation',t.obligation,'quota_id',p_quota,
+       'tenant',t.tenant,'payer','re8ch:user:'||t.actor,'provider',t.provider,'merchant',t.merchant,
+       'provider_customer',t.provider_customer,'signed_contract',t.signed_contract,
+       'consent_sha256',t.consent_sha256,'revision',t.revision,
+       'period_start',t.period_start,'period_end',t.period_start+interval '1 month',
+       'amount_minor',s.amount_minor,'currency','USD','evidence_sha256',s.evidence_sha256);
+     insert into bifurcate_metering.siren_usage_exports(quota_id,obligation,payload)
+     values(p_quota,t.obligation,result);
+     return result;
+    end $$;
+    create or replace function payment_api.import_siren_usage(p_statement jsonb)
+    returns jsonb language plpgsql security definer set search_path=pg_catalog set timezone='UTC' as $$
+    declare
+     c payment.siren_usage_consents;
+     saved jsonb;
+     amount integer;
+     result text:='accepted';
+    begin
+     select * into strict c from payment.eligible_siren_usage
+     where obligation=(p_statement->>'obligation')::uuid for update;
+     amount:=(p_statement->>'amount_minor')::integer;
+     if exists(select from payment.siren_windows where obligation=c.obligation)
+       or c.period_start+interval '1 month'>statement_timestamp()
+       or amount not between (case when c.provider='stripe' then 50 else 1 end) and 2000
+       or (p_statement->>'evidence_sha256' ~ '^[a-f0-9]{64}$') is not true
+       or p_statement is distinct from (to_jsonb(c)-'approved_at'-'revoked_at')||
+           jsonb_build_object('period_end',c.period_start+interval '1 month','amount_minor',amount,
+             'currency','USD','evidence_sha256',p_statement->>'evidence_sha256')
+       or amount is null then
+       raise exception 'invalid usage statement';
+     end if;
+     insert into payment.siren_usage_statements(obligation,payload) values(c.obligation,p_statement)
+     on conflict(obligation) do nothing;
+     if not found then
+       select payload into strict saved from payment.siren_usage_statements where obligation=c.obligation;
+       if saved<>p_statement then raise exception 'conflicting usage replay'; end if;
+       result:='replay';
+     end if;
+     return jsonb_build_object('result',result,'obligation',c.obligation);
+    end $$;
+    create or replace function payment_api.software_quota_state(
+     p_tenant text,p_payer text,p_plan text,p_proof jsonb,p_reference uuid
+    ) returns jsonb language sql stable security definer set search_path=pg_catalog as $$
+     with consent as (
+      select c.* from payment.siren_usage_consents c
+      where c.tenant=p_tenant and c.payer=p_payer and c.revision=p_plan
+        and c.revoked_at is null and c.period_start<=statement_timestamp()
+        and statement_timestamp()<payment.siren_end(c.obligation,c.period_start)
+        and not exists(select from payment.siren_windows w join payment.siren_accounts acc using(agreement)
+         where w.obligation=c.obligation and (acc.revoked_at is not null or (acc.revision='siren-usage-v1'
+           and w.prepaid_minor+w.postpaid_minor<2000 and not (
+             (acc.settlement='prepaid' and acc.balance_minor>0) or
+             (acc.settlement='postpaid' and exists(select from payment.siren_wallet_orders o
+              where o.agreement=acc.agreement and o.mode='postpaid' and o.state='authorized'))))))
+        and p_proof=jsonb_build_object(
+          'quota_id',c.quota_id,'obligation_id',c.obligation,'provider',c.provider,
+          'merchant',c.merchant,'provider_customer',c.provider_customer,
+          'signed_contract',c.signed_contract,'consent_sha256',c.consent_sha256)
+     ), approval as (
+      select a.* from consent c join payment.software_contract_approvals a
+        on (a.signed_contract,a.evidence_sha256,a.provider,a.merchant,a.customer,a.tenant,a.payer)=
+           (c.signed_contract,c.consent_sha256,c.provider,c.merchant,c.provider_customer,c.tenant,c.payer)
+      where c.revision='siren-monthly-v1' and a.revoked_at is null
+     )
+     select jsonb_build_object(
+     'checkout_ready',exists(
+        select from payment.siren_accounts acc join payment.software_contract_approvals x
+         on (x.signed_contract,x.evidence_sha256,x.customer,x.provider,x.merchant,x.tenant,x.payer)=
+            (acc.signed_contract,acc.consent_sha256,acc.provider_customer,acc.provider,acc.merchant,acc.tenant,acc.payer)
+        join bifurcate_metering.siren_merchants sm on (sm.provider,sm.merchant)=(acc.provider,acc.merchant)
+        where acc.tenant=p_tenant and acc.payer=p_payer and acc.revision=p_plan and p_plan='siren-monthly-v1'
+         and acc.revoked_at is null and x.revoked_at is null and x.claimed_at is null and sm.enabled
+         and x.reference=p_reference and x.expires_at>statement_timestamp()
+         and p_proof=jsonb_build_object('agreement',acc.agreement,'consent_sha256',acc.consent_sha256))
+       or exists(select from approval a where a.reference=p_reference
+       and a.claimed_at is null and a.expires_at>statement_timestamp()),
+     'allowed',p_reference is null and (
+       exists(select from consent where revision='siren-usage-v1') or exists(
+        select from approval a
+        join payment.software_access_bindings b using(provider,merchant,subscription)
+        join payment.software_access_events e using(provider,merchant,subscription)
+        where a.claimed_at is not null and b.service='siren-observer/observability.v1'
+          and (b.plan,b.tenant,b.payer,b.customer,b.provider_plan)=(p_plan,p_tenant,p_payer,a.customer,a.provider_plan)
+          and b.amount_minor=900 and b.currency='USD' and b.period_months=1
+          and e.kind='paid' and e.starts<=statement_timestamp() and statement_timestamp()<e.ends
+          and not exists(select from payment.software_access_events x
+            where (x.provider,x.merchant,x.subscription)=(b.provider,b.merchant,b.subscription)
+              and x.kind='cancelled' and x.ends<=statement_timestamp())
+          and e.amount_minor>coalesce((select sum(x.amount_minor) from payment.software_access_events x
+            where (x.provider,x.merchant,x.subscription,x.charge)=(e.provider,e.merchant,e.subscription,e.charge)
+              and x.kind='refunded'),0)
+     )))
+    $$;
+
+    -- Successful requests are inserted once by the existing quota RPC under
+    -- a FOR UPDATE lock. Cash posting is atomic with recording, not a second call.
+    create function payment.siren_meter_cash() returns trigger language plpgsql security definer set search_path=pg_catalog as $$
+    declare
+     a payment.siren_accounts; w payment.siren_windows; fee integer; included integer;
+     t bifurcate_metering.software_usage_terms; q bifurcate_metering.quotas;
+    begin
+     select * into t from bifurcate_metering.software_usage_terms where quota_id=new.quota_id;
+     if not found then return new; end if;
+     select acc.* into a from payment.siren_accounts acc join payment.siren_windows win using(agreement)
+     where win.obligation=t.obligation for update of acc;
+     if not found then return new; end if;
+     select * into strict w from payment.siren_windows where obligation=t.obligation for update;
+     select * into strict q from bifurcate_metering.quotas where id=new.quota_id;
+     if a.revoked_at is not null or t.revoked_at is not null or w.finalized_at is not null or
+        not exists(select from payment.siren_usage_consents where obligation=w.obligation and revoked_at is null)
+        or not exists(select from bifurcate_metering.siren_merchants where provider=a.provider and merchant=a.merchant and enabled)
+        or new.quantity<>trunc(new.quantity) or new.charge_atoms<>0 or new.period_start<w.starts or new.period_end>w.ends
+        or w.starts>statement_timestamp() or w.ends<=statement_timestamp()
+        or (a.revision='siren-monthly-v1' and not exists(select from payment.eligible_siren_usage where obligation=w.obligation))
+     then raise exception 'invalid Siren measurement'; end if;
+     included:=case when a.revision='siren-monthly-v1' then 1000 else 0 end;
+     fee:=least(greatest(q.consumed+new.quantity-included,0),2000)-w.prepaid_minor-w.postpaid_minor;
+     if fee=0 then return new; end if;
+     if fee<0 or fee>new.quantity then raise exception 'Siren metering mismatch'; end if;
+     if a.settlement='prepaid' then
+       if a.balance_minor<fee then raise exception 'Siren balance insufficient'; end if;
+       insert into payment.siren_cash_entries(agreement,measurement,amount_minor) values(a.agreement,new.id,-fee);
+       update payment.siren_accounts set balance_minor=balance_minor-fee where agreement=a.agreement;
+       update payment.siren_windows set prepaid_minor=prepaid_minor+fee where obligation=w.obligation;
+     else
+       if a.revision='siren-usage-v1' and not exists(select from payment.siren_wallet_orders
+         where agreement=a.agreement and mode='postpaid' and state='authorized')
+       then raise exception 'monthly authorization required'; end if;
+       update payment.siren_windows set postpaid_minor=postpaid_minor+fee where obligation=w.obligation;
+     end if;
+     return new;
+    end $$;
+    create trigger siren_meter_cash after insert on bifurcate_metering.measurements
+     for each row execute function payment.siren_meter_cash();
+
+    -- Period closeout, small-balance carry and top-up scheduling share the same
+    -- account lock as inbound receipts. A queued order never means money received.
+    create function payment.prepare_siren_orders(p_provider text,p_merchant text)
+    returns void language plpgsql set search_path=pg_catalog set timezone='UTC' as $$
+    declare
+     a payment.siren_accounts; w payment.siren_windows; c payment.siren_usage_consents;
+     charge integer; floor_minor integer:=case when p_provider='stripe' then 50 else 1 end;
+     receipt jsonb; due_total integer; mandate payment.siren_wallet_orders;
+    begin
+     for a in select acc.* from payment.siren_accounts acc
+       join bifurcate_metering.siren_merchants sm using(provider,merchant)
+       where acc.provider=p_provider and acc.merchant=p_merchant and sm.enabled and acc.revoked_at is null
+        and exists(select from payment.siren_windows win where win.agreement=acc.agreement and win.finalized_at is null
+          and (win.ends<=statement_timestamp() or (acc.settlement='prepaid' and acc.balance_minor=0
+            and win.prepaid_minor+win.postpaid_minor<2000)))
+       order by acc.agreement for update of acc skip locked loop
+       for w in select * from payment.siren_windows where agreement=a.agreement and finalized_at is null
+        and starts<=statement_timestamp() order by starts for update loop
+         select * into strict c from payment.siren_usage_consents where obligation=w.obligation;
+         if c.revoked_at is not null then continue; end if;
+         if w.ends<=statement_timestamp() then
+           if a.revision='siren-usage-v1' and not exists(select from payment.siren_windows where agreement=a.agreement and starts>=w.ends) then
+             perform payment.open_siren_window(a.agreement,date_trunc('month',statement_timestamp()),
+              date_trunc('month',statement_timestamp())+interval '1 month');
+           end if;
+           if not exists(select from bifurcate_metering.quotas where id=c.quota_id for update skip locked)
+            or exists(select from bifurcate_metering.measurements where quota_id=c.quota_id and state<>'settled') then continue; end if;
+           perform payment_api.bifurcate_quota_close(split_part(a.payer,':',3)::uuid,array[a.tenant],c.quota_id);
+           receipt:=payment_api.close_software_usage(c.quota_id);
+           if (receipt->>'amount_minor')::integer<>w.prepaid_minor+w.postpaid_minor then raise exception 'Siren billing mismatch'; end if;
+           due_total:=w.postpaid_minor+a.deferred_minor;
+           charge:=least(2000,due_total);
+           if charge>=floor_minor then
+             select * into mandate from payment.siren_wallet_orders where agreement=a.agreement and state='authorized' and mode='postpaid';
+             if not found then continue; end if;
+             insert into payment.siren_wallet_orders(agreement,obligation,request_id,mode,amount_minor,method_id,authorized_limit)
+             values(a.agreement,w.obligation,gen_random_uuid(),'postpaid',charge,mandate.method_id,mandate.authorized_limit);
+             due_total:=due_total-charge;
+           end if;
+           update payment.siren_accounts set deferred_minor=due_total where agreement=a.agreement returning * into a;
+           update payment.siren_windows set finalized_at=clock_timestamp() where obligation=w.obligation;
+         elsif a.settlement='prepaid' and a.balance_minor=0 and w.prepaid_minor+w.postpaid_minor<2000 then
+           select * into mandate from payment.siren_wallet_orders where agreement=a.agreement and state='authorized' and mode='auto_topup';
+           if not found or exists(select from payment.siren_wallet_orders where agreement=a.agreement and
+             ((state='pending' and mode='prepaid') or (state='failed' and mode='auto_topup' and created_at>=mandate.created_at)))
+           then continue; end if;
+           charge:=least(2000-w.prepaid_minor-w.postpaid_minor,mandate.authorized_limit,
+            (select auto_topup_amount_cents from payment.siren_settings));
+           if charge>=floor_minor then
+             insert into payment.siren_wallet_orders(agreement,obligation,request_id,mode,amount_minor,method_id,authorized_limit)
+             values(a.agreement,w.obligation,gen_random_uuid(),'auto_topup',charge,mandate.method_id,mandate.authorized_limit)
+             on conflict do nothing;
+           end if;
+         end if;
+       end loop;
+     end loop;
+    end $$;
+
+    revoke all on function payment.siren_end(uuid,timestamptz),payment.configure_siren_paypal(text,text,text,text),
+     payment.open_siren_window(uuid,timestamptz,timestamptz),payment.siren_enroll(text,text,text,text,text,text,text,text),
+     payment.on_siren_paid(),payment.siren_meter_cash(),payment.prepare_siren_orders(text,text),
+     payment_api.siren_checkout_quota(uuid,text[],text,text)
+     from public,anon,authenticated,payment_app_ro,payment_app_rw,payment_pgrst,software_contract_approver,software_event_writer;
+    grant execute on function payment.siren_enroll(text,text,text,text,text,text,text,text) to software_contract_approver;
+    grant execute on function payment_api.siren_checkout_quota(uuid,text[],text,text) to payment_app_ro;
+    notify pgrst,'reload schema';
+    $siren_sql$;
+       insert into payment.siren_schema_revisions(source,sha256) values('sql/136_siren_periods.sql','4e8efbe40b0a18599ec7e1d55ef101e58b03dfc3fb11a6eefe86826001cf689b');
+     end if;
+
+     if not has_function_privilege('payment_pgrst','payment_api.siren_wallet_request(text,text,text,jsonb)','EXECUTE')
+        or not has_function_privilege('software_event_writer','payment_api.siren_wallet_event(text,text,text,jsonb)','EXECUTE')
+        or not has_function_privilege('payment_app_ro','payment_api.siren_checkout_quota(uuid,text[],text,text)','EXECUTE')
+        or has_function_privilege('payment_pgrst','payment_api.siren_wallet_due(text,text)','EXECUTE')
+        or has_function_privilege('payment_pgrst','payment_api.siren_wallet_event(text,text,text,jsonb)','EXECUTE')
+        or has_table_privilege('software_event_writer','payment.siren_accounts','UPDATE')
+        or has_table_privilege('payment_pgrst','payment.siren_wallet_orders','SELECT')
+        or exists(select from pg_roles where rolname in ('anon','authenticated')
+           and has_function_privilege(oid,'payment_api.siren_wallet_request(text,text,text,jsonb)','EXECUTE'))
+     then raise exception 'Siren settlement privilege mismatch'; end if;
+    end $siren_bundle$;
+  verify.sql: |
+    do $verify$
+    begin
+     if (select count(*) from payment.siren_schema_revisions where source='sql/135_siren_wallet.sql' AND sha256='986f6a085328a1c098d27f9c1c339db109be32fbc12c5fea1277ac15edfb626f' OR source='sql/136_siren_periods.sql' AND sha256='4e8efbe40b0a18599ec7e1d55ef101e58b03dfc3fb11a6eefe86826001cf689b')<>2
+      or not has_function_privilege('payment_pgrst','payment_api.siren_wallet_request(text,text,text,jsonb)','EXECUTE')
+      or has_function_privilege('payment_app_ro','payment_api.siren_wallet_due(text,text)','EXECUTE')
+      or not exists(select from payment.siren_settings where auto_topup_amount_cents=500)
+      or not exists(select from payment.siren_provider_config where paypal_usage_webhook_id<>paypal_webhook_id)
+     then raise exception 'Siren settlement verification failed'; end if;
+    end $verify$;
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  labels:
+    app.kubernetes.io/component: schema-migration
+    app.kubernetes.io/part-of: supabase-billing
+  name: billing-siren-settlement-636
+  namespace: supabase-pg-re8ch
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - args:
+        - |
+          set -eu
+          umask 077
+          export PGCONNECT_TIMEOUT=10
+          cd /archive
+          test ! -e "snapshot"
+          mkdir -m 700 snapshot
+          cd snapshot
+          target=$(psql -XqAtw -v ON_ERROR_STOP=1 -c "SELECT current_database()='re8ch_billing' AND current_user='supabase_admin' AND NOT pg_is_in_recovery() AND current_setting('server_version_num')::integer >= 160000")
+          test "$target" = t
+          echo 'verified database and installer'
+          # Only definitions are touched, apart from the migration ledger and the
+          # routing record. Never export payment events, wallet data or user records.
+          pg_dump -w -Fc --schema-only --strict-names -n payment -n payment_api -n bifurcate_metering -T payment.payments -T payment.payment_attempts -T payment.payment_events -T payment.refunds -T payment.outbox_events -T payment.audit_batches -f schema.dump
+          pg_dump -w -Fc --data-only --strict-names -t payment.siren_provider_config -t payment.siren_schema_revisions -f routing.dump
+          for file in schema.dump routing.dump; do
+              test -s "$file"
+              pg_restore -f /dev/null "$file"
+          done
+          sha256sum schema.dump routing.dump > checksums
+          sha256sum -c checksums >/dev/null
+          echo 'protected schema and routing archives verified'
+          psql -XqAw -v ON_ERROR_STOP=1 -c 'begin' -f /sql/install.sql -c 'rollback'
+          echo 'installer rehearsal rolled back'
+          psql -XqAw -v ON_ERROR_STOP=1 -f /sql/install.sql
+          psql -XqAw -v ON_ERROR_STOP=1 -f /sql/verify.sql
+          echo 'Siren settlement installed and verified'
+        command:
+        - /bin/sh
+        - -ec
+        env:
+        - name: PGHOST
+          value: pg-re8ch-primary.pigsty-external.svc.cluster.local
+        - name: PGPORT
+          value: '5432'
+        - name: PGDATABASE
+          value: re8ch_billing
+        - name: PGUSER
+          valueFrom:
+            secretKeyRef:
+              key: POSTGRES_USER_READ_WRITE
+              name: supabase-pg-re8ch-secrets
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: POSTGRES_PASSWORD
+              name: supabase-pg-re8ch-secrets
+        - name: PGOPTIONS
+          value: -c statement_timeout=90000 -c lock_timeout=5000 -c client_min_messages=warning
+        - name: PGAPPNAME
+          value: billing-siren-settlement-636
+        image: docker.io/library/postgres@sha256:d010eedf02d9fddccef1645e12d6ea4154b2b412606e130bc2149740613fcbc0
+        name: settlement
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 10m
+            memory: 32Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /sql
+          name: sql
+          readOnly: true
+        - name: archive
+          mountPath: /archive
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      restartPolicy: Never
+      securityContext:
+        runAsGroup: 65532
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+        fsGroup: 65532
+      serviceAccountName: supabase-billing-schema-migrator
+      tolerations:
+      - effect: NoSchedule
+        key: dedicated
+        operator: Equal
+        value: pg-re8ch
+      volumes:
+      - configMap:
+          name: billing-siren-settlement-636
+        name: sql
+      - name: archive
+        persistentVolumeClaim:
+          claimName: billing-siren-settlement-636
+      enableServiceLinks: false
+    metadata:
+      labels:
+        app: billing-siren-settlement-636
+  activeDeadlineSeconds: 240
