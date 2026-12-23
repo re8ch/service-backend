@@ -161,12 +161,22 @@ class Pigsty:
     def ensure(self, database: str, role: str, password: str, extensions: list[str]) -> None:
         from psycopg import sql
         with self.connect("postgres") as connection, connection.cursor() as cursor:
-            cursor.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,))
-            if cursor.fetchone() is None:
+            cursor.execute("SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls "
+                           "FROM pg_roles WHERE rolname = %s", (role,))
+            row = cursor.fetchone()
+            if row is None:
                 cursor.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
                     sql.Identifier(role), sql.Literal(password)))
-            cursor.execute(sql.SQL("ALTER ROLE {} LOGIN PASSWORD {} NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION")
-                           .format(sql.Identifier(role), sql.Literal(password)))
+            elif row[0]:
+                raise PermissionError("unexpected tenant database role")
+            else:
+                # Only a superuser may name the SUPERUSER attribute, even to keep
+                # it false, so elevated roles are refused instead of altered.
+                cursor.execute(sql.SQL("ALTER ROLE {} LOGIN PASSWORD {}").format(
+                    sql.Identifier(role), sql.Literal(password)))
+            # PostgreSQL 16 gives a CREATEROLE creator only the ADMIN option;
+            # assigning and later dropping the database needs membership.
+            cursor.execute(sql.SQL("GRANT {} TO CURRENT_USER").format(sql.Identifier(role)))
             cursor.execute("SELECT 1 FROM pg_database WHERE datname = %s", (database,))
             if cursor.fetchone() is None:
                 cursor.execute(sql.SQL("CREATE DATABASE {} OWNER {}").format(sql.Identifier(database), sql.Identifier(role)))
