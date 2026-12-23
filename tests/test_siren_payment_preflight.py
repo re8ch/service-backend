@@ -69,6 +69,29 @@ class SirenPreflight(unittest.TestCase):
         self.assertEqual(json.loads(output)["error"], "metadata_unavailable")
         self.assertNotIn("PRIVATE", output)
 
+    def test_inert_permission_proposal_matches_only_supplier_and_two_targets(self):
+        proposal = json.loads((PROFILE / "permission-proposal.json").read_text())
+        self.assertEqual(set(proposal), {"state", "trigger", "executor", "permission"})
+        self.assertEqual(proposal["state"], "review-only")
+        self.assertEqual(proposal["permission"], {
+            "namespace": "payments", "apiGroups": [""], "resources": ["secrets"],
+            "resourceNames": [name.split("/")[1] for name in profile.TARGETS],
+            "verbs": ["patch"],
+        })
+        self.assertEqual(proposal["executor"], {
+            "authority": profile.WRITER, "proposedIsolatedIdentity": "siren-payment-credential-writer",
+            "directCallerGrant": False, "fieldManager": "bounded-cloud-ssa-siren-payment-credentials",
+            "force": False, "requireExisting": True, "response": "status-only",
+        })
+        self.assertEqual(proposal["trigger"], {
+            "iss": "https://token.actions.githubusercontent.com",
+            "aud": "https://kube-api.re8ch.com/" + profile.ENVIRONMENT,
+            "repository": profile.REPOSITORY, "repository_id": "1423312101",
+            "repository_owner_id": "334604683", "ref": "refs/heads/main",
+            "workflow_ref": profile.REPOSITORY + "/.github/workflows/static-release.yml@refs/heads/main",
+            "environment": profile.ENVIRONMENT, "event_name": "workflow_dispatch",
+        })
+
     def test_no_alternative_authority_or_apply(self):
         with patch.object(profile, "WRITER", "other"):
             _, output, calls = self.run_profile([])
