@@ -1,0 +1,52 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-siren-settlement
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: supabase-pg-re8ch
+  source:
+    renderer: kustomize
+    revision: sha256:f15e76dd80bd9f98c036a17012b4fbe764f95decb26e4b711154215fca3451ab
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/siren-settlement.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-siren-settlement
+    resources:
+    - batch/Job
+    - core/ConfigMap
+    - core/PersistentVolumeClaim
+    objectNames:
+    - billing-siren-settlement-636
+    - ssa-state-platform-root-initial-siren-settlement
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:b2c7ed5073ce1ea0a24bf29e81b3d52bdad3f6d8ceb267a27837dfc36d8ed322
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
+    stages:
+    - name: runtime
+      kinds:
+      - ConfigMap
+      - PersistentVolumeClaim
+    - name: health-acceptance
+      kinds:
+      - Job
