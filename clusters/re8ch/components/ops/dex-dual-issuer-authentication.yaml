@@ -18,6 +18,7 @@ jwt:
       audiences:
         - https://kube-api.re8ch.com/release-customer-report-re8ch
         - https://kube-api.re8ch.com/siren-customer-report-re8ch
+        - https://kube-api.re8ch.com/release-customer-report-re8ch-storage
         - https://kube-api.re8ch.com/release-executor-platform-root
         - https://kube-api.re8ch.com/observer
         - https://kube-api.re8ch.com/release-executor-api-conformance
@@ -185,6 +186,16 @@ jwt:
             claims.environment == 'siren-customer-report-re8ch' &&
             claims.event_name in ['schedule', 'workflow_dispatch', 'workflow_run']
           )
+          || (
+            claims.aud == 'https://kube-api.re8ch.com/release-customer-report-re8ch-storage' &&
+            claims.repository_visibility == 'public' &&
+            claims.repository_id == '1440886799' && claims.repository_owner_id == '334604832' &&
+            claims.repository == 'strata-silica/storage-gitops' && claims.ref == 'refs/heads/main' &&
+            claims.runner_environment == 'github-hosted' &&
+            claims.workflow_ref == 'strata-silica/storage-gitops/.github/workflows/customer-usage.yml@refs/heads/main' &&
+            claims.environment == 'release-customer-report-re8ch' &&
+            claims.event_name in ['schedule', 'workflow_dispatch', 'workflow_run']
+          )
           || (claims.repository_visibility == 'public' &&
               claims.repository_id == '1440886799' && claims.repository_owner_id == '334604832' &&
               claims.repository == 'strata-silica/storage-gitops' && claims.ref == 'refs/heads/main' &&
@@ -349,6 +360,16 @@ jwt:
             claims.runner_environment == 'github-hosted' &&
             claims.workflow_ref == 'siren-observer/observability-gitops/.github/workflows/siren-customer-observe.yml@refs/heads/main' &&
             claims.environment == 'siren-customer-report-re8ch' &&
+            claims.event_name in ['schedule', 'workflow_dispatch', 'workflow_run']
+          )
+          || (
+            claims.aud == 'https://kube-api.re8ch.com/release-customer-report-re8ch-storage' &&
+            claims.repository_visibility == 'public' &&
+            claims.repository_id == '1440886799' && claims.repository_owner_id == '334604832' &&
+            claims.repository == 'strata-silica/storage-gitops' && claims.ref == 'refs/heads/main' &&
+            claims.runner_environment == 'github-hosted' &&
+            claims.workflow_ref == 'strata-silica/storage-gitops/.github/workflows/customer-usage.yml@refs/heads/main' &&
+            claims.environment == 'release-customer-report-re8ch' &&
             claims.event_name in ['schedule', 'workflow_dispatch', 'workflow_run']
           )
           || (claims.repository_visibility == 'public' &&
@@ -553,6 +574,16 @@ jwt:
             claims.environment == 'siren-customer-report-re8ch' &&
             claims.event_name in ['schedule', 'workflow_dispatch', 'workflow_run']
           )
+          || (
+            claims.aud == 'https://kube-api.re8ch.com/release-customer-report-re8ch-storage' &&
+            claims.repository_visibility == 'public' &&
+            claims.repository_id == '1440886799' && claims.repository_owner_id == '334604832' &&
+            claims.repository == 'strata-silica/storage-gitops' && claims.ref == 'refs/heads/main' &&
+            claims.runner_environment == 'github-hosted' &&
+            claims.workflow_ref == 'strata-silica/storage-gitops/.github/workflows/customer-usage.yml@refs/heads/main' &&
+            claims.environment == 'release-customer-report-re8ch' &&
+            claims.event_name in ['schedule', 'workflow_dispatch', 'workflow_run']
+          )
         message: token audience and workflow context must match one reviewed credential contract
       - expression: >-
           claims.aud != 'https://kube-api.re8ch.com/release-executor-platform-root' || (claims.repository_visibility == 'public' && claims.repository_id == '1367237854' &&
@@ -577,7 +608,7 @@ jwt:
            claims.sub == 'repo:8iops@334604670/agent-gitops@1435935941:environment:re8ch-agent-town' &&
            claims.event_name == 'workflow_dispatch' &&
            claims.aud == 'https://kube-api.re8ch.com/release-executor-agent-runtime') ? 'github-actions:credential-projector-agent-town-codex-aurora:' + claims.run_id :
-          claims.aud == 'https://kube-api.re8ch.com/release-customer-report-re8ch' ? 'pillars-customer-report:re8ch' : claims.aud == 'https://kube-api.re8ch.com/siren-customer-report-re8ch' ? 'siren-customer-report:re8ch' : claims.aud == 'https://kube-api.re8ch.com/release-executor-platform-root'
+          claims.aud == 'https://kube-api.re8ch.com/release-customer-report-re8ch' ? 'pillars-customer-report:re8ch' : claims.aud == 'https://kube-api.re8ch.com/siren-customer-report-re8ch' ? 'siren-customer-report:re8ch' : claims.aud == 'https://kube-api.re8ch.com/release-customer-report-re8ch-storage' ? 'strata-storage-customer-report:re8ch' : claims.aud == 'https://kube-api.re8ch.com/release-executor-platform-root'
           ? 'github-actions:release-executor-platform-root:' + claims.run_id :
           claims.workflow_ref == 're8ch/service-backend/.github/workflows/tenant-platform-bootstrap.yml@refs/heads/main' &&
           claims.environment == 'platform-bootstrap-tenant-infrastructure'
@@ -635,7 +666,7 @@ jwt:
            claims.sub == 'repo:8iops@334604670/agent-gitops@1435935941:environment:re8ch-agent-town' &&
            claims.event_name == 'workflow_dispatch' &&
            claims.aud == 'https://kube-api.re8ch.com/release-executor-agent-runtime') ? ['re8ch:credential-projector:agent-town-codex-aurora'] :
-          claims.aud == 'https://kube-api.re8ch.com/release-customer-report-re8ch' ? [] : claims.aud == 'https://kube-api.re8ch.com/siren-customer-report-re8ch' ? [] : claims.aud == 'https://kube-api.re8ch.com/release-executor-platform-root'
+          claims.aud == 'https://kube-api.re8ch.com/release-customer-report-re8ch' ? [] : claims.aud == 'https://kube-api.re8ch.com/siren-customer-report-re8ch' ? [] : claims.aud == 'https://kube-api.re8ch.com/release-customer-report-re8ch-storage' ? [] : claims.aud == 'https://kube-api.re8ch.com/release-executor-platform-root'
           ? ['re8ch:release-executor:platform-root'] :
           claims.workflow_ref == 're8ch/service-backend/.github/workflows/tenant-platform-bootstrap.yml@refs/heads/main' &&
           claims.environment == 'platform-bootstrap-tenant-infrastructure'
