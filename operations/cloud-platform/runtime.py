@@ -478,6 +478,7 @@ class CloudPlatform:
             "harbor": ("harbor", "harbor-pg-identity-oauth"),
             "grafana": ("observability-system", "grafana-pg-identity-oauth"),
             "rendering": ("comfy-agent", "agent-rendering-openoauth"),
+            "cloud-disk": ("cloud-disk", "cloud-disk-pg-identity-oauth"),
         }
         if service not in targets:
             raise OperationError("INVALID_ARGUMENT", "reviewed OpenOAuth service required")

@@ -404,6 +404,22 @@ def test_litellm_openoauth_projection_rejects_overrides_and_stale_plan():
     assert exc.value.code == "PLAN_HASH_REQUIRED"
 
 
+
+def test_cloud_disk_openoauth_dispatch_targets_the_hyphenated_service(monkeypatch):
+    import importlib.util
+    from runtime import Identity
+    spec = importlib.util.spec_from_file_location("cloud_platform_server_cloud_disk_test", ROOT / "operations/cloud-platform/server.py")
+    server = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(server)
+    service = CloudPlatform(Inventory([NODE_FIXTURE]), OperationRunner(), kubeconfig="x", ssh_config="y")
+    seen = {}
+    monkeypatch.setattr(service, "project_platform_openoauth_credential",
+                        lambda ref, target, **kwargs: seen.setdefault("target", target) and {"applied": False})
+    admin = Identity("operator", (server.ADMIN_GROUP,))
+    reference = "credential://open-oauth/re8ch/123e4567-e89b-42d3-a456-426614174000"
+    server.dispatch(service, "credentials.cloud-disk-openoauth.project", {"credentialRef": reference}, admin, _bound=True)
+    assert seen["target"] == "cloud-disk"
+
 def test_ledger_postgrest_projection_is_fixed_verified_and_secret_free(tmp_path):
     import base64
 
@@ -604,6 +620,7 @@ server-port = 3014
     ("harbor", "harbor", "harbor-pg-identity-oauth"),
     ("grafana", "observability-system", "grafana-pg-identity-oauth"),
     ("rendering", "comfy-agent", "agent-rendering-openoauth"),
+    ("cloud-disk", "cloud-disk", "cloud-disk-pg-identity-oauth"),
 ])
 def test_platform_openoauth_projection_has_fixed_service_target(service, namespace, target):
     client_id = "123e4567-e89b-42d3-a456-426614174000"
