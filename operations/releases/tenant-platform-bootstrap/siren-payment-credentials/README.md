@@ -1,21 +1,39 @@
 # Siren payment credential preflight
 
 Run `python3 operations/releases/tenant-platform-bootstrap/siren-payment-credentials/preflight.py`
-from the repository root with read access to environment policy and Actions
-secret metadata. The only source is the main-only GitHub Environment
-`biziops/identity-gitops/release-executor-identity-access`. Each key in
-`TARGETS` maps to the environment secret named `SIREN_<key>`. The two targets
-are `payments/siren-stripe-live` and `payments/siren-paypal-live`.
+from the repository root. The only credential source is the main-only GitHub
+Environment `biziops/identity-gitops/release-executor-identity-access`. Each
+key in `TARGETS` maps to the environment secret named `SIREN_<key>`.
+The two targets are `payments/siren-stripe-live` and `payments/siren-paypal-live`.
 
-Exit 1 means injection remains blocked, including when all names exist.
-Exit 2 rejects arguments. The check cannot verify values, ownership, runtime
-installation or provider readiness. It reads no credential values.
+The diagnostic uses the authenticated GitHub CLI to check branch protection
+and the names of the five inputs. With a matching source policy it also uses
+the current kubectl context. It checks the Kubernetes Service UID against
+the reviewed re8ch cluster binding before any further cluster queries.
+The only subsequent reads cover two release state ConfigMaps, the isolated
+ServiceAccount UID and the payment Deployment's environment references.
+It never requests a Kubernetes Secret, changes a grant or prints raw responses.
 
-The bounded cloud SSA executor currently excludes Secret payloads. Under
-[#5717](https://github.com/re8ch/service-backend/issues/5717) this profile
-only checks metadata. A reviewed platform injection capability is required
-before any materialization. Keep supplier references and deployment in
-identity-gitops. Never put credential material into release bundles or logs.
+Read `reason` for the first gap and `stages` for independent observations.
+
+- `source_names` reports listed or missing names. Values remain unverified.
+- `guard_receipt` and `target_receipt` report the recorded release outcome,
+  inventory and digest agreement. The target receipt records initial empty
+  objects. Neither receipt proves current object ownership or content.
+- `writer_identity` reports the presence of the named account. This does not
+  establish exclusive access, an active grant, or a working delivery service.
+- `consumer_references` checks the five named env-to-key references. An
+  optional reference can exist even when no value has reached the process.
+- `signed_delivery` and `consumer_use` require independent custody and
+  application evidence. This diagnostic leaves both unverified.
+
+`unknown` denotes a failed or unavailable observation. An `absent` receipt means
+the release ConfigMap was not found. An `incomplete` receipt means its
+ConfigMap exists but lacks either accepted state or the last result.
+In both cases check the installation record before any retry. A partial
+installation can leave both target objects in place. The CLI returns 1 for both `incomplete` and `metadata_observed`
+to keep the activation gate closed, and 2 for arguments. Never put
+credential material into release bundles or logs.
 
 Binding v2 accepts the three Stripe keys and only the PayPal client ID
 and secret. The PayPal app, merchant and two webhook IDs belong in the
