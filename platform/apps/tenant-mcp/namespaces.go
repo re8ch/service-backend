@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -14,6 +15,39 @@ var kubernetesName = regexp.MustCompile(`^[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?$`)
 
 func validKubernetesName(value string) bool {
 	return len(value) <= 253 && kubernetesName.MatchString(value)
+}
+
+// reservedNamespace reports whether a namespace name is owned by the cluster or
+// the platform control plane and must never be created or claimed through a
+// tenant request. The list is deliberately conservative: it covers the fixed
+// Kubernetes system namespaces, every "kube-" namespace, and the platform
+// control namespace, none of which a tenant ever legitimately creates. Tenant
+// namespaces (e.g. re8ch-<tenant>-* and personal-*) are untouched.
+func reservedNamespace(namespace string) bool {
+	switch namespace {
+	case "default", "kube-system", "kube-public", "kube-node-lease", "re8ch-default":
+		return true
+	}
+	return strings.HasPrefix(namespace, "kube-")
+}
+
+// namespaceOwnedByTenant returns nil only when the control plane records the
+// namespace with spec.tenantRef == tenant. Unlike readyNamespace it does not
+// require the namespace to be Ready, so a tenant can still delete one of its own
+// namespaces that is still provisioning or already terminating; it rejects
+// system namespaces and namespaces owned by any other tenant.
+func namespaceOwnedByTenant(ctx context.Context, tenant, namespace string) error {
+	value, err := controlRequest(ctx, tenant, "/v1/namespaces")
+	if err != nil {
+		return err
+	}
+	for _, raw := range slice(value["items"]) {
+		spec := object(object(raw)["spec"])
+		if spec["tenantRef"] == tenant && asString(spec, "namespaceName") == namespace {
+			return nil
+		}
+	}
+	return errors.New("namespace is not owned by the authenticated tenant")
 }
 
 func (s *server) registerNamespaceTools(ms *mcp.Server) {
@@ -58,6 +92,13 @@ func (s *server) callNamespace(ctx context.Context, id identity, name string, ar
 		return nil, errors.New("invalid Kubernetes name")
 	}
 	if name == "tenant_namespace_create" {
+		// Second layer: never let a tenant operator submit a cluster-reserved or
+		// platform-owned namespace name. The control plane remains the authority
+		// on tenant ownership for a namespace that does not exist yet, but a
+		// reserved name must never reach it from a tenant request.
+		if reservedNamespace(namespace) {
+			return nil, errors.New("namespace name is reserved for the cluster or platform")
+		}
 		payload := map[string]any{"namespaceName": namespace}
 		if ttl, ok := args["ttlSeconds"]; ok {
 			payload["ttlSeconds"] = ttl
@@ -67,6 +108,13 @@ func (s *server) callNamespace(ctx context.Context, id identity, name string, ar
 	preview := map[string]any{"tenantRef": id.Tenant, "namespace": namespace, "deleted": false}
 	if args["apply"] != true {
 		return preview, nil
+	}
+	// Second layer: a tenant may only delete a namespace the control plane
+	// already attributes to it (spec.tenantRef == id.Tenant). This mirrors the
+	// data-plane readyNamespace guard so a caller cannot ask the control plane
+	// to delete a system namespace or another tenant's namespace by name.
+	if err := namespaceOwnedByTenant(ctx, id.Tenant, namespace); err != nil {
+		return nil, err
 	}
 	operation, err := controlRequestMethod(ctx, id.Tenant, "/v1/namespaces/"+url.PathEscape(namespace), http.MethodDelete, nil)
 	if err != nil {
