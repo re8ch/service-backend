@@ -21,7 +21,7 @@ def test_fixed_initial_profile_roundtrip(profile, tmp_path):
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-siren-payment-guard','initial-siren-placement','initial-catalog-image-guard-r5','initial-catalog-image-guard','initial-pillars-identity','initial-personal-network','initial-personal-database','initial-receipt-namespace','initial-workload-executor-access','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-siren-writer-space','initial-siren-payment-guard','initial-siren-placement','initial-catalog-image-guard-r5','initial-catalog-image-guard','initial-pillars-identity','initial-personal-network','initial-personal-database','initial-receipt-namespace','initial-workload-executor-access','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -1253,3 +1253,29 @@ def test_payment_targets_only_empty_and_unbound(monkeypatch):
     monkeypatch.setattr(initial.yaml, 'safe_load_all', lambda _: reversed(docs))
     with pytest.raises(ValueError, match='only two empty'):
         initial.objects(profile)
+
+
+@pytest.mark.parametrize('subject', [
+    {'kind':'ServiceAccount','namespace':'siren-payment-executor','name':'siren-payment-credential-writer'},
+    {'kind':'Group','name':'system:serviceaccounts:siren-payment-executor'},
+    {'kind':'User','name':'system:serviceaccount:siren-payment-executor:siren-payment-credential-writer'},
+])
+def test_writer_blocks_preexisting_bindings(subject):
+    def check(args):
+        items = [{'metadata':{},'subjects':[subject]}] if '--all-namespaces' in args else []
+        return SimpleNamespace(stdout=json.dumps({'items':items}))
+    with pytest.raises(ValueError, match='remain unbound'):
+        initial.check_writer_boundary(SimpleNamespace(command=check),initial.WRITER_SPACE)
+
+
+def test_writer_only_identity_and_space():
+    for profile in (initial.WRITER_SPACE,initial.WRITER_ACCOUNT):
+        assert profile in initial.CREATE_ONLY_PROFILES
+        assert not initial.contract(profile)['spec']['authorization']['forceConflictObjects']
+        assert initial.EXACT_APPROVALS[profile].endswith('/5803')
+    account, = [o for o in initial.objects(initial.WRITER_ACCOUNT) if o['kind']!='ConfigMap']
+    assert account == {'apiVersion':'v1', 'kind':'ServiceAccount',
+                       'metadata':{'namespace':'siren-payment-executor','name':'siren-payment-credential-writer'},
+                       'automountServiceAccountToken':False}
+    space, = [o for o in initial.objects(initial.WRITER_SPACE) if o['kind']!='ConfigMap']
+    assert space['metadata']['labels']['pod-security.kubernetes.io/enforce']=='restricted'
