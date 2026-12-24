@@ -878,8 +878,14 @@ def run_query(target, query):
             return payload
 
 
+LOOP_STALE_SECONDS = 600
+LAST_PASS = time.monotonic()
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
+        if self.path == "/livez" and time.monotonic() - LAST_PASS > LOOP_STALE_SECONDS:
+            self.send_error(503, "reconcile loop is stale"); return
         if self.path in {"/livez", "/readyz"}:
             self.send_response(200); self.end_headers(); return
         self.send_error(404)
@@ -922,8 +928,14 @@ def main() -> None:
 
 
 def _loop(kube: control.Kubernetes) -> None:
+    global LAST_PASS
     while True:
-        run_once(kube)
+        try:
+            run_once(kube)
+        except Exception:
+            LOG.exception("PostgreSQL reconcile pass failed")
+        # A failed pass still counts: a restart does not fix an unavailable API.
+        LAST_PASS = time.monotonic()
         time.sleep(15)
 
 

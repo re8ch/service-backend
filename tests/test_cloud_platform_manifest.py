@@ -67,6 +67,8 @@ def test_ssh_credentials_are_isolated_in_the_independent_broker():
     assert "/etc/re8ch-ai-operations" not in {m["mountPath"] for m in cloud["containers"][0]["volumeMounts"]}
     broker_deployment = deployments["re8ch-ssh-broker"]
     assert broker_deployment["spec"]["replicas"] == 1
+    # The host port allows one broker per node, so the old Pod must stop first.
+    assert broker_deployment["spec"]["strategy"]["rollingUpdate"] == {"maxUnavailable": 1, "maxSurge": 0}
     broker = broker_deployment["spec"]["template"]["spec"]
     assert broker["automountServiceAccountToken"] is False
     assert broker["hostNetwork"] is True
