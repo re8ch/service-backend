@@ -14,6 +14,10 @@ ROOTS = (
 )
 
 CLOUD_JOBS = {
+    ".github/workflows/arc-agent-runtime-contract.yml": {"contract"},
+    ".github/workflows/conformance-result-proxy.yml": {"boundary"},
+    ".github/workflows/public-site-browser-gate-contract.yml": {"contract"},
+    ".github/workflows/session-custody.yml": {"verify"},
     ".github/workflows/agent-merge-broker.yml": {"merge"},
     ".github/workflows/cloud-release-pages.yml": {"validate", "deploy"},
     ".github/workflows/gitops-cli-cache.yml": {"warm"},
@@ -57,8 +61,8 @@ CLOUD_JOBS = {
     ".github/workflows/conformance-result-release.yml": {"release"},
     ".github/workflows/conformance-runner-release.yml": {"release"},
     ".github/workflows/mirror-supabase-auth.yml": {"mirror"},
-    ".github/workflows/stagehand-service-release.yml": {"release"},
-    ".github/workflows/toolhive-cloud-ui-release.yml": {"release"},
+    ".github/workflows/stagehand-service-release.yml": {"validate", "release"},
+    ".github/workflows/toolhive-cloud-ui-release.yml": {"validate", "release"},
     ".github/workflows/user-hub-release.yml": {"publish"},
     ".github/workflows/headlamp-runtime-release.yml": {"mirror"},
     ".github/workflows/tenant-provider-contracts.yml": {"tenant-ci"},
@@ -67,7 +71,7 @@ CLOUD_JOBS = {
     ".github/workflows/cloud-platform-release.yml": {"validate", "release", "finalize"},
     ".github/workflows/tenant-release.yml": {"release", "finalize", "canary"},
     ".github/workflows/payment-registry-release.yml": {"finalize"},
-    ".github/workflows/studio-toolkit-release.yml": {"publish"},
+    ".github/workflows/studio-toolkit-release.yml": {"verify-release", "publish"},
     ".github/workflows/workspace-memory-audit.yml": {"audit"},
     ".github/workflows/project-navigation.yml": {"navigation"},
     ".github/workflows/architecture-ledger-publish.yml": {"publish"},
@@ -285,6 +289,14 @@ def arc_scale_set_smoke(path: Path, job_name: str, document: dict, job: dict) ->
     )
 
 
+def persistent_pull_request_job(document: dict, job: dict, runner_labels: set[str]) -> bool:
+    """Pull request code must not reach a persistent self-hosted runner."""
+    triggers = document.get('on', document.get(True)) or {}
+    return ('self-hosted' in runner_labels
+            and any(event in triggers for event in ('pull_request', 'pull_request_target'))
+            and "github.ref == 'refs/heads/main'" not in str(job.get('if', '')))
+
+
 def main() -> None:
     failures: list[str] = []
     for root in ROOTS:
@@ -298,6 +310,10 @@ def main() -> None:
                 except AssertionError as error:
                     failures.append(f"{path}:{job_name}: {error}")
                     continue
+                if persistent_pull_request_job(document, job, runner_labels):
+                    failures.append(
+                        f"{path}:{job_name}: pull request jobs must not use a persistent self-hosted runner"
+                    )
                 if ("self-hosted" not in runner_labels
                         and not isolated_worker_copy(path, job_name, document, job)
                         and not isolated_private_docs(path, job_name, document, job)
