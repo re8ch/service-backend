@@ -1,0 +1,39 @@
+# The broker issues, revokes and sweeps grants in this namespace only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: runtime-source-broker
+  namespace: runtime-source-custody
+rules:
+- apiGroups: ['']
+  resources: [secrets]
+  verbs: [create, get, list, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: runtime-source-broker
+  namespace: runtime-source-custody
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: runtime-source-broker}
+subjects:
+- {kind: ServiceAccount, name: runtime-source-broker, namespace: tenant-infrastructure}
+---
+# The build worker resolves one opaque reference at a time and never lists.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: harbor-supply-chain
+  namespace: runtime-source-custody
+rules:
+- apiGroups: ['']
+  resources: [secrets]
+  verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: harbor-supply-chain
+  namespace: runtime-source-custody
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: harbor-supply-chain}
+subjects:
+- {kind: ServiceAccount, name: harbor-supply-chain, namespace: tenant-infrastructure}
