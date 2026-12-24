@@ -19,13 +19,15 @@ def verify(obj, name, cleaned=False):
     meta = obj['metadata']
     uid, rv = PINS[name]
     state = name == STATE
+    labels = {'delivery.re8ch.com/authority-domain':'platform-root','delivery.re8ch.com/state':'accepted'} if state else {}
     if (obj.get('apiVersion') != 'v1' or obj.get('kind') != ('ConfigMap' if state else 'Secret')
             or (not state and obj.get('type') != 'Opaque') or obj.get('immutable')
             or any(obj.get(k) for k in ('data', 'stringData', 'binaryData'))
             or meta.get('name') != name or meta.get('namespace') != 'payments'
             or meta.get('uid') != uid or not meta.get('resourceVersion')
             or not cleaned and meta['resourceVersion'] != rv
-            or any(meta.get(k) for k in ('labels','ownerReferences','finalizers','deletionTimestamp','generateName'))
+            or meta.get('labels', {}) != labels
+            or any(meta.get(k) for k in ('ownerReferences','finalizers','deletionTimestamp','generateName'))
             or meta.get('annotations', {}) != ({} if cleaned else ANNOTATIONS)):
         raise ValueError('empty target occurrence drift')
 

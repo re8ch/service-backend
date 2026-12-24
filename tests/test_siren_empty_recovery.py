@@ -11,6 +11,11 @@ import siren_empty_recovery as repair
 
 def target(name):
     uid, rv = repair.PINS[name]
+    if name == repair.STATE:
+        return dict(apiVersion='v1',kind='ConfigMap',metadata=dict(
+            name=name,namespace='payments',uid=uid,resourceVersion=rv,
+            labels={'delivery.re8ch.com/authority-domain':'platform-root','delivery.re8ch.com/state':'accepted'},
+            annotations=dict(repair.ANNOTATIONS)))
     return dict(apiVersion='v1', kind='ConfigMap' if name == repair.STATE else 'Secret', type='Opaque',
                 metadata=dict(name=name, namespace='payments', uid=uid, resourceVersion=rv,
                               annotations=dict(repair.ANNOTATIONS)))
@@ -46,3 +51,14 @@ def test_pinned_metadata_only(apply):
     uids = {'core/'+target(n)['kind']+'/payments/'+n: v[0] for n,v in repair.PINS.items()}
     assert len(repair.check(SimpleNamespace(command=command),uids,apply=apply))==3
     assert patches == ['siren-paypal-live','siren-stripe-live']
+
+
+def test_exact_state_labels_only():
+    obj = target(repair.STATE)
+    repair.verify(obj,repair.STATE)
+    obj['metadata']['labels']['extra'] = 'wrong'
+    with pytest.raises(ValueError):
+        repair.verify(obj,repair.STATE)
+    del obj['metadata']['labels']
+    with pytest.raises(ValueError):
+        repair.verify(obj,repair.STATE)
