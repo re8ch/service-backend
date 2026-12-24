@@ -1,0 +1,56 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-state-agent-runtime-exact-runtime-source-broker
+  namespace: tenant-infrastructure
+  labels:
+    delivery.re8ch.com/state: accepted
+    delivery.re8ch.com/authority-domain: agent-runtime
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-runtime-exact-runtime-source-broker
+  namespace: tenant-infrastructure
+rules:
+- apiGroups: ['']
+  resources: [configmaps]
+  resourceNames: [ssa-state-agent-runtime-exact-runtime-source-broker]
+  verbs: [get, patch, update]
+# Server-side apply authorizes the first creation by name, so create stays name-scoped.
+- apiGroups: ['']
+  resources: [services, serviceaccounts]
+  resourceNames: [runtime-source-broker]
+  verbs: [get, create, patch, update]
+- apiGroups: [apps]
+  resources: [deployments]
+  resourceNames: [runtime-source-broker]
+  verbs: [get, create, patch, update]
+- apiGroups: [networking.k8s.io]
+  resources: [networkpolicies]
+  resourceNames: [runtime-source-broker]
+  verbs: [get, create, patch, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-runtime-exact-runtime-source-broker
+  namespace: tenant-infrastructure
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-runtime-exact-runtime-source-broker}
+subjects:
+- {apiGroup: rbac.authorization.k8s.io, kind: Group, name: 're8ch:release-executor:agent-runtime'}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: runtime-source-broker-token-review}
+rules:
+- apiGroups: [authentication.k8s.io]
+  resources: [tokenreviews]
+  verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: runtime-source-broker-token-review}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: runtime-source-broker-token-review}
+subjects:
+- {kind: ServiceAccount, name: runtime-source-broker, namespace: tenant-infrastructure}
