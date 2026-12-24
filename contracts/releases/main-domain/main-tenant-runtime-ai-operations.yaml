@@ -41,6 +41,7 @@ spec:
     forceConflictObjects:
     - apps/Deployment/ai-operations/re8ch-cloud-platform
     - core/ConfigMap/ai-operations/cloud-cluster-bindings
+    - apps/Deployment/ai-operations/re8ch-ssh-broker
     requireExisting: true
   inventory:
     digest: sha256:47e6f599de5e1b5500d25a63312e3bf589dfda51860985c74be9834f8e8db280
