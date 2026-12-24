@@ -60,7 +60,7 @@ SCAN_QUERY = """
 query($owner: String!, $repo: String!) {
   repository(owner: $owner, name: $repo) {
     issues(first: 30, states: OPEN, orderBy: {field: UPDATED_AT, direction: DESC}) {
-      nodes { number comments(last: 20) { nodes { body } } }
+      nodes { number title comments(last: 20) { nodes { body } } }
     }
   }
 }
@@ -275,6 +275,7 @@ def scan(
     today: dt.date,
     project_owner: str,
     project_number: int,
+    *, title_prefix: str = "", optional_project_fields: bool = False,
 ) -> list[int]:
     owner, repo = repository.split("/", 1)
     data = request(token, SCAN_QUERY, {"owner": owner, "repo": repo})
@@ -282,9 +283,11 @@ def scan(
         node["number"]
         for node in data["repository"]["issues"]["nodes"]
         if not any(MARKER in comment.get("body", "") for comment in node["comments"]["nodes"])
+        and node.get("title", "").startswith(title_prefix)
     ]
+    options = {"optional_project_fields": True, "verify": True} if optional_project_fields else {}
     for number in pending:
-        reconcile(token, repository, number, today, project_owner, project_number)
+        reconcile(token, repository, number, today, project_owner, project_number, **options)
     return pending
 
 
@@ -296,12 +299,18 @@ def main() -> int:
     target.add_argument("--scan", action="store_true")
     parser.add_argument("--project-owner")
     parser.add_argument("--project-number", type=int, default=PROJECT_NUMBER)
+    parser.add_argument("--title-prefix", default="", help="scan only Issues whose title starts with this")
+    parser.add_argument("--optional-project-fields", action="store_true",
+                        help="scan: skip fields the Project does not define")
     args = parser.parse_args()
+    if not args.scan and (args.title_prefix or args.optional_project_fields):
+        parser.error("--title-prefix and --optional-project-fields require --scan")
     if args.scan:
         owner = args.project_owner or args.repository.split("/", 1)[0]
         reconciled = scan(
             os.environ["GH_TOKEN"], args.repository, dt.date.today(),
-            owner, args.project_number,
+            owner, args.project_number, title_prefix=args.title_prefix,
+            optional_project_fields=args.optional_project_fields,
         )
         print(f"Reconciled {len(reconciled)} Issue(s): {reconciled}")
     else:
