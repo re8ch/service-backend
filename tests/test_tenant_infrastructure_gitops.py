@@ -928,7 +928,7 @@ def test_source_credential_repositories_are_exact_allowlist():
     runtime = (ROOT / "clusters/re8ch/charts/birfucate-metering/templates/tenant-runtime.yaml").read_text()
     assert (
         'name: GITHUB_SOURCE_REPOSITORIES, '
-        'value: "re8ch/mobile-device-remote-operations,compocv/compocv"'
+        'value: "re8ch/mobile-device-remote-operations,compocv/compocv,seeisbelieving/baozou-ppt-studio"'
     ) in runtime
 
 
