@@ -59,6 +59,8 @@ LOG = logging.getLogger("tenant-control-controller")
 RESERVED_NAMESPACES = {"default", "kube-system", "kube-public", "kube-node-lease", "flux-system", "tenant-infrastructure", "toolhive-system"}
 TENANT_NAME_RE = re.compile(r"^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$")
 PERSONAL_RUNTIME_CLASS = "personal-standard"
+DEFAULT_MAX_PUBLIC_ENDPOINTS = 5
+MAX_PUBLIC_ENDPOINTS_CEILING = 50
 PERSONAL_OWNER_RE = re.compile(r"^personal-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 PERSONAL_NAMESPACE_DECLARED = set()
 TENANT_SNAPSHOT_MAX_AGE_SECONDS = 30.0
@@ -417,6 +419,15 @@ def tenant_grant_projection(tenant_ref):
     return [{"name": grant.get("name"), "consumableRef": grant.get("consumableRef"),
              "roleRef": grant.get("roleRef"), "lifecycle": grant.get("lifecycle", "Active")}
             for grant in grants if isinstance(grant, dict) and grant.get("consumableRef")]
+
+
+def tenant_public_endpoint_limit(tenant_ref):
+    """Return the reviewed per-tenant public endpoint quota, or the default."""
+    policy = tenant_definition(tenant_ref).get("spec", {}).get("exposurePolicy") or {}
+    value = policy.get("maxPublicEndpoints", DEFAULT_MAX_PUBLIC_ENDPOINTS)
+    if type(value) is not int or not 1 <= value <= MAX_PUBLIC_ENDPOINTS_CEILING:
+        raise PermissionError("tenant exposurePolicy.maxPublicEndpoints is invalid")
+    return value
 
 
 def tenant_system_access_projection(tenant_ref):
@@ -1000,9 +1011,10 @@ def enforce_quota(tenant_ref, normalized, exclude_name=None):
         units = params.get("replicas", params.get("parallelism", 1))
         if units > int(limits.get("maxPodsPerClaim", 20)):
             raise PermissionError("Managed claim maxPodsPerClaim quota exceeded")
-        public_count = sum(1 for item in claims if item.get("spec", {}).get("parameters", {}).get("exposure", {}).get("enabled"))
-        if params.get("exposure", {}).get("enabled") and public_count + 1 > int(limits.get("maxPublicEndpoints", 5)):
-            raise PermissionError("Managed claim maxPublicEndpoints quota exceeded")
+        if params.get("exposure", {}).get("enabled"):
+            public_count = sum(1 for item in claims if item.get("spec", {}).get("parameters", {}).get("exposure", {}).get("enabled"))
+            if public_count + 1 > tenant_public_endpoint_limit(tenant_ref):
+                raise PermissionError("Managed claim maxPublicEndpoints quota exceeded")
         total_cpu, total_memory, total_ephemeral = units * cpu_milli(params["resources"]["cpu"]), units * binary_gib(params["resources"]["memory"]), units * binary_gib(params["resources"]["ephemeralStorage"])
         for item in claims:
             if item.get("spec", {}).get("capability") != "compute.workload.v1":
@@ -1447,7 +1459,8 @@ class Handler(BaseHTTPRequestHandler):
         if caller == "tenant" and path == "/v1/capabilities" and CLAIM_SERVICE_TOKEN and service_token_matches(service_token, CLAIM_SERVICE_TOKEN):
             tenant = self.headers.get("X-Tenant-Ref", "")
             try:
-                response = {"tenantRef": tenant, "grants": tenant_grant_projection(tenant)}
+                response = {"tenantRef": tenant, "grants": tenant_grant_projection(tenant),
+                            "limits": {"maxPublicEndpoints": tenant_public_endpoint_limit(tenant)}}
                 if tenant == "admin":
                     response["systemAccess"] = tenant_system_access_projection(tenant)
                 self.send_json(200, response); return

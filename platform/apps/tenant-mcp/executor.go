@@ -122,7 +122,11 @@ func (s *server) executorCall(ctx context.Context, id identity, ref, tool string
 		if e != nil {
 			return nil, e
 		}
-		return selfServiceCapabilitiesFromState(id, ns, grants), nil
+		state := selfServiceCapabilitiesFromState(id, ns, grants)
+		if e := publishPublicEndpointLimit(ctx, tenant, state); e != nil {
+			return nil, e
+		}
+		return state, nil
 	case "service_instance_list":
 		rows, e := controlRequest(ctx, tenant, "/v1/services")
 		if e != nil {
