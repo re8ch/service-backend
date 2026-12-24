@@ -36,6 +36,11 @@ INDEPENDENT_RUNTIME_PROFILES = {
 }
 ADOPTED_RE8CH_AUTHORITY = ("re8ch", "pg-re8ch")
 RE8CH_DATABASE_BINDING = ("re8ch-default", "re8ch-commerce-db-credentials", "re8ch_commerce")
+# Reviewed (tenant, instance) -> (namespace, Secret) projections. The empty Secret
+# and a Role naming only it must exist first; the provider cannot create either.
+TENANT_DATABASE_PROJECTIONS = {
+    ("re8ch", "compocv-db"): ("re8ch-compocv", "compocv-db"),
+}
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
 EXTENSIONS = {"citext", "pg_trgm", "pgcrypto", "uuid-ossp", "vector"}
 
@@ -433,6 +438,33 @@ def credential(kube: control.Kubernetes, tenant: str, uid: str, database: str, r
     return reference, password
 
 
+def project_tenant_credential(kube: control.Kubernetes, tenant: str, name: str, uid: str,
+                              database: str, role: str, password: str) -> bool:
+    """Fill the reviewed Secret of a tenant workload; report whether it is current."""
+    namespace, secret_name = TENANT_DATABASE_PROJECTIONS[(tenant, name)]
+    host, port = "pg-re8ch-primary.pigsty-external.svc.cluster.local", "5432"
+    values = {"username": role, "password": password, "host": host, "port": port, "database": database,
+              "uri": f"postgresql://{role}:{urllib.parse.quote(password, safe='')}@{host}:{port}/{database}"}
+    try:
+        current = kube.get("secrets", secret_name, namespace, "api/v1")
+        labels = current.get("metadata", {}).get("labels") or {}
+        if (labels.get("credentials.re8ch.com/provider") != "postgresql"
+                or labels.get("credentials.re8ch.com/tenant") != tenant
+                or labels.get("credentials.re8ch.com/type") != "tenant-database-projection"):
+            raise PermissionError("tenant database projection ownership does not match")
+        data = {key: base64.b64encode(value.encode()).decode() for key, value in values.items()}
+        if (labels.get("credentials.re8ch.com/instance") != uid
+                or any((current.get("data") or {}).get(key) != value for key, value in data.items())):
+            kube.patch("secrets", secret_name,
+                       {"metadata": {"labels": {"credentials.re8ch.com/instance": uid}}, "stringData": values},
+                       namespace, "api/v1")
+        return True
+    except (PermissionError, urllib.error.HTTPError) as exc:
+        # The database itself is healthy; do not mark the instance Failed.
+        LOG.warning("database credential projection for %s/%s is pending: %s", tenant, name, exc)
+        return False
+
+
 def catalog_runtime_credential(kube: control.Kubernetes, uid: str, rotation: str) -> tuple[str, str, str]:
     """Prepare Catalog material without publishing it before the database accepts it."""
     name = "postgresql-mcp-catalog-runtime"
@@ -651,6 +683,9 @@ def reconcile(kube: control.Kubernetes, instance: dict[str, Any], pigsty_factory
         if personal:
             used = pigsty.personal_usage(database, role)
             access.update(usageBytes=used, quotaBytes=1 << 30, connectionLimit=4, quotaExceeded=used >= 1 << 30)
+        if (tenant, name) in TENANT_DATABASE_PROJECTIONS:
+            access["projectionReady"] = project_tenant_credential(
+                kube, tenant, name, meta["uid"], database, role, password)
         status(kube, instance, "Ready", "TenantDatabaseReady", access)
     elif lifecycle == "Suspended":
         pigsty.login(role, False)
