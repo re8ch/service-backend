@@ -348,6 +348,7 @@ def test_installation_verifier_has_no_operator_or_issuance_rights():
     ('initial-agent-enrollment-access', ['supabase-tenant-agent-enrollment-v1']),
     ('initial-siren-preflight-access', ['billing-siren-preflight-v1']),
     ('initial-node-device-access', ['supabase-identity-node-device-v1']),
+    ('initial-sign-in-feedback-access', ['supabase-sign-in-feedback-rollback-v1', 'supabase-sign-in-feedback-v1']),
     ('initial-centurion-retire-access', ['supabase-centurion-retire-v1']),
     ('initial-agent-key-access', ['supabase-tenant-agent-key-v1']),
 ])
