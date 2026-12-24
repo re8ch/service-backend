@@ -12,7 +12,46 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const maxTenantPublicEndpoints = 5
+const (
+	// defaultTenantPublicEndpoints applies when tenant-control predates the
+	// per-tenant limit.
+	defaultTenantPublicEndpoints = 5
+	maxTenantPublicEndpoints     = 50
+)
+
+// tenantPublicEndpointLimit reads the reviewed quota from tenant-control.
+func tenantPublicEndpointLimit(ctx context.Context, tenant string) (int, error) {
+	response, err := controlRequest(ctx, tenant, "/v1/capabilities")
+	if err != nil {
+		return 0, err
+	}
+	if asString(response, "tenantRef") != tenant {
+		return 0, errors.New("tenant limit discovery returned an invalid scope")
+	}
+	raw, present := object(response["limits"])["maxPublicEndpoints"]
+	if !present {
+		return defaultTenantPublicEndpoints, nil
+	}
+	limit := exposureIntValue(raw)
+	if limit < 1 || limit > maxTenantPublicEndpoints {
+		return 0, errors.New("tenant public endpoint limit is invalid")
+	}
+	return limit, nil
+}
+
+// publishPublicEndpointLimit replaces the default in a capability listing.
+func publishPublicEndpointLimit(ctx context.Context, tenant string, state map[string]any) error {
+	limit, err := tenantPublicEndpointLimit(ctx, tenant)
+	if err != nil {
+		return err
+	}
+	for _, capability := range state["capabilities"].([]map[string]any) {
+		if capability["id"] == "exposure" {
+			capability["maxPublicEndpoints"] = limit
+		}
+	}
+	return nil
+}
 
 type exposureCreateInput struct {
 	Namespace  string `json:"namespace,omitempty" jsonschema:"Ready namespace owned by the authenticated tenant; defaults to the tenant default namespace"`
@@ -277,8 +316,12 @@ func (s *server) createExposure(ctx context.Context, id identity, input exposure
 		if err != nil {
 			return nil, err
 		}
-		if count >= maxTenantPublicEndpoints {
-			return nil, fmt.Errorf("managed exposure maxPublicEndpoints quota of %d exceeded", maxTenantPublicEndpoints)
+		limit, err := tenantPublicEndpointLimit(ctx, id.Tenant)
+		if err != nil {
+			return nil, err
+		}
+		if count >= limit {
+			return nil, fmt.Errorf("managed exposure maxPublicEndpoints quota of %d exceeded", limit)
 		}
 	} else {
 		return nil, errors.New(asString(existingResult, "stderr"))

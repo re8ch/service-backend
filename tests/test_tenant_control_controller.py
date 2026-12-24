@@ -144,7 +144,8 @@ def test_tenant_capability_route_requires_service_identity_and_active_tenant(mon
     request.headers = {**request.headers, "X-Tenant-Service-Token": "service-only"}
     controller.Handler.do_GET(request)
     assert request.response == (200, {"tenantRef": "re8ch", "grants": [
-        {"name": "storage", "consumableRef": "storage.volume.v1", "roleRef": "operator", "lifecycle": "Active"}]})
+        {"name": "storage", "consumableRef": "storage.volume.v1", "roleRef": "operator", "lifecycle": "Active"}],
+        "limits": {"maxPublicEndpoints": 5}})
     request.headers = {**request.headers, "X-Tenant-Ref": "other"}
     controller.Handler.do_GET(request)
     assert request.response[0] == 403
@@ -1171,3 +1172,45 @@ def test_kubernetes_request_negotiates_jwks_only(monkeypatch, path, expected):
 
     monkeypatch.setattr(controller.urllib.request, "urlopen", respond)
     assert kube.request("GET", path) == {"keys": []}
+
+
+def _tenant_with_exposure_policy(monkeypatch, name, policy, claims=()):
+    class PolicyKube:
+        def list(self, plural, *_):
+            if plural == "tenantresourceclaims":
+                return list(claims)
+            spec = {"lifecycle": "Active", "namespacePolicy": {}}
+            if policy is not None:
+                spec["exposurePolicy"] = policy
+            return [{"metadata": {"name": name}, "spec": spec}]
+    monkeypatch.setattr(controller, "KUBE", PolicyKube())
+
+
+@pytest.mark.parametrize("policy,expected", [(None, 5), ({}, 5), ({"maxPublicEndpoints": 1}, 1), ({"maxPublicEndpoints": 50}, 50)])
+def test_public_endpoint_limit_is_per_tenant_with_a_default(monkeypatch, policy, expected):
+    _tenant_with_exposure_policy(monkeypatch, "re8ch", policy)
+    assert controller.tenant_public_endpoint_limit("re8ch") == expected
+
+
+@pytest.mark.parametrize("value", [0, 51, True, "12", None])
+def test_invalid_public_endpoint_limit_fails_closed(monkeypatch, value):
+    _tenant_with_exposure_policy(monkeypatch, "re8ch", {"maxPublicEndpoints": value})
+    with pytest.raises(PermissionError, match="maxPublicEndpoints is invalid"):
+        controller.tenant_public_endpoint_limit("re8ch")
+
+
+def test_personal_organization_uses_its_class_public_endpoint_limit(monkeypatch):
+    _tenant_with_exposure_policy(monkeypatch, "personal-standard", {"maxPublicEndpoints": 2})
+    assert controller.tenant_public_endpoint_limit("personal-789281c2-4061-4e77-b9fd-39d7cec19a86") == 2
+
+
+def test_claim_quota_uses_the_tenant_public_endpoint_limit(monkeypatch):
+    parameters = {"replicas": 1, "exposure": {"enabled": True, "port": 8080},
+                  "resources": {"cpu": "100m", "memory": "128Mi", "ephemeralStorage": "1Gi"}}
+    claim = {"metadata": {"name": "one"}, "spec": {"tenantRef": "re8ch", "capability": "compute.workload.v1", "parameters": parameters}}
+    monkeypatch.setattr(controller, "runtime_namespace", lambda tenant: "re8ch-default")
+    _tenant_with_exposure_policy(monkeypatch, "re8ch", {"maxPublicEndpoints": 1}, [claim])
+    with pytest.raises(PermissionError, match="maxPublicEndpoints quota exceeded"):
+        controller.enforce_quota("re8ch", claim, "two")
+    _tenant_with_exposure_policy(monkeypatch, "re8ch", {"maxPublicEndpoints": 2}, [claim])
+    controller.enforce_quota("re8ch", claim, "two")

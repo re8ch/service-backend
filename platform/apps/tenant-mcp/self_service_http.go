@@ -63,6 +63,9 @@ func selfServiceCapabilities(ctx context.Context, id identity) (map[string]any, 
 		return nil, err
 	}
 	result := selfServiceCapabilitiesFromState(id, namespaces, grants)
+	if err := publishPublicEndpointLimit(ctx, id.Tenant, result); err != nil {
+		return nil, err
+	}
 	for _, capability := range result["capabilities"].([]map[string]any) {
 		if capability["id"] == "model-gateway" {
 			configured := modelGatewayConfigured(ctx, id.Tenant)
@@ -109,7 +112,7 @@ func selfServiceCapabilitiesFromState(id identity, namespaces map[string]any, gr
 			{"id": "runtime-observation", "kinds": []string{"Pod", "Event", "Endpoints", "ReplicaSet"}, "tools": observationTools, "canWrite": false},
 			{"id": "secret", "kinds": []string{"Secret"}, "writeOnly": true, "tools": []string{"tenant_secret_upsert", "tenant_secret_metadata_list", "tenant_secret_delete"}, "canWrite": canWrite && len(ready) > 0},
 			{"id": "database-credential", "kinds": []string{"databasecredential"}, "tools": []string{"tenant_kubernetes_get"}, "queryKind": "databasecredential", "metadataOnly": true, "databaseState": "per-binding", "requiredConsumable": "database.postgresql.shared.v1", "canRead": canReadDatabaseBindings, "canWrite": false},
-			{"id": "exposure", "kinds": []string{"Managed HTTPRoute"}, "gatewayOwnership": "platform", "hostnameSuffix": ".apps.re8ch.com", "maxPublicEndpoints": maxTenantPublicEndpoints, "requiredConsumable": "network.tenant.v1", "tools": []string{"tenant_exposure_create", "tenant_exposure_list", "tenant_exposure_get", "tenant_exposure_delete"}, "canWrite": canExpose},
+			{"id": "exposure", "kinds": []string{"Managed HTTPRoute"}, "gatewayOwnership": "platform", "hostnameSuffix": ".apps.re8ch.com", "maxPublicEndpoints": defaultTenantPublicEndpoints, "requiredConsumable": "network.tenant.v1", "tools": []string{"tenant_exposure_create", "tenant_exposure_list", "tenant_exposure_get", "tenant_exposure_delete"}, "canWrite": canExpose},
 		},
 	}
 	if collaborationEnabled() {
