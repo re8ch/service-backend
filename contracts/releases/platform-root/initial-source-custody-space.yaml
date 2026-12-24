@@ -1,0 +1,43 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-source-custody-space
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: tenant-infrastructure
+  source:
+    renderer: kustomize
+    revision: sha256:f082eb9dce0ff03bcd16c7f3430ef0dd9f15d70cc404c019419d00759282b652
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/source-custody-space.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-source-custody-space
+    resources:
+    - core/ConfigMap
+    - core/Namespace
+    objectNames:
+    - runtime-source-custody
+    - ssa-state-platform-root-initial-source-custody-space
+    allowClusterScoped: true
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:389d7a651b900d9d6ae357820fc8d16d3bedaa8ae8c1272b3bbd849a6ae8a278
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

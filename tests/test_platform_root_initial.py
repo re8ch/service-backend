@@ -21,7 +21,7 @@ def test_fixed_initial_profile_roundtrip(profile, tmp_path):
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-siren-writer-space','initial-siren-payment-guard','initial-siren-placement','initial-catalog-image-guard-r5','initial-catalog-image-guard','initial-pillars-identity','initial-personal-network','initial-personal-database','initial-receipt-namespace','initial-workload-executor-access','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-source-custody-space','initial-source-broker-access','initial-siren-writer-space','initial-siren-payment-guard','initial-siren-placement','initial-catalog-image-guard-r5','initial-catalog-image-guard','initial-pillars-identity','initial-personal-network','initial-personal-database','initial-receipt-namespace','initial-workload-executor-access','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -1281,6 +1281,48 @@ def test_writer_only_identity_and_space():
                        'automountServiceAccountToken':False}
     space, = [o for o in initial.objects(initial.WRITER_SPACE) if o['kind']!='ConfigMap']
     assert space['metadata']['labels']['pod-security.kubernetes.io/enforce']=='restricted'
+
+
+def test_source_broker_scope_is_custody_only(monkeypatch):
+    for profile in (initial.SOURCE_SPACE, initial.SOURCE_CUSTODY, initial.SOURCE_ACCESS):
+        assert profile in initial.CREATE_ONLY_PROFILES
+        assert not initial.contract(profile)['spec']['authorization']['forceConflictObjects']
+        assert initial.EXACT_APPROVALS[profile].endswith('/5843')
+    docs = {initial.object_identity(d): d for profile in (initial.SOURCE_CUSTODY, initial.SOURCE_ACCESS)
+            for d in initial.objects(profile)}
+    rbac = 'rbac.authorization.k8s.io/'
+    custody = rbac + 'Role/runtime-source-custody/'
+    assert docs[custody + 'runtime-source-broker']['rules'][0]['verbs'] == ['create', 'get', 'list', 'patch']
+    assert docs[custody + 'harbor-supply-chain']['rules'] == [
+        {'apiGroups': [''], 'resources': ['secrets'], 'verbs': ['get']}]
+    # Secret access never reaches the namespaces that hold App keys or other credentials.
+    assert {d['metadata'].get('namespace') for d in docs.values() for r in d.get('rules', [])
+            if 'secrets' in r['resources']} == {'runtime-source-custody'}
+    release = docs[rbac + 'Role/tenant-infrastructure/agent-runtime-exact-runtime-source-broker']
+    assert all(r.get('resourceNames') for r in release['rules'])
+    review = docs[rbac + 'ClusterRole/_/runtime-source-broker-token-review']
+    assert review['rules'] == [{'apiGroups': ['authentication.k8s.io'], 'resources': ['tokenreviews'],
+                                'verbs': ['create']}]
+    changed = [d for d in initial.objects(initial.SOURCE_CUSTODY) if d['kind'] != 'ConfigMap']
+    changed[-1]['metadata']['labels'] = {'unexpected': 'label'}
+    monkeypatch.setattr(initial.yaml, 'safe_load_all', lambda _: changed)
+    with pytest.raises(ValueError, match='reviewed scope'):
+        initial.objects(initial.SOURCE_CUSTODY)
+
+
+def test_source_custody_access_requires_established_custody_namespace(monkeypatch):
+    checked = []
+    def missing(executor, profile):
+        checked.append(profile)
+        raise ValueError('custody namespace missing')
+    monkeypatch.setattr(initial, 'readback', missing)
+    executor = object.__new__(initial.Executor)
+    executor.initial_profile = initial.SOURCE_CUSTODY
+    items = initial.objects(initial.SOURCE_CUSTODY)
+    executor.create_only_expected = {initial.object_identity(d): d for d in items}
+    with pytest.raises(ValueError, match='namespace missing'):
+        executor.create_exact_seed(items, 're8ch-release/platform-root-' + initial.SOURCE_CUSTODY, True, None, False)
+    assert checked == [initial.SOURCE_SPACE]
 
 
 def test_siren_provider_identity(tmp_path, monkeypatch):
