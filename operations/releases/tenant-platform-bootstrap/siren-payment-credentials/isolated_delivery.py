@@ -45,6 +45,37 @@ def _claims(token):
     return claims
 
 
+def _versions(target, inputs):
+    if set(inputs) != {"SIREN_" + key for key in writer.KEYS[target]}:
+        raise ValueError()
+    if any(type(v) is not bytes or not 0 < len(v) <= 4096 or v.strip() != v or b"\0" in v
+           for v in inputs.values()):
+        raise ValueError()
+    return {name: hashlib.sha256(value).hexdigest() for name, value in inputs.items()}
+
+
+def approval_request(*, oidc, inputs, target, uid, resource_version, admission_ready, exclusive_identity):
+    """Build private unsigned bytes from platform observations. Never log the result."""
+    raw = writer.PROFILE.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != writer.PROFILE_DIGEST or exclusive_identity is not True:
+        raise ValueError()
+    trigger = json.loads(raw)["trigger"]
+    claims = _claims(oidc)
+    now = int(time.time())
+    grant = dict(receipt=str(uuid.uuid4()), authority="bounded-cloud-ssa",
+                 identity="siren-payment-credential-writer", profile=writer.PROFILE_DIGEST,
+                 cluster="re8ch", namespace="payments", target=target, uid=uid,
+                 resource_version=resource_version, admission_ready=admission_ready,
+                 exclusive_identity=exclusive_identity, revision=claims["sha"],
+                 run_id=claims["run_id"], run_attempt=claims["run_attempt"],
+                 source=trigger["repository"] + "/" + trigger["environment"],
+                 issued=now, expires=min(now + 300, claims["exp"]))
+    if not writer._approved(dict(grant, claims=claims), trigger, now):
+        raise ValueError()
+    grant["versions"] = _versions(target, inputs)
+    return json.dumps(grant, sort_keys=True, separators=(",", ":")).encode()
+
+
 def _spend(receipt):
     # Pre-provisioned durable ledger shared by every attempt, never a per-job file.
     db = sqlite3.connect(LEDGER.as_uri() + "?mode=rw", uri=True, timeout=1)
@@ -74,13 +105,8 @@ class _Custody:
                 or not all(type(grant[k]) is int for k in ("issued", "expires"))
                 or not writer._approved(grant, trigger, time.time())):
             raise ValueError()
-        names = {"SIREN_" + key for key in writer.KEYS[grant["target"]]}
-        if set(self.inputs) != names or set(grant["versions"]) != names:
+        if grant["versions"] != _versions(grant["target"], self.inputs):
             raise ValueError()
-        for name, value in self.inputs.items():
-            if (type(value) is not bytes or not 0 < len(value) <= 4096 or value.strip() != value
-                    or b"\0" in value or grant["versions"][name] != hashlib.sha256(value).hexdigest()):
-                raise ValueError()
         _spend(receipt_id)
         self.spent = receipt_id
         return grant

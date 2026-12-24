@@ -52,7 +52,7 @@ def custody(tmp_path, monkeypatch):
     conn = transport.return_value.__enter__.return_value
     conn.getresponse.return_value.__enter__.return_value.status = 200
 
-    def submit(*, change_grant=None, change_claims=None, tamper=None):
+    def submit(*, change_grant=None, change_claims=None, tamper=None, prepare=None):
         header = encode(b'{"alg":"RS256","kid":"fixture"}')
         body = encode(json.dumps({**claims, **(change_claims or {})}).encode())
         token = header + "." + body
@@ -62,6 +62,17 @@ def custody(tmp_path, monkeypatch):
         signed = json.dumps({**grant, "versions": versions, **(change_grant or {})}).encode()
         args = dict(inputs=inputs, signed=signed, signature=authority.sign(signed),
                     oidc=token + "." + encode(signature))
+        if prepare is not None:
+            observations = {k: grant[k] for k in ("target", "uid", "resource_version",
+                                                   "admission_ready", "exclusive_identity")}
+            signed = adapter.approval_request(oidc=args["oidc"], inputs=inputs,
+                                              **{**observations, **prepare})
+            assert b"synthetic" not in signed and b"claims" not in signed
+            request = json.loads(signed)
+            assert request["expires"] <= min(request["issued"] + 300, claims["exp"])
+            assert not conn.request.called
+            return adapter.deliver(request["receipt"], inputs=inputs, oidc=args["oidc"],
+                                   signed=signed, signature=authority.sign(signed))
         if tamper:
             tamper(args)
         return adapter.deliver(receipt, **args)
@@ -110,4 +121,20 @@ def test_missing_ledger_and_uncertain_response(custody):
     conn.request.side_effect = TimeoutError()
     assert submit() == "unknown"
     assert submit() == "rejected"
+    assert conn.request.call_count == 1
+
+
+@pytest.mark.parametrize("target", ["siren-paypal-live", "siren-stripe-live"])
+def test_private_request_requires_verified_observations(custody, target):
+    submit, conn, adapter, grant = custody
+    grant["target"] = target
+    for change in ({"admission_ready": False}, {"exclusive_identity": False},
+                   {"resource_version": "0"}, {"uid": "invalid"}):
+        with pytest.raises(ValueError):
+            submit(prepare=change)
+    with pytest.raises(ValueError):
+        submit(prepare={}, change_claims={"ref": "refs/heads/dev"})
+    with pytest.raises(ValueError):
+        submit(prepare={}, change_claims={"exp": 1})
+    assert submit(prepare={}) == "accepted"
     assert conn.request.call_count == 1

@@ -122,3 +122,11 @@ and status. `accepted` means HTTP 200 for that update, without evidence of
 application readiness. On `unknown` reconcile through the platform owner
 before a fresh approval. Never replay a spent receipt. An object conflict or
 `rejected` requires a new reviewed attempt. No automatic retries or rollback.
+
+Inside the isolated custodian, call isolated_delivery.approval_request with the
+verified live target UID and resource version, admission and identity observations,
+and the supplier token and inputs. Never accept observations from the supplier.
+Keep the returned unsigned bytes in memory for independent review. The signer
+must check the observations independently. Return the signature over those exact
+bytes and use their receipt for deliver. A request cannot spend a receipt or
+authorize access. Discard expired requests and recheck the target before retrying.
