@@ -1279,3 +1279,43 @@ def test_writer_only_identity_and_space():
                        'automountServiceAccountToken':False}
     space, = [o for o in initial.objects(initial.WRITER_SPACE) if o['kind']!='ConfigMap']
     assert space['metadata']['labels']['pod-security.kubernetes.io/enforce']=='restricted'
+
+
+def test_siren_provider_identity(tmp_path, monkeypatch):
+    profile = initial.SIREN_PROVIDER
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/5806'
+    inventory = initial.objects(profile)
+    assert len(inventory) == 2
+    assert next(obj for obj in inventory if obj['kind'] == 'ServiceAccount') == {
+        'apiVersion': 'v1', 'kind': 'ServiceAccount', 'automountServiceAccountToken': False,
+        'metadata': {'name': 'ops-lens-siren-provider', 'namespace': 'observability-system'}}
+    assert next(obj for obj in inventory if obj['kind'] == 'ConfigMap')['metadata']['name'] == (
+        'ssa-state-platform-root-initial-siren-provider')
+    path = Path('operations/releases/platform-root-seed/siren-provider.yaml')
+    (tmp_path / path).parent.mkdir(parents=True)
+    monkeypatch.setattr(initial, 'ROOT', tmp_path)
+    for mutation in ('automountServiceAccountToken: true', 'secrets: [{name: injected}]'):
+        (tmp_path / path).write_text((ROOT / path).read_text().replace('automountServiceAccountToken: false', mutation))
+        with pytest.raises(ValueError, match='exact Siren provider'):
+            initial.objects(profile)
+
+
+@pytest.mark.parametrize('scope', ['rolebindings', 'clusterrolebindings'])
+def test_provider_rejects_prebound_subjects(scope):
+    data = {'items': []}
+    executor = SimpleNamespace(command=lambda args: SimpleNamespace(
+        stdout=json.dumps(data if args[2].split('.')[0] == scope else {'items': []})))
+    initial.require_unbound_provider(executor)
+    data['metadata'] = {'continue': 'more'}
+    with pytest.raises(ValueError, match='incomplete'):
+        initial.require_unbound_provider(executor)
+    data.clear()
+    for subject in [
+        {'kind': 'ServiceAccount', 'name': 'ops-lens-siren-provider', 'namespace': 'observability-system'},
+        {'kind': 'User', 'name': 'system:serviceaccount:observability-system:ops-lens-siren-provider'},
+        {'kind': 'Group', 'name': 'system:serviceaccounts:observability-system'},
+    ]:
+        data['items'] = [{'metadata': {}, 'subjects': [subject]}]
+        with pytest.raises(ValueError, match='must remain unbound'):
+            initial.require_unbound_provider(executor)
