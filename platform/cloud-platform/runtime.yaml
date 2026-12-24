@@ -150,7 +150,7 @@ kind: Deployment
 metadata: {name: re8ch-ssh-broker, namespace: ai-operations}
 spec:
   replicas: 1
-  strategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
+  strategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 1, maxSurge: 0}}
   selector: {matchLabels: {app: re8ch-ssh-broker}}
   template:
     metadata: {labels: {app: re8ch-ssh-broker, app.kubernetes.io/component: ssh-control-plane}}
@@ -166,6 +166,7 @@ spec:
             nodeSelectorTerms:
               - matchExpressions:
                   - {key: scheduling.re8ch.com/service-plane, operator: In, values: [core]}
+                  - {key: scheduling.re8ch.com/pool-service-core-local, operator: In, values: ["true"]}
         podAntiAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
             - weight: 100

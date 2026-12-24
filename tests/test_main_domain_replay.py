@@ -156,7 +156,8 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
                 'gateway.networking.k8s.io/HTTPRoute/comfy-agent/agent-rendering',
             ]
         if path.stem == 'main-tenant-runtime-ai-operations':
-            expected_objects.append('core/ConfigMap/ai-operations/cloud-cluster-bindings')
+            expected_objects += ['core/ConfigMap/ai-operations/cloud-cluster-bindings',
+                                 'apps/Deployment/ai-operations/re8ch-ssh-broker']
         if path.stem == 'main-tenant-runtime-platform-bootstrap-admission':
             expected_objects.append(
                 'admissionregistration.k8s.io/ValidatingAdmissionPolicyBinding/_/github-tenant-platform-bootstrap')
@@ -195,7 +196,8 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
                     '--force-object', 'gateway.networking.k8s.io/HTTPRoute/comfy-agent/agent-rendering',
                 ]
             if release == 'main-tenant-runtime-ai-operations':
-                expected_args += ['--force-object', 'core/ConfigMap/ai-operations/cloud-cluster-bindings']
+                expected_args += ['--force-object', 'core/ConfigMap/ai-operations/cloud-cluster-bindings',
+                                  '--force-object', 'apps/Deployment/ai-operations/re8ch-ssh-broker']
             if release == 'main-tenant-runtime-platform-bootstrap-admission':
                 expected_args += [
                     '--force-object',

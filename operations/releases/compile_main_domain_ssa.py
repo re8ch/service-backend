@@ -296,8 +296,10 @@ def compile_outputs() -> dict[Path, str]:
                 contract["spec"]["authorization"]["forceConflictObjects"].append(
                     "core/ConfigMap/headlamp/headlamp-public-edge-v033-mb4t89f2c6")
             if name == "main-tenant-runtime-ai-operations":
-                contract["spec"]["authorization"]["forceConflictObjects"].append(
-                    "core/ConfigMap/ai-operations/cloud-cluster-bindings")
+                contract["spec"]["authorization"]["forceConflictObjects"].extend([
+                    "core/ConfigMap/ai-operations/cloud-cluster-bindings",
+                    "apps/Deployment/ai-operations/re8ch-ssh-broker",
+                ])
             if name == "main-operations-ui-comfy-agent":
                 contract["spec"]["authorization"]["forceConflictObjects"].extend([
                     "apps/Deployment/comfy-agent/comfyui-agent-r640",
