@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   observe:
-    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -44,6 +44,7 @@ jobs:
           POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_PERSONAL_API_KEY }}
           POSTHOG_TIMEOUT: "90"
         run: |
+          test -f operations/biziops/observe.py || { echo "::error::operations/biziops/observe.py missing from checkout"; exit 1; }
           python operations/biziops/observe.py \
             --output "$RUNNER_TEMP/biziops-observation.json" \
             --summary "$RUNNER_TEMP/biziops-summary.md"
