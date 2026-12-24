@@ -1291,7 +1291,7 @@ def siren_settlement_dependencies(executor):
     return bindings
 
 
-def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor):
+def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor,*,recover_empty=False):
     if (profile not in PROFILES or not re.fullmatch('sha256:[0-9a-f]{64}',oci_digest)
             or approval_ref!=(EXACT_APPROVALS[profile] if profile in EXACT_APPROVALS else 'issue://re8ch/service-backend/4480' if profile==CUSTOMER_ARTIFACT_PROFILE else 'issue://re8ch/service-backend/4471' if profile==ACTIVATION_PROFILE else 'issue://re8ch/service-backend/4472' if profile=='initial-agent-town-immutable-oidc-subject' else 'issue://re8ch/service-backend/4468' if profile in WORKER_PROFILES else 'issue://re8ch/service-backend/4462' if profile==ROUTE_PROFILE else 'issue://re8ch/service-backend/4459' if profile in AUTH_PROFILES else 'issue://re8ch/service-backend/3797' if profile=='initial-user-hub-access' else 'issue://re8ch/service-backend/4140')
             or not re.fullmatch(r'audit://[A-Za-z0-9/_:-]+',ownership_ref)):
@@ -1313,7 +1313,7 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
         receipts.preflight(executor, ownership_ref)
     if profile == PAYMENT_TARGETS:
         readback(executor, 'initial-siren-payment-guard')
-    if profile in CREATE_ONLY_PROFILES:
+    if profile in CREATE_ONLY_PROFILES and not (profile == PAYMENT_TARGETS and recover_empty):
         for item in objects(profile):
             if executor.command(['kubectl', 'get', '-f', '-', '--ignore-not-found', '-o', 'name' if profile == PAYMENT_TARGETS else 'json'],
                                 json.dumps(item)).stdout.strip():
@@ -1828,14 +1828,17 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
 def finalization(profile, oci_digest, revision, publisher_run, approval_ref, ownership_ref,
                  artifact, executor_revision, recovery_hash=None, *, executor=None):
     """Finalize only a proved complete first apply; never reapply desired objects."""
-    if profile != 'initial-agent-town-codex-access':
+    empty = profile == PAYMENT_TARGETS
+    if empty:
+        import siren_empty_recovery as repair
+    elif profile != 'initial-agent-town-codex-access':
         raise ValueError('finalization is limited to the reviewed Codex bootstrap')
     os.environ['KUBECONFIG']=KUBECONFIG
     os.environ.pop('EXECUTOR_AUDIENCE',None)
     verified_source(executor_revision,publisher_run)
     executor=executor or Executor()
     executor.initial_profile=profile
-    plan=prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor)
+    plan=prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor,**({"recover_empty":True} if empty else {}))
     root=STATE_ROOT/profile
     with (STATE_ROOT/'native-owner.lock').open('a+') as lock:
         fcntl.flock(lock.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -1895,13 +1898,22 @@ def finalization(profile, oci_digest, revision, publisher_run, approval_ref, own
              'metadata':{'name':r['name'],**({'namespace':r['namespace']} if 'namespace' in r else {})}}):r.get('uid') for r in refs}
         if len(refs)!=len(inventory) or set(uids)!=set(inventory) or any(not isinstance(u,str) or not u for u in uids.values()):
             raise ValueError('complete recorded object UID inventory required')
-        evidence=readback(executor,profile,uids)
+        if empty:
+            if plan['planHash'] != repair.PLAN or operation['operationId'] != repair.OPERATION or archived.exists():
+                raise ValueError('only the original in-flight empty target operation is recoverable')
+            readback(executor,'initial-siren-payment-guard')
+            require_unbound_siren_role(executor)
+            evidence=repair.check(executor,uids)
+        else:
+            evidence=readback(executor,profile,uids)
         state_name=state_configmap_name(release)
         live=json.loads(executor.command(['kubectl','get','configmap',state_name,'-n',namespace,'-o','json']).stdout)
         if live['metadata'].get('uid') != uids['core/ConfigMap/'+namespace+'/'+state_name] or not live['metadata'].get('resourceVersion'):
             raise ValueError('finalization state object was replaced')
         existing=live.get('data',{})
-        bindings={EXISTING_TARGETS[profile][0]:getattr(executor,EXISTING_TARGETS[profile][1])}
+        if empty:
+            repair.verify(live,repair.STATE)
+        bindings={} if empty else {EXISTING_TARGETS[profile][0]:getattr(executor,EXISTING_TARGETS[profile][1])}
         accepted=json.loads(existing.get('accepted-state.json','null'))
         if accepted is not None and (accepted!=state or json.loads(existing.get('last-result.json','null'))!=result
                 or json.loads(existing.get('initial-existing-objects.json','null'))!=bindings):
@@ -1914,11 +1926,18 @@ def finalization(profile, oci_digest, revision, publisher_run, approval_ref, own
                   'objects':evidence,'stateUID':live['metadata']['uid'],'stateResourceVersion':live['metadata']['resourceVersion'],
                   'alreadyPersisted':accepted is not None,'mutation':'accepted-state-only',
                   'consumerVerified':False,'runtimeHealthVerified':False}
+        if empty:
+            recovery['mutation']='remove-two-delivery-annotations-and-finalize-empty-targets'
         recovery['planHash']=digest(canonical(recovery))
         if recovery_hash is None:
             return recovery
         if recovery_hash != recovery['planHash']:
             raise ValueError('finalization requires the exact current recovery plan hash')
+        if empty:
+            readback(executor,'initial-siren-payment-guard')
+            require_unbound_siren_role(executor)
+            repair.check(executor,uids,apply=True)
+            readback(executor,profile,uids)
         # Preserve all admission and original operation files. Only this release's
         # state envelope can be patched, guarded by the observed UID and version.
         if accepted is None:
@@ -1931,14 +1950,15 @@ def finalization(profile, oci_digest, revision, publisher_run, approval_ref, own
             payload.setdefault('metadata',{})['uid']=live['metadata']['uid']
             payload['metadata']['resourceVersion']=live['metadata']['resourceVersion']
             payload['data']['accepted-state.json']=json.dumps(state,sort_keys=True,separators=(',',':'))
-            payload['data']['initial-existing-objects.json']=json.dumps(bindings,sort_keys=True)
+            if not empty:
+                payload['data']['initial-existing-objects.json']=json.dumps(bindings,sort_keys=True)
             atomic_json(patch,payload)
             executor.command(['kubectl','patch','configmap',state_name,'-n',namespace,'--type=merge','--patch-file',str(patch)])
         confirmed=json.loads(executor.command(['kubectl','get','configmap',state_name,'-n',namespace,'-o','json']).stdout)
         if (confirmed['metadata']['uid']!=live['metadata']['uid']
                 or json.loads(confirmed.get('data',{}).get('accepted-state.json','null'))!=state
                 or json.loads(confirmed.get('data',{}).get('last-result.json','null'))!=result
-                or json.loads(confirmed.get('data',{}).get('initial-existing-objects.json','null'))!=bindings):
+                or json.loads(confirmed.get('data',{}).get('initial-existing-objects.json','{}' if empty else 'null'))!=bindings):
             raise ValueError('finalization durable readback differs')
         receipt={**recovery,'outcome':'finalized','ownershipReturnRequired':True}
         atomic_json(root/'finalization-receipt.json',receipt)
