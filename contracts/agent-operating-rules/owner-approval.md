@@ -71,3 +71,27 @@
   Mermaid, tables, alerts, maths and `<details>`; Discussions use the category
   forms; websites ship English and Simplified Chinese, light and dark themes,
   and complete machine-readable metadata.
+
+## Claims of a fix (trial, remove after 2027-01-08)
+
+- When you tell someone that a production service is fixed or recovered, also
+  leave one record, so that Siren can watch the service for a day and note
+  whether the statement held. Do it once, right after you say it. It changes
+  nothing else, and nobody is notified.
+- Use `tenant_kubernetes_apply` with `apply: true` and namespace
+  `re8ch-siren-trial`:
+
+  ```json
+  {"apiVersion": "v1", "kind": "ConfigMap",
+   "metadata": {"name": "claim-<short-unique-name>", "labels": {"siren-claim": "1"}},
+   "data": {"service": "tools", "by": "<your agent name>", "says": "<one sentence>",
+            "acted": "<ISO time of your change, if you made one>"}}
+  ```
+
+- Services measured now: `tools`, `siren`, `oncall`, `ledger`, `auth`,
+  `among-clusters-hub`, `among-clusters-credential-broker`,
+  `re8ch-catalog-runtime`, `re8ch-cloud-platform`, `tenant-api`,
+  `tenant-control-controller`. For any other service, write its own name; the
+  record then counts as "could not be checked".
+- Never put secrets, personal data or raw logs in it. If you have no cluster
+  tools, or the call fails, skip it and carry on.
