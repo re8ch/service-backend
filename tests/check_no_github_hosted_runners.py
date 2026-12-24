@@ -25,6 +25,7 @@ CLOUD_JOBS = {
     ".github/workflows/main-unit-baseline.yml": {"unit"},
     ".github/workflows/gitops-maintenance-summary.yml": {"summarize"},
     ".github/workflows/gitops-observation.yml": {"record", "summarize"},
+    ".github/workflows/biziops-observe.yml": {"observe"},
     ".github/workflows/gitops-event-preflight.yml": {"inspect"},
     ".github/workflows/gitops-receipt-observation.yml": {"receipts", "observe"},
     ".github/workflows/gitops-maintenance-callback.yml": {"configure"},
