@@ -73,6 +73,7 @@ def test_ssh_credentials_are_isolated_in_the_independent_broker():
     assert broker["dnsPolicy"] == "ClusterFirstWithHostNet"
     expressions = broker["affinity"]["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"][0]["matchExpressions"]
     assert {"key": "scheduling.re8ch.com/service-plane", "operator": "In", "values": ["core"]} in expressions
+    assert {"key": "scheduling.re8ch.com/pool-service-core-local", "operator": "In", "values": ["true"]} in expressions
     assert not any(item["key"] == "kubernetes.io/hostname" for item in expressions)
     env = {item["name"]: item for item in broker["containers"][0]["env"]}
     assert env["SSH_ROUTE_OVERRIDES"]["value"] == '{"amdwsl-zt":"172.31.92.2"}'
