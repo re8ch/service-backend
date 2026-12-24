@@ -255,7 +255,7 @@ def test_cubesandbox_provider_contract_requires_immutable_bounded_runtime():
 
 def test_agent_provider_classes_are_explicitly_multi_instance():
     assert controller.MULTI_INSTANCE_PROVIDER_CLASSES == {
-        "ai.model-gateway.v1", "collaboration.stalwart.v1", "sandbox.runtime.v1",
+        "ai.model-gateway.v1", "collaboration.stalwart.v1", "database.postgresql.shared.v1", "sandbox.runtime.v1",
     }
     assert controller.MULTI_INSTANCE_PROVIDER_CLASSES < controller.PROVIDER_SERVICE_CLASSES
 
@@ -339,6 +339,53 @@ def test_harbor_allows_distinct_projects_but_rejects_duplicate_active_project(mo
     assert request.response[0] == 403
     assert request.response[1]["error"] == "one active Harbor Registry instance per tenant and project is allowed"
     assert duplicate.created is None
+
+
+@pytest.mark.parametrize("tenant,status", [
+    ("re8ch", 202),
+    ("personal-11111111-1111-4111-8111-111111111111", 403),
+])
+def test_second_postgresql_instance_is_allowed_for_organizations_only(monkeypatch, tenant, status):
+    service_class = "database.postgresql.shared.v1"
+
+    class ProviderKube:
+        created = None
+
+        def list(self, plural, namespace=None):
+            assert plural == "tenantserviceinstances"
+            return [{"metadata": {"name": "ledger-books"},
+                     "spec": {"tenantRef": tenant, "serviceClass": service_class},
+                     "status": {"phase": "Ready"}}]
+
+        def create(self, plural, value, namespace):
+            self.created = value
+            return value
+
+        def patch_status(self, *_args):
+            return None
+
+    kube = ProviderKube()
+    monkeypatch.setattr(controller, "KUBE", kube)
+    monkeypatch.setattr(controller, "CLAIM_SERVICE_TOKEN", "test-token")
+    monkeypatch.setattr(controller, "runtime_namespace", lambda _tenant: "tenant-default")
+    monkeypatch.setattr(controller, "require_tenant_grant", lambda *_args: None)
+    raw = json.dumps({"name": "compocv-db", "spec": {"serviceClass": service_class, "planRef": "standard",
+                      "parameters": {"storageGiB": 1, "connectionClass": "small"}},
+                      "idempotencyKey": "compocv-db-5822"}).encode()
+
+    class Request:
+        path = "/v1/services"
+        headers = {"X-Tenant-Caller": "tenant", "X-Tenant-Ref": tenant,
+                   "X-Tenant-Service-Token": "test-token", "Content-Length": str(len(raw))}
+        rfile = io.BytesIO(raw)
+
+        def send_json(self, code, value):
+            self.response = (code, value)
+
+    request = Request()
+    controller.Handler.do_POST(request)
+    assert request.response[0] == status
+    assert (kube.created is not None) == (status == 202)
 
 
 def test_github_enterprise_governance_is_admin_only_parameterless_singleton():
