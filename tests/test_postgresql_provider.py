@@ -441,3 +441,56 @@ def test_tenant_database_lifecycle_without_superuser(tmp_path):
 def test_tenant_database_sql_needs_no_superuser_attributes():
     source = inspect.getsource(provider.Pigsty.ensure)
     assert not any(word in source for word in ("NOSUPERUSER", "NOCREATEDB", "NOCREATEROLE", "NOREPLICATION"))
+
+
+def test_reconcile_loop_survives_a_failed_pass(monkeypatch):
+    class Stop(BaseException):
+        pass
+
+    passes = []
+
+    def run_once(_kube):
+        passes.append(1)
+        if len(passes) == 1:
+            raise RuntimeError("Kubernetes API remained unavailable after retries")
+
+    def sleep(_seconds):
+        if len(passes) == 2:
+            raise Stop
+
+    monkeypatch.setattr(provider, "run_once", run_once)
+    monkeypatch.setattr(provider.time, "sleep", sleep)
+    monkeypatch.setattr(provider, "LAST_PASS", 0)
+    try:
+        provider._loop(None)
+    except Stop:
+        pass
+    assert len(passes) == 2
+    assert provider.LAST_PASS > 0
+
+
+def test_liveness_fails_only_when_the_loop_is_stale(monkeypatch):
+    class Request:
+        def __init__(self, path):
+            self.path, self.code = path, None
+
+        def send_response(self, code):
+            self.code = code
+
+        def send_error(self, code, _message=None):
+            self.code = code
+
+        def end_headers(self):
+            pass
+
+    def probe(path):
+        request = Request(path)
+        provider.Handler.do_GET(request)
+        return request.code
+
+    now = provider.time.monotonic()
+    monkeypatch.setattr(provider, "LAST_PASS", now)
+    assert probe("/livez") == 200
+    monkeypatch.setattr(provider, "LAST_PASS", now - provider.LOOP_STALE_SECONDS - 1)
+    assert probe("/livez") == 503
+    assert probe("/readyz") == 200
