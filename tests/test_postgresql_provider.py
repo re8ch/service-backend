@@ -443,6 +443,72 @@ def test_tenant_database_sql_needs_no_superuser_attributes():
     assert not any(word in source for word in ("NOSUPERUSER", "NOCREATEDB", "NOCREATEROLE", "NOREPLICATION"))
 
 
+class ProjectionKube:
+    def __init__(self, labels=None, denied=False):
+        self.target = None if labels is None else {"metadata": {"labels": dict(labels)}}
+        self.denied, self.patches, self.status = denied, 0, None
+        self.broker = FakeKube()
+
+    def get(self, plural, name, namespace=None, api=None):
+        if namespace == "credential-broker":
+            return self.broker.get(plural, name, namespace, api)
+        assert (plural, name, namespace) == ("secrets", "compocv-db", "re8ch-compocv")
+        if self.denied or self.target is None:
+            raise urllib.error.HTTPError("https://kube", 403 if self.denied else 404, "refused", {}, None)
+        return self.target
+
+    def create(self, plural, value, namespace=None, api=None):
+        return self.broker.create(plural, value, namespace, api)
+
+    def patch(self, plural, name, value, namespace=None, api=None):
+        assert (plural, name, namespace) == ("secrets", "compocv-db", "re8ch-compocv")
+        self.patches += 1
+        self.target["metadata"]["labels"].update(value["metadata"]["labels"])
+        self.target["data"] = {key: base64.b64encode(item.encode()).decode() for key, item in value["stringData"].items()}
+
+    def patch_status(self, plural, name, value, namespace=None):
+        self.status = value
+
+
+PROJECTION_LABELS = {"credentials.re8ch.com/provider": "postgresql", "credentials.re8ch.com/tenant": "re8ch",
+                     "credentials.re8ch.com/type": "tenant-database-projection"}
+
+
+def reviewed_database(name="compocv-db"):
+    return {"metadata": {"name": name, "namespace": "re8ch-default", "uid": "uid-compocv", "generation": 1,
+                         "labels": {"tenancy.re8ch.com/tenant": "re8ch"}},
+            "spec": {"tenantRef": "re8ch", "serviceClass": provider.SERVICE_CLASS, "lifecycle": "Requested",
+                     "parameters": {"storageGiB": 5}}}
+
+
+def test_reviewed_database_credential_reaches_its_workload_once():
+    kube = ProjectionKube(PROJECTION_LABELS)
+    provider.reconcile(kube, reviewed_database(), FakePigsty)
+    provider.reconcile(kube, reviewed_database(), FakePigsty)
+    data = {key: base64.b64decode(value).decode() for key, value in kube.target["data"].items()}
+    assert set(data) == {"username", "password", "host", "port", "database", "uri"}
+    uri = provider.urllib.parse.urlsplit(data["uri"])
+    assert (uri.username, provider.urllib.parse.unquote(uri.password), uri.hostname, str(uri.port), uri.path) == (
+        data["username"], data["password"], data["host"], data["port"], "/" + data["database"])
+    assert kube.patches == 1
+    assert kube.status["phase"] == "Ready" and kube.status["access"]["projectionReady"] is True
+    assert data["password"] not in json.dumps(kube.status)
+
+
+def test_projection_never_takes_over_a_secret_or_fails_the_database():
+    for kube in (ProjectionKube(), ProjectionKube(denied=True), ProjectionKube({}),
+                 ProjectionKube(PROJECTION_LABELS | {"credentials.re8ch.com/tenant": "other"})):
+        provider.reconcile(kube, reviewed_database(), FakePigsty)
+        assert kube.patches == 0
+        assert kube.status["phase"] == "Ready" and kube.status["access"]["projectionReady"] is False
+
+
+def test_unreviewed_database_is_not_projected():
+    kube = ProjectionKube(PROJECTION_LABELS)
+    provider.reconcile(kube, reviewed_database("other-db"), FakePigsty)
+    assert kube.patches == 0 and "projectionReady" not in kube.status["access"]
+
+
 def test_reconcile_loop_survives_a_failed_pass(monkeypatch):
     class Stop(BaseException):
         pass

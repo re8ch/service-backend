@@ -31,3 +31,13 @@ remains only in the `credential-broker` Secret.
 Tenant lifecycle remains `service_instance_plan/create/suspend/resume/delete`.
 The provider watches the resulting `TenantServiceInstance` resources; callers
 do not receive a raw SQL, Pigsty, Secret, or Kubernetes execution surface.
+
+## Workload credentials
+
+`TENANT_DATABASE_PROJECTIONS` lists the reviewed tenant databases whose owner
+login is copied from `credential-broker` into one Secret in the consuming
+namespace. The provider only fills an existing Secret that carries the
+`credentials.re8ch.com/provider`, `tenant` and `type=tenant-database-projection`
+labels, and needs a Role in that namespace limited to that Secret name with
+`get` and `patch`. Until both exist the database stays `Ready` and its status
+shows `projectionReady: false`.
