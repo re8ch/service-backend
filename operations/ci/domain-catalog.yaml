@@ -123,6 +123,7 @@ domains:
       - operations/github-policy-reviewer/**
       - operations/github-agent-merge/**
       - operations/github-presence/**
+      - operations/portfolio-registry/**
       - contracts/agent-operating-rules/**
       - operations/github-environment-gates/**
       - clusters/re8ch/components/gitops-events/**

@@ -33,6 +33,7 @@ CLOUD_JOBS = {
     ".github/workflows/node-contract-observer.yml": {"flux", "diagnostics-e2e", "diagnostics", "diagnostics-retention"},
     ".github/workflows/github-diagnostics.yml": {"query"},
     ".github/workflows/github-presence.yml": {"presence"},
+    ".github/workflows/portfolio-registry-sync.yml": {"sync"},
     ".github/workflows/ci.yml": {
         "impact", "contract", "k6-contracts", "schema", "unit", "render",
         "secret-scan", "dependency-review", "supply-chain", "policy",
