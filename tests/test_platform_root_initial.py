@@ -1310,6 +1310,19 @@ def test_source_broker_scope_is_custody_only(monkeypatch):
         initial.objects(initial.SOURCE_CUSTODY)
 
 
+def test_source_entry_scope_is_the_brokers_own_entry():
+    profile = initial.SOURCE_ENTRY
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert not initial.contract(profile)['spec']['authorization']['forceConflictObjects']
+    assert initial.EXACT_APPROVALS[profile].endswith('/5851')
+    role = next(d for d in initial.objects(profile) if d['kind'] == 'Role')
+    assert {r for rule in role['rules'] for r in rule['resources']} == {
+        'httproutes', 'ingresses', 'ciliumnetworkpolicies'}
+    for rule in role['rules']:
+        assert rule['resourceNames'] == ['runtime-source-broker']
+        assert rule['verbs'] == ['get', 'create', 'patch', 'update']
+
+
 def test_source_custody_access_requires_established_custody_namespace(monkeypatch):
     checked = []
     def missing(executor, profile):
