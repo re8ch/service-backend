@@ -39,10 +39,11 @@ jobs:
           - {owner: siren-observer, repo: secretary, project: 3}
           - {owner: siren-observer, repo: observable-website, project: 3}
           - {owner: siren-observer, repo: .github, project: 3}
-          - {owner: re8ch, repo: product-portfolio, project: 13}
+          # The maintenance App is not installed here; only launch Issues belong on the group board.
+          - {owner: re8ch, repo: product-portfolio, project: 13, collaboration: true, scan_args: "--title-prefix '[launch]' --optional-project-fields"}
     steps:
       - name: Mint repository-scoped maintenance token
-        if: ${{ !inputs.penrose_only || (matrix.owner == 'siren-observer' && matrix.repo == 'penrose') }}
+        if: ${{ !matrix.collaboration && (!inputs.penrose_only || (matrix.owner == 'siren-observer' && matrix.repo == 'penrose')) }}
         id: app
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
         env:
@@ -50,6 +51,19 @@ jobs:
         with:
           app-id: ${{ vars.GITOPS_ENTERPRISE_MAINTENANCE_APP_ID }}
           private-key: ${{ secrets.GITOPS_ENTERPRISE_MAINTENANCE_PRIVATE_KEY }}
+          owner: ${{ matrix.owner }}
+          repositories: ${{ matrix.repo }}
+          permission-issues: write
+          permission-organization-projects: write
+      - name: Mint repository-scoped Collaboration token
+        if: ${{ matrix.collaboration && !inputs.penrose_only }}
+        id: collaboration
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        env:
+          NODE_USE_ENV_PROXY: '1'
+        with:
+          app-id: ${{ vars.RE8CH_ENTERPRISE_COLLABORATION_APP_ID }}
+          private-key: ${{ secrets.RE8CH_ENTERPRISE_COLLABORATION_APP_PRIVATE_KEY }}
           owner: ${{ matrix.owner }}
           repositories: ${{ matrix.repo }}
           permission-issues: write
@@ -63,13 +77,13 @@ jobs:
       - name: Fill missing transaction context
         if: ${{ !inputs.penrose_only }}
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token || steps.collaboration.outputs.token }}
         run: >-
           python operations/github-transaction-context/intake.py
           --repository '${{ matrix.owner }}/${{ matrix.repo }}'
           --project-owner '${{ matrix.owner }}'
           --project-number '${{ matrix.project }}'
-          --scan
+          --scan ${{ matrix.scan_args }}
 
       - name: Verify Penrose handoff and Project fields
         if: ${{ inputs.penrose_only && matrix.owner == 'siren-observer' && matrix.repo == 'penrose' }}

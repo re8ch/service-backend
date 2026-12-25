@@ -140,6 +140,21 @@ def test_scan_reconciles_only_unmarked_open_issues(monkeypatch):
     assert reconciled == [1]
 
 
+def test_scan_limits_titles_and_forwards_optional_fields(monkeypatch):
+    nodes = [
+        {"number": 1, "title": "[launch] CompoCV", "comments": {"nodes": []}},
+        {"number": 2, "title": "[portfolio] Weekly review", "comments": {"nodes": []}},
+        {"number": 3, "title": "[launch] Done", "comments": {"nodes": [{"body": MODULE.MARKER}]}},
+    ]
+    calls = []
+    monkeypatch.setattr(MODULE, "request", lambda *_a, **_k: {"repository": {"issues": {"nodes": nodes}}})
+    monkeypatch.setattr(MODULE, "reconcile", lambda _t, _r, number, *_a, **kwargs: calls.append((number, kwargs)))
+    result = MODULE.scan("token", "re8ch/product-portfolio", dt.date(2026, 12, 25), "re8ch", 13,
+                         title_prefix="[launch]", optional_project_fields=True)
+    assert result == [1]
+    assert calls == [(1, {"optional_project_fields": True, "verify": True})]
+
+
 class NativeOwner:
     def __init__(self):
         self.data = graph_data(item=False, marker=False)
