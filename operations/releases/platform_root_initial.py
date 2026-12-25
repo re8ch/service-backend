@@ -79,7 +79,8 @@ SOURCE_CUSTODY = 'initial-source-custody-access'
 SOURCE_ACCESS = 'initial-source-broker-access'
 SOURCE_ENTRY = 'initial-source-entry-access'
 SOURCE_NS = 'runtime-source-custody'
-CREATE_ONLY_PROFILES = {SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+EXPOSURE_ACCESS = 'initial-public-exposure-access'
+CREATE_ONLY_PROFILES = {SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
     GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
     CATALOG_GUARD: ('catalog-image-guard.yaml', 'payments'),
@@ -129,6 +130,7 @@ PROFILES = {
     SOURCE_CUSTODY: ('source-custody-access.yaml', SOURCE_NS),
     SOURCE_ACCESS: ('source-broker-access.yaml', 'tenant-infrastructure'),
     SOURCE_ENTRY: ('source-entry-access.yaml', 'tenant-infrastructure'),
+    EXPOSURE_ACCESS: ('public-exposure-access.yaml', 'tenant-infrastructure'),
     'initial-siren-payment-guard': ('siren-payment-guard.yaml', 'payments'),
     INPUT_AUTH: ('input-auth-egress.yaml', 'tenant-infrastructure'),
     SIREN_PROVIDER: ('siren-provider.yaml', PROVIDER_NS),
@@ -218,6 +220,7 @@ EXACT_APPROVALS={SIREN_PROVIDER:'issue://re8ch/service-backend/5806',WRITER_SPAC
 EXACT_APPROVALS[READER_CERT] = 'issue://re8ch/service-backend/5777'
 EXACT_APPROVALS.update(dict.fromkeys((SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS), 'issue://re8ch/service-backend/5843'))
 EXACT_APPROVALS[SOURCE_ENTRY] = 'issue://re8ch/service-backend/5851'
+EXACT_APPROVALS[EXPOSURE_ACCESS] = 'issue://re8ch/service-backend/5859'
 EXACT_APPROVALS[SIREN_SETTLEMENT] = 'issue://re8ch/service-backend/5793'
 EXACT_APPROVALS.update(dict.fromkeys(READER_PROFILES, 'issue://re8ch/service-backend/5769'))
 EXACT_APPROVALS[CENTURION_PROXY] = 'issue://re8ch/service-backend/5547'
@@ -773,6 +776,17 @@ def objects(profile):
                     for kind in ('Role', 'RoleBinding')}
         if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:188667340b60f9d71d903166465b8fe5811c42b5075c74cd50ab7e8ceded9e34':
             raise ValueError('source entry access differs from reviewed scope')
+    elif profile == EXPOSURE_ACCESS:
+        release = 'agent-runtime-exact-public-exposure'
+        expected = {'admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/public-exposure-route-boundary',
+                    'admissionregistration.k8s.io/ValidatingAdmissionPolicyBinding/_/public-exposure-route-boundary',
+                    'core/ConfigMap/tenant-infrastructure/ssa-state-' + release,
+                    'rbac.authorization.k8s.io/ClusterRole/_/public-exposure',
+                    'rbac.authorization.k8s.io/ClusterRoleBinding/_/public-exposure',
+                    'rbac.authorization.k8s.io/Role/tenant-infrastructure/' + release,
+                    'rbac.authorization.k8s.io/RoleBinding/tenant-infrastructure/' + release}
+        if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:becc8a51c2bfc07076887fba4717a757b7b96d7cd329bdb80bf24d9c15858255':
+            raise ValueError('public exposure access differs from reviewed scope')
     elif profile == PAYMENT_TARGETS:
         targets = [{'apiVersion': 'v1', 'kind': 'Secret', 'type': 'Opaque',
                     'metadata': {'name': 'siren-' + provider + '-live', 'namespace': 'payments'}}
@@ -1068,7 +1082,7 @@ def contract(profile):
         'authorization':{'fieldManager':('re8ch-auth-config-self-service' if profile in AUTH_PROFILES else 're8ch-release/main-tenant-runtime-ai-operations' if profile=='initial-journal-install'
                                          else 're8ch-release/platform-root-'+profile),
             'resources':sorted({object_identity(d).split('/')[0]+'/'+d['kind'] for d in docs}),
-            'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile in {SOURCE_SPACE,SOURCE_ACCESS,WRITER_SPACE,'initial-siren-payment-guard',PILLARS,CATALOG_GUARD,'initial-personal-network','initial-personal-database','initial-workload-executor-access','initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-cube-egress-maintenance-access',ACTIVATION_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE},'requireExisting':False,
+            'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile in {SOURCE_SPACE,SOURCE_ACCESS,EXPOSURE_ACCESS,WRITER_SPACE,'initial-siren-payment-guard',PILLARS,CATALOG_GUARD,'initial-personal-network','initial-personal-database','initial-workload-executor-access','initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-cube-egress-maintenance-access',ACTIVATION_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE},'requireExisting':False,
             'forceConflictObjects':[object_identity(d) for d in docs if (d['kind']=='Role' and profile not in WORKER_PROFILES|set(receiver.PROFILES)|{ROUTE_PROFILE,ACTIVATION_PROFILE,METADATA_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE,PUMP_CUSTODY_PROFILE,EVENT_STATE_PROFILE,'initial-receipt-writer','initial-workload-executor-access','initial-workload-images-access','initial-centurion-owner-access','initial-centurion-retire-access','initial-agent-enrollment-access','initial-node-device-access','initial-sign-in-feedback-access','initial-resource-tree-access','initial-siren-preflight-access','initial-agent-key-access','initial-tenant-agent-migrations','initial-invocation-rest-access','initial-catalog-approval-access',CATALOG_IMAGE,'initial-catalog-invocation-access','initial-catalog-native-mcp-access','initial-eighti-catalog-supplier-access','initial-eighti-openapi-access','initial-eighti-metered-access','initial-eighti-resolver-access','initial-harbor-dispatch-access','initial-harbor-session-access','initial-harbor-review-access','initial-harbor-membership-access','initial-eighti-publish-access','initial-eighti-inbox-v1-access','initial-eighti-install-v2-access','initial-eighti-install-access','initial-billing-provider-access','initial-agent-channel-access','initial-oauth-client-repair'}) or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY) or (profile=='initial-agent-town-codex-access' and object_identity(d)==SUPERVISOR_BINDING)]},
         'inventory':{'digest':digest(canonical([object_identity(d) for d in docs]))},
         'lifecycle':{'prune':False,'healthTimeoutSeconds':300,'protectedKinds':['Namespace','Secret','PersistentVolumeClaim'],
@@ -1667,6 +1681,8 @@ def readback(executor, profile, expected_uids=None, *, reader_successor=False):
             raise ValueError('writer namespace terminating')
         if profile in {SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY} and live['metadata'].get('deletionTimestamp'):
             raise ValueError('source custody target terminating')
+        if profile == EXPOSURE_ACCESS and live['metadata'].get('deletionTimestamp'):
+            raise ValueError('public exposure access target terminating')
         if profile == PAYMENT_TARGETS and kind == 'Secret':
             if live.get('immutable') or any(live['metadata'].get(k) for k in
                     ('labels','annotations','ownerReferences','finalizers','deletionTimestamp')):
