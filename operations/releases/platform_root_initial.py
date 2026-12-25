@@ -77,8 +77,9 @@ PAYMENT_TARGETS = 'initial-siren-payment-targets'
 SOURCE_SPACE = 'initial-source-custody-space'
 SOURCE_CUSTODY = 'initial-source-custody-access'
 SOURCE_ACCESS = 'initial-source-broker-access'
+SOURCE_ENTRY = 'initial-source-entry-access'
 SOURCE_NS = 'runtime-source-custody'
-CREATE_ONLY_PROFILES = {SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+CREATE_ONLY_PROFILES = {SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
     GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
     CATALOG_GUARD: ('catalog-image-guard.yaml', 'payments'),
@@ -127,6 +128,7 @@ PROFILES = {
     SOURCE_SPACE: ('source-custody-space.yaml', 'tenant-infrastructure'),
     SOURCE_CUSTODY: ('source-custody-access.yaml', SOURCE_NS),
     SOURCE_ACCESS: ('source-broker-access.yaml', 'tenant-infrastructure'),
+    SOURCE_ENTRY: ('source-entry-access.yaml', 'tenant-infrastructure'),
     'initial-siren-payment-guard': ('siren-payment-guard.yaml', 'payments'),
     INPUT_AUTH: ('input-auth-egress.yaml', 'tenant-infrastructure'),
     SIREN_PROVIDER: ('siren-provider.yaml', PROVIDER_NS),
@@ -215,6 +217,7 @@ EXACT_APPROVALS={SIREN_PROVIDER:'issue://re8ch/service-backend/5806',WRITER_SPAC
 
 EXACT_APPROVALS[READER_CERT] = 'issue://re8ch/service-backend/5777'
 EXACT_APPROVALS.update(dict.fromkeys((SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS), 'issue://re8ch/service-backend/5843'))
+EXACT_APPROVALS[SOURCE_ENTRY] = 'issue://re8ch/service-backend/5851'
 EXACT_APPROVALS[SIREN_SETTLEMENT] = 'issue://re8ch/service-backend/5793'
 EXACT_APPROVALS.update(dict.fromkeys(READER_PROFILES, 'issue://re8ch/service-backend/5769'))
 EXACT_APPROVALS[CENTURION_PROXY] = 'issue://re8ch/service-backend/5547'
@@ -765,6 +768,11 @@ def objects(profile):
                     'rbac.authorization.k8s.io/ClusterRoleBinding/_/runtime-source-broker-token-review'}
         if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:902f9b96789907d81592aaea8649b902cab0ebf4b7659325387b774c14a229d2':
             raise ValueError('source broker access differs from reviewed scope')
+    elif profile == SOURCE_ENTRY:
+        expected = {'rbac.authorization.k8s.io/' + kind + '/tenant-infrastructure/agent-runtime-exact-runtime-source-broker-entry'
+                    for kind in ('Role', 'RoleBinding')}
+        if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:188667340b60f9d71d903166465b8fe5811c42b5075c74cd50ab7e8ceded9e34':
+            raise ValueError('source entry access differs from reviewed scope')
     elif profile == PAYMENT_TARGETS:
         targets = [{'apiVersion': 'v1', 'kind': 'Secret', 'type': 'Opaque',
                     'metadata': {'name': 'siren-' + provider + '-live', 'namespace': 'payments'}}
@@ -1657,7 +1665,7 @@ def readback(executor, profile, expected_uids=None, *, reader_successor=False):
                 check_writer_boundary(executor, profile)
         if profile == WRITER_SPACE and kind == 'Namespace' and live['metadata'].get('deletionTimestamp'):
             raise ValueError('writer namespace terminating')
-        if profile in {SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS} and live['metadata'].get('deletionTimestamp'):
+        if profile in {SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY} and live['metadata'].get('deletionTimestamp'):
             raise ValueError('source custody target terminating')
         if profile == PAYMENT_TARGETS and kind == 'Secret':
             if live.get('immutable') or any(live['metadata'].get(k) for k in
