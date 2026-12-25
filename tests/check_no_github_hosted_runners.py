@@ -47,6 +47,7 @@ CLOUD_JOBS = {
     ".github/workflows/catalog-runtime-release.yml": {"publish"},
     ".github/workflows/tenant-go-release.yml": {"tenant-go-validate"},
     ".github/workflows/postgresql-provider-release.yml": {"validate", "release"},
+    ".github/workflows/public-exposure-release.yml": {"validate", "release"},
     ".github/workflows/main-domain-release.yml": {"validate", "verify-reuse", "compile-sign", "execute"},
     ".github/workflows/unified-release.yml": {"validate", "verify-reuse"},
     ".github/workflows/main-domain-reconcile.yml": {"select", "reconcile"},
