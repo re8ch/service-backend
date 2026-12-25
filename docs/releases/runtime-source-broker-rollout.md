@@ -35,7 +35,7 @@ it would let one tenant build another tenant's private repository.
 6. Open the entry, before the worker depends on it. Extend the exact release Role
    with the broker's own HTTPRoute, DNS Ingress and gateway CiliumNetworkPolicy,
    then publish `/mcp` and its OAuth metadata path on
-   `source-broker.service.re8ch.com`. Never route `/internal/`. As a `re8ch` admin,
+   `source-broker.tools.re8ch.com`. Never route `/internal/`. As a `re8ch` admin,
    preview, issue and revoke one grant for each listed repository, and confirm an
    unlisted one is refused. The worker cannot read these grants yet.
 7. Hand over the worker (siren-observer/observability-gitops#435). First prove no
@@ -45,11 +45,31 @@ it would let one tenant build another tenant's private repository.
    `http://runtime-source-broker.tenant-infrastructure.svc.cluster.local:19451/internal/source-credentials/revoke`.
    Prove one private-source build ends with its grant revoked.
 8. Publish the Catalog entry, so users find the new tool instead of the old one.
+   Do this once tenants can use it: today every caller except a `re8ch` admin is
+   refused.
 
 Steps 1 to 3 use the native owner flow in `fixed-native-initial-establishment.md`:
 publish with `execute=false`, then plan, review and apply. The Role change in step 6
 uses the same flow. Steps 6 to 8 need their own reviewed changes, which are not part
 of the first delivery.
+
+## Status
+
+Steps 1 to 7 were completed on 2026-12-25. Step 8 is open.
+
+- The entry is `https://source-broker.tools.re8ch.com/mcp`. New names under
+  `service.re8ch.com` do not resolve, because that zone is delegated.
+- A `re8ch` admin issued and revoked one grant for each listed repository. An
+  unlisted repository was refused.
+- The worker handover ran in siren-observer/observability-gitops run 51777827328,
+  with no build, cleanup or active grant in flight. The old worker stopped at
+  11:29:30 UTC and the new one started at 11:30:15 UTC.
+- Build `op_a405b21fd9c244fab20e04d15143c720` used a grant for the private
+  repository `re8ch/mobile-device-remote-operations`. It ended `Ready`, and the
+  worker's cleanup revoked the grant on its first attempt.
+
+Revocation is proven by the broker's own receipts. Nobody replayed a revoked token
+against GitHub, because agents never read the values.
 
 ## Impact of the handover
 
