@@ -74,7 +74,11 @@ WRITER_ACCOUNT = 'initial-siren-writer-account'
 WRITER_NS = 'siren-payment-executor'
 WRITER_NAME = 'siren-payment-credential-writer'
 PAYMENT_TARGETS = 'initial-siren-payment-targets'
-CREATE_ONLY_PROFILES = {SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+SOURCE_SPACE = 'initial-source-custody-space'
+SOURCE_CUSTODY = 'initial-source-custody-access'
+SOURCE_ACCESS = 'initial-source-broker-access'
+SOURCE_NS = 'runtime-source-custody'
+CREATE_ONLY_PROFILES = {SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
     GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
     CATALOG_GUARD: ('catalog-image-guard.yaml', 'payments'),
@@ -120,6 +124,9 @@ PROFILES = {
     WRITER_SPACE: ('siren-writer-space.yaml', 'tenant-infrastructure'),
     WRITER_ACCOUNT: ('siren-writer-account.yaml', WRITER_NS),
     PAYMENT_TARGETS: ('siren-payment-targets.yaml', 'payments'),
+    SOURCE_SPACE: ('source-custody-space.yaml', 'tenant-infrastructure'),
+    SOURCE_CUSTODY: ('source-custody-access.yaml', SOURCE_NS),
+    SOURCE_ACCESS: ('source-broker-access.yaml', 'tenant-infrastructure'),
     'initial-siren-payment-guard': ('siren-payment-guard.yaml', 'payments'),
     INPUT_AUTH: ('input-auth-egress.yaml', 'tenant-infrastructure'),
     SIREN_PROVIDER: ('siren-provider.yaml', PROVIDER_NS),
@@ -127,6 +134,8 @@ PROFILES = {
     'initial-input-grant-access': ('input-grant-access.yaml', 'auth'),
     'initial-siren-preflight-access': ('siren-preflight-access.yaml', 'supabase-pg-re8ch'),
     'initial-node-device-access': ('node-device-access.yaml', 'supabase-identity'),
+    'initial-sign-in-feedback-access': ('sign-in-feedback-access.yaml', 'supabase-identity'),
+    'initial-resource-tree-access': ('resource-tree-access.yaml', 'supabase-identity'),
     'initial-agent-key-access': ('agent-key-access.yaml', 'supabase-identity'),
     'initial-tenant-agent-migrations': ('tenant-agent-migrations.yaml', 'supabase-identity'),
     'initial-penrose-authentication': ('authentication-penrose.yaml', 'kube-system'),
@@ -202,9 +211,10 @@ R3_PROFILE='initial-cube-network-activation-r3-access'
 EVENT_STATE_PROFILE='initial-agent-event-route-state'
 PUMP_CUSTODY_PROFILE='initial-agent-town-pump-custody-access'
 PUMP_EGRESS_PROFILE='initial-agent-town-pump-api-egress'
-EXACT_APPROVALS={SIREN_PROVIDER:'issue://re8ch/service-backend/5806',WRITER_SPACE:'issue://re8ch/service-backend/5803',WRITER_ACCOUNT:'issue://re8ch/service-backend/5803',PAYMENT_TARGETS:'issue://re8ch/service-backend/5791','initial-input-grant-access':'issue://re8ch/service-backend/5757',INPUT_AUTH:'issue://re8ch/service-backend/5757',NUCLIO_OBSERVER:'issue://re8ch/service-backend/5746','initial-siren-payment-guard':'issue://re8ch/service-backend/5751','initial-personal-database':'issue://re8ch/service-backend/5694','initial-personal-network':'issue://re8ch/service-backend/5659','initial-workload-images-access':'issue://re8ch/service-backend/5639','initial-workload-executor-access':'issue://re8ch/service-backend/5667','initial-centurion-owner-access':'issue://re8ch/service-backend/5577','initial-eighti-inbox-v1-access':'issue://re8ch/service-backend/5558',receipts.PROFILE:'issue://re8ch/service-backend/5519',CERT_ZONE:'issue://re8ch/service-backend/5514',RESTORE_GROUP:CATALOG_APPROVAL,RETIRE_GROUP:CATALOG_APPROVAL,GUARD_UPGRADE:CATALOG_APPROVAL,CATALOG_GUARD:'issue://re8ch/service-backend/5472',CATALOG_IMAGE:'issue://re8ch/service-backend/5460',PILLARS:'issue://re8ch/service-backend/5438','initial-invocation-rest-access':'issue://re8ch/service-backend/5309','initial-catalog-approval-access':'issue://re8ch/service-backend/5313','initial-catalog-invocation-access':'issue://re8ch/service-backend/5303','initial-catalog-native-mcp-access':'issue://re8ch/service-backend/5298','initial-eighti-catalog-supplier-access':'issue://re8ch/service-backend/5465','initial-certificate-placement':'issue://re8ch/service-backend/5511','initial-eighti-plugin-route':'issue://re8ch/service-backend/5509','initial-eighti-invocation-tls':'issue://re8ch/service-backend/5506','initial-eighti-openapi-access':'issue://re8ch/service-backend/5682','initial-eighti-metered-access':'issue://re8ch/service-backend/5489','initial-eighti-resolver-access':'issue://re8ch/service-backend/5476','initial-harbor-dispatch-access':'issue://re8ch/service-backend/5271','initial-harbor-session-access':'issue://re8ch/service-backend/5268','initial-harbor-review-access':'issue://re8ch/service-backend/5265','initial-receiver-membership':'issue://re8ch/service-backend/5261','initial-eighti-install-v2-access':'issue://re8ch/service-backend/5257','initial-eighti-install-input':'issue://re8ch/service-backend/5250','initial-eighti-install-access':'issue://re8ch/service-backend/5240','initial-harbor-membership-access':'issue://re8ch/service-backend/5237','initial-eighti-publish-access':'issue://re8ch/service-backend/5231','initial-billing-provider-access':'issue://re8ch/service-backend/5227','initial-agent-channel-access':'issue://re8ch/service-backend/5217','initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-centurion-retire-access':'issue://re8ch/service-backend/5555','initial-agent-enrollment-access':'issue://re8ch/service-backend/5552','initial-node-device-access':'issue://re8ch/service-backend/5709','initial-siren-preflight-access':'issue://re8ch/service-backend/5722','initial-agent-key-access':'issue://re8ch/service-backend/5540','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
+EXACT_APPROVALS={SIREN_PROVIDER:'issue://re8ch/service-backend/5806',WRITER_SPACE:'issue://re8ch/service-backend/5803',WRITER_ACCOUNT:'issue://re8ch/service-backend/5803',PAYMENT_TARGETS:'issue://re8ch/service-backend/5791','initial-input-grant-access':'issue://re8ch/service-backend/5757',INPUT_AUTH:'issue://re8ch/service-backend/5757',NUCLIO_OBSERVER:'issue://re8ch/service-backend/5746','initial-siren-payment-guard':'issue://re8ch/service-backend/5751','initial-personal-database':'issue://re8ch/service-backend/5694','initial-personal-network':'issue://re8ch/service-backend/5659','initial-workload-images-access':'issue://re8ch/service-backend/5639','initial-workload-executor-access':'issue://re8ch/service-backend/5667','initial-centurion-owner-access':'issue://re8ch/service-backend/5577','initial-eighti-inbox-v1-access':'issue://re8ch/service-backend/5558',receipts.PROFILE:'issue://re8ch/service-backend/5519',CERT_ZONE:'issue://re8ch/service-backend/5514',RESTORE_GROUP:CATALOG_APPROVAL,RETIRE_GROUP:CATALOG_APPROVAL,GUARD_UPGRADE:CATALOG_APPROVAL,CATALOG_GUARD:'issue://re8ch/service-backend/5472',CATALOG_IMAGE:'issue://re8ch/service-backend/5460',PILLARS:'issue://re8ch/service-backend/5438','initial-invocation-rest-access':'issue://re8ch/service-backend/5309','initial-catalog-approval-access':'issue://re8ch/service-backend/5313','initial-catalog-invocation-access':'issue://re8ch/service-backend/5303','initial-catalog-native-mcp-access':'issue://re8ch/service-backend/5298','initial-eighti-catalog-supplier-access':'issue://re8ch/service-backend/5465','initial-certificate-placement':'issue://re8ch/service-backend/5511','initial-eighti-plugin-route':'issue://re8ch/service-backend/5509','initial-eighti-invocation-tls':'issue://re8ch/service-backend/5506','initial-eighti-openapi-access':'issue://re8ch/service-backend/5682','initial-eighti-metered-access':'issue://re8ch/service-backend/5489','initial-eighti-resolver-access':'issue://re8ch/service-backend/5476','initial-harbor-dispatch-access':'issue://re8ch/service-backend/5271','initial-harbor-session-access':'issue://re8ch/service-backend/5268','initial-harbor-review-access':'issue://re8ch/service-backend/5265','initial-receiver-membership':'issue://re8ch/service-backend/5261','initial-eighti-install-v2-access':'issue://re8ch/service-backend/5257','initial-eighti-install-input':'issue://re8ch/service-backend/5250','initial-eighti-install-access':'issue://re8ch/service-backend/5240','initial-harbor-membership-access':'issue://re8ch/service-backend/5237','initial-eighti-publish-access':'issue://re8ch/service-backend/5231','initial-billing-provider-access':'issue://re8ch/service-backend/5227','initial-agent-channel-access':'issue://re8ch/service-backend/5217','initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-centurion-retire-access':'issue://re8ch/service-backend/5555','initial-agent-enrollment-access':'issue://re8ch/service-backend/5552','initial-node-device-access':'issue://re8ch/service-backend/5709','initial-sign-in-feedback-access':'issue://re8ch/service-backend/5833','initial-resource-tree-access':'issue://re8ch/service-backend/5839','initial-siren-preflight-access':'issue://re8ch/service-backend/5722','initial-agent-key-access':'issue://re8ch/service-backend/5540','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
 
 EXACT_APPROVALS[READER_CERT] = 'issue://re8ch/service-backend/5777'
+EXACT_APPROVALS.update(dict.fromkeys((SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS), 'issue://re8ch/service-backend/5843'))
 EXACT_APPROVALS[SIREN_SETTLEMENT] = 'issue://re8ch/service-backend/5793'
 EXACT_APPROVALS.update(dict.fromkeys(READER_PROFILES, 'issue://re8ch/service-backend/5769'))
 EXACT_APPROVALS[CENTURION_PROXY] = 'issue://re8ch/service-backend/5547'
@@ -281,6 +291,8 @@ class Executor(SharedExecutor):
                 check_writer_boundary(self,self.initial_profile)
             if self.initial_profile == SIREN_PROVIDER:
                 require_unbound_provider(self)
+            if self.initial_profile == SOURCE_CUSTODY:
+                readback(self, SOURCE_SPACE)
             if self.initial_profile == PAYMENT_TARGETS:
                 readback(self, 'initial-siren-payment-guard')
             if self.initial_profile == receipts.PROFILE and item['kind'] == 'Secret':
@@ -296,7 +308,7 @@ class Executor(SharedExecutor):
                     raise ValueError('unexpected tenant workload service account defaults')
             if item['kind'] == 'Tenant' and result.get('spec') != item['spec']:
                 raise ValueError('unexpected Pillars tenant spec')
-            if self.initial_profile != WRITER_SPACE and item['kind'] == 'Namespace' and result['metadata'].get('labels', {}).get('tenancy.re8ch.com/tenant') != 'pillars-infra':
+            if self.initial_profile not in {WRITER_SPACE, SOURCE_SPACE} and item['kind'] == 'Namespace' and result['metadata'].get('labels', {}).get('tenancy.re8ch.com/tenant') != 'pillars-infra':
                 raise ValueError('unexpected Pillars namespace owner')
             if not dry_run:
                 uid = result['metadata'].get('uid')
@@ -733,6 +745,26 @@ def objects(profile):
         if docs != [fixed]:
             raise ValueError('only exact unbound writer identity permitted')
         expected = {object_identity(fixed)}
+    elif profile == SOURCE_SPACE:
+        fixed = {'apiVersion': 'v1', 'kind': 'Namespace', 'metadata': {
+            'name': SOURCE_NS, 'labels': {'pod-security.kubernetes.io/enforce': 'restricted'}}}
+        if docs != [fixed]:
+            raise ValueError('only the exact source custody namespace permitted')
+        expected = {object_identity(fixed)}
+    elif profile == SOURCE_CUSTODY:
+        expected = {'rbac.authorization.k8s.io/' + kind + '/' + SOURCE_NS + '/' + name
+                    for kind in ('Role', 'RoleBinding') for name in ('runtime-source-broker', 'harbor-supply-chain')}
+        if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:fb238f85b80f10071b9d927fb67fae1232a288428db0221610ca9b63d02d5602':
+            raise ValueError('source custody access differs from reviewed scope')
+    elif profile == SOURCE_ACCESS:
+        release = 'agent-runtime-exact-runtime-source-broker'
+        expected = {'core/ConfigMap/tenant-infrastructure/ssa-state-' + release,
+                    'rbac.authorization.k8s.io/Role/tenant-infrastructure/' + release,
+                    'rbac.authorization.k8s.io/RoleBinding/tenant-infrastructure/' + release,
+                    'rbac.authorization.k8s.io/ClusterRole/_/runtime-source-broker-token-review',
+                    'rbac.authorization.k8s.io/ClusterRoleBinding/_/runtime-source-broker-token-review'}
+        if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:902f9b96789907d81592aaea8649b902cab0ebf4b7659325387b774c14a229d2':
+            raise ValueError('source broker access differs from reviewed scope')
     elif profile == PAYMENT_TARGETS:
         targets = [{'apiVersion': 'v1', 'kind': 'Secret', 'type': 'Opaque',
                     'metadata': {'name': 'siren-' + provider + '-live', 'namespace': 'payments'}}
@@ -780,6 +812,16 @@ def objects(profile):
         expected={'rbac.authorization.k8s.io/'+kind+'/supabase-identity/customer-node-device-access'
                   for kind in ('Role','RoleBinding')}
         if digest(canonical(sorted(docs,key=object_identity)))!='sha256:180227c670151faaeb544e0cc80d07ac0c20e05fb13ea5313ff87de054b9d5f2':
+            raise ValueError('customer migration grant differs from approved scope')
+    elif profile=='initial-sign-in-feedback-access':
+        expected={'rbac.authorization.k8s.io/'+kind+'/supabase-identity/customer-sign-in-feedback-access'
+                  for kind in ('Role','RoleBinding')}
+        if digest(canonical(sorted(docs,key=object_identity)))!='sha256:6c3e06a36a5d534d2a096bb3b113bb5b830b43bc35e4a6e2222fa2ffb603c9f2':
+            raise ValueError('customer migration grant differs from approved scope')
+    elif profile=='initial-resource-tree-access':
+        expected={'rbac.authorization.k8s.io/'+kind+'/supabase-identity/customer-resource-tree-access'
+                  for kind in ('Role','RoleBinding')}
+        if digest(canonical(sorted(docs,key=object_identity)))!='sha256:c98123004bfb61d9b5045b80d98219bf4b3a40876fe9dd06aafb7fbae0fdba41':
             raise ValueError('customer migration grant differs from approved scope')
     elif profile=='initial-agent-enrollment-access':
         expected={'rbac.authorization.k8s.io/'+kind+'/supabase-identity/customer-agent-enrollment-access'
@@ -1018,8 +1060,8 @@ def contract(profile):
         'authorization':{'fieldManager':('re8ch-auth-config-self-service' if profile in AUTH_PROFILES else 're8ch-release/main-tenant-runtime-ai-operations' if profile=='initial-journal-install'
                                          else 're8ch-release/platform-root-'+profile),
             'resources':sorted({object_identity(d).split('/')[0]+'/'+d['kind'] for d in docs}),
-            'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile in {WRITER_SPACE,'initial-siren-payment-guard',PILLARS,CATALOG_GUARD,'initial-personal-network','initial-personal-database','initial-workload-executor-access','initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-cube-egress-maintenance-access',ACTIVATION_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE},'requireExisting':False,
-            'forceConflictObjects':[object_identity(d) for d in docs if (d['kind']=='Role' and profile not in WORKER_PROFILES|set(receiver.PROFILES)|{ROUTE_PROFILE,ACTIVATION_PROFILE,METADATA_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE,PUMP_CUSTODY_PROFILE,EVENT_STATE_PROFILE,'initial-receipt-writer','initial-workload-executor-access','initial-workload-images-access','initial-centurion-owner-access','initial-centurion-retire-access','initial-agent-enrollment-access','initial-node-device-access','initial-siren-preflight-access','initial-agent-key-access','initial-tenant-agent-migrations','initial-invocation-rest-access','initial-catalog-approval-access',CATALOG_IMAGE,'initial-catalog-invocation-access','initial-catalog-native-mcp-access','initial-eighti-catalog-supplier-access','initial-eighti-openapi-access','initial-eighti-metered-access','initial-eighti-resolver-access','initial-harbor-dispatch-access','initial-harbor-session-access','initial-harbor-review-access','initial-harbor-membership-access','initial-eighti-publish-access','initial-eighti-inbox-v1-access','initial-eighti-install-v2-access','initial-eighti-install-access','initial-billing-provider-access','initial-agent-channel-access','initial-oauth-client-repair'}) or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY) or (profile=='initial-agent-town-codex-access' and object_identity(d)==SUPERVISOR_BINDING)]},
+            'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile in {SOURCE_SPACE,SOURCE_ACCESS,WRITER_SPACE,'initial-siren-payment-guard',PILLARS,CATALOG_GUARD,'initial-personal-network','initial-personal-database','initial-workload-executor-access','initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-cube-egress-maintenance-access',ACTIVATION_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE},'requireExisting':False,
+            'forceConflictObjects':[object_identity(d) for d in docs if (d['kind']=='Role' and profile not in WORKER_PROFILES|set(receiver.PROFILES)|{ROUTE_PROFILE,ACTIVATION_PROFILE,METADATA_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE,PUMP_CUSTODY_PROFILE,EVENT_STATE_PROFILE,'initial-receipt-writer','initial-workload-executor-access','initial-workload-images-access','initial-centurion-owner-access','initial-centurion-retire-access','initial-agent-enrollment-access','initial-node-device-access','initial-sign-in-feedback-access','initial-resource-tree-access','initial-siren-preflight-access','initial-agent-key-access','initial-tenant-agent-migrations','initial-invocation-rest-access','initial-catalog-approval-access',CATALOG_IMAGE,'initial-catalog-invocation-access','initial-catalog-native-mcp-access','initial-eighti-catalog-supplier-access','initial-eighti-openapi-access','initial-eighti-metered-access','initial-eighti-resolver-access','initial-harbor-dispatch-access','initial-harbor-session-access','initial-harbor-review-access','initial-harbor-membership-access','initial-eighti-publish-access','initial-eighti-inbox-v1-access','initial-eighti-install-v2-access','initial-eighti-install-access','initial-billing-provider-access','initial-agent-channel-access','initial-oauth-client-repair'}) or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY) or (profile=='initial-agent-town-codex-access' and object_identity(d)==SUPERVISOR_BINDING)]},
         'inventory':{'digest':digest(canonical([object_identity(d) for d in docs]))},
         'lifecycle':{'prune':False,'healthTimeoutSeconds':300,'protectedKinds':['Namespace','Secret','PersistentVolumeClaim'],
                      'deletionAllowlist':[]}}}
@@ -1615,6 +1657,8 @@ def readback(executor, profile, expected_uids=None, *, reader_successor=False):
                 check_writer_boundary(executor, profile)
         if profile == WRITER_SPACE and kind == 'Namespace' and live['metadata'].get('deletionTimestamp'):
             raise ValueError('writer namespace terminating')
+        if profile in {SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS} and live['metadata'].get('deletionTimestamp'):
+            raise ValueError('source custody target terminating')
         if profile == PAYMENT_TARGETS and kind == 'Secret':
             if live.get('immutable') or any(live['metadata'].get(k) for k in
                     ('labels','annotations','ownerReferences','finalizers','deletionTimestamp')):
