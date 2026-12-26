@@ -114,8 +114,9 @@ def reviewed_cloud_job(path: Path, job_name: str, job: dict) -> bool:
             list(doc.get("on", doc.get(True))) == ["workflow_dispatch"]
             and doc.get("permissions") == {} and job.get("permissions") == {"contents": "read"}
             and job.get("needs") == "route" and job.get("runs-on") == "ubuntu-24.04"
-            and job.get("timeout-minutes") == 20 and "environment" not in job
-            and job.get("if") == ("needs.route.outputs.build == 'true' && github.ref == 'refs/heads/main' "
+            and job.get("timeout-minutes") == 35 and "environment" not in job
+            and len(steps) == 4 and steps[2].get("if") == "needs.route.outputs.build == 'true'"
+            and job.get("if") == ("(needs.route.outputs.build == 'true' || needs.route.outputs.consult == 'true') && github.ref == 'refs/heads/main' "
                                   "&& github.actor == 're8ch-enterprise-delivery[bot]'")
             and [step.get("uses") for step in steps] == [
                 "actions/checkout@11d5960a326750d5838078e36cf38b85af677262", mint, mint, None]

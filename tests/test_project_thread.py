@@ -31,3 +31,26 @@ def test_isolation(monkeypatch, passed):
         return type("Result", (), {"returncode": 0 if passed else 1})
     monkeypatch.setattr(scope["subprocess"], "run", run)
     assert scope["verify"]("", "collect", "")[0] is passed
+
+
+@pytest.mark.parametrize("org,key", [("pillars-infra", "p"), ("strata-silica", "s")])
+def test_consult(monkeypatch, org, key):
+    rows, calls, reports = [], [], []
+    def hub(path, data=None):
+        if data:
+            rows.append(dict(data, user={"id": scope["BOT"]}))
+        return rows
+    fn = scope["consult"]
+    monkeypatch.setenv("AGY_KEY", "p")
+    monkeypatch.setenv("STRATA_KEY", "s")
+    monkeypatch.setitem(fn.__globals__, "antigravity", lambda t, k: calls.append((t, k)) or "review")
+    args = (org, "a"*64, "1", hub, lambda stage, msg: reports.append(msg))
+    rows.append({"user": {"id": 1}, "body": "[antigravity:aaaaaaaaaaaaaaaa]\ntest"})
+    fn(*args)
+    assert not calls and not reports
+    rows.append(dict(rows[0], user={"id": scope["BOT"]}))
+    fn(*args)
+    fn(*args)
+    assert calls == [("test", key)] and len(rows) == 3 and "review" in reports[-1]
+    for bad in ["org/repo", "token=abc", "Strata", "https://internal", "密钥", "测"*801]:
+        assert not scope["shareable"](bad)
