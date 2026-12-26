@@ -1,0 +1,359 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nile-api
+  namespace: payments
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nile-api
+  namespace: payments
+spec:
+  replicas: 0
+  selector:
+    matchLabels:
+      app: nile-api
+  template:
+    metadata:
+      labels:
+        app: nile-api
+        app.kubernetes.io/part-of: nile-test
+    spec:
+      serviceAccountName: nile-api
+      automountServiceAccountToken: false
+      imagePullSecrets:
+      - name: ghcr-re8ch-payments
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: nile-api
+        image: ghcr.io/re8ch/nile:disabled
+        args:
+        - api
+        envFrom:
+        - secretRef:
+            name: nile-api-db
+        env:
+        - name: NILE_ORDERS
+          value: 'false'
+        - name: NILE_PAYOUTS
+          value: 'false'
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 50m
+            memory: 96Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+        ports:
+        - containerPort: 8080
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 8080
+          periodSeconds: 10
+          timeoutSeconds: 5
+        livenessProbe:
+          tcpSocket:
+            port: 8080
+          periodSeconds: 20
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nile-api
+  namespace: payments
+spec:
+  selector:
+    app: nile-api
+  ports:
+  - port: 8080
+    targetPort: 8080
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: nile-api
+  namespace: payments
+spec:
+  endpointSelector:
+    matchLabels:
+      app: nile-api
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:k8s-app: kube-dns
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: ANY
+      rules:
+        dns:
+        - matchPattern: '*'
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: payments
+        app: nile-postgres
+    toPorts:
+    - ports:
+      - port: '5432'
+        protocol: TCP
+  - toFQDNs:
+    - matchName: api.re8ch.com
+    toPorts:
+    - ports:
+      - port: '443'
+        protocol: TCP
+  ingress:
+  - fromEndpoints:
+    - matchLabels:
+        app: commerce-api
+        k8s:io.kubernetes.pod.namespace: payments
+    toPorts:
+    - ports:
+      - port: '8080'
+        protocol: TCP
+  - fromEntities:
+    - host
+    toPorts:
+    - ports:
+      - port: '8080'
+        protocol: TCP
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nile-signer
+  namespace: payments
+automountServiceAccountToken: false
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: nile-signer
+  namespace: payments
+spec:
+  schedule: '* * * * *'
+  suspend: true
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 30
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 150
+      backoffLimit: 0
+      template:
+        metadata:
+          labels:
+            app: nile-signer
+            app.kubernetes.io/part-of: nile-test
+        spec:
+          serviceAccountName: nile-signer
+          automountServiceAccountToken: false
+          imagePullSecrets:
+          - name: ghcr-re8ch-payments
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: nile-signer
+            image: ghcr.io/re8ch/nile:disabled
+            args:
+            - sign
+            envFrom:
+            - secretRef:
+                name: nile-signer-db
+            env:
+            - name: NILE_SIGNING
+              value: 'false'
+            - name: NILE_PAYOUTS
+              value: 'false'
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop:
+                - ALL
+            resources:
+              requests:
+                cpu: 50m
+                memory: 96Mi
+              limits:
+                cpu: 500m
+                memory: 256Mi
+            volumeMounts:
+            - name: wallet
+              mountPath: /run/nile
+              readOnly: true
+          volumes:
+          - name: wallet
+            secret:
+              secretName: nile-test-payout
+              defaultMode: 288
+              items:
+              - key: privateKey
+                path: privateKey
+          restartPolicy: Never
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: nile-signer
+  namespace: payments
+spec:
+  endpointSelector:
+    matchLabels:
+      app: nile-signer
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:k8s-app: kube-dns
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: ANY
+      rules:
+        dns:
+        - matchPattern: '*'
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: payments
+        app: nile-postgres
+    toPorts:
+    - ports:
+      - port: '5432'
+        protocol: TCP
+  - toFQDNs:
+    - matchName: nile.trongrid.io
+    toPorts:
+    - ports:
+      - port: '443'
+        protocol: TCP
+  ingressDeny:
+  - fromEntities:
+    - all
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nile-worker
+  namespace: payments
+automountServiceAccountToken: false
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: nile-worker
+  namespace: payments
+spec:
+  schedule: '* * * * *'
+  suspend: true
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 30
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 150
+      backoffLimit: 0
+      template:
+        metadata:
+          labels:
+            app: nile-worker
+            app.kubernetes.io/part-of: nile-test
+        spec:
+          serviceAccountName: nile-worker
+          automountServiceAccountToken: false
+          imagePullSecrets:
+          - name: ghcr-re8ch-payments
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: nile-worker
+            image: ghcr.io/re8ch/nile:disabled
+            args:
+            - reconcile
+            envFrom:
+            - secretRef:
+                name: nile-worker-db
+            env:
+            - name: NILE_PAYOUTS
+              value: 'false'
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop:
+                - ALL
+            resources:
+              requests:
+                cpu: 50m
+                memory: 96Mi
+              limits:
+                cpu: 500m
+                memory: 256Mi
+          restartPolicy: Never
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: nile-worker
+  namespace: payments
+spec:
+  endpointSelector:
+    matchLabels:
+      app: nile-worker
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:k8s-app: kube-dns
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: ANY
+      rules:
+        dns:
+        - matchPattern: '*'
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: payments
+        app: nile-postgres
+    toPorts:
+    - ports:
+      - port: '5432'
+        protocol: TCP
+  - toFQDNs:
+    - matchName: nile.trongrid.io
+    toPorts:
+    - ports:
+      - port: '443'
+        protocol: TCP
+  ingressDeny:
+  - fromEntities:
+    - all
