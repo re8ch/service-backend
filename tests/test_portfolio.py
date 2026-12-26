@@ -29,3 +29,9 @@ def test_board_scope():
     assert c.board("re8ch", item) == 13
     assert not c.board("8iops", item)
     assert not c.board("re8ch", dict(item, body=link+"13 "+link+"2"))
+
+def test_body_claim():
+    item = dict(state="OPEN", locked=False, authorAssociation="MEMBER", assignees=dict(totalCount=0),
+                comments=dict(totalCount=0, nodes=[]), labels=dict(nodes=[]), body="Claude 已接手",
+                closedByPullRequestsReferences=dict(nodes=[]))
+    assert c.busy(item)

@@ -75,10 +75,12 @@ def busy(item):
     if (not item or item["state"] != "OPEN" or item["locked"] or item["assignees"]["totalCount"]
             or item["authorAssociation"] not in ("MEMBER", "OWNER", "COLLABORATOR")
             or any(p["state"] == "OPEN" for p in item["closedByPullRequestsReferences"]["nodes"])
-            or item["comments"]["totalCount"] > 50):
+            or item["comments"]["totalCount"] >= 50):
         return True
     labels = {v["name"].lower() for v in item["labels"]["nodes"]}
     if labels & {"claimed", "in progress", "agent:working", "do not automate", "wontfix"}:
+        return True
+    if re.search(r"(?i)(?:claude|codex|agent).{0,24}(?:认领|接手|负责|处理中|working on|claimed)", item.get("body", "")):
         return True
     return any((c.get("author") or {}).get("login") != BOT and
                re.search(r'claude|codex|agent|领[取用]|认领|接手|处理中|正在|working on|claimed|/pull/', c["body"]
@@ -161,7 +163,8 @@ def reconcile(org, rid, n, e):
                            if re.search(re.escape(issue) + r"(?!\d)", d["body"])
                            or re.search(fr"#{num}\b", d["title"]) or item["title"] in d["title"]), None)
         cat = next((v for v in doc["discussionCategories"]["nodes"] if v["slug"] == "general"), None)
-        if not discussion and cat and "/discussions/" not in item["body"]:
+        if not discussion and cat and "/discussions/" not in item["body"] and not any(
+                "/discussions/" in c["body"] for c in item["comments"]["nodes"]):
             current()
             d = gql('''mutation($r:ID!,$c:ID!,$t:String!,$b:String!){createDiscussion(input:{
                 repositoryId:$r,categoryId:$c,title:$t,body:$b}){discussion{number url}}}''',
