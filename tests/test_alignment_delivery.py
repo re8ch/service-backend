@@ -98,3 +98,13 @@ def test_push_without_hub_reference(monkeypatch):
     text = simulate(monkeypatch, ["accepted", "completed"], [], EVENT="push", NUMBER="0",
                     EVIDENCE=json.dumps(data))
     assert "自主匹配" in text and "/implementation/commit/" + "b"*40 in text
+
+
+def test_cloud_routing_opt_in(monkeypatch):
+    data = dict(repo="implementation", kind="issues", action="opened")
+    def route(enabled, action="opened"):
+        return simulate(monkeypatch, ["accepted", "completed"], [], CLOUD_PRODUCTS=enabled,
+                        EVIDENCE=json.dumps(dict(data, action=action)))
+    assert "/codex-cloud start" in route("pillars-infra")
+    assert "/codex-cloud" not in route("strata-silica")
+    assert "/codex-cloud" not in route("pillars-infra", "deleted")
