@@ -102,13 +102,8 @@ jobs:
           fi
           kubectl apply --server-side --field-manager=atlantic-reconcile --dry-run=server -f atlantic.yaml
           kubectl apply --server-side --field-manager=atlantic-reconcile -f atlantic.yaml
-  smtp-preflight:
-    if: github.event_name == 'workflow_dispatch' && inputs.mail_preflight
-    permissions: {}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
       - name: Check public STARTTLS and staged recipients without sending DATA
+        if: github.event_name == 'workflow_dispatch' && inputs.mail_preflight
         shell: python
         run: |
           import secrets
