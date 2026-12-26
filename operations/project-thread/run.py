@@ -234,8 +234,9 @@ def main():
         return
     info = hub("")
     check(info["private"] and str(info["id"]) == hub_id, "wrong hub")
-    consult(org, receipt, number, hub, turn, explicit=issue["title"].startswith("Antigravity: "),
-            issue=issue, dest=dest)
+    if os.getenv("AGY_ENABLED") == "true":
+        consult(org, receipt, number, hub, turn, explicit=issue["title"].startswith("Antigravity: "),
+                issue=issue, dest=dest)
     if os.getenv("BUILD_ALLOWED") != "true" or not authorized(issue, target) or not os.getenv("REPO_TOKEN"):
         print("No approved scope")
         return
