@@ -6,10 +6,16 @@ The backend release `main-commerce-billing-payments` is retired. The
 [identity supplier](https://github.com/biziops/identity-gitops) owns the
 payments release. This directory stages customer intent only.
 
-1. Verify the [Nile image receipt](https://github.com/re8ch/cloud-functions/actions/runs/51965033653)
-   for merged revision `b2eb1f383fcf056dec5a69a59223c05e9cd677f1`. The
+1. Verify the [Nile image receipt](https://github.com/re8ch/cloud-functions/actions/runs/51971153971)
+   for merged revision `adee442b330a44762eb833872ff2d7b16cb56c39`. The
    API, worker, signer and wallet check use one immutable image. Confirm
    pull access from the target and supplier acceptance before activation.
+   Provision the service certificate and key as tls.crt and tls.key in
+   nile-api-tls. Require an exact DNS SAN for nile-api.payments.svc.cluster.local.
+   Give Commerce only the issuing trust chain. Verify HTTPS on port 8080 from
+   Commerce with hostname verification, then exercise an authenticated read.
+   The HTTPS readiness probe alone does not validate peer identity. Roll the
+   API on certificate rotation and verify the served leaf after rollout.
 2. Provision a dedicated managed PostgreSQL instance in payments with
    `app=nile-postgres` and `role=primary` on the single writable pod.
    The Service and ingress policy expose TCP 5432 to the three Nile service
@@ -17,7 +23,9 @@ payments release. This directory stages customer intent only.
    policies, backups and exactly one ready primary. Require SCRAM over TLS
    for each login only on `commerce_nile_test`. The server certificate must
    cover `nile-postgres.payments.svc.cluster.local` with a trusted CA in the
-   runtime. Never downgrade verify-full.
+   nile-postgres-ca Secret under ca.crt. The three database clients load
+   this PEM through PGSSLROOTCERT. Keep PGSSLMODE=verify-full and do not
+   extend global Node trust. Restart clients after issuer rotation.
    On this dedicated instance apply approved cloud-functions SQL 046,
    sql/nile/001 and 002 in order to the fresh sandbox database. As the
    sandbox DBA run `bind-logins.sql` once, then `verify-logins.sql` with
@@ -45,9 +53,12 @@ payments release. This directory stages customer intent only.
    delegated bearer authentication and denied cross-role access. Route only
    authenticated test traffic from commerce-api. Verify bearer transport
    protection before setting COMMERCE_NILE_SANDBOX=true. No public HTTPRoute here.
-5. Enable a single API replica and the worker first. Enable orders, then
-   payouts, then signing after confirming role separation. Run the test
-   round trip and record both confirmed logs and the balanced sandbox journal.
+5. For recharge only, keep payouts disabled and the signer suspended.
+   Start one API replica and the reconciliation worker. After the TLS and
+   identity checks enable orders, then enable the bound checkout. The payer
+   signs in the supplier test wallet. Check the confirmed Nile event against
+   the order and verify exactly one 100-credit purchase with a balanced
+   journal after replay. Handle a payout round trip in a separate approval.
    The one-minute jobs keep first broadcast inside the four-minute signed
    transaction lifetime. Reconciliation runs on the worker's same schedule.
 6. To pause new work turn off NILE_ORDERS and NILE_PAYOUTS, suspend the

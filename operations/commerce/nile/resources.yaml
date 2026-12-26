@@ -32,11 +32,35 @@ spec:
         fsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
+      volumes:
+      - name: db-ca
+        secret:
+          secretName: nile-postgres-ca
+          defaultMode: 288
+          items:
+          - key: ca.crt
+            path: ca.crt
+      - name: api-tls
+        secret:
+          secretName: nile-api-tls
+          defaultMode: 288
+          items:
+          - key: tls.crt
+            path: tls.crt
+          - key: tls.key
+            path: tls.key
       containers:
       - name: nile-api
-        image: ghcr.io/re8ch/nile@sha256:9d22e84e0ebd25df39f3f698612b894709e2c6e6a1bc6d2f23630bbf69d6835f
+        image: ghcr.io/re8ch/nile@sha256:9192115267c4f723074235441a766c9fbf071364d1f101fe4028bc29d247e006
         args:
         - api
+        volumeMounts:
+        - name: db-ca
+          mountPath: /run/nile-db-ca
+          readOnly: true
+        - name: api-tls
+          mountPath: /run/nile-tls
+          readOnly: true
         env:
         - name: PGHOST
           value: nile-postgres.payments.svc.cluster.local
@@ -46,6 +70,8 @@ spec:
           value: commerce_nile_test
         - name: PGUSER
           value: nile_api_login
+        - name: PGSSLROOTCERT
+          value: /run/nile-db-ca/ca.crt
         - name: PGSSLMODE
           value: verify-full
         - name: PGPASSWORD
@@ -89,6 +115,7 @@ spec:
         - containerPort: 8080
         readinessProbe:
           httpGet:
+            scheme: HTTPS
             path: /healthz
             port: 8080
           periodSeconds: 10
@@ -203,7 +230,7 @@ spec:
               type: RuntimeDefault
           initContainers:
           - name: wallet-check
-            image: ghcr.io/re8ch/nile@sha256:9d22e84e0ebd25df39f3f698612b894709e2c6e6a1bc6d2f23630bbf69d6835f
+            image: ghcr.io/re8ch/nile@sha256:9192115267c4f723074235441a766c9fbf071364d1f101fe4028bc29d247e006
             args: [wallet-check]
             securityContext:
               allowPrivilegeEscalation: false
@@ -219,7 +246,7 @@ spec:
               readOnly: true
           containers:
           - name: nile-signer
-            image: ghcr.io/re8ch/nile@sha256:9d22e84e0ebd25df39f3f698612b894709e2c6e6a1bc6d2f23630bbf69d6835f
+            image: ghcr.io/re8ch/nile@sha256:9192115267c4f723074235441a766c9fbf071364d1f101fe4028bc29d247e006
             args:
             - sign
             env:
@@ -231,6 +258,8 @@ spec:
               value: commerce_nile_test
             - name: PGUSER
               value: nile_signer_login
+            - name: PGSSLROOTCERT
+              value: /run/nile-db-ca/ca.crt
             - name: PGSSLMODE
               value: verify-full
             - name: PGPASSWORD
@@ -256,10 +285,20 @@ spec:
                 cpu: 500m
                 memory: 256Mi
             volumeMounts:
+            - name: db-ca
+              mountPath: /run/nile-db-ca
+              readOnly: true
             - name: wallet
               mountPath: /run/nile
               readOnly: true
           volumes:
+          - name: db-ca
+            secret:
+              secretName: nile-postgres-ca
+              defaultMode: 288
+              items:
+              - key: ca.crt
+                path: ca.crt
           - name: wallet
             secret:
               secretName: nile-test-payout
@@ -348,11 +387,23 @@ spec:
             fsGroup: 1000
             seccompProfile:
               type: RuntimeDefault
+          volumes:
+          - name: db-ca
+            secret:
+              secretName: nile-postgres-ca
+              defaultMode: 288
+              items:
+              - key: ca.crt
+                path: ca.crt
           containers:
           - name: nile-worker
-            image: ghcr.io/re8ch/nile@sha256:9d22e84e0ebd25df39f3f698612b894709e2c6e6a1bc6d2f23630bbf69d6835f
+            image: ghcr.io/re8ch/nile@sha256:9192115267c4f723074235441a766c9fbf071364d1f101fe4028bc29d247e006
             args:
             - reconcile
+            volumeMounts:
+            - name: db-ca
+              mountPath: /run/nile-db-ca
+              readOnly: true
             env:
             - name: PGHOST
               value: nile-postgres.payments.svc.cluster.local
@@ -362,6 +413,8 @@ spec:
               value: commerce_nile_test
             - name: PGUSER
               value: nile_worker_login
+            - name: PGSSLROOTCERT
+              value: /run/nile-db-ca/ca.crt
             - name: PGSSLMODE
               value: verify-full
             - name: PGPASSWORD
