@@ -80,6 +80,18 @@ CLOUD_JOBS = {
 
 
 def reviewed_cloud_job(path: Path, job_name: str, job: dict) -> bool:
+    if path == Path(".github/workflows/alignment-probe.yml") and job_name == "probe":
+        # Never load workspace credentials on shared untrusted build runners.
+        doc = yaml.safe_load(path.read_text())
+        steps = job.get("steps", [])
+        return (
+            job.get("runs-on") == "ubuntu-24.04"
+            and doc.get("on", doc.get(True)) == "workflow_dispatch"
+            and doc.get("permissions") == {} and job.get("permissions", {}) == {}
+            and job.get("if") == "github.ref == 'refs/heads/main' && github.run_attempt == '1'"
+            and len(steps) == 1 and steps[0].get("shell") == "python"
+            and "uses" not in steps[0] and job.get("timeout-minutes") == 7
+        )
     if path == Path('.github/workflows/secretary-read-tools.yml') and job_name == 'native':
         return (job.get('runs-on') == '${{ matrix.runner }}'
                 and job.get('strategy', {}).get('matrix') == {'include': [
