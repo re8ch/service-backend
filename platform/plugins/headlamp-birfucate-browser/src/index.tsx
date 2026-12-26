@@ -136,6 +136,11 @@ function key(labels: Labels): string {
   return [labels.tenant || '', labels.resource_ref || '', labels.domain || '', labels.meter || ''].join('\u0000');
 }
 
+const catalogURL = 'https://catalog.re8ch.com/#ledger/org/reports/service';
+function CatalogLink() {
+  return <Button variant="contained" href={catalogURL} target="_blank" rel="noopener noreferrer">Catalog · 资源与损益 ↗</Button>;
+}
+
 function Dashboard() {
   const [rows, setRows] = useState<Row[]>([]);
   const [error, setError] = useState('');
@@ -317,6 +322,7 @@ function Dashboard() {
   return <Box sx={{p: 2}}>
     <Box sx={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:2,mb:1}}>
       <Box><Typography variant="h4">Bifurcate Facts</Typography><Typography color="text.secondary">容量、分配与 Invoke 资源流的只读事实面</Typography></Box>
+      <CatalogLink/>
       <Button variant="outlined" onClick={() => void refresh()} disabled={loading}>{loading ? '读取中…' : '刷新'}</Button>
     </Box>
     <Alert severity={loading ? 'info' : sourceErrors.length || error ? 'warning' : 'success'} sx={{mb:2}}>
@@ -431,3 +437,14 @@ function CloudReleases() {
 }
 registerSidebarEntry({name:'cloud-releases',url:'/cloud-releases',icon:'mdi:github',parent:'',label:'云端发布'});
 registerRoute({path:'/cloud-releases',sidebar:'cloud-releases',name:'Cloud Releases',component:CloudReleases});
+
+function ResourceCatalog() {
+  return <Box sx={{p:3,maxWidth:840}}>
+    <Typography variant="h4">Catalog · 资源循环</Typography>
+    <Typography sx={{my:2}}>以 admin 为集群资源根，查看资源分摊、组织间 Credits 结算和各服务损益。</Typography>
+    <CatalogLink/>
+    <Typography color="text.secondary" sx={{my:2}}>在新标签页使用 User Hub 登录。可见范围取决于 Catalog 中的组织成员身份，Headlamp 的集群权限不会授予账本访问权。</Typography>
+  </Box>;
+}
+registerSidebarEntry({name:'resource-catalog',url:'/resource-catalog',icon:'mdi:chart-sankey',parent:'',label:'Catalog'});
+registerRoute({path:'/resource-catalog',sidebar:'resource-catalog',name:'Catalog',component:ResourceCatalog});
