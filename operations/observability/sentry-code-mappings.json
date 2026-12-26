@@ -20,7 +20,7 @@
   },
   {
     "project": "go-http",
-    "repository": "among-clusters/connectool",
+    "repository": "pillars-infra/connectool",
     "default_branch": "main",
     "mappings": [
       {
@@ -31,11 +31,15 @@
   },
   {
     "project": "go-http",
-    "repository": "among-clusters/among-clusters",
+    "repository": "pillars-infra/among-clusters",
     "default_branch": "main",
     "mappings": [
       {
         "stack_root": "github.com/among-clusters/among-clusters/",
+        "source_root": ""
+      },
+      {
+        "stack_root": "github.com/re8ch/among-clusters/",
         "source_root": ""
       }
     ]
