@@ -493,6 +493,86 @@ _dispatch_locks = [threading.Lock() for _ in range(16)]
 _dispatch_cache_lock = threading.Lock()
 
 
+PUSH_ORGS = {"pillars-infra": (334604858, 180346588), "strata-silica": (334604832, 180346579)}
+PUSH_URL = "https://api.re8ch.com/hooks/agent-federation/push"
+
+
+def push_key(org, rid):
+    if not COLLABORATION_WEBHOOK_SECRET or org not in PUSH_ORGS or type(rid) is not int or rid < 1:
+        raise ValueError("invalid repository")
+    return hmac.new(COLLABORATION_WEBHOOK_SECRET.encode(), f"push/v1/{org}/{rid}".encode(),
+                    hashlib.sha256).hexdigest()
+
+
+def sync_push_hooks(org):
+    owner_id, installation = PUSH_ORGS[org]
+    app = os.environ["GITHUB_GOVERNANCE_APP_ID"]
+    if app != "5684168":
+        raise PermissionError
+    jwt = app_jwt(app, os.environ["GITHUB_GOVERNANCE_PRIVATE_KEY"])
+    token = github_json(f"/app/installations/{installation}/access_tokens", jwt, "POST",
+                        {"permissions": {"metadata": "read", "repository_hooks": "write"}})["token"]
+    page = 1
+    while True:
+        repos = github_json(f"/installation/repositories?per_page=100&page={page}", token)["repositories"]
+        for repo in repos:
+            if repo.get("archived") or repo.get("disabled") or repo["owner"]["id"] != owner_id:
+                continue
+            rid = repo["id"]
+            path = f"/repos/{org}/{repo['name']}/hooks"
+            try:
+                hooks = github_json(path + "?per_page=100", token)
+                current = next((h for h in hooks if h["config"].get("url") == PUSH_URL), None)
+                config = {"url": PUSH_URL, "content_type": "json", "insecure_ssl": "0",
+                          "secret": push_key(org, rid)}
+                if current and current["active"] and current["events"] == ["push"] and current["config"].get("secret"):
+                    continue
+                endpoint = path + "/" + str(current["id"]) if current else path
+                github_json(endpoint, token, "PATCH" if current else "POST",
+                            {"name": "web", "active": True, "events": ["push"], "config": config})
+            except Exception as exc:
+                LOG.error("push hook sync failed %s %s %s", org, rid, getattr(exc, "code", type(exc).__name__))
+        if len(repos) < 100:
+            break
+        page += 1
+
+
+def push_loop():
+    while True:
+        for org in PUSH_ORGS:
+            try:
+                sync_push_hooks(org)
+            except Exception as exc:
+                LOG.error("push sync failed %s %s", org, getattr(exc, "code", type(exc).__name__))
+        time.sleep(900)
+
+
+def event_topic(value):
+    text = str(value or "").splitlines()
+    line = text[0] if text else ""
+    if re.search(r"(?i)https?://|@|password|secret|token|[a-z0-9_-]{32,}|[=]", line):
+        return ""
+    return re.sub(r"[^\w .:/#-]", " ", line[:150])
+
+
+def push_route(payload):
+    repo = payload.get("repository") or {}
+    owner = repo.get("owner") or {}
+    org, rid = owner.get("login"), repo.get("id")
+    name, sha, ref = repo.get("name", ""), payload.get("after", ""), payload.get("ref", "")
+    if (org not in PUSH_ORGS or owner.get("id") != PUSH_ORGS[org][0] or
+            not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", name) or repo.get("full_name") != f"{org}/{name}" or
+            not re.fullmatch("[a-f0-9]{40}", sha) or not ref.startswith(("refs/heads/", "refs/tags/")) or
+            (payload.get("sender") or {}).get("login") == "re8ch-enterprise-collaboration[bot]"):
+        return None
+    summary = (payload.get("head_commit") or {}).get("message", "").split("\n")[0][:160]
+    evidence = {"repo": name, "kind": "commit", "sha": sha, "action": "deleted" if payload.get("deleted") else "pushed",
+                "default": ref == "refs/heads/" + repo.get("default_branch", ""), "title": event_topic(summary)}
+    key = json.dumps([org, rid, ref, payload.get("before"), sha])
+    return dict(product=org, event="push", repo_id=str(rid), number="0",
+                receipt=hashlib.sha256(key.encode()).hexdigest(), evidence=json.dumps(evidence, ensure_ascii=False))
+
+
 def dispatch_alignment(inputs):
     receipt = inputs["receipt"]
     with _dispatch_locks[int(receipt[0], 16)]:
@@ -546,7 +626,7 @@ def alignment_route(event, payload, raw):
         return None
     result = {"product": product, "event": event, "repo_id": str(repo_id),
               "number": str(number), "receipt": hashlib.sha256(raw).hexdigest()}
-    # Forward identifiers only, never raw webhook text. Issue comments can target PRs.
+    # Forward identifiers and a bounded topic, never full bodies. Issue comments can target PRs.
     kind = ("pull" if "pull_request" in issue or payload.get("pull_request") else
             "issues" if issue else "discussions" if payload.get("discussion") else "project")
     source = repo.get("full_name", "").split("/")[-1]
@@ -562,7 +642,7 @@ def alignment_route(event, payload, raw):
                 r"/product-prd(?:/issues/|#)([1-9][0-9]{0,8})\b", str(obj.get("body") or "")[:65536], re.I):
             refs.add(int(match.group(1)))
     result["evidence"] = json.dumps({
-        "repo": source, "kind": kind, "action": action if isinstance(action, str) and
+        "repo": source, "kind": kind, "title": event_topic(entity.get("title")), "action": action if isinstance(action, str) and
         re.fullmatch("[a-z_]{1,48}", action) else "",
         "merged": kind == "pull" and entity.get("merged") is True,
         "hub_refs": sorted(refs)[:5], "joint_ready": True,
@@ -586,6 +666,29 @@ class WebhookHandler(BaseHTTPRequestHandler):
             return serve(self, github_json, app_jwt, dispatch_alignment)
         if self.path == "/v1/releases/dispatch":
             return self.release_dispatch()
+        if self.path == "/hooks/push":
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= 25 * 1024 * 1024:
+                    return self.send_error(413)
+                raw = self.rfile.read(size)
+                payload = json.loads(raw)
+                repo = payload["repository"]
+                key = push_key(repo["owner"]["login"], repo["id"])
+                expected = "sha256=" + hmac.new(key.encode(), raw, hashlib.sha256).hexdigest()
+                if not hmac.compare_digest(expected, self.headers.get("X-Hub-Signature-256", "")):
+                    return self.send_error(401)
+                if self.headers.get("X-GitHub-Event") == "push" and os.getenv("ALIGNMENT_DISPATCH") == "enabled":
+                    inputs = push_route(payload)
+                    if inputs:
+                        dispatch_alignment(inputs)
+            except (KeyError, TypeError, ValueError, AttributeError):
+                return self.send_error(400)
+            except Exception:
+                return self.send_error(503)
+            self.send_response(202)
+            self.end_headers()
+            return
         secrets = {
             "/hooks/github": WEBHOOK_SECRET,
             "/hooks/github-app": COLLABORATION_WEBHOOK_SECRET,
@@ -671,6 +774,8 @@ def controller_loop() -> None:
 
 def main() -> None:
     logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(message)s")
+    if os.getenv("PUSH_HOOK_SYNC") == "enabled":
+        return push_loop()
     threading.Thread(target=product_worker().loop, args=(types.SimpleNamespace(**globals()),), daemon=True).start()
     threading.Thread(target=controller_loop, daemon=True).start()
     server = ThreadingHTTPServer(("0.0.0.0", int(os.getenv("PORT", "8080"))), WebhookHandler)
