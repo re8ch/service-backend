@@ -84,3 +84,39 @@ def test_async_consult(monkeypatch):
     rows.clear()
     with pytest.raises(RuntimeError, match="Missing explicit"):
         scope["consult"](*args, explicit=True)
+
+
+@pytest.mark.parametrize("org", ["pillars-infra", "strata-silica"])
+def test_private_context(monkeypatch, org):
+    import base64
+    import json
+    _, repo, repo_id, module, *_ = scope["PROJECTS"][org]
+    target = org + "/" + repo
+    issue = {"title": "Antigravity: 代码", "body": "Target: " + target + "\n" + "原文"*900,
+             "html_url": "https://github.com/" + org + "/product-prd/issues/1"}
+    def dest(path):
+        return {"": dict(id=repo_id, private=True, full_name=target, default_branch="main"),
+                "/commits/main": {"sha": "abc"},
+                f"/contents/{module}.py?ref=abc": dict(type="file", encoding="base64",
+                                                       content=base64.b64encode(b"def f(): pass"))}[path]
+    rows = [{"user": {"id": scope["BOT"]}, "body": "[antigravity-private:aaaaaaaaaaaaaaaa]\n" + target}]
+    calls = []
+    fn = scope["consult"]
+    monkeypatch.setenv("PRIVATE_PRODUCTS", org)
+    monkeypatch.setenv("AGY_KEY", "free")
+    monkeypatch.delenv("AGY_PRIVATE_CREDENTIAL", raising=False)
+    monkeypatch.setitem(fn.__globals__, "antigravity", lambda t, k: calls.append((json.loads(t), k)) or "review")
+    args = (org, "a"*64, "1", lambda *a: rows, lambda *a: None, True, issue, dest)
+    with pytest.raises(RuntimeError, match="dedicated"):
+        fn(*args)
+    assert not calls
+    monkeypatch.setenv("AGY_PRIVATE_CREDENTIAL", "paid")
+    fn(*args)
+    data, key = calls[0]
+    assert key == "paid" and data["body"] == issue["body"] and data["assignment"] == target
+    assert data["implementation"]["source"] == "def f(): pass" and data["comments"][0]["body"] == rows[0]["body"]
+    for body in ["Target: other/repo", "ghp_" + "a"*30]:
+        issue["body"] = body
+        with pytest.raises(RuntimeError):
+            fn(*args)
+    assert len(calls) == 1

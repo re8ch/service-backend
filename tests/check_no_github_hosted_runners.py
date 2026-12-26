@@ -115,7 +115,8 @@ def reviewed_cloud_job(path: Path, job_name: str, job: dict) -> bool:
             and doc.get("permissions") == {} and job.get("permissions") == {"contents": "read"}
             and job.get("needs") == "route" and job.get("runs-on") == "ubuntu-24.04"
             and job.get("timeout-minutes") == 35 and "environment" not in job
-            and len(steps) == 4 and steps[2].get("if") == "needs.route.outputs.build == 'true'"
+            and len(steps) == 4 and steps[2].get("if") == (
+                "needs.route.outputs.build == 'true' || contains(format(',{0},', vars.AGY_PRIVATE_PRODUCTS), format(',{0},', inputs.product))")
             and job.get("if") == ("(needs.route.outputs.build == 'true' || needs.route.outputs.consult == 'true') && github.ref == 'refs/heads/main' "
                                   "&& github.actor == 're8ch-enterprise-delivery[bot]'")
             and [step.get("uses") for step in steps] == [
@@ -127,7 +128,8 @@ def reviewed_cloud_job(path: Path, job_name: str, job: dict) -> bool:
                 "${{ inputs.product == 'pillars-infra' && 'hotchecks' || 'storage-gitops-hotcheck' }}")
             and [{k: v for k, v in step["with"].items() if k.startswith("permission-")}
                  for step in steps[1:3]] == [{"permission-issues": "write"},
-                                            {"permission-contents": "write", "permission-pull-requests": "write"}]
+                                            {"permission-contents": "${{ needs.route.outputs.build == 'true' && 'write' || 'read' }}",
+                                             "permission-pull-requests": "${{ needs.route.outputs.build == 'true' && 'write' || '' }}"}]
             and steps[3].get("run") == "python3 operations/project-thread/run.py"
         )
     if path == Path(".github/workflows/product-alignment.yml") and job_name == "route":

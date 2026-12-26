@@ -123,14 +123,49 @@ def antigravity(task, key):
     return answer
 
 
-def consult(org, receipt, number, hub, turn, explicit=False):
+def private_context(org, issue, rows, task, dest):
+    _, repo, repo_id, module, *_ = PROJECTS[org]
+    target = org + "/" + repo
+    body = issue["body"] or ""
+    data = {"assignment": task, "source": issue["html_url"], "title": issue["title"],
+            "body": body, "labels": [label["name"] for label in issue.get("labels", [])],
+            "comments": [{"author": row["user"].get("login"), "body": row["body"]} for row in rows]}
+    if body.startswith("Target: "):
+        check(body.splitlines()[0] == "Target: " + target, "target outside project scope")
+        meta = dest("")
+        check(meta["id"] == repo_id and meta["private"] and meta["full_name"] == target and
+              meta["default_branch"] == "main", "repository mismatch")
+        sha = dest("/commits/main")["sha"]
+        filename = module + ".py"
+        blob = dest(f"/contents/{filename}?ref={sha}")
+        check(blob["type"] == "file" and blob["encoding"] == "base64", "unsupported source")
+        data["implementation"] = {"repo": target, "sha": sha, "path": filename,
+                                  "source": base64.b64decode(blob["content"]).decode()}
+    payload = json.dumps(data, ensure_ascii=False)
+    check(len(payload) <= 180000, "context exceeds budget")
+    check(not re.search(r"-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[a-zA-Z0-9]{20,}|"
+                        r"github_pat_|AIza[\w-]{35}|Bearer\s+[\w.-]{20,}|AQ\.[\w.-]{30,}", payload),
+          "possible credential in private context")
+    return payload
+
+
+def consult(org, receipt, number, hub, turn, explicit=False, issue=None, dest=None):
+    private = org in os.getenv("PRIVATE_PRODUCTS", "").split(",")
+    mode = "antigravity-private" if private else "antigravity"
     path = f"/issues/{number}/comments"
     tag = receipt[:16]
     for attempt in range(13 if explicit else 5):
         if attempt:
             time.sleep(10)
-        rows = hub(path + "?per_page=100")
-        task = delegated(rows, f"[antigravity:{tag}]")
+        rows = []
+        for page in range(1, 11):
+            batch = hub(path + f"?per_page=100&page={page}")
+            rows.extend(batch)
+            if len(batch) < 100:
+                break
+        else:
+            raise RuntimeError("discussion exceeds page budget")
+        task = delegated(rows, f"[{mode}:{tag}]")
         if task:
             break
     check(task or not explicit, "Missing explicit delegation after waiting for Coordinator")
@@ -140,7 +175,12 @@ def consult(org, receipt, number, hub, turn, explicit=False):
     answer = delegated(rows, marker)
     if not answer:
         key = os.getenv("AGY_KEY" if org == "pillars-infra" else "STRATA_KEY")
-        if not shareable(task) or not key:
+        if private:
+            key = os.getenv("AGY_PRIVATE_CREDENTIAL")
+            check(key and key != os.getenv("AGY_KEY") and key != os.getenv("STRATA_KEY"),
+                  "dedicated private project key required")
+            task = private_context(org, issue, rows, task, dest)
+        if not private and (not shareable(task) or not key):
             answer = "未委派，问题未通过脱敏检查或缺少项目密钥。请自行处理。"
         else:
             try:
@@ -194,8 +234,9 @@ def main():
         return
     info = hub("")
     check(info["private"] and str(info["id"]) == hub_id, "wrong hub")
-    consult(org, receipt, number, hub, turn, explicit=issue["title"].startswith("Antigravity: "))
-    if not authorized(issue, target) or not os.getenv("REPO_TOKEN"):
+    consult(org, receipt, number, hub, turn, explicit=issue["title"].startswith("Antigravity: "),
+            issue=issue, dest=dest)
+    if os.getenv("BUILD_ALLOWED") != "true" or not authorized(issue, target) or not os.getenv("REPO_TOKEN"):
         print("No approved scope")
         return
     meta = dest("")
