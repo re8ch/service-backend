@@ -54,6 +54,7 @@ spec:
     forceConflictObjects:
     - apps/Deployment/headlamp/headlamp
     - core/ConfigMap/headlamp/headlamp-public-edge-v033-mb4t89f2c6
+    - core/ConfigMap/headlamp/headlamp-birfucate-browser-v048-dhtf86f4bh
   inventory:
     digest: sha256:5d2b04a881f55e9007c5b7b75ddc7c5c7bac93bc0b152d34ef355af9d7bc9991
   lifecycle:

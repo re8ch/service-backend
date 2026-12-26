@@ -294,6 +294,7 @@ jobs:
             fi
             if [[ "$RELEASE_ID" == main-operations-ui-headlamp ]]; then
               takeover_args+=(--force-object core/ConfigMap/headlamp/headlamp-public-edge-v033-mb4t89f2c6)
+              takeover_args+=(--force-object core/ConfigMap/headlamp/headlamp-birfucate-browser-v048-dhtf86f4bh)
             fi
             if [[ "$RELEASE_ID" == main-operations-ui-comfy-agent ]]; then
               takeover_args+=(--force-object apps/Deployment/comfy-agent/comfyui-agent-r640)
