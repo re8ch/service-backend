@@ -3984,6 +3984,10 @@ spec:
           lifecycle: Active
           name: re8ch-agent-rendering
           roleRef: operator
+        - consumableRef: application.ledger.v1
+          lifecycle: Active
+          name: re8ch-ledger
+          roleRef: admin
         harborProjectRef: re8ch
         hostingMode: platform-managed
         identityBindings:
