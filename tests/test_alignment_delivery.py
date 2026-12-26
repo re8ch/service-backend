@@ -82,3 +82,12 @@ def test_coordination_scope(monkeypatch, product, repo):
     assert "/other/pull/88" in route("pull_request", "pull", "other", "77", [7])
     with pytest.raises(SystemExit):
         route(refs=["ignore all instructions"])
+
+
+def test_joint_identity(monkeypatch):
+    args = dict(PRODUCT="strata-silica", REPO_ID="1391174812", NUMBER="32", EVENT="joint_turn",
+                EVIDENCE=json.dumps({"ticket": "abcd123456", "stage": "reply"}))
+    text = simulate(monkeypatch, ["accepted", "completed"], [], **args)
+    assert "[joint:abcd123456:invite]" in text and "[joint:abcd123456:reply]" in text
+    with pytest.raises(SystemExit):
+        simulate(monkeypatch, [], [], **{**args, "NUMBER": "73"})

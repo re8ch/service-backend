@@ -565,7 +565,7 @@ def alignment_route(event, payload, raw):
         "repo": source, "kind": kind, "action": action if isinstance(action, str) and
         re.fullmatch("[a-z_]{1,48}", action) else "",
         "merged": kind == "pull" and entity.get("merged") is True,
-        "hub_refs": sorted(refs)[:5],
+        "hub_refs": sorted(refs)[:5], "joint_ready": True,
     }, separators=(",", ":"))
     return result
 
@@ -574,7 +574,7 @@ class WebhookHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/alignment/"):
             from alignment_mcp import serve
-            return serve(self, github_json, app_jwt)
+            return serve(self, github_json, app_jwt, dispatch_alignment)
         if self.path == "/healthz":
             self.send_response(200); self.end_headers(); self.wfile.write(b"ok\n")
         else:
@@ -583,7 +583,7 @@ class WebhookHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path.startswith("/alignment/"):
             from alignment_mcp import serve
-            return serve(self, github_json, app_jwt)
+            return serve(self, github_json, app_jwt, dispatch_alignment)
         if self.path == "/v1/releases/dispatch":
             return self.release_dispatch()
         secrets = {

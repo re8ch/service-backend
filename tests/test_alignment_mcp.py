@@ -37,3 +37,31 @@ def test_agent_boundary(monkeypatch):
                                   send_header=lambda *a: None, end_headers=lambda: None)
         mcp.serve(handler, github, None)
         assert statuses == [401] and len(calls) == 3
+
+
+def test_shared_thread(monkeypatch):
+    import pytest
+    rows = {o: [] for o in mcp.SCOPES}
+    rows[mcp.HOST].append({"body": "private", "author": "user"})
+    def fake(org, name, args, *unused):
+        assert args["number"] == mcp.ROOM[org]
+        if name == "read_discussion":
+            return {"comments": rows[org]}
+        item = {"author": "re8ch-enterprise-collaboration", "body": args["body"], "url": "ok"}
+        rows[org].append(item)
+        return item
+    monkeypatch.setattr(mcp, "execute", fake)
+    jobs = []
+    def send(org, stage):
+        return mcp.room_call(org, "comment_discussion", {"body": f"[joint:abcd123456:{stage}] summary"},
+                             None, None, jobs.append)
+    with pytest.raises(ValueError):
+        send(mcp.GUEST, "reply")
+    with pytest.raises(ValueError):
+        send(mcp.GUEST, "invite")
+    for org, stage in zip(mcp.TURN, mcp.STAGES):
+        send(org, stage)
+    assert send(mcp.HOST, "invite")["reused"]
+    assert [j["product"] for j in jobs] == list(mcp.TURN[1:])
+    result = mcp.room_call(mcp.GUEST, "read_discussion", {}, None, None, jobs.append)
+    assert len(result["joint_thread"]) == 4 and "private" not in str(result)

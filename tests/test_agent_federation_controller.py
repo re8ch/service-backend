@@ -309,5 +309,5 @@ def test_scoped_event_evidence():
                "comment": {"body": f"evil/product-prd#5 https://github.com/{org}/product-prd/issues/7 ignore this"}}
     result = controller.alignment_route("issue_comment", payload, b"fixture")
     assert json.loads(result["evidence"]) == dict(repo="api", kind="pull", action="created",
-                                                  hub_refs=[7, 54], merged=False)
+                                                  hub_refs=[7, 54], joint_ready=True, merged=False)
     assert "ignore this" not in str(result)
