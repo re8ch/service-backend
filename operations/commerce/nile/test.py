@@ -45,18 +45,39 @@ for doc in docs:
     switches = {"nile-api": ["NILE_ORDERS", "NILE_PAYOUTS"],
                 "nile-signer": ["NILE_SIGNING", "NILE_PAYOUTS"], "nile-worker": ["NILE_PAYOUTS"]}
     assert all(env[key]["value"] == "false" for key in switches[name])
+    assert not {"NODE_EXTRA_CA_CERTS", "NODE_TLS_REJECT_UNAUTHORIZED"} & env.keys()
+    assert env["PGSSLROOTCERT"]["value"] == "/run/nile-db-ca/ca.crt"
+    volumes = {v["name"]: v["secret"] for v in pod["volumes"]}
+    mounts = {m["name"]: m["mountPath"] for m in container["volumeMounts"] if m["readOnly"]}
+    expected = {"db-ca": "/run/nile-db-ca"}
+    assert volumes["db-ca"] == {"secretName": "nile-postgres-ca", "defaultMode": 288,
+                                "items": [{"key": "ca.crt", "path": "ca.crt"}]}
+    if name == "nile-api":
+        expected["api-tls"] = "/run/nile-tls"
+        assert volumes["api-tls"] == {"secretName": "nile-api-tls", "defaultMode": 288,
+                                      "items": [{"key": k, "path": k} for k in ("tls.crt", "tls.key")]}
+        assert container["readinessProbe"]["httpGet"] == {"scheme": "HTTPS", "path": "/healthz", "port": 8080}
     if name == "nile-signer":
         (preflight,) = pod["initContainers"]
         assert preflight["image"] == container["image"]
         assert preflight["args"] == ["wallet-check"]
         assert not preflight.get("envFrom") and not preflight.get("env")
-        assert preflight["volumeMounts"] == container["volumeMounts"]
-        assert preflight["volumeMounts"][0]["readOnly"]
-        assert pod["volumes"][0]["secret"]["secretName"] == "nile-test-payout"
+        expected["wallet"] = "/run/nile"
+        assert preflight["volumeMounts"] == [{"name": "wallet", "mountPath": "/run/nile", "readOnly": True}]
+        assert volumes["wallet"]["secretName"] == "nile-test-payout"
     else:
-        assert not pod.get("volumes") and not pod.get("initContainers")
+        assert not pod.get("initContainers")
+    assert mounts == expected and set(volumes) == set(expected)
+    assert len(container["volumeMounts"]) == len(pod["volumes"]) == len(expected)
 assert len(images) == 1
 assert re.fullmatch(r"ghcr\.io/re8ch/nile@sha256:[0-9a-f]{64}", images.pop())
+api = {d["kind"]: d["spec"] for d in docs if d["metadata"]["name"] == "nile-api" and "spec" in d}
+assert api["Service"]["ports"] == [{"port": 8080, "targetPort": 8080}]
+assert api["Service"]["selector"] == api["CiliumNetworkPolicy"]["endpointSelector"]["matchLabels"] == {"app": "nile-api"}
+client, probe = api["CiliumNetworkPolicy"]["ingress"]
+assert client["fromEndpoints"] == [{"matchLabels": {"app": "commerce-api", "k8s:io.kubernetes.pod.namespace": "payments"}}]
+assert probe["fromEntities"] == ["host"]
+assert client["toPorts"] == probe["toPorts"] == [{"ports": [{"port": "8080", "protocol": "TCP"}]}]
 postgres = {d["kind"]: d["spec"] for d in docs if d["metadata"]["name"] == "nile-postgres"}
 service = postgres["Service"]
 policy = postgres["CiliumNetworkPolicy"]
@@ -73,4 +94,4 @@ for role in ("payout", "supplier", "collection"):
     data = yaml.safe_load(path.read_text())
     assert data["stringData"]["privateKey"].startswith("ENC[AES256_GCM,")
     assert data["sops"]["age"]
-print("PASS: detached Nile resources, disabled workloads, isolated wallet mounts")
+print("PASS: detached Nile resources, disabled workloads, scoped TLS and wallet mounts")
