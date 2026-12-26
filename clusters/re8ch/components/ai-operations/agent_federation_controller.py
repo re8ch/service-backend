@@ -476,6 +476,22 @@ def claim_release_dispatch(inputs, authorization):
 
 # Installation and immutable organization IDs verified via GitHub's installation API.
 ALIGNMENT_TARGETS = {
+    191405611: (333648531, "seeisbelieving"),
+    191405641: (333648605, "farseer-video"),
+    191405597: (333648501, "anycam-app"),
+    191405655: (333648641, "garageband-mcp"),
+    191405663: (333648667, "jjklive"),
+    191405831: (362441360, "expCEO"),
+    188595778: (283958313, "re8ch"),
+    182334913: (334604670, "8iops"),
+    191405772: (334604683, "biziops"),
+    191405818: (334604879, "siren-observer"),
+    191405627: (333648573, "compocv"),
+    191405674: (333648681, "lizhang-ledger"),
+    191405741: (333648734, "asymmachine"),
+    191405688: (333648710, "motor-muscle-sim"),
+    191405585: (333648470, "aesthete-robotics"),
+    191405571: (333648312, "anysiteonearth"),
     191405802: (334604858, "pillars-infra"),
     191405792: (334604832, "strata-silica"),
 }
@@ -493,7 +509,24 @@ _dispatch_locks = [threading.Lock() for _ in range(16)]
 _dispatch_cache_lock = threading.Lock()
 
 
-PUSH_ORGS = {"pillars-infra": (334604858, 180346588), "strata-silica": (334604832, 180346579)}
+PUSH_ORGS = {
+    "seeisbelieving": (333648531, 180346512),
+    "farseer-video": (333648605, 180346519),
+    "anycam-app": (333648501, 180346508),
+    "garageband-mcp": (333648641, 180346522),
+    "jjklive": (333648667, 180346523),
+    "expCEO": (362441360, 191405847),
+    "re8ch": (283958313, 180346345),
+    "8iops": (334604670, 180346567),
+    "biziops": (334604683, 180346570),
+    "siren-observer": (334604879, 180346594),
+    "compocv": (333648573, 180346517),
+    "lizhang-ledger": (333648681, 180346529),
+    "asymmachine": (333648734, 180346553),
+    "motor-muscle-sim": (333648710, 180346538),
+    "aesthete-robotics": (333648470, 180346504),
+    "anysiteonearth": (333648312, 180346496),
+    "pillars-infra": (334604858, 180346588), "strata-silica": (334604832, 180346579)}
 PUSH_URL = "https://api.re8ch.com/hooks/agent-federation/push"
 
 
