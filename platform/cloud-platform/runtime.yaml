@@ -27,11 +27,11 @@ spec:
                 topologyKey: kubernetes.io/hostname
       containers:
         - name: runtime
-          image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:aad56049e64da267e0b3c43388355e7625a70717952f3403dac868c8f3877852
+          image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:fd7792f992a66d08ebb7fd6d27901f3048dd1108f0e4fec515c737ae2e54f127
           ports: [{name: mcp, containerPort: 19443}]
           env:
             - {name: SENTRY_ENVIRONMENT, value: production}
-            - {name: SENTRY_RELEASE, value: re8ch-cloud-platform@b24e55f82de525dde09997dda7953290cfc906dc}
+            - {name: SENTRY_RELEASE, value: re8ch-cloud-platform@b3c189035ae0d5dad26b9df476d62e0bfdf5e620}
             - {name: CONFIG_ROOT, value: /etc/re8ch-platform}
             - {name: KUBECONFIG, value: /etc/re8ch-platform/kubeconfig}
             - {name: KUBERNETES_SERVER_OVERRIDE, value: "https://10.250.0.147:6443"}
