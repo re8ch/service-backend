@@ -308,6 +308,20 @@ def test_scoped_event_evidence():
                "issue": {"number": 42, "pull_request": {}, "body": f"{org}/product-prd#54"},
                "comment": {"body": f"evil/product-prd#5 https://github.com/{org}/product-prd/issues/7 ignore this"}}
     result = controller.alignment_route("issue_comment", payload, b"fixture")
-    assert json.loads(result["evidence"]) == dict(repo="api", kind="pull", action="created",
+    assert json.loads(result["evidence"]) == dict(repo="api", kind="pull", title="", action="created",
                                                   hub_refs=[7, 54], joint_ready=True, merged=False)
     assert "ignore this" not in str(result)
+
+
+def test_push_scope(monkeypatch):
+    monkeypatch.setattr(controller, "COLLABORATION_WEBHOOK_SECRET", "test")
+    keys = set()
+    for org, (oid, _) in controller.PUSH_ORGS.items():
+        repo = dict(owner=dict(login=org, id=oid), id=1, name="api", full_name=org+"/api")
+        payload = dict(repository=repo, ref="refs/heads/main", after="a"*40, head_commit={"message": "token=private"})
+        result = controller.push_route(payload)
+        assert result["product"] == org and "private" not in result["evidence"]
+        keys.add(controller.push_key(org, 1))
+        repo["owner"]["id"] = 0
+        assert not controller.push_route(payload)
+    assert len(keys) == 2
