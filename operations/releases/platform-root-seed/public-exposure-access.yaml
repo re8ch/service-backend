@@ -1,0 +1,145 @@
+# The route permission is cluster-wide because tenant namespaces come and go. This policy
+# is what keeps the service inside managed routes of the tenant that owns the namespace.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: public-exposure-route-boundary
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [gateway.networking.k8s.io]
+      apiVersions: ['*']
+      operations: [CREATE, UPDATE, DELETE]
+      resources: [httproutes, httproutes/*]
+      scope: '*'
+  matchConditions:
+  - name: public-exposure-service
+    expression: request.userInfo.username == 'system:serviceaccount:tenant-infrastructure:public-exposure'
+  variables:
+  - name: tenant
+    expression: >-
+      has(namespaceObject.metadata.labels) && 'tenancy.re8ch.com/tenant' in namespaceObject.metadata.labels
+      ? namespaceObject.metadata.labels['tenancy.re8ch.com/tenant'] : ''
+  - name: label
+    expression: variables.tenant + '-' + request.name
+  validations:
+  - expression: variables.tenant != ''
+    message: the namespace belongs to no tenant
+  - expression: >-
+      oldObject == null || (has(oldObject.metadata.labels) &&
+      'tenancy.re8ch.com/managed-by' in oldObject.metadata.labels &&
+      oldObject.metadata.labels['tenancy.re8ch.com/managed-by'] == 'tenant-exposure-controller' &&
+      'tenancy.re8ch.com/tenant' in oldObject.metadata.labels &&
+      oldObject.metadata.labels['tenancy.re8ch.com/tenant'] == variables.tenant)
+    message: the existing route is not a managed address of this tenant
+  - expression: >-
+      object == null || (has(object.metadata.labels) &&
+      'tenancy.re8ch.com/managed-by' in object.metadata.labels &&
+      object.metadata.labels['tenancy.re8ch.com/managed-by'] == 'tenant-exposure-controller' &&
+      'tenancy.re8ch.com/tenant' in object.metadata.labels &&
+      object.metadata.labels['tenancy.re8ch.com/tenant'] == variables.tenant)
+    message: the route must carry the managed labels of the tenant that owns the namespace
+  - expression: >-
+      object == null || (has(object.spec.hostnames) && size(object.spec.hostnames) == 1 &&
+      (size(variables.label) <= 63
+      ? object.spec.hostnames[0] == variables.label + '.apps.re8ch.com'
+      : object.spec.hostnames[0].startsWith(variables.label.substring(0, 53)) &&
+      object.spec.hostnames[0].matches('^[a-z0-9-]{1,63}[.]apps[.]re8ch[.]com$')))
+    message: the route must have exactly the hostname derived from its tenant and name
+  - expression: >-
+      object == null || (has(object.spec.parentRefs) && size(object.spec.parentRefs) == 1 &&
+      object.spec.parentRefs.all(p, p.name == 're8ch-gateway-canary' &&
+      (!has(p.group) || p.group == 'gateway.networking.k8s.io') && (!has(p.kind) || p.kind == 'Gateway') &&
+      has(p.namespace) && p.namespace == 'kube-system' &&
+      has(p.sectionName) && p.sectionName == 'apps-wildcard-https'))
+    message: the route may attach only to the platform listener for tenant addresses
+  - expression: >-
+      object == null || (has(object.spec.rules) && size(object.spec.rules) == 1 &&
+      object.spec.rules.all(r, (!has(r.filters) || size(r.filters) == 0) &&
+      has(r.backendRefs) && size(r.backendRefs) == 1 &&
+      r.backendRefs.all(b, (!has(b.group) || b.group == '') && (!has(b.kind) || b.kind == 'Service') &&
+      (!has(b.namespace) || b.namespace == request.namespace) && (!has(b.filters) || size(b.filters) == 0))))
+    message: the route may send traffic only to one Service in its own namespace
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: public-exposure-route-boundary
+spec:
+  policyName: public-exposure-route-boundary
+  validationActions: [Deny]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: public-exposure}
+rules:
+- apiGroups: [tenancy.re8ch.com]
+  resources: [tenants]
+  verbs: [get]
+- apiGroups: [tenancy.re8ch.com]
+  resources: [tenantnamespaces]
+  verbs: [list]
+- apiGroups: ['']
+  resources: [services]
+  verbs: [get]
+- apiGroups: [gateway.networking.k8s.io]
+  resources: [httproutes]
+  verbs: [get, list, create, update, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: public-exposure}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: public-exposure}
+subjects:
+- {kind: ServiceAccount, name: public-exposure, namespace: tenant-infrastructure}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-state-agent-runtime-exact-public-exposure
+  namespace: tenant-infrastructure
+  labels:
+    delivery.re8ch.com/state: accepted
+    delivery.re8ch.com/authority-domain: agent-runtime
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-runtime-exact-public-exposure
+  namespace: tenant-infrastructure
+rules:
+- apiGroups: ['']
+  resources: [configmaps]
+  resourceNames: [ssa-state-agent-runtime-exact-public-exposure]
+  verbs: [get, patch, update]
+# Server-side apply authorizes the first creation by name, so create stays name-scoped.
+- apiGroups: ['']
+  resources: [services, serviceaccounts]
+  resourceNames: [public-exposure]
+  verbs: [get, create, patch, update]
+- apiGroups: [apps]
+  resources: [deployments]
+  resourceNames: [public-exposure]
+  verbs: [get, create, patch, update]
+- apiGroups: [gateway.networking.k8s.io]
+  resources: [httproutes]
+  resourceNames: [public-exposure]
+  verbs: [get, create, patch, update]
+- apiGroups: [networking.k8s.io]
+  resources: [ingresses]
+  resourceNames: [public-exposure]
+  verbs: [get, create, patch, update]
+- apiGroups: [cilium.io]
+  resources: [ciliumnetworkpolicies]
+  resourceNames: [public-exposure]
+  verbs: [get, create, patch, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-runtime-exact-public-exposure
+  namespace: tenant-infrastructure
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-runtime-exact-public-exposure}
+subjects:
+- {apiGroup: rbac.authorization.k8s.io, kind: Group, name: 're8ch:release-executor:agent-runtime'}

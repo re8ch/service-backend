@@ -21,7 +21,7 @@ def test_fixed_initial_profile_roundtrip(profile, tmp_path):
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-source-custody-space','initial-source-broker-access','initial-siren-writer-space','initial-siren-payment-guard','initial-siren-placement','initial-catalog-image-guard-r5','initial-catalog-image-guard','initial-pillars-identity','initial-personal-network','initial-personal-database','initial-receipt-namespace','initial-workload-executor-access','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-source-custody-space','initial-source-broker-access','initial-public-exposure-access','initial-siren-writer-space','initial-siren-payment-guard','initial-siren-placement','initial-catalog-image-guard-r5','initial-catalog-image-guard','initial-pillars-identity','initial-personal-network','initial-personal-database','initial-receipt-namespace','initial-workload-executor-access','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -1321,6 +1321,30 @@ def test_source_entry_scope_is_the_brokers_own_entry():
     for rule in role['rules']:
         assert rule['resourceNames'] == ['runtime-source-broker']
         assert rule['verbs'] == ['get', 'create', 'patch', 'update']
+
+
+def test_public_exposure_routes_are_bounded_before_they_are_granted():
+    profile = initial.EXPOSURE_ACCESS
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert not initial.contract(profile)['spec']['authorization']['forceConflictObjects']
+    assert initial.EXACT_APPROVALS[profile].endswith('/5859')
+    docs = initial.objects(profile)
+    kinds = [d['kind'] for d in docs]
+    # Objects are created in this order, so the boundary exists before the grant.
+    assert kinds.index('ValidatingAdmissionPolicyBinding') < kinds.index('ClusterRoleBinding')
+    by_kind = {d['kind']: d for d in docs}
+    policy = by_kind['ValidatingAdmissionPolicy']['spec']
+    assert policy['failurePolicy'] == 'Fail'
+    assert by_kind['ValidatingAdmissionPolicyBinding']['spec']['validationActions'] == ['Deny']
+    subject = by_kind['ClusterRoleBinding']['subjects'][0]
+    user = 'system:serviceaccount:' + subject['namespace'] + ':' + subject['name']
+    assert user in policy['matchConditions'][0]['expression']
+    writes = {(r, v) for rule in by_kind['ClusterRole']['rules'] for r in rule['resources']
+              for v in rule['verbs'] if v not in {'get', 'list'}}
+    assert writes == {('httproutes', v) for v in ('create', 'update', 'delete')}
+    assert set(policy['matchConstraints']['resourceRules'][0]['operations']) == {'CREATE', 'UPDATE', 'DELETE'}
+    for rule in by_kind['Role']['rules']:
+        assert rule['resourceNames'] in (['public-exposure'], ['ssa-state-agent-runtime-exact-public-exposure'])
 
 
 def test_source_custody_access_requires_established_custody_namespace(monkeypatch):
