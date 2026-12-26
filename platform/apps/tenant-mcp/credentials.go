@@ -251,6 +251,11 @@ func controlRequestMethod(ctx context.Context, tenant, path, method string, payl
 	req.Header.Set("X-Tenant-Caller", "tenant")
 	req.Header.Set("X-Tenant-Ref", tenant)
 	req.Header.Set("X-Tenant-Service-Token", secret)
+	if method == http.MethodPost && (path == "/v1/services" || strings.HasPrefix(path, "/v1/services/")) {
+		if caller, err := identityFrom(ctx); err == nil && caller.Tenant == tenant && caller.Role == "admin" {
+			req.Header.Set("X-Tenant-Resolved-Role", caller.Role)
+		}
+	}
 	response, err := (&http.Client{Timeout: 30 * time.Second, Transport: tracedInfrastructureTransport(http.DefaultTransport, base, "tenant_control.http")}).Do(req)
 	if err != nil {
 		return nil, err

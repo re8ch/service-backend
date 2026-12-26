@@ -564,6 +564,9 @@ func (s *server) callService(ctx context.Context, id identity, name string, args
 		if candidate, err := resourceName(tenant, ref); err == nil {
 			current, err := controlRequest(ctx, tenant, "/v1/services/"+url.PathEscape(candidate))
 			if err == nil && providerBacked[asString(object(current["spec"]), "serviceClass")] {
+				if tenant == "re8ch" && asString(object(current["spec"]), "serviceClass") == "application.ledger.v1" && id.Role != "admin" {
+					return nil, errors.New("Ledger requires a tenant administrator")
+				}
 				if name == "service_instance_update" && asString(object(current["spec"]), "serviceClass") == githubGovernanceClass {
 					if tenant != "admin" || candidate != "github-enterprise-governance" || asString(object(current["status"]), "phase") != "Ready" {
 						return nil, errors.New("Admin GitHub governance service instance is not Ready")

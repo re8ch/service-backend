@@ -131,3 +131,17 @@ def test_birfucate_publishes_re8ch_with_ai_sandbox_but_without_byoc_grants():
         item["issuer"] == "https://api.re8ch.com/auth"
         for item in application_bindings
     )
+
+
+def test_ledger_grant_is_admin_only_and_matches_domain_render():
+    expected = {"name": "re8ch-ledger", "consumableRef": "application.ledger.v1",
+                "roleRef": "admin", "lifecycle": "Active"}
+    for path in ("platform/birfucate-metering/release.yaml",
+                 "clusters/re8ch/domains/observability-metering/resources.yaml"):
+        docs = yaml.safe_load_all((ROOT / path).read_text())
+        release = next(d for d in docs if d and d["kind"] == "HelmRelease"
+                       and d["metadata"]["name"] == "birfucate-metering")
+        tenants = release["spec"]["values"]["tenantPlatform"]["tenants"]
+        assert [(t["name"], g) for t in tenants if t["name"] != "admin"
+                for g in t.get("grants", []) if g["consumableRef"] == expected["consumableRef"]
+                ] == [("re8ch", expected)]
