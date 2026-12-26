@@ -1,0 +1,69 @@
+name: public-exposure-release
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/public-exposure-release.yml
+      - platform/apps/public-exposure/**
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/public-exposure-release.yml
+      - platform/apps/public-exposure/**
+  workflow_dispatch:
+
+permissions: {contents: read}
+concurrency:
+  group: public-exposure-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {persist-credentials: false}
+      - name: Run the service tests with the race detector
+        run: docker build --target verify platform/apps/public-exposure
+      - name: Build the runtime image
+        run: docker build -t public-exposure:pr platform/apps/public-exposure
+
+  release:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-24.04
+    environment: production
+    permissions: {contents: read, id-token: write, attestations: write}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: registry.re8ch.com
+          username: ${{ secrets.TENANT_IMAGE_REGISTRY_USERNAME }}
+          password: ${{ secrets.TENANT_IMAGE_REGISTRY_PASSWORD }}
+      - name: Build and publish once
+        id: image
+        env:
+          IMAGE: registry.re8ch.com/image/re8ch-public-exposure
+        run: |
+          docker buildx build --platform linux/amd64 --provenance=mode=max --sbom=true --push \
+            -t "$IMAGE:${GITHUB_SHA}" platform/apps/public-exposure
+          digest="$(docker buildx imagetools inspect "$IMAGE:${GITHUB_SHA}" --format '{{json .Manifest.Digest}}' | tr -d '"')"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf '%s@%s\n' "$IMAGE" "$digest" | tee public-exposure.image
+          echo "name=$IMAGE" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-name: ${{ steps.image.outputs.name }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
+      - name: Verify immutable Harbor pull
+        run: docker manifest inspect "$(cat public-exposure.image)" >/dev/null
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: public-exposure-${{ github.sha }}
+          path: public-exposure.image
+          if-no-files-found: error
