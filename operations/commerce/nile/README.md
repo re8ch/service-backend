@@ -1,14 +1,15 @@
 # Nile sandbox release gates
 
 This Kustomization is detached from the live payments release. It requests
-zero API replicas and suspends both jobs. Never deploy the disabled image tag.
+zero API replicas and suspends both jobs. The image is pinned for staging only.
 The backend release `main-commerce-billing-payments` is retired. The
 [identity supplier](https://github.com/biziops/identity-gitops) owns the
 payments release. This directory stages customer intent only.
 
-1. Verify the Commerce workflow for re8ch/cloud-functions#231 at its merged
-   revision. Record its published GHCR digest and substitute that immutable
-   reference for all three workloads. Confirm image-pull access.
+1. Verify the [Nile image receipt](https://github.com/re8ch/cloud-functions/actions/runs/51965033653)
+   for merged revision `b2eb1f383fcf056dec5a69a59223c05e9cd677f1`. The
+   API, worker, signer and wallet check use one immutable image. Confirm
+   pull access from the target and supplier acceptance before activation.
 2. Provision a dedicated managed PostgreSQL instance in payments with
    `app=nile-postgres` and `role=primary` on the single writable pod.
    The Service and ingress policy expose TCP 5432 to the three Nile service

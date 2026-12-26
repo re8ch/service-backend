@@ -1,5 +1,6 @@
 """Check the rendered staging boundary without reading any private keys."""
 from pathlib import Path
+import re
 from preflight import render
 
 import yaml
@@ -7,6 +8,7 @@ import yaml
 root = Path(__file__).resolve().parent
 docs = render()
 assert len(docs) == 12
+images = set()
 for doc in docs:
     assert doc["metadata"]["namespace"] == "payments"
     kind = doc["kind"]
@@ -25,6 +27,7 @@ for doc in docs:
     assert not pod["automountServiceAccountToken"]
     assert len(pod["containers"]) == 1
     container = pod["containers"][0]
+    images.add(container["image"])
     assert "envFrom" not in container
     env = {item["name"]: item for item in container["env"]}
     assert len(env) == len(container["env"])
@@ -52,6 +55,8 @@ for doc in docs:
         assert pod["volumes"][0]["secret"]["secretName"] == "nile-test-payout"
     else:
         assert not pod.get("volumes") and not pod.get("initContainers")
+assert len(images) == 1
+assert re.fullmatch(r"ghcr\.io/re8ch/nile@sha256:[0-9a-f]{64}", images.pop())
 postgres = {d["kind"]: d["spec"] for d in docs if d["metadata"]["name"] == "nile-postgres"}
 service = postgres["Service"]
 policy = postgres["CiliumNetworkPolicy"]

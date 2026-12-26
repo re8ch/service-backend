@@ -34,7 +34,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: nile-api
-        image: ghcr.io/re8ch/nile:disabled
+        image: ghcr.io/re8ch/nile@sha256:9d22e84e0ebd25df39f3f698612b894709e2c6e6a1bc6d2f23630bbf69d6835f
         args:
         - api
         env:
@@ -203,7 +203,7 @@ spec:
               type: RuntimeDefault
           initContainers:
           - name: wallet-check
-            image: ghcr.io/re8ch/nile:disabled
+            image: ghcr.io/re8ch/nile@sha256:9d22e84e0ebd25df39f3f698612b894709e2c6e6a1bc6d2f23630bbf69d6835f
             args: [wallet-check]
             securityContext:
               allowPrivilegeEscalation: false
@@ -219,7 +219,7 @@ spec:
               readOnly: true
           containers:
           - name: nile-signer
-            image: ghcr.io/re8ch/nile:disabled
+            image: ghcr.io/re8ch/nile@sha256:9d22e84e0ebd25df39f3f698612b894709e2c6e6a1bc6d2f23630bbf69d6835f
             args:
             - sign
             env:
@@ -350,7 +350,7 @@ spec:
               type: RuntimeDefault
           containers:
           - name: nile-worker
-            image: ghcr.io/re8ch/nile:disabled
+            image: ghcr.io/re8ch/nile@sha256:9d22e84e0ebd25df39f3f698612b894709e2c6e6a1bc6d2f23630bbf69d6835f
             args:
             - reconcile
             env:
