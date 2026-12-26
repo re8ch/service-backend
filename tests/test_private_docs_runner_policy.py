@@ -35,6 +35,18 @@ def test_retired_tenant_publisher_has_no_recovery_runner():
     assert not policy.reviewed_cloud_job(Path(".github/workflows/tenant-go-release.yml"), "finalize", job)
 
 
+def test_pull_request_jobs_stay_off_persistent_runners():
+    persistent = {'self-hosted', 'Linux', 'X64', 'untrusted-build'}
+    document = {True: {'pull_request': {}, 'push': {'branches': ['main']}}}
+    assert policy.persistent_pull_request_job(document, {}, persistent)
+    assert policy.persistent_pull_request_job({True: 'pull_request'}, {}, persistent)
+    assert policy.persistent_pull_request_job({True: {'pull_request_target': {}}}, {}, persistent)
+    assert not policy.persistent_pull_request_job(document, {}, {'ubuntu-24.04'})
+    assert not policy.persistent_pull_request_job(
+        document, {'if': "github.event_name == 'push' && github.ref == 'refs/heads/main'"}, persistent)
+    assert not policy.persistent_pull_request_job({True: {'workflow_dispatch': {}}}, {}, persistent)
+
+
 def test_private_document_runner_exception_requires_every_boundary():
     document = yaml.safe_load((ROOT / PATH).read_text())
     job = document['jobs']['verify']

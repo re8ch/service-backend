@@ -58,6 +58,8 @@ alongside runner changes. Private-document verification retains its protected
 isolated runner; hardware and mounted-volume audits remain host-bound.
 The control-plane CI policy runs `tests/check_no_github_hosted_runners.py` and
 permits only those reviewed cloud jobs and rejects other undeclared hosted jobs.
+It also rejects any job that runs pull request code on a persistent self-hosted
+runner; persistent runners accept only protected-main and manual work.
 
 ## CodeQL boundary
 
