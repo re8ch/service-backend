@@ -199,7 +199,64 @@ def execute(product, name, args, github, sign):
         commentEdge{node{url}}}}''', i=obj["id"], b=body)["addComment"]["commentEdge"]["node"]
 
 
-def serve(handler, github, sign):
+# Two private hubs, one explicit exchange. Only marked summaries cross.
+HOST = "pillars-infra"
+GUEST = "strata-silica"
+ROOM = {HOST: 73, GUEST: 32}
+STAGES = ("invite", "reply", "agree", "ack")
+TURN = (HOST, GUEST, HOST, GUEST)
+TAG = re.compile(r"^\[joint:([a-f0-9]{10}):(invite|reply|agree|ack)\]\s+")
+ROOM_LOCK = threading.Lock()
+
+
+def shared_rows(rows):
+    return [c for c in rows if c.get("author") == "re8ch-enterprise-collaboration" or
+            c.get("author") == "re8ch-enterprise-collaboration[bot]"]
+
+
+def room_call(product, name, args, github, sign, dispatch):
+    def local(org, op, **kw):
+        return execute(org, op, {"number": ROOM[org], **kw}, github, sign)
+
+    if name == "read_discussion":
+        result = local(product, name)
+        if product == GUEST:
+            # Only the public-to-both envelope, never the host title, body or ordinary comments.
+            result["joint_thread"] = [c for c in shared_rows(local(HOST, name)["comments"])
+                                      if TAG.match(c["body"])]
+        return result
+    body = args["body"].strip()
+    match = TAG.match(body)
+    if not match:
+        if body.startswith("[joint:"):
+            raise ValueError("Invalid handoff")
+        return local(product, name, body=body)
+    ticket, stage = match.groups()
+    pos = STAGES.index(stage)
+    if (TURN[pos] != product or len(body) > 850 or
+            re.search(r"(?i)https?://|@|<!--|\n\[joint:|(?:password|token|secret)\s*[:=]", body)):
+        raise ValueError("Invalid shared summary")
+    rows = shared_rows(local(HOST, "read_discussion")["comments"])
+    turns = {m.group(2): c for c in rows if (m := TAG.match(c["body"])) and m.group(1) == ticket}
+    if pos and STAGES[pos-1] not in turns:
+        raise ValueError("Missing prior turn")
+    if stage in turns:
+        result = {"url": turns[stage]["url"], "reused": True}
+        body = turns[stage]["body"]
+    else:
+        result = local(HOST, name, body=body)
+    if product == GUEST:
+        local(GUEST, name, body=body)
+    if pos < 3 and STAGES[pos+1] not in turns:
+        target = TURN[pos+1]
+        dispatch({"product": target, "event": "joint_turn", "number": str(ROOM[target]),
+                  "repo_id": str(SCOPES[target][1]),
+                  "receipt": hashlib.sha256(f"joint:{ticket}:{stage}".encode()).hexdigest(),
+                  "evidence": json.dumps({"ticket": ticket, "stage": STAGES[pos+1]})})
+    return result
+
+
+def serve(handler, github, sign, dispatch=None):
     def send(status, payload=None):
         data = b"" if payload is None else json.dumps(payload).encode()
         handler.send_response(status)
@@ -255,7 +312,11 @@ def serve(handler, github, sign):
         try:
             validate(name, args)
             with LOCKS[product]:
-                value = execute(product, name, args, github, sign)
+                if name in ("comment_discussion", "read_discussion") and args.get("number") == ROOM[product]:
+                    with ROOM_LOCK:
+                        value = room_call(product, name, args, github, sign, dispatch)
+                else:
+                    value = execute(product, name, args, github, sign)
             LOG.info("alignment %s %s completed", product, name)
             result = {"content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False)}]}
         except Exception as exc:
