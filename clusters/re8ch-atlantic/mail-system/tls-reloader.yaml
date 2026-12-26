@@ -37,6 +37,26 @@ spec:
               {"@type":"upsert","object":"Domain","matchOn":["name"],"value":{"domain-srn-observer":{"name":"srn.observer","enable":true,"certificateManagement":{"@type":"Manual"},"dkimManagement":{"@type":"Automatic"},"dnsManagement":{"@type":"Manual"},"subAddressing":{"@type":"Enabled"},"directoryId":"#re8ch-enterprise-sso"}}}
               {"@type":"upsert","object":"Domain","matchOn":["name"],"value":{"domain-stsil-com":{"name":"stsil.com","enable":true,"certificateManagement":{"@type":"Manual"},"dkimManagement":{"@type":"Automatic"},"dnsManagement":{"@type":"Manual"},"subAddressing":{"@type":"Enabled"},"directoryId":"#re8ch-enterprise-sso"}}}
               {"@type":"update","object":"Authentication","value":{"directoryId":"#re8ch-enterprise-sso"}}
+              {"@type":"upsert","object":"Account","matchOn":["name","domainId"],"value":{"hello-domain-8i-fyi":{"@type":"User","name":"hello","domainId":"#domain-8i-fyi","roles":{"@type":"User"}}}}
+              {"@type":"upsert","object":"Account","matchOn":["name","domainId"],"value":{"support-domain-8i-fyi":{"@type":"User","name":"support","domainId":"#domain-8i-fyi","roles":{"@type":"User"}}}}
+              {"@type":"upsert","object":"Account","matchOn":["name","domainId"],"value":{"hello-domain-advfab-org":{"@type":"User","name":"hello","domainId":"#domain-advfab-org","roles":{"@type":"User"}}}}
+              {"@type":"upsert","object":"Account","matchOn":["name","domainId"],"value":{"support-domain-advfab-org":{"@type":"User","name":"support","domainId":"#domain-advfab-org","roles":{"@type":"User"}}}}
+              {"@type":"upsert","object":"Account","matchOn":["name","domainId"],"value":{"hello-domain-amocls-org":{"@type":"User","name":"hello","domainId":"#domain-amocls-org","roles":{"@type":"User"}}}}
+              {"@type":"upsert","object":"Account","matchOn":["name","domainId"],"value":{"support-domain-amocls-org":{"@type":"User","name":"support","domainId":"#domain-amocls-org","roles":{"@type":"User"}}}}
+              {"@type":"upsert","object":"Account","matchOn":["name","domainId"],"value":{"hello-domain-bifurc-org":{"@type":"User","name":"hello","domainId":"#domain-bifurc-org","roles":{"@type":"User"}}}}
+              {"@type":"upsert","object":"Account","matchOn":["name","domainId"],"value":{"support-domain-bifurc-org":{"@type":"User","name":"support","domainId":"#domain-bifurc-org","roles":{"@type":"User"}}}}
+              {"@type":"upsert","object":"Account","matchOn":["name","domainId"],"value":{"hello-domain-bzops-net":{"@type":"User","name":"hello","domainId":"#domain-bzops-net","roles":{"@type":"User"}}}}
+              {"@type":"upsert","object":"Account","matchOn":["name","domainId"],"value":{"support-domain-bzops-net":{"@type":"User","name":"support","domainId":"#domain-bzops-net","roles":{"@type":"User"}}}}
+              {"@type":"upsert","object":"Account","matchOn":["name","domainId"],"value":{"hello-domain-distribew-net":{"@type":"User","name":"hello","domainId":"#domain-distribew-net","roles":{"@type":"User"}}}}
+              {"@type":"upsert","object":"Account","matchOn":["name","domainId"],"value":{"support-domain-distribew-net":{"@type":"User","name":"support","domainId":"#domain-distribew-net","roles":{"@type":"User"}}}}
+              {"@type":"upsert","object":"Account","matchOn":["name","domainId"],"value":{"hello-domain-pbedge-org":{"@type":"User","name":"hello","domainId":"#domain-pbedge-org","roles":{"@type":"User"}}}}
+              {"@type":"upsert","object":"Account","matchOn":["name","domainId"],"value":{"support-domain-pbedge-org":{"@type":"User","name":"support","domainId":"#domain-pbedge-org","roles":{"@type":"User"}}}}
+              {"@type":"upsert","object":"Account","matchOn":["name","domainId"],"value":{"hello-domain-pilrs-org":{"@type":"User","name":"hello","domainId":"#domain-pilrs-org","roles":{"@type":"User"}}}}
+              {"@type":"upsert","object":"Account","matchOn":["name","domainId"],"value":{"support-domain-pilrs-org":{"@type":"User","name":"support","domainId":"#domain-pilrs-org","roles":{"@type":"User"}}}}
+              {"@type":"upsert","object":"Account","matchOn":["name","domainId"],"value":{"hello-domain-srn-observer":{"@type":"User","name":"hello","domainId":"#domain-srn-observer","roles":{"@type":"User"}}}}
+              {"@type":"upsert","object":"Account","matchOn":["name","domainId"],"value":{"support-domain-srn-observer":{"@type":"User","name":"support","domainId":"#domain-srn-observer","roles":{"@type":"User"}}}}
+              {"@type":"upsert","object":"Account","matchOn":["name","domainId"],"value":{"hello-domain-stsil-com":{"@type":"User","name":"hello","domainId":"#domain-stsil-com","roles":{"@type":"User"}}}}
+              {"@type":"upsert","object":"Account","matchOn":["name","domainId"],"value":{"support-domain-stsil-com":{"@type":"User","name":"support","domainId":"#domain-stsil-com","roles":{"@type":"User"}}}}
               PLAN
               /cli/usr/local/bin/stalwart-cli create Action --json '{"@type":"ReloadSettings"}'
               /cli/usr/local/bin/stalwart-cli create Action --json '{"@type":"InvalidateCaches"}'
