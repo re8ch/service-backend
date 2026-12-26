@@ -29,9 +29,15 @@ for doc in docs:
     assert all(item["value"] == "false" for item in container["env"])
     assert container["envFrom"] == [{"secretRef": {"name": name + "-db"}}]
     if name == "nile-signer":
+        (preflight,) = pod["initContainers"]
+        assert preflight["image"] == container["image"]
+        assert preflight["args"] == ["wallet-check"]
+        assert not preflight.get("envFrom") and not preflight.get("env")
+        assert preflight["volumeMounts"] == container["volumeMounts"]
+        assert preflight["volumeMounts"][0]["readOnly"]
         assert pod["volumes"][0]["secret"]["secretName"] == "nile-test-payout"
     else:
-        assert not pod.get("volumes")
+        assert not pod.get("volumes") and not pod.get("initContainers")
 for role in ("payout", "supplier", "collection"):
     path = root.parents[2] / "clusters/re8ch/secrets" / f"nile-test-{role}.sops.yaml"
     data = yaml.safe_load(path.read_text())
