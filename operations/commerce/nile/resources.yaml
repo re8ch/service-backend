@@ -37,10 +37,37 @@ spec:
         image: ghcr.io/re8ch/nile:disabled
         args:
         - api
-        envFrom:
-        - secretRef:
-            name: nile-api-db
         env:
+        - name: PGHOST
+          value: nile-postgres.payments.svc.cluster.local
+        - name: PGPORT
+          value: "5432"
+        - name: PGDATABASE
+          value: commerce_nile_test
+        - name: PGUSER
+          value: nile_api_login
+        - name: PGSSLMODE
+          value: verify-full
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: nile-api-db
+              key: PGPASSWORD
+        - name: NILE_PAYER_UUID
+          valueFrom:
+            secretKeyRef:
+              name: nile-api-db
+              key: NILE_PAYER_UUID
+        - name: NILE_REQUESTER_UUID
+          valueFrom:
+            secretKeyRef:
+              name: nile-api-db
+              key: NILE_REQUESTER_UUID
+        - name: NILE_REVIEWER_UUID
+          valueFrom:
+            secretKeyRef:
+              name: nile-api-db
+              key: NILE_REVIEWER_UUID
         - name: NILE_ORDERS
           value: 'false'
         - name: NILE_PAYOUTS
@@ -195,10 +222,22 @@ spec:
             image: ghcr.io/re8ch/nile:disabled
             args:
             - sign
-            envFrom:
-            - secretRef:
-                name: nile-signer-db
             env:
+            - name: PGHOST
+              value: nile-postgres.payments.svc.cluster.local
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: commerce_nile_test
+            - name: PGUSER
+              value: nile_signer_login
+            - name: PGSSLMODE
+              value: verify-full
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: nile-signer-db
+                  key: PGPASSWORD
             - name: NILE_SIGNING
               value: 'false'
             - name: NILE_PAYOUTS
@@ -314,10 +353,22 @@ spec:
             image: ghcr.io/re8ch/nile:disabled
             args:
             - reconcile
-            envFrom:
-            - secretRef:
-                name: nile-worker-db
             env:
+            - name: PGHOST
+              value: nile-postgres.payments.svc.cluster.local
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: commerce_nile_test
+            - name: PGUSER
+              value: nile_worker_login
+            - name: PGSSLMODE
+              value: verify-full
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: nile-worker-db
+                  key: PGPASSWORD
             - name: NILE_PAYOUTS
               value: 'false'
             securityContext:
@@ -373,3 +424,42 @@ spec:
   ingressDeny:
   - fromEntities:
     - all
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nile-postgres
+  namespace: payments
+spec:
+  type: ClusterIP
+  selector:
+    app: nile-postgres
+    role: primary
+  ports:
+  - name: postgres
+    port: 5432
+    targetPort: 5432
+    protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: nile-postgres
+  namespace: payments
+spec:
+  endpointSelector:
+    matchLabels:
+      app: nile-postgres
+      role: primary
+  ingress:
+  - fromEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: payments
+      matchExpressions:
+      - key: io.cilium.k8s.policy.serviceaccount
+        operator: In
+        values: [nile-api, nile-signer, nile-worker]
+    toPorts:
+    - ports:
+      - port: "5432"
+        protocol: TCP

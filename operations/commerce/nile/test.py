@@ -1,13 +1,12 @@
 """Check the rendered staging boundary without reading any private keys."""
 from pathlib import Path
-import subprocess
+from preflight import render
 
 import yaml
 
 root = Path(__file__).resolve().parent
-render = subprocess.check_output(["kustomize", "build", str(root)])
-docs = list(yaml.safe_load_all(render))
-assert len(docs) == 10
+docs = render()
+assert len(docs) == 12
 for doc in docs:
     assert doc["metadata"]["namespace"] == "payments"
     kind = doc["kind"]
@@ -26,8 +25,23 @@ for doc in docs:
     assert not pod["automountServiceAccountToken"]
     assert len(pod["containers"]) == 1
     container = pod["containers"][0]
-    assert all(item["value"] == "false" for item in container["env"])
-    assert container["envFrom"] == [{"secretRef": {"name": name + "-db"}}]
+    assert "envFrom" not in container
+    env = {item["name"]: item for item in container["env"]}
+    assert len(env) == len(container["env"])
+    assert env["PGUSER"]["value"] == name.replace("-", "_") + "_login"
+    assert env["PGDATABASE"]["value"] == "commerce_nile_test"
+    assert env["PGHOST"]["value"] == "nile-postgres.payments.svc.cluster.local"
+    assert env["PGSSLMODE"]["value"] == "verify-full"
+    assert env["PGPORT"]["value"] == "5432"
+    keys = {"PGPASSWORD"}
+    if name == "nile-api":
+        keys.update({"NILE_PAYER_UUID", "NILE_REQUESTER_UUID", "NILE_REVIEWER_UUID"})
+    assert {key for key, item in env.items() if "valueFrom" in item} == keys
+    for key in keys:
+        assert env[key]["valueFrom"] == {"secretKeyRef": {"name": name + "-db", "key": key}}
+    switches = {"nile-api": ["NILE_ORDERS", "NILE_PAYOUTS"],
+                "nile-signer": ["NILE_SIGNING", "NILE_PAYOUTS"], "nile-worker": ["NILE_PAYOUTS"]}
+    assert all(env[key]["value"] == "false" for key in switches[name])
     if name == "nile-signer":
         (preflight,) = pod["initContainers"]
         assert preflight["image"] == container["image"]
@@ -38,6 +52,17 @@ for doc in docs:
         assert pod["volumes"][0]["secret"]["secretName"] == "nile-test-payout"
     else:
         assert not pod.get("volumes") and not pod.get("initContainers")
+postgres = {d["kind"]: d["spec"] for d in docs if d["metadata"]["name"] == "nile-postgres"}
+service = postgres["Service"]
+policy = postgres["CiliumNetworkPolicy"]
+assert service["type"] == "ClusterIP" and service["ports"][0]["port"] == 5432
+assert service["selector"] == policy["endpointSelector"]["matchLabels"] == {"app": "nile-postgres", "role": "primary"}
+(rule,) = policy["ingress"]
+(source,) = rule["fromEndpoints"]
+assert source["matchLabels"] == {"k8s:io.kubernetes.pod.namespace": "payments"}
+assert source["matchExpressions"] == [{"key": "io.cilium.k8s.policy.serviceaccount", "operator": "In",
+                                       "values": ["nile-api", "nile-signer", "nile-worker"]}]
+assert rule["toPorts"] == [{"ports": [{"port": "5432", "protocol": "TCP"}]}]
 for role in ("payout", "supplier", "collection"):
     path = root.parents[2] / "clusters/re8ch/secrets" / f"nile-test-{role}.sops.yaml"
     data = yaml.safe_load(path.read_text())

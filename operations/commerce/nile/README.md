@@ -2,20 +2,30 @@
 
 This Kustomization is detached from the live payments release. It requests
 zero API replicas and suspends both jobs. Never deploy the disabled image tag.
+The backend release `main-commerce-billing-payments` is retired. The
+[identity supplier](https://github.com/biziops/identity-gitops) owns the
+payments release. This directory stages customer intent only.
 
 1. Verify the Commerce workflow for re8ch/cloud-functions#231 at its merged
    revision. Record its published GHCR digest and substitute that immutable
    reference for all three workloads. Confirm image-pull access.
-2. Provision a private sandbox PostgreSQL instance labelled
-   `app=nile-postgres` in payments. Create only `commerce_nile_test` there.
-   Apply cloud-functions SQL 046, then sql/nile/001 and 002 once as owner.
-   Give separate non-owner logins membership in just nile_api, nile_signer
-   or nile_worker. Bind PGHOST, PGPORT, PGUSER, PGPASSWORD and PGSSLMODE
-   (verify-full, with trusted CA) through the corresponding nile-<role>-db
-   Secret. Bind NILE_PAYER_UUID, NILE_REQUESTER_UUID and NILE_REVIEWER_UUID
-   only for the API. Requester and reviewer must be distinct verified
-   members of the re8ch organization. Verify the authenticated
-   test payer controls the designated supplier wallet before binding it.
+2. Provision a dedicated managed PostgreSQL instance in payments with
+   `app=nile-postgres` and `role=primary` on the single writable pod.
+   The Service and ingress policy expose TCP 5432 to the three Nile service
+   accounts. They do not provision PostgreSQL or storage. Check effective
+   policies, backups and exactly one ready primary. Require SCRAM over TLS
+   for each login only on `commerce_nile_test`. The server certificate must
+   cover `nile-postgres.payments.svc.cluster.local` with a trusted CA in the
+   runtime. Never downgrade verify-full.
+   On this dedicated instance apply approved cloud-functions SQL 046,
+   sql/nile/001 and 002 in order to the fresh sandbox database. As the
+   sandbox DBA run `bind-logins.sql` once, then `verify-logins.sql` with
+   error-stop enabled. The first script creates passwordless login roles
+   with no password authentication until a managed credential is installed.
+   Bind only PGPASSWORD for each `nile_<role>_login` via its corresponding
+   `nile-<role>-db` Secret. Include NILE_PAYER_UUID, NILE_REQUESTER_UUID and
+   NILE_REVIEWER_UUID only for the API. Verify distinct requester and reviewer
+   memberships in re8ch and the payer's control of the test supplier wallet.
 3. Verify the encrypted payout wallet against its annotated public address.
    The signer pod runs wallet-check before starting its signing container.
    This check receives no database login and fails closed on key mismatch.
@@ -23,8 +33,14 @@ zero API replicas and suspends both jobs. Never deploy the disabled image tag.
    Only the signer pod receives that key. Keep the collection and supplier
    backups offline. Fund supplier and payout addresses with Nile test TRX
    and faucet USDT. Verify decimals, transfer fee budget and balances.
-4. Review a dedicated release contract and exact SSA/RBAC targets including
-   the three network policies. Verify DNS, private database TLS, Nile access,
+4. Review the supplier-owned Commerce adapter and a separate bounded Nile
+   release under the identity-access domain. Use `python3 test.py` to check
+   staging and `python3 preflight.py <supplier-contract.yaml>` to compare
+   its repository, target, workflow, resource kinds, names and image pin.
+   A disabled image intentionally fails this check. Independently verify
+   the signed inventory and exact namespaced SSA/RBAC for all 12 objects,
+   including four Cilium policies and three service accounts. Reject extra
+   kind/name pairs and any competing writer. Verify DNS, database TLS, Nile access,
    delegated bearer authentication and denied cross-role access. Route only
    authenticated test traffic from commerce-api. Verify bearer transport
    protection before setting COMMERCE_NILE_SANDBOX=true. No public HTTPRoute here.
