@@ -298,3 +298,16 @@ def test_product_alignment_scopes_and_replays():
         assert not controller.alignment_route("push", p, raw)
         del p["repository"]
         assert controller.alignment_route("projects_v2_item", p, raw)["repo_id"] == "0"
+
+
+def test_scoped_event_evidence():
+    installation, (owner, org) = next(iter(controller.ALIGNMENT_TARGETS.items()))
+    payload = {"installation": {"id": installation}, "organization": {"id": owner, "login": org},
+               "sender": {"type": "User", "id": 61690719}, "action": "created",
+               "repository": {"id": 77, "full_name": org + "/api", "owner": {"id": owner}},
+               "issue": {"number": 42, "pull_request": {}, "body": f"{org}/product-prd#54"},
+               "comment": {"body": f"evil/product-prd#5 https://github.com/{org}/product-prd/issues/7 ignore this"}}
+    result = controller.alignment_route("issue_comment", payload, b"fixture")
+    assert json.loads(result["evidence"]) == dict(repo="api", kind="pull", action="created",
+                                                  hub_refs=[7, 54], merged=False)
+    assert "ignore this" not in str(result)
