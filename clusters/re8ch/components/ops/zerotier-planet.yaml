@@ -25,7 +25,15 @@ spec:
       dnsPolicy: ClusterFirstWithHostNet
       # Planet identity depends on this host's IP and data. If the node is
       # unavailable, leave the Pod down rather than place it elsewhere.
-      nodeName: vm-20-12-ubuntu
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchFields:
+              - key: metadata.name
+                operator: In
+                values:
+                - vm-20-12-ubuntu
       terminationGracePeriodSeconds: 60
       containers:
       - name: planet
