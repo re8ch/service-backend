@@ -79,9 +79,10 @@ SOURCE_CUSTODY = 'initial-source-custody-access'
 SOURCE_ACCESS = 'initial-source-broker-access'
 SOURCE_ENTRY = 'initial-source-entry-access'
 SOURCE_NS = 'runtime-source-custody'
+STEEL_RUNTIME = 'initial-steel-trial-runtime'
 STEEL_ACCESS = 'initial-steel-trial-access'
 EXPOSURE_ACCESS = 'initial-public-exposure-access'
-CREATE_ONLY_PROFILES = {STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+CREATE_ONLY_PROFILES = {STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
     GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
     CATALOG_GUARD: ('catalog-image-guard.yaml', 'payments'),
@@ -131,6 +132,7 @@ PROFILES = {
     SOURCE_CUSTODY: ('source-custody-access.yaml', SOURCE_NS),
     SOURCE_ACCESS: ('source-broker-access.yaml', 'tenant-infrastructure'),
     SOURCE_ENTRY: ('source-entry-access.yaml', 'tenant-infrastructure'),
+    STEEL_RUNTIME: ('steel-trial-runtime.yaml', 'ai-operations'),
     STEEL_ACCESS: ('steel-trial-access.yaml', 'ai-operations'),
     EXPOSURE_ACCESS: ('public-exposure-access.yaml', 'tenant-infrastructure'),
     'initial-siren-payment-guard': ('siren-payment-guard.yaml', 'payments'),
@@ -222,6 +224,7 @@ EXACT_APPROVALS={SIREN_PROVIDER:'issue://re8ch/service-backend/5806',WRITER_SPAC
 EXACT_APPROVALS[READER_CERT] = 'issue://re8ch/service-backend/5777'
 EXACT_APPROVALS.update(dict.fromkeys((SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS), 'issue://re8ch/service-backend/5843'))
 EXACT_APPROVALS[SOURCE_ENTRY] = 'issue://re8ch/service-backend/5851'
+EXACT_APPROVALS[STEEL_RUNTIME] = 'issue://re8ch/service-backend/5950'
 EXACT_APPROVALS[STEEL_ACCESS] = 'issue://re8ch/service-backend/5948'
 EXACT_APPROVALS[EXPOSURE_ACCESS] = 'issue://re8ch/service-backend/5859'
 EXACT_APPROVALS[SIREN_SETTLEMENT] = 'issue://re8ch/service-backend/5793'
@@ -779,6 +782,11 @@ def objects(profile):
                     for kind in ('Role', 'RoleBinding')}
         if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:188667340b60f9d71d903166465b8fe5811c42b5075c74cd50ab7e8ceded9e34':
             raise ValueError('source entry access differs from reviewed scope')
+    elif profile == STEEL_RUNTIME:
+        expected = {'apps/Deployment/ai-operations/steel-trial',
+                    'networking.k8s.io/NetworkPolicy/ai-operations/steel-trial'}
+        if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:d8aef283b02a32ef103a7354ebb259e85b8dddb4a839d38d60770ec30a1e1058':
+            raise ValueError('Steel trial differs from the reviewed offline pair')
     elif profile == STEEL_ACCESS:
         release = 'agent-runtime-exact-steel-trial'
         expected = {'core/ConfigMap/ai-operations/ssa-state-' + release,
@@ -1106,7 +1114,7 @@ def contract(profile):
         result['spec']['lifecycle']['stages'] = [
             {'name': 'runtime', 'kinds': ['ConfigMap', 'PersistentVolumeClaim']},
             {'name': 'health-acceptance', 'kinds': ['Job']}]
-    if profile == 'initial-reader-runtime':
+    if profile in {'initial-reader-runtime', STEEL_RUNTIME}:
         result['spec']['lifecycle']['stages'] = [
             {'name': 'runtime', 'kinds': ['ConfigMap', 'NetworkPolicy', 'Service']},
             {'name': 'health-acceptance', 'kinds': ['Deployment']}]
