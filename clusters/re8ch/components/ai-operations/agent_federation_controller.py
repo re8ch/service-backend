@@ -144,7 +144,7 @@ def github_json(path: str, token: str, method: str = "GET", body: dict[str, Any]
 
 
 def installation_token(repository: str, purpose: str) -> str:
-    if repository not in REPOSITORIES:
+    if repository not in REPOSITORIES and not (repository == PUBLISHING_REPO and purpose == "delivery"):
         raise PermissionError("repository is not allowlisted")
     key = (repository, purpose)
     cached = _token_cache.get(key)
@@ -493,13 +493,45 @@ _dispatch_locks = [threading.Lock() for _ in range(16)]
 _dispatch_cache_lock = threading.Lock()
 
 
+PUBLISHING_REPO = "re8ch/content-publishing-ops"
+
+
+def publishing_route(event, payload, raw):
+    org = payload.get("organization") or {}
+    repo = payload.get("repository") or {}
+    sender = payload.get("sender") or {}
+    if (event not in ALIGNMENT_EVENTS or (payload.get("installation") or {}).get("id") != 188595778
+            or (org.get("id"), org.get("login")) != (283958313, "re8ch")
+            or (repo.get("id"), repo.get("full_name")) != (1377803114, PUBLISHING_REPO)
+            or (repo.get("owner") or {}).get("id") != 283958313 or sender.get("type") != "User"):
+        return None
+    actor = next((payload[k] for k in ("comment", "review", "issue", "discussion", "pull_request")
+                  if isinstance(payload.get(k), dict)), {})
+    if sender.get("id") != 61690719 and not (
+            sender.get("id") and (actor.get("user") or {}).get("id") == sender["id"]
+            and actor.get("author_association") in {"MEMBER", "OWNER"}):
+        return None
+    obj = payload.get("issue") or payload.get("discussion") or payload.get("pull_request") or {}
+    if event == "issues" and payload.get("action") == "status_changed" and obj.get("updated_at") and (
+            obj["updated_at"] in (obj.get("created_at"), obj.get("closed_at"))):
+        return None
+    number = obj.get("number")
+    if type(number) is not int or number <= 0:
+        return None
+    return dict(product=PUBLISHING_REPO, event=event, number=str(number), receipt=hashlib.sha256(raw).hexdigest())
+
+
 def dispatch_alignment(inputs):
     receipt = inputs["receipt"]
     with _dispatch_locks[int(receipt[0], 16)]:
         with _dispatch_cache_lock:
             if _recent_dispatches.get(receipt, 0) > time.monotonic():
                 return
-        dispatch_github_workflow("re8ch/service-backend", "product-alignment.yml", "main", inputs)
+        if inputs["product"] == PUBLISHING_REPO:
+            dispatch_github_workflow(PUBLISHING_REPO, "publishing-coordination.yml", "ops/bootstrap",
+                                     {key: inputs[key] for key in ("event", "number", "receipt")})
+        else:
+            dispatch_github_workflow("re8ch/service-backend", "product-alignment.yml", "main", inputs)
         with _dispatch_cache_lock:
             _recent_dispatches.pop(receipt, None)
             _recent_dispatches[receipt] = time.monotonic() + 3600
@@ -613,7 +645,7 @@ class WebhookHandler(BaseHTTPRequestHandler):
                 and repository in product_worker().REPOSITORIES):
             product_worker().WAKE.set()
         if self.path == "/hooks/github-app" and os.getenv("ALIGNMENT_DISPATCH") == "enabled":
-            inputs = alignment_route(event, payload, raw)
+            inputs = publishing_route(event, payload, raw) or alignment_route(event, payload, raw)
             if inputs:
                 try:
                     dispatch_alignment(inputs)

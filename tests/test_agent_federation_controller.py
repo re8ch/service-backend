@@ -311,3 +311,17 @@ def test_scoped_event_evidence():
     assert json.loads(result["evidence"]) == dict(repo="api", kind="pull", action="created",
                                                   hub_refs=[7, 54], joint_ready=True, merged=False)
     assert "ignore this" not in str(result)
+
+
+def test_publishing_delivery(monkeypatch):
+    p = dict(organization=dict(id=283958313, login="re8ch"), installation=dict(id=188595778),
+             repository=dict(id=1377803114, full_name=controller.PUBLISHING_REPO, owner=dict(id=283958313)),
+             sender=dict(type="User", id=61690719), issue=dict(number=12, body="private"))
+    calls = []
+    monkeypatch.setattr(controller, "dispatch_github_workflow", lambda *a: calls.append(a))
+    for k in ("organization", "repository", "installation", "sender"):
+        assert controller.publishing_route("issues", {**p, k: {}}, b"raw") is None
+    for _ in range(2):
+        controller.dispatch_alignment(controller.publishing_route("issues", p, b"pub-test"))
+    assert calls == [(controller.PUBLISHING_REPO, "publishing-coordination.yml", "ops/bootstrap",
+                      dict(event="issues", number="12", receipt=hashlib.sha256(b"pub-test").hexdigest()))]
