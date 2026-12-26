@@ -41,6 +41,7 @@ def test_consult(monkeypatch, org, key):
             rows.append(dict(data, user={"id": scope["BOT"]}))
         return rows
     fn = scope["consult"]
+    monkeypatch.setattr(scope["time"], "sleep", lambda _: None)
     monkeypatch.setenv("AGY_KEY", "p")
     monkeypatch.setenv("STRATA_KEY", "s")
     monkeypatch.setitem(fn.__globals__, "antigravity", lambda t, k: calls.append((t, k)) or "review")
@@ -63,3 +64,23 @@ def test_long_antigravity_answer(monkeypatch):
         return SimpleNamespace(stdout="image" if cmd[1] == "build" else answer)
     monkeypatch.setattr(scope["subprocess"], "run", run)
     assert scope["antigravity"]("设计测试", "fake-key") == answer
+
+
+def test_async_consult(monkeypatch):
+    rows, delays, reports = [], [], []
+    def hub(path, data=None):
+        if data:
+            rows.append(dict(data, user={"id": scope["BOT"]}))
+        return rows
+    def wait(seconds):
+        delays.append(seconds)
+        if len(delays) == 3:
+            hub("", {"body": "[antigravity:aaaaaaaaaaaaaaaa]\ncheck"})
+    monkeypatch.setattr(scope["time"], "sleep", wait)
+    monkeypatch.delenv("AGY_KEY", raising=False)
+    args = ("pillars-infra", "a"*64, "1", hub, lambda stage, msg: reports.append(msg))
+    scope["consult"](*args, explicit=True)
+    assert delays == [10]*3 and len(reports) == 1
+    rows.clear()
+    with pytest.raises(RuntimeError, match="Missing explicit"):
+        scope["consult"](*args, explicit=True)

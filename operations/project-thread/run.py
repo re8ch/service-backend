@@ -123,11 +123,17 @@ def antigravity(task, key):
     return answer
 
 
-def consult(org, receipt, number, hub, turn):
+def consult(org, receipt, number, hub, turn, explicit=False):
     path = f"/issues/{number}/comments"
-    rows = hub(path + "?per_page=100")
     tag = receipt[:16]
-    task = delegated(rows, f"[antigravity:{tag}]")
+    for attempt in range(13 if explicit else 5):
+        if attempt:
+            time.sleep(10)
+        rows = hub(path + "?per_page=100")
+        task = delegated(rows, f"[antigravity:{tag}]")
+        if task:
+            break
+    check(task or not explicit, "Missing explicit delegation after waiting for Coordinator")
     if not task:
         return
     marker = f"[antigravity-result:{tag}]"
@@ -188,7 +194,7 @@ def main():
         return
     info = hub("")
     check(info["private"] and str(info["id"]) == hub_id, "wrong hub")
-    consult(org, receipt, number, hub, turn)
+    consult(org, receipt, number, hub, turn, explicit=issue["title"].startswith("Antigravity: "))
     if not authorized(issue, target) or not os.getenv("REPO_TOKEN"):
         print("No approved scope")
         return
