@@ -105,7 +105,7 @@ def test_collaboration_webhook_has_an_independent_secret_and_bounded_events(monk
         assert deliver("projects_v2_item", project, "enterprise-secret") == 401 and not jobs
         assert deliver("projects_v2_item", project) == 202
         assert deliver("projects_v2_item", project) == 202
-        assert jobs[0] == jobs[1]
+        assert len(jobs) == 1
         assert jobs[0][:3] == ("re8ch/service-backend", "product-alignment.yml", "main")
         assert jobs[0][3]["product"] == "pillars-infra"
 
@@ -285,6 +285,9 @@ def test_product_alignment_scopes_and_replays():
             assert "untrusted" not in str(route)
         def accepted(**changes):
             return controller.alignment_route("issues", dict(p, **changes), raw)
+        for key in ("created_at", "closed_at"):
+            assert not accepted(action="status_changed", issue={"number": 5, key: "a", "updated_at": "a"})
+            assert accepted(action="status_changed", issue={"number": 5, key: "a", "updated_at": "b"})
         assert not accepted(organization={"id": owner, "login": "other"})
         assert not accepted(repository={"owner": {"id": owner}, "full_name": "other/product-prd"})
         assert not accepted(sender={"type": "Bot", "id": 61690719})
