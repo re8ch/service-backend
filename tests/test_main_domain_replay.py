@@ -147,6 +147,7 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
             expected_objects.append('core/ConfigMap/scheduling-system/penrose-controller-source-g84b7f4526')
         if path.stem == 'main-operations-ui-headlamp':
             expected_objects.append('core/ConfigMap/headlamp/headlamp-public-edge-v033-mb4t89f2c6')
+            expected_objects.append('core/ConfigMap/headlamp/headlamp-birfucate-browser-v048-dhtf86f4bh')
         if path.stem == 'main-operations-ui-comfy-agent':
             expected_objects += [
                 'apps/Deployment/comfy-agent/comfyui-agent-r640',
@@ -187,6 +188,7 @@ def test_reviewed_takeover_is_publish_only_with_exact_objects(tmp_path):
                 expected_args += ['--force-object', 'core/ConfigMap/scheduling-system/penrose-controller-source-g84b7f4526']
             if release == 'main-operations-ui-headlamp':
                 expected_args += ['--force-object', 'core/ConfigMap/headlamp/headlamp-public-edge-v033-mb4t89f2c6']
+                expected_args += ['--force-object', 'core/ConfigMap/headlamp/headlamp-birfucate-browser-v048-dhtf86f4bh']
             if release == 'main-operations-ui-comfy-agent':
                 expected_args += [
                     '--force-object', 'apps/Deployment/comfy-agent/comfyui-agent-r640',
