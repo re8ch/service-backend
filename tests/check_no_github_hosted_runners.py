@@ -227,6 +227,19 @@ def tenant_cutover_gate(path: Path, job_name: str, document: dict, job: dict) ->
 
 def arc_scale_set_smoke(path: Path, job_name: str, document: dict, job: dict) -> bool:
     triggers = document.get('on', document.get(True))
+    if path == Path('.github/workflows/s3-consumer.yml'):
+        return (
+            job_name == 'read'
+            and triggers == {'workflow_dispatch': {}}
+            and job.get('if') == "github.ref == 'refs/heads/main'"
+            and job.get('runs-on') == {'group': 'RE8CH Self-Hosted',
+                                       'labels': 're8ch-self-hosted-ephemeral'}
+            and document.get('permissions') == {'contents': 'read', 'id-token': 'write'}
+            and 'permissions' not in job
+            and job.get('timeout-minutes') == 10
+            and job.get('container', {}).get('image') ==
+            'python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f'
+        )
     app_issue_materialize = (
         path == Path('.github/workflows/agent-town-issue-materialize.yml')
         and job_name == 'materialize'
