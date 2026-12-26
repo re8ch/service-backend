@@ -12,6 +12,8 @@ configMapGenerator:
   namespace: api-conformance-system
   files:
   - controller.py
+  - release_projection_probe.py
+  - release_projection_controller.py
   - runner.py
   - contract.py
   - delivery.py

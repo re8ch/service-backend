@@ -1,0 +1,295 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: supabase-agent-activity-ledger-v1
+  namespace: supabase-identity
+data:
+  migration.sql: |
+    begin;
+
+    -- Work references shared with the RSI ledger (one canonical key per event).
+    create or replace function core.agent_work_ref_pattern()
+    returns text language sql immutable as $$
+      select '^(github:pr:[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}#[0-9]{1,9}'
+        || '|github:run:[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}/[0-9]{1,20}'
+        || '|agenttown:(run|task):[A-Za-z0-9_.:-]{1,120}'
+        || '|workorder:[A-Za-z0-9_.:-]{1,120})$'
+    $$;
+
+    -- Append-only MCP activity events. Deliberately no foreign key to
+    -- core.agent_identities: temporary session identities are pruned after ten
+    -- minutes, and the RSI ledger must keep their history. Only an account
+    -- deletion removes the owner's rows. Tool arguments and results are never
+    -- stored.
+    create table if not exists core.agent_activity_events (
+      event_id text primary key check (event_id ~ '^aae_[a-f0-9]{32}$'),
+      tenant_ref text not null,
+      agent_ref text not null check (length(agent_ref) between 1 and 80),
+      parent_agent_ref text check (parent_agent_ref is null or length(parent_agent_ref) between 1 and 80),
+      owner_user_id uuid not null references auth.users(id) on delete cascade,
+      harness text not null check (harness in ('claude', 'codex', 'gemini', 'cursor', 'other')),
+      client_version text check (client_version is null or client_version ~ '^[A-Za-z0-9 ._+-]{1,64}$'),
+      kind text not null check (kind in ('tool_call', 'describe')),
+      tool_name text check (tool_name is null or tool_name ~ '^[A-Za-z0-9_.:-]{1,128}$'),
+      activity_category text not null check (activity_category in ('none', 'coordination', 'research',
+        'planning', 'implementation', 'review', 'testing', 'security', 'release', 'operations',
+        'reporting', 'waiting_approval')),
+      outcome text check (outcome is null or outcome in ('ok', 'tool_error', 'protocol_error')),
+      error_class text check (error_class is null or error_class ~ '^[a-z0-9_]{1,64}$'),
+      latency_ms integer check (latency_ms is null or latency_ms between 0 and 86400000),
+      attempt_seq integer not null default 1 check (attempt_seq between 1 and 10000),
+      work_ref text check (work_ref is null or work_ref ~ core.agent_work_ref_pattern()),
+      occurred_at timestamptz not null,
+      recorded_at timestamptz not null default now()
+    );
+    alter table core.agent_activity_events owner to supabase_admin;
+    alter table core.agent_activity_events enable row level security;
+    revoke all on core.agent_activity_events from public, anon, authenticated, service_role;
+    create index if not exists agent_activity_events_tenant_time
+      on core.agent_activity_events(tenant_ref, occurred_at);
+    create index if not exists agent_activity_events_agent_time
+      on core.agent_activity_events(agent_ref, occurred_at desc);
+
+    alter table core.ephemeral_agent_sessions
+      add column if not exists harness text not null default 'codex'
+        check (harness in ('claude', 'codex', 'gemini', 'cursor', 'other')),
+      add column if not exists parent_agent_ref text,
+      add column if not exists work_ref text;
+
+    create or replace function core.session_agent_ref(p_user uuid, p_session_ref text)
+    returns text language sql immutable set search_path = pg_catalog, pg_temp as $$
+      select 'codex-' || substr(md5(p_user::text || ':' || p_session_ref), 1, 24)
+    $$;
+
+    create or replace function core.agent_public_work_url(p_work_ref text)
+    returns text language sql immutable set search_path = pg_catalog, pg_temp as $$
+      select case
+        when p_work_ref ~ '^github:pr:' then
+          'https://github.com/' || replace(substr(p_work_ref, 11), '#', '/pull/')
+        when p_work_ref ~ '^github:run:' then
+          regexp_replace(substr(p_work_ref, 12), '^([^/]+/[^/]+)/([0-9]+)$',
+            'https://github.com/\1/actions/runs/\2')
+        else null end
+    $$;
+
+    create or replace function core.caller_active_tenant(p_user uuid)
+    returns text language sql stable security definer set search_path = pg_catalog, pg_temp as $$
+      select a.tenant_ref
+      from core.user_active_organizations a
+      join core.organization_members m on m.user_id = a.user_id and m.tenant_ref = a.tenant_ref
+      join core.organizations o on o.tenant_ref = a.tenant_ref
+      where a.user_id = p_user and m.status = 'active' and o.status = 'active'
+    $$;
+    alter function core.caller_active_tenant(uuid) owner to supabase_admin;
+    revoke all on function core.caller_active_tenant(uuid) from public, anon, authenticated, service_role;
+
+    -- Harness-aware successor of upsert_my_codex_session_agent. A null display
+    -- name keeps the name a session chose with agent_session_describe, so
+    -- automatic tool-call heartbeats no longer overwrite it. A subagent names
+    -- its parent session; both must belong to the same signed-in user.
+    create or replace function api.upsert_my_session_agent(
+      p_session_ref text,
+      p_harness text default 'other',
+      p_display_name text default null,
+      p_reported_state text default 'working',
+      p_activity_category text default 'coordination',
+      p_work_ref text default null,
+      p_parent_session_ref text default null,
+      p_observed_at timestamptz default now())
+    returns jsonb language plpgsql volatile security definer set search_path = pg_catalog, pg_temp as $$
+    declare
+      v_user uuid := api.current_user_id();
+      v_tenant text;
+      v_agent_ref text;
+      v_parent_ref text;
+      v_session_key text;
+      v_role text;
+      v_name text;
+      v_work text;
+    begin
+      if v_user is null then raise exception 'authentication required' using errcode = '28000'; end if;
+      if length(coalesce(p_session_ref, '')) not between 8 and 160 then
+        raise exception 'session reference must contain 8 through 160 characters' using errcode = '22023';
+      end if;
+      if p_harness not in ('claude', 'codex', 'gemini', 'cursor', 'other') then
+        raise exception 'invalid harness' using errcode = '22023';
+      end if;
+      if p_display_name is not null and (length(p_display_name) not between 1 and 80 or btrim(p_display_name) = '') then
+        raise exception 'display name must contain 1 through 80 characters' using errcode = '22023';
+      end if;
+      if p_reported_state not in ('idle', 'working', 'waiting', 'degraded', 'offline') then
+        raise exception 'invalid reported state' using errcode = '22023';
+      end if;
+      if p_activity_category not in ('none', 'coordination', 'research', 'planning', 'implementation',
+          'review', 'testing', 'security', 'release', 'operations', 'reporting', 'waiting_approval') then
+        raise exception 'invalid activity category' using errcode = '22023';
+      end if;
+      if p_work_ref is not null and p_work_ref !~ core.agent_work_ref_pattern() then
+        raise exception 'invalid work reference' using errcode = '22023';
+      end if;
+      if p_observed_at > now() + interval '2 minutes' then
+        raise exception 'heartbeat timestamp is in the future' using errcode = '22023';
+      end if;
+
+      v_tenant := core.caller_active_tenant(v_user);
+      if v_tenant is null then raise exception 'active organization required' using errcode = '42501'; end if;
+
+      if p_parent_session_ref is not null then
+        select s.agent_ref into v_parent_ref from core.ephemeral_agent_sessions s
+        where s.owner_user_id = v_user and s.tenant_ref = v_tenant
+          and s.agent_ref = core.session_agent_ref(v_user, p_parent_session_ref);
+        if v_parent_ref is null then
+          raise exception 'parent session is not registered' using errcode = '42501';
+        end if;
+      end if;
+
+      v_session_key := md5(v_user::text || ':' || p_session_ref);
+      v_agent_ref := core.session_agent_ref(v_user, p_session_ref);
+      v_role := case p_harness when 'claude' then 'Claude' when 'codex' then 'Codex'
+        when 'gemini' then 'Gemini' when 'cursor' then 'Cursor' else 'MCP' end
+        || case when v_parent_ref is null then ' session' else ' subagent' end;
+
+      delete from core.agent_identities i using core.ephemeral_agent_sessions s
+      where i.agent_ref = s.agent_ref and s.owner_user_id = v_user
+        and s.expires_at < now() - interval '24 hours';
+
+      select display_name into v_name from core.agent_identities where agent_ref = v_agent_ref;
+      v_name := coalesce(p_display_name, v_name, v_role);
+      insert into core.agent_identities(agent_ref, tenant_ref, display_name, role_title, public_enabled)
+      values (v_agent_ref, v_tenant, v_name, v_role, true)
+      on conflict (agent_ref) do update set display_name = excluded.display_name,
+        role_title = excluded.role_title, updated_at = now()
+      where core.agent_identities.tenant_ref = excluded.tenant_ref;
+
+      insert into core.ephemeral_agent_sessions(agent_ref, tenant_ref, owner_user_id, session_key,
+        expires_at, last_seen_at, harness, parent_agent_ref, work_ref)
+      values (v_agent_ref, v_tenant, v_user, v_session_key, p_observed_at + interval '10 minutes',
+        p_observed_at, p_harness, v_parent_ref, p_work_ref)
+      on conflict (owner_user_id, session_key) do update set
+        expires_at = excluded.expires_at, last_seen_at = excluded.last_seen_at,
+        harness = excluded.harness,
+        parent_agent_ref = coalesce(excluded.parent_agent_ref, core.ephemeral_agent_sessions.parent_agent_ref),
+        work_ref = coalesce(excluded.work_ref, core.ephemeral_agent_sessions.work_ref)
+      where core.ephemeral_agent_sessions.agent_ref = excluded.agent_ref
+        and core.ephemeral_agent_sessions.tenant_ref = excluded.tenant_ref
+      returning work_ref into v_work;
+      if not found then raise exception 'session identity ownership mismatch' using errcode = '42501'; end if;
+
+      insert into core.agent_presence(agent_ref) values (v_agent_ref) on conflict (agent_ref) do nothing;
+      perform api.record_agent_heartbeat(v_agent_ref,
+        'mcp-' || substr(md5(p_session_ref || ':' || clock_timestamp()::text || ':' || p_reported_state), 1, 32),
+        p_reported_state, p_activity_category, 'running', p_observed_at, null,
+        core.agent_public_work_url(v_work));
+      return (select to_jsonb(x) from api.public_agent_presence() x where x.agent_ref = v_agent_ref)
+        || jsonb_build_object('work_ref', v_work, 'parent_agent_ref', v_parent_ref);
+    end $$;
+    alter function api.upsert_my_session_agent(text,text,text,text,text,text,text,timestamptz) owner to supabase_admin;
+    revoke all on function api.upsert_my_session_agent(text,text,text,text,text,text,text,timestamptz)
+      from public, anon, service_role;
+    grant execute on function api.upsert_my_session_agent(text,text,text,text,text,text,text,timestamptz)
+      to authenticated;
+
+    create or replace function api.record_my_agent_activity(
+      p_session_ref text,
+      p_kind text,
+      p_activity_category text,
+      p_tool_name text default null,
+      p_outcome text default null,
+      p_error_class text default null,
+      p_latency_ms integer default null,
+      p_client_version text default null,
+      p_occurred_at timestamptz default now())
+    returns jsonb language plpgsql volatile security definer set search_path = pg_catalog, pg_temp as $$
+    declare
+      v_user uuid := api.current_user_id();
+      v_session core.ephemeral_agent_sessions%rowtype;
+      v_last record;
+      v_attempt integer := 1;
+      v_event_id text := 'aae_' || md5(gen_random_uuid()::text);
+    begin
+      if v_user is null then raise exception 'authentication required' using errcode = '28000'; end if;
+      if p_occurred_at > now() + interval '2 minutes' then
+        raise exception 'activity timestamp is in the future' using errcode = '22023';
+      end if;
+      select * into v_session from core.ephemeral_agent_sessions s
+      where s.owner_user_id = v_user and s.agent_ref = core.session_agent_ref(v_user, p_session_ref)
+        and s.tenant_ref = core.caller_active_tenant(v_user);
+      if not found then raise exception 'session is not registered' using errcode = '42501'; end if;
+
+      if p_kind = 'tool_call' then
+        select tool_name, attempt_seq into v_last from core.agent_activity_events
+        where agent_ref = v_session.agent_ref and kind = 'tool_call'
+        order by occurred_at desc limit 1;
+        if found and v_last.tool_name is not distinct from p_tool_name then
+          v_attempt := least(v_last.attempt_seq + 1, 10000);
+        end if;
+      end if;
+
+      insert into core.agent_activity_events(event_id, tenant_ref, agent_ref, parent_agent_ref,
+        owner_user_id, harness, client_version, kind, tool_name, activity_category, outcome,
+        error_class, latency_ms, attempt_seq, work_ref, occurred_at)
+      values (v_event_id, v_session.tenant_ref, v_session.agent_ref, v_session.parent_agent_ref,
+        v_user, v_session.harness, p_client_version, p_kind, p_tool_name, p_activity_category,
+        p_outcome, p_error_class, p_latency_ms, v_attempt, v_session.work_ref, p_occurred_at);
+      return jsonb_build_object('event_id', v_event_id, 'attempt_seq', v_attempt);
+    end $$;
+    alter function api.record_my_agent_activity(text,text,text,text,text,text,integer,text,timestamptz) owner to supabase_admin;
+    revoke all on function api.record_my_agent_activity(text,text,text,text,text,text,integer,text,timestamptz)
+      from public, anon, service_role;
+    grant execute on function api.record_my_agent_activity(text,text,text,text,text,text,integer,text,timestamptz)
+      to authenticated;
+
+    -- Read path for the RSI ledger: the active organization's events only.
+    create or replace function api.my_agent_activity_events(
+      p_since timestamptz, p_limit integer default 1000)
+    returns table (event_id text, agent_ref text, parent_agent_ref text, harness text,
+      client_version text, kind text, tool_name text, activity_category text, outcome text,
+      error_class text, latency_ms integer, attempt_seq integer, work_ref text,
+      occurred_at timestamptz)
+    language plpgsql stable security definer set search_path = pg_catalog, pg_temp as $$
+    declare v_tenant text := core.caller_active_tenant(api.current_user_id());
+    begin
+      if v_tenant is null then raise exception 'active organization required' using errcode = '42501'; end if;
+      return query select e.event_id, e.agent_ref, e.parent_agent_ref, e.harness, e.client_version,
+        e.kind, e.tool_name, e.activity_category, e.outcome, e.error_class, e.latency_ms,
+        e.attempt_seq, e.work_ref, e.occurred_at
+      from core.agent_activity_events e
+      where e.tenant_ref = v_tenant and e.occurred_at >= p_since
+      order by e.occurred_at, e.event_id
+      limit least(greatest(coalesce(p_limit, 1000), 1), 5000);
+    end $$;
+    alter function api.my_agent_activity_events(timestamptz,integer) owner to supabase_admin;
+    revoke all on function api.my_agent_activity_events(timestamptz,integer) from public, anon, service_role;
+    grant execute on function api.my_agent_activity_events(timestamptz,integer) to authenticated;
+
+    notify pgrst, 'reload schema';
+    commit;
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: supabase-agent-activity-ledger-v1
+  namespace: supabase-identity
+spec:
+  backoffLimit: 4
+  ttlSecondsAfterFinished: 604800
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      containers:
+        - name: migrate
+          image: docker.io/library/postgres@sha256:7c688148e5e156d0e86df7ba8ae5a05a2386aaec1e2ad8e6d11bdf10504b1fb7
+          command: [/bin/sh, -ceu]
+          args: ["psql -X -v ON_ERROR_STOP=1 -f /sql/migration.sql"]
+          env:
+            - {name: PGHOST, value: pg-re8ch-primary.pigsty-external.svc.cluster.local}
+            - {name: PGDATABASE, value: re8ch_identity}
+            - {name: PGUSER, valueFrom: {secretKeyRef: {name: supabase-identity-secrets, key: POSTGRES_USER_READ_WRITE}}}
+            - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: supabase-identity-secrets, key: POSTGRES_PASSWORD}}}
+          volumeMounts: [{name: sql, mountPath: /sql, readOnly: true}]
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+      volumes:
+        - {name: sql, configMap: {name: supabase-agent-activity-ledger-v1}}

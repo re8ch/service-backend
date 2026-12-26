@@ -3,96 +3,6 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: ssa-state-main-commerce-billing-cluster-bootstrap
-  namespace: ops
-  annotations:
-    kustomize.toolkit.fluxcd.io/ssa: Merge
-  labels:
-    delivery.re8ch.com/state: accepted
-    delivery.re8ch.com/cohort: main-domain
-    delivery.re8ch.com/authority-domain: commerce-billing
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: main-commerce-billing-cluster-bootstrap
-  namespace: ops
-  labels:
-    delivery.re8ch.com/rbac-profile: commerce-billing
-rules:
-- apiGroups:
-  - ''
-  resources:
-  - configmaps
-  resourceNames:
-  - ssa-state-main-commerce-billing-cluster-bootstrap
-  verbs:
-  - get
-  - patch
-  - update
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: main-commerce-billing-cluster-bootstrap
-  namespace: ops
-  labels:
-    delivery.re8ch.com/rbac-profile: commerce-billing
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: main-commerce-billing-cluster-bootstrap
-subjects:
-- apiGroup: rbac.authorization.k8s.io
-  kind: Group
-  name: re8ch:release-executor:commerce-billing
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: main-commerce-billing-cluster-bootstrap
-  labels:
-    delivery.re8ch.com/rbac-profile: commerce-billing
-rules:
-- apiGroups:
-  - ''
-  resources:
-  - namespaces
-  resourceNames:
-  - payments
-  verbs:
-  - get
-  - patch
-  - update
-- apiGroups:
-  - ''
-  resources:
-  - persistentvolumes
-  resourceNames:
-  - hyperswitch-superposition-local-key-r640
-  verbs:
-  - get
-  - patch
-  - update
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: main-commerce-billing-cluster-bootstrap
-  labels:
-    delivery.re8ch.com/rbac-profile: commerce-billing
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: main-commerce-billing-cluster-bootstrap
-subjects:
-- apiGroup: rbac.authorization.k8s.io
-  kind: Group
-  name: re8ch:release-executor:commerce-billing
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
   name: ssa-state-main-commerce-billing-payments
   namespace: payments
   annotations:
@@ -115,12 +25,6 @@ rules:
   resources:
   - deployments
   resourceNames:
-  - commerce-api
-  - commerce-postgrest-ro
-  - commerce-postgrest-rw
-  - nuclio-payment-registry-api
-  - payment-postgrest
-  - payment-postgrest-ro
   - re8ch-catalog
   verbs:
   - get
@@ -135,22 +39,8 @@ rules:
 - apiGroups:
   - ''
   resources:
-  - serviceaccounts
-  resourceNames:
-  - payment-registry-api
-  verbs:
-  - get
-- apiGroups:
-  - ''
-  resources:
   - services
   resourceNames:
-  - commerce-api
-  - commerce-postgrest-ro
-  - commerce-postgrest-rw
-  - nuclio-payment-registry-api
-  - payment-postgrest
-  - payment-postgrest-ro
   - re8ch-catalog
   verbs:
   - get
@@ -159,16 +49,8 @@ rules:
   resources:
   - httproutes
   resourceNames:
-  - commerce-db-ro
-  - commerce-db-rw
-  - commerce-public-api
-  - commerce-user-data-ro
-  - payment-postgrest-ro
-  - payment-postgrest-rw
   - re8ch-catalog-db-ro
   - re8ch-catalog-db-rw
-  - re8ch-payment-registry-auth-center
-  - re8ch-payment-registry-public
   verbs:
   - get
 ---
@@ -216,9 +98,6 @@ rules:
   - cloud-disk
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - cilium.io
   resources:
@@ -227,9 +106,6 @@ rules:
   - cloud-disk-entrypoints
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - ''
   resources:
@@ -238,9 +114,6 @@ rules:
   - ssa-state-main-data-storage-cloud-disk
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - ''
   resources:
@@ -249,9 +122,6 @@ rules:
   - cloud-disk-workspace
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - ''
   resources:
@@ -260,9 +130,6 @@ rules:
   - cloud-disk
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - ''
   resources:
@@ -272,9 +139,6 @@ rules:
   - cloud-disk-web
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - gateway.networking.k8s.io
   resources:
@@ -283,9 +147,6 @@ rules:
   - cloud-disk-public
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - networking.k8s.io
   resources:
@@ -294,9 +155,6 @@ rules:
   - cloud-disk-deny-ingress
   verbs:
   - get
-  - patch
-  - update
-  - delete
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -786,6 +644,7 @@ rules:
   resourceNames:
   - anycam-model-downloader
   - anycam-model-registry
+  - anycam-r640-minio
   verbs:
   - get
   - patch
@@ -831,6 +690,7 @@ rules:
   - services
   resourceNames:
   - anycam-model-registry
+  - anycam-r640-minio
   verbs:
   - get
   - patch
@@ -1031,6 +891,133 @@ subjects:
 apiVersion: v1
 kind: ConfigMap
 metadata:
+  name: ssa-state-main-operations-ui-ai-operations
+  namespace: ai-operations
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: Merge
+  labels:
+    delivery.re8ch.com/state: accepted
+    delivery.re8ch.com/cohort: main-domain
+    delivery.re8ch.com/authority-domain: operations-ui
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: main-operations-ui-ai-operations
+  namespace: ai-operations
+  labels:
+    delivery.re8ch.com/rbac-profile: operations-ui
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - cloud-receipt-intake
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - cilium.io
+  resources:
+  - ciliumnetworkpolicies
+  resourceNames:
+  - cloud-receipt-intake-kube-api
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - cloud-receipt-intake-code-59gkh788k2
+  - receipt-cluster-binding
+  - ssa-state-main-operations-ui-ai-operations
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - persistentvolumeclaims
+  resourceNames:
+  - cloud-receipt-intake
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - serviceaccounts
+  resourceNames:
+  - cloud-receipt-intake
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - services
+  resourceNames:
+  - cloud-receipt-intake
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - httproutes
+  resourceNames:
+  - cloud-receipt-intake
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - networkpolicies
+  resourceNames:
+  - cloud-receipt-intake
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: main-operations-ui-ai-operations
+  namespace: ai-operations
+  labels:
+    delivery.re8ch.com/rbac-profile: operations-ui
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: main-operations-ui-ai-operations
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:operations-ui
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
   name: ssa-state-main-operations-ui-cluster-bootstrap
   namespace: ops
   annotations:
@@ -1103,6 +1090,173 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
   name: main-operations-ui-cluster-bootstrap
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:operations-ui
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-state-main-operations-ui-comfy-agent
+  namespace: comfy-agent
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: Merge
+  labels:
+    delivery.re8ch.com/state: accepted
+    delivery.re8ch.com/cohort: main-domain
+    delivery.re8ch.com/authority-domain: operations-ui
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: main-operations-ui-comfy-agent
+  namespace: comfy-agent
+  labels:
+    delivery.re8ch.com/rbac-profile: operations-ui
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - comfyui-agent-r640
+  - comfyui-amd
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - comfyui-agent
+  - ssa-state-main-operations-ui-comfy-agent
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - services
+  resourceNames:
+  - comfyui-agent
+  - comfyui-amd
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - httproutes
+  resourceNames:
+  - agent-rendering
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: main-operations-ui-comfy-agent
+  namespace: comfy-agent
+  labels:
+    delivery.re8ch.com/rbac-profile: operations-ui
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: main-operations-ui-comfy-agent
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:operations-ui
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-state-main-operations-ui-gitops-events
+  namespace: gitops-events
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: Merge
+  labels:
+    delivery.re8ch.com/state: accepted
+    delivery.re8ch.com/cohort: main-domain
+    delivery.re8ch.com/authority-domain: operations-ui
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: main-operations-ui-gitops-events
+  namespace: gitops-events
+  labels:
+    delivery.re8ch.com/rbac-profile: operations-ui
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - receipt-agent
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - cilium.io
+  resources:
+  - ciliumnetworkpolicies
+  resourceNames:
+  - receipt-agent-outbound-only
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - gitops-receipt-agent-code-6g6998cmbb
+  - receipt-cluster-binding
+  - ssa-state-main-operations-ui-gitops-events
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - serviceaccounts
+  resourceNames:
+  - receipt-agent
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: main-operations-ui-gitops-events
+  namespace: gitops-events
+  labels:
+    delivery.re8ch.com/rbac-profile: operations-ui
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: main-operations-ui-gitops-events
 subjects:
 - apiGroup: rbac.authorization.k8s.io
   kind: Group
@@ -1476,6 +1630,7 @@ rules:
   - deployments
   resourceNames:
   - re8ch-cloud-platform
+  - re8ch-release-journal
   - re8ch-ssh-broker
   verbs:
   - get
@@ -1497,9 +1652,20 @@ rules:
 - apiGroups:
   - ''
   resources:
+  - persistentvolumeclaims
+  resourceNames:
+  - re8ch-release-journal
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
   - serviceaccounts
   resourceNames:
   - re8ch-cloud-platform
+  - re8ch-release-journal
   verbs:
   - get
   - patch
@@ -1511,6 +1677,7 @@ rules:
   - services
   resourceNames:
   - re8ch-cloud-platform
+  - re8ch-release-journal
   - re8ch-ssh-broker
   verbs:
   - get
@@ -1523,6 +1690,17 @@ rules:
   - httproutes
   resourceNames:
   - re8ch-cloud-platform-admin
+  verbs:
+  - get
+  - patch
+  - update
+  - delete
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - networkpolicies
+  resourceNames:
+  - re8ch-release-journal
   verbs:
   - get
   - patch
@@ -1631,6 +1809,7 @@ rules:
   resources:
   - namespaces
   resourceNames:
+  - gitops-system
   - kueue-system
   - kyverno
   - scheduler-system
@@ -1751,9 +1930,6 @@ rules:
   - scheduler-plugins
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - ''
   resources:
@@ -1763,9 +1939,6 @@ rules:
   - ssa-state-main-tenant-runtime-scheduler-system
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - ''
   resources:
@@ -1774,9 +1947,6 @@ rules:
   - scheduler-plugins
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - policy
   resources:
@@ -1785,9 +1955,6 @@ rules:
   - scheduler-plugins
   verbs:
   - get
-  - patch
-  - update
-  - delete
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -1833,22 +2000,16 @@ rules:
   - penrose-controller
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - ''
   resources:
   - configmaps
   resourceNames:
   - node-reservation-profiles
-  - penrose-controller-source-5f7tbkh9db
+  - penrose-controller-source-g84b7f4526
   - ssa-state-main-tenant-runtime-scheduling-system
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - ''
   resources:
@@ -1857,9 +2018,6 @@ rules:
   - penrose-controller
   verbs:
   - get
-  - patch
-  - update
-  - delete
 - apiGroups:
   - policy
   resources:
@@ -1868,9 +2026,6 @@ rules:
   - penrose-controller
   verbs:
   - get
-  - patch
-  - update
-  - delete
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -1883,6 +2038,63 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: main-tenant-runtime-scheduling-system
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:tenant-runtime
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-state-main-tenant-runtime-tenant-infrastructure
+  namespace: tenant-infrastructure
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: Merge
+  labels:
+    delivery.re8ch.com/state: accepted
+    delivery.re8ch.com/cohort: main-domain
+    delivery.re8ch.com/authority-domain: tenant-runtime
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: main-tenant-runtime-tenant-infrastructure
+  namespace: tenant-infrastructure
+  labels:
+    delivery.re8ch.com/rbac-profile: tenant-runtime
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - tenant-provider-reconciler
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-main-tenant-runtime-tenant-infrastructure
+  verbs:
+  - get
+  - patch
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: main-tenant-runtime-tenant-infrastructure
+  namespace: tenant-infrastructure
+  labels:
+    delivery.re8ch.com/rbac-profile: tenant-runtime
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: main-tenant-runtime-tenant-infrastructure
 subjects:
 - apiGroup: rbac.authorization.k8s.io
   kind: Group

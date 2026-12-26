@@ -1,0 +1,52 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-eighti-receipts
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: observability-ai
+  source:
+    renderer: kustomize
+    revision: sha256:f74d1f28fd29ffe7d22444531b515133154798edd999a9474f3dd9ee09da50bb
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/eighti-receipts.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-eighti-receipts
+    resources:
+    - batch/Job
+    - core/ConfigMap
+    - core/Secret
+    objectNames:
+    - eighti-receipts-v1
+    - ssa-state-platform-root-initial-eighti-receipts
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:e758fdb2dadb24feeb6204531348d482e2169a8ea599aed9c0cfa1db82378d9d
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
+    stages:
+    - name: runtime
+      kinds:
+      - ConfigMap
+      - Secret
+    - name: health-acceptance
+      kinds:
+      - Job

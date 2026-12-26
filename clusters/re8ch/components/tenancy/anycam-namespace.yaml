@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: anycam
+  labels:
+    app.kubernetes.io/part-of: re8ch-saas
+    saas.re8ch.com/tenant: anycam
+    saas.re8ch.com/product: anycam
+    saas.re8ch.com/layer: prod

@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://re8ch.com/schemas/gitops-plan-result.schema.json",
+  "title": "Read-only GitOps intent plan",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "planId", "planDigest", "service", "environment", "source", "release", "target", "compatibility", "inventoryDigest", "inventory", "summary", "mutatesRuntime"],
+  "properties": {
+    "apiVersion": {"const": "delivery.re8ch.com/gitops-plan/v1alpha1"},
+    "planId": {"type": "string", "pattern": "^pln_[0-9a-f]{24}$"},
+    "planDigest": {"$ref": "#/$defs/digest"},
+    "service": {"type": "string"},
+    "environment": {"type": "string"},
+    "source": {
+      "type": "object", "additionalProperties": false, "required": ["repository", "commit", "path", "renderer"],
+      "properties": {
+        "repository": {"type": "string"}, "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "path": {"type": "string"}, "renderer": {"enum": ["kustomize", "helm"]}
+      }
+    },
+    "release": {
+      "type": "object", "additionalProperties": false, "required": ["id", "contract", "contractDigest"],
+      "properties": {"id": {"type": "string"}, "contract": {"type": "string"}, "contractDigest": {"$ref": "#/$defs/digest"}}
+    },
+    "target": {
+      "type": "object", "additionalProperties": false, "required": ["clusterRef", "namespace"],
+      "properties": {"clusterRef": {"type": "string", "minLength": 1}, "namespace": {"type": "string", "minLength": 1}}
+    },
+    "compatibility": {
+      "type": "object", "additionalProperties": false, "required": ["status", "renderer", "deliveryBoundary"],
+      "properties": {
+        "status": {"const": "compatible"},
+        "renderer": {"enum": ["kustomize", "helm"]},
+        "deliveryBoundary": {"const": "cloud-ssa-release-contract"}
+      }
+    },
+    "inventoryDigest": {"$ref": "#/$defs/digest"},
+    "inventory": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+    "summary": {
+      "type": "object", "additionalProperties": false, "required": ["objectCount", "kinds"],
+      "properties": {"objectCount": {"type": "integer", "minimum": 1}, "kinds": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}}}
+    },
+    "mutatesRuntime": {"const": false}
+  },
+  "$defs": {"digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}}
+}

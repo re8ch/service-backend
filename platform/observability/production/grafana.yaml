@@ -31,20 +31,28 @@ metadata:
   labels: {app.kubernetes.io/part-of: re8ch-observability}
 data:
   orgs.json: |
-    {"orgs":[{"name":"RE8CH Platform","group":"re8ch:k8s-admins","role":"Admin"},{"name":"Qianwen","group":"re8ch:qwen-operators","role":"Viewer"},{"name":"Ledger","group":"re8ch:ledger-operators","role":"Viewer"},{"name":"Anycam","group":"re8ch:anycam-operators","role":"Viewer"},{"name":"Bench","group":"re8ch:bench-operators","role":"Viewer"},{"name":"Cardcat","group":"re8ch:cardcat-operators","role":"Viewer"}]}
+    {"orgs":[{"name":"RE8CH Platform","group":"re8ch:k8s-admins","role":"Admin"},{"name":"Qianwen","group":"re8ch:qwen-operators","role":"Viewer"},{"name":"Ledger","group":"re8ch:ledger-operators","role":"Viewer"},{"name":"Anycam","group":"re8ch:anycam-operators","role":"Viewer"},{"name":"Bench","group":"re8ch:bench-operators","role":"Viewer"},{"name":"Cardcat","group":"re8ch:cardcat-operators","role":"Viewer"}],"serverAdmins":["harry@re8ch.com"]}
   sync.py: |
-    import base64, json, os, urllib.error, urllib.request
+    import base64, json, os, urllib.error, urllib.parse, urllib.request
     endpoint = "http://re8ch-grafana.observability-system.svc.cluster.local:3000/api"
     auth = base64.b64encode((os.environ["GRAFANA_ADMIN_USER"] + ":" + os.environ["GRAFANA_ADMIN_PASSWORD"]).encode()).decode()
     headers = {"Authorization": "Basic " + auth, "Content-Type": "application/json"}
     def request(path, method="GET", body=None):
         data = json.dumps(body).encode() if body else None
         return urllib.request.urlopen(urllib.request.Request(endpoint + path, data=data, headers=headers, method=method), timeout=15)
+    contract = json.load(open("/contract/orgs.json"))
     existing = {item["name"] for item in json.load(request("/orgs"))}
-    for org in json.load(open("/contract/orgs.json"))["orgs"]:
+    for org in contract["orgs"]:
         if org["name"] not in existing:
             request("/orgs", "POST", {"name": org["name"]})
             print("created Grafana org", org["name"])
+    for login in contract["serverAdmins"]:
+      user = json.load(request("/users/lookup?loginOrEmail=" + urllib.parse.quote(login, safe="")))
+      if user.get("login") != login and user.get("email") != login:
+        raise RuntimeError("Grafana server-admin lookup returned a different identity")
+      if not user.get("isGrafanaAdmin", False):
+        request("/admin/users/%d/permissions" % user["id"], "PUT", {"isGrafanaAdmin": True})
+        print("promoted reviewed Grafana server admin", login)
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -118,20 +126,22 @@ spec:
             - {name: GF_DATABASE_USER, valueFrom: {secretKeyRef: {name: re8ch-grafana-database, key: user}}}
             - {name: GF_DATABASE_PASSWORD, valueFrom: {secretKeyRef: {name: re8ch-grafana-database, key: password}}}
             - {name: GF_AUTH_GENERIC_OAUTH_ENABLED, value: "true"}
-            - {name: GF_AUTH_GENERIC_OAUTH_NAME, value: RE8CH Dex}
-            - {name: GF_AUTH_GENERIC_OAUTH_CLIENT_ID, value: re8ch-grafana}
+            - {name: GF_AUTH_GENERIC_OAUTH_NAME, value: RE8CH User Hub}
+            - {name: GF_AUTH_GENERIC_OAUTH_CLIENT_ID, valueFrom: {secretKeyRef: {name: grafana-pg-identity-oauth, key: client-id}}}
+            - {name: GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET, valueFrom: {secretKeyRef: {name: grafana-pg-identity-oauth, key: client-secret}}}
+            - {name: GF_AUTH_GENERIC_OAUTH_AUTH_STYLE, value: InHeader}
             - {name: GF_AUTH_GENERIC_OAUTH_USE_PKCE, value: "true"}
-            - {name: GF_AUTH_GENERIC_OAUTH_SCOPES, value: "openid profile email groups"}
-            - {name: GF_AUTH_GENERIC_OAUTH_AUTH_URL, value: https://dex.service.re8ch.com/auth}
-            - {name: GF_AUTH_GENERIC_OAUTH_TOKEN_URL, value: https://dex.service.re8ch.com/token}
-            - {name: GF_AUTH_GENERIC_OAUTH_API_URL, value: https://dex.service.re8ch.com/userinfo}
+            - {name: GF_AUTH_GENERIC_OAUTH_SCOPES, value: "openid profile email offline_access"}
+            - {name: GF_AUTH_GENERIC_OAUTH_AUTH_URL, value: https://db-rw.re8ch.com/auth/v1/oauth/authorize}
+            - {name: GF_AUTH_GENERIC_OAUTH_TOKEN_URL, value: https://db-rw.re8ch.com/auth/v1/oauth/token}
+            - {name: GF_AUTH_GENERIC_OAUTH_API_URL, value: https://db-rw.re8ch.com/auth/v1/oauth/userinfo}
             - {name: GF_AUTH_GENERIC_OAUTH_ALLOW_SIGN_UP, value: "true"}
-            - {name: GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH, value: "contains(groups[*], 're8ch:k8s-admins') && 'Admin' || 'Viewer'"}
-            - {name: GF_AUTH_GENERIC_OAUTH_ORG_ATTRIBUTE_PATH, value: "contains(groups[*], 're8ch:k8s-admins') && 'RE8CH Platform' || contains(groups[*], 're8ch:qwen-operators') && 'Qianwen' || contains(groups[*], 're8ch:ledger-operators') && 'Ledger' || contains(groups[*], 're8ch:anycam-operators') && 'Anycam' || contains(groups[*], 're8ch:bench-operators') && 'Bench' || contains(groups[*], 're8ch:cardcat-operators') && 'Cardcat' || 'NoAccess'"}
-            # Grafana splits this setting on spaces. The platform org's display
-            # name contains a space, so target its stable ID (the file provider
-            # above is pinned to org 1) and separate mappings with commas.
-            - {name: GF_AUTH_GENERIC_OAUTH_ORG_MAPPING, value: "RE8CH Platform:1:Admin,Qianwen:Qianwen:Viewer,Ledger:Ledger:Viewer,Anycam:Anycam:Viewer,Bench:Bench:Viewer,Cardcat:Cardcat:Viewer"}
+            - {name: GF_AUTH_GENERIC_OAUTH_EMAIL_ATTRIBUTE_PATH, value: email}
+            - {name: GF_AUTH_GENERIC_OAUTH_LOGIN_ATTRIBUTE_PATH, value: email}
+            # Tenant service instances own org membership and roles. OAuth only
+            # authenticates the exact pg-identity user and must not overwrite them.
+            - {name: GF_AUTH_GENERIC_OAUTH_SKIP_ORG_ROLE_SYNC, value: "true"}
+            - {name: GF_AUTH_OAUTH_ALLOW_INSECURE_EMAIL_LOOKUP, value: "true"}
             - {name: GF_RENDERING_SERVER_URL, value: http://re8ch-grafana-renderer.observability-system.svc.cluster.local:8081/render}
             - {name: GF_RENDERING_CALLBACK_URL, value: http://re8ch-grafana.observability-system.svc.cluster.local:3000/grafana/}
             - {name: GF_RENDERING_RENDERER_TOKEN, valueFrom: {secretKeyRef: {name: re8ch-grafana-renderer-auth, key: token}}}

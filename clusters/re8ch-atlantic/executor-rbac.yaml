@@ -1,0 +1,33 @@
+# Identity the atlantic-reconcile workflow uses on Atlantic. Bootstrap once by
+# hand (kubectl apply -f) together with the API server's GitHub OIDC trust for
+# audience https://kube-api.atlantic.re8ch.com/release-reconciler-atlantic.
+# Grants are added per namespace as workloads move under clusters/re8ch-atlantic.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: atlantic-release-reconciler-self-check
+rules:
+- apiGroups: [authorization.k8s.io]
+  resources: [selfsubjectaccessreviews, selfsubjectrulesreviews]
+  verbs: [create]
+- apiGroups: [authentication.k8s.io]
+  resources: [selfsubjectreviews]
+  verbs: [create]
+# Lets the reconciler keep its own bootstrap objects in sync (named only).
+- apiGroups: [rbac.authorization.k8s.io]
+  resources: [clusterroles, clusterrolebindings]
+  resourceNames: [atlantic-release-reconciler-self-check]
+  verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: atlantic-release-reconciler-self-check
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: atlantic-release-reconciler-self-check
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-reconciler:atlantic

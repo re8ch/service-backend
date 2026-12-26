@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import yaml
@@ -8,9 +9,8 @@ YAML_SAFE_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 ROOT = Path(__file__).resolve().parents[1]
 DOMAINS = ROOT / "clusters/re8ch/domains"
-RECONCILERS = ROOT / "clusters/re8ch/flux-system/domain-reconcilers.yaml"
 AUTHORITY = ROOT / "operations/releases/runtime-authority.yaml"
-FEDERATION_AUTHORITY = ROOT / "operations/flux-federation/authority.yaml"
+DELIVERY_AUTHORITY = ROOT / "operations/delivery/authority.yaml"
 FEDERATION_REGISTRATIONS = ROOT / "clusters/re8ch/flux-federation/registrations.yaml"
 FEDERATION_CONTROLLERS = ROOT / "clusters/re8ch/flux-federation/controllers.yaml"
 MAIN_DOMAINS = {"data-storage", "commerce-billing", "delivery-products", "operations-ui", "tenant-runtime"}
@@ -18,60 +18,6 @@ MAIN_DOMAINS = {"data-storage", "commerce-billing", "delivery-products", "operat
 
 def load_all(path: Path) -> list[dict]:
     return [item for item in yaml.load_all(path.read_text(), Loader=YAML_SAFE_LOADER) if isinstance(item, dict)]
-
-
-def test_every_domain_has_one_desired_state_reconciler():
-    domain_names = sorted(path.name for path in DOMAINS.iterdir() if path.is_dir() and path.name != "main-legacy")
-    reconcilers = load_all(RECONCILERS)
-    transition = {item["metadata"]["name"].removeprefix("reconcile-main-legacy-"): item
-                  for item in reconcilers if item["metadata"]["name"].startswith("reconcile-main-legacy-")}
-    legacy = {item["metadata"]["name"].removeprefix("reconcile-"): item for item in reconcilers
-              if not item["metadata"]["name"].startswith("reconcile-main-legacy")}
-    federation_authority = yaml.load(FEDERATION_AUTHORITY.read_text(), Loader=YAML_SAFE_LOADER)["spec"]
-    federation = federation_authority["domains"]
-    registrations = {
-        item["metadata"]["namespace"]: item
-        for item in load_all(FEDERATION_REGISTRATIONS)
-        if item.get("kind") == "Kustomization"
-    }
-
-    transitioned = {
-        domain for domain, item in transition.items()
-        if item["spec"]["suspend"] is False
-    }
-    assert set(legacy) | transitioned | set(federation) == set(domain_names)
-    assert MAIN_DOMAINS <= transitioned
-    assert MAIN_DOMAINS.isdisjoint(legacy)
-    for domain, item in legacy.items():
-        spec = item["spec"]
-        assert spec["path"] == f"./clusters/re8ch/domains/{domain}"
-        assert spec["sourceRef"] == {"kind": "GitRepository", "name": "service-backend"}
-        if domain in transition and transition[domain]["spec"]["suspend"] is False:
-            assert spec["suspend"] is True and spec["prune"] is False
-        else:
-            assert spec.get("suspend", False) is False and spec["prune"] is True
-        assert spec["wait"] is False
-        assert "dependsOn" not in spec
-    for domain, authority in federation.items():
-        state = authority["state"]
-        autonomous = registrations[authority["controllerNamespace"]]["spec"]
-        if state == "github-actions-ssa":
-            assert federation_authority["deliveryMode"] == "github-actions-ssa"
-            assert domain not in legacy
-            root = yaml.load(
-                (ROOT / "clusters/re8ch/kustomization.yaml").read_text(), Loader=YAML_SAFE_LOADER
-            )
-            assert "flux-federation" not in root["resources"]
-        elif state == "staged":
-            assert domain in legacy and legacy[domain]["spec"].get("suspend", False) is False
-            assert autonomous["suspend"] is True and autonomous["prune"] is False
-        elif state == "cutover-verification":
-            assert legacy[domain]["spec"]["suspend"] is True
-            assert autonomous["suspend"] is False and autonomous["prune"] is False
-        else:
-            assert state == "autonomous"
-            assert domain not in legacy
-            assert autonomous["suspend"] is False and autonomous["prune"] is True
 
 
 def test_domain_bundles_are_local_and_secrets_have_one_owner():
@@ -107,67 +53,6 @@ def test_domain_bundles_are_local_and_secrets_have_one_owner():
 
     assert secret_owners, "domain secret ownership inventory must not be empty"
     assert len(object_owners) > 1000, "domain inventory unexpectedly incomplete"
-
-
-def test_root_reconcile_stays_non_pruning_during_ownership_handoff():
-    sync = load_all(ROOT / "clusters/re8ch/flux-system/gotk-sync.yaml")
-    root = next(item for item in sync if item.get("kind") == "Kustomization")
-    assert root["metadata"]["name"] == "service-backend"
-    assert root["spec"]["prune"] is False
-
-
-def test_identity_controller_can_bind_shared_mailbox_role():
-    identity_role = next(
-        item for item in load_all(FEDERATION_CONTROLLERS)
-        if item.get("kind") == "ClusterRole"
-        and item["metadata"]["name"] == "flux-identity-access-namespaced"
-    )
-    bind_rule = next(
-        rule for rule in identity_role["rules"]
-        if rule.get("apiGroups") == ["rbac.authorization.k8s.io"]
-        and rule.get("resources") == ["roles"]
-        and "bind" in rule.get("verbs", [])
-    )
-    assert "mailbox-provisioner" in bind_rule["resourceNames"]
-
-
-def test_network_controller_has_only_referencegrant_authority_in_default():
-    documents = load_all(FEDERATION_CONTROLLERS)
-    role = next(
-        item for item in documents
-        if item.get("kind") == "Role"
-        and item["metadata"].get("namespace") == "default"
-        and item["metadata"]["name"] == "flux-networking-referencegrants"
-    )
-    assert role["rules"] == [{
-        "apiGroups": ["gateway.networking.k8s.io"],
-        "resources": ["referencegrants"],
-        "verbs": ["get", "list", "watch", "create", "update", "patch", "delete"],
-    }]
-    binding = next(
-        item for item in documents
-        if item.get("kind") == "RoleBinding"
-        and item["metadata"].get("namespace") == "default"
-        and item["metadata"]["name"] == "flux-networking-referencegrants"
-    )
-    assert binding["roleRef"] == {
-        "apiGroup": "rbac.authorization.k8s.io",
-        "kind": "Role",
-        "name": "flux-networking-referencegrants",
-    }
-    assert {subject["name"] for subject in binding["subjects"]} == {
-        "helm-controller", "kustomize-controller",
-    }
-    cluster_role = next(
-        item for item in documents
-        if item.get("kind") == "ClusterRole"
-        and item["metadata"]["name"] == "flux-networking-namespaced"
-    )
-    gateway_rule = next(
-        rule for rule in cluster_role["rules"]
-        if rule.get("apiGroups") == ["gateway.networking.k8s.io"]
-    )
-    assert "tcproutes" in gateway_rule["resources"]
 
 
 def test_external_fast_changing_products_target_product_runtime():
@@ -230,8 +115,15 @@ def test_unowned_runtime_objects_are_absent_from_domain_bundles():
         assert object_identities(domain).isdisjoint(forbidden), domain
 
 
-def test_flux_keeps_platform_edges_for_detached_products():
-    required = {
+def test_supplier_edges_stay_out_of_customer_replay():
+    authority = json.loads((ROOT / "operations/releases/supplier-product-authority.json").read_text())
+    assert authority["owner"] == "biziops/identity-gitops"
+    assert authority["runtimeActivation"] == "successor-runtime-accepted-independently"
+    assert "identity-access" in authority["retiredAuthorityDomains"]
+    assert {"main-commerce-billing-payments", "auth-gateway-runtime", "user-hub-runtime"} <= set(
+        authority["retiredReleaseIds"]
+    )
+    transferred = {
         "commerce-billing": {
             ("v1", "Service", "payments", "commerce-api"),
             ("gateway.networking.k8s.io/v1", "HTTPRoute", "payments", "commerce-public-api"),
@@ -242,23 +134,37 @@ def test_flux_keeps_platform_edges_for_detached_products():
             ("v1", "Service", "auth", "re8ch-user-center"),
             ("gateway.networking.k8s.io/v1", "HTTPRoute", "auth", "re8ch-user-center"),
         },
+    }
+    for domain, edges in transferred.items():
+        assert edges.isdisjoint(object_identities(domain)), domain
+
+
+def test_flux_keeps_customer_edges_after_supplier_handoff():
+    required = {
+        "commerce-billing": {
+            ("v1", "Service", "payments", "re8ch-catalog"),
+            ("gateway.networking.k8s.io/v1", "HTTPRoute", "payments", "re8ch-catalog-db-ro"),
+            ("gateway.networking.k8s.io/v1", "HTTPRoute", "payments", "re8ch-catalog-db-rw"),
+        },
         "agent-runtime": {
-            ("gateway.networking.k8s.io/v1", "HTTPRoute", "toolhive-system", "connectool-cloud-mcp"),
+            ("v1", "ConfigMap", "toolhive-system", "re8ch-approved-tool-catalog"),
         },
     }
     for domain, expected in required.items():
         assert expected <= object_identities(domain), domain
 
+def test_postcheck_refines_lean():
+    import itertools
+    import shutil
+    import subprocess
+    import pytest
+    from operations.delivery.postcheck import verdict
 
-def test_public_sources_preserve_verification_and_supported_transport():
-    expected = {"flux-agent-system": "8iops/agent-gitops", "flux-identity-system": "re8ch/identity-gitops", "flux-network-system": "pillars-infra/network-gitops"}
-    sources = {d["metadata"]["namespace"]: d["spec"] for d in load_all(FEDERATION_REGISTRATIONS) if d.get("kind") == "GitRepository"}
-    for namespace, repository in expected.items():
-        spec = sources[namespace]
-        if namespace == "flux-network-system":
-            assert spec["url"] == "https://github.com/" + repository
-            assert "secretRef" not in spec
-        else:
-            assert spec["url"] == "ssh://git@ssh.github.com:443/" + repository + ".git"
-            assert spec["secretRef"]["name"] in {"agent-github-ssh", "identity-github-ssh"}
-        assert spec["verify"] == {"mode": "HEAD", "secretRef": {"name": "git-verification-keys"}}
+    if not shutil.which("lean"):
+        pytest.skip("Lean toolchain not installed")
+    result = subprocess.run(["lean", "+leanprover/lean4:v4.28.0", "--run",
+                             str(ROOT / "operations/delivery/Postcheck.lean")],
+                            check=True, capture_output=True, text=True)
+    assert result.stdout.splitlines() == [
+        verdict(*bits) for bits in itertools.product([False, True], repeat=4)]
+

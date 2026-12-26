@@ -14,12 +14,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "2woodblog",
-    "ref": "catalogs/2woodblog/modules/2woodblog/MEMORY.md",
-    "sha256": "e9a9c2010280e236acd929902f9c40e183e84c9c8f5f69342b1a1bc5f3551d7d"
-  },
-  {
     "module": "aesthete",
     "ref": "README.md"
   },
@@ -32,12 +26,6 @@
     "kind": "shared-platform-context",
     "module": "aesthete",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "aesthete",
-    "ref": "catalogs/aesthete/modules/aesthete/MEMORY.md",
-    "sha256": "3a76e043a8d75971b1145ffa40a437c6556f1f142e21edcb5880bd594ca78c59"
   },
   {
     "module": "z-anatomy-models",
@@ -54,12 +42,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "z-anatomy-models",
-    "ref": "catalogs/aesthete/modules/z-anatomy-models/MEMORY.md",
-    "sha256": "83bb697ab018d6cc8eddc6af9d3564b1c0eb46ef6d5554f3e3f112c6e9d359c2"
-  },
-  {
     "module": "anycam",
     "ref": "README.md"
   },
@@ -72,12 +54,6 @@
     "kind": "shared-platform-context",
     "module": "anycam",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "anycam",
-    "ref": "catalogs/anycam/modules/anycam/MEMORY.md",
-    "sha256": "18ba27bb4d52fcf1aaa9f503d246bf19b552b894899d7546b5fa25bd5cd3400d"
   },
   {
     "module": "anycam-backend",
@@ -94,12 +70,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "anycam-backend",
-    "ref": "catalogs/anycam/modules/anycam-backend/MEMORY.md",
-    "sha256": "83dc01a9a76a87b3e909176134aaa565f107b0a06a9f22f17cc25257fc5f2976"
-  },
-  {
     "module": "anycam-ios",
     "ref": "README.md"
   },
@@ -114,12 +84,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "anycam-ios",
-    "ref": "catalogs/anycam/modules/anycam-ios/MEMORY.md",
-    "sha256": "f1b31e2f92273b8f38c548609018dfd09c2af49bc1f7ff132321cf39112471b9"
-  },
-  {
     "module": "anycam-website",
     "ref": "README.md"
   },
@@ -132,12 +96,6 @@
     "kind": "shared-platform-context",
     "module": "anycam-website",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "anycam-website",
-    "ref": "catalogs/anycam/modules/anycam-website/MEMORY.md",
-    "sha256": "8a002acd17340e4e2e818957613ec090fe4d37b750acdaf94d8210cedd0b6120"
   },
   {
     "module": "anysiteonearth",
@@ -154,12 +112,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "anysiteonearth",
-    "ref": "catalogs/anysiteonearth/modules/anysiteonearth/MEMORY.md",
-    "sha256": "4031655c93250ed152b70dc06d6e0efd0791593f0bd0db07f1be209766f4d25f"
-  },
-  {
     "module": "anysiteonearth-website",
     "ref": "README.md"
   },
@@ -174,12 +126,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "anysiteonearth-website",
-    "ref": "catalogs/anysiteonearth/modules/anysiteonearth-website/MEMORY.md",
-    "sha256": "5028d05419fcedae80a637a7f3d420e7f35508edf72bc5776c41989ee04764f1"
-  },
-  {
     "module": "artchais-microservices",
     "ref": "README.md"
   },
@@ -192,12 +138,6 @@
     "kind": "shared-platform-context",
     "module": "artchais-microservices",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "artchais-microservices",
-    "ref": "catalogs/artchais/modules/artchais-microservices/MEMORY.md",
-    "sha256": "aca0f7acfe6019211e6ea22182161c883a2825f674333ced41e32b1781660078"
   },
   {
     "module": "artchais-web",
@@ -214,12 +154,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "artchais-web",
-    "ref": "catalogs/artchais/modules/artchais-web/MEMORY.md",
-    "sha256": "aa7183abd9c0178d97626870008b781eb91b3e8081f0b3d5c68797e38609f739"
-  },
-  {
     "module": "arthandler-artchais-web",
     "ref": "README.md"
   },
@@ -232,12 +166,6 @@
     "kind": "shared-platform-context",
     "module": "arthandler-artchais-web",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "arthandler-artchais-web",
-    "ref": "catalogs/artchais/modules/arthandler-artchais-web/MEMORY.md",
-    "sha256": "1d75cee6cf1430bc9fc18ff8fb287f622347ad5bfa11b2d75a6c43d4a1d44ef8"
   },
   {
     "module": "arthandler-gallery-robot",
@@ -254,12 +182,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "arthandler-gallery-robot",
-    "ref": "catalogs/artchais/modules/arthandler-gallery-robot/MEMORY.md",
-    "sha256": "47bafdf155610e5db88f6879ddf939f6d96307b62ca5c0f7faef95ae898e1cfe"
-  },
-  {
     "module": "product-assets",
     "ref": "README.md"
   },
@@ -274,12 +196,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "product-assets",
-    "ref": "catalogs/artchais/modules/product-assets/MEMORY.md",
-    "sha256": "8e757114b8ecd65caf85871b72c93b73ed42a866eb37e560f0f9bdc85543b51d"
-  },
-  {
     "module": "product-prd",
     "ref": "README.md"
   },
@@ -292,12 +208,6 @@
     "kind": "shared-platform-context",
     "module": "product-prd",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "product-prd",
-    "ref": "catalogs/artchais/modules/product-prd/MEMORY.md",
-    "sha256": "a9399e34355f821bac1f48255763daaf2559842bcab5ac262d006aad663fac44"
   },
   {
     "module": "baozou-ppt-studio",
@@ -314,12 +224,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "baozou-ppt-studio",
-    "ref": "catalogs/baozou-ppt-studio/modules/baozou-ppt-studio/MEMORY.md",
-    "sha256": "cc386d4614e609add15d2d6a667bac63fe70bf61ed4c51a6bb2e2f499e3f610b"
-  },
-  {
     "module": "director-engines",
     "ref": "README.md"
   },
@@ -332,12 +236,6 @@
     "kind": "shared-platform-context",
     "module": "director-engines",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "director-engines",
-    "ref": "catalogs/baozou-ppt-studio/modules/director-engines/MEMORY.md",
-    "sha256": "1bf050cb7b6d3f0319a98c0a701288032ac3823147ae2be3f6143cca4ded1ee2"
   },
   {
     "module": "career-ops",
@@ -354,12 +252,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "career-ops",
-    "ref": "catalogs/career-ops/modules/career-ops/MEMORY.md",
-    "sha256": "852f0de361689c4011b7744c7b41ba55987036fcc07334857963c7d471323260"
-  },
-  {
     "module": "compocv",
     "ref": "README.md"
   },
@@ -372,12 +264,6 @@
     "kind": "shared-platform-context",
     "module": "compocv",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "compocv",
-    "ref": "catalogs/compocv/modules/compocv/MEMORY.md",
-    "sha256": "ccb1148e10fdd59d0af873051f482720f29a4bf398c1a78d01413654354468fc"
   },
   {
     "module": "farseer",
@@ -394,12 +280,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "farseer",
-    "ref": "catalogs/farseer/modules/farseer/MEMORY.md",
-    "sha256": "88bb7f9708da172b8d7a0b6875b843bbf5282a896a3278246b244989398f8f92"
-  },
-  {
     "module": "garageband-mcp",
     "ref": "README.md"
   },
@@ -414,12 +294,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "garageband-mcp",
-    "ref": "catalogs/garageband/modules/garageband-mcp/MEMORY.md",
-    "sha256": "e1ebf3b012ac93b3b3bebcb5cbbabced3e7161729f818189e31e02f63d20e5f6"
-  },
-  {
     "module": "garageband-mcp-site",
     "ref": "README.md"
   },
@@ -432,12 +306,6 @@
     "kind": "shared-platform-context",
     "module": "garageband-mcp-site",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "garageband-mcp-site",
-    "ref": "catalogs/garageband/modules/garageband-mcp-site/MEMORY.md",
-    "sha256": "f7d8171879ebccb077be45b7ec5abe7cd03c887005d88ff3f2a745a3228b06a8"
   },
   {
     "module": "jjklive",
@@ -462,12 +330,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "jjklive",
-    "ref": "catalogs/jjklive/modules/jjklive/MEMORY.md",
-    "sha256": "ca7be6b8d9b89264865f713af6209b3278d87efd081462cbc639bcd04fa11b35"
-  },
-  {
     "module": "ledger",
     "ref": "README.md"
   },
@@ -480,12 +342,6 @@
     "kind": "shared-platform-context",
     "module": "ledger",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "ledger",
-    "ref": "catalogs/ledger/modules/ledger/MEMORY.md",
-    "sha256": "0e53c616d860dc34c8b1e53becc05d800d38335c470309aa0794b2745e17db2d"
   },
   {
     "module": "ledger-dashboard",
@@ -502,12 +358,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "ledger-dashboard",
-    "ref": "catalogs/ledger/modules/ledger-dashboard/MEMORY.md",
-    "sha256": "25d51207d56a1e8d6bc78f0545622237a759d7d9f1c3620f085397a8795a730b"
-  },
-  {
     "module": "ledger-site",
     "ref": "README.md"
   },
@@ -520,12 +370,6 @@
     "kind": "shared-platform-context",
     "module": "ledger-site",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "ledger-site",
-    "ref": "catalogs/ledger/modules/ledger-site/MEMORY.md",
-    "sha256": "21202f05a9c4680c0556ff14e38c6266374ac588d969cbb463b4d709c46959f2"
   },
   {
     "module": "motor-muscle-sim",
@@ -542,12 +386,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "motor-muscle-sim",
-    "ref": "catalogs/motor-muscle-sim/modules/motor-muscle-sim/MEMORY.md",
-    "sha256": "17a4e83119cadd99ed6ed5cefdf641de090945ecd78a9642316ffdc1ca000306"
-  },
-  {
     "module": "netbird-core",
     "ref": "README.md"
   },
@@ -560,12 +398,6 @@
     "kind": "shared-platform-context",
     "module": "netbird-core",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "netbird-core",
-    "ref": "catalogs/network-decomplexer/modules/netbird-core/MEMORY.md",
-    "sha256": "61fe3eb60cd4391997e1bdc27b44418034fc3268d8cb0b5509b46f256ff2c7be"
   },
   {
     "module": "network-decomplexer-ios",
@@ -582,12 +414,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "network-decomplexer-ios",
-    "ref": "catalogs/network-decomplexer/modules/network-decomplexer-ios/MEMORY.md",
-    "sha256": "2fa25c33a071970e47f318151ce73147ebde6376075281002bed26f41b439f40"
-  },
-  {
     "module": "phonaid-android",
     "ref": "README.md"
   },
@@ -600,12 +426,6 @@
     "kind": "shared-platform-context",
     "module": "phonaid-android",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "phonaid-android",
-    "ref": "catalogs/phonaid/modules/phonaid-android/MEMORY.md",
-    "sha256": "6cd33f9c4d3e5623ababa17387ab4ec84f0817ca0795b554b0c4fa30ce731374"
   },
   {
     "module": "phonaid-service",
@@ -622,12 +442,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "phonaid-service",
-    "ref": "catalogs/phonaid/modules/phonaid-service/MEMORY.md",
-    "sha256": "149151b6856d0a496a2eb41ee5b102392be101b2832ae20a278b18670f471e19"
-  },
-  {
     "module": "phonaid-website",
     "ref": "README.md"
   },
@@ -642,12 +456,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "phonaid-website",
-    "ref": "catalogs/phonaid/modules/phonaid-website/MEMORY.md",
-    "sha256": "87565cfe26d4a8f590194c3856633f727d2adef5dd930aca5af52f63e3732ea7"
-  },
-  {
     "module": "advanced-fabric",
     "ref": "README.md"
   },
@@ -660,12 +468,6 @@
     "kind": "shared-platform-context",
     "module": "advanced-fabric",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "advanced-fabric",
-    "ref": "catalogs/platform/modules/advanced-fabric/MEMORY.md",
-    "sha256": "e31af691f0baf9f2063afa0654af454fa4014ebe309f730567e0e25fb28001b3"
   },
   {
     "module": "among-clusters",
@@ -682,12 +484,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "among-clusters",
-    "ref": "catalogs/platform/modules/among-clusters/MEMORY.md",
-    "sha256": "75ec150965440b3bc74431939b960019e826e62049b60c61b6a3b0aecc8d7b75"
-  },
-  {
     "module": "bifurcate",
     "ref": "README.md"
   },
@@ -700,12 +496,6 @@
     "kind": "shared-platform-context",
     "module": "bifurcate",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "bifurcate",
-    "ref": "catalogs/platform/modules/bifurcate/MEMORY.md",
-    "sha256": "aacfcd3991aacddbe76d7f33de69851e2dfbfd1c1a75b33bffcd2f42e80a2419"
   },
   {
     "module": "brand-assets",
@@ -722,12 +512,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "brand-assets",
-    "ref": "catalogs/platform/modules/brand-assets/MEMORY.md",
-    "sha256": "19d882cc0c292fce309176e54edcaacde5420450313b2c235a43d0be0f0c1d89"
-  },
-  {
     "module": "catalog",
     "ref": "README.md"
   },
@@ -740,12 +524,6 @@
     "kind": "shared-platform-context",
     "module": "catalog",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "catalog",
-    "ref": "catalogs/platform/modules/catalog/MEMORY.md",
-    "sha256": "9fc0e1ef9e5033536e5c61fc8deea0b730d4fbe1ae58bbc7e965044d207bc170"
   },
   {
     "module": "cloud-functions",
@@ -770,12 +548,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "cloud-functions",
-    "ref": "catalogs/platform/modules/cloud-functions/MEMORY.md",
-    "sha256": "528f714ae27a5c32a166cb9380e60cd446d9739ef8d55084577f9a84e6e2edb0"
-  },
-  {
     "module": "cluster-website",
     "ref": "README.md"
   },
@@ -790,12 +562,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "cluster-website",
-    "ref": "catalogs/platform/modules/cluster-website/MEMORY.md",
-    "sha256": "a1da98d448268ccb2e02773936f5f5a2931cbdee4b7210533f84d3c9d8f5618c"
-  },
-  {
     "module": "codex-admin-plugins",
     "ref": "README.md"
   },
@@ -808,12 +574,6 @@
     "kind": "shared-platform-context",
     "module": "codex-admin-plugins",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "codex-admin-plugins",
-    "ref": "catalogs/platform/modules/codex-admin-plugins/MEMORY.md",
-    "sha256": "66839aabc23df290cb7dbb3b59162c8fa008e0196355ea7c30095d2ac264bde1"
   },
   {
     "module": "connectool",
@@ -834,12 +594,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "connectool",
-    "ref": "catalogs/platform/modules/connectool/MEMORY.md",
-    "sha256": "ef102eb5e35a1da755e52712ec009bbb7fc503f2ee7a631036e36ba4c6b066ff"
-  },
-  {
     "module": "headlamp-advanced-fabric",
     "ref": "README.md"
   },
@@ -852,12 +606,6 @@
     "kind": "shared-platform-context",
     "module": "headlamp-advanced-fabric",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "headlamp-advanced-fabric",
-    "ref": "catalogs/platform/modules/headlamp-advanced-fabric/MEMORY.md",
-    "sha256": "c0ff7536e110c6a2ff5890ca8df84c8bbd89e47a0816fe183957ea63205665be"
   },
   {
     "module": "headlamp-birfucate",
@@ -874,12 +622,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "headlamp-birfucate",
-    "ref": "catalogs/platform/modules/headlamp-birfucate/MEMORY.md",
-    "sha256": "13032f7725af04c2aae7c63b8268bc3b8f695aabc32dd81403fb2f31e2da01e3"
-  },
-  {
     "module": "image-website",
     "ref": "README.md"
   },
@@ -892,12 +634,6 @@
     "kind": "shared-platform-context",
     "module": "image-website",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "image-website",
-    "ref": "catalogs/platform/modules/image-website/MEMORY.md",
-    "sha256": "b6c3f7f04cb727ce3127c73c4ddc213fe54ce02aa4c81a92020f59ee23949807"
   },
   {
     "module": "mcp-registry",
@@ -914,12 +650,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "mcp-registry",
-    "ref": "catalogs/platform/modules/mcp-registry/MEMORY.md",
-    "sha256": "9b2faf7707ddcabdb2204d76e179b39d5247466bb30afd713bcfa83af3fcc7e1"
-  },
-  {
     "module": "mihomos-cluster",
     "ref": "README.md"
   },
@@ -932,12 +662,6 @@
     "kind": "shared-platform-context",
     "module": "mihomos-cluster",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "mihomos-cluster",
-    "ref": "catalogs/platform/modules/mihomos-cluster/MEMORY.md",
-    "sha256": "368b95d834274ddc9fb44782aa5011588b066f456fefb15aab231d023a057161"
   },
   {
     "module": "observable-website",
@@ -954,10 +678,18 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "observable-website",
-    "ref": "catalogs/platform/modules/observable-website/MEMORY.md",
-    "sha256": "73d22874ece251033060ef609f93158c110dbd556101cb15a2e137e38c895568"
+    "module": "penrose",
+    "ref": "platform/scheduling-fabric/resources/README.md"
+  },
+  {
+    "kind": "catalog-context-index",
+    "module": "penrose",
+    "ref": "catalogs/platform/knowledge/resources.yaml"
+  },
+  {
+    "kind": "shared-platform-context",
+    "module": "penrose",
+    "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
     "module": "product-public-data",
@@ -974,12 +706,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "product-public-data",
-    "ref": "catalogs/platform/modules/product-public-data/MEMORY.md",
-    "sha256": "bd13eea296eb94fc6d4e0a108a69273f824dc6ed13b098e4433b33cb2c3e03ec"
-  },
-  {
     "module": "re8ch-core",
     "ref": "README.md"
   },
@@ -994,12 +720,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "re8ch-core",
-    "ref": "catalogs/platform/modules/re8ch-core/MEMORY.md",
-    "sha256": "7e81218e3763a89e6798c94fce3ee9e2d1d1792c80427fabd1edbae7b6038dd7"
-  },
-  {
     "module": "registry-product-site",
     "ref": "README.md"
   },
@@ -1012,12 +732,6 @@
     "kind": "shared-platform-context",
     "module": "registry-product-site",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "registry-product-site",
-    "ref": "catalogs/platform/modules/registry-product-site/MEMORY.md",
-    "sha256": "e214df28569b29e8be9b65a836212e1b0c9cfa13f77084ce5f07ee7ba5d46746"
   },
   {
     "module": "service-backend",
@@ -1050,12 +764,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "service-backend",
-    "ref": "catalogs/platform/modules/service-backend/MEMORY.md",
-    "sha256": "207d479108d1acd020b37f58c9d9a29749fbaaa36c3be0efaaaf5fd8a2bb0488"
-  },
-  {
     "module": "tool-distribution",
     "ref": "README.md"
   },
@@ -1068,12 +776,6 @@
     "kind": "shared-platform-context",
     "module": "tool-distribution",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "tool-distribution",
-    "ref": "catalogs/platform/modules/tool-distribution/MEMORY.md",
-    "sha256": "5f2b3cba0b1e73b7cbd97a80b3d8ae523ab85c725fb28004187372ef457d9576"
   },
   {
     "module": "user-hub",
@@ -1090,12 +792,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "user-hub",
-    "ref": "catalogs/platform/modules/user-hub/MEMORY.md",
-    "sha256": "309eb396b8ce8c1b98ec1e43f1389f66821029a1744867e8e9061b296312bca9"
-  },
-  {
     "module": "qianwen-app",
     "ref": "README.md"
   },
@@ -1108,12 +804,6 @@
     "kind": "shared-platform-context",
     "module": "qianwen-app",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "qianwen-app",
-    "ref": "catalogs/qianwen/modules/qianwen-app/MEMORY.md",
-    "sha256": "423881bec24cdc90bd13f99d2cac217fc4f41bf0bb8fec3430f61a8362415e9d"
   },
   {
     "module": "qianwen-brand",
@@ -1130,12 +820,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "qianwen-brand",
-    "ref": "catalogs/qianwen/modules/qianwen-brand/MEMORY.md",
-    "sha256": "ba56363aec329ab58fedb5a6c224e3f73a5977c4c24cb220453afcd2d0b4f80f"
-  },
-  {
     "module": "qianwen-capture-helper",
     "ref": "README.md"
   },
@@ -1148,12 +832,6 @@
     "kind": "shared-platform-context",
     "module": "qianwen-capture-helper",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "qianwen-capture-helper",
-    "ref": "catalogs/qianwen/modules/qianwen-capture-helper/MEMORY.md",
-    "sha256": "e2f41f28c6d9dba6129a1202b6280af5dcbfb7200c50c7e620e3eaf4b86f1972"
   },
   {
     "module": "qianwen-extension",
@@ -1170,12 +848,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "qianwen-extension",
-    "ref": "catalogs/qianwen/modules/qianwen-extension/MEMORY.md",
-    "sha256": "3847caa436a8ae96e7ec293eda4b7fbeffc949e7b91a5ab8d8939cd34d48d225"
-  },
-  {
     "module": "qianwen-ios",
     "ref": "README.md"
   },
@@ -1188,12 +860,6 @@
     "kind": "shared-platform-context",
     "module": "qianwen-ios",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "qianwen-ios",
-    "ref": "catalogs/qianwen/modules/qianwen-ios/MEMORY.md",
-    "sha256": "1ec1555adcb15a01f541e3f9cb593e6c0c93a2fa6308e1ddb4ffa20031a04384"
   },
   {
     "module": "qianwen-web",
@@ -1210,12 +876,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "qianwen-web",
-    "ref": "catalogs/qianwen/modules/qianwen-web/MEMORY.md",
-    "sha256": "e399d2ad33957c70505fc3ef437f505c0f342bcfd1026217d67af956ffe8c658"
-  },
-  {
     "module": "qianwen-wechat",
     "ref": "README.md"
   },
@@ -1228,12 +888,6 @@
     "kind": "shared-platform-context",
     "module": "qianwen-wechat",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "qianwen-wechat",
-    "ref": "catalogs/qianwen/modules/qianwen-wechat/MEMORY.md",
-    "sha256": "6b404add04e21b80f150d118d5531c4a7ea9fe21b72744b3bbc8d058b88fa4b6"
   },
   {
     "module": "space-mining-stage",
@@ -1250,12 +904,6 @@
     "ref": "catalogs/_shared/backend-platform-context.md"
   },
   {
-    "kind": "agent-memory",
-    "module": "space-mining-stage",
-    "ref": "catalogs/space-mining-stage/modules/space-mining-stage/MEMORY.md",
-    "sha256": "595422af41c01d17b0d6d76684043d32f234b0274f7d4f323540a383db92a712"
-  },
-  {
     "module": "thiking-machine",
     "ref": "README.md"
   },
@@ -1268,11 +916,5 @@
     "kind": "shared-platform-context",
     "module": "thiking-machine",
     "ref": "catalogs/_shared/backend-platform-context.md"
-  },
-  {
-    "kind": "agent-memory",
-    "module": "thiking-machine",
-    "ref": "catalogs/thiking-machine/modules/thiking-machine/MEMORY.md",
-    "sha256": "de7ac1a09acc76e743178282bab1cf4cb74990c1a4461755d8169be0e7560589"
   }
 ]

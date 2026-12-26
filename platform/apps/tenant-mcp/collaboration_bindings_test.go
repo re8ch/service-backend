@@ -19,15 +19,15 @@ func TestCollaborationScopesAndPlanOwnership(t *testing.T) {
 	t.Setenv("STALWART_URL", "https://provider.example")
 	t.Setenv("STALWART_CLIENT_ID", "re8ch-self-service")
 	owner := identity{Tenant: "re8ch", Subject: "one"}
-	p, err := collaborationPlan(owner, []string{"mail.read", "mail.read", "files.read"})
+	p, err := collaborationPlan(owner, []string{"mail.read", "mail.send", "mail.read", "files.read"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	same, _ := collaborationPlan(owner, []string{"files.read", "mail.read"})
+	same, _ := collaborationPlan(owner, []string{"files.read", "mail.send", "mail.read"})
 	if p["planHash"] != same["planHash"] {
 		t.Fatal("scope normalization changed plan")
 	}
-	other, _ := collaborationPlan(identity{Tenant: "re8ch", Subject: "two"}, []string{"mail.read", "files.read"})
+	other, _ := collaborationPlan(identity{Tenant: "re8ch", Subject: "two"}, []string{"mail.read", "mail.send", "files.read"})
 	if p["planHash"] == other["planHash"] {
 		t.Fatal("plan transferable between users")
 	}
@@ -44,16 +44,16 @@ func TestCollaborationScopesAndPlanOwnership(t *testing.T) {
 	}
 }
 
-func TestCollaborationConnectOriginIsInternalOnly(t *testing.T) {
+func TestCollaborationConnectOriginAlwaysUsesPublicEdge(t *testing.T) {
 	t.Setenv("STALWART_CONNECT_URL", "http://stalwart.mail-system.svc.cluster.local:8080")
 	got, err := collaborationConnectOrigin("https://id.re8ch.com")
-	if err != nil || got != "http://stalwart.mail-system.svc.cluster.local:8080" {
+	if err != nil || got != "https://id.re8ch.com" {
 		t.Fatalf("unexpected connect origin %q: %v", got, err)
 	}
 	for _, origin := range []string{"http://example.com", "https://stalwart.mail-system.svc.cluster.local", "http://user:pass@stalwart.mail-system.svc.cluster.local"} {
 		t.Setenv("STALWART_CONNECT_URL", origin)
-		if _, err = collaborationConnectOrigin("https://id.re8ch.com"); err == nil {
-			t.Fatalf("accepted connect origin %s", origin)
+		if got, err = collaborationConnectOrigin("https://id.re8ch.com"); err != nil || got != "https://id.re8ch.com" {
+			t.Fatalf("legacy connect origin %s overrode PublicEdge with %q: %v", origin, got, err)
 		}
 	}
 }
@@ -82,13 +82,13 @@ func TestCollaborationUserHubSSOIsDefaultAndDeviceRemainsAvailable(t *testing.T)
 		}
 		r.ParseForm()
 		if r.Form.Get("grant_type") == "refresh_token" {
-			if r.Form.Get("refresh_token") != "auth-hub-refresh" || r.Form.Get("client_id") != "stalwart-webui" {
+			if r.Form.Get("refresh_token") != "auth-hub-refresh" || r.Form.Get("client_id") != "705c1168-43d8-4ec3-980a-0327a59c7fc6" {
 				t.Errorf("invalid Auth Hub refresh: %v", r.Form)
 			}
 			writeJSON(w, 200, map[string]any{"access_token": "auth-hub-access-renewed", "refresh_token": "auth-hub-refresh-rotated", "token_type": "Bearer", "expires_in": 900})
 			return
 		}
-		if r.Form.Get("grant_type") != "authorization_code" || r.Form.Get("code") != "approved-code" || r.Form.Get("code_verifier") == "" || r.Form.Get("client_id") != "stalwart-webui" {
+		if r.Form.Get("grant_type") != "authorization_code" || r.Form.Get("code") != "approved-code" || r.Form.Get("code_verifier") == "" || r.Form.Get("client_id") != "705c1168-43d8-4ec3-980a-0327a59c7fc6" {
 			t.Errorf("invalid Auth Hub exchange: %v", r.Form)
 		}
 		writeJSON(w, 200, map[string]any{"access_token": "auth-hub-access", "refresh_token": "auth-hub-refresh", "token_type": "Bearer", "expires_in": 900})
@@ -101,7 +101,7 @@ func TestCollaborationUserHubSSOIsDefaultAndDeviceRemainsAvailable(t *testing.T)
 	t.Setenv("COLLABORATION_ENABLED", "true")
 	t.Setenv("COLLABORATION_AUTH_MODE", "auth-hub-pkce")
 	t.Setenv("STALWART_URL", provider.URL)
-	t.Setenv("STALWART_CLIENT_ID", "stalwart-webui")
+	t.Setenv("STALWART_CLIENT_ID", "705c1168-43d8-4ec3-980a-0327a59c7fc6")
 	t.Setenv("STALWART_AUTHORIZATION_URL", auth.URL+"/authorize")
 	t.Setenv("STALWART_TOKEN_URL", auth.URL+"/token")
 	t.Setenv("STALWART_REDIRECT_URI", "https://tools.service.re8ch.com/collaboration/oauth/callback")
@@ -156,7 +156,7 @@ func TestCollaborationUserHubSSOIsDefaultAndDeviceRemainsAvailable(t *testing.T)
 	if err != nil || authorization.Host != strings.TrimPrefix(auth.URL, "https://") || authorization.Query().Get("code_challenge_method") != "S256" || authorization.Query().Get("code_challenge") == "" {
 		t.Fatalf("invalid authorization URL: %v %v", authorization, err)
 	}
-	if authorization.Query().Get("scope") != "openid profile email offline_access urn:ietf:params:oauth:scope:calendars urn:ietf:params:oauth:scope:files urn:ietf:params:oauth:scope:mail" || authorization.Query().Get("redirect_uri") != "https://tools.service.re8ch.com/collaboration/oauth/callback" {
+	if authorization.Query().Get("scope") != "openid profile email offline_access" || authorization.Query().Get("redirect_uri") != "https://tools.service.re8ch.com/collaboration/oauth/callback" {
 		t.Fatalf("invalid Auth Hub request: %v", authorization.Query())
 	}
 	pending, pendingErr := s.collaborationConnection(ctx, id, started["connectionRef"].(string))
@@ -179,7 +179,11 @@ func TestCollaborationUserHubSSOIsDefaultAndDeviceRemainsAvailable(t *testing.T)
 	if err != nil || material["accessToken"] != "auth-hub-access" || material["refreshToken"] != "auth-hub-refresh" || material["oauthState"] != "" || material["codeVerifier"] != "" {
 		t.Fatalf("incorrect broker material: %v %v", material, err)
 	}
-	s.db.Exec(`UPDATE collaboration_connections SET expires=? WHERE ref=?`, time.Now().Unix()+1, ref)
+	// Enter the refresh window without racing second-granularity expiration
+	// against a loaded CI runner before resolveCollaboration starts.
+	if _, err := s.db.Exec(`UPDATE collaboration_connections SET expires=? WHERE ref=?`, time.Now().Unix()+30, ref); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = s.resolveCollaboration(ctx, id, ref); err != nil {
 		t.Fatalf("refresh failed: %v", err)
 	}
@@ -223,6 +227,39 @@ func TestCollaborationConnectionOwnerAndRevocation(t *testing.T) {
 		if strings.Contains(string(encoded), sensitive) {
 			t.Fatalf("leaked %s", sensitive)
 		}
+	}
+}
+
+func TestCollaborationDelegationIsExplicitUniqueAndRevocable(t *testing.T) {
+	s := testServer(t)
+	ctx := context.Background()
+	owner := identity{Tenant: "re8ch", Subject: "mailbox-owner"}
+	ref := "collaboration://0123456789abcdef0123456789abcdef"
+	otherRef := "collaboration://abcdefabcdefabcdefabcdefabcdefab"
+	expires := time.Now().Add(5 * time.Minute).Unix()
+	for _, connectionRef := range []string{ref, otherRef} {
+		if _, err := s.db.Exec(`INSERT INTO collaboration_connections(ref,tenant,subject,request_hash,scopes,state,account_id,expires) VALUES(?,?,?,?,?,'Ready','account',?)`, connectionRef, owner.Tenant, owner.Subject, "hash", `["mail.read","mail.send"]`, expires); err != nil {
+			t.Fatal(err)
+		}
+	}
+	value, err := s.delegateCollaboration(ctx, owner, ref, "workload:aurora")
+	if err != nil || value["agentIdentityRef"] != "workload:aurora" || value["providerAccountId"] != "account" || value["credentialMaterialReturned"] != false {
+		t.Fatalf("delegation readback mismatch: %v %v", value, err)
+	}
+	if _, err = s.delegateCollaboration(ctx, owner, otherRef, "workload:aurora"); err == nil {
+		t.Fatal("one workload gained two mailbox bindings")
+	}
+	if _, err = s.delegateCollaboration(ctx, identity{Tenant: "re8ch", Subject: "other"}, ref, "workload:eclipse"); err == nil {
+		t.Fatal("non-owner changed workload delegation")
+	}
+	if _, err = s.revokeCollaboration(ctx, owner, ref); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = s.resolveDelegatedCollaborationAccess(ctx, identity{Tenant: "re8ch", Subject: "workload:aurora"}, ref); err == nil {
+		t.Fatal("revoked delegated binding resolved")
+	}
+	if _, err = s.delegateCollaboration(ctx, owner, otherRef, "workload:aurora"); err != nil {
+		t.Fatalf("revoked workload identity could not be rebound: %v", err)
 	}
 }
 
@@ -400,6 +437,75 @@ func TestCollaborationRepeatRevocationAfterCredentialRemoval(t *testing.T) {
 		if err != nil || value["credentialCleanup"] != "removed" || value["state"] != "Revoked" {
 			t.Fatalf("repeat revoke %v %v", value, err)
 		}
+	}
+}
+
+func TestReadyCollaborationPublicStateSurvivesAccessTokenExpiry(t *testing.T) {
+	c := collaborationConnection{Ref: "collaboration://0123456789abcdef0123456789abcdef", Scopes: `["mail.read"]`, State: "Ready", Expires: time.Now().Unix() - 1}
+	public := c.public()
+	if public["state"] != "Ready" || public["refreshRequired"] != true || public["expiresAt"] != c.Expires {
+		t.Fatalf("refreshable binding was misreported: %#v", public)
+	}
+}
+
+func TestCollaborationStartReusesCompatibleOwnerBinding(t *testing.T) {
+	s := testServer(t)
+	ctx := context.Background()
+	id := identity{Tenant: "re8ch", Subject: "owner"}
+	t.Setenv("COLLABORATION_ENABLED", "true")
+	t.Setenv("STALWART_URL", "https://mail.re8ch.com")
+	plan, err := collaborationPlan(id, []string{"mail.read"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := "collaboration://0123456789abcdef0123456789abcdef"
+	_, err = s.db.Exec(`INSERT INTO collaboration_connections(ref,tenant,subject,request_hash,scopes,state,account_id,expires) VALUES(?,?,?,?,?,'Ready','account',?)`, ref, id.Tenant, id.Subject, plan["planHash"], `["mail.read"]`, time.Now().Unix()+300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.startCollaboration(ctx, id, []string{"mail.read"}, plan["planHash"].(string), "different-key")
+	if err != nil || result["connectionRef"] != ref {
+		t.Fatalf("compatible binding was not reused: %#v %v", result, err)
+	}
+	var count int
+	if err = s.db.QueryRow(`SELECT COUNT(*) FROM collaboration_connections WHERE tenant=? AND subject=?`, id.Tenant, id.Subject).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("duplicate binding created: %d %v", count, err)
+	}
+}
+
+func TestCollaborationCleanupIsOwnerBoundAndPreservesReady(t *testing.T) {
+	s := testServer(t)
+	ctx := context.Background()
+	id := identity{Tenant: "re8ch", Subject: "owner"}
+	keep := "collaboration://0123456789abcdef0123456789abcdef"
+	stale := "collaboration://abcdefabcdefabcdefabcdefabcdefab"
+	foreign := "collaboration://11111111111111111111111111111111"
+	for _, row := range []struct{ ref, tenant, subject, state string }{
+		{keep, id.Tenant, id.Subject, "Ready"},
+		{stale, id.Tenant, id.Subject, "ReauthorizationRequired"},
+		{foreign, id.Tenant, "other", "ReauthorizationRequired"},
+	} {
+		if _, err := s.db.Exec(`INSERT INTO collaboration_connections(ref,tenant,subject,request_hash,scopes,state,expires) VALUES(?,?,?,?,?,?,?)`, row.ref, row.tenant, row.subject, "hash", `["mail.read"]`, row.state, time.Now().Unix()+300); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := collaborationBrokerRequest
+	collaborationBrokerRequest = func(context.Context, string, string, any) (map[string]any, error) {
+		return nil, kubeResponseError{Status: 404}
+	}
+	t.Cleanup(func() { collaborationBrokerRequest = old })
+	result, err := s.cleanupCollaborationConnections(ctx, id, keep)
+	if err != nil || result["removed"] != 1 || result["keptConnectionRef"] != keep {
+		t.Fatalf("unexpected cleanup: %#v %v", result, err)
+	}
+	for _, ref := range []string{keep, foreign} {
+		var count int
+		if err = s.db.QueryRow(`SELECT COUNT(*) FROM collaboration_connections WHERE ref=?`, ref).Scan(&count); err != nil || count != 1 {
+			t.Fatalf("preserved binding %s was removed: %d %v", ref, count, err)
+		}
+	}
+	if _, err = s.collaborationConnection(ctx, id, stale); err == nil {
+		t.Fatal("stale owner binding survived cleanup")
 	}
 }
 

@@ -1,0 +1,66 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: DeliveryAuthority
+metadata:
+  name: re8ch
+spec:
+  writer: bounded-cloud-ssa
+  runtimeAuthority: kubernetes
+  objectOwnership: single-active-writer
+  supplierConsumersRef: contracts/supplier-consumers/registry.json
+  domains:
+    agent-runtime:
+      supplier: 8i
+      repository: https://github.com/8iops/agent-gitops
+      ref: refs/heads/main
+      workflow: .github/workflows/static-release.yml
+      environment: release-executor-agent-runtime
+    identity-access:
+      supplier: biziops
+      repository: https://github.com/biziops/identity-gitops
+      ref: refs/heads/main
+      workflow: .github/workflows/static-release.yml
+      environment: release-executor-identity-access
+    networking:
+      repository: https://github.com/pillars-infra/network-gitops
+      ref: refs/heads/main
+      workflow: .github/workflows/static-release.yml
+      environment: release-executor-networking
+      productOwnership:
+        writer: pillars-installer
+        repository: https://github.com/pillars-infra/network-gitops
+        release: installer-v0.1.0-candidate.1
+        sourceCommit: 503142c1329a46ac783134026a068fc803214219
+        manifestSHA256: 23fd9369e683776dbd65afb4f46e8bdc19adc3e3b8a7056e7243113d17112309
+        adapter: operations/delivery/network_product.py
+        scope:
+          installationAnnotation: infra.pillars.io/installation
+          fieldManagers:
+          - pillars-installer
+        platformWrites: deny
+        fallback: forbidden
+        legacyAcceptedObjects: bounded-cloud-ssa-until-explicit-migration
+    observability-metering:
+      repository: https://github.com/siren-observer/observability-gitops
+      ref: refs/heads/main
+      workflow: .github/workflows/static-release.yml
+      environment: release-executor-observability-metering
+    storage:
+      supplier: strata-silica
+      repository: https://github.com/strata-silica/storage-gitops
+      ref: refs/heads/main
+      workflow: .github/workflows/ceph-static-release.yml
+      environment: release-executor-ceph-infra
+      customer: re8ch
+      resourceClass: metal-machine-cluster
+      tenantRequired: false
+      platformWrites: deny
+      fallback: forbidden
+      reconcileRepository: strata-silica/storage-gitops
+      reconcileWorkflow: .github/workflows/customer-reconcile.yml
+      customerDomainReplay: deny
+      serviceScope:
+      - rook-ceph
+      - ceph-csi
+      - harbor
+      - rclone-storage
+      preserveLegacyFieldManagers: true

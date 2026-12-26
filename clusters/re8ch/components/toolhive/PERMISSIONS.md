@@ -228,7 +228,7 @@ separate public-read surface and all identity gates are proven.
 
 ### Current public Re8ch readiness
 
-The public tenant-native endpoint is `https://tools.service.re8ch.com/tenant-native/mcp`
+The public RE8CH tool endpoint is `https://tools.service.re8ch.com/tenant-native/mcp`
 on standard HTTPS 443. Its protected-resource document is
 `https://tools.service.re8ch.com/.well-known/oauth-protected-resource/tenant-native/mcp`;
 the declared issuer is `https://db-rw.re8ch.com/auth/v1`. The readiness tool and

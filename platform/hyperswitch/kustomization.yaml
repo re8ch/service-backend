@@ -1,8 +1,0 @@
-apiVersion: kustomize.config.k8s.io/v1beta1
-kind: Kustomization
-# HyperSwitch is retired. Keep the release manifest in Git as a reactivation
-# record, but do not include it here: Flux must uninstall the Helm release.
-resources:
-  - namespace.yaml
-  - public-route.yaml
-  - superposition-local-key-volume.yaml

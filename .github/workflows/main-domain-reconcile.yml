@@ -11,6 +11,8 @@ on:
         type: string
 permissions:
   contents: read
+env:
+  CLOUD_SSA_WRITER_PROTOCOL: ${{ vars.CLOUD_SSA_WRITER_PROTOCOL }}
 jobs:
   select:
     if: github.ref == 'refs/heads/main'
@@ -45,8 +47,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415 # v4
         with: {version: v1.33.1}
-      - uses: fluxcd/flux2/action@dede56a8fdcd1e0edca28630a979a51415bb56f8
-        with: {version: '2.9.5'}
+      - uses: ./.github/actions/setup-gitops-cli
       - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62 # v3.10.0
         with:
           install-dir: ${{ runner.temp }}/cosign-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
@@ -97,7 +98,7 @@ jobs:
           can_i() {
             local attempt output status
             for attempt in 1 2 3 4 5; do
-              if output="$(kubectl auth can-i "$@" 2>&1)"; then
+              if output="$(kubectl auth can-i "$@" 2>"$RUNNER_TEMP/can-i.stderr")"; then
                 status=0
               else
                 status=$?
@@ -108,6 +109,7 @@ jobs:
               fi
               printf 'kubectl auth can-i attempt %s/5 failed (status %s): %s\n' \
                 "$attempt" "$status" "$output" >&2
+              cat "$RUNNER_TEMP/can-i.stderr" >&2
               sleep $((attempt * 2))
             done
             return 1
@@ -142,6 +144,7 @@ jobs:
           RELEASE_ID: '${{ matrix.release-id }}'
           TARGET_NAMESPACE: '${{ matrix.namespace }}'
         run: |
+          cat > "$RUNNER_TEMP/shared-writer-body.sh" <<'RE8CH_WRITER_BODY'
           set -euo pipefail
           root="$RUNNER_TEMP/executor-state"; install -d "$RUNNER_TEMP/pulled" "$root/state" "$root/results/$RELEASE_ID"
           state_name="$(python operations/releases/operation_materialize.py state-name --release-id "$RELEASE_ID")"
@@ -163,7 +166,7 @@ jobs:
           immutable="${OCI_REFERENCE#oci://}@${OCI_DIGEST}"
           cosign verify --certificate-identity '${{ matrix.signer }}' \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com "$immutable" >/dev/null
-          flux pull artifact "${OCI_REFERENCE}@${OCI_DIGEST}" --output "$RUNNER_TEMP/pulled"
+          gitops artifact pull "${OCI_REFERENCE}@${OCI_DIGEST}" --output "$RUNNER_TEMP/pulled"
           python operations/releases/operation_materialize.py request --replay-only --contract "$CONTRACT" --metadata "$RUNNER_TEMP/pulled/bundle-metadata.json" \
             --state-dir "$root" --reference "$OCI_REFERENCE" --digest "$OCI_DIGEST" --output "$RUNNER_TEMP/operation.json"
           if [[ -n "$DELIVERY_ID" ]]; then
@@ -191,6 +194,8 @@ jobs:
           fi
           if (( executor_status != 0 )); then exit "$executor_status"; fi
           jq -e '.outcome == "applied" or .outcome == "healthy" or .outcome == "degraded"' "$RUNNER_TEMP/result.json" >/dev/null
+          RE8CH_WRITER_BODY
+          python operations/releases/shared_writer.py --contract "$CONTRACT" "$RUNNER_TEMP/shared-writer-body.sh"
       - name: Observe runtime health (read-only)
         if: always()
         run: python operations/releases/observe_runtime.py

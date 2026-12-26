@@ -1,0 +1,49 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  namespace: re8ch-default
+  name: ssa-state-main-delivery-products-re8ch-eclipse
+  labels:
+    delivery.re8ch.com/state: accepted
+    delivery.re8ch.com/authority-domain: delivery-products
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: re8ch-default
+  name: main-delivery-products-re8ch-eclipse
+rules:
+- apiGroups: ['']
+  resources: [configmaps]
+  resourceNames: [ssa-state-main-delivery-products-re8ch-eclipse]
+  verbs: [get, patch]
+- apiGroups: [apps]
+  resources: [deployments]
+  resourceNames: [eclipse-smoke]
+  verbs: [get, patch]
+- apiGroups: ['']
+  resources: [services]
+  resourceNames: [eclipse-smoke]
+  verbs: [get, patch]
+- apiGroups: [gateway.networking.k8s.io]
+  resources: [httproutes]
+  resourceNames: [eclipse-smoke]
+  verbs: [get, patch]
+- apiGroups: [cilium.io]
+  resources: [ciliumnetworkpolicies]
+  resourceNames: [eclipse-smoke]
+  verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: re8ch-default
+  name: main-delivery-products-re8ch-eclipse
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: main-delivery-products-re8ch-eclipse
+subjects:
+- kind: Group
+  apiGroup: rbac.authorization.k8s.io
+  name: re8ch:release-executor:delivery-products

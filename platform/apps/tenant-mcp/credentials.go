@@ -22,9 +22,9 @@ import (
 	"time"
 )
 
-var credentialRef = regexp.MustCompile(`^credential://(harbor|grafana)/([a-z0-9][a-z0-9._-]*)/([a-f0-9]{32})$`)
+var credentialRef = regexp.MustCompile(`^credential://(harbor|grafana|litellm)/([a-z0-9][a-z0-9._-]*)/([a-f0-9]{32})$`)
 
-func openRedemptions(path string) (*sql.DB, error) {
+func openRedemptions(path string) (*runtimeDB, error) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		return nil, err
@@ -36,7 +36,7 @@ func openRedemptions(path string) (*sql.DB, error) {
 		db.Close()
 		return nil, err
 	}
-	return db, nil
+	return &runtimeDB{db: db, dialect: "sqlite", owner: true}, nil
 }
 
 func tokenDigest(token string) string {
@@ -298,6 +298,10 @@ func readyHumanCredential(ctx context.Context, tenant, reference string) error {
 }
 
 func credentialMaterial(ctx context.Context, tenant, reference string) (string, map[string]string, error) {
+	return credentialMaterialForInstance(ctx, tenant, reference, "")
+}
+
+func credentialMaterialForInstance(ctx context.Context, tenant, reference, expectedInstanceUID string) (string, map[string]string, error) {
 	match := credentialRef.FindStringSubmatch(reference)
 	if match == nil || match[2] != tenant {
 		return "", nil, errors.New("cross-tenant credential reference denied")
@@ -316,6 +320,9 @@ func credentialMaterial(ctx context.Context, tenant, reference string) (string, 
 	labels, _ := metadata["labels"].(map[string]any)
 	if labels["credentials.re8ch.com/tenant"] != tenant || labels["credentials.re8ch.com/provider"] != match[1] {
 		return "", nil, errors.New("credential tenant or provider label mismatch")
+	}
+	if expectedInstanceUID != "" && labels["credentials.re8ch.com/instance"] != expectedInstanceUID {
+		return "", nil, errors.New("credential instance label mismatch")
 	}
 	data, _ := secret["data"].(map[string]any)
 	material := map[string]string{}

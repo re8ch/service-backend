@@ -19,6 +19,10 @@ def test_cloud_platform_uses_the_owned_core_service_plane():
         "key": "scheduling.re8ch.com/service-plane",
         "operator": "In",
         "values": ["core"],
+    }, {
+        "key": "scheduling.re8ch.com/pool-service-core-local",
+        "operator": "In",
+        "values": ["true"],
     }]
     anti_affinity = affinity["podAntiAffinity"]["preferredDuringSchedulingIgnoredDuringExecution"]
     assert anti_affinity == [{
@@ -63,12 +67,15 @@ def test_ssh_credentials_are_isolated_in_the_independent_broker():
     assert "/etc/re8ch-ai-operations" not in {m["mountPath"] for m in cloud["containers"][0]["volumeMounts"]}
     broker_deployment = deployments["re8ch-ssh-broker"]
     assert broker_deployment["spec"]["replicas"] == 1
+    # The host port allows one broker per node, so the old Pod must stop first.
+    assert broker_deployment["spec"]["strategy"]["rollingUpdate"] == {"maxUnavailable": 1, "maxSurge": 0}
     broker = broker_deployment["spec"]["template"]["spec"]
     assert broker["automountServiceAccountToken"] is False
     assert broker["hostNetwork"] is True
     assert broker["dnsPolicy"] == "ClusterFirstWithHostNet"
     expressions = broker["affinity"]["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"][0]["matchExpressions"]
     assert {"key": "scheduling.re8ch.com/service-plane", "operator": "In", "values": ["core"]} in expressions
+    assert {"key": "scheduling.re8ch.com/pool-service-core-local", "operator": "In", "values": ["true"]} in expressions
     assert not any(item["key"] == "kubernetes.io/hostname" for item in expressions)
     env = {item["name"]: item for item in broker["containers"][0]["env"]}
     assert env["SSH_ROUTE_OVERRIDES"]["value"] == '{"amdwsl-zt":"172.31.92.2"}'
@@ -91,8 +98,7 @@ def test_stalwart_management_uses_optional_dedicated_readonly_mounts():
     pod = deployment["spec"]["template"]["spec"]
     container = pod["containers"][0]
     env = {entry["name"]: entry for entry in container["env"]}
-    assert env["STALWART_ADMIN_ORIGIN"]["valueFrom"]["configMapKeyRef"] == {
-        "name": "stalwart-admin-runtime", "key": "origin", "optional": True}
+    assert env["STALWART_ADMIN_ORIGIN"]["value"] == "https://stalwart-admin.service.re8ch.com"
     mounts = {m["mountPath"]: m for m in container["volumeMounts"]}
     volumes = {v["name"]: v for v in pod["volumes"]}
     token_path = env["STALWART_ADMIN_TOKEN_FILE"]["value"]
@@ -122,3 +128,39 @@ def test_stalwart_bootstrap_mounts_are_separate_optional_and_readonly():
         assert value['optional'] is True and value['defaultMode'] == 288
     assert volumes['stalwart-bootstrap-credential']['secret']['secretName'] == 'stalwart-bootstrap-authority'
     assert volumes['stalwart-bootstrap-credential']['secret']['secretName'] != volumes['stalwart-admin-credential']['secret']['secretName']
+
+
+def test_network_product_binding_keeps_shared_native_state_and_existing_identity():
+    deployment = next(item for item in resources() if item['kind'] == 'Deployment')
+    pod = deployment['spec']['template']['spec']
+    runtime = pod['containers'][0]
+    env = {item['name']: item for item in runtime['env']}
+    assert env['NETWORK_PRODUCT_NATIVE_ONLY']['value'] == 'true'
+    assert env['NETWORK_PRODUCT_BINDINGS_FILE']['value'] == '/etc/re8ch-network-product/bindings.json'
+    volumes = {item['name']: item for item in pod['volumes']}
+    mounts = {item['name']: item for item in runtime['volumeMounts']}
+    assert volumes['network-product-state'] == {'name': 'network-product-state', 'persistentVolumeClaim': {'claimName': 'network-product-state'}}
+    assert mounts['network-product-config']['readOnly'] is True
+    sources = volumes['network-product-config']['projected']['sources']
+    assert sources == [{'configMap': {'name': 'network-product-bindings'}}, {'secret': {'name': 'network-product-customer-re8ch'}}]
+    bootstrap = list(yaml.safe_load_all((ROOT / 'platform/cloud-platform/network-product-bootstrap.yaml').read_text()))
+    claim = next(item for item in bootstrap if item['kind'] == 'PersistentVolumeClaim')
+    assert claim['spec']['accessModes'] == ['ReadWriteMany']
+    assert claim['spec']['storageClassName'] == 'cephfs-r640'
+    contract = yaml.safe_load((ROOT / 'contracts/releases/main-domain/main-tenant-runtime-ai-operations.yaml').read_text())
+    assert contract['spec']['authorization']['requireExisting'] is True
+    assert not {'network-product-bindings', 'network-product-state'} & set(contract['spec']['authorization']['objectNames'])
+
+
+def test_cloud_platform_uses_siren_without_sentry_ingestion():
+    for path in (
+        "platform/cloud-platform/runtime.yaml",
+        "clusters/re8ch/domains/tenant-runtime/resources.yaml",
+        "operations/releases/main-domain-ssa/main-tenant-runtime-ai-operations/resources.yaml",
+    ):
+        deployment, = (d for d in yaml.safe_load_all((ROOT / path).read_text())
+                       if d and d["kind"] == "Deployment" and d["metadata"]["name"] == "re8ch-cloud-platform")
+        container = deployment["spec"]["template"]["spec"]["containers"][0]
+        env = {item["name"] for item in container["env"]}
+        assert "SENTRY_DSN" not in env
+        assert {"SENTRY_RELEASE", "SENTRY_ENVIRONMENT"} <= env

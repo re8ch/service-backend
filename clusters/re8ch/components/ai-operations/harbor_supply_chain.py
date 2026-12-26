@@ -66,6 +66,8 @@ class SupplyChainClient:
             "sign": bool(spec.get("sign", True)), "scan": bool(spec.get("scan", True)),
             "idempotencyKey": idempotency_key,
         }
+        if spec.get("source_credential_ref"):
+            payload["sourceCredentialRef"] = spec["source_credential_ref"]
         return self.request("POST", "/v1/builds", payload)
 
     def get_build(self, tenant: str, operation_id: str) -> dict[str, Any]:

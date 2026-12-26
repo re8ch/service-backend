@@ -1,0 +1,11 @@
+apiVersion: delivery.re8ch.com/image-source/v1alpha1
+kind: ImageSource
+metadata:
+  name: runtime-source-broker
+spec:
+  source: ghcr.io/re8ch/harbor-supply-chain-worker@sha256:f330547e6c0992e3b7737526192f59881f2ca9fd9256727e58e5836a13d0df45
+  sourceRepository: https://github.com/re8ch/harbor-supply-chain-worker
+  sourceRevision: 3a43681f0474c7d9fcaac200ed5cbba5af3a624f
+  releaseRun: https://github.com/re8ch/harbor-supply-chain-worker/actions/runs/49906283451
+  signer: https://github.com/re8ch/harbor-supply-chain-worker/.github/workflows/source-broker-release.yaml@refs/heads/main
+  issuer: https://token.actions.githubusercontent.com

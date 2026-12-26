@@ -1,0 +1,148 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: bounded-cloud-ssa-writer
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - coordination.k8s.io
+      apiVersions:
+      - v1
+      operations:
+      - CREATE
+      - UPDATE
+      - DELETE
+      resources:
+      - leases
+  matchConditions:
+  - name: reviewed-writer
+    expression: '[''re8ch:platform-bootstrap:tenant-infrastructure'', ''re8ch:release-executor:agent-runtime'',
+      ''re8ch:release-executor:api-conformance'', ''re8ch:release-executor:auth-gateway'',
+      ''re8ch:release-executor:ceph-infra'', ''re8ch:release-executor:ceph-runtime'',
+      ''re8ch:release-executor:commerce-billing'', ''re8ch:release-executor:data-storage'',
+      ''re8ch:release-executor:delivery-products'', ''re8ch:release-executor:identity-access'',
+      ''re8ch:release-executor:networking'', ''re8ch:release-executor:observability-metering'',
+      ''re8ch:release-executor:operations-ui'', ''re8ch:release-executor:platform-root'',
+      ''re8ch:release-executor:tenant-runtime'', ''re8ch:release-reconciler:data-storage''].exists(g,
+      g in request.userInfo.groups) || (request.userInfo.username == ''system:admin''
+      && ''authentication.kubernetes.io/credential-id'' in request.userInfo.extra
+      && request.userInfo.extra[''authentication.kubernetes.io/credential-id''] ==
+      [''X509SHA256=9606ff2724c7cf23573d0cc9e678193571fa73b3a11c090ba442e458d28701f1''])'
+  validations:
+  - expression: request.operation == 'UPDATE' && object.metadata.name == 'bounded-cloud-ssa-writer'
+      && object.metadata.namespace == 'tenant-infrastructure'
+    message: writers may update only the existing cluster writer Lease
+  - expression: (oldObject.metadata.annotations['delivery.re8ch.com/writer-protocol']
+      == 'shared-v1' && object.metadata.annotations == oldObject.metadata.annotations)
+      || (request.userInfo.username == 'system:admin' && 'authentication.kubernetes.io/credential-id'
+      in request.userInfo.extra && request.userInfo.extra['authentication.kubernetes.io/credential-id']
+      == ['X509SHA256=9606ff2724c7cf23573d0cc9e678193571fa73b3a11c090ba442e458d28701f1']
+      && oldObject.metadata.annotations['delivery.re8ch.com/writer-protocol'] == 'disabled'
+      && object.metadata.annotations['delivery.re8ch.com/writer-protocol'] == 'shared-v1'
+      && object.metadata.annotations.size() == oldObject.metadata.annotations.size()
+      && oldObject.metadata.annotations.all(k, k == 'delivery.re8ch.com/writer-protocol'
+      || (k in object.metadata.annotations && object.metadata.annotations[k] == oldObject.metadata.annotations[k]))
+      && (!has(oldObject.spec.holderIdentity) || oldObject.spec.holderIdentity ==
+      '') && (!has(object.spec.holderIdentity) || object.spec.holderIdentity == ''))
+    message: only the exact reviewed owner may enable an empty disabled writer fence
+  - expression: ((!has(oldObject.spec.holderIdentity) || oldObject.spec.holderIdentity
+      == '') && object.spec.holderIdentity == request.userInfo.username) || (oldObject.spec.holderIdentity
+      == request.userInfo.username && (!has(object.spec.holderIdentity) || object.spec.holderIdentity
+      == '')) || (request.userInfo.username == 'system:admin' && 'authentication.kubernetes.io/credential-id'
+      in request.userInfo.extra && request.userInfo.extra['authentication.kubernetes.io/credential-id']
+      == ['X509SHA256=9606ff2724c7cf23573d0cc9e678193571fa73b3a11c090ba442e458d28701f1']
+      && oldObject.metadata.annotations['delivery.re8ch.com/writer-protocol'] == 'disabled'
+      && object.metadata.annotations['delivery.re8ch.com/writer-protocol'] == 'shared-v1'
+      && object.metadata.annotations.size() == oldObject.metadata.annotations.size()
+      && oldObject.metadata.annotations.all(k, k == 'delivery.re8ch.com/writer-protocol'
+      || (k in object.metadata.annotations && object.metadata.annotations[k] == oldObject.metadata.annotations[k]))
+      && (!has(oldObject.spec.holderIdentity) || oldObject.spec.holderIdentity ==
+      '') && (!has(object.spec.holderIdentity) || object.spec.holderIdentity == ''))
+    message: writer may claim an empty Lease or release only its own identity
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: bounded-cloud-ssa-writer
+spec:
+  policyName: bounded-cloud-ssa-writer
+  validationActions:
+  - Deny
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: bounded-cloud-ssa-writer
+  namespace: tenant-infrastructure
+rules:
+- apiGroups:
+  - coordination.k8s.io
+  resources:
+  - leases
+  resourceNames:
+  - bounded-cloud-ssa-writer
+  verbs:
+  - get
+  - patch
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: bounded-cloud-ssa-writer
+  namespace: tenant-infrastructure
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: bounded-cloud-ssa-writer
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:platform-bootstrap:tenant-infrastructure
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:agent-runtime
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:api-conformance
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:auth-gateway
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:ceph-infra
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:ceph-runtime
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:commerce-billing
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:data-storage
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:delivery-products
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:identity-access
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:networking
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:observability-metering
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:operations-ui
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:platform-root
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:tenant-runtime
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-reconciler:data-storage

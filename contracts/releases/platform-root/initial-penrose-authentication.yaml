@@ -1,0 +1,42 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-penrose-authentication
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: kube-system
+  source:
+    renderer: kustomize
+    revision: sha256:76fd0c71bb3f360dd1592e90e1f1204290e1d6ddab8acdb6527b59ea2d818e30
+    repository: re8ch/service-backend
+    path: clusters/re8ch/components/ops
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-auth-config-self-service
+    resources:
+    - core/ConfigMap
+    objectNames:
+    - re8ch-kube-apiserver-authentication-config
+    - ssa-state-platform-root-initial-penrose-authentication
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:b04990aeb478b7f8840fce59da870bf33a78539b054a78232666432123e9a316
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

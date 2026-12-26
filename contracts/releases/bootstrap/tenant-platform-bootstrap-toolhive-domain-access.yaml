@@ -1,0 +1,25 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata: {name: tenant-platform-bootstrap-toolhive-domain-access}
+spec:
+  authorityDomain: platform-bootstrap
+  target: {cluster: re8ch, namespace: toolhive-system}
+  source: {renderer: kustomize, revision: github-main-reviewed, repository: re8ch/service-backend, path: operations/releases/tenant-platform-bootstrap/toolhive-domain-access}
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/tenant-platform-bootstrap.yml
+    ref: refs/heads/main
+    environment: platform-bootstrap-tenant-infrastructure
+    audience: https://kube-api.re8ch.com/release-executor-tenant-runtime
+    signer: https://github.com/re8ch/service-backend/.github/workflows/tenant-platform-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/agent-runtime-domain-toolhive-system-access-bootstrap
+    resources: [rbac.authorization.k8s.io/Role]
+    objectNames: [agent-runtime-domain-toolhive-system]
+    allowClusterScoped: false
+    requireExisting: true
+    forceConflictObjects:
+    - rbac.authorization.k8s.io/Role/toolhive-system/agent-runtime-domain-toolhive-system
+  inventory: {digest: sha256:d08771dd8ef3065654bb81fdd93d1007f4b9aad89fdfaaa1e60d736463120d19}
+  lifecycle: {prune: false, healthTimeoutSeconds: 120, protectedKinds: [Namespace, CustomResourceDefinition, PersistentVolume, PersistentVolumeClaim, StorageClass], deletionAllowlist: []}

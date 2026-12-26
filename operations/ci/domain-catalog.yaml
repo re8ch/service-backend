@@ -24,10 +24,7 @@ shared_paths:
   - clusters/re8ch/secrets/ai-operations-inventory.sops.yaml
   - tests/conftest.py
   - tests/validate_schemas.py
-  - operations/releases/codenames.yaml
   - clusters/re8ch/kustomization.yaml
-  - clusters/re8ch/domain-sources/kustomization.yaml
-  - clusters/re8ch/flux-system/**
 
 # A change to a domain-specific workflow is validated by that workflow and by
 # the baseline GitHub policy checks. It must not expand control-plane CI to all
@@ -43,17 +40,57 @@ always_tests:
 # deployable Kustomize root. Keeping these mappings explicit lets CI run their
 # contract tests without treating the path as an unknown, repository-wide risk.
 focused_suites:
+  authentication-cel:
+    paths:
+    - operations/authentication-cel/**
+    tests:
+    - tests/test_dex_dual_issuer_control_plane.py
+  user-hub-runtime:
+    paths:
+    - operations/releases/materialize_auth_gateway_handoff.py
+    - operations/releases/auth_gateway_rollout_readback.py
+    - operations/releases/auth_gateway_custody_handoff.py
+    - operations/releases/auth-gateway-custody-handoff-policy.json
+    - operations/releases/prepare_user_hub.py
+    - operations/releases/user_hub_image.py
+    - operations/releases/materialize_user_hub.py
+    - operations/releases/verify_user_hub_container.py
+    - operations/releases/verify_user_hub_public.py
+    - operations/releases/user_hub_checkpoint.py
+    - operations/releases/user-hub/**
+    - operations/releases/identity_cli_access.py
+    - operations/releases/platform_root_initial.py
+    - operations/releases/platform_root_bootstrap.py
+    - operations/releases/publisher_receipt.py
+    - operations/releases/platform-root-seed/user-hub-runtime-access.yaml
+    - contracts/releases/user-hub-runtime.yaml
+    - contracts/releases/platform-root/initial-user-hub-access.yaml
+    - .github/workflows/user-hub-release.yml
+    - .github/workflows/auth-gateway-runtime-release.yml
+    tests:
+    - tests/test_user_hub_payload.py
+    - tests/test_user_hub_access.py
+    - tests/test_user_hub_checkpoint.py
+    - tests/test_auth_gateway_rollout_readback.py
+    - tests/test_auth_gateway_custody_handoff.py
+    - tests/test_identity_cli_access.py
+    - tests/test_platform_root_initial.py
+    - tests/test_platform_root_initial_finalize.py
+    - tests/test_agent_town_immutable_oidc.py
+    - tests/test_authentication_config_handoff.py
+    - tests/test_tenant_api_worker_access.py
+    - tests/test_agent_custody_route_access.py
+    - tests/test_jsonpatch_ownership_guard.py
+    - tests/test_network_customer_artifact_projection.py
+    - tests/test_cube_network_activation_access.py
+    - tests/test_agent_custody_route_initial.py
+    - tests/test_platform_root_bootstrap.py
+    - tests/test_publisher_receipt.py
   unit-evidence-consumers:
     paths:
     - tests/test_unit_evidence.py
     tests:
     - tests/test_unit_pr.py
-  domain-publication:
-    paths:
-      - operations/releases/domain_publish.py
-    tests:
-      - tests/test_domain_publication.py
-
   kustomize-render:
     paths:
     - tests/kustomize_render.py
@@ -62,23 +99,17 @@ focused_suites:
   native-yaml-contract:
     paths:
     - operations/releases/helmrelease_inventory.py
-    - operations/flux-lightweight/inventory.py
     - operations/ci/impact.py
     - operations/releases/compile_main_domain_ssa.py
     - operations/releases/unified_bundle.py
     - operations/workspace-controller/workspace.py
-    - operations/flux-federation/validate.py
+    - operations/delivery/validate.py
     - tests/test_domain_reconcilers.py
     - tests/test_main_domain_ssa.py
-    - tests/test_flux_controller_ha.py
-    - tests/test_flux_fast_reconcile.py
-    - tests/test_flux_image_controller_retirement.py
     - tests/test_tenant_infrastructure_gitops.py
-    - tests/test_release_codenames.py
     - operations/releases/helmrelease-inventory.yaml
     - operations/releases/helmrelease-classifications.yaml
     - operations/ci/domain-catalog.yaml
-    - clusters/re8ch/flux-federation/controllers.yaml
     - clusters/re8ch/domains/identity-access/resources.yaml
     tests:
     - tests/test_native_yaml_loader.py
@@ -90,7 +121,13 @@ domains:
       - .devcontainer/**
       - operations/developer-context/**
       - operations/github-policy-reviewer/**
+      - operations/github-agent-merge/**
+      - operations/github-presence/**
+      - operations/portfolio-registry/**
+      - contracts/agent-operating-rules/**
+      - operations/github-environment-gates/**
       - clusters/re8ch/components/gitops-events/**
+      - clusters/re8ch/components/gitops-receipts/**
       - catalogs/**
       - indexes/**
       - workspace/**
@@ -99,19 +136,25 @@ domains:
       - platform/git-workspaces/**
       - clusters/re8ch/components/codex-app-server-console/**
       - clusters/re8ch/components/ai-operations/sandbox-trials/**
+      - clusters/re8ch/components/arc-agent-runtime/**
       - clusters/re8ch/domains/agent-runtime/**
-      - clusters/re8ch/flux-federation/**
-      - operations/flux-federation/**
+      - operations/agent-runtime/**
+      - operations/delivery/**
     roots:
       - platform/workspace-controller
       - clusters/re8ch/components/gitops-events
+      - clusters/re8ch/components/gitops-receipts
       - platform/git-workspaces
       - clusters/re8ch/components/codex-app-server-console
       - clusters/re8ch/components/ai-operations/sandbox-trials
+      - clusters/re8ch/components/arc-agent-runtime
       - clusters/re8ch/domains/agent-runtime
-      - clusters/re8ch/flux-federation
     tests:
       - tests/test_github_policy_reviewer.py
+      - tests/test_github_agent_merge_broker.py
+      - tests/test_project_navigation.py
+      - tests/test_github_presence.py
+      - tests/test_github_environment_gates.py
       - tests/test_workspace_controller.py
       - tests/test_workspace_mirror.py
       - tests/test_declarations.py
@@ -126,7 +169,6 @@ domains:
       - platform/among-clusters/**
       - platform/public-edge-manager/**
       - clusters/re8ch/components/egress-fabric/**
-      - clusters/re8ch/components/multicloud-functions-dns/**
       - clusters/re8ch/components/network/**
       - clusters/re8ch/components/regional-routing/**
       - clusters/re8ch/domains/networking/**
@@ -136,9 +178,6 @@ domains:
       - platform/public-edge-manager
       - clusters/re8ch/components/egress-fabric
       - clusters/re8ch/components/egress-fabric/mihomo-node-labeler
-      - clusters/re8ch/components/multicloud-functions-dns/anycam
-      - clusters/re8ch/components/multicloud-functions-dns/base
-      - clusters/re8ch/components/multicloud-functions-dns/ledger
       - clusters/re8ch/components/network/podcidr-fabric
       - clusters/re8ch/components/network/host-network-controller
       - clusters/re8ch/components/regional-routing
@@ -167,18 +206,20 @@ domains:
       - platform/apps/access-subscription/**
       - platform/paralus/**
       - platform/secretary-system/**
-      - clusters/re8ch/components/netbird-access/**
       - clusters/re8ch/components/personal-access/**
       - clusters/re8ch/components/re8ch-business-namespaces/**
+      - clusters/re8ch/components/auth/deployments/**
+      - operations/releases/user-hub/runtime/**
       - clusters/re8ch/domains/identity-access/**
     roots:
       - platform/agent-onboarding-runtime
       - platform/apps/access-subscription
       - platform/paralus
       - platform/secretary-system
-      - clusters/re8ch/components/netbird-access
       - clusters/re8ch/components/personal-access
       - clusters/re8ch/components/re8ch-business-namespaces
+      - clusters/re8ch/components/auth/deployments
+      - operations/releases/user-hub/runtime
       - clusters/re8ch/domains/identity-access
     tests:
       - tests/test_dex_egress.py
@@ -188,14 +229,12 @@ domains:
   observability:
     theme: lenses
     paths:
-      - platform/observability-source/**
       - platform/observability/**
       - clusters/re8ch/components/synthetic-monitoring/**
       - operations/k6/**
       - operations/api-conformance/**
       - clusters/re8ch/domains/observability-metering/**
     roots:
-      - platform/observability-source
       - platform/observability/bootstrap
       - platform/observability/opencost-recovery
       - platform/observability/production
@@ -207,36 +246,43 @@ domains:
       - tests/test_k6_contracts.py
       - tests/test_k6_summary.py
       - tests/test_api_conformance_system.py
+      - tests/test_conformance_orphan_recovery.py
+      - tests/test_conformance_uncertainty.py
+      - tests/test_conformance_restart_lock.py
+      - tests/test_conformance_delivery.py
+      - tests/test_conformance_failure_evidence.py
+      - tests/test_conformance_publication_transport.py
+      - tests/test_conformance_runner_release.py
 
   tenant-runtime:
     theme: habitats
     paths:
       - operations/tenant-conformance/**
-      - operations/mcp-conformance/release-tenant-infrastructure.sh
+      - operations/tenant-provider-acceptance/**
+      - operations/api-conformance/**
+      - operations/mcp-conformance/**
+      - operations/supabase-billing/tenant-runtime-state.sql
+      - operations/supabase-billing/dynamic-mcp-catalog-authority.sql
+      - operations/supabase-billing/tool-publication-authority.sql
+      - .github/workflows/tenant-go-release.yml
+      - .github/workflows/tenant-provider-contracts.yml
       - platform/apps/tenant-mcp/**
-      - clusters/re8ch/tenant-mcp-image/**
-      - clusters/re8ch/flux-system/tenant-mcp-image.yaml
       - platform/cloud-platform/**
       - platform/runtime-anatomy/**
       - platform/scheduling-fabric/**
-      - clusters/re8ch/components/plugin-runtime/**
       - clusters/re8ch/components/cloud-disk/**
-      - clusters/re8ch/components/release-compat/**
       - operations/cloud-disk/**
       - clusters/re8ch/domains/data-storage/**
       - clusters/re8ch/domains/tenant-runtime/**
       - clusters/re8ch/domains/main-legacy/**
     roots:
       - platform/cloud-platform
-      - clusters/re8ch/tenant-mcp-image
       - platform/runtime-anatomy
       - platform/scheduling-fabric
       - platform/scheduling-fabric/resources
       - platform/scheduling-fabric/governance/controllers
       - platform/scheduling-fabric/governance/policies
-      - clusters/re8ch/components/plugin-runtime
       - clusters/re8ch/components/cloud-disk
-      - clusters/re8ch/components/release-compat
       - clusters/re8ch/domains/data-storage
       - clusters/re8ch/domains/tenant-runtime
       - clusters/re8ch/domains/main-legacy/data-storage
@@ -246,6 +292,7 @@ domains:
       - clusters/re8ch/domains/main-legacy/tenant-runtime
     tests:
       - tests/test_python_sentry.py
+      - tests/test_registry_transfer.py
       - tests/test_cloud_platform.py
       - tests/test_cluster_bindings.py
       - tests/test_cluster_execution_transport.py
@@ -260,34 +307,48 @@ domains:
       - tests/test_tenant_infrastructure_gitops.py
       - tests/test_tenant_image_delivery.py
       - tests/test_scheduling_governance.py
+      - tests/test_penrose_source.py
       - tests/test_ssa_release_executor.py
+      - tests/test_job_evidence.py
+      - tests/test_github_diagnostics.py
 
   delivery:
     theme: waypoints
     paths:
       - inventory/public-sites.yaml
       - schemas/public-site-catalog.schema.json
+      - schemas/static-site-release-manifest.schema.json
       - operations/public-sites/**
+      - schemas/public-brand-portfolio.schema.json
+      - tests/test_public_brand_projection.py
+      - .github/workflows/public-site-runtime-verify.yml
       - tests/test_public_sites.py
+      - tests/test_public_site_release_bundle.py
+      - .github/actions/static-site-release/**
+      - .github/workflows/reusable-static-site-build.yml
+      - .github/workflows/reusable-static-site-select.yml
+      - tests/test_public_site_shared_cdn.py
+      - tests/test_public_site_runtime.py
       - platform/adapter/**
       - platform/connectool/**
       - platform/external-projects/**
-      - platform/hyperswitch/**
       - clusters/re8ch/domains/delivery-products/**
     roots:
       - platform/adapter
       - platform/connectool
       - platform/external-projects
       - platform/external-projects/ontology-microscope
-      - platform/hyperswitch
       - clusters/re8ch/domains/delivery-products
     tests:
+      - tests/test_public_sites.py
+      - tests/test_public_site_release_bundle.py
+      - tests/test_public_brand_projection.py
       - tests/test_adapter.py
       - tests/test_adapter_chart.py
       - tests/test_connectool_chart.py
       - tests/test_connectool_delivery.py
-      - tests/test_hyperswitch_gitops.py
       - tests/test_ontology_neuronpedia_gitops.py
+      - tests/test_public_sites.py
     submodules:
       - catalogs/platform/modules/connectool/source
 
@@ -307,6 +368,7 @@ domains:
       - tests/test_headlamp_birfucate_browser.py
       - tests/test_headlamp_plugin_catalog.py
       - tests/test_incidentrelay_gitops.py
+      - tests/test_stalwart_public_mail.py
 
   metering:
     theme: currents
@@ -324,7 +386,6 @@ domains:
       - operations/commerce/**
       - operations/supabase-billing/**
       - clusters/re8ch/components/payments/**
-      - clusters/re8ch/secrets/commerce-*.sops.yaml
       - clusters/re8ch/secrets/ledger-wechat-app-identities.sops.yaml
       - clusters/re8ch/domains/commerce-billing/**
     roots:
@@ -333,6 +394,15 @@ domains:
     tests:
       - tests/test_payment_postgrest_resources.py
       - tests/test_supabase_billing_stack.py
+  atlantic:
+    theme: waypoints
+    paths:
+      - clusters/re8ch-atlantic/**
+    roots:
+      - clusters/re8ch-atlantic
+      - clusters/re8ch-atlantic/mail-system
+    tests:
+      - tests/test_kustomize_render.py
 
 # Inputs of standalone CI checks. Shared/unknown changes enable every check.
 # These declarations narrow execution, not ownership or required status checks.
@@ -346,7 +416,7 @@ check_paths:
   encrypted: [contracts/infrastructure/**, operations/infrastructure-contract/**, clusters/re8ch/secrets/**]
   public_authority: [operations/network/**, platform/advanced-fabric/**, platform/among-clusters/**, operations/scripts/validate-r640-public-authority.py]
   domain_bundles: [clusters/re8ch/domains/**, operations/releases/compile_domain_bundles.py]
-  federation: [operations/flux-federation/**, clusters/re8ch/flux-federation/**]
+  delivery: [operations/delivery/**]
 
 # Input declarations select tests and fingerprint reviewed main-baseline candidates.
 # Directory patterns include new and removed members, not just existing files.
@@ -367,6 +437,37 @@ unit_defaults:
   - operations/ci/unit_catalog.py
   - operations/ci/unit_report.py
 validation_units:
+  tests/test_user_hub_checkpoint.py:
+    sources: [operations/releases/user_hub_checkpoint.py, operations/releases/operation_materialize.py, operations/releases/unified_bundle.py]
+    data: [contracts/releases/user-hub-runtime.yaml, operations/releases/user-hub/runtime/**, .github/workflows/auth-gateway-runtime-release.yml]
+    helpers: [tests/test_crd_ownership_handoff.py]
+    tools: [python, kubectl]
+    reuse: never
+  tests/test_user_hub_payload.py:
+    sources: [operations/releases/prepare_user_hub.py, operations/releases/user_hub_image.py]
+    data: [operations/releases/user-hub/payload-lock.json]
+    helpers: []
+    tools: [python, git]
+    reuse: never
+  tests/test_user_hub_access.py:
+    sources: [operations/releases/identity_cli_access.py, operations/releases/platform_root_initial.py, operations/releases/ssa_executor.py]
+    data: [operations/releases/platform-root-seed/user-hub-runtime-access.yaml, contracts/releases/platform-root/initial-user-hub-access.yaml, contracts/releases/user-hub-runtime.yaml]
+    helpers: [tests/test_crd_ownership_handoff.py]
+    tools: [python, kubectl]
+    reuse: never
+  tests/test_github_diagnostics.py:
+    sources: [operations/releases/github_diagnostics.py, operations/releases/github_diagnostics_run.py, operations/releases/github_diagnostics_kubeconfig.py, operations/releases/github_diagnostics_retention.py, operations/releases/job_evidence_logs.py]
+    data: []
+    helpers: []
+    tools: [python]
+    reuse: candidate
+  tests/test_job_evidence.py:
+    sources:
+    - operations/releases/job_evidence.py
+    data: []
+    helpers: []
+    tools: [python]
+    reuse: candidate
   tests/test_python_sentry.py:
     sources:
     - operations/cloud-platform/**
@@ -425,134 +526,16 @@ validation_units:
     - platform/**
     - operations/network/**
     - .github/workflows/ci.yml
-    - tests/test_*.py
     helpers: []
     tools: []
     reuse: never
-  tests/test_release_codenames.py:
-    sources:
-    - operations/releases/allocate_codename.py
-    data:
-    - operations/releases/codenames.yaml
-    - operations/ci/domain-catalog.yaml
-    helpers: []
-    tools: []
-    reuse: candidate
-  tests/test_domain_oci_release.py:
-    sources:
-    - operations/releases/flux_oci.py
-    data:
-    - operations/releases/publishers.yaml
-    - operations/ci/domain-catalog.yaml
-    - schemas/domain-release.schema.json
-    - .github/workflows/domain-oci-release.yml
-    helpers: []
-    tools: []
-    reuse: candidate
-  tests/test_domain_publication.py:
-    reuse_blocked: "publication tests inspect Git state and subprocess environment"
-    sources:
-    - operations/releases/**
-    data:
-    - clusters/re8ch/**
-    - platform/**
-    - releases/**
-    - schemas/**
-    - operations/ci/domain-catalog.yaml
-    - .github/workflows/ci.yml
-    helpers: []
-    tools:
-    - git
-    - kubectl
-    reuse: candidate
-  tests/test_live_domain_sources.py:
-    reuse_blocked: "selector consumer depends on repository topology and Git state"
-    sources:
-    - operations/releases/promote.py
-    - operations/releases/allocate_codename.py
-    - operations/ci/impact.py
-    data:
-    - operations/releases/*.yaml
-    - operations/ci/domain-catalog.yaml
-    - releases/**
-    - clusters/re8ch/**
-    - platform/**
-    helpers: []
-    tools: []
-    reuse: candidate
   tests/test_domain_reconcilers.py:
     sources: []
     data:
     - clusters/re8ch/**
     - operations/releases/runtime-authority.yaml
-    - operations/flux-federation/**
+    - operations/delivery/**
     - platform/**
-    helpers: []
-    tools: []
-    reuse: candidate
-  tests/test_flux_retirement.py:
-    sources:
-    - operations/releases/promote_release_compat.py
-    data:
-    - operations/releases/flux-retirement-inventory.json
-    - .github/workflows/release-compat-controller.yml
-    helpers:
-    - tests/kustomize_render.py
-    - operations/ci/render_evidence.py
-    tools:
-    - kubectl
-    - kustomize
-    reuse: candidate
-    roots:
-    - clusters/re8ch
-    - clusters/re8ch/flux-federation
-    - clusters/re8ch/components/release-compat
-  tests/test_flux_controller_ha.py:
-    sources: []
-    data: []
-    helpers:
-    - tests/kustomize_render.py
-    - operations/ci/render_evidence.py
-    tools:
-    - kubectl
-    - kustomize
-    reuse: candidate
-    roots:
-    - clusters/re8ch
-  tests/test_flux_fast_reconcile.py:
-    sources: []
-    data:
-    - operations/workspace-controller/macos/com.re8ch.service-backend-anchor-sync.plist
-    helpers:
-    - tests/kustomize_render.py
-    - operations/ci/render_evidence.py
-    tools:
-    - kubectl
-    - kustomize
-    reuse: candidate
-    roots:
-    - clusters/re8ch
-    - clusters/re8ch/domains/networking
-  tests/test_flux_image_controller_retirement.py:
-    sources: []
-    data:
-    - operations/flux-lightweight/controller-capabilities.yaml
-    helpers:
-    - tests/kustomize_render.py
-    - operations/ci/render_evidence.py
-    tools:
-    - kubectl
-    - kustomize
-    reuse: candidate
-    roots:
-    - clusters/re8ch
-  tests/test_flux_lightweight_inventory.py:
-    sources:
-    - operations/flux-lightweight/inventory.py
-    data:
-    - clusters/re8ch/**
-    - platform/**
-    - operations/flux-lightweight/*.yaml
     helpers: []
     tools: []
     reuse: candidate
@@ -562,7 +545,65 @@ validation_units:
     data:
     - clusters/re8ch/**
     - platform/**
-    - operations/releases/helmrelease-*.yaml
     helpers: []
     tools: []
     reuse: candidate
+  tests/test_transaction_noop.py:
+    sources:
+    - operations/gitops-intent/transaction_noop.py
+    - operations/gitops-intent/transaction_api.py
+    - operations/cloud-platform/transaction_noop_readback.py
+    - operations/cloud-platform/transaction_consumer_runtime.py
+    - operations/cloud-platform/server.py
+    data:
+    - contracts/releases/api-conformance-runner-projection.yaml
+    - .github/workflows/cloud-platform-release.yml
+    - .github/workflows/crd-handoff-api.yml
+    helpers: [tests/test_transaction_consumer_runtime.py]
+    tools: [python, kubectl]
+    reuse: never
+  tests/test_native_gitops_auth.py:
+    sources:
+    - operations/cloud-platform/native_gitops_auth.py
+    - operations/cloud-platform/server.py
+    - clusters/re8ch/components/ai-operations/agent_federation_controller.py
+    data:
+    - .github/workflows/tenant-release.yml
+    - clusters/re8ch/components/ai-operations/Dockerfile
+    helpers: []
+    tools: [python]
+    reuse: never
+  tests/test_gitops_login.py:
+    sources:
+    - operations/gitops-intent/login.py
+    - operations/gitops-intent/cloud_client.py
+    - operations/gitops-intent/gitops
+    - operations/cloud-platform/native_gitops_auth.py
+    data: []
+    helpers: []
+    tools: [python]
+    reuse: never
+  tests/test_gitops_native_identity_sql.py:
+    sources: [operations/cloud-platform/native_gitops_auth.py]
+    data: [tests/fixtures/native-gitops-auth/registration.yaml]
+    helpers: []
+    tools: [python]
+    reuse: never
+  tests/test_gitops_cloud_client.py:
+    sources:
+    - operations/gitops-intent/cloud_client.py
+    - operations/gitops-intent/gitops
+    data: []
+    helpers: []
+    tools: [python]
+    reuse: never
+  tests/test_journal_entrypoint.py:
+    sources:
+    - operations/cloud-platform/server.py
+    - operations/cloud-platform/native_gitops_auth.py
+    - operations/gitops-intent/cloud_operations.py
+    - operations/gitops-intent/release_transaction.py
+    data: [platform/cloud-platform/transaction-journal.yaml]
+    helpers: []
+    tools: [python]
+    reuse: never

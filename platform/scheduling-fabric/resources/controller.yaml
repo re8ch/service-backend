@@ -77,11 +77,13 @@ spec:
         image: docker.io/library/python@sha256:2d9aefe2fef018a7eb2c13064c89c71929800fd2e5dccdbf52ea5da5bb8d929a
         command: [python3, /opt/penrose/controller.py]
         env:
+        - {name: PENROSE_CAPACITY_MODE, value: migration}
         - {name: RECONCILE_SECONDS, value: '60'}
         - name: POD_NAME
           valueFrom: {fieldRef: {fieldPath: metadata.name}}
+        - {name: TRIMARAN_URL, value: 'http://vmsingle-re8ch-analytics.observability-system.svc.cluster.local:8429'}
         - {name: VICTORIA_URL, value: 'http://vmselect-re8ch-metrics.observability-system.svc.cluster.local:8481/select/0/prometheus'}
-        resources: {requests: {cpu: 25m, memory: 256Mi}, limits: {cpu: 250m, memory: 768Mi}}
+        resources: {requests: {cpu: 25m, memory: 512Mi}, limits: {cpu: 250m, memory: 1536Mi}}
         securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true, runAsUser: 65532, capabilities: {drop: [ALL]}}
         volumeMounts: [{name: source, mountPath: /opt/penrose, readOnly: true}]
       volumes: [{name: source, configMap: {name: penrose-controller-source}}]

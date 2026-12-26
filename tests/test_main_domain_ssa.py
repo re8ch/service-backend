@@ -35,7 +35,8 @@ def test_generated_partition_is_current_complete_and_excludes_autonomous_domains
     cohort = yaml.load((ROOT / "operations/releases/main-domain-ssa/cohort.yaml").read_text(), Loader=YAML_SAFE_LOADER)
     assert set(cohort["sourceDomains"]) == DOMAINS
     assert set(cohort["autonomousDomainsExcluded"]) == AUTONOMOUS
-    assert cohort["releaseCount"] == 21
+    assert cohort["releaseCount"] == 24
+    assert not (ROOT / "operations/releases/main-domain-ssa/main-commerce-billing-cluster-bootstrap").exists()
     source = {compiler.identity(item) for domain in DOMAINS
               for item in documents(ROOT / f"clusters/re8ch/domains/{domain}/resources.yaml")}
     ssa = {compiler.identity(item) for path in (ROOT / "operations/releases/main-domain-ssa").glob("main-*/resources.yaml")
@@ -48,6 +49,28 @@ def test_generated_partition_is_current_complete_and_excludes_autonomous_domains
     assert set(cohort["deferredSSAObjects"]) == compiler.DEFERRED_SSA
     assert compiler.DEFERRED_SSA <= legacy
     assert compiler.DEFERRED_SSA.isdisjoint(ssa)
+
+
+def test_compiler_preserves_reviewed_contracts_while_removing_stale_outputs(tmp_path, monkeypatch):
+    output = tmp_path / "main-domain-ssa"
+    contracts = tmp_path / "contracts"
+    legacy = tmp_path / "main-legacy"
+    monkeypatch.setattr(compiler, "OUTPUT", output)
+    monkeypatch.setattr(compiler, "CONTRACTS", contracts)
+    monkeypatch.setattr(compiler, "LEGACY", legacy)
+
+    preserved = contracts / "main-tenant-runtime-platform-bootstrap-admission.yaml"
+    preserved.parent.mkdir(parents=True)
+    preserved.write_text("reviewed bootstrap contract\n")
+    stale = contracts / "stale-generated-contract.yaml"
+    stale.write_text("stale\n")
+    expected_path = output / "cohort.yaml"
+
+    compiler.write_outputs({expected_path: "current\n"})
+
+    assert preserved.read_text() == "reviewed bootstrap contract\n"
+    assert not stale.exists()
+    assert expected_path.read_text() == "current\n"
 
 
 def test_every_ssa_release_is_signed_bundle_eligible_and_exactly_scoped():
@@ -83,6 +106,9 @@ def test_main_domain_rbac_is_exact_name_update_only_with_bounded_rbac_takeover()
             role_contract = yaml.load((ROOT / "contracts/releases/main-domain" / (role["metadata"]["name"] + ".yaml")).read_text(), Loader=YAML_SAFE_LOADER)
             if role_contract["spec"]["lifecycle"]["prune"]:
                 expected.add("delete")
+            if (role["metadata"]["name"] == "main-tenant-runtime-ai-operations"
+                    and rule["resources"] == ["persistentvolumeclaims"]):
+                expected.discard("delete")
             retired = yaml.load((ROOT / "operations/releases/static-domain-authority.yaml").read_text(), Loader=YAML_SAFE_LOADER)["spec"].get("retiredReleases", {})
             if role["metadata"]["name"] in retired:
                 expected = {"get"}
@@ -94,27 +120,27 @@ def test_main_domain_rbac_is_exact_name_update_only_with_bounded_rbac_takeover()
     assert {role["metadata"]["labels"]["delivery.re8ch.com/rbac-profile"] for role in roles} == DOMAINS
 
 
-def test_temporary_legacy_domain_is_safe_by_default_and_workflow_is_bound():
-    reconcilers = documents(ROOT / "clusters/re8ch/flux-system/domain-reconcilers.yaml")
-    names = {item["metadata"]["name"] for item in reconcilers}
-    assert {f"reconcile-{domain}" for domain in DOMAINS}.isdisjoint(names)
-    legacy = [item for item in reconcilers if item["metadata"]["name"].startswith("reconcile-main-legacy-")]
-    assert {item["metadata"]["name"].removeprefix("reconcile-main-legacy-") for item in legacy} == DOMAINS
-    state = {item["metadata"]["name"].removeprefix("reconcile-main-legacy-"): item["spec"]["suspend"]
-             for item in legacy}
-    assert state == {domain: False for domain in DOMAINS}
-    assert all(item["spec"]["prune"] is False for item in legacy)
-    assert {item["spec"]["path"] for item in legacy} == {
-        f"./clusters/re8ch/domains/main-legacy/{domain}" for domain in DOMAINS
+def test_anycam_orphan_minio_retirement_is_exact_and_preserves_model_store():
+    contract = yaml.load((ROOT / "contracts/releases/main-domain/main-delivery-products-anycam.yaml").read_text(),
+                         Loader=YAML_SAFE_LOADER)
+    retirements = contract["spec"]["lifecycle"]["existingObjectRetirements"]
+    assert {(item["apiVersion"], item["kind"], item["namespace"], item["name"]) for item in retirements} == {
+        ("apps/v1", "Deployment", "anycam", "anycam-r640-minio"),
+        ("v1", "Service", "anycam", "anycam-r640-minio"),
     }
-    workflow = (ROOT / ".github/workflows/main-domain-release.yml").read_text()
-    assert "contracts/releases/main-domain/*.yaml" in workflow
-    for domain in DOMAINS:
-        assert f"release-executor-{domain}" in workflow or "needs.validate.outputs.environment" in workflow
-    assert "needs.validate.outputs.environment" in workflow
-    assert "needs.validate.outputs.audience" in workflow
-    assert "state-name --release-id" in workflow
-    assert "cosign verify" in workflow
+    assert all(item["uid"] and item["resourceVersion"].isdigit() for item in retirements)
+    assert all(item["kind"] != "PersistentVolumeClaim" for item in retirements)
+    assert "PersistentVolumeClaim" in contract["spec"]["lifecycle"]["protectedKinds"]
+    package = documents(ROOT / "operations/releases/main-domain-ssa/main-delivery-products-anycam/resources.yaml")
+    identities = {compiler.identity(item) for item in package}
+    assert "core/PersistentVolumeClaim/anycam/anycam-r640-model-store" in identities
+    assert not any(identity.endswith("/anycam-r640-minio") for identity in identities)
+    roles = documents(ROOT / "clusters/re8ch/components/ops/github-actions-main-domain-executor-rbac.yaml")
+    role = next(item for item in roles if item["kind"] == "Role" and item["metadata"]["name"] == contract["metadata"]["name"])
+    assert any("deployments" in rule["resources"] and "anycam-r640-minio" in rule["resourceNames"]
+               and "delete" in rule["verbs"] for rule in role["rules"])
+    assert any("services" in rule["resources"] and "anycam-r640-minio" in rule["resourceNames"]
+               and "delete" in rule["verbs"] for rule in role["rules"])
 
 
 def test_each_main_domain_contract_uses_its_own_protected_execution_profile():
@@ -203,7 +229,10 @@ def test_old_native_hint_does_not_block_eligible_namespaced_workload():
 def test_cluster_bootstrap_has_no_rbac_mutation_or_deletion_authority():
     rbac = documents(ROOT / 'clusters/re8ch/components/ops/github-actions-main-domain-executor-rbac.yaml')
     roles = [item for item in rbac if item['kind'] == 'ClusterRole']
-    assert len(roles) == 4
+    assert {role['metadata']['name'] for role in roles} == {
+        'main-data-storage-cluster-bootstrap', 'main-operations-ui-cluster-bootstrap',
+        'main-tenant-runtime-cluster-bootstrap',
+    }
     for role in roles:
         assert role['metadata']['name'].endswith('-cluster-bootstrap')
         for rule in role['rules']:
@@ -217,7 +246,39 @@ def test_cluster_bootstrap_has_no_rbac_mutation_or_deletion_authority():
         assert not contract['spec']['lifecycle']['deletionAllowlist']
         assert set(contract['spec']['lifecycle']['protectedKinds']) >= compiler.CLUSTER_EXECUTABLE
         assert contract['spec']['authorization']['allowClusterScoped'] is True
-        assert contract['spec']['authorization']['requireExisting'] is True
+        expected_existing = contract['metadata']['name'] != 'main-tenant-runtime-cluster-bootstrap'
+        assert contract['spec']['authorization']['requireExisting'] is expected_existing
+
+
+def test_gitops_system_create_is_bounded_by_exact_root_seed():
+    seed = documents(ROOT / 'operations/releases/platform-root-seed/tenant-runtime-gitops-system-namespace-access.yaml')
+    assert {(item['kind'], item['metadata']['name']) for item in seed} == {
+        ('ValidatingAdmissionPolicy', 'tenant-runtime-gitops-system-namespace-create'),
+        ('ValidatingAdmissionPolicyBinding', 'tenant-runtime-gitops-system-namespace-create'),
+        ('ClusterRole', 'tenant-runtime-gitops-system-namespace-create'),
+        ('ClusterRoleBinding', 'tenant-runtime-gitops-system-namespace-create'),
+    }
+    policy = next(item for item in seed if item['kind'] == 'ValidatingAdmissionPolicy')
+    assert policy['spec']['failurePolicy'] == 'Fail'
+    assert policy['spec']['matchConditions'] == [{
+        'name': 'tenant-runtime-release-executor',
+        'expression': "'re8ch:release-executor:tenant-runtime' in request.userInfo.groups",
+    }]
+    assert policy['spec']['validations'] == [{
+        'expression': "object.metadata.name == 'gitops-system'",
+        'message': 'tenant-runtime cluster bootstrap may create only Namespace/gitops-system',
+    }]
+    role = next(item for item in seed if item['kind'] == 'ClusterRole')
+    assert role['rules'] == [{'apiGroups': [''], 'resources': ['namespaces'], 'verbs': ['create']}]
+    binding = next(item for item in seed if item['kind'] == 'ClusterRoleBinding')
+    assert binding['roleRef']['name'] == role['metadata']['name']
+    assert binding['subjects'] == [{
+        'apiGroup': 'rbac.authorization.k8s.io', 'kind': 'Group',
+        'name': 're8ch:release-executor:tenant-runtime',
+    }]
+    serialized = (ROOT / 'operations/releases/platform-root-seed/tenant-runtime-gitops-system-namespace-access.yaml').read_text()
+    for forbidden in ('secrets', 'deployments', 'delete', 'update', 'patch', 'impersonate', "resources: ['*']"):
+        assert forbidden not in serialized.lower()
 
 
 def test_headlamp_rbac_stays_platform_owned_and_cannot_be_pruned_on_handoff():
@@ -286,3 +347,25 @@ def test_reset_requires_certified_reuse_and_materializes_only_reset():
     commands = '\n'.join(s.get('run', '') for s in workflow['jobs']['execute']['steps'])
     assert 'if [[ "$RELEASE_MODE" == reset ]]; then takeover_args=(--action reset); fi' in commands
     assert 'if [[ "$RELEASE_MODE" != publish ]]; then exit 1; fi' in commands
+
+
+def test_registry_image_release_cannot_replay_catalog_recovery_or_prune():
+    release = "main-tenant-runtime-tenant-infrastructure"
+    package = ROOT / "operations/releases/main-domain-ssa" / release
+    deployment, = documents(package / "resources.yaml")
+    assert deployment["kind"] == "Deployment"
+    assert deployment["metadata"] == {"namespace": "tenant-infrastructure", "name": "tenant-provider-reconciler"}
+    container, = deployment["spec"]["template"]["spec"]["containers"]
+    assert set(container) == {"name", "image"} and container["name"] == "reconciler"
+    contract = yaml.load((ROOT / "contracts/releases/main-domain" / f"{release}.yaml").read_text(), Loader=YAML_SAFE_LOADER)["spec"]
+    assert contract["authorization"]["objectNames"] == ["tenant-provider-reconciler"]
+    assert contract["authorization"]["requireExisting"] is True
+    assert contract["lifecycle"]["prune"] is False
+    assert contract["lifecycle"]["deletionAllowlist"] == []
+
+
+def test_penrose_keeps_platform_seeded_sources_for_migration_rollback():
+    path = ROOT / 'contracts/releases/main-domain/main-tenant-runtime-scheduling-system.yaml'
+    lifecycle = yaml.load(path.read_text(), Loader=YAML_SAFE_LOADER)['spec']['lifecycle']
+    assert lifecycle['prune'] is False
+    assert lifecycle['deletionAllowlist'] == []

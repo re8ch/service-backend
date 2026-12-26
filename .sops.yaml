@@ -1,4 +1,4 @@
 creation_rules:
-  - path_regex: ^clusters/re8ch/.*\.sops\.ya?ml$
+  - path_regex: ^.*\.sops\.ya?ml$
     encrypted_regex: ^(data|stringData)$
-    age: age1c7camhc8ql85t5u4hrjmsmkurfa0n0v7lg05espasa9fqapjz5vqql8lfj
+    age: age1476pay72mjnw62u77cpxpqyz2969u6zartcrnneyx97kzefhes3quqzmml

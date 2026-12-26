@@ -13,14 +13,51 @@
       "properties": {
         "enabled": {"type": "boolean"},
         "image": {"type": "string", "pattern": "@sha256:[a-f0-9]{64}$|IMAGE_REQUIRES_VERIFIED_DIGEST$"},
+        "invocationCredentials": {
+          "type": "object", "additionalProperties": false, "required": ["enabled", "schedule"],
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "schedule": {"type": "string", "minLength": 9, "maxLength": 64}
+          }
+        },
         "tenantAPI": {
           "type": "object", "additionalProperties": false, "required": ["enabled", "image"],
           "properties": {
             "enabled": {"type": "boolean"},
+            "workloadInputs": {
+              "type": "object", "additionalProperties": false, "required": ["enabled"],
+              "properties": {
+                "enabled": {"type":"boolean"},
+                "decisionURL": {"type":"string","pattern":"^$|^https://[a-z0-9.-]+(:[0-9]+)?/auth/v1/workload-input-decision$"},
+                "storageURL": {"type":"string","pattern":"^$|^https://[a-z0-9.-]+(:[0-9]+)?/v1/workload-inputs/read$"}
+              }
+            },
             "openAIAppsChallengeToken": {"type": "string", "pattern": "^$|^[A-Za-z0-9_-]{16,256}$"},
             "usersURL": {"type": "string", "pattern": "^$|^https?://[^ ]+$"},
             "organizationsURL": {"type": "string", "pattern": "^$|^https?://[^ ]+$"},
             "platformSessionURL": {"type": "string", "pattern": "^$|^https?://[^ ]+$"},
+            "doubaoAuth": {
+              "type": "object", "additionalProperties": false,
+              "required": ["enabled", "appID", "credentialSecret", "appSecretKey", "tokenEncryptionKey"],
+              "properties": {
+                "enabled": {"type": "boolean"},
+                "appID": {"type": "string", "pattern": "^$|^db_app_[A-Za-z0-9]+$"},
+                "credentialSecret": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"},
+                "appSecretKey": {"type": "string", "pattern": "^[A-Za-z0-9._-]+$"},
+                "tokenEncryptionKey": {"type": "string", "pattern": "^[A-Za-z0-9._-]+$"}
+              }
+            },
+            "invocationTokens": {
+              "type": "object", "additionalProperties": false,
+              "required": ["issuerURL", "jwksURL", "expectedIssuer", "credentialSecret", "credentialKey"],
+              "properties": {
+                "issuerURL": {"type": "string", "pattern": "^https?://[^ ]+/v1/invocation-tokens$"},
+                "jwksURL": {"type": "string", "pattern": "^https?://[^ ]+/.well-known/invocation-jwks.json$"},
+                "expectedIssuer": {"type": "string", "pattern": "^https://[^ ]+$"},
+                "credentialSecret": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"},
+                "credentialKey": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]+$"}
+              }
+            },
             "modelGateway": {
               "type": "object", "additionalProperties": false,
               "properties": {

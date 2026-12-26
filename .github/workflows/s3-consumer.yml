@@ -1,0 +1,48 @@
+name: RE8CH S3 consumer
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: re8ch-s3-consumer
+  cancel-in-progress: false
+jobs:
+  read:
+    if: github.ref == 'refs/heads/main'
+    runs-on:
+      group: RE8CH Self-Hosted
+      labels: re8ch-self-hosted-ephemeral
+    timeout-minutes: 10
+    container:
+      image: python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: strata-silica/storage-gitops
+          ref: dbadbda0dbc0d39978a0663ceac77f80833b6a05
+          path: strata
+          sparse-checkout: operations/interfaces
+          persist-credentials: false
+      - name: Verify runtime and install locked SDK
+        run: |
+          test "$RUNNER_ENVIRONMENT" = self-hosted
+          test -n "$KUBERNETES_SERVICE_HOST"
+          python -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes -r operations/s3-consumer/requirements.txt
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
+        with:
+          aws-region: eu-north-1
+          role-to-assume: ${{ secrets.S3_PILOT_ROLE }}
+          role-duration-seconds: 900
+          role-session-name: consumer-${{ github.run_id }}
+          mask-aws-account-id: true
+          retry-max-attempts: 3
+      - name: Verify role, scope, content and denial
+        env:
+          ROLE: ${{ secrets.S3_PILOT_ROLE }}
+          BUCKET: ${{ secrets.S3_PILOT_BUCKET }}
+          EXPECTED_SHA256: ${{ secrets.S3_PILOT_DIGEST }}
+        run: python operations/s3-consumer/read.py

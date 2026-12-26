@@ -74,6 +74,20 @@ def test_compression_bomb_and_checkout_plaintext_rejected(private_source, monkey
 
 def test_public_inventory_and_projection_boundary():
     topology.verify_public()
+    for relative in [
+        'inventory/platform/governance/nodes.yaml',
+        'inventory/platform/live/nodes.yaml',
+        'clusters/re8ch/dns/zt-re8ch-advanced-fabric-dns/records.json',
+    ]:
+        assert not (ROOT / relative).exists()
+    chart = ROOT / 'clusters/re8ch/components/cilium/service-vip-fabric'
+    defaults = yaml.safe_load((chart / 'values.yaml').read_text())
+    assert defaults['fabric']['enabled'] is False
+    assert defaults['advancedFabric']['enabled'] is False
+    assert defaults['advancedFabric']['nodes'] == []
+    schema = (chart / 'values.schema.json').read_text()
+    assert not re.search(r'\b(?:\d{1,3}\.){3}\d{1,3}(?:/\d{1,2})?\b', schema)
+    assert 'wsl' not in schema.lower()
     docs = [x for x in yaml.safe_load_all((ROOT / 'clusters/re8ch/domains/networking/resources.yaml').read_text()) if x]
     public_mesh = next(x for x in docs if x['kind'] == 'ConfigMap' and x['metadata']['name'] == 'public-mesh-podcidr')
     assert 'sops' in public_mesh
@@ -95,12 +109,10 @@ def test_runtime_permission_is_exact_get_and_diagnostics_publish_no_artifacts():
     assert any('runtime-check' in s.get('run', '') for s in job['steps'])
 
 
-def test_platform_memories_do_not_embed_address_topology():
-    for memory in (ROOT / 'catalogs/platform/modules').glob('*/MEMORY.md'):
-        text = memory.read_text()
-        assert not re.search(r'\b(?:\d{1,3}\.){3}\d{1,3}\b', text), str(memory)
-        assert 'contracts/network-topology/README.md' in text
-    assert 'read_text' not in (ROOT / 'operations/workspace-controller/memory_catalog.py').read_text().split('def public_authority_context')[1].split('def git')[0]
+def test_navigation_does_not_embed_address_topology():
+    text = (ROOT / "AGENTS.md").read_text()
+    assert not re.search(r'\b(?:\d{1,3}\.){3}\d{1,3}\b', text)
+    assert not (ROOT / "operations/workspace-controller/memory_catalog.py").exists()
 
 
 def test_cli_never_prints_invalid_private_input():

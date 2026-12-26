@@ -1,0 +1,43 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-receiver-membership
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: tenant-infrastructure
+  source:
+    renderer: kustomize
+    revision: sha256:af5e03c9889476903eb2d81a8ec9f37efe03946dab68edc2f2aa35bbbb253d4d
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/receiver-membership.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-receiver-membership
+    resources:
+    - cilium.io/CiliumNetworkPolicy
+    - core/ConfigMap
+    objectNames:
+    - session-custody-membership
+    - ssa-state-platform-root-initial-receiver-membership
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:5559694250a56710dccf7c9f605c3c84ae998df1e6e4330cb961b8140428c099
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

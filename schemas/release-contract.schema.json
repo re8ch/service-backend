@@ -77,12 +77,15 @@
           "type": "object", "additionalProperties": false,
           "required": ["fieldManager", "resources", "objectNames"],
           "properties": {
-            "fieldManager": {"type": "string", "pattern": "^re8ch-release/[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 128},
+            "fieldManager": {"type": "string", "anyOf": [{"pattern": "^re8ch-release/[a-z0-9]([-a-z0-9]*[a-z0-9])?$"}, {"const": "re8ch-auth-config-self-service"}], "maxLength": 128},
             "resources": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^[^/]+/[^/]+$"}},
             "objectNames": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"}},
             "requireExisting": {"type": "boolean", "default": false},
             "allowClusterScoped": {"type": "boolean", "default": false}
             ,"forceConflictObjects": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}
+            ,"ownershipHandoff": {"type":"object","additionalProperties":false,"required":["policyPath","policyDigest"],"properties":{
+              "policyPath":{"const":"operations/releases/platform-root-seed/conformance-crd-handoff-policy.json"},
+              "policyDigest":{"$ref":"#/$defs/digest"}}}
           }
         },
         "inventory": {"type": "object", "additionalProperties": false, "required": ["digest"], "properties": {"digest": {"$ref": "#/$defs/digest"}}},
@@ -94,6 +97,21 @@
             "healthTimeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 3600},
             "protectedKinds": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
             "deletionAllowlist": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+            "existingObjectRetirements": {
+              "type": "array", "uniqueItems": true,
+              "items": {
+                "type": "object", "additionalProperties": false,
+                "required": ["apiVersion", "kind", "namespace", "name", "uid", "resourceVersion"],
+                "properties": {
+                  "apiVersion": {"enum": ["apps/v1", "v1"]},
+                  "kind": {"enum": ["Deployment", "Service"]},
+                  "namespace": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 63},
+                  "name": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", "maxLength": 253},
+                  "uid": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
+                  "resourceVersion": {"type": "string", "pattern": "^[0-9]+$"}
+                }
+              }
+            },
             "healthChecks": {
               "type": "array", "uniqueItems": true,
               "items": {
@@ -129,5 +147,17 @@
       }
     }
   },
+  "allOf": [{
+    "if":{"properties":{"spec":{"properties":{"authorization":{"required":["ownershipHandoff"]}}}}},
+    "then":{"properties":{
+      "metadata":{"properties":{"name":{"const":"platform-root-initial-conformance-crd-handoff"}}},
+      "spec":{"properties":{
+        "authorityDomain":{"const":"platform-root"},"target":{"const":{"cluster":"re8ch","namespace":"api-conformance-system"}},
+        "provenance":{"properties":{"repository":{"const":"re8ch/service-backend"},"workflow":{"const":".github/workflows/platform-root-bootstrap.yml"},"ref":{"const":"refs/heads/main"},"environment":{"const":"release-executor-platform-root"}}},
+        "authorization":{"properties":{"fieldManager":{"const":"re8ch-release/platform-root-initial-projection-controller"},"resources":{"const":["apiextensions.k8s.io/CustomResourceDefinition","core/ConfigMap"]},"objectNames":{"const":["apiconformanceruns.conformance.re8ch.com","ssa-state-platform-root-initial-conformance-crd-handoff"]},"allowClusterScoped":{"const":true},"requireExisting":{"const":false},"forceConflictObjects":{"const":[]}}},
+        "lifecycle":{"properties":{"prune":{"const":false}}}
+      }}
+    }}
+  },{"if":{"properties":{"spec":{"properties":{"authorization":{"properties":{"fieldManager":{"const":"re8ch-auth-config-self-service"}}}}}}},"then":{"oneOf":[{"properties":{"metadata":{"properties":{"name":{"const":"platform-root-initial-authentication-config-handoff"}}},"spec":{"properties":{"authorityDomain":{"const":"platform-root"},"target":{"const":{"cluster":"re8ch","namespace":"kube-system"}},"provenance":{"properties":{"repository":{"const":"re8ch/service-backend"},"workflow":{"const":".github/workflows/platform-root-bootstrap.yml"},"ref":{"const":"refs/heads/main"},"environment":{"const":"release-executor-platform-root"}}},"authorization":{"properties":{"resources":{"const":["core/ConfigMap"]},"objectNames":{"const":["re8ch-kube-apiserver-authentication-config","ssa-state-platform-root-initial-authentication-config-handoff"]},"allowClusterScoped":{"const":false},"requireExisting":{"const":false},"forceConflictObjects":{"const":[]}}},"lifecycle":{"properties":{"prune":{"const":false}}}}}}},{"properties":{"metadata":{"properties":{"name":{"const":"platform-root-initial-agent-town-immutable-oidc-subject"}}},"spec":{"properties":{"authorityDomain":{"const":"platform-root"},"target":{"const":{"cluster":"re8ch","namespace":"kube-system"}},"provenance":{"properties":{"repository":{"const":"re8ch/service-backend"},"workflow":{"const":".github/workflows/platform-root-bootstrap.yml"},"ref":{"const":"refs/heads/main"},"environment":{"const":"release-executor-platform-root"}}},"authorization":{"properties":{"resources":{"const":["core/ConfigMap"]},"objectNames":{"const":["re8ch-kube-apiserver-authentication-config","ssa-state-platform-root-initial-agent-town-immutable-oidc-subject"]},"allowClusterScoped":{"const":false},"requireExisting":{"const":false},"forceConflictObjects":{"const":[]}}},"lifecycle":{"properties":{"prune":{"const":false}}}}}}},{"properties":{"metadata":{"properties":{"name":{"const":"platform-root-initial-identity-supplier-transfer"}}},"spec":{"properties":{"authorityDomain":{"const":"platform-root"},"target":{"const":{"cluster":"re8ch","namespace":"kube-system"}},"provenance":{"properties":{"repository":{"const":"re8ch/service-backend"},"workflow":{"const":".github/workflows/platform-root-bootstrap.yml"},"ref":{"const":"refs/heads/main"},"environment":{"const":"release-executor-platform-root"}}},"authorization":{"properties":{"resources":{"const":["core/ConfigMap"]},"objectNames":{"const":["re8ch-kube-apiserver-authentication-config","ssa-state-platform-root-initial-identity-supplier-transfer"]},"allowClusterScoped":{"const":false},"requireExisting":{"const":false},"forceConflictObjects":{"const":[]}}},"lifecycle":{"properties":{"prune":{"const":false}}}}}}},{"properties":{"metadata":{"properties":{"name":{"const":"platform-root-initial-penrose-authentication"}}},"spec":{"properties":{"authorityDomain":{"const":"platform-root"},"target":{"const":{"cluster":"re8ch","namespace":"kube-system"}},"provenance":{"properties":{"repository":{"const":"re8ch/service-backend"},"workflow":{"const":".github/workflows/platform-root-bootstrap.yml"},"ref":{"const":"refs/heads/main"},"environment":{"const":"release-executor-platform-root"}}},"authorization":{"properties":{"resources":{"const":["core/ConfigMap"]},"objectNames":{"const":["re8ch-kube-apiserver-authentication-config","ssa-state-platform-root-initial-penrose-authentication"]},"allowClusterScoped":{"const":false},"requireExisting":{"const":false},"forceConflictObjects":{"const":[]}}},"lifecycle":{"properties":{"prune":{"const":false}}}}}}}]}}],
   "$defs": {"digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}}
 }

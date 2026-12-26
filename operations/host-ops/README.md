@@ -23,6 +23,16 @@ unreachable. Check the declared Windows address, WSL management address,
 Kubernetes node lease and local API readiness independently before selecting a
 recovery action.
 
+`re8ch-host-op ledger-postgrest-project` is the only credential-bearing host
+operation. It accepts a 64-character brokered password on stdin, performs a
+fresh login to the fixed `ledger` database as `ledger_pgrst`, atomically
+replaces only `/etc/postgrest/ledger-api.conf`, restarts only
+`postgrest-ledger-api.service`, and verifies the fixed local HTTP endpoint.
+It never accepts a caller-selected host, path, unit, URL, role, or database.
+Failures leave the new configuration in place for forward recovery with the
+same broker reference; the helper never attempts to restore an unknown old
+password.
+
 Installation is deliberately two-step and does not happen as a side effect of
 applying Kubernetes manifests:
 

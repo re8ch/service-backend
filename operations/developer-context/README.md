@@ -9,12 +9,11 @@ and Gists are views or evidence and cannot introduce desired state.
 
 1. `service-backend` owns the catalog, context contract and cross-repository
    graph.
-2. `operations/flux-federation/authority.yaml` supplies autonomous GitOps
-   repositories; it is not duplicated in the context declaration.
+2. `operations/delivery/authority.yaml` supplies the Cloud SSA delivery ledger
+   and desired-state repositories.
 3. Every `module.yaml` supplies a product system, service, website, PRD,
    research or supporting repository plus its explicit module dependencies.
-4. A repository-root `AGENTS.md` remains authoritative for that repository.
-   Generated module `MEMORY.md` adds platform context but never replaces it.
+4. Read the project links in the root directory. Verify current workload state independently.
 5. A task starts from a reviewed base revision in a dedicated worktree. The
    optional `.re8ch/task-context.json` is ephemeral handoff metadata and must
    not be committed.

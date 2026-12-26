@@ -15,7 +15,9 @@ import fcntl
 import io
 import json
 import os
+import re
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -28,7 +30,10 @@ import yaml
 
 from main_domain_profile import profiles, replay_provenance
 from unified_bundle import canonical, digest, object_identity, validate_schema
+from writer_fence import optional_hold, retain_on_failed_result
 from existing_objects import bind_existing, ExistingObjectError, resource_version_conflict
+from job_evidence import EvidenceStore, evidence_id
+from network_ownership import guard_kubectl, NetworkProductOwned
 
 PROTECTED_KINDS = {"Namespace", "CustomResourceDefinition", "PersistentVolume", "PersistentVolumeClaim", "StorageClass",
                    "CephCluster", "CephFilesystem", "CephBlockPool", "CephFilesystemSubVolumeGroup"}
@@ -58,8 +63,87 @@ def accepted_contract_migration(contract_digest: str, manifest: dict, operation:
     )
 
 
+REJECTION_CATEGORIES = {"forbidden", "conflict", "invalid", "not-found", "timeout", "rejected"}
+
+
+GENERATED_SUFFIX = re.compile(r"^(?P<base>[a-z0-9][a-z0-9.-]*)-[a-z0-9]{10}$")
+
+
+def superseded_generated_configmap(identity: str, allowed: set[str]) -> bool:
+    """Allow pruning an older kustomize hash-suffixed ConfigMap.
+
+    A configMapGenerator rename changes only the 10-character content hash, so
+    the stale name can never appear in an allowlist compiled from the new
+    inventory. Only a core ConfigMap in the same namespace whose base name has a
+    currently deletion-authorized hash-suffixed sibling qualifies.
+    """
+    parts = identity.split("/")
+    if len(parts) != 4 or parts[0] != "core" or parts[1] != "ConfigMap":
+        return False
+    stale = GENERATED_SUFFIX.match(parts[3])
+    if not stale:
+        return False
+    for candidate in allowed:
+        other = candidate.split("/")
+        if len(other) != 4 or other[:3] != parts[:3] or other[3] == parts[3]:
+            continue
+        current = GENERATED_SUFFIX.match(other[3])
+        if current and current.group("base") == stale.group("base"):
+            return True
+    return False
+
+
+def abort_site(error: BaseException) -> dict:
+    """Locate an abort by code position only: never message text, argv or streams."""
+    frames = []
+    trace = error.__traceback__
+    while trace is not None:
+        code = trace.tb_frame.f_code
+        if Path(code.co_filename).name == Path(__file__).name:
+            frames.append(f"{code.co_name}:{trace.tb_lineno}")
+        trace = trace.tb_next
+    category = getattr(error, "category", None)
+    return {"type": type(error).__name__, "category": category if category in REJECTION_CATEGORIES else None,
+            "frames": frames[-6:]}
+
+
+def rejection_category(message: str) -> str:
+    """Map untrusted command diagnostics to one stable, non-sensitive class."""
+    value = message.lower()
+    if "forbidden" in value or "permission denied" in value or "unauthorized" in value:
+        return "forbidden"
+    if "conflict" in value or "object has been modified" in value or "field manager" in value:
+        return "conflict"
+    if "not found" in value or "notfound" in value or "does not exist" in value:
+        return "not-found"
+    if "timed out" in value or "timeout" in value or "deadline exceeded" in value:
+        return "timeout"
+    if "invalid" in value or "validation" in value or "error validating" in value:
+        return "invalid"
+    return "rejected"
+
+
 class Rejected(RuntimeError):
-    pass
+    def __init__(self, message: str = "rejected", *, category: str | None = None,
+                 object_identity: str | None = None):
+        super().__init__(message)
+        selected = category or rejection_category(message)
+        self.category = selected if selected in REJECTION_CATEGORIES else "rejected"
+        self.object_identity = object_identity
+
+    def for_object(self, identity: str) -> "Rejected":
+        return Rejected(str(self), category=self.category, object_identity=identity)
+
+
+def safe_rejection_reason(prefix: str, error: BaseException) -> str:
+    if isinstance(error, subprocess.TimeoutExpired):
+        category, identity = "timeout", None
+    elif isinstance(error, Rejected):
+        category, identity = error.category, error.object_identity
+    else:
+        category, identity = "rejected", None
+    suffix = f"; object={identity}" if identity else ""
+    return f"{prefix} ({category}{suffix})"
 
 
 def utc_now() -> dt.datetime:
@@ -117,6 +201,8 @@ def object_ref(item: dict) -> dict:
     result = {"apiVersion": item["apiVersion"], "kind": item["kind"], "name": metadata["name"]}
     if metadata.get("namespace"):
         result["namespace"] = metadata["namespace"]
+    if metadata.get("uid"):
+        result["uid"] = metadata["uid"]
     return result
 
 
@@ -173,16 +259,19 @@ class Store:
 
 class Executor:
     def __init__(self, runner: Runner = subprocess.run, now: Callable[[], dt.datetime] = utc_now,
-                 sleeper: Callable[[float], None] = time.sleep):
+                 sleeper: Callable[[float], None] = time.sleep, dependency_gate: Callable | None = None):
         self.runner = runner
         self.now = now
         self.sleeper = sleeper
+        self.dependency_gate = dependency_gate
         self.apply_only = False
         self._kube_token: str | None = None
         self._kube_token_refresh_at = 0.0
         self.cluster_target = None
         self.cluster_release_id = None
         self._self_binding_verified = False
+        self._job_evidence = None
+        self._job_evidence_keys = {}
 
     def bind_cluster_target(self, contract):
         validate_schema(contract, "release-contract.schema.json")
@@ -229,7 +318,15 @@ class Executor:
         self._kube_token_refresh_at = now + 180
         return token
 
+    def _network_owner_read(self, args, body):
+        return self.command(["kubectl", *args], body, timeout=60).stdout
+
     def command(self, argv: list[str], stdin: str | None = None, timeout: int = 60) -> subprocess.CompletedProcess[str]:
+        if argv and argv[0] == "kubectl":
+            try:
+                guard_kubectl(argv[1:], stdin, self._network_owner_read)
+            except NetworkProductOwned as error:
+                raise Rejected(str(error), category="forbidden") from None
         effective = list(argv)
         if effective and effective[0] == "kubectl" and self.cluster_target:
             from cluster_transport import transport
@@ -358,10 +455,17 @@ class Executor:
         return annotated
 
     def with_existing_versions(self, objects: list[dict]) -> list[dict]:
-        try:
-            return bind_existing(objects, self.command)
-        except ExistingObjectError as error:
-            raise Rejected(str(error)) from None
+        bound = []
+        for item in objects:
+            identity = object_identity(item)
+            try:
+                bound.extend(bind_existing([item], self.command))
+            except Rejected as error:
+                raise error.for_object(identity) from None
+            except ExistingObjectError as error:
+                raise Rejected(str(error), category="not-found",
+                               object_identity=identity) from None
+        return bound
 
     def apply(self, objects: list[dict], field_manager: str, dry_run: bool,
               force_objects: set[str] | None = None, require_existing: bool = False) -> None:
@@ -371,15 +475,38 @@ class Executor:
                 argv.append("--force-conflicts")
             if dry_run:
                 argv.append("--dry-run=server")
-            argv += ["-f", "-"]
+            argv += ["-f", "-", "-o", "json"]
             for attempt in range(3 if require_existing else 1):
                 current = self.with_existing_versions([item])[0] if require_existing else item
                 try:
-                    self.command(argv, json.dumps(current), timeout=120)
+                    response = self.command(argv, json.dumps(current), timeout=120)
+                    if not dry_run:
+                        try:
+                            observed = json.loads(response.stdout)
+                            meta = observed["metadata"]
+                            if (observed["apiVersion"] != item["apiVersion"] or observed["kind"] != item["kind"]
+                                or meta.get("name") != item["metadata"]["name"]
+                                or meta.get("namespace") != item["metadata"].get("namespace")
+                                or not isinstance(meta.get("uid"), str) or not meta["uid"]
+                                or (item["metadata"].get("uid") and item["metadata"]["uid"] != meta["uid"])):
+                                raise ValueError()
+                            item["metadata"]["uid"] = meta["uid"]
+                        except (ValueError, KeyError, TypeError):
+                            raise Rejected("SSA returned no matching server object identity") from None
+                    self.record_job_ssa(item, dry_run, "accepted")
                     break
+                except subprocess.TimeoutExpired:
+                    self.record_job_ssa(item, dry_run, "unknown", "timeout")
+                    raise
                 except Rejected as error:
                     if not require_existing or attempt == 2 or not resource_version_conflict(str(error)):
-                        raise Rejected(f"{object_identity(item)}: {error}") from error
+                        self.record_job_ssa(item, dry_run, "rejected", error.category)
+                        raise error.for_object(object_identity(item)) from None
+
+    def record_job_ssa(self, item, dry_run, state, category=None):
+        key = self._job_evidence_keys.get(object_identity(item))
+        if self._job_evidence and key:
+            self._job_evidence.ssa(key, "admission" if dry_run else "apply", state, category)
 
     @staticmethod
     def pointer(value: object, pointer: str) -> object:
@@ -416,6 +543,9 @@ class Executor:
             argv += ["--namespace", ref["namespace"]]
         argv += ["-o", "json"]
         live = json.loads(self.command(argv).stdout)
+        key = self._job_evidence_keys.get(object_identity(item))
+        if ref["kind"] == "Job" and self._job_evidence and key and live.get("metadata", {}).get("uid"):
+            self._job_evidence.observe(key, self._job_evidence_cluster, live["metadata"]["uid"], live)
         for check in matching:
             try:
                 observed = self.pointer(live, check["jsonPointer"])
@@ -458,6 +588,61 @@ class Executor:
                 return False, "; ".join(failures)[:512]
             self.sleeper(min(5, max(0, deadline - time.monotonic())))
 
+    def delete_bound(self, ref: dict, field_manager: str | None = None) -> None:
+        """One CAS deletion; never refresh preconditions or retry a changed name.
+
+        Accepted state written before UIDs were recorded may prune an object
+        only when the live object carries this release's own SSA field
+        manager; its live UID and resourceVersion then bind the deletion.
+        """
+        legacy = not isinstance(ref.get("uid"), str) or not ref["uid"]
+        if legacy and not field_manager:
+            raise Rejected("legacy accepted object has no UID; explicit reapply/adoption required")
+        api, kind, name = ref["apiVersion"], ref["kind"], ref["name"]
+        namespace = ref.get("namespace")
+        discovery = "/apis/" + api if "/" in api else "/api/" + api
+        resources = json.loads(self.command(["kubectl", "get", "--raw=" + discovery]).stdout)["resources"]
+        matches = [r for r in resources if r.get("kind") == kind and "/" not in r["name"]
+                   and bool(r.get("namespaced")) == bool(namespace)]
+        if len(matches) != 1:
+            raise Rejected("deletion resource discovery is ambiguous or missing")
+        resource = matches[0]["name"]
+        parts = [discovery]
+        if namespace:
+            parts += ["namespaces", urllib.parse.quote(namespace, safe="")]
+        parts += [resource, urllib.parse.quote(name, safe="")]
+        path = "/".join(parts)
+        argv = ["kubectl", "get", kind + ("." + api.split("/", 1)[0] if "/" in api else ""), name,
+                "--ignore-not-found", "-o", "json"]
+        if legacy:
+            argv.append("--show-managed-fields")  # kubectl strips managedFields from -o json by default.
+        if namespace:
+            argv += ["--namespace", namespace]
+        observed = self.command(argv).stdout.strip()
+        if not observed:
+            return
+        live = json.loads(observed)
+        metadata = live.get("metadata", {})
+        uid, version = metadata.get("uid"), metadata.get("resourceVersion")
+        if not uid or not version or metadata.get("name") != name or metadata.get("namespace") != namespace:
+            raise Rejected("deletion identity or version is missing")
+        if ref.get("uid") and ref["uid"] != uid:
+            raise Rejected("deletion target was replaced")
+        if legacy and not any(entry.get("manager") == field_manager and entry.get("operation") == "Apply"
+                              for entry in metadata.get("managedFields") or []):
+            raise Rejected("legacy accepted object has no UID; explicit reapply/adoption required")
+        options = {"apiVersion": "v1", "kind": "DeleteOptions", "propagationPolicy": "Background",
+                   "preconditions": {"uid": uid, "resourceVersion": version}}
+        self.command(["kubectl", "delete", "--raw=" + path, "-f", "-"], json.dumps(options), timeout=120)
+        deadline = time.monotonic() + 120
+        while True:
+            current = self.command(argv).stdout.strip()
+            if not current or json.loads(current).get("metadata", {}).get("uid") != uid:
+                return  # A replacement is never another deletion target.
+            if time.monotonic() >= deadline:
+                raise Rejected("deletion accepted but original UID termination is unconfirmed")
+            self.sleeper(min(2, max(0, deadline - time.monotonic())))
+
     def prune(self, previous: dict | None, new_inventory: set[str], contract: dict, field_manager: str) -> None:
         if not previous or not contract["spec"]["lifecycle"]["prune"]:
             return
@@ -466,12 +651,36 @@ class Executor:
         refs = {f"{ref['apiVersion'].split('/', 1)[0] if '/' in ref['apiVersion'] else 'core'}/{ref['kind']}/{ref.get('namespace', '_')}/{ref['name']}": ref for ref in previous["objectRefs"]}
         for identity in sorted(stale):
             ref = refs[identity]
-            if identity not in allowed or ref["kind"] in PROTECTED_KINDS or ref["kind"] in set(contract["spec"]["lifecycle"]["protectedKinds"]):
+            if (identity not in allowed and not superseded_generated_configmap(identity, allowed)) or ref["kind"] in PROTECTED_KINDS or ref["kind"] in set(contract["spec"]["lifecycle"]["protectedKinds"]):
                 raise Rejected(f"stale object is not deletion-authorized: {identity}")
-            manifest = {"apiVersion": ref["apiVersion"], "kind": ref["kind"], "metadata": {"name": ref["name"]}}
-            if ref.get("namespace"):
-                manifest["metadata"]["namespace"] = ref["namespace"]
-            self.command(["kubectl", "delete", "--wait=true", "-f", "-"], json.dumps(manifest), timeout=120)
+            self.delete_bound(ref, field_manager)
+
+    def retire_existing_objects(self, contract: dict) -> None:
+        paths = {
+            ("apps/v1", "Deployment"): "apis/apps/v1/namespaces/{namespace}/deployments/{name}",
+            ("v1", "Service"): "api/v1/namespaces/{namespace}/services/{name}",
+        }
+        target_namespace = contract["spec"]["target"]["namespace"]
+        protected = PROTECTED_KINDS | set(contract["spec"]["lifecycle"]["protectedKinds"])
+        for ref in contract["spec"]["lifecycle"].get("existingObjectRetirements", []):
+            if ref["namespace"] != target_namespace or ref["kind"] in protected:
+                raise Rejected("existing-object retirement exceeds the release boundary")
+            template = paths.get((ref["apiVersion"], ref["kind"]))
+            if not template:
+                raise Rejected("existing-object retirement kind is not supported")
+            path = "/" + template.format(**ref)
+            resource = paths[(ref["apiVersion"], ref["kind"])].split("/")[-2]
+            get = self.command(["kubectl", "get", resource, ref["name"], "--namespace", ref["namespace"],
+                                "--ignore-not-found", "-o", "json"], timeout=60)
+            if not get.stdout.strip():
+                continue
+            live = json.loads(get.stdout)
+            metadata = live.get("metadata", {})
+            if metadata.get("uid") != ref["uid"] or metadata.get("resourceVersion") != ref["resourceVersion"]:
+                raise Rejected(f"existing-object retirement precondition changed: {ref['kind']}/{ref['name']}")
+            options = {"apiVersion": "v1", "kind": "DeleteOptions", "propagationPolicy": "Background",
+                       "preconditions": {"uid": ref["uid"], "resourceVersion": ref["resourceVersion"]}}
+            self.command(["kubectl", "delete", "--raw=" + path, "-f", "-"], json.dumps(options), timeout=120)
 
     def rollback(self, previous: dict, attempted_manifest: dict, attempted_objects: list[dict],
                  contract: dict, operation: dict, manager: str, store: Store, reason: str) -> tuple[str, str]:
@@ -480,7 +689,7 @@ class Executor:
         if not rollback_path.exists():
             with tempfile.TemporaryDirectory(prefix="re8ch-rollback-") as temporary:
                 self.command([
-                    "flux", "pull", "artifact",
+                    "gitops", "artifact", "pull",
                     previous["bundleReference"] + "@" + rollback_digest,
                     "--output", temporary,
                 ], timeout=300)
@@ -574,9 +783,11 @@ class Executor:
         self.bind_cluster_target(contract)
         validate_schema(operation, "release-operation.schema.json")
         store = Store(state_root, operation["releaseId"])
-        with store.lock():
-            return self._reconcile_locked(contract, operation, bundle_path, store, started, verify_signature, stages,
-                                          finalize, current_bundle_path, rollback_stages or set(), observe_only)
+        with store.lock(), optional_hold(self.command, observe_only=observe_only):
+            result = self._reconcile_locked(contract, operation, bundle_path, store, started, verify_signature, stages,
+                                            finalize, current_bundle_path, rollback_stages or set(), observe_only)
+            retain_on_failed_result(result)
+            return result
 
     def _reconcile_locked(self, contract: dict, operation: dict, bundle_path: Path, store: Store,
                           started: dt.datetime, verify_signature: bool, selected_stages: set[str] | None,
@@ -639,30 +850,59 @@ class Executor:
                 raise Rejected(f"unknown bundle stages: {sorted(unknown)}")
             stages = [stage for stage in stages if stage["name"] in selected_stages]
         selected_objects = [by_identity[identity] for stage in stages for identity in stage["inventory"]]
+        selected_ids = {object_identity(item) for item in selected_objects}
+        if self.dependency_gate is not None and operation["action"] not in {"suspend", "resume", "reset"}:
+            # Fresh prerequisite proof belongs inside the existing writer lock,
+            # after immutable product verification and before any mutation.
+            report = self.dependency_gate(contract, operation, [item for item in objects if object_identity(item) in selected_ids])
+            if not isinstance(report, dict):
+                raise Rejected("release dependency admission failed")
+            scope, target = report.get("scope", {}), contract["spec"]["target"]
+            checked = report.get("checkedAt")
+            if (report.get("ready") is not True
+                    or report.get("productDigest") != operation["bundle"]["digest"]
+                    or report.get("attemptId") != operation["operationId"]
+                    or not isinstance(scope, dict) or scope.get("cluster") != target["cluster"]
+                    or scope.get("namespace") != target["namespace"]
+                    or (target.get("clusterBindingDigest") and scope.get("clusterBindingDigest") !=
+                        "sha256:" + target["clusterBindingDigest"])
+                    or type(checked) not in (int, float) or not 0 <= self.now().timestamp() - checked <= 60):
+                raise Rejected("release dependency admission failed")
+        self._job_evidence = None
+        self._job_evidence_keys = {}
+        if any(item["kind"] == "Job" for item in selected_objects):
+            self._job_evidence = EvidenceStore(store.root / "job-evidence" / (operation["releaseId"] + ".sqlite"), now=lambda: self.now().isoformat())
+            self._job_evidence.begin(operation, selected_objects)
+            self._job_evidence_cluster = contract["spec"]["target"]["cluster"]
+            self._job_evidence_keys = {
+                object_identity(item): evidence_id(operation["operationId"], item["metadata"]["namespace"], item["metadata"]["name"])
+                for item in selected_objects if item["kind"] == "Job"}
         if contract["spec"]["authorization"].get("requireExisting", False):
             selected_objects = self.with_existing_versions(selected_objects)
             by_identity.update({object_identity(item): item for item in selected_objects})
         if not selected_objects and not finalize:
             raise Rejected("stage selection contains no objects")
         dry_run_available = True
+        dry_run_rejection = None
         try:
             for stage in stages:
                 stage_objects = [by_identity[identity] for identity in stage["inventory"]]
                 self.apply(stage_objects, manager, dry_run=True, force_objects=requested_force,
                            require_existing=contract["spec"]["authorization"].get("requireExisting", False))
-        except (subprocess.TimeoutExpired, Rejected):
+        except (subprocess.TimeoutExpired, Rejected) as error:
             if not observe_only:
                 raise
             dry_run_available = False
+            dry_run_rejection = error
         if observe_only:
             lifecycle = contract["spec"]["lifecycle"]
             if not dry_run_available:
-                healthy, reason = False, "server-side dry-run unavailable; diagnostics withheld"
+                healthy, reason = False, safe_rejection_reason("server-side dry-run rejected", dry_run_rejection)
             else:
                 try:
                     healthy, reason = self.wait_healthy(selected_objects, 0, lifecycle.get("healthChecks"))
-                except (subprocess.TimeoutExpired, Rejected):
-                    healthy, reason = False, "readiness observation unavailable; diagnostics withheld"
+                except (subprocess.TimeoutExpired, Rejected) as error:
+                    healthy, reason = False, safe_rejection_reason("readiness observation rejected", error)
             result = {
                 "apiVersion": "delivery.re8ch.com/release-result/v1alpha1",
                 "operationId": operation["operationId"], "releaseId": operation["releaseId"],
@@ -691,7 +931,7 @@ class Executor:
             command_timed_out = True
             healthy, reason = False, "Kubernetes command timed out; write or health outcome unknown"
         except Rejected as error:
-            healthy, reason = False, f"apply failed: {error}"
+            healthy, reason = False, safe_rejection_reason("apply rejected", error)
         outcome = "healthy"
         rollback_digest = None
         if not healthy:
@@ -715,6 +955,9 @@ class Executor:
             if not finalize:
                 raise Rejected(f"partial stage health failed: {reason}")
             try:
+                # A rollback is a different artifact, not another attempt of this Job.
+                self._job_evidence = None
+                self._job_evidence_keys = {}
                 rollback_digest, reason = self.rollback(
                     previous, manifest, selected_objects, contract, operation, manager, store, reason)
                 outcome, healthy = "rolled-back", True
@@ -723,6 +966,7 @@ class Executor:
                 store.accept(blocked)
                 raise Rejected(blocked["blockedReason"]) from error
         elif finalize:
+            self.retire_existing_objects(contract)
             self.prune(previous, set(manifest["inventory"]), contract, manager)
             store.cache_bundle(bundle_path, operation["bundle"]["digest"])
             history = list(previous.get("history", [])) if previous else []
@@ -738,7 +982,7 @@ class Executor:
                 "payloadDigest": operation["bundle"]["payloadDigest"],
                 "appliedDigest": operation["bundle"]["digest"],
                 "healthyDigest": operation["bundle"]["digest"], "inventoryDigest": manifest["inventoryDigest"],
-                "inventory": manifest["inventory"], "objectRefs": [object_ref(item) for item in objects],
+                "inventory": manifest["inventory"], "objectRefs": [object_ref(by_identity[object_identity(item)]) for item in objects],
                 "history": history, "sequence": operation["sequence"],
                 "updatedAt": self.now().isoformat(), "blocked": False,
             }
@@ -778,11 +1022,15 @@ class Executor:
         return result
 
 
-def cli_failure_result(operation: dict | None, started: str, error_kind: str) -> dict:
+def cli_failure_result(operation: dict | None, started: str, error: BaseException | str) -> dict:
     """Preserve this failed invocation even if cluster state cannot be written."""
     finished = dt.datetime.now(dt.timezone.utc).isoformat()
-    safe_kind = error_kind if error_kind in {"Rejected", "TimeoutExpired", "FileNotFoundError", "ValueError", "PermissionError"} else "ExecutorError"
-    reason = "executor aborted; application state unknown (" + safe_kind + ")"
+    if isinstance(error, (Rejected, subprocess.TimeoutExpired)):
+        reason = safe_rejection_reason("executor aborted; application state unknown", error)
+    else:
+        error_kind = error if isinstance(error, str) else type(error).__name__
+        safe_kind = error_kind if error_kind in {"FileNotFoundError", "ValueError", "PermissionError"} else "ExecutorError"
+        reason = "executor aborted; application state unknown (" + safe_kind + ")"
     try:
         validate_schema(operation, "release-operation.schema.json")
     except Exception:
@@ -815,6 +1063,7 @@ def main() -> int:
     parser.add_argument("--observe-only", action="store_true",
                         help="validate, server-side dry-run, and snapshot readiness without applying")
     parser.add_argument("--apply-only", action="store_true", help="Execute SSA; observe runtime health in a separate read-only step")
+    parser.add_argument("--permission-preflight", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.no_stage_apply and args.stage:
         parser.error("--no-stage-apply cannot be combined with --stage")
@@ -828,17 +1077,27 @@ def main() -> int:
         selected_stages = set() if args.no_stage_apply else (set(args.stage) if args.stage else None)
         executor = Executor()
         executor.apply_only = args.apply_only
+        from runtime_prerequisites import gate
+        def preserve_preflight(report):
+            atomic_json(args.state_dir / "dependency-preflight.json", report)
+            # Keep the result JSON on stdout; all workflow callers retain stderr.
+            summary = {key: report[key] for key in
+                       ("ready", "checkedObjects", "checkedPermissions", "durationMs", "failures")}
+            print("Permission preflight: " + json.dumps(summary, sort_keys=True), file=sys.stderr)
+        executor.dependency_gate = gate(executor, preserve_preflight)
         result = executor.reconcile(contract, operation, args.bundle, args.state_dir,
                                       stages=selected_stages, finalize=not args.partial,
                                       current_bundle_path=args.current_bundle,
                                   rollback_stages=set(args.rollback_stage), observe_only=args.observe_only)
     except Exception as error:
         # Never serialize exception argv, captured streams or rejected input values.
-        result = cli_failure_result(operation, started, type(error).__name__)
+        result = cli_failure_result(operation, started, error)
+        print("Executor abort site: " + json.dumps(abort_site(error), sort_keys=True), file=sys.stderr)
         print(json.dumps(result, sort_keys=True))
         return 1
     print(json.dumps(result, sort_keys=True))
-    return 1 if result.get("outcome") == "failed" else 0
+    return 1 if (result.get("outcome") == "failed" or
+                 (args.observe_only and result.get("outcome") != "healthy")) else 0
 
 
 if __name__ == "__main__":

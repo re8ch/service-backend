@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: supabase-billing-ledger-service-v1
+  name: supabase-billing-application-services-v2
   namespace: supabase-billing
 data:
   migration.sql: |
@@ -23,6 +23,21 @@ data:
     on conflict(provider_kind,provider_ref) do update set
       service_ref=excluded.service_ref,resource_class=excluded.resource_class,
       healthy=excluded.healthy,verified_at=excluded.verified_at;
+    insert into billing.services(service_ref,owner_tenant_ref,service_kind,name,description,
+      endpoint_ref,pricing_mode,lifecycle,provider_healthy,created_by)
+    values('platform/application.agent-rendering.v1','admin','platform','Agent Rendering',
+      'Managed OAuth access to the retained RE8CH GPU rendering runtime.',
+      'https://api.re8ch.com/rendering','metered','published',true,null)
+    on conflict(service_ref) do update set
+      name=excluded.name,description=excluded.description,endpoint_ref=excluded.endpoint_ref,
+      pricing_mode=excluded.pricing_mode,lifecycle=excluded.lifecycle,
+      provider_healthy=excluded.provider_healthy,updated_at=now();
+    insert into billing.service_resources(service_ref,provider_kind,provider_ref,resource_class,healthy,verified_at)
+    values('platform/application.agent-rendering.v1','bifurcate',
+      'bifurcate://re8ch/application-agent-rendering','application.agent-rendering.v1',true,now())
+    on conflict(provider_kind,provider_ref) do update set
+      service_ref=excluded.service_ref,resource_class=excluded.resource_class,
+      healthy=excluded.healthy,verified_at=excluded.verified_at;
     do $$
     declare v_price uuid;
     begin
@@ -33,6 +48,21 @@ data:
         values('platform/application.ledger.v1','CNY',null,'catalog:ledger:v1') returning id into v_price;
         insert into billing.price_components(price_version_id,meter_code,display_unit,bundle_quantity,amount_minor)
         values(v_price,'instance_runtime','instance-hour',3600,1);
+      end if;
+    end $$;
+    do $$
+    declare v_price uuid;
+    begin
+      select id into v_price from billing.price_versions
+      where service_ref='platform/application.agent-rendering.v1' and source_ref='catalog:agent-rendering:v1';
+      if v_price is null then
+        insert into billing.price_versions(service_ref,currency,fixed_amount_minor,source_ref)
+        values('platform/application.agent-rendering.v1','CNY',null,'catalog:agent-rendering:v1') returning id into v_price;
+        insert into billing.price_components(price_version_id,meter_code,display_unit,bundle_quantity,amount_minor)
+        values
+          (v_price,'gpu_time','GPU-second',1,1),
+          (v_price,'render_jobs','render-job',1,1),
+          (v_price,'artifact_bytes','GiB',1073741824,1);
       end if;
     end $$;
     create or replace function commerce_api.service_catalog_list() returns jsonb

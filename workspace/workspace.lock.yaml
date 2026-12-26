@@ -1,8 +1,8 @@
 apiVersion: workspace.re8ch.com/v1alpha1
 kind: WorkspaceLock
 metadata:
-  generatedAt: '2026-11-12T08:49:10Z'
-  generation: 1794473350
+  generatedAt: '2026-12-21T08:31:09Z'
+  generation: 1797841869
   schemaHash: 7ec600c2547b81d27d2c9854a514724c3efec975be1caedae54b1320ef2d5826
 modules:
   2woodblog:
@@ -109,7 +109,7 @@ modules:
     - among-clusters
     repository: https://github.com/re8ch-business/catalog.git
   cloud-functions:
-    commit: 7832f51762a9959d022d51be7e5b643e5271fa97
+    commit: 09728ec6b851068417d4bf2ad53b04bd9e04191d
     defaultBranch: master
     dependencies: []
     repository: https://github.com/re8ch/cloud-functions.git
@@ -222,6 +222,11 @@ modules:
     defaultBranch: main
     dependencies: []
     repository: https://github.com/re8ch-observability/observable-website.git
+  penrose:
+    commit: 79e555cdc2fab583a924cb0362e064892ff6b53f
+    defaultBranch: main
+    dependencies: []
+    repository: https://github.com/siren-observer/penrose.git
   phonaid-android:
     commit: 26f58f18b66fb0e51a65af3a33ef92ab16607012
     defaultBranch: main

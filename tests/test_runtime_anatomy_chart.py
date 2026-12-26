@@ -87,21 +87,6 @@ def test_snapshot_controller_is_commit_pinned_and_chart_uses_csi_snapshots():
     assert len(deployment["spec"]["template"]["metadata"]["annotations"]["checksum/controller"]) == 64
 
 
-def test_flux_release_keeps_provisioning_and_gc_destructive_actions_disabled():
-    release = yaml.safe_load((ROOT / "platform/runtime-anatomy/release.yaml").read_text())
-    assert release["spec"]["chart"]["spec"]["chart"] == "./clusters/re8ch/charts/runtime-anatomy"
-    assert release["spec"]["values"]["provisioning"]["enabled"] is False
-    assert release["spec"]["values"]["retention"]["gcMode"] == "DryRun"
-
-    root = yaml.safe_load((ROOT / "clusters/re8ch/kustomization.yaml").read_text())
-    assert "../../platform/runtime-anatomy" not in root["resources"]
-    assert "domain-sources" in root["resources"]
-    source, reconciliation = list(yaml.safe_load_all((ROOT / "clusters/re8ch/domain-sources/platform-runtime-anatomy.yaml").read_text()))
-    assert reconciliation["spec"]["sourceRef"] == {"kind": "OCIRepository", "name": source["metadata"]["name"]}
-    assert release["spec"]["driftDetection"]["mode"] == "enabled"
-    assert release["spec"]["values"]["canary"]["enabled"] is True
-
-
 def test_chart_installs_runtime_anatomy_crds_and_canary_boundary():
     crds = list(yaml.safe_load_all((CHART / "crds/runtime-anatomy.yaml").read_text()))
     assert {item["spec"]["names"]["kind"] for item in crds} == {

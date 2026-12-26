@@ -1,0 +1,153 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cube-network-agent-activation-code-1a166319
+  namespace: cube-trial
+data:
+  activate.py: "\"\"\"Single-use, exact existing-Pod network-agent image activation.\"\
+    \"\"\nimport hashlib\nimport json\nimport ssl\nimport time\nimport urllib.request\n\
+    from pathlib import Path\n\nif not __debug__:\n    raise RuntimeError('optimized\
+    \ Python is forbidden for the guarded activation')\n\nNAMESPACE = 'cube-trial'\n\
+    POD = 'cube-recovery-node-27fls'\nSTATE = 'agent-runtime-cube-network-activation-state'\n\
+    OLD = 'ghcr.io/woomou/cubesandbox-network-agent@sha256:9d73285e757cd92d04803914e36b65acce1e207c43532e18ed9bd7253207e3e4'\n\
+    NEW = 'ghcr.io/8iops/cubesandbox-network-agent@sha256:1a166319659aaa414116438de284d23f4a4ee00df52e06ff8e98b3eac03bd7fe'\n\
+    \n\ndef canonical(value):\n    return json.dumps(value, sort_keys=True, separators=(',',\
+    \ ':'))\n\n\nclass API:\n    def __init__(self):\n        root = Path('/var/run/secrets/kubernetes.io/serviceaccount')\n\
+    \        self.token = (root / 'token').read_text().strip()\n        class NoRedirect(urllib.request.HTTPRedirectHandler):\n\
+    \            def redirect_request(self, *args, **kwargs):\n                raise\
+    \ ValueError('fixed Kubernetes API redirects forbidden')\n        self.opener\
+    \ = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(),\
+    \ urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=str(root\
+    \ / 'ca.crt'))))\n\n    def call(self, kind, name, patch=None, dry=False):\n \
+    \       assert (kind, name) in {('pods', POD), ('configmaps', STATE)}\n      \
+    \  path = f'/api/v1/namespaces/{NAMESPACE}/{kind}/{name}'\n        if dry:\n \
+    \           assert kind == 'pods' and patch is not None\n            path += '?dryRun=All'\n\
+    \        request = urllib.request.Request('https://kubernetes.default.svc' + path,\n\
+    \            data=canonical(patch).encode() if patch is not None else None,\n\
+    \            headers={'Authorization': 'Bearer ' + self.token, 'Content-Type':\
+    \ 'application/json-patch+json'},\n            method='PATCH' if patch is not\
+    \ None else 'GET')\n        # urllib performs no retry on a lost response. A mutating\
+    \ unknown is\n        # inspected by the next invocation, never dispatched for\
+    \ a second time.\n        with self.opener.open(request, timeout=15) as response:\n\
+    \            return json.load(response)\n\n\ndef inspect(pod, baseline):\n   \
+    \ meta, spec = pod['metadata'], pod['spec']\n    assert meta['namespace'] == NAMESPACE\
+    \ and meta['name'] == POD\n    assert not meta.get('deletionTimestamp'), 'terminating\
+    \ Pod cannot be activated'\n    assert meta['uid'] == baseline['podUID'] and not\
+    \ spec.get('hostNetwork', False)\n    owners = meta['ownerReferences']\n    oi,\
+    \ owner = next((i, x) for i, x in enumerate(owners) if x.get('controller'))\n\
+    \    assert (owner['kind'], owner['name'], owner['uid']) == ('DaemonSet', 'cube-recovery-node',\
+    \ baseline['ownerUID'])\n    statuses = pod['status']['containerStatuses']\n \
+    \   ci, cubelet = next((i, x) for i, x in enumerate(statuses) if x['name'] ==\
+    \ 'cubelet')\n    assert cubelet['containerID'] == baseline['cubeletID'] and cubelet['restartCount']\
+    \ == baseline['cubeletRestarts'] and cubelet['ready']\n    containers = spec['containers']\n\
+    \    assert next(x['image'] for x in containers if x['name'] == 'cubelet') ==\
+    \ baseline['cubeletImage']\n    ni, network = next((i, x) for i, x in enumerate(containers)\
+    \ if x['name'] == 'network-agent')\n    assert network['image'] in {OLD, NEW}\n\
+    \    return oi, ci, ni\n\n\ndef plan(pod, baseline):\n    oi, ci, ni = inspect(pod,\
+    \ baseline)\n    assert hashlib.sha256(canonical(pod['spec']).encode()).hexdigest()\
+    \ == baseline['podSpecSHA256']\n    network = next(x for x in pod['status']['containerStatuses']\
+    \ if x['name'] == 'network-agent')\n    assert network['containerID'] == baseline['networkContainerID']\
+    \ and network['imageID'] == OLD\n    assert pod['spec']['containers'][ni]['image']\
+    \ == OLD\n    pairs = [('/metadata/uid', baseline['podUID']), ('/metadata/resourceVersion',\
+    \ pod['metadata']['resourceVersion']),\n        (f'/metadata/ownerReferences/{oi}/uid',\
+    \ baseline['ownerUID']),\n        (f'/metadata/ownerReferences/{oi}/kind', 'DaemonSet'),\
+    \ (f'/metadata/ownerReferences/{oi}/name', 'cube-recovery-node'),\n        (f'/status/containerStatuses/{ci}/containerID',\
+    \ baseline['cubeletID']),\n        (f'/status/containerStatuses/{ci}/restartCount',\
+    \ baseline['cubeletRestarts']),\n        (f'/spec/containers/{ni}/name', 'network-agent'),\
+    \ (f'/spec/containers/{ni}/image', OLD)]\n    return [{'op': 'test', 'path': key,\
+    \ 'value': value} for key, value in pairs] + [{'op': 'replace', 'path': f'/spec/containers/{ni}/image',\
+    \ 'value': NEW}]\n\n\ndef transition(api, state, phase, extra=None):\n    data\
+    \ = {**state['data'], **(extra or {}), 'phase': phase}\n    patch = [{'op': 'test',\
+    \ 'path': '/metadata/resourceVersion', 'value': state['metadata']['resourceVersion']},\n\
+    \        {'op': 'test', 'path': '/data', 'value': state['data']}, {'op': 'replace',\
+    \ 'path': '/data', 'value': data}]\n    result = api.call('configmaps', STATE,\
+    \ patch)\n    assert result['data'] == data\n    return result\n\n\ndef observe(api,\
+    \ baseline, spec_sha):\n    deadline = time.monotonic() + 100\n    while True:\n\
+    \        pod = api.call('pods', POD)\n        _, _, ni = inspect(pod, baseline)\n\
+    \        if pod['spec']['containers'][ni]['image'] == OLD:\n            assert\
+    \ hashlib.sha256(canonical(pod['spec']).encode()).hexdigest() == baseline['podSpecSHA256']\n\
+    \            assert time.monotonic() < deadline, 'unknown application: old image\
+    \ remains; never redispatch'\n            time.sleep(2)\n            continue\n\
+    \        assert hashlib.sha256(canonical(pod['spec']).encode()).hexdigest() ==\
+    \ spec_sha\n        network = next(x for x in pod['status']['containerStatuses']\
+    \ if x['name'] == 'network-agent')\n        if (network.get('ready') and network.get('containerID')\
+    \ and network['containerID'] != baseline['networkContainerID']\n             \
+    \   and network.get('imageID') == NEW and 'running' in network.get('state', {})):\n\
+    \            return\n        assert time.monotonic() < deadline, 'new network-agent\
+    \ health remains unverified'\n        time.sleep(2)\n\n\ndef run(api):\n    state\
+    \ = api.call('configmaps', STATE)\n    baseline = json.loads(state['data']['baseline'])\n\
+    \    assert set(baseline) == {'podUID', 'ownerUID', 'cubeletID', 'cubeletRestarts',\
+    \ 'cubeletImage', 'podSpecSHA256', 'networkContainerID'}\n    assert all(baseline[x]\
+    \ for x in baseline if x != 'cubeletRestarts') and type(baseline['cubeletRestarts'])\
+    \ is int and baseline['cubeletRestarts'] >= 0\n    phase = state['data']['phase']\n\
+    \    assert phase in {'pending', 'intent', 'applying', 'completed'}\n    if phase\
+    \ != 'pending':\n        assert state['data']['targetImage'] == NEW\n        observe(api,\
+    \ baseline, state['data']['specSHA256'])\n        if phase != 'completed':\n \
+    \           transition(api, state, 'completed')\n        return\n    before =\
+    \ api.call('pods', POD)\n    patch = plan(before, baseline)\n    preview = api.call('pods',\
+    \ POD, patch, dry=True)\n    inspect(preview, baseline)\n    expected = json.loads(canonical(before['spec']))\n\
+    \    expected['containers'][inspect(before, baseline)[2]]['image'] = NEW\n   \
+    \ assert preview['spec'] == expected, 'dry-run changed fields outside network-agent\
+    \ image'\n    state = transition(api, state, 'intent', {'targetImage': NEW, 'patch':\
+    \ canonical(patch),\n        'patchSHA256': hashlib.sha256(canonical(patch).encode()).hexdigest(),\n\
+    \        'specSHA256': hashlib.sha256(canonical(expected).encode()).hexdigest()})\n\
+    \    state = transition(api, state, 'applying')\n    try:\n        applied = api.call('pods',\
+    \ POD, patch)\n    except Exception:\n        # Even with Job retries disabled,\
+    \ a lost response gets one bounded\n        # read-only reconciliation here. Never\
+    \ issue a second Pod patch.\n        observe(api, baseline, state['data']['specSHA256'])\n\
+    \    else:\n        assert applied['spec'] == expected\n    observe(api, baseline,\
+    \ state['data']['specSHA256'])\n    transition(api, state, 'completed')\n\n\n\
+    if __name__ == '__main__':\n    run(API())\n    print('exact network-agent image\
+    \ ready; Pod and Cubelet identities preserved')\n"
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: cube-network-agent-activation-1a166319
+  namespace: cube-trial
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 180
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: cube-network-agent-activation
+    spec:
+      serviceAccountName: cube-network-agent-activation
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: activate
+        image: python:3.13-alpine@sha256:540c7d91f98ff6880174c40e99067bf5941eb54d818a7a5e094d188b196a934d
+        imagePullPolicy: IfNotPresent
+        command:
+        - python3
+        - -B
+        - /activation/activate.py
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 25m
+            memory: 32Mi
+          limits:
+            cpu: 250m
+            memory: 96Mi
+        volumeMounts:
+        - name: code
+          mountPath: /activation
+          readOnly: true
+      volumes:
+      - name: code
+        configMap:
+          name: cube-network-agent-activation-code-1a166319
+          defaultMode: 292

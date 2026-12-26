@@ -1,0 +1,62 @@
+# Rendered from strata-silica/storage-gitops@d8a29030dbf78d83a3898006516cf4a922d0fdca (#235)
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: workload-inputs-fixture-v1
+  namespace: storage-fabric
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        app: workload-inputs-fixture
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: seed
+        image: docker.io/library/python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+        command:
+        - python
+        - -I
+        - -B
+        - -c
+        args:
+        - |
+          import os
+          os.chdir("/fixture")
+          if os.listdir():
+              raise SystemExit("fixture must be empty")
+          with os.fdopen(os.open("v1", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444), "wb") as obj:
+              obj.write(b'{"fixture":"re8ch-v1"}\n')
+              obj.flush()
+              os.fsync(obj.fileno())
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: fixture
+          mountPath: /fixture
+      volumes:
+      - name: fixture
+        persistentVolumeClaim:
+          claimName: workload-inputs-fixture

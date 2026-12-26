@@ -232,6 +232,11 @@
       "type": "governed-by"
     },
     {
+      "from": "gitops:storage",
+      "to": "service-backend-context",
+      "type": "governed-by"
+    },
+    {
       "from": "headlamp-advanced-fabric",
       "to": "service-backend-context",
       "type": "context-provided-by"
@@ -308,6 +313,11 @@
     },
     {
       "from": "observable-website",
+      "to": "service-backend-context",
+      "type": "context-provided-by"
+    },
+    {
+      "from": "penrose",
       "to": "service-backend-context",
       "type": "context-provided-by"
     },
@@ -458,8 +468,7 @@
       "catalog": "2woodblog",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/2woodblog/modules/2woodblog/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/2woodblog/modules/2woodblog/module.yaml",
       "id": "2woodblog",
@@ -471,8 +480,7 @@
       "catalog": "platform",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/platform/modules/advanced-fabric/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/platform/modules/advanced-fabric/module.yaml",
       "id": "advanced-fabric",
@@ -484,8 +492,7 @@
       "catalog": "aesthete",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/aesthete/modules/aesthete/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/aesthete/modules/aesthete/module.yaml",
       "id": "aesthete",
@@ -497,8 +504,7 @@
       "catalog": "platform",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/platform/modules/among-clusters/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/platform/modules/among-clusters/module.yaml",
       "id": "among-clusters",
@@ -510,8 +516,7 @@
       "catalog": "anycam",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/anycam/modules/anycam/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/anycam/modules/anycam/module.yaml",
       "id": "anycam",
@@ -523,8 +528,7 @@
       "catalog": "anycam",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/anycam/modules/anycam-backend/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/anycam/modules/anycam-backend/module.yaml",
       "id": "anycam-backend",
@@ -536,8 +540,7 @@
       "catalog": "anycam",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/anycam/modules/anycam-ios/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/anycam/modules/anycam-ios/module.yaml",
       "id": "anycam-ios",
@@ -549,8 +552,7 @@
       "catalog": "anycam",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/anycam/modules/anycam-website/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/anycam/modules/anycam-website/module.yaml",
       "id": "anycam-website",
@@ -562,8 +564,7 @@
       "catalog": "anysiteonearth",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/anysiteonearth/modules/anysiteonearth/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/anysiteonearth/modules/anysiteonearth/module.yaml",
       "id": "anysiteonearth",
@@ -575,8 +576,7 @@
       "catalog": "anysiteonearth",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/anysiteonearth/modules/anysiteonearth-website/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/anysiteonearth/modules/anysiteonearth-website/module.yaml",
       "id": "anysiteonearth-website",
@@ -588,8 +588,7 @@
       "catalog": "artchais",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/artchais/modules/artchais-microservices/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/artchais/modules/artchais-microservices/module.yaml",
       "id": "artchais-microservices",
@@ -601,8 +600,7 @@
       "catalog": "artchais",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/artchais/modules/artchais-web/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/artchais/modules/artchais-web/module.yaml",
       "id": "artchais-web",
@@ -614,8 +612,7 @@
       "catalog": "artchais",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/artchais/modules/arthandler-artchais-web/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/artchais/modules/arthandler-artchais-web/module.yaml",
       "id": "arthandler-artchais-web",
@@ -627,8 +624,7 @@
       "catalog": "artchais",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/artchais/modules/arthandler-gallery-robot/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/artchais/modules/arthandler-gallery-robot/module.yaml",
       "id": "arthandler-gallery-robot",
@@ -640,8 +636,7 @@
       "catalog": "baozou-ppt-studio",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/baozou-ppt-studio/modules/baozou-ppt-studio/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/baozou-ppt-studio/modules/baozou-ppt-studio/module.yaml",
       "id": "baozou-ppt-studio",
@@ -653,8 +648,7 @@
       "catalog": "platform",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/platform/modules/bifurcate/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/platform/modules/bifurcate/module.yaml",
       "id": "bifurcate",
@@ -666,8 +660,7 @@
       "catalog": "platform",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/platform/modules/brand-assets/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/platform/modules/brand-assets/module.yaml",
       "id": "brand-assets",
@@ -679,8 +672,7 @@
       "catalog": "career-ops",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/career-ops/modules/career-ops/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/career-ops/modules/career-ops/module.yaml",
       "id": "career-ops",
@@ -692,8 +684,7 @@
       "catalog": "platform",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/platform/modules/catalog/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/platform/modules/catalog/module.yaml",
       "id": "catalog",
@@ -705,8 +696,7 @@
       "catalog": "platform",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/platform/modules/cloud-functions/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/platform/modules/cloud-functions/module.yaml",
       "id": "cloud-functions",
@@ -718,8 +708,7 @@
       "catalog": "platform",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/platform/modules/cluster-website/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/platform/modules/cluster-website/module.yaml",
       "id": "cluster-website",
@@ -731,8 +720,7 @@
       "catalog": "platform",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/platform/modules/codex-admin-plugins/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/platform/modules/codex-admin-plugins/module.yaml",
       "id": "codex-admin-plugins",
@@ -744,8 +732,7 @@
       "catalog": "compocv",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/compocv/modules/compocv/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/compocv/modules/compocv/module.yaml",
       "id": "compocv",
@@ -757,8 +744,7 @@
       "catalog": "platform",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/platform/modules/connectool/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/platform/modules/connectool/module.yaml",
       "id": "connectool",
@@ -770,8 +756,7 @@
       "catalog": "baozou-ppt-studio",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/baozou-ppt-studio/modules/director-engines/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/baozou-ppt-studio/modules/director-engines/module.yaml",
       "id": "director-engines",
@@ -783,8 +768,7 @@
       "catalog": "farseer",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/farseer/modules/farseer/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/farseer/modules/farseer/module.yaml",
       "id": "farseer",
@@ -796,8 +780,7 @@
       "catalog": "garageband",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/garageband/modules/garageband-mcp/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/garageband/modules/garageband-mcp/module.yaml",
       "id": "garageband-mcp",
@@ -809,14 +792,13 @@
       "catalog": "garageband",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/garageband/modules/garageband-mcp-site/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/garageband/modules/garageband-mcp-site/module.yaml",
       "id": "garageband-mcp-site",
       "kind": "module",
       "projectType": "web",
-      "repository": "https://github.com/re8ch/garageband-mcp-site.git"
+      "repository": "https://github.com/garageband-mcp/garageband-mcp-site.git"
     },
     {
       "authority": false,
@@ -861,43 +843,55 @@
       "role": "Human navigation and rendered context summaries."
     },
     {
-      "controllerNamespace": "flux-agent-system",
-      "declaration": "operations/flux-federation/authority.yaml",
+      "declaration": "operations/delivery/authority.yaml",
       "domain": "agent-runtime",
+      "environment": "release-executor-agent-runtime",
       "id": "gitops:agent-runtime",
       "kind": "gitops-repository",
-      "repository": "ssh://git@ssh.github.com:443/8iops/agent-gitops.git"
+      "repository": "https://github.com/8iops/agent-gitops",
+      "workflow": ".github/workflows/static-release.yml"
     },
     {
-      "controllerNamespace": "flux-identity-system",
-      "declaration": "operations/flux-federation/authority.yaml",
+      "declaration": "operations/delivery/authority.yaml",
       "domain": "identity-access",
+      "environment": "release-executor-identity-access",
       "id": "gitops:identity-access",
       "kind": "gitops-repository",
-      "repository": "ssh://git@ssh.github.com:443/re8ch/identity-gitops.git"
+      "repository": "https://github.com/biziops/identity-gitops",
+      "workflow": ".github/workflows/static-release.yml"
     },
     {
-      "controllerNamespace": "flux-network-system",
-      "declaration": "operations/flux-federation/authority.yaml",
+      "declaration": "operations/delivery/authority.yaml",
       "domain": "networking",
+      "environment": "release-executor-networking",
       "id": "gitops:networking",
       "kind": "gitops-repository",
-      "repository": "https://github.com/pillars-infra/network-gitops"
+      "repository": "https://github.com/pillars-infra/network-gitops",
+      "workflow": ".github/workflows/static-release.yml"
     },
     {
-      "controllerNamespace": "flux-observability-system",
-      "declaration": "operations/flux-federation/authority.yaml",
+      "declaration": "operations/delivery/authority.yaml",
       "domain": "observability-metering",
+      "environment": "release-executor-observability-metering",
       "id": "gitops:observability-metering",
       "kind": "gitops-repository",
-      "repository": "ssh://git@ssh.github.com:443/siren-observer/observability-gitops.git"
+      "repository": "https://github.com/siren-observer/observability-gitops",
+      "workflow": ".github/workflows/static-release.yml"
+    },
+    {
+      "declaration": "operations/delivery/authority.yaml",
+      "domain": "storage",
+      "environment": "release-executor-ceph-infra",
+      "id": "gitops:storage",
+      "kind": "gitops-repository",
+      "repository": "https://github.com/strata-silica/storage-gitops",
+      "workflow": ".github/workflows/ceph-static-release.yml"
     },
     {
       "catalog": "platform",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/platform/modules/headlamp-advanced-fabric/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/platform/modules/headlamp-advanced-fabric/module.yaml",
       "id": "headlamp-advanced-fabric",
@@ -909,8 +903,7 @@
       "catalog": "platform",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/platform/modules/headlamp-birfucate/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/platform/modules/headlamp-birfucate/module.yaml",
       "id": "headlamp-birfucate",
@@ -922,8 +915,7 @@
       "catalog": "platform",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/platform/modules/image-website/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/platform/modules/image-website/module.yaml",
       "id": "image-website",
@@ -935,8 +927,7 @@
       "catalog": "jjklive",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/jjklive/modules/jjklive/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/jjklive/modules/jjklive/module.yaml",
       "id": "jjklive",
@@ -948,8 +939,7 @@
       "catalog": "ledger",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/ledger/modules/ledger/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/ledger/modules/ledger/module.yaml",
       "id": "ledger",
@@ -961,8 +951,7 @@
       "catalog": "ledger",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/ledger/modules/ledger-dashboard/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/ledger/modules/ledger-dashboard/module.yaml",
       "id": "ledger-dashboard",
@@ -974,8 +963,7 @@
       "catalog": "ledger",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/ledger/modules/ledger-site/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/ledger/modules/ledger-site/module.yaml",
       "id": "ledger-site",
@@ -987,8 +975,7 @@
       "catalog": "platform",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/platform/modules/mcp-registry/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/platform/modules/mcp-registry/module.yaml",
       "id": "mcp-registry",
@@ -1000,8 +987,7 @@
       "catalog": "platform",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/platform/modules/mihomos-cluster/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/platform/modules/mihomos-cluster/module.yaml",
       "id": "mihomos-cluster",
@@ -1013,8 +999,7 @@
       "catalog": "motor-muscle-sim",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/motor-muscle-sim/modules/motor-muscle-sim/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/motor-muscle-sim/modules/motor-muscle-sim/module.yaml",
       "id": "motor-muscle-sim",
@@ -1026,8 +1011,7 @@
       "catalog": "network-decomplexer",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/network-decomplexer/modules/netbird-core/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/network-decomplexer/modules/netbird-core/module.yaml",
       "id": "netbird-core",
@@ -1039,8 +1023,7 @@
       "catalog": "network-decomplexer",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/network-decomplexer/modules/network-decomplexer-ios/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/network-decomplexer/modules/network-decomplexer-ios/module.yaml",
       "id": "network-decomplexer-ios",
@@ -1052,8 +1035,7 @@
       "catalog": "platform",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/platform/modules/observable-website/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/platform/modules/observable-website/module.yaml",
       "id": "observable-website",
@@ -1062,11 +1044,22 @@
       "repository": "https://github.com/re8ch-observability/observable-website.git"
     },
     {
+      "catalog": "platform",
+      "context": [
+        "AGENTS.md",
+        "catalogs/_shared/backend-platform-context.md"
+      ],
+      "declaration": "catalogs/platform/modules/penrose/module.yaml",
+      "id": "penrose",
+      "kind": "module",
+      "projectType": "kubernetes-controller",
+      "repository": "https://github.com/siren-observer/penrose.git"
+    },
+    {
       "catalog": "phonaid",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/phonaid/modules/phonaid-android/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/phonaid/modules/phonaid-android/module.yaml",
       "id": "phonaid-android",
@@ -1078,8 +1071,7 @@
       "catalog": "phonaid",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/phonaid/modules/phonaid-service/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/phonaid/modules/phonaid-service/module.yaml",
       "id": "phonaid-service",
@@ -1091,8 +1083,7 @@
       "catalog": "phonaid",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/phonaid/modules/phonaid-website/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/phonaid/modules/phonaid-website/module.yaml",
       "id": "phonaid-website",
@@ -1104,8 +1095,7 @@
       "catalog": "artchais",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/artchais/modules/product-assets/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/artchais/modules/product-assets/module.yaml",
       "id": "product-assets",
@@ -1117,8 +1107,7 @@
       "catalog": "artchais",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/artchais/modules/product-prd/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/artchais/modules/product-prd/module.yaml",
       "id": "product-prd",
@@ -1130,8 +1119,7 @@
       "catalog": "platform",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/platform/modules/product-public-data/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/platform/modules/product-public-data/module.yaml",
       "id": "product-public-data",
@@ -1143,8 +1131,7 @@
       "catalog": "qianwen",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/qianwen/modules/qianwen-app/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/qianwen/modules/qianwen-app/module.yaml",
       "id": "qianwen-app",
@@ -1156,8 +1143,7 @@
       "catalog": "qianwen",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/qianwen/modules/qianwen-brand/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/qianwen/modules/qianwen-brand/module.yaml",
       "id": "qianwen-brand",
@@ -1169,8 +1155,7 @@
       "catalog": "qianwen",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/qianwen/modules/qianwen-capture-helper/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/qianwen/modules/qianwen-capture-helper/module.yaml",
       "id": "qianwen-capture-helper",
@@ -1182,8 +1167,7 @@
       "catalog": "qianwen",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/qianwen/modules/qianwen-extension/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/qianwen/modules/qianwen-extension/module.yaml",
       "id": "qianwen-extension",
@@ -1195,8 +1179,7 @@
       "catalog": "qianwen",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/qianwen/modules/qianwen-ios/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/qianwen/modules/qianwen-ios/module.yaml",
       "id": "qianwen-ios",
@@ -1208,8 +1191,7 @@
       "catalog": "qianwen",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/qianwen/modules/qianwen-web/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/qianwen/modules/qianwen-web/module.yaml",
       "id": "qianwen-web",
@@ -1221,8 +1203,7 @@
       "catalog": "qianwen",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/qianwen/modules/qianwen-wechat/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/qianwen/modules/qianwen-wechat/module.yaml",
       "id": "qianwen-wechat",
@@ -1234,8 +1215,7 @@
       "catalog": "platform",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/platform/modules/re8ch-core/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/platform/modules/re8ch-core/module.yaml",
       "id": "re8ch-core",
@@ -1247,8 +1227,7 @@
       "catalog": "platform",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/platform/modules/registry-product-site/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/platform/modules/registry-product-site/module.yaml",
       "id": "registry-product-site",
@@ -1260,8 +1239,7 @@
       "catalog": "platform",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/platform/modules/service-backend/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/platform/modules/service-backend/module.yaml",
       "id": "service-backend",
@@ -1278,8 +1256,7 @@
       "catalog": "space-mining-stage",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/space-mining-stage/modules/space-mining-stage/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/space-mining-stage/modules/space-mining-stage/module.yaml",
       "id": "space-mining-stage",
@@ -1291,8 +1268,7 @@
       "catalog": "thiking-machine",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/thiking-machine/modules/thiking-machine/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/thiking-machine/modules/thiking-machine/module.yaml",
       "id": "thiking-machine",
@@ -1304,8 +1280,7 @@
       "catalog": "platform",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/platform/modules/tool-distribution/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/platform/modules/tool-distribution/module.yaml",
       "id": "tool-distribution",
@@ -1317,8 +1292,7 @@
       "catalog": "platform",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/platform/modules/user-hub/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/platform/modules/user-hub/module.yaml",
       "id": "user-hub",
@@ -1330,8 +1304,7 @@
       "catalog": "aesthete",
       "context": [
         "AGENTS.md",
-        "catalogs/_shared/backend-platform-context.md",
-        "catalogs/aesthete/modules/z-anatomy-models/MEMORY.md"
+        "catalogs/_shared/backend-platform-context.md"
       ],
       "declaration": "catalogs/aesthete/modules/z-anatomy-models/module.yaml",
       "id": "z-anatomy-models",
@@ -1340,5 +1313,5 @@
       "repository": "https://github.com/Z-Anatomy/Models-of-human-anatomy.git"
     }
   ],
-  "sourceSha256": "f5689a7df9c1d5a3978e67c521324d039a80bced31c529979810b4a759809fb9"
+  "sourceSha256": "6eeded17a3b918a32a0607a883b37d84ca4dcdedc848e059afcf8cdcc0396a8b"
 }

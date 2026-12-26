@@ -1,0 +1,41 @@
+# Rendered from strata-silica/storage-gitops@d8a29030dbf78d83a3898006516cf4a922d0fdca (#235)
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: workload-inputs-reader
+  namespace: storage-fabric
+spec:
+  secretName: workload-inputs-reader-tls
+  dnsNames:
+  - workload-inputs-reader.service.re8ch.com
+  issuerRef:
+    kind: ClusterIssuer
+    name: re8ch-service-dns01
+  privateKey:
+    rotationPolicy: Always
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: workload-inputs-fixture
+  namespace: storage-fabric
+spec:
+  storageClassName: cephfs-r640
+  accessModes:
+  - ReadWriteMany
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: workload-inputs-fixture
+  namespace: storage-fabric
+spec:
+  podSelector:
+    matchLabels:
+      app: workload-inputs-fixture
+  policyTypes:
+  - Ingress
+  - Egress

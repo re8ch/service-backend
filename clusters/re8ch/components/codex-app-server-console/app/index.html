@@ -193,6 +193,17 @@
 
       <div id="error" class="error-banner"></div>
 
+      <section id="hive" class="rpc-panel" hidden>
+        <h2>Hive · 授权会话</h2>
+        <label>会话 <select class="select" id="thread"></select></label>
+        <button class="button" id="observe">查看最近轮次</button>
+        <button class="button" id="interrupt" hidden>中断当前轮次</button>
+        <div id="compose" hidden>
+          <textarea class="input" id="message" aria-label="会话消息" maxlength="8192" placeholder="使用当前登录身份署名"></textarea>
+          <button class="button" id="submitMessage"></button>
+        </div>
+        <pre class="rpc-result" aria-live="polite" id="turns"></pre>
+      </section>
       <div id="fleetView">
       <section class="metrics" aria-label="实例摘要">
         <div class="metric"><div class="metric-label">App Servers</div><div class="metric-value" id="mTotal">—</div></div>
@@ -301,12 +312,50 @@
       if (!response.ok) { const error = new Error(data.error || '请求失败'); error.status = response.status; error.data = data; throw error; }
       return data;
     }
+    function setupHive(threads) {
+      const select = $('thread');
+      select.replaceChildren(...threads.map(t => new Option(t.id, t.id)));
+      $('hive').hidden = false;
+      let active;
+      async function request(action) {
+        const threadId = select.value;
+        if (action === 'interrupt' && !confirm('确认中断 ' + threadId + ' 当前轮次？')) return;
+        $('interrupt').hidden = $('compose').hidden = true;
+        select.disabled = $('observe').disabled = true;
+        $('turns').textContent = '请求中…';
+        try {
+          const result = await api('/api/hive/thread', {method:'POST',
+            body: JSON.stringify({threadId, action, turnId: active,
+              text: ['send','steer'].includes(action) ? $('message').value : undefined})});
+          if (result.requested) {
+            $('message').value = '';
+            $('turns').textContent = '已提交，请刷新核实。';
+            return;
+          }
+          active = result.active;
+          const actions = threads[select.selectedIndex].actions;
+          $('interrupt').hidden = !(active && actions.includes('interrupt'));
+          $('compose').hidden = !actions.includes(active ? 'steer' : 'send');
+          $('submitMessage').textContent = active ? '追加当前轮次指令' : '发送并开始新轮次';
+          $('turns').textContent = result.turns.map(t => [t.status + '  ' + t.id,
+            ...(t.messages || []).map(m => m.role + ' · ' + m.text)].join('\n')).join('\n\n') || '暂无轮次';
+        } catch (e) { $('turns').textContent = e.message; }
+        finally { select.disabled = $('observe').disabled = false; }
+      }
+      select.onchange = () => { $('message').value = ''; return request('observe'); };
+      $('observe').onclick = () => request('observe');
+      $('submitMessage').onclick = () => request(active ? 'steer' : 'send');
+      $('interrupt').onclick = () => request('interrupt');
+      request('observe');
+    }
     async function authenticate() {
       try {
         const data = await api('/api/auth');
         $('identity').textContent = (data.identity.name || data.identity.email || '') + (data.scope === 'operator' ? ' · 全局视图' : ' · 我的实例');
         $('login').style.display = 'none';
         $('app').hidden = false;
+        $('controlTab').hidden = data.scope !== 'operator';
+        if (data.threads?.length) setupHive(data.threads);
         await refresh();
         state.timer = setInterval(refresh, 10000);
       } catch (error) {

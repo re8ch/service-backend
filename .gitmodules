@@ -76,7 +76,7 @@
 	branch = main
 [submodule "garageband/garageband-mcp-site"]
 	path = catalogs/garageband/modules/garageband-mcp-site/source
-	url = https://github.com/re8ch/garageband-mcp-site.git
+	url = https://github.com/garageband-mcp/garageband-mcp-site.git
 	branch = main
 [submodule "garageband/garageband-mcp"]
 	path = catalogs/garageband/modules/garageband-mcp/source
@@ -240,4 +240,8 @@
 [submodule "platform/bifurcate"]
 	path = catalogs/platform/modules/bifurcate/source
 	url = https://github.com/bifurcate-systems/bifurcate.git
+	branch = main
+[submodule "platform/penrose"]
+	path = catalogs/platform/modules/penrose/source
+	url = https://github.com/siren-observer/penrose.git
 	branch = main

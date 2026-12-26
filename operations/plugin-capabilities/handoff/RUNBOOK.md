@@ -97,7 +97,7 @@ Deployment：`ai-operations/re8ch-cloud-platform`，2/2 Ready，`maxSurge=1,maxU
 2. native 可用时查看 Deployment、带 label 的 Pod、对应 Pod events、Service/EndpointSlice；只查所需字段，不 dump Secret、环境或 kubeconfig。
 3. 区分 identity 503、catalog 模块发现失败、Service connection refused、Pod 拉取／调度／启动失败。观察超时不等于后台操作失败。
 4. 若平台诊断路径失效，用户已授权使用 A/B/Mubao 控制面 SSH 排障。先从当前 inventory/SSH 配置确认目标和控制面健康；不猜别名、不导出凭据、不绕过授权去借用其他用户连接。
-5. 配置修复走专用工作树、签名提交、绿色 CI、PR 和 Flux；不因已获 SSH 授权而绕过 GitOps。仅修复有证据支持的故障，不重启整个控制面。
+5. 配置修复走专用工作树、签名提交、绿色 CI、PR 和 bounded Cloud SSA；不因已获 SSH 授权而绕过 GitHub desired state。仅修复有证据支持的故障，不重启整个控制面。
 
 ## 5. 同事如何实现 683 条缺口
 
@@ -142,7 +142,7 @@ R640 公网改动前必须读 `operations/network/manifests/network/public-mesh/
 - `operations/cloud-platform/server.py`、`plugin_capabilities.py`、`plugin-operation-tools.json`：原生工具、Schema 绑定、生成读取工具；`plugin_http_conformance.py` / `plugin_http_transport.py`：真实有限 GET HTTP 检查。
 - `operations/plugin-capabilities/openapi/`、`native-operation-matrix.json`、`mihomos-native-surfaces.json`：原生契约；`generate.py`、`verify.py`、`registry.json` / `registry.runtime.json`：生成与发布。
 - `operations/plugin-capabilities/api-acceptance/`：55 个 cases、raw-envelope verifier、认证主机注入式 runner.cjs；`stagehand/`：管理面目录测试。
-- `platform/cloud-platform/runtime.yaml`：native 部署；`clusters/re8ch/domain-sources/platform-cloud-platform.yaml` 和 `releases/platform-cloud-platform.yaml`：OCI 晋级。
+- `platform/cloud-platform/runtime.yaml`：native 部署。
 - `operations/cloud-platform/anatomy-operation-authority.json` 与 `clusters/re8ch/charts/runtime-anatomy/files/controller.py`：写操作语义审查。
 
 开始工作先运行 doctor，并读取 `operations/workspace-controller/GITOPS-WORKTREE-POLICY.md`。`/Volumes/A1/service-backend` 是只读 main anchor；从当前 github/main 创建任务工作树，一事一分支。不要修改其他人的工作树；产品源在独立仓库，GitLab 为历史只读。
@@ -173,6 +173,6 @@ Python 依赖包括 PyYAML、jsonschema、pytest、Schemathesis 4.29.1；本机�
 5. **清理与工作树**：临时 RuntimeDiff 已确认删除；本次 GET 无新增资源。#1367/#1372 任务工作树已归档并删除。旧 #1369/#1371 工作树可能仍在 `/Volumes/A1/worktrees/cloud-platform-rollout-availability`、`plugin-api-acceptance-cases`，必须检查 dirty 状态、归档后再移除，不能盲删。
 
 管理面目录：
-https://tools.re8ch.com/catalog/com.re8ch/cluster-plugin-operations/0.1.0?registryName=approved
+https://tools.re8ch.com/catalog/com.re8ch/re8ch/1.0.0?registryName=approved
 
 每批交付必须分别给出注册、部署可用、HTTP 合约、业务语义、UI 语义、清理状态。所需项全部通过且无残留才算该批完成。鉴权错误、无样本、缺配置、控制器不支持都应显式记录，不允许用空测试、CLI 成功或目录存在替代验收。

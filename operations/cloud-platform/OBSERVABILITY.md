@@ -7,7 +7,7 @@ same small `re8ch_observability.py` module into `/app`. Cloud uses the existing
 `tenant-release.yml` AI-operations image flow. Neither server is hot-reloaded
 from a ConfigMap. Updating source or publishing an image is not runtime evidence.
 
-The runtime reads `SENTRY_DSN` only from its environment. Set `SENTRY_RELEASE` to
+Production control-plane deployments must omit `SENTRY_DSN`. Siren collects the existing metrics and structured logs. The two legacy labels below identify builds independently of the SDK. Set `SENTRY_RELEASE` to
 `re8ch-cloud-platform@<exact-source-SHA>` or `tenant-control@<exact-source-SHA>` and
 `SENTRY_ENVIRONMENT` to the reviewed environment. No management API credential
 belongs in a runtime image, Pod, SDK configuration or test. An unset DSN disables
@@ -17,7 +17,7 @@ status, and Metrics remain available independently.
 Request isolation begins before authentication. Supported incoming correlation
 is only a nonzero hexadecimal `sentry-trace` and an opaque `op_<32hex>` or
 `op_<UUID>` operation ID. Arbitrary baggage and metadata are never passed to the
-SDK. Every request samples its trace and errors at 100%, even if its parent was
+SDK. Only when explicitly enabled in SDK tests, every request samples its trace and errors at 100%, even if its parent was
 unsampled. Technical health checks and Metrics scrapes are excluded from business
 RED and transactions. No request flush or business retry is added.
 

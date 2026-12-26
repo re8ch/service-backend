@@ -22,8 +22,8 @@ def test_identity_egress_is_ha_digest_pinned_and_gates_google_discovery():
     assert "@sha256:" in container["image"]
     assert container["securityContext"]["allowPrivilegeEscalation"] is False
     assert deployment["spec"]["template"]["spec"]["automountServiceAccountToken"] is False
-    assert deployment["spec"]["template"]["spec"]["hostNetwork"] is True
-    assert deployment["spec"]["template"]["spec"]["dnsPolicy"] == "Default"
+    assert deployment["spec"]["template"]["spec"]["hostNetwork"] is False
+    assert deployment["spec"]["template"]["spec"]["dnsPolicy"] == "ClusterFirst"
     init = deployment["spec"]["template"]["spec"]["initContainers"][0]
     assert init["env"][0]["name"] == "POD_IP"
     assert init["env"][0]["valueFrom"]["fieldRef"]["fieldPath"] == "status.podIP"
@@ -34,9 +34,17 @@ def test_identity_egress_is_ha_digest_pinned_and_gates_google_discovery():
     assert container["args"][:2] == ["-d", "/var/lib/mihomo"]
     assert any(volume["name"] == "state" and "emptyDir" in volume for volume in deployment["spec"]["template"]["spec"]["volumes"])
     affinity = deployment["spec"]["template"]["spec"]["affinity"]
-    assert "requiredDuringSchedulingIgnoredDuringExecution" in affinity["podAntiAffinity"]
+    preferred = affinity["podAntiAffinity"]["preferredDuringSchedulingIgnoredDuringExecution"]
+    assert preferred == [{
+        "weight": 100,
+        "podAffinityTerm": {
+            "topologyKey": "kubernetes.io/hostname",
+            "labelSelector": {"matchLabels": {"app.kubernetes.io/name": "identity-egress"}},
+        },
+    }]
     nodes = affinity["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"][0]["matchExpressions"][0]["values"]
     assert nodes == ["overseas-kl", "overseas-la", "r640"]
+    assert all("hostPort" not in port for port in container["ports"])
     assert "api.github.com" in container["readinessProbe"]["httpGet"]["path"]
     assert service["spec"]["internalTrafficPolicy"] == "Cluster"
     assert "clusterIP" not in service["spec"]
@@ -47,6 +55,13 @@ def test_identity_egress_is_ha_digest_pinned_and_gates_google_discovery():
     assert gitops_service["spec"]["internalTrafficPolicy"] == "Cluster"
     assert "clusterIP" not in gitops_service["spec"]
     assert "trafficDistribution" not in gitops_service["spec"]
+    headless_service = next(
+        item for item in docs
+        if item["kind"] == "Service"
+        and item["metadata"]["name"] == "identity-egress-gitops-headless")
+    assert headless_service["spec"]["clusterIP"] == "None"
+    assert headless_service["spec"]["selector"] == {
+        "app.kubernetes.io/name": "identity-egress"}
     local_service = next(
         item for item in docs
         if item["kind"] == "Service" and item["metadata"]["name"] == "identity-egress-control-plane")
@@ -84,6 +99,19 @@ def test_identity_egress_is_restricted_to_declared_identity_consumers():
         "podSelector": {
             "matchLabels": {"app.kubernetes.io/name": "api-conformance-controller"}},
     }
+    agent_town_policy = next(
+        item for item in docs
+        if item["kind"] == "NetworkPolicy"
+        and item["metadata"]["name"] == "identity-egress-agent-town")
+    agent_town_source = agent_town_policy["spec"]["ingress"][0]["from"][0]
+    assert agent_town_source == {
+        "namespaceSelector": {
+            "matchLabels": {"kubernetes.io/metadata.name": "tenant-infrastructure"}},
+        "podSelector": {
+            "matchLabels": {"app": "agent-federation-controller"}},
+    }
+    assert agent_town_policy["spec"]["ingress"][0]["ports"] == [
+        {"port": 17893, "protocol": "TCP"}]
 
 
 def test_identity_egress_is_reachable_from_the_cluster_root_overlay():

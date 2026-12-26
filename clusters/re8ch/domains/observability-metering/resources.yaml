@@ -672,20 +672,28 @@ metadata:
 apiVersion: v1
 data:
   orgs.json: |
-    {"orgs":[{"name":"RE8CH Platform","group":"re8ch:k8s-admins","role":"Admin"},{"name":"Qianwen","group":"re8ch:qwen-operators","role":"Viewer"},{"name":"Ledger","group":"re8ch:ledger-operators","role":"Viewer"},{"name":"Anycam","group":"re8ch:anycam-operators","role":"Viewer"},{"name":"Bench","group":"re8ch:bench-operators","role":"Viewer"},{"name":"Cardcat","group":"re8ch:cardcat-operators","role":"Viewer"}]}
+    {"orgs":[{"name":"RE8CH Platform","group":"re8ch:k8s-admins","role":"Admin"},{"name":"Qianwen","group":"re8ch:qwen-operators","role":"Viewer"},{"name":"Ledger","group":"re8ch:ledger-operators","role":"Viewer"},{"name":"Anycam","group":"re8ch:anycam-operators","role":"Viewer"},{"name":"Bench","group":"re8ch:bench-operators","role":"Viewer"},{"name":"Cardcat","group":"re8ch:cardcat-operators","role":"Viewer"}],"serverAdmins":["harry@re8ch.com"]}
   sync.py: |
-    import base64, json, os, urllib.error, urllib.request
+    import base64, json, os, urllib.error, urllib.parse, urllib.request
     endpoint = "http://re8ch-grafana.observability-system.svc.cluster.local:3000/api"
     auth = base64.b64encode((os.environ["GRAFANA_ADMIN_USER"] + ":" + os.environ["GRAFANA_ADMIN_PASSWORD"]).encode()).decode()
     headers = {"Authorization": "Basic " + auth, "Content-Type": "application/json"}
     def request(path, method="GET", body=None):
         data = json.dumps(body).encode() if body else None
         return urllib.request.urlopen(urllib.request.Request(endpoint + path, data=data, headers=headers, method=method), timeout=15)
+    contract = json.load(open("/contract/orgs.json"))
     existing = {item["name"] for item in json.load(request("/orgs"))}
-    for org in json.load(open("/contract/orgs.json"))["orgs"]:
+    for org in contract["orgs"]:
         if org["name"] not in existing:
             request("/orgs", "POST", {"name": org["name"]})
             print("created Grafana org", org["name"])
+    for login in contract["serverAdmins"]:
+      user = json.load(request("/users/lookup?loginOrEmail=" + urllib.parse.quote(login, safe="")))
+      if user.get("login") != login and user.get("email") != login:
+        raise RuntimeError("Grafana server-admin lookup returned a different identity")
+      if not user.get("isGrafanaAdmin", False):
+        request("/admin/users/%d/permissions" % user["id"], "PUT", {"isGrafanaAdmin": True})
+        print("promoted reviewed Grafana server admin", login)
 kind: ConfigMap
 metadata:
   labels:
@@ -2357,31 +2365,39 @@ spec:
         - name: GF_AUTH_GENERIC_OAUTH_ENABLED
           value: "true"
         - name: GF_AUTH_GENERIC_OAUTH_NAME
-          value: RE8CH Dex
+          value: RE8CH User Hub
         - name: GF_AUTH_GENERIC_OAUTH_CLIENT_ID
-          value: re8ch-grafana
+          valueFrom:
+            secretKeyRef:
+              key: client-id
+              name: grafana-pg-identity-oauth
+        - name: GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              key: client-secret
+              name: grafana-pg-identity-oauth
+        - name: GF_AUTH_GENERIC_OAUTH_AUTH_STYLE
+          value: InHeader
         - name: GF_AUTH_GENERIC_OAUTH_USE_PKCE
           value: "true"
         - name: GF_AUTH_GENERIC_OAUTH_SCOPES
-          value: openid profile email groups
+          value: openid profile email offline_access
         - name: GF_AUTH_GENERIC_OAUTH_AUTH_URL
-          value: https://dex.service.re8ch.com/auth
+          value: https://db-rw.re8ch.com/auth/v1/oauth/authorize
         - name: GF_AUTH_GENERIC_OAUTH_TOKEN_URL
-          value: https://dex.service.re8ch.com/token
+          value: https://db-rw.re8ch.com/auth/v1/oauth/token
         - name: GF_AUTH_GENERIC_OAUTH_API_URL
-          value: https://dex.service.re8ch.com/userinfo
+          value: https://db-rw.re8ch.com/auth/v1/oauth/userinfo
         - name: GF_AUTH_GENERIC_OAUTH_ALLOW_SIGN_UP
           value: "true"
-        - name: GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH
-          value: contains(groups[*], 're8ch:k8s-admins') && 'Admin' || 'Viewer'
-        - name: GF_AUTH_GENERIC_OAUTH_ORG_ATTRIBUTE_PATH
-          value: contains(groups[*], 're8ch:k8s-admins') && 'RE8CH Platform' || contains(groups[*],
-            're8ch:qwen-operators') && 'Qianwen' || contains(groups[*], 're8ch:ledger-operators')
-            && 'Ledger' || contains(groups[*], 're8ch:anycam-operators') && 'Anycam'
-            || contains(groups[*], 're8ch:bench-operators') && 'Bench' || contains(groups[*],
-            're8ch:cardcat-operators') && 'Cardcat' || 'NoAccess'
-        - name: GF_AUTH_GENERIC_OAUTH_ORG_MAPPING
-          value: RE8CH Platform:1:Admin,Qianwen:Qianwen:Viewer,Ledger:Ledger:Viewer,Anycam:Anycam:Viewer,Bench:Bench:Viewer,Cardcat:Cardcat:Viewer
+        - name: GF_AUTH_GENERIC_OAUTH_EMAIL_ATTRIBUTE_PATH
+          value: email
+        - name: GF_AUTH_GENERIC_OAUTH_LOGIN_ATTRIBUTE_PATH
+          value: email
+        - name: GF_AUTH_GENERIC_OAUTH_SKIP_ORG_ROLE_SYNC
+          value: "true"
+        - name: GF_AUTH_OAUTH_ALLOW_INSECURE_EMAIL_LOOKUP
+          value: "true"
         - name: GF_RENDERING_SERVER_URL
           value: http://re8ch-grafana-renderer.observability-system.svc.cluster.local:8081/render
         - name: GF_RENDERING_CALLBACK_URL
@@ -2836,6 +2852,15 @@ spec:
       backoffLimit: 0
       template:
         spec:
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values:
+                    - r640
           automountServiceAccountToken: false
           containers:
           - args:
@@ -2902,6 +2927,15 @@ spec:
       backoffLimit: 0
       template:
         spec:
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values:
+                    - r640
           automountServiceAccountToken: false
           containers:
           - args:
@@ -3546,6 +3580,18 @@ spec:
     remediation:
       retries: 3
   interval: 1m
+  postRenderers:
+  - kustomize:
+      patches:
+      - patch: |-
+          - op: replace
+            path: /spec/remoteUrl
+            value: https://catalog-runtime.service.re8ch.com/plugin/mcp
+        target:
+          group: toolhive.stacklok.dev
+          kind: MCPServerEntry
+          name: re8ch-catalog-runtime-backend
+          version: v1beta1
   releaseName: birfucate-metering
   rollback:
     cleanupOnFail: true
@@ -3563,14 +3609,14 @@ spec:
     - availabilityQuery: max(kube_service_info{namespace="pigsty-external",service="pg-re8ch-primary"})
       dependencyRefs: []
       purpose: shared-postgresql
-      resourceRef: service://admin/pg-re8ch
+      resourceRef: service://re8ch/pg-re8ch
       resourceType: database-authority
       serviceClass: database.postgresql.shared.v1
       sourceRef: service-backend
-      tenantRef: admin
+      tenantRef: re8ch
     - availabilityQuery: max(kube_service_info{namespace="pigsty-external",service="pg-re8ch-primary"})
       dependencyRefs:
-      - service://admin/pg-re8ch
+      - service://re8ch/pg-re8ch
       purpose: identity-database
       resourceRef: service://admin/pg-identity
       resourceType: logical-database
@@ -3579,7 +3625,7 @@ spec:
       tenantRef: admin
     - availabilityQuery: max(kube_service_info{namespace="pigsty-external",service="pg-re8ch-primary"})
       dependencyRefs:
-      - service://admin/pg-re8ch
+      - service://re8ch/pg-re8ch
       purpose: billing-database
       resourceRef: service://admin/pg-billing
       resourceType: logical-database
@@ -3637,6 +3683,7 @@ spec:
       enabled: true
       serviceClasses:
       - application.ledger.v1
+      - application.agent-rendering.v1
       - database.postgresql.shared.v1
       - registry.harbor.v1
       - observability.grafana.v1
@@ -3644,10 +3691,16 @@ spec:
       enabled: false
     tenantPlatform:
       enabled: true
-      image: registry.re8ch.com/image/re8ch-ai-operations@sha256:58be167ac6ea988314c7f8d4c8189f1abe228fff601593fb1ec0a64e6fa7d913
+      image: registry.re8ch.com/image/re8ch-ai-operations@sha256:93fb60757de8f79ed503c46751d7a1074ec5688853b1c787e3cb1682265d6248
+      invocationCredentials:
+        enabled: true
       placement:
         nodeNames:
         - r640
+      postgresqlProvider:
+        enabled: true
+        image: registry.re8ch.com/image/re8ch-postgresql-provider@sha256:740dc318d8df8347ad73dffe198f4a33d26806132fed967b019f19b9e7171ab8
+        primaryHost: pg-re8ch-primary.pigsty-external.svc.cluster.local
       provider:
         databaseBindings:
         - database: anysite
@@ -3663,15 +3716,27 @@ spec:
         enabled: true
         githubEnterpriseGovernance:
           enabled: true
-        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:58be167ac6ea988314c7f8d4c8189f1abe228fff601593fb1ec0a64e6fa7d913
+        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:93fb60757de8f79ed503c46751d7a1074ec5688853b1c787e3cb1682265d6248
       state:
         size: 1Gi
         storageClassName: rbd-r640
       supplyChain:
         required: false
       tenantAPI:
+        doubaoAuth:
+          appID: db_app_9kIh7uE
+          appSecretKey: app-secret
+          credentialSecret: tenant-doubao-auth
+          enabled: true
+          tokenEncryptionKey: token-encryption-key
         enabled: true
         image: registry.re8ch.com/image/re8ch-tenant-mcp@sha256:ee3cb1bc01d4db03e109ffaa2cdf8945daeab73a537f00ad4f4847df19319857
+        invocationTokens:
+          credentialKey: TENANT_CLAIM_SERVICE_TOKEN
+          credentialSecret: tenant-claim-internal-auth
+          expectedIssuer: https://tools.service.re8ch.com/invocation
+          issuerURL: http://tenant-control-controller.tenant-infrastructure.svc/v1/invocation-tokens
+          jwksURL: http://tenant-control-controller.tenant-infrastructure.svc/.well-known/invocation-jwks.json
         openAIAppsChallengeToken: 6n3O48vy3O89euYVrri4aHJMeUJ_vkofxLpzxv-6TTE
         organizationsURL: https://api.re8ch.com/auth/v2/organizations
         platformSessionURL: http://re8ch-auth-gateway.auth.svc.cluster.local:8080/auth/v2/platform/session
@@ -3914,6 +3979,10 @@ spec:
         - consumableRef: collaboration.stalwart.v1
           lifecycle: Active
           name: re8ch-stalwart
+          roleRef: operator
+        - consumableRef: application.agent-rendering.v1
+          lifecycle: Active
+          name: re8ch-agent-rendering
           roleRef: operator
         harborProjectRef: re8ch
         hostingMode: platform-managed
@@ -5752,6 +5821,25 @@ spec:
         owner: platform-storage
         policy_id: platform-default
         service: node-swap
+        severity: warning
+        signal_domain: storage
+        tier: high
+    - alert: Re8chAgentHostMemoryHeadroomLow
+      annotations:
+        description: '{{ $labels.node }} also runs PostgreSQL, Ceph and Identity.
+          Cube sandbox VMs are not limited by Kubernetes Pod memory, so pause new
+          AgentTown sandboxes before platform workloads are squeezed.'
+        runbook_url: https://github.com/re8ch/service-backend/blob/main/runbooks/observability/ready-node-storage.md
+        summary: Agent sandbox host has less than 64 GiB available memory
+      expr: min by (node) (node_memory_MemAvailable_bytes{job="re8ch-node-storage-exporter",node="r640"})
+        < 64 * 1024 * 1024 * 1024 and on (node) (kube_node_status_condition{condition="Ready",status="true"}
+        == 1)
+      for: 10m
+      labels:
+        alert_layer: prometheus
+        owner: platform-storage
+        policy_id: platform-default
+        service: agent-host-memory
         severity: warning
         signal_domain: storage
         tier: high

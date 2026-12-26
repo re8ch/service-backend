@@ -1,0 +1,54 @@
+# Who may make the enterprise Apps act, and how far.
+#
+# Authentication is always a token: the caller's GitHub token (github.actor of
+# the gateway dispatch, or the PR author for the scheduled broker). Emails are
+# display labels for people reading history; they never grant anything.
+# Edit this file through a PR; the gateway and the merge broker read it from main.
+apiVersion: coordination.re8ch.com/agent-identities/v1alpha1
+kind: AgentIdentities
+
+groups:
+  owner:
+    description: Enterprise owner. Requests pass directly; GitHub rulesets still apply.
+    merge: direct          # merge now unless a check already failed
+  internal-agent:
+    description: Re8ch-run agents with their own token.
+    merge: when-green      # merge only when every check on the head SHA passed
+  external-agent:
+    description: Outside agents and collaborators. May open PRs only.
+    merge: never
+
+identities:
+  - name: harry
+    email: harry@re8ch.com
+    github: Woomou
+    group: owner
+    # OIDC identities (Dex) that act as this person through the gateway service.
+    # oidc:
+    #   - {issuer: https://dex.re8ch.com, subject: "<sub claim>"}
+  - name: delivery-app
+    github: re8ch-enterprise-delivery[bot]
+    group: internal-agent
+
+# GitHub App families. A "<slug>[bot]" author can only exist in a repository
+# where that App is installed, so authorship proves the organization accepted
+# the App. Neo (2026-12-17): any organization that accepted the 8i installer
+# grants the 8i bots full permissions, with no further per-org opt-in.
+# Slugs mirror 8iops/agent-gitops product/github_apps/catalog.json.
+app_families:
+  - name: 8i
+    group: internal-agent
+    apps: [8i-agent, pulsar-of-8i, redshift-of-8i, eclipse-of-8i, magnetar-of-8i,
+           solaris-of-8i, quasar-of-8i, zenith-of-8i, aurora-of-8i, nebula-of-8i,
+           supernova-of-8i, courier-of-8i, host-of-8i, scout-of-8i]
+
+# Agents get their own entry, e.g.:
+#  - name: claude-code
+#    email: claude@agents.re8ch.com      # label only
+#    github: re8ch-agent-claude-unused   # placeholder; agents call the gateway service with OIDC
+#    group: internal-agent
+#    oidc:
+#      - {issuer: https://dex.re8ch.com, subject: "<sub claim of the agent's Dex client>"}
+
+# Anyone not listed above.
+default_group: external-agent

@@ -34,9 +34,19 @@ def test_identity_stack_is_separate_and_uses_db_rw_issuer():
     auth = next(doc for doc in deployments if doc["metadata"]["name"] == "supabase-identity-auth")
     pod = auth["spec"]["template"]["spec"]
     assert pod["imagePullSecrets"] == [{"name": "supabase-identity-harbor-pull"}]
-    releases = yaml.safe_load_all((ROOT / "platform/among-clusters/release.yaml").read_text())
-    release = next(item for item in releases if item and item.get("kind") == "HelmRelease" and item["metadata"]["name"] == "among-clusters-agent")
-    public_ip = release["spec"]["values"]["gateway"]["publicAuthority"]["publicIP"]
+    among_objects = yaml.safe_load_all(
+        (ROOT / "platform/among-clusters/native-release.yaml").read_text()
+    )
+    ingest = next(
+        item
+        for item in among_objects
+        if item
+        and item.get("kind") == "Ingress"
+        and item["metadata"]["name"] == "among-clusters-ingest"
+    )
+    public_ip = ingest["metadata"]["annotations"][
+        "external-dns.alpha.kubernetes.io/target"
+    ]
     assert pod["hostAliases"] == [
         {"ip": public_ip, "hostnames": ["id.re8ch.com"]},
         {

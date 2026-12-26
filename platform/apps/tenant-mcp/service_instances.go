@@ -75,6 +75,9 @@ func (s *server) instancePlan(tenant, name string, spec map[string]any) (map[str
 }
 
 func (s *server) instanceMutate(tenant, name string, spec map[string]any, key, action string) (map[string]any, error) {
+	if asString(spec, "serviceClass") == "compute.cloud-functions.v1" {
+		return nil, errors.New("function delivery is preview-only")
+	}
 	if len(key) < 8 {
 		return nil, errors.New("idempotencyKey must contain at least 8 characters")
 	}
@@ -152,7 +155,7 @@ func (s *server) instanceMutate(tenant, name string, spec map[string]any, key, a
 		}
 		beforeJSON = string(raw)
 	}
-	_, err = tx.Exec(`INSERT INTO operations VALUES(?,?,?,?,?,?,?,?,?,?)`, operationID, tenant, ref, action, key, hash, beforeJSON, string(checkedJSON), string(resultJSON), created)
+	_, err = tx.Exec(`INSERT INTO operations(operation_id,tenant_ref,resource_ref,action,idempotency_key,request_hash,before_json,after_json,result_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, operationID, tenant, ref, action, key, hash, beforeJSON, string(checkedJSON), string(resultJSON), created)
 	if err != nil {
 		return nil, err
 	}

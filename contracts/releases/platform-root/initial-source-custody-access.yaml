@@ -1,0 +1,45 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-source-custody-access
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: runtime-source-custody
+  source:
+    renderer: kustomize
+    revision: sha256:d128422dd07fb3fced9a02f98bde60905f61f8986aace3e65745e20144b0b7b3
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/source-custody-access.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-source-custody-access
+    resources:
+    - core/ConfigMap
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - harbor-supply-chain
+    - runtime-source-broker
+    - ssa-state-platform-root-initial-source-custody-access
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:405d068750a89c01959b029b159e8c87e0cde73b3fa5254dcdd9c19b7681fa2b
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

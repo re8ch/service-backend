@@ -1,0 +1,64 @@
+{
+  "apiVersion": "admissionregistration.k8s.io/v1",
+  "kind": "ValidatingAdmissionPolicy",
+  "metadata": {
+    "name": "cube-egress-maintenance-release-boundary"
+  },
+  "spec": {
+    "failurePolicy": "Fail",
+    "matchConditions": [
+      {
+        "expression": "'re8ch:release-executor:agent-runtime' in request.userInfo.groups && request.namespace == 'cube-trial'",
+        "name": "release-writer"
+      }
+    ],
+    "matchConstraints": {
+      "resourceRules": [
+        {
+          "apiGroups": [
+            "",
+            "batch",
+            "rbac.authorization.k8s.io"
+          ],
+          "apiVersions": [
+            "*"
+          ],
+          "operations": [
+            "CREATE",
+            "UPDATE"
+          ],
+          "resources": [
+            "configmaps",
+            "serviceaccounts",
+            "jobs",
+            "cronjobs",
+            "roles",
+            "rolebindings"
+          ]
+        }
+      ]
+    },
+    "validations": [
+      {
+        "expression": "object.metadata.name in ['cube-egress-maintenance','cube-egress-maintenance-v1','ssa-state-agent-runtime-exact-cube-egress-maintenance'] || !(object.kind in ['Job','CronJob','ServiceAccount','Role','RoleBinding'])",
+        "message": "maintenance resource names are exact reviewed inventory"
+      },
+      {
+        "expression": "object.kind != 'Role' || (object.metadata.name == 'cube-egress-maintenance' && object.rules == [{\"apiGroups\":[\"\"],\"resources\":[\"pods\"],\"resourceNames\":[\"cube-recovery-node-27fls\"],\"verbs\":[\"get\"]},{\"apiGroups\":[\"\"],\"resources\":[\"pods/exec\"],\"resourceNames\":[\"cube-recovery-node-27fls\"],\"verbs\":[\"create\"]}])",
+        "message": "maintenance may exec only the exact original Cube Pod"
+      },
+      {
+        "expression": "object.kind != 'RoleBinding' || (object.metadata.name == 'cube-egress-maintenance' && object.roleRef == {'apiGroup':'rbac.authorization.k8s.io','kind':'Role','name':'cube-egress-maintenance'} && object.subjects == [{'kind':'ServiceAccount','name':'cube-egress-maintenance','namespace':'cube-trial'}])",
+        "message": "maintenance binding may grant only its dedicated workload identity"
+      },
+      {
+        "expression": "object.kind != 'Job' || (object.spec.template.spec.serviceAccountName == 'cube-egress-maintenance' && object.spec.backoffLimit == 0 && object.spec.activeDeadlineSeconds == 180)",
+        "message": "maintenance Job uses dedicated identity and bounded execution"
+      },
+      {
+        "expression": "object.kind != 'CronJob' || (object.spec.concurrencyPolicy == 'Forbid' && object.spec.jobTemplate.spec.template.spec.serviceAccountName == 'cube-egress-maintenance')",
+        "message": "maintenance recurrence cannot overlap or borrow another identity"
+      }
+    ]
+  }
+}

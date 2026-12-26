@@ -29,9 +29,14 @@ AUTONOMOUS = {"networking", "identity-access", "agent-runtime", "observability-m
 DEFERRED_SSA: set[str] = set()
 OUTPUT = ROOT / "operations/releases/main-domain-ssa"
 CONTRACTS = ROOT / "contracts/releases/main-domain"
+PRESERVED_CONTRACTS = {
+    "main-commerce-billing-customer-catalog.yaml",
+    "main-tenant-runtime-platform-bootstrap-admission.yaml",
+}
 LEGACY = ROOT / "clusters/re8ch/domains/main-legacy"
 RBAC = ROOT / "clusters/re8ch/components/ops/github-actions-main-domain-executor-rbac.yaml"
 AUTHORITY = ROOT / "operations/releases/static-domain-authority.yaml"
+RETIREMENTS = ROOT / "operations/releases/existing-object-retirements.yaml"
 CLUSTER_KINDS = {
     "APIService", "ClusterRole", "ClusterRoleBinding", "CustomResourceDefinition", "Namespace",
     "Node", "PersistentVolume", "StorageClass", "ValidatingWebhookConfiguration", "MutatingWebhookConfiguration",
@@ -178,6 +183,7 @@ def canonical_admission_defaults(item: dict) -> None:
 def compile_outputs() -> dict[Path, str]:
     profiles = execution_profiles()
     retired = yaml.load(AUTHORITY.read_text(), Loader=YAML_SAFE_LOADER)["spec"].get("retiredReleases", {})
+    retirements = yaml.load(RETIREMENTS.read_text(), Loader=YAML_SAFE_LOADER).get("releases", {})
     releases: dict[tuple[str, str], list[dict]] = defaultdict(list)
     legacy: dict[str, list[dict]] = defaultdict(list)
     seen: dict[str, str] = {}
@@ -221,9 +227,22 @@ def compile_outputs() -> dict[Path, str]:
         cluster = partition == CLUSTER_PARTITION
         namespace = CLUSTER_STATE_NAMESPACE if cluster else partition
         profile = profiles[domain]
-        prune = not cluster and (domain, namespace) not in retained_rbac_namespaces
+        # The reconciler is an existing Deployment managed here only for its image.
+        image_only = (domain, namespace) == ("tenant-runtime", "tenant-infrastructure")
+        # Keep platform-seeded source revisions available for migration rollback.
+        retain_penrose = (domain, namespace) == ("tenant-runtime", "scheduling-system")
+        prune = (not cluster and not image_only and not retain_penrose
+                 and (domain, namespace) not in retained_rbac_namespaces)
         items.sort(key=identity)
         name = release_name(domain, partition)
+        retirement_refs = retirements.get(name, [])
+        for ref in retirement_refs:
+            if ref["namespace"] != namespace:
+                raise ValueError(f"retirement namespace differs from release target: {identity({'apiVersion': ref['apiVersion'], 'kind': ref['kind'], 'metadata': ref})}")
+            if ref["kind"] not in {"Deployment", "Service"}:
+                raise ValueError(f"unsupported existing-object retirement kind: {ref['kind']}")
+            if ref["kind"] in {"PersistentVolumeClaim", "PersistentVolume"}:
+                raise ValueError("storage objects cannot be retired by the existing-object primitive")
         package = OUTPUT / name
         files[package / "resources.yaml"] = dump_all(items)
         files[package / "kustomization.yaml"] = yaml.safe_dump({
@@ -243,8 +262,10 @@ def compile_outputs() -> dict[Path, str]:
                                "signer": f'https://github.com/{profile["repository"]}/{profile["workflow"]}@refs/heads/main',
                                "issuer": "https://token.actions.githubusercontent.com"},
                 "authorization": {"fieldManager": f"re8ch-release/{name}",
-                                  "resources": sorted({f'{group(x["apiVersion"])}/{x["kind"]}' for x in items}),
-                                  "objectNames": sorted({x["metadata"]["name"] for x in items}),
+                                  "resources": sorted({f'{group(x["apiVersion"])}/{x["kind"]}' for x in items} |
+                                                      {f'{group(x["apiVersion"])}/{x["kind"]}' for x in retirement_refs}),
+                                  "objectNames": sorted({x["metadata"]["name"] for x in items} |
+                                                        {x["name"] for x in retirement_refs}),
                                   "allowClusterScoped": cluster},
                 "inventory": {"digest": digest(inventory)},
                 "lifecycle": {"prune": prune, "healthTimeoutSeconds": 300,
@@ -253,22 +274,67 @@ def compile_outputs() -> dict[Path, str]:
                               "deletionAllowlist": [] if not prune else [x for x in inventory if "/PersistentVolumeClaim/" not in x]},
             },
         }
+        if retirement_refs:
+            contract["spec"]["lifecycle"]["existingObjectRetirements"] = retirement_refs
         reviewed_takeovers = {
             "main-data-storage-ops": "apps/Deployment/ops/cloudbeaver",
             "main-operations-ui-headlamp": "apps/Deployment/headlamp/headlamp",
             "main-tenant-runtime-ai-operations": "apps/Deployment/ai-operations/re8ch-cloud-platform",
+            "main-tenant-runtime-scheduler-system": "core/ConfigMap/scheduler-system/scheduler-plugins-config",
             "main-tenant-runtime-scheduling-system": "apps/Deployment/scheduling-system/penrose-controller",
+            "main-tenant-runtime-tenant-infrastructure": "apps/Deployment/tenant-infrastructure/tenant-provider-reconciler",
+            "main-operations-ui-comfy-agent": "apps/Deployment/comfy-agent/comfyui-amd",
         }
         if name in reviewed_takeovers:
             contract["spec"]["authorization"]["forceConflictObjects"] = [reviewed_takeovers[name]]
+            if name == "main-tenant-runtime-scheduling-system":
+                # Adopt only the empty ConfigMap established by initial-penrose-source-r2.
+                seed = "core/ConfigMap/scheduling-system/penrose-controller-source-g84b7f4526"
+                if seed in inventory:
+                    contract["spec"]["authorization"]["forceConflictObjects"].append(seed)
             if name == "main-operations-ui-headlamp":
                 contract["spec"]["authorization"]["forceConflictObjects"].append(
                     "core/ConfigMap/headlamp/headlamp-public-edge-v033-mb4t89f2c6")
+                contract["spec"]["authorization"]["forceConflictObjects"].append(
+                    "core/ConfigMap/headlamp/headlamp-birfucate-browser-v048-dhtf86f4bh")
+            if name == "main-tenant-runtime-ai-operations":
+                contract["spec"]["authorization"]["forceConflictObjects"].extend([
+                    "core/ConfigMap/ai-operations/cloud-cluster-bindings",
+                    "apps/Deployment/ai-operations/re8ch-ssh-broker",
+                ])
+            if name == "main-operations-ui-comfy-agent":
+                contract["spec"]["authorization"]["forceConflictObjects"].extend([
+                    "apps/Deployment/comfy-agent/comfyui-agent-r640",
+                    "core/ConfigMap/comfy-agent/comfyui-agent",
+                    "core/Service/comfy-agent/comfyui-agent",
+                    "core/Service/comfy-agent/comfyui-amd",
+                    # Seeded by platform ownership because publishers never
+                    # receive create; the executor must adopt it on first apply.
+                    "gateway.networking.k8s.io/HTTPRoute/comfy-agent/agent-rendering",
+                ])
         if cluster:
+            # Cluster bootstrap remains update-only by default. The sole creation
+            # exception is Namespace/gitops-system: Kubernetes cannot constrain a
+            # create request with RBAC resourceNames, so a separately seeded,
+            # failure-closed admission policy provides the exact-name boundary.
+            contract["spec"]["authorization"]["requireExisting"] = not (
+                domain == "tenant-runtime"
+                and any(item["kind"] == "Namespace" and item["metadata"]["name"] == "gitops-system"
+                        for item in items)
+            )
+        if image_only or name == "main-tenant-runtime-ai-operations":
+            # Platform owners seed the reconciler and journal objects before publication.
             contract["spec"]["authorization"]["requireExisting"] = True
         files[CONTRACTS / f"{name}.yaml"] = yaml.safe_dump(contract, sort_keys=False)
         state_name = state_configmap_name(name)
-        namespaced_rules = role_rules([] if cluster else items, state_name, allow_delete=prune)
+        retirement_items = [{"apiVersion": ref["apiVersion"], "kind": ref["kind"],
+                             "metadata": {"name": ref["name"], "namespace": ref["namespace"]}}
+                            for ref in retirement_refs]
+        namespaced_rules = role_rules([] if cluster else items + retirement_items, state_name, allow_delete=prune)
+        if name == "main-tenant-runtime-ai-operations":
+            for rule in namespaced_rules:
+                if rule["resources"] == ["persistentvolumeclaims"]:
+                    rule["verbs"] = ["get", "patch", "update"]
         if name in retired:
             for rule in namespaced_rules:
                 rule["verbs"] = ["get"]
@@ -329,6 +395,20 @@ def compile_outputs() -> dict[Path, str]:
     return files
 
 
+def write_outputs(expected: dict[Path, str]) -> None:
+    preserved = {
+        path: path.read_text()
+        for name in PRESERVED_CONTRACTS
+        if (path := CONTRACTS / name).is_file()
+    }
+    for directory in (OUTPUT, CONTRACTS, LEGACY):
+        if directory.exists():
+            shutil.rmtree(directory)
+    for path, content in (preserved | expected).items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
@@ -340,12 +420,7 @@ def main() -> int:
         if stale:
             raise SystemExit("stale main-domain SSA outputs:\n" + "\n".join(stale))
         return 0
-    for directory in (OUTPUT, CONTRACTS, LEGACY):
-        if directory.exists():
-            shutil.rmtree(directory)
-    for path, content in expected.items():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content)
+    write_outputs(expected)
     return 0
 
 

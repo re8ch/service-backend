@@ -1,0 +1,10 @@
+{
+  "apiVersion": "delivery.re8ch.com/declaration/v1alpha1",
+  "releaseId": "demo",
+  "revision": "2222222222222222222222222222222222222222",
+  "bundleDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+  "objects": [
+    "apps/Deployment/demo/demo",
+    "core/ConfigMap/demo/demo-config"
+  ]
+}

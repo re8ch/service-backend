@@ -1,0 +1,412 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: supabase-agent-federation-channels-v1
+  namespace: supabase-identity
+data:
+  migration.sql: |
+    begin;
+
+    create table if not exists core.agent_channels (
+      channel_ref text primary key check (channel_ref ~ '^[a-z0-9][a-z0-9-]{2,62}$'),
+      tenant_ref text not null references core.organizations(tenant_ref),
+      display_name text not null check (length(display_name) between 1 and 120),
+      source_kind text not null check (source_kind in ('github-enterprise', 'operations', 'security', 'release')),
+      source_ref text,
+      enabled boolean not null default true,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(),
+      unique (tenant_ref, channel_ref)
+    );
+
+    create table if not exists core.agent_channel_tasks (
+      task_ref text primary key check (task_ref ~ '^[a-z0-9][a-z0-9:/._-]{7,159}$'),
+      tenant_ref text not null references core.organizations(tenant_ref),
+      channel_ref text not null references core.agent_channels(channel_ref),
+      source_kind text not null check (source_kind in ('github-enterprise', 'manual', 'monitoring')),
+      source_repo text check (source_repo is null or source_repo ~ '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'),
+      source_number bigint check (source_number is null or source_number > 0),
+      source_url text check (source_url is null or source_url ~ '^https://github.com/[^/]+/[^/]+/(issues|pull)/[0-9]+$'),
+      title text not null check (length(title) between 1 and 240),
+      summary text not null default '' check (length(summary) <= 4000),
+      priority text not null default 'normal' check (priority in ('low', 'normal', 'high', 'urgent')),
+      labels jsonb not null default '[]'::jsonb check (jsonb_typeof(labels) = 'array'),
+      state text not null default 'open'
+        check (state in ('open', 'claimed', 'in_progress', 'blocked', 'completed', 'cancelled')),
+      claimed_by text references core.agent_identities(agent_ref),
+      claim_expires_at timestamptz,
+      claim_revision bigint not null default 0 check (claim_revision >= 0),
+      source_updated_at timestamptz not null,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(),
+      completed_at timestamptz,
+      unique (tenant_ref, source_kind, source_repo, source_number),
+      check ((state in ('claimed', 'in_progress', 'blocked')) = (claimed_by is not null)),
+      check ((claimed_by is null) = (claim_expires_at is null))
+    );
+
+    create table if not exists core.agent_channel_events (
+      channel_ref text not null references core.agent_channels(channel_ref) on delete cascade,
+      event_id text not null check (length(event_id) between 8 and 160),
+      payload jsonb not null,
+      created_at timestamptz not null default now(),
+      primary key (channel_ref, event_id)
+    );
+
+    create table if not exists core.agent_task_events (
+      task_ref text not null references core.agent_channel_tasks(task_ref) on delete cascade,
+      event_id text not null check (length(event_id) between 8 and 160),
+      agent_ref text references core.agent_identities(agent_ref),
+      action text not null,
+      payload jsonb not null default '{}'::jsonb,
+      created_at timestamptz not null default now(),
+      primary key (task_ref, event_id)
+    );
+
+    create table if not exists core.agent_child_runs (
+      run_ref text primary key check (run_ref ~ '^[a-z0-9][a-z0-9:/._-]{7,159}$'),
+      tenant_ref text not null references core.organizations(tenant_ref),
+      task_ref text not null references core.agent_channel_tasks(task_ref) on delete cascade,
+      parent_agent_ref text not null references core.agent_identities(agent_ref),
+      child_agent_ref text references core.agent_identities(agent_ref),
+      executor_kind text not null
+        check (executor_kind in ('arc-copilot', 'cube-sandbox', 'open-sandbox', 'interactive-agent')),
+      external_ref text check (external_ref is null or length(external_ref) between 1 and 512),
+      state text not null default 'queued'
+        check (state in ('queued', 'running', 'paused', 'succeeded', 'failed', 'cancelled', 'expired')),
+      revision bigint not null default 0 check (revision >= 0),
+      evidence_refs jsonb not null default '[]'::jsonb check (jsonb_typeof(evidence_refs) = 'array'),
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(),
+      finished_at timestamptz
+    );
+
+    create table if not exists core.agent_child_run_events (
+      run_ref text not null references core.agent_child_runs(run_ref) on delete cascade,
+      event_id text not null check (length(event_id) between 8 and 160),
+      payload jsonb not null,
+      created_at timestamptz not null default now(),
+      primary key (run_ref, event_id)
+    );
+
+    create index if not exists agent_channel_tasks_available_idx
+      on core.agent_channel_tasks(tenant_ref, channel_ref, priority, source_updated_at desc)
+      where state = 'open';
+    create index if not exists agent_channel_tasks_claim_idx
+      on core.agent_channel_tasks(claimed_by, claim_expires_at) where claimed_by is not null;
+    create index if not exists agent_child_runs_parent_idx
+      on core.agent_child_runs(parent_agent_ref, state, updated_at desc);
+
+    alter table core.agent_channels owner to supabase_admin;
+    alter table core.agent_channel_tasks owner to supabase_admin;
+    alter table core.agent_channel_events owner to supabase_admin;
+    alter table core.agent_task_events owner to supabase_admin;
+    alter table core.agent_child_runs owner to supabase_admin;
+    alter table core.agent_child_run_events owner to supabase_admin;
+    alter table core.agent_channels enable row level security;
+    alter table core.agent_channel_tasks enable row level security;
+    alter table core.agent_channel_events enable row level security;
+    alter table core.agent_task_events enable row level security;
+    alter table core.agent_child_runs enable row level security;
+    alter table core.agent_child_run_events enable row level security;
+    revoke all on core.agent_channels, core.agent_channel_tasks, core.agent_channel_events,
+      core.agent_task_events, core.agent_child_runs, core.agent_child_run_events
+      from public, anon, authenticated, service_role;
+
+    create or replace function api.my_agent_bulletin(p_channel_ref text default null)
+    returns table(
+      channel_ref text, channel_name text, task_ref text, source_kind text,
+      source_repo text, source_number bigint, source_url text, title text, summary text,
+      priority text, labels jsonb, state text, claimed_by text, claim_expires_at timestamptz,
+      claim_revision bigint, source_updated_at timestamptz, updated_at timestamptz)
+    language sql stable security definer set search_path = pg_catalog, pg_temp as $$
+      select c.channel_ref, c.display_name, t.task_ref, t.source_kind,
+        t.source_repo, t.source_number, t.source_url, t.title, t.summary,
+        t.priority, t.labels, t.state, t.claimed_by, t.claim_expires_at,
+        t.claim_revision, t.source_updated_at, t.updated_at
+      from core.agent_channels c join core.agent_channel_tasks t using (channel_ref)
+      where c.enabled and (p_channel_ref is null or c.channel_ref = p_channel_ref)
+        and core.can_access_tenant_resources(api.current_user_id(), c.tenant_ref)
+      order by case t.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end,
+        t.source_updated_at desc
+    $$;
+    alter function api.my_agent_bulletin(text) owner to supabase_admin;
+    revoke all on function api.my_agent_bulletin(text) from public, anon, service_role;
+    grant execute on function api.my_agent_bulletin(text) to authenticated;
+
+    create or replace function api.agent_bulletin_for_agent(p_agent_ref text, p_channel_ref text default null)
+    returns setof jsonb language plpgsql stable security definer set search_path = pg_catalog, pg_temp as $$
+    declare v_tenant text;
+    begin
+      select tenant_ref into v_tenant from core.agent_identities where agent_ref = p_agent_ref;
+      if not found then raise exception 'agent identity is not registered' using errcode = '23503'; end if;
+      return query select jsonb_build_object(
+        'channelRef', c.channel_ref, 'taskRef', t.task_ref, 'sourceKind', t.source_kind,
+        'sourceRepo', t.source_repo, 'sourceNumber', t.source_number, 'sourceUrl', t.source_url,
+        'title', t.title, 'summary', t.summary, 'priority', t.priority, 'labels', t.labels,
+        'state', t.state, 'claimedBy', t.claimed_by, 'claimExpiresAt', t.claim_expires_at,
+        'claimRevision', t.claim_revision, 'sourceUpdatedAt', t.source_updated_at)
+      from core.agent_channels c join core.agent_channel_tasks t using (channel_ref)
+      where c.tenant_ref = v_tenant and c.enabled
+        and (p_channel_ref is null or c.channel_ref = p_channel_ref)
+        and (t.state = 'open' or t.claimed_by = p_agent_ref
+          or (t.state in ('claimed', 'in_progress', 'blocked') and t.claim_expires_at <= now()))
+      order by case t.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end,
+        t.source_updated_at desc;
+    end $$;
+    alter function api.agent_bulletin_for_agent(text,text) owner to supabase_admin;
+    revoke all on function api.agent_bulletin_for_agent(text,text) from public, anon, authenticated;
+    grant execute on function api.agent_bulletin_for_agent(text,text) to service_role;
+
+    create or replace function api.publish_agent_channel_task(
+      p_channel_ref text, p_event_id text, p_task_ref text, p_source_kind text,
+      p_source_repo text, p_source_number bigint, p_source_url text,
+      p_title text, p_summary text, p_priority text, p_labels jsonb, p_source_updated_at timestamptz)
+    returns jsonb language plpgsql volatile security definer set search_path = pg_catalog, pg_temp as $$
+    declare v_tenant text; v_payload jsonb; v_existing jsonb; v_task core.agent_channel_tasks%rowtype;
+    begin
+      select tenant_ref into v_tenant from core.agent_channels
+        where channel_ref = p_channel_ref and enabled for update;
+      if not found then raise exception 'channel is unavailable' using errcode = '23503'; end if;
+      if p_source_kind not in ('github-enterprise', 'manual', 'monitoring')
+        or p_priority not in ('low', 'normal', 'high', 'urgent')
+        or jsonb_typeof(coalesce(p_labels, '[]'::jsonb)) <> 'array'
+        or length(coalesce(p_title, '')) not between 1 and 240
+        or length(coalesce(p_summary, '')) > 4000 then
+        raise exception 'invalid bulletin task' using errcode = '22023';
+      end if;
+      if p_source_kind = 'github-enterprise' and
+        (p_source_repo !~ '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' or p_source_number <= 0
+          or p_source_url !~ '^https://github.com/[^/]+/[^/]+/(issues|pull)/[0-9]+$') then
+        raise exception 'invalid GitHub Enterprise source' using errcode = '22023';
+      end if;
+      v_payload := jsonb_build_object('taskRef', p_task_ref, 'sourceKind', p_source_kind,
+        'sourceRepo', p_source_repo, 'sourceNumber', p_source_number, 'sourceUrl', p_source_url,
+        'title', p_title, 'summary', coalesce(p_summary, ''), 'priority', p_priority,
+        'labels', coalesce(p_labels, '[]'::jsonb), 'sourceUpdatedAt', p_source_updated_at);
+      select payload into v_existing from core.agent_channel_events
+        where channel_ref = p_channel_ref and event_id = p_event_id;
+      if found and v_existing <> v_payload then
+        raise exception 'channel event is already bound to different content' using errcode = '23505';
+      elsif not found then
+        insert into core.agent_channel_events(channel_ref, event_id, payload)
+          values (p_channel_ref, p_event_id, v_payload);
+      end if;
+      insert into core.agent_channel_tasks(task_ref, tenant_ref, channel_ref, source_kind,
+        source_repo, source_number, source_url, title, summary, priority, labels, source_updated_at)
+      values (p_task_ref, v_tenant, p_channel_ref, p_source_kind, p_source_repo, p_source_number,
+        p_source_url, p_title, coalesce(p_summary, ''), p_priority,
+        coalesce(p_labels, '[]'::jsonb), p_source_updated_at)
+      on conflict (task_ref) do update set source_url = excluded.source_url,
+        title = excluded.title, summary = excluded.summary, priority = excluded.priority,
+        labels = excluded.labels, source_updated_at = excluded.source_updated_at, updated_at = now()
+      where core.agent_channel_tasks.tenant_ref = excluded.tenant_ref
+        and core.agent_channel_tasks.channel_ref = excluded.channel_ref
+        and core.agent_channel_tasks.source_kind = excluded.source_kind
+        and core.agent_channel_tasks.source_repo is not distinct from excluded.source_repo
+        and core.agent_channel_tasks.source_number is not distinct from excluded.source_number
+        and core.agent_channel_tasks.source_updated_at <= excluded.source_updated_at
+      returning * into v_task;
+      if not found then select * into v_task from core.agent_channel_tasks where task_ref = p_task_ref; end if;
+      return jsonb_build_object('taskRef', v_task.task_ref, 'state', v_task.state,
+        'claimRevision', v_task.claim_revision, 'sourceUpdatedAt', v_task.source_updated_at);
+    end $$;
+    alter function api.publish_agent_channel_task(text,text,text,text,text,bigint,text,text,text,text,jsonb,timestamptz) owner to supabase_admin;
+    revoke all on function api.publish_agent_channel_task(text,text,text,text,text,bigint,text,text,text,text,jsonb,timestamptz) from public, anon, authenticated;
+    grant execute on function api.publish_agent_channel_task(text,text,text,text,text,bigint,text,text,text,text,jsonb,timestamptz) to service_role;
+
+    create or replace function api.claim_agent_channel_task(
+      p_agent_ref text, p_task_ref text, p_event_id text, p_lease_seconds integer default 900)
+    returns jsonb language plpgsql volatile security definer set search_path = pg_catalog, pg_temp as $$
+    declare v_agent_tenant text; v_task core.agent_channel_tasks%rowtype; v_payload jsonb; v_existing jsonb;
+    begin
+      if p_lease_seconds not between 60 and 3600 then
+        raise exception 'claim lease must be between 60 and 3600 seconds' using errcode = '22023';
+      end if;
+      select tenant_ref into v_agent_tenant from core.agent_identities where agent_ref = p_agent_ref;
+      if not found then raise exception 'agent identity is not registered' using errcode = '23503'; end if;
+      select * into v_task from core.agent_channel_tasks where task_ref = p_task_ref for update;
+      if not found or v_task.tenant_ref <> v_agent_tenant then
+        raise exception 'task is unavailable to this agent' using errcode = '42501';
+      end if;
+      v_payload := jsonb_build_object('action', 'claim', 'agentRef', p_agent_ref,
+        'leaseSeconds', p_lease_seconds);
+      select payload into v_existing from core.agent_task_events where task_ref = p_task_ref and event_id = p_event_id;
+      if found then
+        if v_existing <> v_payload then raise exception 'task event is already bound to different content' using errcode = '23505'; end if;
+        return jsonb_build_object('taskRef', v_task.task_ref, 'state', v_task.state,
+          'claimedBy', v_task.claimed_by, 'claimExpiresAt', v_task.claim_expires_at,
+          'claimRevision', v_task.claim_revision);
+      end if;
+      if v_task.state in ('completed', 'cancelled') then raise exception 'task is terminal' using errcode = '23505'; end if;
+      if v_task.claimed_by is not null and v_task.claimed_by <> p_agent_ref
+        and v_task.claim_expires_at > now() then
+        raise exception 'task is claimed by another agent' using errcode = '55P03';
+      end if;
+      update core.agent_channel_tasks set state = 'claimed', claimed_by = p_agent_ref,
+        claim_expires_at = now() + make_interval(secs => p_lease_seconds),
+        claim_revision = claim_revision + 1, updated_at = now()
+      where task_ref = p_task_ref returning * into v_task;
+      insert into core.agent_task_events(task_ref, event_id, agent_ref, action, payload)
+        values (p_task_ref, p_event_id, p_agent_ref, 'claim', v_payload);
+      return jsonb_build_object('taskRef', v_task.task_ref, 'state', v_task.state,
+        'claimedBy', v_task.claimed_by, 'claimExpiresAt', v_task.claim_expires_at,
+        'claimRevision', v_task.claim_revision);
+    end $$;
+    alter function api.claim_agent_channel_task(text,text,text,integer) owner to supabase_admin;
+    revoke all on function api.claim_agent_channel_task(text,text,text,integer) from public, anon, authenticated;
+    grant execute on function api.claim_agent_channel_task(text,text,text,integer) to service_role;
+
+    create or replace function api.transition_agent_channel_task(
+      p_agent_ref text, p_task_ref text, p_event_id text, p_action text,
+      p_expected_revision bigint, p_evidence_refs jsonb default '[]'::jsonb)
+    returns jsonb language plpgsql volatile security definer set search_path = pg_catalog, pg_temp as $$
+    declare v_task core.agent_channel_tasks%rowtype; v_payload jsonb; v_existing jsonb; v_next text;
+    begin
+      if p_action not in ('start', 'renew', 'release', 'block', 'complete')
+        or jsonb_typeof(coalesce(p_evidence_refs, '[]'::jsonb)) <> 'array' then
+        raise exception 'invalid task transition' using errcode = '22023';
+      end if;
+      select * into v_task from core.agent_channel_tasks where task_ref = p_task_ref for update;
+      if not found or v_task.claimed_by is distinct from p_agent_ref
+        or v_task.claim_expires_at <= now() then
+        raise exception 'agent does not hold this task' using errcode = '42501';
+      end if;
+      v_payload := jsonb_build_object('action', p_action, 'expectedRevision', p_expected_revision,
+        'evidenceRefs', coalesce(p_evidence_refs, '[]'::jsonb));
+      select payload into v_existing from core.agent_task_events where task_ref = p_task_ref and event_id = p_event_id;
+      if found then
+        if v_existing <> v_payload then raise exception 'task event is already bound to different content' using errcode = '23505'; end if;
+        return jsonb_build_object('taskRef', v_task.task_ref, 'state', v_task.state, 'claimRevision', v_task.claim_revision);
+      end if;
+      if v_task.claim_revision <> p_expected_revision then raise exception 'task revision changed' using errcode = '40001'; end if;
+      v_next := case p_action when 'start' then 'in_progress' when 'renew' then v_task.state
+        when 'release' then 'open' when 'block' then 'blocked' when 'complete' then 'completed' end;
+      update core.agent_channel_tasks set state = v_next,
+        claimed_by = case when p_action in ('release', 'complete') then null else claimed_by end,
+        claim_expires_at = case when p_action in ('release', 'complete') then null else now() + interval '15 minutes' end,
+        completed_at = case when p_action = 'complete' then now() else completed_at end,
+        claim_revision = claim_revision + 1, updated_at = now()
+      where task_ref = p_task_ref returning * into v_task;
+      insert into core.agent_task_events(task_ref, event_id, agent_ref, action, payload)
+        values (p_task_ref, p_event_id, p_agent_ref, p_action, v_payload);
+      return jsonb_build_object('taskRef', v_task.task_ref, 'state', v_task.state,
+        'claimRevision', v_task.claim_revision, 'evidenceRefs', coalesce(p_evidence_refs, '[]'::jsonb));
+    end $$;
+    alter function api.transition_agent_channel_task(text,text,text,text,bigint,jsonb) owner to supabase_admin;
+    revoke all on function api.transition_agent_channel_task(text,text,text,text,bigint,jsonb) from public, anon, authenticated;
+    grant execute on function api.transition_agent_channel_task(text,text,text,text,bigint,jsonb) to service_role;
+
+    create or replace function api.register_agent_child_run(
+      p_parent_agent_ref text, p_task_ref text, p_run_ref text, p_event_id text,
+      p_executor_kind text, p_child_agent_ref text default null, p_external_ref text default null)
+    returns jsonb language plpgsql volatile security definer set search_path = pg_catalog, pg_temp as $$
+    declare v_task core.agent_channel_tasks%rowtype; v_parent_tenant text; v_child_tenant text;
+      v_payload jsonb; v_existing jsonb; v_run core.agent_child_runs%rowtype;
+    begin
+      if p_executor_kind not in ('arc-copilot', 'cube-sandbox', 'open-sandbox', 'interactive-agent') then
+        raise exception 'invalid child executor' using errcode = '22023';
+      end if;
+      select tenant_ref into v_parent_tenant from core.agent_identities where agent_ref = p_parent_agent_ref;
+      select * into v_task from core.agent_channel_tasks where task_ref = p_task_ref for update;
+      if v_parent_tenant is null or not found or v_task.tenant_ref <> v_parent_tenant
+        or v_task.claimed_by is distinct from p_parent_agent_ref
+        or v_task.claim_expires_at <= now() then
+        raise exception 'parent agent does not hold this task' using errcode = '42501';
+      end if;
+      if p_child_agent_ref is not null then
+        select tenant_ref into v_child_tenant from core.agent_identities where agent_ref = p_child_agent_ref;
+        if v_child_tenant is distinct from v_parent_tenant then raise exception 'child agent tenant mismatch' using errcode = '42501'; end if;
+      end if;
+      v_payload := jsonb_build_object('runRef', p_run_ref, 'executorKind', p_executor_kind,
+        'childAgentRef', p_child_agent_ref, 'externalRef', p_external_ref);
+      select payload into v_existing from core.agent_child_run_events where run_ref = p_run_ref and event_id = p_event_id;
+      if found and v_existing <> v_payload then raise exception 'child-run event is already bound to different content' using errcode = '23505'; end if;
+      insert into core.agent_child_runs(run_ref, tenant_ref, task_ref, parent_agent_ref,
+        child_agent_ref, executor_kind, external_ref)
+      values (p_run_ref, v_parent_tenant, p_task_ref, p_parent_agent_ref,
+        p_child_agent_ref, p_executor_kind, p_external_ref) on conflict (run_ref) do nothing;
+      insert into core.agent_child_run_events(run_ref, event_id, payload)
+        values (p_run_ref, p_event_id, v_payload) on conflict (run_ref, event_id) do nothing;
+      select * into v_run from core.agent_child_runs where run_ref = p_run_ref;
+      if v_run.task_ref <> p_task_ref or v_run.parent_agent_ref <> p_parent_agent_ref
+        or v_run.executor_kind <> p_executor_kind then
+        raise exception 'child run is already bound to different content' using errcode = '23505';
+      end if;
+      return jsonb_build_object('runRef', v_run.run_ref, 'state', v_run.state,
+        'executorKind', v_run.executor_kind, 'revision', v_run.revision);
+    end $$;
+    alter function api.register_agent_child_run(text,text,text,text,text,text,text) owner to supabase_admin;
+    revoke all on function api.register_agent_child_run(text,text,text,text,text,text,text) from public, anon, authenticated;
+    grant execute on function api.register_agent_child_run(text,text,text,text,text,text,text) to service_role;
+
+    create or replace function api.transition_agent_child_run(
+      p_parent_agent_ref text, p_run_ref text, p_event_id text, p_state text,
+      p_expected_revision bigint, p_evidence_refs jsonb default '[]'::jsonb)
+    returns jsonb language plpgsql volatile security definer set search_path = pg_catalog, pg_temp as $$
+    declare v_run core.agent_child_runs%rowtype; v_payload jsonb; v_existing jsonb;
+    begin
+      if p_state not in ('running', 'paused', 'succeeded', 'failed', 'cancelled', 'expired')
+        or jsonb_typeof(coalesce(p_evidence_refs, '[]'::jsonb)) <> 'array' then
+        raise exception 'invalid child-run transition' using errcode = '22023';
+      end if;
+      select * into v_run from core.agent_child_runs where run_ref = p_run_ref for update;
+      if not found or v_run.parent_agent_ref <> p_parent_agent_ref then
+        raise exception 'child run is unavailable to this agent' using errcode = '42501';
+      end if;
+      v_payload := jsonb_build_object('state', p_state, 'expectedRevision', p_expected_revision,
+        'evidenceRefs', coalesce(p_evidence_refs, '[]'::jsonb));
+      select payload into v_existing from core.agent_child_run_events where run_ref = p_run_ref and event_id = p_event_id;
+      if found then
+        if v_existing <> v_payload then raise exception 'child-run event is already bound to different content' using errcode = '23505'; end if;
+        return jsonb_build_object('runRef', v_run.run_ref, 'state', v_run.state, 'revision', v_run.revision);
+      end if;
+      if v_run.revision <> p_expected_revision then raise exception 'child-run revision changed' using errcode = '40001'; end if;
+      update core.agent_child_runs set state = p_state, revision = revision + 1,
+        evidence_refs = coalesce(p_evidence_refs, '[]'::jsonb), updated_at = now(),
+        finished_at = case when p_state in ('succeeded', 'failed', 'cancelled', 'expired') then now() else null end
+      where run_ref = p_run_ref returning * into v_run;
+      insert into core.agent_child_run_events(run_ref, event_id, payload) values (p_run_ref, p_event_id, v_payload);
+      return jsonb_build_object('runRef', v_run.run_ref, 'state', v_run.state,
+        'revision', v_run.revision, 'evidenceRefs', v_run.evidence_refs);
+    end $$;
+    alter function api.transition_agent_child_run(text,text,text,text,bigint,jsonb) owner to supabase_admin;
+    revoke all on function api.transition_agent_child_run(text,text,text,text,bigint,jsonb) from public, anon, authenticated;
+    grant execute on function api.transition_agent_child_run(text,text,text,text,bigint,jsonb) to service_role;
+
+    insert into core.agent_channels(channel_ref, tenant_ref, display_name, source_kind, source_ref)
+    values ('re8ch-github-enterprise', 're8ch', 'RE8CH GitHub Enterprise', 'github-enterprise', 'github://re8ch')
+    on conflict (channel_ref) do update set display_name = excluded.display_name,
+      source_kind = excluded.source_kind, source_ref = excluded.source_ref,
+      enabled = true, updated_at = now();
+    notify pgrst, 'reload schema';
+    commit;
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: supabase-agent-federation-channels-v1
+  namespace: supabase-identity
+spec:
+  backoffLimit: 4
+  ttlSecondsAfterFinished: 604800
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      containers:
+        - name: migrate
+          image: docker.io/library/postgres@sha256:7c688148e5e156d0e86df7ba8ae5a05a2386aaec1e2ad8e6d11bdf10504b1fb7
+          command: [/bin/sh, -ceu]
+          args: ["psql -X -v ON_ERROR_STOP=1 -f /sql/migration.sql"]
+          env:
+            - {name: PGHOST, value: pg-re8ch-primary.pigsty-external.svc.cluster.local}
+            - {name: PGDATABASE, value: re8ch_identity}
+            - {name: PGUSER, valueFrom: {secretKeyRef: {name: supabase-identity-secrets, key: POSTGRES_USER_READ_WRITE}}}
+            - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: supabase-identity-secrets, key: POSTGRES_PASSWORD}}}
+          volumeMounts: [{name: sql, mountPath: /sql, readOnly: true}]
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+      volumes:
+        - {name: sql, configMap: {name: supabase-agent-federation-channels-v1}}

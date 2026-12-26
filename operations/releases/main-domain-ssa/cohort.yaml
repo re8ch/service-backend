@@ -11,52 +11,22 @@ sourceDomains:
 - delivery-products
 - operations-ui
 - tenant-runtime
-releaseCount: 21
-objectCount: 172
-legacyObjectCount: 54
+releaseCount: 24
+objectCount: 176
+legacyObjectCount: 44
 deferredSSAObjects: []
 remainingCapabilities:
-  approved-secret-injection-required: 20
+  approved-secret-injection-required: 12
   bootstrap-namespace-executor-profile-required: 2
   cloud-helm-rendering-required: 2
   external-authority-cluster-bootstrap-required: 2
-  platform-owned-rbac-bootstrap: 13
+  platform-owned-rbac-bootstrap: 11
   replace-flux-lifecycle-reference: 8
   retained-data-no-automatic-mutation: 7
 remainingObjects:
 - domain: commerce-billing
-  identity: core/Secret/flux-system/hyperswitch-runtime-values
-  reason: approved-secret-injection-required
-- domain: commerce-billing
   identity: core/Secret/ledger/ledger-wechat-app-identities
   reason: approved-secret-injection-required
-- domain: commerce-billing
-  identity: core/Secret/payments/billing-api-secrets
-  reason: approved-secret-injection-required
-- domain: commerce-billing
-  identity: core/Secret/payments/commerce-ruiqi-api-v3
-  reason: approved-secret-injection-required
-- domain: commerce-billing
-  identity: core/Secret/payments/commerce-ruiqi-merchant-certificate
-  reason: approved-secret-injection-required
-- domain: commerce-billing
-  identity: core/Secret/payments/commerce-ruiqi-platform-certificate
-  reason: approved-secret-injection-required
-- domain: commerce-billing
-  identity: core/Secret/payments/commerce-wechat-app-identities
-  reason: approved-secret-injection-required
-- domain: commerce-billing
-  identity: core/Secret/payments/ghcr-re8ch
-  reason: approved-secret-injection-required
-- domain: commerce-billing
-  identity: core/Secret/payments/hyperswitch-bootstrap-admin
-  reason: approved-secret-injection-required
-- domain: commerce-billing
-  identity: rbac.authorization.k8s.io/ClusterRole/_/payment-registry-token-reviewer
-  reason: platform-owned-rbac-bootstrap
-- domain: commerce-billing
-  identity: rbac.authorization.k8s.io/ClusterRoleBinding/_/payment-registry-token-reviewer
-  reason: platform-owned-rbac-bootstrap
 - domain: data-storage
   identity: core/Namespace/_/observable
   reason: retained-data-no-automatic-mutation
@@ -220,7 +190,7 @@ executionProfiles:
   kubernetesGroup: re8ch:release-executor:tenant-runtime
 legacyShards:
 - domain: commerce-billing
-  objects: 11
+  objects: 1
 - domain: data-storage
   objects: 6
 - domain: delivery-products
@@ -230,16 +200,11 @@ legacyShards:
 - domain: tenant-runtime
   objects: 14
 releases:
-- name: main-commerce-billing-cluster-bootstrap
-  domain: commerce-billing
-  namespace: ops
-  scope: cluster-bootstrap
-  objects: 2
 - name: main-commerce-billing-payments
   domain: commerce-billing
   namespace: payments
   scope: namespaced
-  objects: 25
+  objects: 4
 - name: main-data-storage-cloud-disk
   domain: data-storage
   namespace: cloud-disk
@@ -290,11 +255,26 @@ releases:
   namespace: re8ch-farseer
   scope: namespaced
   objects: 5
+- name: main-operations-ui-ai-operations
+  domain: operations-ui
+  namespace: ai-operations
+  scope: namespaced
+  objects: 9
 - name: main-operations-ui-cluster-bootstrap
   domain: operations-ui
   namespace: ops
   scope: cluster-bootstrap
   objects: 1
+- name: main-operations-ui-comfy-agent
+  domain: operations-ui
+  namespace: comfy-agent
+  scope: namespaced
+  objects: 6
+- name: main-operations-ui-gitops-events
+  domain: operations-ui
+  namespace: gitops-events
+  scope: namespaced
+  objects: 5
 - name: main-operations-ui-headlamp
   domain: operations-ui
   namespace: headlamp
@@ -319,12 +299,12 @@ releases:
   domain: tenant-runtime
   namespace: ai-operations
   scope: namespaced
-  objects: 9
+  objects: 14
 - name: main-tenant-runtime-cluster-bootstrap
   domain: tenant-runtime
   namespace: ops
   scope: cluster-bootstrap
-  objects: 42
+  objects: 43
 - name: main-tenant-runtime-scheduler-system
   domain: tenant-runtime
   namespace: scheduler-system
@@ -335,3 +315,8 @@ releases:
   namespace: scheduling-system
   scope: namespaced
   objects: 5
+- name: main-tenant-runtime-tenant-infrastructure
+  domain: tenant-runtime
+  namespace: tenant-infrastructure
+  scope: namespaced
+  objects: 1

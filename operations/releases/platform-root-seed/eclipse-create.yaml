@@ -1,0 +1,52 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: re8ch-default
+  name: main-delivery-products-re8ch-eclipse-create
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - eclipse-smoke
+  verbs:
+  - create
+- apiGroups:
+  - ''
+  resources:
+  - services
+  resourceNames:
+  - eclipse-smoke
+  verbs:
+  - create
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - httproutes
+  resourceNames:
+  - eclipse-smoke
+  verbs:
+  - create
+- apiGroups:
+  - cilium.io
+  resources:
+  - ciliumnetworkpolicies
+  resourceNames:
+  - eclipse-smoke
+  verbs:
+  - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: re8ch-default
+  name: main-delivery-products-re8ch-eclipse-create
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: main-delivery-products-re8ch-eclipse-create
+subjects:
+- kind: Group
+  apiGroup: rbac.authorization.k8s.io
+  name: re8ch:release-executor:delivery-products

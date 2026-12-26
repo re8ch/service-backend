@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"sort"
 	"strings"
@@ -44,18 +45,24 @@ type skill struct {
 }
 
 type server struct {
+	invocationIssuer      invocationTokenIssuer
 	toolDiagnostics       *toolDiagnostics
 	authFlights           singleflight.Group
 	modulesOnce           sync.Once
 	modules               *platformRegistry
-	db                    *sql.DB
-	ledger                *sql.DB
-	redemptions           *sql.DB
+	catalogServersOnce    sync.Once
+	catalogServers        *activeMCPServers
+	db                    *runtimeDB
+	ledger                *runtimeDB
+	catalogAuthority      *sql.DB
+	catalogHTTPTransport  http.RoundTripper
+	redemptions           *runtimeDB
 	resultsMu             sync.Mutex
 	results               map[string]resultRecord
 	platformAdminMu       sync.Mutex
 	platformAdminSessions map[string]platformAdminDecision
 	platformAdminOrder    []string
+	doubao                *doubaoAuth
 }
 
 func open(path string) (*server, error) {
@@ -107,7 +114,45 @@ func open(path string) (*server, error) {
 		db.Close()
 		return nil, err
 	}
-	return &server{db: db, results: map[string]resultRecord{}}, nil
+	columns, err = db.Query(`PRAGMA table_info(collaboration_connections)`)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	hasWorkloadSubject := false
+	hasProviderCredentialRef := false
+	for columns.Next() {
+		var cid, notNull, primary int
+		var name, dataType string
+		var defaultValue sql.NullString
+		if err = columns.Scan(&cid, &name, &dataType, &notNull, &defaultValue, &primary); err != nil {
+			break
+		}
+		if name == "workload_subject" {
+			hasWorkloadSubject = true
+		}
+		if name == "provider_credential_ref" {
+			hasProviderCredentialRef = true
+		}
+	}
+	if err == nil {
+		err = columns.Err()
+	}
+	columns.Close()
+	if err == nil && !hasWorkloadSubject {
+		_, err = db.Exec(`ALTER TABLE collaboration_connections ADD COLUMN workload_subject TEXT NOT NULL DEFAULT ''`)
+	}
+	if err == nil && !hasProviderCredentialRef {
+		_, err = db.Exec(`ALTER TABLE collaboration_connections ADD COLUMN provider_credential_ref TEXT NOT NULL DEFAULT ''`)
+	}
+	if err == nil {
+		_, err = db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS collaboration_workload_owner ON collaboration_connections(tenant,workload_subject) WHERE workload_subject <> '' AND state <> 'Revoked'`)
+	}
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &server{db: &runtimeDB{db: db, dialect: "sqlite", owner: true}, results: map[string]resultRecord{}}, nil
 }
 
 func (s *server) submit(r request, direct bool) (any, error) {
@@ -305,7 +350,16 @@ func (s *server) search(r request) (any, error) {
 		}
 		out = append(out, match.value)
 	}
-	return map[string]any{"tenantRef": r.Tenant, "matches": out}, nil
+	result := map[string]any{
+		"tenantRef":      r.Tenant,
+		"matches":        out,
+		"matchFields":    []string{"name", "description"},
+		"searchedScopes": []string{"active-organization", "platform-wide", "authenticated-personal"},
+	}
+	if len(out) == 0 {
+		result["emptyReason"] = "no_published_matching_workflow"
+	}
+	return result, nil
 }
 
 func (s *server) load(r request) (any, error) {

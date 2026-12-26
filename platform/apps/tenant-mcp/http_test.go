@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -397,6 +396,19 @@ func TestMCPSharedPersonalResourcesStayWithVerifiedOwner(t *testing.T) {
 	if _, err := s.bindingRevoke(second, firstBinding); err == nil {
 		t.Fatal("second Personal owner revoked first owner's binding")
 	}
+	contexts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		claims, err := decodeClaims(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+		if err != nil || r.URL.Path != "/rpc/my_tenant_runtime_contexts" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		owner := first
+		if claims.Subject == "user-2" {
+			owner = second
+		}
+		writeJSON(w, http.StatusOK, []organizationContext{{TenantRef: owner, Active: true}})
+	}))
+	defer contexts.Close()
 	goTrue := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		claims, err := decodeClaims(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 		if err != nil {
@@ -426,6 +438,7 @@ func TestMCPSharedPersonalResourcesStayWithVerifiedOwner(t *testing.T) {
 	}))
 	defer control.Close()
 	t.Setenv("SUPABASE_USER_URL", goTrue.URL)
+	t.Setenv("IDENTITY_REST_URL", contexts.URL)
 	t.Setenv("TENANT_CONTROL_URL", control.URL)
 	t.Setenv("TENANT_CLAIM_SERVICE_TOKEN", "claim-secret")
 	for _, item := range []struct{ subject, own, other string }{{"user-1", "first-db", "second-db"}, {"user-2", "second-db", "first-db"}} {
@@ -475,18 +488,29 @@ func TestMCPSharedPersonalViewerCannotMutateResourceFamilies(t *testing.T) {
 	}
 }
 
-func TestTokenExchangePreservesUserJWT(t *testing.T) {
+func TestTokenExchangeReturnsDownscopedInvocationJWT(t *testing.T) {
 	s := testServer(t)
+	s.invocationIssuer = testInvocationIssuer(t)
 	goTrue := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]string{"id": "user-1"}) }))
 	defer goTrue.Close()
+	control := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, 200, map[string]string{"tenantRef": "acme", "role": "operator", "defaultNamespace": "acme"})
+	}))
+	defer control.Close()
+	memberships := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, []any{}) }))
+	defer memberships.Close()
 	t.Setenv("SUPABASE_USER_URL", goTrue.URL)
+	t.Setenv("TENANT_CONTROL_URL", control.URL)
+	t.Setenv("TENANT_CLAIM_SERVICE_TOKEN", "claim-secret")
+	t.Setenv("PLATFORM_MEMBERSHIP_URL", memberships.URL)
 	t.Setenv("RE8CH_TOOL_AUDIENCE", "re8ch-tenant")
-	form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:token-exchange"}, "subject_token_type": {"urn:ietf:params:oauth:token-type:access_token"}, "audience": {"re8ch-tenant"}, "subject_token": {fixtureToken()}}
+	form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:token-exchange"}, "subject_token_type": {"urn:ietf:params:oauth:token-type:access_token"}, "audience": {"re8ch-tenant"}, "subject_token": {fixtureToken()}, "tool_ref": {"tool://publisher/search"}, "binding_ref": {"binding://acme/one"}, "scope": {"tools:invoke usage:write"}, "active_org_ref": {"attacker"}}
 	req := httptest.NewRequest("POST", "/oauth/token", strings.NewReader(form.Encode()))
+	req.Header.Set("X-RE8CH-Tenant", "attacker")
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	response := httptest.NewRecorder()
 	s.handler().ServeHTTP(response, req)
-	if response.Code != 200 || !strings.Contains(response.Body.String(), fmt.Sprintf(`"access_token":"%s"`, fixtureToken())) {
+	if response.Code != 200 || strings.Contains(response.Body.String(), fixtureToken()) || !strings.Contains(response.Body.String(), `"scope":"tools:invoke usage:write"`) {
 		t.Fatalf("exchange failed: %d %s", response.Code, response.Body.String())
 	}
 }
@@ -517,7 +541,7 @@ func TestSkillAdminEndpointRequiresSeparateCredential(t *testing.T) {
 func TestPublishedToolCatalogParity(t *testing.T) {
 	s := testServer(t)
 	t.Setenv("SERVICE_API_TOKEN", "backend-secret")
-	request := httptest.NewRequest("POST", "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`))
+	request := httptest.NewRequest("POST", "/plugin/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`))
 	request.Header.Set("Authorization", "Bearer backend-secret")
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json, text/event-stream")
@@ -531,60 +555,156 @@ func TestPublishedToolCatalogParity(t *testing.T) {
 			Tools []struct {
 				Name        string         `json:"name"`
 				Annotations map[string]any `json:"annotations"`
+				InputSchema map[string]any `json:"inputSchema"`
 			} `json:"tools"`
 		} `json:"result"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
-	legacy, err := legacyDefinitions()
-	if err != nil {
-		t.Fatal(err)
-	}
 	names := map[string]bool{}
 	for _, item := range result.Result.Tools {
 		names[item.Name] = true
+		if item.Name == "oauth_application_lifecycle_set" {
+			properties, ok := item.InputSchema["properties"].(map[string]any)
+			if !ok || len(properties) != 5 {
+				t.Fatalf("unexpected OAuth lifecycle input schema: %#v", item.InputSchema)
+			}
+			for _, field := range []string{"applicationId", "lifecycle", "apply", "planHash", "idempotencyKey"} {
+				if _, ok := properties[field]; !ok {
+					t.Errorf("OAuth lifecycle schema is missing %s", field)
+				}
+			}
+		}
 		for _, key := range []string{"readOnlyHint", "destructiveHint", "openWorldHint"} {
 			if _, ok := item.Annotations[key].(bool); !ok {
 				t.Errorf("published tool %s is missing explicit boolean %s", item.Name, key)
 			}
 		}
 	}
-	hiddenAliases := 0
-	for name := range legacy {
-		if strings.HasPrefix(name, "artc_") {
-			if names[name] {
-				t.Errorf("tenant-specific tool %s leaked into generic catalog", name)
-			}
-			continue
-		}
-		if alias, ok := toolAliases[name]; ok {
-			hiddenAliases++
-			if names[name] {
-				t.Errorf("compatibility alias %s leaked into generic catalog", name)
-			}
-			if !names[alias.Canonical] {
-				t.Errorf("compatibility alias %s has unpublished canonical tool %s", name, alias.Canonical)
-			}
-			continue
-		}
+	for _, name := range []string{
+		"tenant_access_status", "tenant_organization_context_list", "tenant_organization_context_select",
+		"tenant_self_service_capabilities", "agent_directory_list",
+		"dynamic_skill_search", "dynamic_skill_load", "dynamic_skill_submit",
+		"service_catalog_list", "service_instance_plan", "service_instance_create",
+		"service_instance_list", "service_instance_get", "service_instance_update",
+		"service_instance_suspend", "service_instance_resume", "service_instance_delete",
+		"byoc_cluster_register", "byoc_registration_list", "byoc_connection_list", "byoc_connection_revoke",
+		"monitoring_catalog", "monitoring_query", "monitoring_analyze", "monitoring_dashboard",
+		"runtime_image_catalog", "runtime_image_manage", "runtime_image_build",
+	} {
 		if !names[name] {
-			t.Errorf("missing tenant tool %s", name)
+			t.Errorf("missing V3 public entrypoint %s", name)
 		}
 	}
-	for _, name := range []string{"tenant_access_status", "tenant_credits_wallets_list", "tenant_organization_context_list", "tenant_organization_context_select", "tenant_self_service_capabilities", "dynamic_skill_search", "dynamic_skill_load", "dynamic_skill_submit", "platform_postgres_admin_sql", "platform_observability_status", "platform_stalwart_status", "platform_stalwart_admin", "platform_kubernetes_resource_read", "platform_kubernetes_resource_apply", "platform_kubernetes_resource_delete", "platform_nodes_list", "platform_nodes_get", "platform_nodes_reachability", "platform_node_ssh_exec", "ssh_broker_targets_list", "platform_kubectl_exec", "reconcile_control_plane_authentication_config"} {
-		if !names[name] {
-			t.Errorf("missing dynamic skill tool %s", name)
+	for name := range names {
+		if isLegacyPublicProviderTool(name) {
+			t.Errorf("legacy provider operation %s leaked into the V3 catalog", name)
 		}
 	}
 	if strings.Contains(response.Body.String(), `"name":"github_governance"`) {
 		t.Fatal("GitHub governance leaked as a separately registered MCP tool")
 	}
-	if !names["platform_cluster_bindings_list"] {
-		t.Fatal("missing callable cluster binding directory")
+}
+
+func TestPublicTenantPluginRoutePublishesBoundedToolsAndExactOAuthResource(t *testing.T) {
+	s := testServer(t)
+	t.Setenv("SERVICE_API_TOKEN", "backend-secret")
+	handler := s.handler()
+
+	metadata := httptest.NewRecorder()
+	handler.ServeHTTP(metadata, httptest.NewRequest(http.MethodGet, "/.well-known/oauth-protected-resource/tenant-plugin/mcp", nil))
+	if metadata.Code != http.StatusOK || !strings.Contains(metadata.Body.String(), `"resource":"https://tools.service.re8ch.com/tenant-plugin/mcp"`) {
+		t.Fatalf("tenant plugin metadata mismatch: status=%d body=%s", metadata.Code, metadata.Body.String())
 	}
-	if len(names) != len(legacy)-hiddenAliases+20 {
-		t.Fatalf("published %d tools, expected %d", len(names), len(legacy)-hiddenAliases+20)
+
+	denied := httptest.NewRecorder()
+	handler.ServeHTTP(denied, httptest.NewRequest(http.MethodPost, "/tenant-plugin/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)))
+	wantChallenge := `resource_metadata="https://tools.service.re8ch.com/.well-known/oauth-protected-resource/tenant-plugin/mcp"`
+	if denied.Code != http.StatusUnauthorized || !strings.Contains(denied.Header().Get("WWW-Authenticate"), wantChallenge) {
+		t.Fatalf("tenant plugin challenge mismatch: status=%d header=%q", denied.Code, denied.Header().Get("WWW-Authenticate"))
+	}
+
+	request := httptest.NewRequest(http.MethodPost, "/tenant-plugin/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`))
+	request.Header.Set("Authorization", "Bearer backend-secret")
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json, text/event-stream")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("tenant plugin tools/list status %d: %s", response.Code, response.Body.String())
+	}
+	var envelope struct {
+		Result struct {
+			Tools []struct {
+				Name string `json:"name"`
+			} `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, tool := range envelope.Result.Tools {
+		names[tool.Name] = true
+	}
+	if len(names) == 0 || !names["tenant_access_status"] || !names["tenant_self_service_capabilities"] {
+		t.Fatalf("reviewed plugin tools are missing: %v", names)
+	}
+	// Two reviewed product aliases supplement the existing forty-tool catalog.
+	if len(names) > 42 {
+		t.Fatalf("reviewed plugin tool catalog exceeds the client-safe bound: %d", len(names))
+	}
+	for name := range names {
+		if strings.HasPrefix(name, "grafana_") || strings.HasPrefix(name, "harbor_") {
+			t.Fatalf("provider-specific tool %s leaked into the reviewed plugin route", name)
+		}
+	}
+	for _, forbidden := range []string{"platform_kubectl_exec", "platform_kubernetes_resource_read", "reconcile_control_plane_authentication_config"} {
+		if names[forbidden] {
+			t.Fatalf("native aggregate tool %s leaked into the reviewed plugin route", forbidden)
+		}
+	}
+}
+
+func isLegacyPublicProviderTool(name string) bool {
+	if name == "platform_network_product_capabilities" || name == "platform_network_product_delivery" {
+		return false // Explicit product delegation, not the generic provider bridge.
+	}
+	return strings.HasPrefix(name, "platform_") ||
+		strings.HasPrefix(name, "grafana_") ||
+		strings.HasPrefix(name, "harbor_") ||
+		strings.HasPrefix(name, "tenant_kubernetes_")
+}
+
+func TestHiddenProviderOperationsRemainCallableForCompatibility(t *testing.T) {
+	s := testServer(t)
+	t.Setenv("SERVICE_API_TOKEN", "backend-secret")
+	for _, name := range []string{
+		"tenant_kubernetes_get",
+		"platform_kubectl_exec",
+		"grafana_query",
+		"harbor_project_get",
+	} {
+		body, err := json.Marshal(map[string]any{
+			"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+			"params": map[string]any{"name": name, "arguments": map[string]any{}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := httptest.NewRequest("POST", "/mcp", strings.NewReader(string(body)))
+		request.Header.Set("Authorization", "Bearer backend-secret")
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Accept", "application/json, text/event-stream")
+		response := httptest.NewRecorder()
+		s.handler().ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("compatibility call %s returned status %d: %s", name, response.Code, response.Body.String())
+		}
+		if strings.Contains(response.Body.String(), "unknown tool") {
+			t.Errorf("hidden provider operation %s is no longer callable", name)
+		}
 	}
 }
 

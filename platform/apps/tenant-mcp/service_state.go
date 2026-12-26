@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -153,6 +154,26 @@ func checkedSpec(spec, previous map[string]any) (map[string]any, error) {
 		}
 	}
 	switch serviceClass {
+	case "compute.cloud-functions.v1":
+		for key, pattern := range map[string]string{
+			"databaseInstance": "^[a-z][a-z0-9-]{0,61}[a-z0-9]$",
+			"runtimeBindingID": "^[a-f0-9]{32}$",
+		} {
+			if _, present := parameters[key]; present && !regexp.MustCompile(pattern).MatchString(asString(parameters, key)) {
+				return nil, errors.New("invalid function revision field: " + key)
+			}
+		}
+		for key, pattern := range map[string]string{
+			"registryInstance": "^[a-z][a-z0-9-]{0,61}[a-z0-9]$",
+			"imageRepository":  "^[a-z0-9]+([._-][a-z0-9]+)*$",
+			"imageDigest":      "^sha256:[0-9a-f]{64}$",
+			"sourceRevision":   "^[0-9a-f]{40}$",
+		} {
+			value := asString(parameters, key)
+			if len(value) > 128 || !regexp.MustCompile(pattern).MatchString(value) {
+				return nil, errors.New("invalid function revision field: " + key)
+			}
+		}
 	case "database.postgresql.shared.v1":
 		if asString(spec, "planRef") != "standard" {
 			return nil, errors.New("PostgreSQL publishes only the standard plan")
@@ -205,6 +226,32 @@ func checkedSpec(spec, previous map[string]any) (map[string]any, error) {
 		if parameters["destinationClusterRefs"] == nil {
 			return nil, errors.New("AmongClusters requires destinationClusterRefs")
 		}
+	case "integration.oauth.application.v1", "integration.mcp.managed.v1":
+		if err := validateAudienceOrgRefs(parameters["audienceOrgRefs"]); err != nil {
+			return nil, err
+		}
+		if serviceClass == "integration.oauth.application.v1" {
+			redirects, redirectOK := parameters["redirectUris"].([]any)
+			scopes, scopeOK := parameters["scopes"].([]any)
+			if asString(parameters, "clientName") == "" || !redirectOK || len(redirects) < 1 || len(redirects) > 20 {
+				return nil, errors.New("OAuth application requires clientName and 1 to 20 redirectUris")
+			}
+			if !scopeOK || len(scopes) < 1 || len(scopes) > 32 {
+				return nil, errors.New("OAuth application requires 1 to 32 scopes")
+			}
+		} else {
+			tools, toolsOK := parameters["tools"].([]any)
+			meters, metersOK := parameters["meters"].(map[string]any)
+			if !mcpServiceName.MatchString(asString(parameters, "serviceName")) {
+				return nil, errors.New("managed MCP requires a valid serviceName")
+			}
+			if !toolsOK || len(tools) < 1 || len(tools) > 256 {
+				return nil, errors.New("managed MCP requires 1 to 256 tool contracts")
+			}
+			if !metersOK || len(meters) < 1 || len(meters) > 32 {
+				return nil, errors.New("managed MCP requires 1 to 32 unpriced meter contracts")
+			}
+		}
 	}
 	copySpec := map[string]any{}
 	for key, value := range spec {
@@ -215,6 +262,22 @@ func checkedSpec(spec, previous map[string]any) (map[string]any, error) {
 		copySpec["labels"] = map[string]any{}
 	}
 	return copySpec, nil
+}
+
+func validateAudienceOrgRefs(raw any) error {
+	values, ok := raw.([]any)
+	if !ok || len(values) < 1 || len(values) > 64 {
+		return errors.New("audienceOrgRefs must be 1 to 64 unique non-admin organization references")
+	}
+	seen := map[string]bool{}
+	for _, rawValue := range values {
+		value, ok := rawValue.(string)
+		if !ok || value == "admin" || !tenantName.MatchString(value) || seen[value] {
+			return errors.New("audienceOrgRefs must be 1 to 64 unique non-admin organization references")
+		}
+		seen[value] = true
+	}
+	return nil
 }
 
 func provisioningIntent(tenant, name string, spec map[string]any) (map[string]any, error) {
@@ -228,5 +291,20 @@ func provisioningIntent(tenant, name string, spec map[string]any) (map[string]an
 		value = strings.ReplaceAll(strings.ReplaceAll(value, "{tenant}", tenant), "{name}", name)
 		bindings = append(bindings, value)
 	}
-	return map[string]any{"adapter": product["adapter"], "accessUnit": product["accessUnit"], "bindings": bindings, "resourceRef": "service://" + tenant + "/" + name, "tenantRef": tenant, "desiredState": spec["desiredState"], "credentialMaterialReturned": false}, nil
+	intent := map[string]any{"adapter": product["adapter"], "accessUnit": product["accessUnit"], "bindings": bindings, "resourceRef": "service://" + tenant + "/" + name, "tenantRef": tenant, "desiredState": spec["desiredState"], "credentialMaterialReturned": false}
+	if asString(spec, "serviceClass") == "compute.cloud-functions.v1" {
+		params := object(spec["parameters"])
+		if db := asString(params, "databaseInstance"); db != "" {
+			intent["databaseRef"] = "service://" + tenant + "/" + db
+		}
+		if binding := asString(params, "runtimeBindingID"); binding != "" {
+			intent["secretBindingRef"] = "binding://" + tenant + "/provider/" + binding
+		}
+		intent["registryRef"] = "service://" + tenant + "/" + asString(params, "registryInstance")
+		intent["artifact"] = asString(params, "imageRepository") + "@" + asString(params, "imageDigest")
+		intent["sourceRevision"] = params["sourceRevision"]
+		intent["runtime"] = spec["planRef"]
+		intent["provisioning"] = "preview-only"
+	}
+	return intent, nil
 }

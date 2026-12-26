@@ -1,0 +1,106 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: harbor-oss-to-local-registry-20261203
+  namespace: harbor
+  labels:
+    app.kubernetes.io/name: harbor-oss-to-local-registry
+    app.kubernetes.io/component: storage-migration
+spec:
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: harbor-oss-to-local-registry
+        app.kubernetes.io/component: storage-migration
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      tolerations:
+        - key: dedicated
+          operator: Equal
+          value: observability
+          effect: NoSchedule
+        - key: harbor.re8ch.com/standalone
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+      enableServiceLinks: false
+      containers:
+        - name: migrate
+          image: amazon/aws-cli:2.17.60
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef:
+                name: harbor-s3-backend
+          env:
+            # R640 is outside the Aliyun VPC. Override the legacy Secret's
+            # internal endpoint while retaining its write-only credentials.
+            - name: S3_ENDPOINT_URL
+              value: https://oss-cn-hangzhou.aliyuncs.com
+            - name: AWS_EC2_METADATA_DISABLED
+              value: "true"
+            - name: AWS_DEFAULT_REGION
+              value: cn-hangzhou
+            - name: AWS_RETRY_MODE
+              value: standard
+            - name: AWS_MAX_ATTEMPTS
+              value: "10"
+            - name: AWS_CLI_CONNECT_TIMEOUT
+              value: "10"
+            - name: AWS_CLI_READ_TIMEOUT
+              value: "60"
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              endpoint="${S3_ENDPOINT_URL:?missing S3_ENDPOINT_URL}"
+              bucket="${S3_BUCKET:?missing S3_BUCKET}"
+              prefix="${S3_PREFIX:-harbor-registry}/registry"
+              export AWS_ACCESS_KEY_ID="$(awk '/^[[:space:]]+accesskeyid:/ {print $2; exit}' /source-config/config.yml)"
+              export AWS_SECRET_ACCESS_KEY="$(awk '/^[[:space:]]+accesskeysecret:/ {print $2; exit}' /source-config/config.yml)"
+              [ -n "$AWS_ACCESS_KEY_ID" ]
+              [ -n "$AWS_SECRET_ACCESS_KEY" ]
+              marker=/target/.oss-to-local-20261203.complete
+              if [ -f "$marker" ]; then
+                echo "harbor_registry_migration_already_complete"
+                exit 0
+              fi
+
+              aws configure set default.s3.addressing_style virtual
+              aws --endpoint-url "$endpoint" s3 sync \
+                "s3://${bucket}/${prefix}" /target --only-show-errors
+
+              remote_summary="$(aws --endpoint-url "$endpoint" s3 ls \
+                "s3://${bucket}/${prefix}/" --recursive --summarize | tail -2)"
+              remote_count="$(printf '%s\n' "$remote_summary" | awk '/Total Objects:/ {print $3}')"
+              remote_bytes="$(printf '%s\n' "$remote_summary" | awk '/Total Size:/ {print $3}')"
+              local_count="$(find /target -type f ! -name '.oss-to-local-20261203.complete' | wc -l | tr -d ' ')"
+              local_bytes="$(find /target -type f ! -name '.oss-to-local-20261203.complete' -printf '%s\n' | awk '{sum += $1} END {print sum + 0}')"
+              [ "$remote_count" = "$local_count" ]
+              [ "$remote_bytes" = "$local_bytes" ]
+              printf 'objects=%s bytes=%s completed_at=%s\n' \
+                "$local_count" "$local_bytes" "$(date -u +%FT%TZ)" > "$marker"
+              echo "harbor_registry_migration_complete objects=${local_count} bytes=${local_bytes}"
+          volumeMounts:
+            - name: registry-data
+              mountPath: /target
+            - name: registry-source-config
+              mountPath: /source-config/config.yml
+              readOnly: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "2"
+              memory: 1Gi
+      volumes:
+        - name: registry-data
+          persistentVolumeClaim:
+            claimName: harbor-registry-cephfs
+        - name: registry-source-config
+          hostPath:
+            path: /var/lib/rancher/harbor/config/registry/config.yml
+            type: File

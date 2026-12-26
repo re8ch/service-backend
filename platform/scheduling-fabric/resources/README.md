@@ -28,6 +28,14 @@ Only the host filesystems backing `/`, kubelet and containerd affect the node
 window. Ceph OSD raw devices and PVC mounts stay under Rook/Ceph and PVC
 capacity controls; they are not counted as independent host free space.
 
+The Re8ch migration deployment sets `PENROSE_CAPACITY_MODE=migration`.
+During migration CPU saturation and request occupancy are advisory. Low disk
+space closes below the larger of 10% and 5 GiB and recovers at 12% and 5 GiB.
+Available memory must meet both 5% and 256 MiB. The original warning reasons
+remain visible even when the window is open. Node pressure, filesystem errors,
+low inodes, missing telemetry and placement constraints still apply. Remove
+the variable to restore the strict thresholds below.
+
 Below 15% or 5 GiB available disk, 15% free inodes, 10% or 512 MiB available
 memory, 95% CPU utilisation, or high request/Pod occupancy, the window closes.
 Recovery requires 20% or 10 GiB disk, 20% free inodes, 20% or 1 GiB memory,
@@ -143,7 +151,7 @@ the Hub and Agent run on a stable worker.
 
 The current live scheduler trial is evidence, not authoritative desired state.
 Its configuration must be exported without generated metadata and reviewed
-before this directory is added to Flux.
+before this directory is admitted to a Cloud SSA release contract.
 
 ## Core anchor recovery
 

@@ -33,6 +33,14 @@ spec:
           serviceAccountName: k6-contracts
           automountServiceAccountToken: false
           restartPolicy: Never
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values: [r640]
           securityContext:
             runAsNonRoot: true
             runAsUser: 10001
@@ -99,6 +107,14 @@ spec:
           serviceAccountName: k6-contracts
           automountServiceAccountToken: false
           restartPolicy: Never
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values: [r640]
           securityContext:
             runAsNonRoot: true
             runAsUser: 10001

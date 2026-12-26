@@ -1,16 +1,71 @@
 # RE8CH Service Backend
 
-[![Control plane CI](https://github.com/re8ch/service-backend/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/re8ch/service-backend/actions/workflows/ci.yml?query=branch%3Amain)
-[![Reconcile](https://github.com/re8ch/service-backend/actions/workflows/main-domain-reconcile.yml/badge.svg?branch=main)](https://github.com/re8ch/service-backend/actions/workflows/main-domain-reconcile.yml?query=branch%3Amain)
-[![Security checks](https://github.com/re8ch/service-backend/actions/workflows/github-security-checks.yml/badge.svg?branch=main)](https://github.com/re8ch/service-backend/actions/workflows/github-security-checks.yml?query=branch%3Amain)
-
 GitHub-first collaboration and desired state for the RE8CH platform. GitHub
 stores reviewed intent and delivery evidence; Kubernetes owns runtime state;
 GitHub Actions and the bounded cloud SSA executor apply accepted immutable
 artifacts; Headlamp and observability systems expose live state.
 
-The permanently selected write path is the bounded cloud SSA executor; local
-Flux writers are forbidden.
+The bounded cloud SSA executor is the default platform delivery writer. Product-owned network resources delegate to the pinned independent network product; see [the delivery boundary](operations/delivery/NETWORK-PRODUCT.md).
+
+## The cluster at a glance
+
+One self-operated cluster runs every RE8CH product. Each product and platform
+layer has its own GitHub organization; the
+[RE8CH organization profile](https://github.com/re8ch) maps them all.
+Organization profiles, community files and repository metadata are declared in
+[`operations/github-presence/`](operations/github-presence/README.md).
+
+## Reconciliation boundary
+
+This repository reconciles RE8CH-owned declarations for the `re8ch` target.
+Provider delivery status is displayed independently and never changes this
+repository's reconcile verdict or creates a provider incident here. RE8CH
+consumer failures remain RE8CH incidents, with the failing dependency identified.
+
+### Cluster status
+
+Cluster inventory belongs to RE8CH. Node counts and Kubernetes versions are available
+in the [![RE8CH usage](https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fre8ch-usage.json)](https://pillars-infra.github.io/network-gitops/#customers) and [![Atlantic usage](https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fatlantic-usage.json)](https://pillars-infra.github.io/network-gitops/#customers) reports.
+
+### Independent suppliers and migration
+
+| Consumer cluster | RE8CH | Pillars Network | [8i](https://github.com/8iops/agent-gitops/actions/workflows/agent-runtime-reconcile.yml) | [biziops Identity](https://github.com/biziops/identity-gitops/actions/workflows/identity-access-reconcile.yml) | [Siren](https://github.com/siren-observer/observability-gitops) |
+| --- | --- | --- | --- | --- | --- |
+| **RE8CH** (`re8ch`) | [Resource reports](https://github.com/re8ch/service-backend/actions/workflows/main-domain-reconcile.yml?query=branch%3Amain) | [![Pillars RE8CH native receipt](https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fre8ch-native.json)](https://pillars-infra.github.io/network-gitops/#customers) | Declared customer | Declared customer | [![Re8ch installation](https://img.shields.io/endpoint?url=https%3A%2F%2Fsiren-observer.github.io%2Fobservability-gitops%2Fcustomer-status%2Fre8ch-installation.json)](https://siren-observer.github.io/observability-gitops/customer-status/index.json)<br>[![Re8ch reconcile](https://img.shields.io/endpoint?url=https%3A%2F%2Fsiren-observer.github.io%2Fobservability-gitops%2Fcustomer-status%2Fre8ch-reconcile.json)](https://siren-observer.github.io/observability-gitops/customer-status/index.json)<br>[![Re8ch live-read](https://img.shields.io/endpoint?url=https%3A%2F%2Fsiren-observer.github.io%2Fobservability-gitops%2Fcustomer-status%2Fre8ch-live-read.json)](https://siren-observer.github.io/observability-gitops/customer-status/index.json)<br>[Penrose scheduling](https://github.com/siren-observer/penrose/actions/workflows/scheduling.yml?query=branch%3Amain) · opt-in |
+| **Atlantic** (`re8ch-atlantic`) | [Resource reports](https://github.com/re8ch/service-backend/actions/workflows/atlantic-reconcile.yml?query=branch%3Amain) | [![Pillars Atlantic native receipt](https://img.shields.io/endpoint?url=https%3A%2F%2Fpillars-infra.github.io%2Fnetwork-gitops%2Fcustomer-status%2Fatlantic-native.json)](https://pillars-infra.github.io/network-gitops/#customers) | Declared customer; independent reconcile pending | No subscription | [![Atlantic installation](https://img.shields.io/endpoint?url=https%3A%2F%2Fsiren-observer.github.io%2Fobservability-gitops%2Fcustomer-status%2Fatlantic-installation.json)](https://siren-observer.github.io/observability-gitops/customer-status/index.json)<br>[![Atlantic reconcile](https://img.shields.io/endpoint?url=https%3A%2F%2Fsiren-observer.github.io%2Fobservability-gitops%2Fcustomer-status%2Fatlantic-reconcile.json)](https://siren-observer.github.io/observability-gitops/customer-status/index.json)<br>[![Atlantic live-read](https://img.shields.io/endpoint?url=https%3A%2F%2Fsiren-observer.github.io%2Fobservability-gitops%2Fcustomer-status%2Fatlantic-live-read.json)](https://siren-observer.github.io/observability-gitops/customer-status/index.json)<br>Scheduling migration pending |
+
+[GitOps resource summaries](https://github.com/re8ch/service-backend/actions/workflows/gitops-observation.yml?query=branch%3Amain)
+show the source run, observed release health and replay exclusions separately.
+A degraded release can have a successful check. Missing evidence stays unknown.
+Pillars receipts cover installation. Siren owns [Penrose scheduling](https://github.com/siren-observer/penrose)
+and reports only its customer scope. Atlantic uses its own deployment workflow.
+
+Historical accepted artifacts retain the original RE8CH namespace and signer.
+Customer configuration and data will
+move to customer-controlled private custody, not public supplier source. See the
+[supplier/consumer registry and migration boundary](contracts/supplier-consumers/README.md).
+
+See the [reconciliation and patch ownership contract](contracts/reconciliation/README.md)
+for customer/provider responsibilities and independent Atlantic acceptance.
+
+## Use the GitOps CLI
+
+`gitops` is the command-line entry point for repository delivery, locally and
+in GitHub Actions. Published Linux binaries are commit-addressed, attested and
+installed with a SHA-256 check; no Go toolchain or runtime build is needed.
+
+```text
+kustomization.yaml + reviewed source
+  → deterministic render
+  → gitops artifact push/pull by immutable digest
+  → signature and ReleaseContract authorization
+  → bounded Cloud SSA apply
+  → Kubernetes readback and receipt
+```
+
+`gitops` transports the immutable artifact; it never writes Kubernetes directly.
+
+Start with the [GitOps CLI guide](operations/gitops-cli/README.md).
 
 ## Collaboration model
 
@@ -41,15 +96,15 @@ and `Timeline`.
 - `clusters/re8ch/`: cluster desired-state composition
 - `platform/`: shared platform applications and capabilities
 - `inventory/`: non-secret infrastructure inventory
-- `operations/`: release, reconciliation and host-bound operations
+- `operations/`: release, Cloud SSA delivery, observation and host-bound operations
 - `runbooks/`: operational procedures and historical investigations
 - `schemas/`: declarative contracts
 - `tests/`: policy and contract verification
 
 Product source remains in its independent repository. The authority ledger is
-[`operations/flux-federation/authority.yaml`](operations/flux-federation/authority.yaml),
-and domain delivery is described in
-[`operations/releases/DOMAIN-RECONCILIATION.md`](operations/releases/DOMAIN-RECONCILIATION.md).
+[`operations/delivery/authority.yaml`](operations/delivery/authority.yaml),
+and Cloud SSA delivery is described in
+[`operations/releases/CLOUD-SSA-DELIVERY.md`](operations/releases/CLOUD-SSA-DELIVERY.md).
 
 ## Working here
 
@@ -66,8 +121,11 @@ approved secret systems contain values.
 
 ## Entry points
 
+- GitOps CLI and Kustomize delivery: [`operations/gitops-cli/README.md`](operations/gitops-cli/README.md)
 - External project delivery: [`runbooks/external-project-deployment.md`](runbooks/external-project-deployment.md)
-- GitHub-native publishers: [`operations/migrations/github-first-control-plane/github-native-agent-publisher-runbook.md`](operations/migrations/github-first-control-plane/github-native-agent-publisher-runbook.md)
+- Service public-path network investigation: [`runbooks/service-public-path-network-investigation.md`](runbooks/service-public-path-network-investigation.md)
+- Cloud SSA delivery: [`operations/releases/CLOUD-SSA-DELIVERY.md`](operations/releases/CLOUD-SSA-DELIVERY.md)
 - Static public sites: [`operations/public-sites/README.md`](operations/public-sites/README.md)
 - Tenant self-service: [`platform/apps/tenant-mcp/README.md`](platform/apps/tenant-mcp/README.md)
 - Restricted topology access: [`contracts/network-topology/README.md`](contracts/network-topology/README.md)
+- Public evidence privacy: [`contracts/public-evidence-privacy/README.md`](contracts/public-evidence-privacy/README.md)

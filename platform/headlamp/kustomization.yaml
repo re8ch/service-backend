@@ -25,10 +25,12 @@ configMapGenerator:
     namespace: headlamp
     files:
       - plugin.tar.gz=assets/re8ch-headlamp-among-clusters-0.3.24.bundle
-  - name: headlamp-birfucate-browser-v048
+  - name: headlamp-birfucate-browser-v048-dhtf86f4bh
+    options:
+      disableNameSuffixHash: true
     namespace: headlamp
     files:
-      - plugin.tar.gz=assets/re8ch-headlamp-birfucate-browser-0.4.8.bundle
+      - plugin.tar.gz=assets/re8ch-headlamp-birfucate-browser-0.4.9.bundle
   # Preserve the existing exact inventory identity; version and digest are explicit.
   - name: headlamp-public-edge-v033-mb4t89f2c6
     namespace: headlamp

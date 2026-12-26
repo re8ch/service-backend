@@ -30,7 +30,7 @@ from pathlib import Path
 import re8ch_observability as observation
 
 try:
-    from tenant_claim_contracts import ContractError, normalize_claim, plan, validate_update
+    from tenant_claim_contracts import ContractError, normalize_stored_claim, plan, validate_update
     from tenant_claims import binding_status, render_resources, resource_name
 except ModuleNotFoundError:  # repository-local unit tests; the image uses /app modules
     component_dir = Path(__file__).resolve().parent
@@ -40,7 +40,7 @@ except ModuleNotFoundError:  # repository-local unit tests; the image uses /app 
     contract_spec = importlib.util.spec_from_file_location("tenant_claim_contracts", contract_path)
     contract_module = importlib.util.module_from_spec(contract_spec)
     contract_spec.loader.exec_module(contract_module)
-    ContractError, normalize_claim, plan, validate_update = contract_module.ContractError, contract_module.normalize_claim, contract_module.plan, contract_module.validate_update
+    ContractError, normalize_stored_claim, plan, validate_update = contract_module.ContractError, contract_module.normalize_stored_claim, contract_module.plan, contract_module.validate_update
 
 GROUP = "tenancy.re8ch.com"
 VERSION = "v1alpha1"
@@ -54,12 +54,24 @@ CLAIM_SERVICE_TOKEN = os.getenv("TENANT_CLAIM_SERVICE_TOKEN", "")
 IDENTITY_REST_URL = os.getenv("IDENTITY_REST_URL", "http://supabase-identity-rest.supabase-identity.svc:3000").rstrip("/")
 ALLOWED_CALLERS = {"admin", "tenant"}
 CLAIM_MUTATION_LOCK = threading.Lock()
+INVOCATION_ISSUER = None
 LOG = logging.getLogger("tenant-control-controller")
 RESERVED_NAMESPACES = {"default", "kube-system", "kube-public", "kube-node-lease", "flux-system", "tenant-infrastructure", "toolhive-system"}
 TENANT_NAME_RE = re.compile(r"^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$")
 PERSONAL_RUNTIME_CLASS = "personal-standard"
+DEFAULT_MAX_PUBLIC_ENDPOINTS = 5
+MAX_PUBLIC_ENDPOINTS_CEILING = 50
 PERSONAL_OWNER_RE = re.compile(r"^personal-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 PERSONAL_NAMESPACE_DECLARED = set()
+TENANT_SNAPSHOT_MAX_AGE_SECONDS = 30.0
+TENANT_SNAPSHOT_REFRESH_SECONDS = 5.0
+TENANT_SNAPSHOT_LOCK = threading.Lock()
+TENANT_SNAPSHOT = {}
+TENANT_SNAPSHOT_REFRESHED_AT = 0.0
+
+
+class TenantAuthorityUnavailable(RuntimeError):
+    pass
 
 
 class Kubernetes:
@@ -73,11 +85,12 @@ class Kubernetes:
     @observation.observed_phase("tenant.kubernetes", service="tenant-control")
     def request(self, method, path, body=None, content_type="application/json"):
         payload = json.dumps(body).encode() if body is not None else None
+        accept = "application/jwk-set+json" if path == "/openid/v1/jwks" else "application/json"
         last_error = None
         for attempt in range(3):
             req = urllib.request.Request(
                 self.base + path, data=payload, method=method,
-                headers={"Authorization": f"Bearer {self.token}", "Accept": "application/json", "Content-Type": content_type},
+                headers={"Authorization": f"Bearer {self.token}", "Accept": accept, "Content-Type": content_type},
             )
             req.headers.update(observation.headers())
             try:
@@ -202,6 +215,42 @@ def kube():
     return KUBE
 
 
+def publish_tenant_snapshot(items, refreshed_at=None):
+    snapshot = {item["metadata"]["name"]: copy.deepcopy(item) for item in items}
+    active = {name: item for name, item in snapshot.items() if item.get("spec", {}).get("lifecycle") == "Active"}
+    with TENANT_SNAPSHOT_LOCK:
+        global TENANT_SNAPSHOT, TENANT_SNAPSHOT_REFRESHED_AT
+        TENANT_SNAPSHOT = snapshot
+        TENANT_SNAPSHOT_REFRESHED_AT = time.monotonic() if refreshed_at is None else refreshed_at
+    return active
+
+
+def fresh_tenant_snapshot(now=None):
+    current = time.monotonic() if now is None else now
+    with TENANT_SNAPSHOT_LOCK:
+        if not TENANT_SNAPSHOT_REFRESHED_AT or current - TENANT_SNAPSHOT_REFRESHED_AT > TENANT_SNAPSHOT_MAX_AGE_SECONDS:
+            raise TenantAuthorityUnavailable("active Tenant snapshot is unavailable")
+        return copy.deepcopy(TENANT_SNAPSHOT)
+
+
+def tenant_snapshot_loop():
+    while True:
+        try:
+            publish_tenant_snapshot(kube().list("tenants"))
+        except Exception as exc:
+            LOG.warning("active Tenant snapshot refresh failed: %s", exc)
+        time.sleep(TENANT_SNAPSHOT_REFRESH_SECONDS)
+
+
+def invocation_issuer():
+    """Load signer dependencies only in the tenant-control runtime image."""
+    global INVOCATION_ISSUER
+    if INVOCATION_ISSUER is None:
+        from invocation_token_issuer import from_environment
+        INVOCATION_ISSUER = from_environment()
+    return INVOCATION_ISSUER
+
+
 def condition(kind, ok, reason, message=""):
     return {"type": kind, "status": "True" if ok else "False", "reason": reason,
             "message": message[:1024], "lastTransitionTime": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
@@ -301,6 +350,7 @@ def resolve_supabase_membership(access_token, requested_tenant):
     if len(selected_rows) != 1 or selected_rows[0].get("tenant_role") not in ROLE_ORDER:
         raise PermissionError("identity is not an active member of the selected tenant")
     selected = selected_rows[0]
+    tenants = fresh_tenant_snapshot()
     runtime_ref = requested_tenant
     if selected.get("tenant_kind") == "personal":
         if not requested_tenant.startswith("personal-"):
@@ -308,8 +358,7 @@ def resolve_supabase_membership(access_token, requested_tenant):
         # Existing Personal runtime Tenants keep their own resources. Newly
         # registered Personal organizations share a class without inheriting
         # one another's resource ownership.
-        dedicated = next((item for item in kube().list("tenants")
-                          if item.get("metadata", {}).get("name") == requested_tenant), None)
+        dedicated = tenants.get(requested_tenant)
         if dedicated and dedicated.get("spec", {}).get("lifecycle") != "Active":
             raise PermissionError("the dedicated Personal tenant is not active")
         if not dedicated:
@@ -320,7 +369,7 @@ def resolve_supabase_membership(access_token, requested_tenant):
         except Exception as exc:
             # Namespace provisioning must not turn a verified login into 403.
             LOG.warning("Personal namespace declaration pending for %s: %s", requested_tenant, exc)
-    tenant = tenant_definition(requested_tenant)
+    tenant = tenant_definition_from(tenants, requested_tenant)
     policy = tenant.get("spec", {}).get("namespacePolicy", {})
     namespace = policy.get("defaultNamespace") or tenant.get("spec", {}).get("runtimeNamespaceRef") or runtime_ref
     spec = tenant.get("spec", {})
@@ -339,17 +388,15 @@ def iso(value):
     return value.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def tenant_definition(tenant_ref):
-    tenants = kube().list("tenants")
-    for tenant in tenants:
-        if tenant.get("metadata", {}).get("name") == tenant_ref:
-            if tenant.get("spec", {}).get("lifecycle") != "Active":
-                raise PermissionError("active tenant definition is unavailable")
-            return tenant
+def tenant_definition_from(tenants, tenant_ref):
+    tenant = tenants.get(tenant_ref)
+    if tenant:
+        if tenant.get("spec", {}).get("lifecycle") != "Active":
+            raise PermissionError("active tenant definition is unavailable")
+        return tenant
     if PERSONAL_OWNER_RE.fullmatch(tenant_ref):
-        runtime = next((item for item in tenants if item.get("metadata", {}).get("name") == PERSONAL_RUNTIME_CLASS
-                        and item.get("spec", {}).get("lifecycle") == "Active"), None)
-        if runtime:
+        runtime = tenants.get(PERSONAL_RUNTIME_CLASS)
+        if runtime and runtime.get("spec", {}).get("lifecycle") == "Active":
             virtual = copy.deepcopy(runtime)
             virtual["metadata"]["name"] = tenant_ref
             policy = virtual["spec"]["namespacePolicy"]
@@ -361,12 +408,26 @@ def tenant_definition(tenant_ref):
     raise PermissionError("active tenant definition is unavailable")
 
 
+def tenant_definition(tenant_ref):
+    tenants = {item["metadata"]["name"]: item for item in kube().list("tenants")}
+    return tenant_definition_from(tenants, tenant_ref)
+
+
 def tenant_grant_projection(tenant_ref):
     """Expose only non-sensitive grant metadata for the authenticated tenant."""
     grants = tenant_definition(tenant_ref).get("spec", {}).get("grants", [])
     return [{"name": grant.get("name"), "consumableRef": grant.get("consumableRef"),
              "roleRef": grant.get("roleRef"), "lifecycle": grant.get("lifecycle", "Active")}
             for grant in grants if isinstance(grant, dict) and grant.get("consumableRef")]
+
+
+def tenant_public_endpoint_limit(tenant_ref):
+    """Return the reviewed per-tenant public endpoint quota, or the default."""
+    policy = tenant_definition(tenant_ref).get("spec", {}).get("exposurePolicy") or {}
+    value = policy.get("maxPublicEndpoints", DEFAULT_MAX_PUBLIC_ENDPOINTS)
+    if type(value) is not int or not 1 <= value <= MAX_PUBLIC_ENDPOINTS_CEILING:
+        raise PermissionError("tenant exposurePolicy.maxPublicEndpoints is invalid")
+    return value
 
 
 def tenant_system_access_projection(tenant_ref):
@@ -481,6 +542,14 @@ def tenant_namespace_resources(tenant, namespace):
     ]
     subjects = [{"kind": "ServiceAccount", "name": "tenant-api", "namespace": "tenant-infrastructure"}]
     subjects += [{"apiGroup": "rbac.authorization.k8s.io", "kind": "Group", "name": group} for group in tenant_groups(tenant_ref)]
+
+    def delegation(name, service_account):
+        api = "rbac.authorization.k8s.io/v1"
+        return {"apiVersion": api, "kind": "RoleBinding",
+                "metadata": {"name": name, "namespace": namespace, "labels": labels},
+                "subjects": [{"kind": "ServiceAccount", "name": service_account, "namespace": "tenant-infrastructure"}],
+                "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": name}}
+
     return [
         {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": namespace, "labels": {**labels, "saas.re8ch.com/tenant": tenant_ref}, "annotations": annotation}},
         {"apiVersion": "v1", "kind": "ResourceQuota", "metadata": {"name": "tenant-boundary", "namespace": namespace, "labels": labels}, "spec": {"hard": {"pods": "100", "requests.cpu": "20", "requests.memory": "64Gi", "requests.storage": "1Ti"}}},
@@ -488,6 +557,8 @@ def tenant_namespace_resources(tenant, namespace):
         {"apiVersion": "v1", "kind": "ServiceAccount", "metadata": {"name": "tenant-native-operator", "namespace": namespace, "labels": labels}, "automountServiceAccountToken": False},
         {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": "tenant-native-owner", "namespace": namespace, "labels": labels}, "rules": owner_rules},
         {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding", "metadata": {"name": "tenant-native-owner", "namespace": namespace, "labels": labels}, "subjects": subjects, "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "tenant-native-owner"}},
+        delegation("catalog-workload-executor", "workload-executor"),
+        delegation("catalog-registry-pull", "tenant-provider-reconciler"),
         {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding", "metadata": {"name": "tenant-resource-provisioner", "namespace": namespace, "labels": labels}, "subjects": [{"kind": "ServiceAccount", "name": "tenant-control-controller", "namespace": "tenant-infrastructure"}], "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "tenant-resource-provisioner"}},
         {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": "tenant-publicedge-route-manager", "namespace": namespace, "labels": labels}, "rules": [{"apiGroups": ["gateway.networking.k8s.io"], "resources": ["httproutes"], "verbs": ["get", "list", "watch", "create", "update", "patch", "delete"]}]},
         {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding", "metadata": {"name": "tenant-publicedge-route-manager", "namespace": namespace, "labels": labels}, "subjects": [{"kind": "ServiceAccount", "name": "tenant-api", "namespace": "tenant-infrastructure"}], "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "tenant-publicedge-route-manager"}},
@@ -510,9 +581,15 @@ def tenant_exposure_policy(route, tenant_ref, namespace):
         return None
     name = metadata.get("name", "")
     spec = route.get("spec") or {}
+    parents = spec.get("parentRefs")
+    parent = dict(parents[0]) if isinstance(parents, list) and len(parents) == 1 and isinstance(parents[0], dict) else {}
+    # Gateway API admission supplies these defaults. Normalize only omitted
+    # fields; explicit wrong identities, extra parents and port overrides fail.
+    parent.setdefault("group", "gateway.networking.k8s.io")
+    parent.setdefault("kind", "Gateway")
     if (not isinstance(name, str) or not TENANT_NAME_RE.fullmatch(name) or len(name) > 63
             or metadata.get("namespace") != namespace
-            or spec.get("parentRefs") != [{"name": "re8ch-gateway-canary", "namespace": "kube-system", "sectionName": "apps-wildcard-https"}]
+            or parent != {"group": "gateway.networking.k8s.io", "kind": "Gateway", "name": "re8ch-gateway-canary", "namespace": "kube-system", "sectionName": "apps-wildcard-https"}
             or spec.get("hostnames") != [exposure_hostname(tenant_ref, name)]):
         raise PermissionError("managed Exposure route authority is invalid")
     rules = spec.get("rules") or []
@@ -646,9 +723,29 @@ def harbor_project(tenant_ref):
     return tenant_definition(tenant_ref).get("spec", {}).get("harborProjectRef") or tenant_ref
 
 
-PROVIDER_SERVICE_CLASSES = {"database.postgresql.shared.v1", "registry.harbor.v1", "observability.grafana.v1", "application.ledger.v1", "integration.github.enterprise-governance.v1", "infrastructure.ssh-broker.v1", "ai.model-gateway.v1", "collaboration.stalwart.v1", "sandbox.runtime.v1"}
-MULTI_INSTANCE_PROVIDER_CLASSES = {"ai.model-gateway.v1", "collaboration.stalwart.v1", "sandbox.runtime.v1"}
-ADMIN_POSTGRESQL_INSTANCES = {"pg-re8ch", "pg-identity", "pg-billing"}
+PROVIDER_SERVICE_CLASSES = {"database.postgresql.shared.v1", "registry.harbor.v1", "observability.grafana.v1", "application.ledger.v1", "application.agent-rendering.v1", "integration.github.enterprise-governance.v1", "infrastructure.ssh-broker.v1", "ai.model-gateway.v1", "collaboration.stalwart.v1", "sandbox.runtime.v1"}
+MULTI_INSTANCE_PROVIDER_CLASSES = {"ai.model-gateway.v1", "collaboration.stalwart.v1", "database.postgresql.shared.v1", "sandbox.runtime.v1"}
+# Ledger predates the tenant-scoped Harbor naming contract. Keep this migration
+# allowance explicit and finite rather than accepting caller-selected projects.
+HARBOR_LEGACY_PROJECT_ALIASES = {("re8ch", "ledger")}
+ADOPTED_POSTGRESQL_INSTANCES = {
+    ("re8ch", "pg-re8ch"),
+    ("admin", "pg-identity"),
+    ("admin", "pg-billing"),
+}
+
+
+def allows_multiple_instances(tenant, service_class):
+    # Personal tenants keep one PostgreSQL instance; the provider enforces the same limit.
+    if service_class == "database.postgresql.shared.v1" and PERSONAL_OWNER_RE.fullmatch(tenant):
+        return False
+    return service_class in MULTI_INSTANCE_PROVIDER_CLASSES
+
+
+def postgresql_access(tenant, name):
+    if (tenant, name) in ADOPTED_POSTGRESQL_INSTANCES:
+        return "pigsty-postgresql-adoption", "DatabaseAdministrationCapability"
+    return "pigsty-postgresql", "DatabaseRoleSchema"
 
 
 def provider_service_spec(tenant_ref, name, request):
@@ -666,12 +763,16 @@ def provider_service_spec(tenant_ref, name, request):
         if request.get("planRef") != "managed-access" or parameters:
             raise PermissionError("Ledger publishes only the parameterless managed-access plan")
         return {}
+    if service_class == "application.agent-rendering.v1":
+        if tenant_ref != "re8ch" or request.get("planRef") != "managed-access" or parameters:
+            raise PermissionError("Agent Rendering publishes only the parameterless Re8ch managed-access plan")
+        return {}
     if service_class == "database.postgresql.shared.v1":
         if request.get("planRef") != "standard":
             raise PermissionError("PostgreSQL publishes only the standard plan")
-        if tenant_ref == "admin" and name in ADMIN_POSTGRESQL_INSTANCES:
+        if (tenant_ref, name) in ADOPTED_POSTGRESQL_INSTANCES:
             if parameters:
-                raise PermissionError("Admin PostgreSQL authority adoption is parameterless")
+                raise PermissionError("PostgreSQL authority adoption is parameterless")
             return {}
         allowed = {"storageGiB", "connectionClass", "backupClass", "retentionClass", "extensions"}
         if set(parameters) - allowed:
@@ -698,10 +799,11 @@ def provider_service_spec(tenant_ref, name, request):
         if set(parameters) - {"models", "tokenBudget", "concurrency", "expiresAt"}:
             raise PermissionError("Model gateway parameters are not published")
         models = parameters.get("models")
-        allowed_models = {"deepseek-v4-flash", "kimi-k2-5"}
-        if (not isinstance(models, list) or not 1 <= len(models) <= len(allowed_models)
-                or any(model not in allowed_models for model in models)):
-            raise PermissionError("Model gateway models must be a non-empty published allowlist")
+        # The provider checks published inventory and team grants before issuing a key.
+        if (not isinstance(models, list) or not 1 <= len(models) <= 100
+                or any(not isinstance(model, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}", model)
+                       or model in {"all-team-models", "all-proxy-models"} for model in models)):
+            raise PermissionError("Model gateway models must be a bounded exact allowlist")
         budget = parameters.get("tokenBudget")
         concurrency = parameters.get("concurrency", 2)
         if type(budget) is not int or not 1_000 <= budget <= 100_000_000:
@@ -750,9 +852,11 @@ def provider_service_spec(tenant_ref, name, request):
             raise PermissionError("sandbox cpu or memory is outside published limits")
         if type(storage) is not int or not 1 <= storage <= 100 or type(ttl) is not int or not 300 <= ttl <= 86400:
             raise PermissionError("sandbox storage or ttl is outside published limits")
-        network = parameters.get("networkClass", "restricted")
+        retained_agent = tenant_ref == "re8ch" and request["planRef"] == "artifact-retained"
+        network = parameters.get("networkClass", "internet" if retained_agent else "restricted")
+        networks = {"none", "restricted", "internet"} if retained_agent else {"none", "restricted"}
         retention = parameters.get("retentionClass", "delete")
-        if network not in {"none", "restricted"} or retention not in {"delete", "checkpoint"}:
+        if network not in networks or retention not in {"delete", "checkpoint"}:
             raise PermissionError("sandbox network or retention class is not published")
         if request.get("planRef") == "ephemeral" and retention != "delete":
             raise PermissionError("ephemeral sandboxes require delete retention")
@@ -783,8 +887,9 @@ def provider_service_spec(tenant_ref, name, request):
                 raise PermissionError("identityUserRef must identify a Supabase user") from None
         if request.get("planRef") == "project-admin" and identity_user is None:
             raise PermissionError("project-admin requires an active human identityUserRef")
-        project = harbor_project(tenant_ref)
-        if parameters.get("project", project) != project:
+        primary_project = harbor_project(tenant_ref)
+        project = parameters.get("project", primary_project)
+        if project != primary_project and (tenant_ref, project) not in HARBOR_LEGACY_PROJECT_ALIASES:
             raise PermissionError("Harbor project is outside the authenticated tenant")
         quota = parameters.get("quotaGiB")
         duration = parameters.get("robotDurationDays", 90)
@@ -906,9 +1011,10 @@ def enforce_quota(tenant_ref, normalized, exclude_name=None):
         units = params.get("replicas", params.get("parallelism", 1))
         if units > int(limits.get("maxPodsPerClaim", 20)):
             raise PermissionError("Managed claim maxPodsPerClaim quota exceeded")
-        public_count = sum(1 for item in claims if item.get("spec", {}).get("parameters", {}).get("exposure", {}).get("enabled"))
-        if params.get("exposure", {}).get("enabled") and public_count + 1 > int(limits.get("maxPublicEndpoints", 5)):
-            raise PermissionError("Managed claim maxPublicEndpoints quota exceeded")
+        if params.get("exposure", {}).get("enabled"):
+            public_count = sum(1 for item in claims if item.get("spec", {}).get("parameters", {}).get("exposure", {}).get("enabled"))
+            if public_count + 1 > tenant_public_endpoint_limit(tenant_ref):
+                raise PermissionError("Managed claim maxPublicEndpoints quota exceeded")
         total_cpu, total_memory, total_ephemeral = units * cpu_milli(params["resources"]["cpu"]), units * binary_gib(params["resources"]["memory"]), units * binary_gib(params["resources"]["ephemeralStorage"])
         for item in claims:
             if item.get("spec", {}).get("capability") != "compute.workload.v1":
@@ -930,6 +1036,31 @@ def enforce_quota(tenant_ref, normalized, exclude_name=None):
             raise PermissionError("Managed claim maxStorageGiB quota exceeded")
 
 
+def first_consumer_allowed(volume, namespace):
+    # A WaitForFirstConsumer PVC needs a schedulable pod before it can bind.
+    meta, status = volume["metadata"], volume.get("status", {})
+    name = resource_name(meta["name"])
+    if (status.get("phase") != "Provisioning" or not meta.get("uid")
+            or not meta.get("generation") or status.get("observedGeneration") != meta["generation"]
+            or status.get("runtimeNamespaceRef") != namespace
+            or status.get("volumeRef") != {"name": name, "namespace": namespace}
+            or status.get("volumeAllocation", {}).get("state") != "Pending"):
+        return False
+    try:
+        pvc = kube().get("persistentvolumeclaims", name, namespace, "api/v1")
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return False
+        raise
+    actual = pvc["metadata"]
+    desired = render_resources(volume, namespace)[0]
+    return (actual.get("namespace") == namespace and actual.get("name") == name
+            and not actual.get("deletionTimestamp") and not pvc["spec"].get("volumeName")
+            and pvc.get("status", {}).get("phase") == "Pending"
+            and pvc["spec"].get("storageClassName") == desired["spec"]["storageClassName"]
+            and desired["metadata"]["labels"].items() <= actual.get("labels", {}).items())
+
+
 def validate_volume_mounts(normalized, namespace):
     if normalized["spec"]["capability"] != "compute.workload.v1":
         return
@@ -941,8 +1072,14 @@ def validate_volume_mounts(normalized, namespace):
             if exc.code == 404:
                 raise PermissionError(f"volume claim {mount['claimName']} is unavailable") from None
             raise
-        if volume.get("spec", {}).get("tenantRef") != tenant or volume.get("spec", {}).get("capability") != "storage.volume.v1" or volume.get("status", {}).get("phase") != "Ready":
-            raise PermissionError(f"volume claim {mount['claimName']} must be a Ready same-tenant volume")
+        meta, spec, status = volume["metadata"], volume["spec"], volume.get("status", {})
+        if (spec.get("tenantRef") != tenant or spec.get("capability") != "storage.volume.v1"
+                or meta.get("namespace") != namespace or meta.get("name") != mount["claimName"]
+                or meta.get("deletionTimestamp") or spec.get("desiredState", "Active") != "Active"
+                or not status.get("expiresAt")
+                or datetime.fromisoformat(status["expiresAt"].replace("Z", "+00:00")) <= utcnow()
+                or (status.get("phase") != "Ready" and not first_consumer_allowed(volume, namespace))):
+            raise PermissionError(f"volume claim {mount['claimName']} is unavailable for mounting")
 
 
 def operation_annotations(current, action, body):
@@ -959,20 +1096,41 @@ def operation_annotations(current, action, body):
     return {**annotations, "tenancy.re8ch.com/last-operation-key": key, "tenancy.re8ch.com/last-operation-hash": digest}
 
 
-def verify_image_policy(image):
+def registry_verification_ref(tenant, namespace):
+    refs = []
+    for item in kube().list("tenantserviceinstances", namespace):
+        meta, spec, status = item["metadata"], item["spec"], item.get("status") or {}
+        access = status.get("access") or {}
+        reference = access.get("robotCredentialRef")
+        if (spec.get("tenantRef") == tenant and spec.get("serviceClass") == "registry.harbor.v1"
+                and spec.get("lifecycle") == "Requested" and not meta.get("deletionTimestamp")
+                and status.get("phase") == "Ready" and meta.get("generation") is not None
+                and status.get("observedGeneration") == meta["generation"]
+                and access.get("project") == tenant and access.get("credentialVerified") is True
+                and isinstance(reference, str) and reference.startswith(f"credential://harbor/{tenant}/")):
+            refs.append(reference)
+    if len(refs) != 1:
+        raise PermissionError("one verified tenant registry robot is required")
+    return refs[0]
+
+
+def verify_image_policy(tenant, image, namespace):
     if not IMAGE_POLICY_URL or not IMAGE_POLICY_TOKEN:
         raise PermissionError("image policy verifier is unavailable")
-    request = urllib.request.Request(IMAGE_POLICY_URL + "/v1/verify", data=json.dumps({"imageDigest": image}).encode(), method="POST", headers={"Authorization": f"Bearer {IMAGE_POLICY_TOKEN}", "Content-Type": "application/json", "Accept": "application/json"})
+    payload = {"tenant": tenant, "imageDigest": image, "credentialRef": registry_verification_ref(tenant, namespace)}
+    request = urllib.request.Request(IMAGE_POLICY_URL + "/v1/images/verify", data=json.dumps(payload).encode(), method="POST", headers={"Authorization": f"Bearer {IMAGE_POLICY_TOKEN}", "Content-Type": "application/json", "Accept": "application/json"})
     request.headers.update(observation.headers())
     try:
-        with urllib.request.urlopen(request, timeout=10) as response:
+        with urllib.request.urlopen(request, timeout=20) as response:
             result = json.load(response)
-    except (urllib.error.URLError, ValueError) as exc:
+    except (OSError, ValueError) as exc:
         raise PermissionError("image policy verification failed") from exc
-    policy = {key: bool(result.get(key)) for key in ("digestVerified", "signatureVerified", "scanPassed", "sbomPresent", "provenancePresent")}
+    if not isinstance(result, dict) or result.get("verifiedImageDigest") != image:
+        raise PermissionError("image verifier returned a different digest")
+    policy = {key: result.get(key) is True for key in ("signatureVerified", "scanPassed", "sbomPresent", "provenancePresent")}
     if not all(policy.values()):
         raise PermissionError("image signature, scan, SBOM and provenance are required")
-    return {"verifiedImageDigest": image, **policy}
+    return {"verifiedImageDigest": image, "digestVerified": True, **policy}
 
 
 def claim_ready(claim, namespace):
@@ -1048,7 +1206,7 @@ def reconcile_claim(claim):
     meta, spec = claim["metadata"], claim["spec"]
     namespace = meta["namespace"]
     existing = claim.get("status", {})
-    normalized = normalize_claim(claim, authenticated_tenant=spec["tenantRef"], harbor_project=harbor_project(spec["tenantRef"]))
+    normalized = normalize_stored_claim(claim, authenticated_tenant=spec["tenantRef"], harbor_project=harbor_project(spec["tenantRef"]))
     if normalized["spec"]["parameters"] != spec["parameters"]:
         raise ContractError("claim must contain the controller-normalized parameters")
     expires_at = existing.get("expiresAt")
@@ -1068,7 +1226,7 @@ def reconcile_claim(claim):
     validate_volume_mounts(normalized, namespace)
     image_policy = existing.get("imagePolicy", {})
     if spec["capability"] == "compute.workload.v1" and image_policy.get("verifiedImageDigest") != spec["parameters"]["imageDigest"]:
-        image_policy = verify_image_policy(spec["parameters"]["imageDigest"])
+        image_policy = verify_image_policy(spec["tenantRef"], spec["parameters"]["imageDigest"], namespace)
     pull_secret = image_pull_secret(spec["tenantRef"]) if spec["capability"] == "compute.workload.v1" else "tenant-harbor-pull"
     for resource in render_resources(claim, namespace, pull_secret):
         kube().apply(resource)
@@ -1246,6 +1404,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(status); self.send_header("Content-Type", content_type); self.send_header("Content-Length", str(len(payload))); self.end_headers(); self.wfile.write(payload)
             return
         path = urllib.parse.urlparse(self.path).path
+        if path == "/.well-known/invocation-jwks.json":
+            try:
+                self.send_json(200, invocation_issuer().key_ring.jwks())
+            except Exception:
+                self.send_json(503, {"error": "signing_keys_unavailable"})
+            return
         if path == "/livez": self.send_json(200, {"status": "ok"}); return
         if path == "/readyz":
             try:
@@ -1295,7 +1459,8 @@ class Handler(BaseHTTPRequestHandler):
         if caller == "tenant" and path == "/v1/capabilities" and CLAIM_SERVICE_TOKEN and service_token_matches(service_token, CLAIM_SERVICE_TOKEN):
             tenant = self.headers.get("X-Tenant-Ref", "")
             try:
-                response = {"tenantRef": tenant, "grants": tenant_grant_projection(tenant)}
+                response = {"tenantRef": tenant, "grants": tenant_grant_projection(tenant),
+                            "limits": {"maxPublicEndpoints": tenant_public_endpoint_limit(tenant)}}
                 if tenant == "admin":
                     response["systemAccess"] = tenant_system_access_projection(tenant)
                 self.send_json(200, response); return
@@ -1378,6 +1543,22 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/v1/resolve-supabase":
                 self.send_json(200, resolve_supabase_membership(body.get("accessToken"), body.get("tenantRef")))
                 return
+            if path == "/v1/invocation-tokens":
+                try:
+                    issued = invocation_issuer().issue(body)
+                    LOG.info("invocation token issued jti=%s binding=%s active_org=%s owner_org=%s",
+                             issued["claims"]["jti"], issued["claims"]["binding_ref"],
+                             issued["claims"]["active_org_ref"], issued["claims"]["owner_org_ref"])
+                    issued.pop("claims", None)
+                    self.send_json(200, issued)
+                except PermissionError:
+                    self.send_json(403, {"error": "invocation_not_authorized"})
+                except ValueError:
+                    self.send_json(400, {"error": "invalid_invocation_request"})
+                except Exception:
+                    LOG.exception("invocation authority unavailable")
+                    self.send_json(503, {"error": "invocation_authority_unavailable"})
+                return
             tenant = self.headers["X-Tenant-Ref"]
             namespace = runtime_namespace(tenant)
             if path == "/v1/namespaces":
@@ -1420,11 +1601,12 @@ class Handler(BaseHTTPRequestHandler):
                     adapter, access_unit = {
                         "registry.harbor.v1": ("harbor-project-rbac", "ProjectMembershipRobot"),
                         "observability.grafana.v1": ("grafana-access", "OrganizationFolderDatasourceGrant"),
-                        "database.postgresql.shared.v1": ("pigsty-postgresql-adoption", "DatabaseAdministrationCapability"),
+                        "database.postgresql.shared.v1": postgresql_access(tenant, name),
                         "ai.model-gateway.v1": ("litellm-team-policy", "VirtualKeyTeamModelPolicy"),
                         "collaboration.stalwart.v1": ("stalwart-account", "OrganizationUserMailbox"),
                         "sandbox.runtime.v1": ("cubesandbox-runtime", "SandboxRuntimePool"),
                         "application.ledger.v1": ("existing-ledger-access", "ExistingServiceEndpointGrant"),
+                        "application.agent-rendering.v1": ("existing-agent-rendering-access", "ExistingServiceEndpointGrant"),
                         "integration.github.enterprise-governance.v1": ("github-enterprise-governance-workflow", "GitHubEnterpriseGovernanceCapability"),
                         "infrastructure.ssh-broker.v1": ("re8ch-ssh-broker", "AuditedSSHBrokerCapability"),
                     }[service_class]
@@ -1439,10 +1621,16 @@ class Handler(BaseHTTPRequestHandler):
                 if not 8 <= len(key) <= 128:
                     raise PermissionError("idempotencyKey must contain 8 to 128 characters")
                 namespace = runtime_namespace(tenant)
-                admin_postgresql = tenant == "admin" and service_class == "database.postgresql.shared.v1" and name in ADMIN_POSTGRESQL_INSTANCES
-                if service_class in PROVIDER_SERVICE_CLASSES and service_class not in MULTI_INSTANCE_PROVIDER_CLASSES and not admin_postgresql:
+                adopted_postgresql = service_class == "database.postgresql.shared.v1" and (tenant, name) in ADOPTED_POSTGRESQL_INSTANCES
+                if service_class in PROVIDER_SERVICE_CLASSES and not allows_multiple_instances(tenant, service_class) and not adopted_postgresql:
                     existing = [item for item in kube().list("tenantserviceinstances", namespace) if item.get("spec", {}).get("tenantRef") == tenant and item.get("spec", {}).get("serviceClass") == service_class and item.get("metadata", {}).get("name") != name and item.get("status", {}).get("phase") != "Deleted"]
+                    if service_class == "registry.harbor.v1":
+                        project = parameters["project"]
+                        existing = [item for item in existing
+                                    if item.get("spec", {}).get("parameters", {}).get("project", harbor_project(tenant)) == project]
                     if existing:
+                        if service_class == "registry.harbor.v1":
+                            raise PermissionError("one active Harbor Registry instance per tenant and project is allowed")
                         raise PermissionError("one active provider service instance per tenant and class is allowed")
                 desired_state = request.get("desiredState", "Ready")
                 lifecycle = {"Ready": "Requested", "Suspended": "Suspended", "Deleted": "Deleting"}.get(desired_state)
@@ -1504,7 +1692,7 @@ class Handler(BaseHTTPRequestHandler):
                 validate_volume_mounts(normalized, namespace)
                 image_policy = {}
                 if normalized["spec"]["capability"] == "compute.workload.v1":
-                    image_policy = verify_image_policy(normalized["spec"]["parameters"]["imageDigest"])
+                    image_policy = verify_image_policy(tenant, normalized["spec"]["parameters"]["imageDigest"], namespace)
                 normalized["metadata"]["namespace"] = namespace
                 normalized["metadata"]["labels"] = {"tenancy.re8ch.com/tenant": tenant, "birfucate.re8ch.com/metered": "true"}
                 normalized["spec"]["desiredState"] = "Active"
@@ -1553,17 +1741,18 @@ class Handler(BaseHTTPRequestHandler):
                 project = harbor_project(tenant)
                 proposed = validate_update(current, body["claim"], authenticated_tenant=tenant, harbor_project=project)
                 require_tenant_grant(tenant, proposed["spec"]["capability"])
-                result = plan(proposed, authenticated_tenant=tenant, harbor_project=project)
+                result = plan(body["claim"], authenticated_tenant=tenant, harbor_project=project)
                 if not hmac.compare_digest(str(body.get("claimHash", "")), result["claimHash"]):
                     raise PermissionError("claimHash does not match the normalized claim")
                 enforce_quota(tenant, proposed, name)
                 validate_volume_mounts(proposed, namespace)
                 image_policy = current.get("status", {}).get("imagePolicy", {})
                 if proposed["spec"]["capability"] == "compute.workload.v1" and proposed["spec"]["parameters"]["imageDigest"] != current["spec"]["parameters"]["imageDigest"]:
-                    image_policy = verify_image_policy(proposed["spec"]["parameters"]["imageDigest"])
+                    image_policy = verify_image_policy(tenant, proposed["spec"]["parameters"]["imageDigest"], namespace)
                 value = kube().patch("tenantresourceclaims", name, {"metadata": {"annotations": annotations}, "spec": proposed["spec"]}, namespace)
                 kube().patch_status("tenantresourceclaims", name, {**current.get("status", {}), "phase": "Updating", "claimHash": result["claimHash"], "imagePolicy": image_policy}, namespace)
             self.send_json(200, value)
+        except TenantAuthorityUnavailable: self.send_json(503, {"error": "tenant_authority_unavailable"})
         except PermissionError as exc: self.send_json(403, {"error": str(exc)})
         except ContractError as exc: self.send_json(422, {"error": str(exc)})
         except urllib.error.HTTPError as exc: self.send_json(exc.code, {"error": "cluster_api_error"})
@@ -1605,5 +1794,9 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     observation.initialize("tenant-control")
     KUBE = Kubernetes()
+    if os.getenv("EIGHTI_INVOCATION_TLS_DIR"):
+        import eighti_invocation
+        eighti_invocation.start(invocation_issuer)
+    threading.Thread(target=tenant_snapshot_loop, daemon=True).start()
     threading.Thread(target=reconcile_loop, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

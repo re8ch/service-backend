@@ -46,12 +46,11 @@ Both pool installers prewarm the shared tool cache from the existing base runner
 with `rsync --ignore-existing`, avoiding a simultaneous cold download from all
 new slots.
 
-Control-plane CI, the main-unit GitOps evidence gate, dependency review, all tenant Go release jobs, the
-release-compat-controller image publisher and main-domain SSA publication/reconcile
+Control-plane CI, the main-unit GitOps evidence gate, dependency review, all tenant Go release jobs, and
+main-domain SSA publication/reconcile
 run on GitHub-hosted Ubuntu 24.04. The tenant Go publisher creates a disposable
 Buildx builder on that worker; it does not load the R640 builder index or a
-Macmini Docker Desktop context. The compatibility image publisher keeps its
-exact protected artifact-publisher OIDC identity and bounded Harbor copy path.
+Macmini Docker Desktop context.
 Other legacy publishers still have self-hosted declarations pending migration.
 Their Docker use is not inherently host-bound: some were placed locally because
 Harbor uploads from the cloud stalled, so cloud registry transfer must be tested

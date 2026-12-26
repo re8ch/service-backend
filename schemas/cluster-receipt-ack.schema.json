@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://re8ch.com/schemas/cluster-receipt-ack.schema.json",
+  "title": "Cloud acknowledgement for a cluster receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "receiptId", "disposition", "acceptedAt", "cloudSequence"],
+  "properties": {
+    "apiVersion": {"const": "delivery.re8ch.com/cluster-receipt-ack/v1alpha1"},
+    "receiptId": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "disposition": {"enum": ["accepted", "duplicate"]},
+    "acceptedAt": {"type": "string", "format": "date-time"},
+    "cloudSequence": {"type": "integer", "minimum": 1}
+  }
+}

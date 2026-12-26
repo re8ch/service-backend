@@ -1,0 +1,40 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: main-tenant-runtime-scheduler-system
+  namespace: scheduler-system
+  uid: 59d28ea8-bca9-4561-b6d4-f86ff4f097c4
+rules:
+- apiGroups:
+  - apps
+  resourceNames:
+  - scheduler-plugins
+  resources:
+  - deployments
+  verbs:
+  - get
+- apiGroups:
+  - ''
+  resourceNames:
+  - scheduler-plugins-config
+  - ssa-state-main-tenant-runtime-scheduler-system
+  resources:
+  - configmaps
+  verbs:
+  - get
+- apiGroups:
+  - ''
+  resourceNames:
+  - scheduler-plugins
+  resources:
+  - serviceaccounts
+  verbs:
+  - get
+- apiGroups:
+  - policy
+  resourceNames:
+  - scheduler-plugins
+  resources:
+  - poddisruptionbudgets
+  verbs:
+  - get

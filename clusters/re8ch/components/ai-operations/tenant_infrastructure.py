@@ -21,6 +21,14 @@ FORBIDDEN = ("password", "token", "secret", "kubeconfig", "privatekey", "private
 SAFE_CONTROL_FIELDS = {"tokenbudget"}
 
 CATALOG: dict[str, dict[str, Any]] = {
+    "compute.cloud-functions.v1": {
+        "adapter": "cloud-functions-platform", "accessUnit": "FunctionRevision",
+        "plans": ["standalone-http", "nuclio-processor"], "regions": ["global"],
+        "parameters": {"databaseInstance", "imageDigest", "imageRepository", "registryInstance", "runtimeBindingID", "sourceRevision"},
+        "bindings": ["registry.harbor.v1:pull", "function:private-http"],
+        "meters": {"invocations": "request", "duration": "millisecond"},
+        "provisioning": "preview-only",
+    },
     "infrastructure.ssh-broker.v1": {
         "plans": ["admin-managed"], "regions": ["global"],
         "parameters": set(), "meters": {"operations": "operation"},
@@ -61,13 +69,13 @@ CATALOG: dict[str, dict[str, Any]] = {
         "plans": ["pull", "build-push", "project-admin"], "regions": ["global", "loudi"],
         "parameters": {"project", "quotaGiB", "robotDurationDays", "identityUserRef"},
         "meters": {"artifact_storage": "GiB-hour", "pull_bytes": "byte", "push_bytes": "byte", "scans": "scan"},
-        "adapter": "harbor-project-rbac", "accessUnit": "ProjectMembershipRobot", "bindings": ["project:membership", "access:broker-reference"],
+        "adapter": "harbor-project-rbac", "accessUnit": "ProjectMembershipRobot", "bindings": ["identity:oauth-web", "project:membership", "access:broker-reference", "kubernetes:image-pull-secret"],
     },
     "observability.grafana.v1": {
         "plans": ["viewer", "editor"], "regions": ["global", "loudi"],
         "parameters": {"folderRefs", "datasourceRefs", "humanLogin", "identityUserRef"},
         "meters": {"active_series": "series-hour", "samples": "sample", "logs": "byte", "retained_data": "GiB-hour", "queries": "query"},
-        "adapter": "grafana-access", "accessUnit": "OrganizationFolderDatasourceGrant", "bindings": ["identity:user", "grafana:organization-member", "grafana:datasource-scope"],
+        "adapter": "grafana-access", "accessUnit": "OrganizationFolderDatasourceGrant", "bindings": ["identity:user", "identity:oauth-web", "grafana:organization-member", "grafana:datasource-scope"],
     },
     "application.ledger.v1": {
         "plans": ["managed-access"], "regions": ["loudi"],
@@ -75,6 +83,13 @@ CATALOG: dict[str, dict[str, Any]] = {
         "meters": {"instance_runtime": "second", "requests": "request"},
         "adapter": "existing-ledger-access", "accessUnit": "ExistingServiceEndpointGrant",
         "bindings": ["endpoint:oauth"],
+    },
+    "application.agent-rendering.v1": {
+        "plans": ["managed-access"], "regions": ["loudi"],
+        "parameters": set(),
+        "meters": {"gpu_time": "GPU-second", "render_jobs": "job", "artifact_bytes": "byte"},
+        "adapter": "existing-agent-rendering-access", "accessUnit": "ExistingServiceEndpointGrant",
+        "bindings": ["endpoint:oauth", "runtime:gpu-rendering"],
     },
     "ai.model-gateway.v1": {
         "plans": ["standard", "budgeted"], "regions": ["global", "cn"],
@@ -94,6 +109,20 @@ CATALOG: dict[str, dict[str, Any]] = {
         "parameters": {"imageDigest", "cpu", "memory", "storageGiB", "ttlSeconds", "networkClass", "retentionClass"},
         "meters": {"runtime": "second", "cpu": "core-second", "memory": "GiB-second", "artifacts": "GiB-hour", "egress": "byte"},
         "adapter": "cubesandbox-runtime", "accessUnit": "SandboxRuntimePool", "bindings": ["runtime:cubesandbox", "sandbox:session", "artifact:scoped"],
+    },
+    "integration.oauth.application.v1": {
+        "plans": ["public-pkce", "confidential"], "regions": ["global"],
+        "parameters": {"clientName", "clientUri", "redirectUris", "scopes", "clientType", "tokenEndpointAuthMethod", "audienceOrgRefs"},
+        "meters": {"authorizations": "authorization", "token_exchanges": "request"},
+        "adapter": "identity-oauth-application-api", "accessUnit": "OAuthApplicationRegistration",
+        "bindings": ["oauth:client-reference"],
+    },
+    "integration.mcp.managed.v1": {
+        "plans": ["signed-image"], "regions": ["global", "loudi"],
+        "parameters": {"serviceName", "claimRef", "imageDigest", "endpoint", "authMode", "oauthApplicationRef", "audienceOrgRefs", "tools", "meters"},
+        "meters": {"requests": "request", "runtime": "second"},
+        "adapter": "billing-bifurcate-managed-mcp-api", "accessUnit": "ManagedMCPPublication",
+        "bindings": ["mcp:gateway", "access:broker-reference"],
     },
 }
 
@@ -146,6 +175,20 @@ def validate_spec(spec: dict[str, Any], *, previous: dict[str, Any] | None = Non
     extra = set(parameters) - product["parameters"]
     if extra:
         raise ServiceError("unknown parameters: " + ", ".join(sorted(extra)))
+    if service_class == "compute.cloud-functions.v1":
+        for key, pattern in {
+            "databaseInstance": r"[a-z][a-z0-9-]{0,61}[a-z0-9]",
+            "runtimeBindingID": r"[a-f0-9]{32}",
+            "registryInstance": r"[a-z][a-z0-9-]{0,61}[a-z0-9]",
+            "imageRepository": r"[a-z0-9]+(?:[._-][a-z0-9]+)*",
+            "imageDigest": r"sha256:[0-9a-f]{64}",
+            "sourceRevision": r"[0-9a-f]{40}",
+        }.items():
+            if key in {"databaseInstance", "runtimeBindingID"} and key not in parameters:
+                continue
+            value = parameters.get(key)
+            if not isinstance(value, str) or len(value) > 128 or not re.fullmatch(pattern, value):
+                raise ServiceError("invalid function revision field: " + key)
     if service_class == "storage.volume.v1":
         size = int(parameters.get("sizeGiB", 0))
         if size < 1:
@@ -164,6 +207,28 @@ def validate_spec(spec: dict[str, Any], *, previous: dict[str, Any] | None = Non
             raise ServiceError("Grafana requires datasourceRefs, humanLogin and identityUserRef")
     if service_class == "network.among-clusters.v1" and not parameters.get("destinationClusterRefs"):
         raise ServiceError("AmongClusters requires destinationClusterRefs")
+    if service_class in {"integration.oauth.application.v1", "integration.mcp.managed.v1"}:
+        audiences = parameters.get("audienceOrgRefs", [])
+        if not isinstance(audiences, list) or not audiences or len(audiences) > 64 or any(
+            not isinstance(value, str) or not re.fullmatch(r"[a-z0-9](?:[-a-z0-9]*[a-z0-9])?", value) or value == "admin"
+            for value in audiences
+        ) or len(set(audiences)) != len(audiences):
+            raise ServiceError("audienceOrgRefs must be 1 to 64 unique non-admin organization references")
+    if service_class == "integration.oauth.application.v1":
+        redirects = parameters.get("redirectUris")
+        scopes = parameters.get("scopes")
+        if not parameters.get("clientName") or not isinstance(redirects, list) or not redirects or len(redirects) > 20:
+            raise ServiceError("OAuth application requires clientName and 1 to 20 redirectUris")
+        if not isinstance(scopes, list) or not scopes or len(scopes) > 32 or any(not isinstance(value, str) or not value for value in scopes):
+            raise ServiceError("OAuth application requires 1 to 32 scopes")
+    if service_class == "integration.mcp.managed.v1":
+        tools, meters = parameters.get("tools"), parameters.get("meters")
+        if not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", str(parameters.get("serviceName", ""))):
+            raise ServiceError("managed MCP requires a valid serviceName")
+        if not isinstance(tools, list) or not 1 <= len(tools) <= 256 or any(not isinstance(tool, dict) or not tool.get("name") for tool in tools):
+            raise ServiceError("managed MCP requires 1 to 256 tool contracts")
+        if not isinstance(meters, dict) or not meters or len(meters) > 32 or any(not isinstance(key, str) or not isinstance(value, str) for key, value in meters.items()):
+            raise ServiceError("managed MCP requires 1 to 32 unpriced meter contracts")
     return {**spec, "desiredState": spec.get("desiredState", "Ready"), "parameters": parameters, "labels": spec.get("labels") or {}}
 
 
@@ -172,7 +237,17 @@ def provisioning_intent(tenant: str, name: str, spec: dict[str, Any]) -> dict[st
     service_class = spec["serviceClass"]
     product = CATALOG[service_class]
     bindings = [value.format(tenant=tenant, name=name) for value in product["bindings"]]
-    return {"adapter": product["adapter"], "accessUnit": product["accessUnit"], "bindings": bindings, "resourceRef": resource_ref, "tenantRef": tenant, "desiredState": spec["desiredState"], "credentialMaterialReturned": False}
+    intent = {"adapter": product["adapter"], "accessUnit": product["accessUnit"], "bindings": bindings, "resourceRef": resource_ref, "tenantRef": tenant, "desiredState": spec["desiredState"], "credentialMaterialReturned": False}
+    if service_class == "compute.cloud-functions.v1":
+        params = spec["parameters"]
+        if "databaseInstance" in params:
+            intent["databaseRef"] = f"service://{tenant}/{params['databaseInstance']}"
+        if "runtimeBindingID" in params:
+            intent["secretBindingRef"] = f"binding://{tenant}/provider/{params['runtimeBindingID']}"
+        intent.update(registryRef=f"service://{tenant}/{params['registryInstance']}",
+                      artifact=params["imageRepository"] + "@" + params["imageDigest"],
+                      sourceRevision=params["sourceRevision"], runtime=spec["planRef"], provisioning="preview-only")
+    return intent
 
 
 class ServiceStore:
@@ -458,6 +533,8 @@ class ServiceStore:
         return [self._row(row) for row in rows]
 
     def mutate(self, tenant: str, name: str, spec: dict[str, Any], idempotency_key: str, action: str = "create") -> dict[str, Any]:
+        if spec.get("serviceClass") == "compute.cloud-functions.v1":
+            raise ServiceError("function delivery is preview-only")
         if len(idempotency_key) < 8:
             raise ServiceError("idempotencyKey must contain at least 8 characters")
         resource_ref, created = f"service://{tenant}/{name}", timestamp()

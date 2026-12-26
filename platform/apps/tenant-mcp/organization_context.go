@@ -28,6 +28,39 @@ type organizationContext struct {
 	Active    bool   `json:"is_active"`
 }
 
+// requireActiveOrganization re-reads the identity authority immediately before
+// tenant-owned list data is returned. Organization selection and ordinary MCP
+// calls use separate HTTP requests, so a request authenticated concurrently
+// with a selection can carry the previous organization. Such a request must
+// fail closed rather than expose that organization's instances or bindings.
+func requireActiveOrganization(ctx context.Context, id identity) error {
+	if id.Service || id.Subject == "" || id.Token == "" || id.Tenant == "" || id.OrganizationRef != id.Tenant {
+		return errors.New("an authenticated active organization is required")
+	}
+	data, err := identityRPC(ctx, id, contextRPCURL("my_tenant_runtime_contexts"), map[string]any{})
+	if err != nil {
+		return err
+	}
+	var rows []organizationContext
+	if err := json.Unmarshal(data, &rows); err != nil {
+		return errors.New("invalid organization context response")
+	}
+	active := ""
+	for _, row := range rows {
+		if !row.Active {
+			continue
+		}
+		if active != "" || !organizationRef.MatchString(row.TenantRef) {
+			return errors.New("identity authority returned an ambiguous active organization")
+		}
+		active = row.TenantRef
+	}
+	if active == "" || active != id.Tenant {
+		return errors.New("active organization changed; retry the request")
+	}
+	return nil
+}
+
 func identityRPC(ctx context.Context, id identity, endpoint string, body any) (result []byte, rpcErr error) {
 	phase := "identity.rpc"
 	for _, name := range []string{"credits_wallets", "my_tenant_runtime_contexts", "select_active_organization"} {
@@ -74,15 +107,23 @@ func identityRPC(ctx context.Context, id identity, endpoint string, body any) (r
 }
 
 func contextRPCURL(name string) string {
-	base := strings.TrimRight(os.Getenv("IDENTITY_REST_URL"), "/")
+	environment := "IDENTITY_REST_URL"
+	fallback := "http://supabase-identity-rest-ro.supabase-identity.svc:3000"
+	switch name {
+	case "select_active_organization", "upsert_my_codex_session_agent", "end_my_codex_session_agent", "prune_expired_codex_session_agents",
+		"upsert_my_session_agent", "record_my_agent_activity":
+		environment = "IDENTITY_REST_RW_URL"
+		fallback = "http://supabase-identity-rest.supabase-identity.svc:3000"
+	}
+	base := strings.TrimRight(os.Getenv(environment), "/")
 	if base == "" {
-		base = "http://supabase-identity-rest-ro.supabase-identity.svc:3000"
+		base = fallback
 	}
 	return base + "/rpc/" + name
 }
 
 func (s *server) registerOrganizationContextTools(ms *mcp.Server) {
-	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("tenant_credits_wallets_list"), Name: "tenant_credits_wallets_list", Description: "Read Credits wallet balances authorized for the signed-in user, including personal and active organization wallets. Balances are Credits units, not currency."},
+	mcp.AddTool(ms, &mcp.Tool{Annotations: toolAnnotations("tenant_credits_wallets_list"), Name: "tenant_credits_wallets_list", Description: "Read Credits wallet balances authorized for the signed-in user, including personal and active organization wallets. Balances are exact atom strings in each Credit unit, not cash."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 			id, ok := ctx.Value(identityKey{}).(identity)
 			if !ok {
@@ -132,7 +173,12 @@ func (s *server) registerOrganizationContextTools(ms *mcp.Server) {
 			if err := json.Unmarshal(data, &result); err != nil {
 				return nil, nil, errors.New("invalid organization context response")
 			}
-			result["effectiveOn"] = "next_request"
+			selected := id
+			selected.Tenant, selected.OrganizationRef = input.TenantRef, input.TenantRef
+			if err := requireActiveOrganization(ctx, selected); err != nil {
+				return nil, nil, err
+			}
+			result["effectiveOn"] = "confirmed"
 			return nil, result, nil
 		})
 }

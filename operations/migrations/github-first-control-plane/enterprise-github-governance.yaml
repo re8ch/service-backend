@@ -110,7 +110,9 @@ spec:
       implementationState: nine-domain-bootstrap-complete
   evidence:
     runnerCanaries:
-    - repository: re8ch-ai/agent-gitops
+    - repository: 8iops/agent-gitops
+      repositoryId: "1435935941"
+      repositoryOwnerId: "334604670"
       pullRequest: 15
       runner: r640-enterprise-01
     - repository: re8ch/identity-gitops
@@ -122,4 +124,3 @@ spec:
     - repository: pillars-infra/network-gitops
       pullRequest: 42
       runner: r640-enterprise-02
-    protectedEnvironments: operations/migrations/github-first-control-plane/evidence/2026-10-24-nine-domain-protected-environments.md

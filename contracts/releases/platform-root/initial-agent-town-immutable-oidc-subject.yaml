@@ -1,0 +1,42 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-agent-town-immutable-oidc-subject
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: kube-system
+  source:
+    renderer: kustomize
+    revision: sha256:5972a90629f1911f06a4dc3dd4ba8abf421bb28ba12bdee65660540958997441
+    repository: re8ch/service-backend
+    path: clusters/re8ch/components/ops
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-auth-config-self-service
+    resources:
+    - core/ConfigMap
+    objectNames:
+    - re8ch-kube-apiserver-authentication-config
+    - ssa-state-platform-root-initial-agent-town-immutable-oidc-subject
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:07e335b7a8e6680bdf23ab48fa87ea6419eb1c49f7c1783543076667256c0b44
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

@@ -155,10 +155,19 @@ spec:
               message: Run specifications are immutable; create a new run.
             properties:
               targetRef: {type: string, minLength: 1, maxLength: 253}
-              mode: {type: string, maxLength: 8, enum: [read, mutation]}
+              mode: {type: string, maxLength: 8, enum: [read, mutation, probe]}
               trigger: {type: string, maxLength: 10, enum: [schedule, deployment, manual]}
               commit: {type: string, maxLength: 40, pattern: '^[a-f0-9]{40}$'}
               imageDigest: {type: string, maxLength: 71, pattern: '^$|^sha256:[a-f0-9]{64}$'}
+              releaseProjection:
+                type: object
+                required: [transactionDigest, attemptId, artifactDigest, payloadDigest, clusterBindingDigest]
+                properties:
+                  transactionDigest: {type: string, pattern: '^sha256:[a-f0-9]{64}$'}
+                  attemptId: {type: string, pattern: '^attempt_[a-f0-9]{64}$'}
+                  artifactDigest: {type: string, pattern: '^sha256:[a-f0-9]{64}$'}
+                  payloadDigest: {type: string, pattern: '^sha256:[a-f0-9]{64}$'}
+                  clusterBindingDigest: {type: string, pattern: '^sha256:[a-f0-9]{64}$'}
               publication:
                 type: object
                 required: [repository, commit, branch, imageDigest, schemaSha256, installationId]

@@ -31,6 +31,8 @@ spec:
     - scheduler-plugins
     - scheduler-plugins-config
     allowClusterScoped: false
+    forceConflictObjects:
+    - core/ConfigMap/scheduler-system/scheduler-plugins-config
   inventory:
     digest: sha256:be7c65d37c6ed51cc96f8cc035bfadcfc8bd10a5f966fca1104870213a82a95c
   lifecycle:

@@ -1,0 +1,43 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-eighti-plugin-route
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: tenant-infrastructure
+  source:
+    renderer: kustomize
+    revision: sha256:a323cc5559a1413ccf6da691ff1e5a1bea0766418ed3c3b3022055f5701ef5a3
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/eighti-plugin-route.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-eighti-plugin-route
+    resources:
+    - core/ConfigMap
+    - gateway.networking.k8s.io/HTTPRoute
+    objectNames:
+    - eighti-plugin-mcp
+    - ssa-state-platform-root-initial-eighti-plugin-route
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:2e8133e5fe712313ef576f3ccffd8dae4601d7afc05750a636f5b7af254a0795
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

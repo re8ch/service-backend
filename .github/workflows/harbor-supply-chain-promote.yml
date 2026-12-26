@@ -1,0 +1,143 @@
+name: harbor-supply-chain-promote
+on:
+  workflow_dispatch:
+    inputs:
+      execute:
+        description: Verify and copy the reviewed immutable component; never deploy
+        required: true
+        default: false
+        type: boolean
+      component:
+        description: Exact separately reviewed platform component
+        required: true
+        default: worker
+        type: choice
+        options: [worker, source-broker]
+
+permissions: {contents: read}
+concurrency:
+  group: harbor-supply-chain-promote
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 140
+    environment: production
+    env:
+      DOCKER_API_VERSION: ''
+      DOCKER_CONTEXT: default
+      BUILDX_BUILDER: default
+    permissions:
+      contents: read
+      id-token: write
+      packages: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {persist-credentials: false}
+      - name: Read and validate reviewed source lock
+        id: lock
+        env:
+          PROMOTION_COMPONENT: ${{ inputs.component || 'worker' }}
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
+          python operations/releases/supply_chain_component.py --component "$PROMOTION_COMPONENT" >> "$GITHUB_OUTPUT"
+      - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62 # v3.10.0
+        with: {install-dir: '${{ runner.temp }}/supply-chain-cosign'}
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        if: inputs.execute
+        with: {driver: docker}
+      - name: Verify chunked registry client
+        if: inputs.execute
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 --max-time 60 -o regctl https://github.com/regclient/regclient/releases/download/v0.12.0/regctl-linux-amd64
+          echo '5d29de7d03b04b50e03d7504bf57430d0d0cb434ffa126989b09960f1b0180e4  regctl' | sha256sum -c -
+          chmod 700 regctl
+      - name: Authenticate isolated registries
+        if: inputs.execute
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG="$RUNNER_TEMP/supply-chain-promotion-docker"
+          install -d -m 700 "$DOCKER_CONFIG"
+          printf '{}\n' > "$DOCKER_CONFIG/config.json"
+          echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
+          if [[ "$HARBOR_USERNAME" != robot\$image+github-tenant-mcp ]]; then
+            echo '::error::Reviewed image-project publisher binding is unavailable'
+            exit 1
+          fi
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USERNAME" --password-stdin >/dev/null
+          printf '%s' "$HARBOR_PASSWORD" | docker login registry.re8ch.com --username "$HARBOR_USERNAME" --password-stdin >/dev/null
+        env:
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+          # The reviewed publisher has pull/push only in the image project.
+          HARBOR_USERNAME: ${{ secrets.TENANT_MCP_REGISTRY_USERNAME }}
+          HARBOR_PASSWORD: ${{ secrets.TENANT_MCP_REGISTRY_PASSWORD }}
+      - name: Verify, copy, sign and prove immutable identity
+        id: promotion
+        if: inputs.execute
+        env:
+          SOURCE: ${{ steps.lock.outputs.source }}
+          SOURCE_REVISION: ${{ steps.lock.outputs.revision }}
+          SIGNER: ${{ steps.lock.outputs.signer }}
+          ISSUER: ${{ steps.lock.outputs.issuer }}
+          TARGET_REPOSITORY: ${{ steps.lock.outputs.target }}
+        run: |
+          set -euo pipefail
+          retry() {
+            # Allow large layers to finish on slow links and reserve time for signing.
+            local budget status
+            for budget in 120m 8m 5m; do
+              timeout --signal=TERM --kill-after=30s "$budget" "$@" && return 0
+              status=$?
+              if [[ "$budget" != 5m ]]; then sleep 5; fi
+            done
+            return "$status"
+          }
+          cosign verify --certificate-identity "$SIGNER" --certificate-oidc-issuer "$ISSUER" --certificate-github-workflow-sha "$SOURCE_REVISION" "$SOURCE" > source-signature.json
+          docker buildx imagetools inspect "$SOURCE" --raw > source-index.json
+          staging="$TARGET_REPOSITORY:promotion-${GITHUB_RUN_ID}"
+          # Bound each Harbor upload request even on slow connections.
+          (
+            export HOME="$DOCKER_CONFIG" GODEBUG=http2client=0
+            "$RUNNER_TEMP/regctl" registry set registry.re8ch.com --blob-max 1048576 --blob-chunk 1048576
+            retry "$RUNNER_TEMP/regctl" image copy "$SOURCE" "$staging"
+          )
+          target_digest="$(docker buildx imagetools inspect "$staging" --format '{{json .Manifest.Digest}}' | tr -d '"\n')"
+          [[ "$target_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          immutable="$TARGET_REPOSITORY@$target_digest"
+          docker buildx imagetools inspect "$immutable" --raw > target-index.json
+          source_child="$(docker buildx imagetools inspect "$SOURCE" --format '{{range .Manifest.Manifests}}{{if and (eq .Platform.OS "linux") (eq .Platform.Architecture "amd64")}}{{.Digest}}{{end}}{{end}}')"
+          target_child="$(docker buildx imagetools inspect "$immutable" --format '{{range .Manifest.Manifests}}{{if and (eq .Platform.OS "linux") (eq .Platform.Architecture "amd64")}}{{.Digest}}{{end}}{{end}}')"
+          [[ "$source_child" =~ ^sha256:[0-9a-f]{64}$ ]]; [[ "$target_child" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker buildx imagetools inspect "${SOURCE%@*}@$source_child" --raw | jq '{config:.config.digest,layers:[.layers[].digest]}' > source-content.json
+          docker buildx imagetools inspect "$TARGET_REPOSITORY@$target_child" --raw | jq '{config:.config.digest,layers:[.layers[].digest]}' > target-content.json
+          diff -u source-content.json target-content.json
+          cosign sign --yes "$immutable"
+          cosign verify --certificate-identity "https://github.com/re8ch/service-backend/.github/workflows/harbor-supply-chain-promote.yml@refs/heads/main" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$immutable" > target-signature.json
+          jq -n --arg source "$SOURCE" --arg target "$immutable" --arg sourceRevision '${{ steps.lock.outputs.revision }}' \
+            '{apiVersion:"delivery.re8ch.com/image-promotion/v1alpha1",source:$source,target:$target,sourceRevision:$sourceRevision,identityProof:"exact-config-and-layer-digests",rebuild:false}' > harbor-supply-chain-promotion.json
+          echo "image=$immutable" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always() && inputs.execute
+        with:
+          name: harbor-supply-chain-promotion-${{ github.run_id }}
+          path: |
+            harbor-supply-chain-promotion.json
+            source-signature.json
+            target-signature.json
+            source-index.json
+            target-index.json
+            source-content.json
+            target-content.json
+          if-no-files-found: error
+      - name: Remove isolated registry authentication
+        if: always() && inputs.execute
+        run: |
+          test -n "$RUNNER_TEMP"
+          test "$RUNNER_TEMP" != /
+          rm -rf -- "$RUNNER_TEMP/supply-chain-promotion-docker"

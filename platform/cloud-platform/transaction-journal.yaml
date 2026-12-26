@@ -1,0 +1,72 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: re8ch-release-journal, namespace: ai-operations}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: rbd-r640
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: re8ch-release-journal, namespace: ai-operations}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: re8ch-release-journal, namespace: ai-operations}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: re8ch-release-journal}}
+  template:
+    metadata: {labels: {app: re8ch-release-journal}}
+    spec:
+      serviceAccountName: re8ch-release-journal
+      automountServiceAccountToken: false
+      securityContext: {fsGroup: 65532, fsGroupChangePolicy: OnRootMismatch}
+      imagePullSecrets: [{name: harbor-registry-pull}]
+      containers:
+        - name: journal
+          image: registry.re8ch.com/functions-shared/re8ch-cloud-platform@sha256:6f69ea82d698e50461fccde6cd0ab8ca979bf7be0bd6c3c42995a33062347835
+          ports: [{name: api, containerPort: 19443}]
+          env:
+            - {name: GITOPS_TRANSACTION_ROLE, value: journal}
+            - {name: GITOPS_TRANSACTION_DATABASE, value: /var/lib/re8ch-release-journal/transactions.sqlite}
+            - {name: WORKSPACE_ROOT, value: /srv/service-backend}
+            - {name: CLUSTER_BINDINGS_FILE, value: /etc/re8ch-cluster-bindings/cluster-bindings.json}
+            - {name: OAUTH_AUDIENCE, value: re8ch-cloud-platform-tool}
+            - {name: HYPOTHESIS_STORAGE_DIRECTORY, value: /tmp/hypothesis}
+          readinessProbe: {httpGet: {path: /readyz, port: api}, initialDelaySeconds: 2, periodSeconds: 5}
+          livenessProbe: {httpGet: {path: /healthz, port: api}, initialDelaySeconds: 5, periodSeconds: 10}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {cpu: 500m, memory: 256Mi}}
+          volumeMounts:
+            - {name: journal, mountPath: /var/lib/re8ch-release-journal}
+            - {name: tmp, mountPath: /tmp}
+            - {name: bindings, mountPath: /etc/re8ch-cluster-bindings, readOnly: true}
+      volumes:
+        - {name: journal, persistentVolumeClaim: {claimName: re8ch-release-journal}}
+        - {name: tmp, emptyDir: {medium: Memory, sizeLimit: 16Mi}}
+        - {name: bindings, configMap: {name: cloud-cluster-bindings}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: re8ch-release-journal, namespace: ai-operations}
+spec:
+  selector: {app: re8ch-release-journal}
+  ports: [{name: api, port: 19443, targetPort: api}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: re8ch-release-journal, namespace: ai-operations}
+spec:
+  podSelector: {matchLabels: {app: re8ch-release-journal}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app: re8ch-cloud-platform}}
+      ports: [{protocol: TCP, port: 19443}]
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: tenant-infrastructure}}
+          podSelector: {matchLabels: {app: agent-federation-controller}}
+      ports: [{protocol: TCP, port: 19443}]

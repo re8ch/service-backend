@@ -112,7 +112,11 @@ func (s *server) callClaim(ctx context.Context, id identity, name string, args m
 		// snapshot predates tenant_self_service_capabilities. A namespace lookup
 		// failure must not hide the already-known grant and claim information.
 		if namespaces, err := controlRequest(ctx, tenant, "/v1/namespaces"); err == nil {
-			result["selfService"] = selfServiceCapabilitiesFromState(id, namespaces, grants)
+			state := selfServiceCapabilitiesFromState(id, namespaces, grants)
+			if err := publishPublicEndpointLimit(ctx, tenant, state); err != nil {
+				return nil, err
+			}
+			result["selfService"] = state
 			result["selfServiceStatus"] = "ready"
 		} else {
 			result["selfServiceStatus"] = "unavailable"

@@ -22,6 +22,13 @@ MATERIALIZE_SPEC = importlib.util.spec_from_file_location(
 materialize = importlib.util.module_from_spec(MATERIALIZE_SPEC)
 MATERIALIZE_SPEC.loader.exec_module(materialize)
 
+@pytest.fixture(autouse=True)
+def legacy_unowned_metadata(monkeypatch):
+    # Legacy executor fakes predate ownership preflights; their objects are unowned.
+    # Dedicated ownership tests exercise both owned/refused and actual live reads.
+    monkeypatch.setattr(executor.Executor, "_network_owner_read", lambda self, args, body: "{}")
+
+
 NOW = dt.datetime(2026, 10, 23, tzinfo=dt.timezone.utc)
 
 
@@ -45,6 +52,11 @@ def contract(inventory=None, deletion=None):
             "lifecycle": {"prune": True, "healthTimeoutSeconds": 1, "protectedKinds": [], "deletionAllowlist": deletion or []},
         },
     }
+
+
+def retirement(kind="Deployment", api_version="apps/v1"):
+    return {"apiVersion": api_version, "kind": kind, "namespace": "demo", "name": "orphan",
+            "uid": "11111111-2222-3333-4444-555555555555", "resourceVersion": "42"}
 
 
 def test_remote_execution_requires_explicit_binding_and_keeps_token_out_of_process_argv(monkeypatch):
@@ -183,13 +195,66 @@ class Runner:
         self.calls.append((argv, kwargs.get("input")))
         if self.conflict and "--dry-run=server" in argv and "--force-conflicts" not in argv:
             return subprocess.CompletedProcess(argv, 1, "", "field manager conflict")
+        if argv[:2] == ["kubectl", "apply"]:
+            body=json.loads(kwargs["input"]);body["metadata"].setdefault("uid","fixture-uid")
+            return subprocess.CompletedProcess(argv,0,json.dumps(body),"")
         if argv[:2] == ["kubectl", "get"]:
             body = self.live or {"metadata": {"generation": 2}, "spec": {"replicas": 1},
                                  "status": {"observedGeneration": 2, "availableReplicas": 1}}
             return subprocess.CompletedProcess(argv, 0, json.dumps(body), "")
-        if argv[:3] == ["flux", "pull", "artifact"] and self.pulled_bundle:
+        if argv[:3] == ["gitops", "artifact", "pull"] and self.pulled_bundle:
             Path(argv[argv.index("--output") + 1], "release.bundle").write_bytes(self.pulled_bundle)
         return subprocess.CompletedProcess(argv, 0, "ok", "")
+
+
+class RetirementRunner(Runner):
+    def __init__(self, live):
+        super().__init__()
+        self.retirement_live = live
+
+    def __call__(self, argv, **kwargs):
+        self.calls.append((argv, kwargs.get("input")))
+        if argv[:3] == ["kubectl", "get", "deployments"] or argv[:3] == ["kubectl", "get", "services"]:
+            return subprocess.CompletedProcess(argv, 0, json.dumps(self.retirement_live) if self.retirement_live else "", "")
+        if argv[:2] == ["kubectl", "get"]:
+            body = {"metadata": {"generation": 2}, "spec": {"replicas": 1},
+                    "status": {"observedGeneration": 2, "availableReplicas": 1}}
+            return subprocess.CompletedProcess(argv, 0, json.dumps(body), "")
+        return subprocess.CompletedProcess(argv, 0, "ok", "")
+
+
+def test_existing_object_retirement_uses_uid_and_resource_version_preconditions():
+    value = contract()
+    ref = retirement()
+    value["spec"]["lifecycle"]["existingObjectRetirements"] = [ref]
+    runner = RetirementRunner({"metadata": {"uid": ref["uid"], "resourceVersion": ref["resourceVersion"]}})
+    executor.Executor(runner=runner).retire_existing_objects(value)
+    delete = next(call for call in runner.calls if call[0][:2] == ["kubectl", "delete"])
+    assert delete[0][2] == "--raw=/apis/apps/v1/namespaces/demo/deployments/orphan"
+    assert json.loads(delete[1])["preconditions"] == {"uid": ref["uid"], "resourceVersion": "42"}
+
+
+def test_existing_object_retirement_is_idempotent_when_object_is_absent():
+    value = contract()
+    value["spec"]["lifecycle"]["existingObjectRetirements"] = [retirement()]
+    runner = RetirementRunner(None)
+    executor.Executor(runner=runner).retire_existing_objects(value)
+    assert not any(call[0][:2] == ["kubectl", "delete"] for call in runner.calls)
+
+
+def test_existing_object_retirement_rejects_replacement_and_protected_storage():
+    value = contract()
+    ref = retirement()
+    value["spec"]["lifecycle"]["existingObjectRetirements"] = [ref]
+    runner = RetirementRunner({"metadata": {"uid": ref["uid"], "resourceVersion": "43"}})
+    with pytest.raises(executor.Rejected, match="precondition changed"):
+        executor.Executor(runner=runner).retire_existing_objects(value)
+    assert not any(call[0][:2] == ["kubectl", "delete"] for call in runner.calls)
+    invalid = retirement("PersistentVolumeClaim", "v1")
+    value["spec"]["lifecycle"]["existingObjectRetirements"] = [invalid]
+    value["spec"]["lifecycle"]["protectedKinds"] = ["PersistentVolumeClaim"]
+    with pytest.raises(executor.Rejected, match="release boundary"):
+        executor.Executor(runner=runner).retire_existing_objects(value)
 
 
 def test_reconcile_dry_runs_applies_persists_and_is_idempotent(tmp_path):
@@ -204,6 +269,7 @@ def test_reconcile_dry_runs_applies_persists_and_is_idempotent(tmp_path):
     assert "--field-manager=re8ch-release/demo" in apply_calls[1][0]
     persisted = json.loads((tmp_path / "state/state/demo.json").read_text())
     assert persisted["inventory"] == ["apps/Deployment/demo/demo"]
+    assert persisted["objectRefs"][0]["uid"] == "fixture-uid"
     assert persisted["bundleReference"] == "oci://registry.example/releases/demo"
     assert persisted["payloadDigest"] == operation["bundle"]["payloadDigest"]
     count = len(runner.calls)
@@ -247,7 +313,32 @@ def test_observe_only_dry_run_conflict_is_degraded_without_sensitive_diagnostics
     result = executor.Executor(runner=runner, now=lambda: NOW).reconcile(
         value, operation, bundle_path, tmp_path / "state", verify_signature=False, observe_only=True)
     assert result["outcome"] == "degraded" and result["health"]["status"] == "degraded"
-    assert result["health"]["reason"] == "server-side dry-run unavailable; diagnostics withheld"
+    assert result["health"]["reason"] == (
+        "server-side dry-run rejected (conflict; object=apps/Deployment/demo/demo)")
+    assert "fixture-secret" not in json.dumps(result)
+
+
+@pytest.mark.parametrize(("message", "category"), [
+    ("Error from server (Forbidden): bearer fixture-secret", "forbidden"),
+    ("field manager conflict contains fixture-secret", "conflict"),
+    ("resource is invalid: fixture-secret", "invalid"),
+    ("Error from server (NotFound): fixture-secret", "not-found"),
+    ("request deadline exceeded fixture-secret", "timeout"),
+    ("unexpected backend failure fixture-secret", "rejected"),
+])
+def test_rejection_categories_are_closed_and_redacted(message, category):
+    error=executor.Rejected(message, object_identity="core/ConfigMap/demo/reviewed")
+    reason=executor.safe_rejection_reason("SSA rejected", error)
+    assert reason == f"SSA rejected ({category}; object=core/ConfigMap/demo/reviewed)"
+    assert "fixture-secret" not in reason
+
+
+def test_cli_failure_reports_only_safe_rejection_category_and_reviewed_identity(tmp_path):
+    _, operation, _ = prepare(tmp_path)
+    error=executor.Rejected("Forbidden token=fixture-secret", object_identity="core/ConfigMap/demo/demo")
+    result=executor.cli_failure_result(operation, NOW.isoformat(), error)
+    assert result["health"]["reason"] == (
+        "executor aborted; application state unknown (forbidden; object=core/ConfigMap/demo/demo)")
     assert "fixture-secret" not in json.dumps(result)
 
 
@@ -423,7 +514,8 @@ def test_durable_state_is_a_server_side_apply_configmap(monkeypatch, tmp_path):
     manifest = json.loads(output.read_text())
     assert manifest["apiVersion"] == "v1"
     assert manifest["kind"] == "ConfigMap"
-    assert manifest["metadata"] == {"name": "ssa-state-demo", "namespace": "rook-ceph"}
+    assert manifest["metadata"] == {"name": "ssa-state-demo", "namespace": "rook-ceph",
+                                    "labels": {"delivery.re8ch.com/accepted-state": "true"}}
     assert json.loads(manifest["data"]["accepted-state.json"]) == state
     assert json.loads(manifest["data"]["last-result.json"]) == result
 
@@ -510,6 +602,54 @@ def test_completed_job_does_not_require_observed_generation():
     assert executor.Executor(runner=Runner(live=live)).healthy(item) == (True, "job incomplete")
 
 
+@pytest.mark.parametrize("deny", [False, True])
+def test_job_evidence_is_created_before_admission_without_log_reads(tmp_path, deny):
+    value = contract(["batch/Job/demo/demo"])
+    value["spec"]["authorization"]["resources"] = ["batch/Job"]
+    documents = f"""apiVersion: batch/v1
+kind: Job
+metadata: {{name: demo, namespace: demo}}
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - {{name: demo, image: 'registry.example/demo@sha256:{'a' * 64}'}}
+""".encode()
+    archive, manifest = compile_bundle(value, documents)
+    bundle = tmp_path / "bundle.tar.gz"
+    bundle.write_bytes(archive)
+    operation = operation_for(value, archive, manifest, 1)
+    evidence = executor.EvidenceStore(tmp_path / "job-evidence" / "demo.sqlite", now=lambda: NOW.isoformat())
+    key = executor.evidence_id(operation["operationId"], "demo", "demo")
+    calls = []
+    def run(argv, **kwargs):
+        calls.append(argv)
+        if "--dry-run=server" in argv:
+            assert evidence.read(key, subject="test", tenant=None, operator=True)["admission"] == "pending"
+            if deny:
+                return subprocess.CompletedProcess(argv, 1, "", "forbidden: sensitive raw diagnostic")
+        if argv[:2]==["kubectl","apply"]:
+            obj=json.loads(kwargs["input"]);obj["metadata"]["uid"]="fixture-job-uid"
+            return subprocess.CompletedProcess(argv,0,json.dumps(obj),"")
+        return subprocess.CompletedProcess(argv, 0, "{}", "")
+    instance = executor.Executor(runner=run, now=lambda: NOW)
+    instance.apply_only = True
+    if deny:
+        with pytest.raises(executor.Rejected):
+            instance.reconcile(value, operation, bundle, tmp_path, verify_signature=False)
+    else:
+        assert instance.reconcile(value, operation, bundle, tmp_path, verify_signature=False)["outcome"] == "applied"
+    body = evidence.read(key, subject="test", tenant=None, operator=True)
+    assert body["admission"] == ("rejected" if deny else "accepted")
+    if deny:
+        assert body["admissionCategory"] == "forbidden" and body["runtime"] == "not-started"
+    else:
+        assert body["apply"] == "accepted" and body["ingestion"]["state"] == "pending"
+    assert "sensitive raw diagnostic" not in json.dumps(body)
+    assert all(argv[:2] == ["kubectl", "apply"] for argv in calls)
+
+
 def test_rollback_pull_keeps_oci_scheme(tmp_path):
     value, operation, bundle_path = prepare(tmp_path)
     archive = bundle_path.read_bytes()
@@ -527,7 +667,7 @@ def test_rollback_pull_keeps_oci_scheme(tmp_path):
     failed_operation["bundle"]["digest"] = "sha256:" + "f" * 64
     observed, _ = instance.rollback(previous, manifest, objects, value, failed_operation, "re8ch-release/demo",
                                     executor.Store(tmp_path / "state", "demo"), "drill")
-    pull = next(call[0] for call in runner.calls if call[0][:3] == ["flux", "pull", "artifact"])
+    pull = next(call[0] for call in runner.calls if call[0][:3] == ["gitops", "artifact", "pull"])
     assert pull[3].startswith("oci://registry.example/releases/demo@sha256:")
     assert observed == operation["bundle"]["digest"]
     applied = [json.loads(call[1]) for call in runner.calls if call[0][:2] == ["kubectl", "apply"]]
@@ -558,7 +698,8 @@ def test_failed_rollback_remains_blocked_on_next_cloud_worker(tmp_path, monkeypa
     patch_path = tmp_path / "patch.json"
     materialize.state_patch(cm_path, state_root, "demo", result_path, patch_path)
     patch = json.loads(patch_path.read_text())
-    assert patch["metadata"] == {"resourceVersion": "71"}
+    assert patch["metadata"] == {"resourceVersion": "71",
+                                 "labels": {"delivery.re8ch.com/accepted-state": "true"}}
     assert set(patch["data"]) == {"accepted-state.json"}
     assert json.loads(patch["data"]["accepted-state.json"])["blocked"] is True
     assert "not ready; rollback failed" in json.loads(patch["data"]["accepted-state.json"])["blockedReason"]
@@ -796,6 +937,24 @@ def test_materialized_replay_keeps_publisher_signature_and_actual_repository(tmp
         materialize.request(contract_path, metadata_path, root, replay['bundle']['reference'], replay['bundle']['digest'], output, action='rollback', replay_only=True)
 
 
+def test_materialized_explicit_rollback_preserves_approval_reference(tmp_path, monkeypatch):
+    import yaml
+    value, replay, _path, root, _runner, _instance = prepared_cloud_replay(tmp_path)
+    contract_path = tmp_path / 'contract.yaml'; contract_path.write_text(yaml.safe_dump(value))
+    metadata_path = tmp_path / 'metadata.json'; metadata_path.write_text(json.dumps({
+        'payloadDigest': replay['bundle']['payloadDigest'], 'inventoryDigest': replay['inventoryDigest']}))
+    for key, value_env in {'GITHUB_REPOSITORY': 're8ch/service-backend', 'GITHUB_REF': 'refs/heads/main',
+                           'GITHUB_SHA': 'a' * 40, 'GITHUB_RUN_ID': '123'}.items():
+        monkeypatch.setenv(key, value_env)
+    output = tmp_path / 'rollback.json'
+    materialize.request(contract_path, metadata_path, root, replay['bundle']['reference'],
+                        replay['bundle']['digest'], output, action='rollback',
+                        approval_ref='issue://3622/approved')
+    operation = json.loads(output.read_text())
+    assert operation['action'] == 'rollback'
+    assert operation['approvalRef'] == 'issue://3622/approved'
+
+
 def test_first_health_timeout_persists_failed_result_without_acceptance(tmp_path,monkeypatch):
     import itertools
     import uuid
@@ -812,7 +971,8 @@ def test_first_health_timeout_persists_failed_result_without_acceptance(tmp_path
     cm=tmp_path/'cm.json';cm.write_text(json.dumps({'metadata':{'name':'ssa-state-demo','namespace':'demo','resourceVersion':'7'},'data':{}}))
     result_path=tmp_path/'result.json';result_path.write_text(json.dumps(result));patch=tmp_path/'patch.json'
     materialize.state_patch(cm,root,'demo',result_path,patch)
-    payload=json.loads(patch.read_text());assert payload['metadata']=={'resourceVersion':'7'}
+    payload=json.loads(patch.read_text());assert payload['metadata']=={
+        'resourceVersion':'7','labels':{'delivery.re8ch.com/accepted-state':'true'}}
     assert set(payload['data'])=={'last-result.json'}
     cm.write_text(json.dumps({'metadata':{'name':'ssa-state-demo','namespace':'demo','resourceVersion':'8'},'data':payload['data']}))
     hydrated=tmp_path/'hydrated';materialize.hydrate(cm,hydrated,'demo')
@@ -1005,3 +1165,38 @@ def test_blocked_reset_does_not_bypass_authorization(tmp_path, fault):
         instance.reconcile(value, reset, bundle_path, tmp_path / 'state')
     assert store.state() == before
     assert not any(call[0][0] == 'kubectl' for call in runner.calls)
+
+
+def test_first_rejected_execution_persists_failure_without_inventing_accepted_state(tmp_path):
+    _, operation, _ = prepare(tmp_path)
+    root = tmp_path / 'executor-state'
+    result = executor.cli_failure_result(operation, NOW.isoformat(),
+                                        executor.Rejected('field manager conflict fixture-secret'))
+    result_path = tmp_path / 'result.json'
+    result_path.write_text(json.dumps(result))
+    cm = tmp_path / 'state-cm.json'
+    cm.write_text(json.dumps({'metadata': {'name': 'ssa-state-demo', 'namespace': 'auth',
+                                          'resourceVersion': '73'}, 'data': {}}))
+    patch_path = tmp_path / 'state-patch.json'
+    materialize.state_patch(cm, root, 'demo', result_path, patch_path)
+    patch = json.loads(patch_path.read_text())
+    assert patch['metadata']['resourceVersion'] == '73'
+    assert set(patch['data']) == {'last-result.json'}
+    assert json.loads(patch['data']['last-result.json']) == result
+    assert not (root / 'state/demo.json').exists()
+    assert 'fixture-secret' not in json.dumps(patch)
+
+
+def test_repeated_ssa_receipts_cannot_replace_bound_uid():
+    item={"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"demo","namespace":"demo"}}
+    calls=[]
+    def run(argv,**kwargs):
+        obj=json.loads(kwargs["input"]);obj["metadata"]["uid"]="first" if not calls else "replacement"
+        calls.append(obj)
+        return subprocess.CompletedProcess(argv,0,json.dumps(obj),"")
+    instance=executor.Executor(runner=run)
+    instance.apply([item],"reviewed",False)
+    assert executor.object_ref(item)["uid"]=="first"
+    with pytest.raises(executor.Rejected,match="server object identity"):
+        instance.apply([item],"reviewed",False)
+    assert item["metadata"]["uid"]=="first"

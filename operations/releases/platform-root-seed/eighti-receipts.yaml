@@ -1,0 +1,132 @@
+# Generated from biziops/identity-gitops@d08fa36d21dc17d9e6f1534e45db323d4882bc5d
+apiVersion: v1
+kind: Secret
+metadata:
+  name: eighti-receipts-v1
+  namespace: observability-ai
+type: Opaque
+immutable: true
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: eighti-receipts-v1
+  namespace: observability-ai
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 90
+  template:
+    spec:
+      serviceAccountName: birfucate-metering
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: deliver
+        image: python:3.13-alpine@sha256:540c7d91f98ff6880174c40e99067bf5941eb54d818a7a5e094d188b196a934d
+        command:
+        - python3
+        - -I
+        - -B
+        - -c
+        - "\"\"\"Deliver one explicitly sponsored receipt with the existing metering\
+          \ collector identity.\"\"\"\nimport hashlib\nimport http.client\nimport\
+          \ json\nfrom pathlib import Path\nimport subprocess\nimport time\n\n# Pin\
+          \ only digests individually approved by the Re8ch payer for this acceptance.\n\
+          # The digest commits to the subscription, wallet, consuming org and exact\
+          \ operation.\nAPPROVED = {'8iops/agent-runtime.v1': 'fe23441731f13e1b9b19a7e356d53f9186c30f08de9a031cae8038748716984f',\
+          \ '8iops/tool-catalog.v1': '7e8a0ece0c561f9cf9ea65cd56838b990525f087bd2b848121c5c389bd8f5ec0'}\n\
+          SERVICES = {'8iops/agent-runtime.v1', '8iops/tool-catalog.v1'}\n\n\n# Absolute\
+          \ UTC expiry in the signed revision, never set by a mounted payload.\nEXPIRES\
+          \ = int(Path('/run/approval/expires').read_text())\nPAYLOAD = Path('/run/approval/receipts.json')\n\
+          TOKEN = Path('/run/identity/token')\n\n\ndef validate_pair(rows):\n    if\
+          \ (len(rows) != 2 or {r['service'] for r in rows} != SERVICES or\n     \
+          \       not rows[0]['wallet'] or rows[0]['wallet'] != rows[1]['wallet']):\n\
+          \        raise ValueError('exactly two eligible services for one wallet\
+          \ required')\n    for key in ('operation', 'subscription', 'request', 'binding'):\n\
+          \        if not all(r[key] for r in rows) or rows[0][key] == rows[1][key]:\n\
+          \            raise ValueError('distinct authorized reads required')\n  \
+          \  for row in rows:\n        if (row['payer'] != 're8ch' or row['provider']\
+          \ != '8iops' or row['tenant'] != '8iops' or\n                row['issuer']\
+          \ != 'https://tools.service.re8ch.com/invocation' or\n                row['meter']\
+          \ != 'successful_calls' or type(row['quantity']) is not int or row['quantity']\
+          \ != 1):\n            raise ValueError('unexpected sponsorship')\n    return\
+          \ sorted(rows, key=lambda r: r['service'])\n\n\ndef snapshot():\n    \"\"\
+          \"Trusted read authority only. Never print the returned records.\"\"\"\n\
+          \    raw = subprocess.run([\n        'psql', '-XAtq', '-v', 'ON_ERROR_STOP=1',\
+          \ '-f', str(Path(__file__).with_suffix('.sql'))\n    ], check=True, capture_output=True,\
+          \ timeout=10).stdout\n    return validate_pair([json.loads(line) for line\
+          \ in raw.splitlines()])\n\n\ndef digest(receipt):\n    canonical = json.dumps(receipt,\
+          \ sort_keys=True, separators=(',', ':')).encode()\n    return hashlib.sha256(canonical).hexdigest()\n\
+          \n\ndef check_window():\n    if set(APPROVED) != SERVICES or not 0 < EXPIRES\
+          \ - time.time() <= 900:\n        raise ValueError('disabled or outside approved\
+          \ window')\n\n\ndef authorize(rows):\n    check_window()\n    rows = validate_pair(rows)\n\
+          \    if {r['service']: digest(r) for r in rows} != APPROVED:\n        raise\
+          \ ValueError('receipt pair not approved')\n    return rows\n\n\ndef _submit(row,\
+          \ collector_token):\n    check_window()\n    service, proof = row['service'],\
+          \ digest(row)\n    if not collector_token or APPROVED.get(service) != proof:\n\
+          \        raise ValueError('missing collector identity or approval')\n  \
+          \  # Fixed acceptance slots deliberately conflict on any different receipt.\n\
+          \    event = dict(event_id='re8ch:8i-read-acceptance-v1:' + service,\n \
+          \                service_ref=service, wallet_id=row['wallet'], meter_code=row['meter'],\n\
+          \                 quantity='1', period_start=row['start'], period_end=row['end'],\n\
+          \                 evidence_sha256=proof, source_kind='platform_gateway')\n\
+          \    conn = http.client.HTTPSConnection('api.re8ch.com', timeout=10)\n \
+          \   try:\n        conn.request('POST', '/payment/v1/internal/credits/usage-events',\
+          \ json.dumps(event),\n                     {'Authorization': 'Bearer ' +\
+          \ collector_token, 'Content-Type': 'application/json'})\n        response\
+          \ = conn.getresponse()\n        if response.status != 202:\n           \
+          \ raise RuntimeError('usage registration failed')\n        result = json.loads(response.read(65536))\n\
+          \        if (result.get('event_id') != event['event_id'] or result.get('service_ref')\
+          \ != service or\n                result.get('account_id') != row['wallet']\
+          \ or result.get('evidence_sha256') != proof):\n            raise RuntimeError('usage\
+          \ acknowledgement mismatch')\n        return service\n    finally:\n   \
+          \     conn.close()\n\n\ndef deliver_pair():\n    check_window()\n    rows\
+          \ = authorize(json.loads(PAYLOAD.read_bytes()))\n    token = TOKEN.read_text().strip()\n\
+          \    for row in rows:\n        _submit(row, token)\n\n\nif __name__ == '__main__':\n\
+          \    try:\n        deliver_pair()\n    except Exception:\n        raise\
+          \ SystemExit('receipt pair was not fully acknowledged') from None\n    print('two\
+          \ usage registrations acknowledged; settlement not requested')\n"
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi
+        volumeMounts:
+        - name: identity
+          mountPath: /run/identity
+          readOnly: true
+        - name: approval
+          mountPath: /run/approval
+          readOnly: true
+      volumes:
+      - name: identity
+        projected:
+          sources:
+          - serviceAccountToken:
+              path: token
+              audience: re8ch-usage
+              expirationSeconds: 600
+      - name: approval
+        secret:
+          secretName: eighti-receipts-v1
+          items:
+          - key: receipts.json
+            path: receipts.json
+          - key: expires
+            path: expires
