@@ -10,10 +10,10 @@ async def run():
         model="gemini-3.5-flash",
         capabilities=types.CapabilitiesConfig(
             enabled_tools=[types.BuiltinTools.FINISH], enable_subagents=False),
-        budget_config=types.BudgetConfig(max_model_calls=3, max_output_tokens=2500),
+        budget_config=types.BudgetConfig(max_model_calls=3, max_output_tokens=5000),
         system_instructions=(
             "You are a specialist assisting a project Coordinator. Do not invoke any external tools. "
-            "Give a concrete, concise response to the delegated subtask in Chinese, with assumptions, "
+            "Give a complete response within 650 Chinese characters to the delegated subtask in Chinese, with assumptions, "
             "checks and limitations. Never claim to have executed tests. No links or mentions."))
     async with Agent(config) as agent:
         result = await agent.chat(sys.stdin.read(1200))

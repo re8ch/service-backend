@@ -54,3 +54,12 @@ def test_consult(monkeypatch, org, key):
     assert calls == [("test", key)] and len(rows) == 3 and "review" in reports[-1]
     for bad in ["org/repo", "token=abc", "Strata", "https://internal", "密钥", "测"*801]:
         assert not scope["shareable"](bad)
+
+
+def test_long_antigravity_answer(monkeypatch):
+    from types import SimpleNamespace
+    answer = "测试" * 800 + "最后一个断言"
+    def run(cmd, **kwargs):
+        return SimpleNamespace(stdout="image" if cmd[1] == "build" else answer)
+    monkeypatch.setattr(scope["subprocess"], "run", run)
+    assert scope["antigravity"]("设计测试", "fake-key") == answer

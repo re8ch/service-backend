@@ -118,7 +118,7 @@ def antigravity(task, key):
         "-e", "HOME=/tmp", "-e", "GEMINI_API_KEY", "-v", f"{worker}:/worker.py:ro",
         image, "python", "-B", "/worker.py"], input=task, text=True, capture_output=True,
         env={"PATH": os.environ["PATH"], "GEMINI_API_KEY": key}, timeout=180, check=True)
-    answer = result.stdout.strip().replace(key, "[redacted]").replace("@", "＠")[:900]
+    answer = result.stdout.strip().replace(key, "[redacted]").replace("@", "＠")
     check(answer, "empty response")
     return answer
 
