@@ -1,0 +1,33 @@
+from pathlib import Path
+import runpy
+import pytest
+
+scope = runpy.run_path(str(Path(__file__).parents[1] / "operations/project-thread/run.py"))
+candidate, authorized = scope["candidate"], scope["authorized"]
+
+
+def test_scope():
+    issue = {"user": {"id": 61690719}, "state": "open", "title": "Cloud: test", "body": "Target: pillars-infra/hotchecks"}
+    assert authorized(issue, "pillars-infra/hotchecks")
+    assert not authorized(issue, "strata-silica/storage-gitops-hotcheck")
+    for extra in [{"user": {"id": 1}}, {"locked": True}, {"state": "closed"}, {"pull_request": {}}]:
+        assert not authorized(dict(issue, **extra), "pillars-infra/hotchecks")
+
+
+def test_receipt():
+    code = "def test_a(): pass\ndef test_b(): pass\n"
+    row = {"user": {"id": scope["BOT"]}, "body": "[proposal:x:0]\n```python\n" + code + "```"}
+    assert candidate([row], "[proposal:x:0]") == code
+    assert candidate([row], "[proposal:x:1]") is None
+    assert candidate([dict(row, user={"id": 1})], "[proposal:x:0]") is None
+
+
+@pytest.mark.parametrize("passed", [True, False])
+def test_isolation(monkeypatch, passed):
+    def run(args, **kw):
+        assert "--network=none" in args and "--read-only" in args and "--cap-drop=ALL" in args
+        assert not any(x.startswith("--env") for x in args)
+        kw["stderr"].write(b"Ran 3 tests in 0.001s\nOK\n")
+        return type("Result", (), {"returncode": 0 if passed else 1})
+    monkeypatch.setattr(scope["subprocess"], "run", run)
+    assert scope["verify"]("", "collect", "")[0] is passed

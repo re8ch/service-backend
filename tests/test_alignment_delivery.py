@@ -108,3 +108,11 @@ def test_cloud_routing_opt_in(monkeypatch):
     assert "/codex-cloud start" in route("pillars-infra")
     assert "/codex-cloud" not in route("strata-silica")
     assert "/codex-cloud" not in route("pillars-infra", "deleted")
+
+
+def test_thread_routing(monkeypatch, tmp_path):
+    out = tmp_path / "out"
+    data = dict(repo="product-prd", kind="issues", action="opened", title="Cloud: Test")
+    simulate(monkeypatch, ["accepted", "completed"], [], EVENT="issues", NUMBER="42",
+             GITHUB_OUTPUT=str(out), REPO_ID="1391174976", EVIDENCE=json.dumps(data))
+    assert out.read_text() == "build=true\n"
