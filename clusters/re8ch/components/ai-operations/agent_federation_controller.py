@@ -488,6 +488,25 @@ ALIGNMENT_EVENTS = {
 }
 
 
+_recent_dispatches = {}
+_dispatch_locks = [threading.Lock() for _ in range(16)]
+_dispatch_cache_lock = threading.Lock()
+
+
+def dispatch_alignment(inputs):
+    receipt = inputs["receipt"]
+    with _dispatch_locks[int(receipt[0], 16)]:
+        with _dispatch_cache_lock:
+            if _recent_dispatches.get(receipt, 0) > time.monotonic():
+                return
+        dispatch_github_workflow("re8ch/service-backend", "product-alignment.yml", "main", inputs)
+        with _dispatch_cache_lock:
+            _recent_dispatches.pop(receipt, None)
+            _recent_dispatches[receipt] = time.monotonic() + 3600
+            if len(_recent_dispatches) > 4096:
+                del _recent_dispatches[next(iter(_recent_dispatches))]
+
+
 def alignment_route(event, payload, raw):
     """Pass only stable identifiers from an authenticated collaboration delivery."""
     target = ALIGNMENT_TARGETS.get((payload.get("installation") or {}).get("id"))
@@ -513,6 +532,12 @@ def alignment_route(event, payload, raw):
         (primary.get("user") or {}).get("id") == sender.get("id") and sender.get("id")
     ):
         return None
+    # The paired status_changed delivery has a different payload from opened
+    # or closed. Preserve independent status edits on already-open issues.
+    issue = payload.get("issue") or {}
+    if event == "issues" and payload.get("action") == "status_changed" and issue.get("updated_at"):
+        if issue["updated_at"] in (issue.get("created_at"), issue.get("closed_at")):
+            return None
     entity = next((payload[k] for k in ("issue", "discussion", "pull_request", "projects_v2")
                    if isinstance(payload.get(k), dict)), {})
     number = entity.get("number", 0)
@@ -525,12 +550,18 @@ def alignment_route(event, payload, raw):
 
 class WebhookHandler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path.startswith("/alignment/"):
+            from alignment_mcp import serve
+            return serve(self, github_json, app_jwt)
         if self.path == "/healthz":
             self.send_response(200); self.end_headers(); self.wfile.write(b"ok\n")
         else:
             self.send_error(404)
 
     def do_POST(self):
+        if self.path.startswith("/alignment/"):
+            from alignment_mcp import serve
+            return serve(self, github_json, app_jwt)
         if self.path == "/v1/releases/dispatch":
             return self.release_dispatch()
         secrets = {
@@ -563,7 +594,7 @@ class WebhookHandler(BaseHTTPRequestHandler):
             inputs = alignment_route(event, payload, raw)
             if inputs:
                 try:
-                    dispatch_github_workflow("re8ch/service-backend", "product-alignment.yml", "main", inputs)
+                    dispatch_alignment(inputs)
                 except Exception:
                     LOG.error("Alignment dispatch failed for %s", inputs["receipt"])
                     self.send_error(503)
