@@ -47,21 +47,48 @@ def verify_installation(header):
         raise PermissionError
 
 
+def consumer_binding(tenant, tool):
+    # Operator-provisioned installation pins, never supplied by an HTTP caller.
+    if tenant == "8iops":
+        return READS[tool][0]
+    pins = json.loads(os.environ.get("EIGHTI_CONSUMER_READ_BINDINGS", "[]"))
+    if not isinstance(pins, list) or len(pins) > 256:
+        raise PermissionError
+    seen = {value[0] for value in READS.values()}
+    approved = {}
+    for row in pins:
+        if not isinstance(row, dict) or set(row) != {"tenant", "tool", "binding"}:
+            raise PermissionError
+        org, ref, binding = row["tenant"], row["tool"], row["binding"]
+        if (not isinstance(org, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,127}", org)
+                or org in ("admin", "8iops") or not isinstance(ref, str) or ref not in READS
+                or not isinstance(binding, str) or not re.fullmatch(r"toolbind_[a-f0-9]{32}", binding)
+                or binding in seen or (org, ref) in approved):
+            raise PermissionError
+        approved[org, ref] = binding
+        seen.add(binding)
+    if not isinstance(tenant, str) or (tenant, tool) not in approved:
+        raise PermissionError
+    return approved[tenant, tool]
+
+
 def delegated_read(issuer, request):
     if not isinstance(request, dict) or request.keys() != FIELDS:
         raise ValueError
     if not isinstance(request["toolRef"], str) or request["toolRef"] not in READS:
         raise PermissionError
-    binding, scope = READS[request["toolRef"]]
+    tenant = request["activeOrgRef"]
+    binding = consumer_binding(tenant, request["toolRef"])
+    scope = READS[request["toolRef"]][1]
     ttl = request["maxTtlSeconds"]
-    if (request["activeOrgRef"] != "8iops" or request["audience"] != AUDIENCE or
+    if (request["audience"] != AUDIENCE or
             request["bindingRef"] != binding or request["scopes"] != [scope] or
             type(ttl) is not int or not 1 <= ttl <= 300 or not isinstance(request["subject"], str)):
         raise PermissionError
     # The existing issuer verifies the human session, active membership and
     # current binding. The caller's claims never determine the signed values.
     result = issuer.issue(request)
-    expected = {"sub": request["subject"], "active_org_ref": "8iops", "owner_org_ref": "8iops",
+    expected = {"sub": request["subject"], "active_org_ref": tenant, "owner_org_ref": "8iops",
                 "aud": AUDIENCE, "tool_ref": request["toolRef"], "binding_ref": binding, "scopes": [scope]}
     if not 1 <= result["expiresIn"] <= ttl or any(result["claims"].get(k) != v for k, v in expected.items()):
         raise PermissionError
