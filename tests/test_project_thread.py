@@ -104,13 +104,13 @@ def test_private_context(monkeypatch, org):
     fn = scope["consult"]
     monkeypatch.setenv("PRIVATE_PRODUCTS", org)
     monkeypatch.setenv("AGY_KEY", "free")
-    monkeypatch.delenv("PRIVATE_KEY", raising=False)
+    monkeypatch.delenv("AGY_PRIVATE_CREDENTIAL", raising=False)
     monkeypatch.setitem(fn.__globals__, "antigravity", lambda t, k: calls.append((json.loads(t), k)) or "review")
     args = (org, "a"*64, "1", lambda *a: rows, lambda *a: None, True, issue, dest)
     with pytest.raises(RuntimeError, match="dedicated"):
         fn(*args)
     assert not calls
-    monkeypatch.setenv("PRIVATE_KEY", "paid")
+    monkeypatch.setenv("AGY_PRIVATE_CREDENTIAL", "paid")
     fn(*args)
     data, key = calls[0]
     assert key == "paid" and data["body"] == issue["body"] and data["assignment"] == target

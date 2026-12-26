@@ -176,7 +176,7 @@ def consult(org, receipt, number, hub, turn, explicit=False, issue=None, dest=No
     if not answer:
         key = os.getenv("AGY_KEY" if org == "pillars-infra" else "STRATA_KEY")
         if private:
-            key = os.getenv("PRIVATE_KEY")
+            key = os.getenv("AGY_PRIVATE_CREDENTIAL")
             check(key and key != os.getenv("AGY_KEY") and key != os.getenv("STRATA_KEY"),
                   "dedicated private project key required")
             task = private_context(org, issue, rows, task, dest)

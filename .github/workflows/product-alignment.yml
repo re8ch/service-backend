@@ -260,7 +260,7 @@ jobs:
       - name: Continue private project thread and verify offline
         env:
           PRIVATE_PRODUCTS: ${{ vars.AGY_PRIVATE_PRODUCTS }}
-          PRIVATE_KEY: ${{ inputs.product == 'pillars-infra' && secrets.PILLARS_AGY_PRIVATE_KEY || inputs.product == 'strata-silica' && secrets.STRATA_AGY_PRIVATE_KEY || '' }}
+          AGY_PRIVATE_CREDENTIAL: ${{ inputs.product == 'pillars-infra' && secrets.PILLARS_AGY_PRIVATE_KEY || inputs.product == 'strata-silica' && secrets.STRATA_AGY_PRIVATE_KEY || '' }}
           BUILD_ALLOWED: ${{ needs.route.outputs.build }}
           AGY_KEY: ${{ inputs.product == 'pillars-infra' && secrets.PILLARS_AGY_KEY || '' }}
           STRATA_KEY: ${{ inputs.product == 'strata-silica' && secrets.STRATA_AGY_KEY || '' }}
