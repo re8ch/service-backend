@@ -79,7 +79,9 @@ def token(product, name, github, sign):
         raise PermissionError
     access = "read" if name.startswith(("list_", "read_")) else "write"
     permissions = {"metadata": "read"}
-    if "discussion" in name:
+    if name == "read_issue":
+        permissions.update(issues="read", organization_projects="read")
+    elif "discussion" in name:
         permissions["discussions"] = access
     elif "project" in name:
         permissions.update(organization_projects=access, issues="read")
@@ -169,12 +171,20 @@ def execute(product, name, args, github, sign):
         return gql('''mutation($r:ID!,$c:ID!,$t:String!,$b:String!){createDiscussion(input:{
             repositoryId:$r,categoryId:$c,title:$t,body:$b}){discussion{number url}}}''',
                    r=data["id"], c=category["id"], t=title, b=body)["createDiscussion"]["discussion"]
-    obj = repo(kind + "(number:$n){id number title url body comments(last:20){nodes{url body}}}", n)[kind]
+    detail = ""
+    if name == "read_issue":
+        detail = """ state stateReason updatedAt labels(first:20){nodes{name}}
+            projectItems(first:50){nodes{project{number title url}
+            fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}}
+            pageInfo{hasNextPage}} """
+    obj = repo(kind + "(number:$n){id number title url body " + detail +
+               "comments(last:20){nodes{url body author{login}}}}", n)[kind]
     if not obj:
         raise ValueError("Item not found")
     if name.startswith("read_"):
+        obj["body_truncated"] = len(obj["body"]) > 12000
         obj["body"] = obj["body"][:12000]
-        obj["comments"] = [{"url": c["url"], "body": c["body"][:1200]} for c in obj["comments"]["nodes"]]
+        obj["comments"] = [{"url": c["url"], "body": c["body"][:1200], "author": (c.get("author") or {}).get("login")} for c in obj["comments"]["nodes"]]
         return obj
     if name == "update_issue":
         return gql('''mutation($i:ID!,$b:String!){updateIssue(input:{id:$i,body:$b}){issue{number url}}}''',

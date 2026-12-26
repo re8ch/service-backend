@@ -544,8 +544,30 @@ def alignment_route(event, payload, raw):
     repo_id = repo.get("id", 0)
     if not all(type(v) is int and v >= 0 for v in (number, repo_id)):
         return None
-    return {"product": product, "event": event, "repo_id": str(repo_id),
-            "number": str(number), "receipt": hashlib.sha256(raw).hexdigest()}
+    result = {"product": product, "event": event, "repo_id": str(repo_id),
+              "number": str(number), "receipt": hashlib.sha256(raw).hexdigest()}
+    # Forward identifiers only, never raw webhook text. Issue comments can target PRs.
+    kind = ("pull" if "pull_request" in issue or payload.get("pull_request") else
+            "issues" if issue else "discussions" if payload.get("discussion") else "project")
+    source = repo.get("full_name", "").split("/")[-1]
+    if source and not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", source):
+        return None
+    action = payload.get("action", "")
+    refs = set()
+    for obj in (entity, payload.get("comment"), payload.get("review")):
+        if not isinstance(obj, dict):
+            continue
+        for match in re.finditer(
+                r"(?<![\w./-])(?:https://github\.com/)?" + re.escape(product) +
+                r"/product-prd(?:/issues/|#)([1-9][0-9]{0,8})\b", str(obj.get("body") or "")[:65536], re.I):
+            refs.add(int(match.group(1)))
+    result["evidence"] = json.dumps({
+        "repo": source, "kind": kind, "action": action if isinstance(action, str) and
+        re.fullmatch("[a-z_]{1,48}", action) else "",
+        "merged": kind == "pull" and entity.get("merged") is True,
+        "hub_refs": sorted(refs)[:5],
+    }, separators=(",", ":"))
+    return result
 
 
 class WebhookHandler(BaseHTTPRequestHandler):
