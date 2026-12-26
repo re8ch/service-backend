@@ -474,6 +474,55 @@ def claim_release_dispatch(inputs, authorization):
         raise ValueError("journal dispatch already claimed")
 
 
+# Installation and immutable organization IDs verified via GitHub's installation API.
+ALIGNMENT_TARGETS = {
+    191405802: (334604858, "pillars-infra"),
+    191405792: (334604832, "strata-silica"),
+}
+ALIGNMENT_EVENTS = {
+    "discussion", "discussion_comment", "issue_comment", "issue_dependencies",
+    "issue_relates_to", "issues", "label", "milestone", "projects_v2",
+    "projects_v2_item", "projects_v2_status_update", "pull_request",
+    "pull_request_review", "pull_request_review_comment", "pull_request_review_thread",
+    "sub_issues",
+}
+
+
+def alignment_route(event, payload, raw):
+    """Pass only stable identifiers from an authenticated collaboration delivery."""
+    target = ALIGNMENT_TARGETS.get((payload.get("installation") or {}).get("id"))
+    sender = payload.get("sender") or {}
+    if not target or event not in ALIGNMENT_EVENTS or sender.get("type") != "User":
+        return None
+    org_id, product = target
+    org = payload.get("organization") or {}
+    if org.get("id") != org_id or org.get("login") != product:
+        return None
+    repo = payload.get("repository") or {}
+    if not repo and not event.startswith("projects_v2"):
+        return None
+    if repo and ((repo.get("owner") or {}).get("id") != org_id or
+                 not repo.get("full_name", "").startswith(product + "/")):
+        return None
+    # Public contributors cannot spend workspace credits. Only the verified
+    # owner or GitHub-attributed organization members can wake a coordinator.
+    primary = next((payload[k] for k in ("comment", "review", "issue", "discussion", "pull_request")
+                    if isinstance(payload.get(k), dict)), {})
+    if sender.get("id") != 61690719 and not (
+        primary.get("author_association") in {"MEMBER", "OWNER"} and
+        (primary.get("user") or {}).get("id") == sender.get("id") and sender.get("id")
+    ):
+        return None
+    entity = next((payload[k] for k in ("issue", "discussion", "pull_request", "projects_v2")
+                   if isinstance(payload.get(k), dict)), {})
+    number = entity.get("number", 0)
+    repo_id = repo.get("id", 0)
+    if not all(type(v) is int and v >= 0 for v in (number, repo_id)):
+        return None
+    return {"product": product, "event": event, "repo_id": str(repo_id),
+            "number": str(number), "receipt": hashlib.sha256(raw).hexdigest()}
+
+
 class WebhookHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/healthz":
@@ -510,6 +559,15 @@ class WebhookHandler(BaseHTTPRequestHandler):
         if (eligible_delivery and event in {"issues", "pull_request", "discussion", "discussion_comment"}
                 and repository in product_worker().REPOSITORIES):
             product_worker().WAKE.set()
+        if self.path == "/hooks/github-app" and os.getenv("ALIGNMENT_DISPATCH") == "enabled":
+            inputs = alignment_route(event, payload, raw)
+            if inputs:
+                try:
+                    dispatch_github_workflow("re8ch/service-backend", "product-alignment.yml", "main", inputs)
+                except Exception:
+                    LOG.error("Alignment dispatch failed for %s", inputs["receipt"])
+                    self.send_error(503)
+                    return
         self.send_response(202); self.end_headers()
 
     def release_dispatch(self):
