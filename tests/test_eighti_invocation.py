@@ -161,3 +161,30 @@ def test_tls_read_invocations(gateway, tmp_path, monkeypatch):
         server.shutdown()
         server.server_close()
         worker.join()
+
+
+def test_consumer_binding_is_not_an_invocation_grant(gateway, monkeypatch):
+    from unittest.mock import Mock
+    issuer = Mock()
+    pin = {"tenant": "buyer", "tool": "tool://8iops/agent-directory", "binding": "toolbind_"+"a"*32}
+    req = dict(request(gateway), activeOrgRef="buyer", bindingRef=pin["binding"])
+    for rows in ([], [pin, pin], [dict(pin, tenant="admin")],
+                 [dict(pin, binding=gateway.READS[pin["tool"]][0])]):
+        monkeypatch.setenv("EIGHTI_CONSUMER_READ_BINDINGS", json.dumps(rows))
+        with pytest.raises(PermissionError):
+            gateway.delegated_read(issuer, req)
+    monkeypatch.setenv("EIGHTI_CONSUMER_READ_BINDINGS", json.dumps([pin]))
+    for changes in ({"activeOrgRef": "other"}, {"toolRef": "tool://8iops/tool-catalog"},
+                    {"bindingRef": gateway.READS[pin["tool"]][0]}, {"scopes": ["agents.write"]}):
+        with pytest.raises(PermissionError):
+            gateway.delegated_read(issuer, dict(req, **changes))
+    issuer.issue.assert_not_called()
+    claims = dict(sub=req["subject"], active_org_ref="buyer", owner_org_ref="8iops",
+                  aud=gateway.AUDIENCE, tool_ref=pin["tool"], binding_ref=pin["binding"], scopes=req["scopes"])
+    result = dict(expiresIn=30, accessToken="fixture", scopes=req["scopes"], claims=claims)
+    for changes in ({"active_org_ref": "other"}, {"owner_org_ref": "buyer"}, {"binding_ref": "other"}):
+        issuer.issue.return_value = dict(result, claims=dict(claims, **changes))
+        with pytest.raises(PermissionError):
+            gateway.delegated_read(issuer, req)
+    issuer.issue.return_value = result
+    assert gateway.delegated_read(issuer, req)["accessToken"] == "fixture"
