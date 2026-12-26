@@ -342,3 +342,25 @@ func TestHarborPullRobotRef(t *testing.T) {
 		})
 	}
 }
+
+func TestServiceRoleOnlyFromVerifiedTenant(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]string{"role": r.Header.Get("X-Tenant-Resolved-Role")})
+	}))
+	defer server.Close()
+	t.Setenv("TENANT_CONTROL_URL", server.URL)
+	t.Setenv("TENANT_CLAIM_SERVICE_TOKEN", "test")
+	for _, id := range []identity{{Tenant: "re8ch", Subject: "a", Role: "admin"}, {Tenant: "re8ch", Subject: "b", Role: "operator"}, {Tenant: "other", Subject: "a", Role: "admin"}, {Tenant: "re8ch", Subject: "a", Role: "admin", Service: true}, {}} {
+		ctx := context.WithValue(context.Background(), identityKey{}, id)
+		for _, path := range []string{"/v1/services", "/v1/services/plan", "/v1/services/ledger/lifecycle"} {
+			got, err := controlRequestBody(ctx, "re8ch", path, map[string]any{"role": "admin"})
+			want := ""
+			if id.Tenant == "re8ch" && id.Role == "admin" && !id.Service {
+				want = "admin"
+			}
+			if err != nil || got["role"] != want {
+				t.Fatalf("%s: got %v, want %q, error %v", path, got, want, err)
+			}
+		}
+	}
+}

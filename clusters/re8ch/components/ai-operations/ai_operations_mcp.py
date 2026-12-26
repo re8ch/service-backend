@@ -1541,7 +1541,16 @@ def call_tenant_kubernetes_tool(name: str, args: dict[str, Any], identity: dict[
         raise PermissionError(result["stderr"] or "tenant Kubernetes delete was denied")
     return {**preview, "deleted": True, "result": result}
 
-def tenant_control_request(path: str, tenant: str, payload: dict[str, Any] | None = None, method: str | None = None, caller: str = "tenant") -> dict[str, Any]:
+def service_mutation(identity, tenant, service_class, path, payload):
+    if tenant == "re8ch" and service_class == "application.ledger.v1":
+        resolved = authenticated_tenant_context(identity)
+        if resolved["tenantRef"] != tenant or resolved["role"] != "admin":
+            raise PermissionError("Ledger requires a tenant administrator")
+        return tenant_control_request(path, tenant, payload, resolved_role=resolved["role"])
+    return tenant_control_request(path, tenant, payload)
+
+
+def tenant_control_request(path: str, tenant: str, payload: dict[str, Any] | None = None, method: str | None = None, caller: str = "tenant", *, resolved_role: str = "") -> dict[str, Any]:
     if not TENANT_CONTROL_URL:
         raise RuntimeError("tenant claim controller is unavailable")
     body = None if payload is None else json.dumps(payload, separators=(",", ":")).encode()
@@ -1551,6 +1560,8 @@ def tenant_control_request(path: str, tenant: str, payload: dict[str, Any] | Non
         method=method or ("POST" if body is not None else "GET"),
         headers={"Accept": "application/json", "Content-Type": "application/json", "X-Tenant-Caller": caller, "X-Tenant-Ref": tenant, "X-Tenant-Service-Token": TENANT_CLAIM_SERVICE_TOKEN},
     )
+    if resolved_role:
+        request.add_header("X-Tenant-Resolved-Role", resolved_role)
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             return json.load(response)
@@ -2645,7 +2656,7 @@ def call_tool(name: str, args: dict[str, Any], identity: dict[str, Any]) -> Any:
             if request_spec.get("serviceClass") in LIVE_SERVICE_CLASSES:
                 if authenticated_tenant_operator(identity) != tenant:
                     raise PermissionError("tenant context changed during authorization")
-                return tenant_control_request("/v1/services/plan", tenant, {"name": args["name"], "spec": request_spec})
+                return service_mutation(identity, tenant, request_spec["serviceClass"], "/v1/services/plan", {"name": args["name"], "spec": request_spec})
             require_tenant_service_class(request_spec.get("serviceClass", ""))
             no_live_service_provisioner(request_spec["serviceClass"])
         if name == "service_instance_create":
@@ -2654,7 +2665,7 @@ def call_tool(name: str, args: dict[str, Any], identity: dict[str, Any]) -> Any:
             if request_spec.get("serviceClass") in LIVE_SERVICE_CLASSES:
                 if authenticated_tenant_operator(identity) != tenant:
                     raise PermissionError("tenant context changed during authorization")
-                return tenant_control_request("/v1/services", tenant, {"name": args["name"], "spec": request_spec, "idempotencyKey": args["idempotency_key"]})
+                return service_mutation(identity, tenant, request_spec["serviceClass"], "/v1/services", {"name": args["name"], "spec": request_spec, "idempotencyKey": args["idempotency_key"]})
             require_tenant_service_class(request_spec.get("serviceClass", ""))
             no_live_service_provisioner(request_spec["serviceClass"])
         if name == "service_instance_get":
@@ -2680,7 +2691,7 @@ def call_tool(name: str, args: dict[str, Any], identity: dict[str, Any]) -> Any:
                         if name == "service_instance_update":
                             raise ServiceError("provider-backed tenant service parameters are immutable")
                         desired = {"service_instance_suspend": "Suspended", "service_instance_resume": "Ready", "service_instance_delete": "Deleted"}[name]
-                        return tenant_control_request("/v1/services/" + urllib.parse.quote(candidate, safe="") + "/lifecycle", tenant, {"desiredState": desired, "idempotencyKey": args["idempotency_key"]})
+                        return service_mutation(identity, tenant, current["spec"]["serviceClass"], "/v1/services/" + urllib.parse.quote(candidate, safe="") + "/lifecycle", {"desiredState": desired, "idempotencyKey": args["idempotency_key"]})
                 except ValueError:
                     pass
             current = store.get(tenant, args["resource_ref"])

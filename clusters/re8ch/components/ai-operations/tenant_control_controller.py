@@ -440,6 +440,17 @@ def tenant_system_access_projection(tenant_ref):
             for entry in entries if isinstance(entry, dict) and entry.get("id")]
 
 
+def require_ledger_request_role(headers, tenant, service_class):
+    if tenant != "re8ch" or service_class != "application.ledger.v1":
+        return
+    # Only the authenticated tenant service may assert a resolved caller role.
+    # Reject missing/ambiguous grants and older clients without role evidence.
+    grants = [g for g in tenant_grant_projection(tenant) if g["consumableRef"] == service_class]
+    if (headers.get("X-Tenant-Resolved-Role") != "admin" or len(grants) != 1
+            or grants[0]["roleRef"] != "admin" or grants[0]["lifecycle"] != "Active"):
+        raise PermissionError("active Ledger admin grant and tenant administrator required")
+
+
 def require_tenant_grant(tenant_ref, consumable_ref):
     if not any(grant["consumableRef"] == consumable_ref and grant["lifecycle"] == "Active"
                for grant in tenant_grant_projection(tenant_ref)):
@@ -1595,6 +1606,7 @@ class Handler(BaseHTTPRequestHandler):
                 request = body.get("spec") or {}
                 name = str(body.get("name") or "")
                 service_class = request.get("serviceClass")
+                require_ledger_request_role(self.headers, tenant, service_class)
                 require_tenant_grant(tenant, service_class)
                 if service_class in PROVIDER_SERVICE_CLASSES:
                     parameters = provider_service_spec(tenant, name, request)
@@ -1665,6 +1677,7 @@ class Handler(BaseHTTPRequestHandler):
                 if current.get("spec", {}).get("tenantRef") != tenant or current.get("spec", {}).get("serviceClass") not in PROVIDER_SERVICE_CLASSES | {"network.among-clusters.v1"}:
                     raise PermissionError("service instance is outside the authenticated tenant")
                 request = {"serviceClass": current["spec"]["serviceClass"], "planRef": current["spec"]["plan"], "parameters": current["spec"].get("parameters") or {}}
+                require_ledger_request_role(self.headers, tenant, request["serviceClass"])
                 if lifecycle == "Requested":
                     require_tenant_grant(tenant, request["serviceClass"])
                 if request["serviceClass"] in PROVIDER_SERVICE_CLASSES:

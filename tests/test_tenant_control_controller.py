@@ -1214,3 +1214,47 @@ def test_claim_quota_uses_the_tenant_public_endpoint_limit(monkeypatch):
         controller.enforce_quota("re8ch", claim, "two")
     _tenant_with_exposure_policy(monkeypatch, "re8ch", {"maxPublicEndpoints": 2}, [claim])
     controller.enforce_quota("re8ch", claim, "two")
+
+
+@pytest.mark.parametrize("role", [None, "viewer", "operator", "admin"])
+@pytest.mark.parametrize("action", ["plan", "create", "Ready", "Suspended", "Deleted"])
+def test_ledger_mutations_require_authenticated_admin(monkeypatch, role, action):
+    service = "application.ledger.v1"
+    grant = {"consumableRef": service, "lifecycle": "Active", "roleRef": "admin"}
+    current = {"spec": {"tenantRef": "re8ch", "serviceClass": service, "plan": "managed-access"}}
+    writes = []
+    cluster = SimpleNamespace(get=lambda *_: current, list=lambda *_: [],
+                              create=lambda *args: writes.append(args) or current,
+                              patch=lambda *args: writes.append(args) or current,
+                              patch_status=lambda *_: None)
+    monkeypatch.setattr(controller, "kube", lambda: cluster)
+    monkeypatch.setattr(controller, "tenant_grant_projection", lambda _: [grant])
+    monkeypatch.setattr(controller, "CLAIM_SERVICE_TOKEN", "test-token")
+    monkeypatch.setattr(controller, "runtime_namespace", lambda _: "re8ch-default")
+    headers = {"X-Tenant-Caller": "tenant", "X-Tenant-Ref": "re8ch", "X-Tenant-Service-Token": "test-token"}
+    if role:
+        headers["X-Tenant-Resolved-Role"] = role
+    raw = json.dumps({"name": "ledger", "idempotencyKey": "test-12345", "role": "admin",
+                      "desiredState": action, "spec": {"serviceClass": service, "planRef": "managed-access"}}).encode()
+    headers["Content-Length"] = str(len(raw))
+    path = {"plan": "/v1/services/plan", "create": "/v1/services"}.get(action, "/v1/services/ledger/lifecycle")
+    result = []
+    controller.Handler.do_POST(SimpleNamespace(path=path, headers=headers, rfile=io.BytesIO(raw),
+                                                send_json=lambda status, value: result.append((status, value))))
+    if role == "admin":
+        assert result[0][0] in (200, 202), result
+        assert bool(writes) == (action != "plan")
+    else:
+        assert result[0][0] == 403
+        assert not writes
+
+
+def test_ledger_admin_grant_fails_closed_on_drift(monkeypatch):
+    service = "application.ledger.v1"
+    grant = {"consumableRef": service, "lifecycle": "Active", "roleRef": "admin"}
+    for grants in ([], [grant, grant], [dict(grant, lifecycle="Suspended")], [dict(grant, roleRef="operator")]):
+        monkeypatch.setattr(controller, "tenant_grant_projection", lambda _: grants)
+        with pytest.raises(PermissionError):
+            controller.require_ledger_request_role({"X-Tenant-Resolved-Role": "admin"}, "re8ch", service)
+    controller.require_ledger_request_role({}, "admin", service)
+    controller.require_ledger_request_role({}, "re8ch", "registry.harbor.v1")

@@ -682,3 +682,17 @@ class RegistryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_ledger_role_only_from_matching_resolved_identity(monkeypatch):
+    module = load("tenant")
+    calls = []
+    monkeypatch.setattr(module, "tenant_control_request", lambda *a, **kw: calls.append(kw))
+    monkeypatch.setattr(module, "authenticated_tenant_context", lambda identity: identity)
+    for tenant, role in (("other", "admin"), ("re8ch", "operator"), ("re8ch", "viewer"), ("re8ch", "admin")):
+        try:
+            module.service_mutation({"tenantRef": tenant, "role": role}, "re8ch",
+                                    "application.ledger.v1", "/v1/services/plan", {"role": "admin"})
+        except PermissionError:
+            assert role != "admin" or tenant != "re8ch"
+    assert calls == [{"resolved_role": "admin"}]
