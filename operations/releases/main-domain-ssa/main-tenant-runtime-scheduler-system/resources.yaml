@@ -83,7 +83,7 @@ data:
     \      enabled:\n      - {name: LoadVariationRiskBalancing, weight: 5}\n     \
     \ - {name: NodeResourcesAllocatable, weight: 2}\n  pluginConfig:\n  - name: LoadVariationRiskBalancing\n\
     \    args:\n      safeVarianceMargin: 1\n      safeVarianceSensitivity: 2\n  \
-    \    metricProvider: {type: Prometheus, address: 'http://vmselect-re8ch-metrics.observability-system.svc.cluster.local:8481/select/0/prometheus'}\n\
+    \    metricProvider: {type: Prometheus, address: 'http://vmsingle-re8ch-analytics.observability-system.svc.cluster.local:8429'}\n\
     \  - name: NodeResourcesAllocatable\n    args:\n      mode: Most\n      resources:\
     \ [{name: cpu, weight: 1}, {name: memory, weight: 4}]\n"
 kind: ConfigMap

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://re8ch.com/schemas/gitops-rollback-request.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "sourceOperationId", "receiptId", "approvalRef", "idempotencyKey"],
+  "properties": {
+    "apiVersion": {"const": "delivery.re8ch.com/gitops-rollback-request/v1alpha1"},
+    "sourceOperationId": {"type": "string", "pattern": "^op_[0-9a-f]{24}$"},
+    "receiptId": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "approvalRef": {"type": "string", "pattern": "^(issue|pull|environment)://[^ ]+$", "maxLength": 253},
+    "idempotencyKey": {"type": "string", "pattern": "^[A-Za-z0-9._:-]{8,128}$"}
+  }
+}

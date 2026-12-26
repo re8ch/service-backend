@@ -35,6 +35,7 @@ spec:
     - anycam-market-public
     - anycam-model-downloader
     - anycam-model-registry
+    - anycam-r640-minio
     - anycam-r640-model-store
     allowClusterScoped: false
   inventory:
@@ -55,3 +56,16 @@ spec:
     - core/ConfigMap/anycam/anycam-market-demo-seed
     - core/Service/anycam/anycam-model-registry
     - gateway.networking.k8s.io/HTTPRoute/anycam/anycam-market-public
+    existingObjectRetirements:
+    - apiVersion: apps/v1
+      kind: Deployment
+      namespace: anycam
+      name: anycam-r640-minio
+      uid: 7c86438d-f51c-4b78-b608-2ef6cfda2146
+      resourceVersion: '252242110'
+    - apiVersion: v1
+      kind: Service
+      namespace: anycam
+      name: anycam-r640-minio
+      uid: 6fbd451b-7a8c-4f35-968a-0911dafece50
+      resourceVersion: '100543411'

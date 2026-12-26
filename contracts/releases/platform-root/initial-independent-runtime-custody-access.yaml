@@ -1,0 +1,44 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-independent-runtime-custody-access
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: credential-broker
+  source:
+    renderer: kustomize
+    revision: sha256:439307008cd990c002c10f4db03208e237ee3aad085290b7d29d593805374efd
+    repository: re8ch/service-backend
+    path: operations/releases/independent_runtime_bootstrap.py
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-independent-runtime-custody-access
+    resources:
+    - core/ConfigMap
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - postgresql-independent-runtime-custody
+    - ssa-state-platform-root-initial-independent-runtime-acb9b62b6d
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:2762625ab194c50d424b7bd4588521a8f9b2b9176fc4f725f16fe0dbe5db58e7
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

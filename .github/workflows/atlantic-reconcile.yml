@@ -1,0 +1,132 @@
+name: atlantic-reconcile
+# Atlantic's own reconcile. Independent of main-domain-reconcile (re8ch):
+# it runs only for changes under clusters/re8ch-atlantic/ and a daily drift check.
+on:
+  push:
+    branches: [main]
+    paths: ['clusters/re8ch-atlantic/**', '.github/workflows/atlantic-reconcile.yml']
+  pull_request:
+    paths: ['clusters/re8ch-atlantic/**', '.github/workflows/atlantic-reconcile.yml']
+  schedule:
+    - cron: '41 2 * * *'
+  workflow_dispatch:
+    inputs:
+      mail_preflight:
+        description: Inspect Atlantic mail ownership and dry-run adoption without writing
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: atlantic-reconcile
+  cancel-in-progress: false
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415 # v4
+        with: {version: v1.33.1}
+      - name: Render Atlantic and its mail preflight inventory
+        run: |
+          set -euo pipefail
+          kubectl kustomize clusters/re8ch-atlantic > "$RUNNER_TEMP/atlantic.yaml"
+          kubectl kustomize clusters/re8ch-atlantic/mail-system > "$RUNNER_TEMP/mail.yaml"
+          cd "$RUNNER_TEMP"
+          sha256sum atlantic.yaml mail.yaml > SHA256SUMS
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: atlantic-desired-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/atlantic.yaml
+            ${{ runner.temp }}/mail.yaml
+            ${{ runner.temp }}/SHA256SUMS
+          retention-days: 30
+  reconcile:
+    needs: render
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release-reconciler-atlantic
+    permissions: {contents: read, id-token: write}
+    env:
+      EXECUTOR_AUDIENCE: https://kube-api.atlantic.re8ch.com/release-reconciler-atlantic
+      ATLANTIC_API_SERVER: '${{ vars.ATLANTIC_KUBE_API_SERVER }}'
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: atlantic-desired-${{ github.run_id }}
+          path: ${{ runner.temp }}/desired
+      - run: cd "$RUNNER_TEMP/desired" && sha256sum -c SHA256SUMS
+      - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415 # v4
+        with: {version: v1.33.1}
+      - name: Server-side apply Atlantic desired state
+        env:
+          KUBE_API_CA: '${{ secrets.ATLANTIC_KUBE_API_CA_PEM }}'
+        run: |
+          set -euo pipefail
+          if [[ -z "$ATLANTIC_API_SERVER" || -z "$KUBE_API_CA" ]]; then
+            echo "::error::Atlantic executor identity is not bootstrapped (set ATLANTIC_KUBE_API_SERVER and ATLANTIC_KUBE_API_CA_PEM on environment release-reconciler-atlantic)"
+            exit 1
+          fi
+          printf '%s' "$KUBE_API_CA" > "$RUNNER_TEMP/atlantic-ca.crt"
+          curl -fsS --get -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" --data-urlencode "audience=$EXECUTOR_AUDIENCE" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL" > "$RUNNER_TEMP/oidc.json"
+          token="$(jq -r .value "$RUNNER_TEMP/oidc.json")"; echo "::add-mask::$token"; rm "$RUNNER_TEMP/oidc.json"
+          export KUBECONFIG="$RUNNER_TEMP/atlantic.kubeconfig"
+          kubectl config set-cluster re8ch-atlantic --server="$ATLANTIC_API_SERVER" --certificate-authority="$RUNNER_TEMP/atlantic-ca.crt" --embed-certs=true
+          kubectl config set-credentials atlantic-reconciler --token="$token"
+          kubectl config set-context atlantic --cluster=re8ch-atlantic --user=atlantic-reconciler
+          kubectl config use-context atlantic
+          kubectl auth whoami
+          cd "$RUNNER_TEMP/desired"
+          if [[ "${{ inputs.mail_preflight }}" == "true" ]]; then
+            # Keep private object identities and server errors out of Actions logs.
+            umask 077
+            trap 'rm -f live.json server.err' EXIT
+            if ! kubectl get --show-managed-fields -f mail.yaml -o json >live.json 2>server.err; then
+              echo "::error::Atlantic mail inventory unavailable. Check named get permissions and resource presence."
+              exit 1
+            fi
+            jq -e '{count: (.items | length), lastMailSuccess: (.items[] | select(.kind == "CronJob" and .metadata.name == "stalwart-tls-reloader") | .status.lastSuccessfulTime), readyWorkloads:
+              [.items[] | select(.kind == "Deployment" or .kind == "StatefulSet")
+              | select(.status.readyReplicas == .spec.replicas and .status.readyReplicas > 0)] | length,
+              previouslyManaged: [.items[] | select(any(.metadata.managedFields[]?;
+              .operation == "Apply" and .manager != "atlantic-reconcile"))] | length}' live.json
+            if ! kubectl apply --server-side --field-manager=atlantic-reconcile --dry-run=server -f mail.yaml >/dev/null 2>server.err; then
+              echo "::error::Mail SSA preflight failed. Check named patch access, admission and ownership conflicts."
+              exit 1
+            fi
+            exit 0
+          fi
+          kubectl apply --server-side --field-manager=atlantic-reconcile --dry-run=server -f atlantic.yaml
+          kubectl apply --server-side --field-manager=atlantic-reconcile -f atlantic.yaml
+      - name: Check public STARTTLS and staged recipients without sending DATA
+        if: github.event_name == 'workflow_dispatch' && inputs.mail_preflight
+        shell: python
+        run: |
+          import secrets
+          import smtplib
+          import ssl
+          import sys
+
+          domains = ("8i.fyi", "advfab.org", "amocls.org", "bifurc.org", "bzops.net",
+                     "distribew.net", "pbedge.org", "pilrs.org", "srn.observer", "stsil.com")
+          verified = 0
+          for domain in domains:
+              with smtplib.SMTP("mail.re8ch.com", 25, timeout=12) as smtp:
+                  smtp.starttls(context=ssl.create_default_context())
+                  smtp.ehlo()
+                  code, _ = smtp.mail("")
+                  if code != 250:
+                      sys.exit(f"Envelope rejected before recipient checks ({code})")
+                  codes = [smtp.rcpt(f"{name}@{domain}")[0]
+                           for name in ("hello", "support", secrets.token_hex(12))]
+                  smtp.rset()
+                  print(domain, "hello, support, unknown", codes, flush=True)
+                  if codes == [250, 250, 550]:
+                      verified += 1
+                  elif codes[:2] == [550, 550]:
+                      sys.exit("Both recipients rejected, stopping to avoid repeated invalid recipients")
+          sys.exit(0 if verified == len(domains) else 1)

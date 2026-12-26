@@ -55,6 +55,13 @@ def test_identity_egress_is_ha_digest_pinned_and_gates_google_discovery():
     assert gitops_service["spec"]["internalTrafficPolicy"] == "Cluster"
     assert "clusterIP" not in gitops_service["spec"]
     assert "trafficDistribution" not in gitops_service["spec"]
+    headless_service = next(
+        item for item in docs
+        if item["kind"] == "Service"
+        and item["metadata"]["name"] == "identity-egress-gitops-headless")
+    assert headless_service["spec"]["clusterIP"] == "None"
+    assert headless_service["spec"]["selector"] == {
+        "app.kubernetes.io/name": "identity-egress"}
     local_service = next(
         item for item in docs
         if item["kind"] == "Service" and item["metadata"]["name"] == "identity-egress-control-plane")
@@ -92,6 +99,19 @@ def test_identity_egress_is_restricted_to_declared_identity_consumers():
         "podSelector": {
             "matchLabels": {"app.kubernetes.io/name": "api-conformance-controller"}},
     }
+    agent_town_policy = next(
+        item for item in docs
+        if item["kind"] == "NetworkPolicy"
+        and item["metadata"]["name"] == "identity-egress-agent-town")
+    agent_town_source = agent_town_policy["spec"]["ingress"][0]["from"][0]
+    assert agent_town_source == {
+        "namespaceSelector": {
+            "matchLabels": {"kubernetes.io/metadata.name": "tenant-infrastructure"}},
+        "podSelector": {
+            "matchLabels": {"app": "agent-federation-controller"}},
+    }
+    assert agent_town_policy["spec"]["ingress"][0]["ports"] == [
+        {"port": 17893, "protocol": "TCP"}]
 
 
 def test_identity_egress_is_reachable_from_the_cluster_root_overlay():

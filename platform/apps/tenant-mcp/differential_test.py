@@ -188,7 +188,7 @@ def main():
         binary = root / "tenant-mcp"
         subprocess.run(["go", "build", "-o", str(binary), "."], check=True, cwd=Path(__file__).parent)
         go_port, admin_port = free_port(), free_port()
-        go_env = {**common_env, "TENANT_SERVICE_DB": str(go_db), "DEVICE_REGISTRY_PATH": str(root / "go-devices.db"), "DYNAMIC_SKILL_DB": str(root / "skills.db"), "DYNAMIC_SKILL_ADMIN_TOKEN": "fixture-admin-token", "LISTEN_HOST": "127.0.0.1", "LISTEN_PORT": str(go_port), "ADMIN_LISTEN_PORT": str(admin_port)}
+        go_env = {**common_env, "TENANT_MCP_HERMETIC_SQLITE": "1", "TENANT_SERVICE_DB": str(go_db), "DEVICE_REGISTRY_PATH": str(root / "go-devices.db"), "DYNAMIC_SKILL_DB": str(root / "skills.db"), "DYNAMIC_SKILL_ADMIN_TOKEN": "fixture-admin-token", "LISTEN_HOST": "127.0.0.1", "LISTEN_PORT": str(go_port), "ADMIN_LISTEN_PORT": str(admin_port)}
         process = subprocess.Popen([str(binary)], env=go_env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         go_url = f"http://127.0.0.1:{go_port}"
         try:
@@ -215,6 +215,12 @@ def main():
             # the provider-neutral monitoring_* and runtime_image_* surfaces.
             p_tools = {item["name"]: {key: item[key] for key in ("name", "description", "inputSchema")} for item in mcp(python_url, "tools/list", {})["tools"] if not item["name"].startswith(("artc_", "grafana_", "harbor_"))}
             g_tools = {item["name"]: {key: item[key] for key in ("name", "description", "inputSchema")} for item in mcp(go_url, "tools/list", {})["tools"] if item["name"] in p_tools}
+            # Versioned bindings are available only to the Go workload executor.
+            workload_inputs = g_tools["tenant_kubernetes_apply"]["inputSchema"]["properties"].pop("external_inputs")
+            equivalent("build/runtime binding schemas", workload_inputs, next(
+                item["inputSchema"]["properties"]["external_inputs"]
+                for item in mcp(go_url, "tools/list", {})["tools"] if item["name"] == "runtime_image_build"
+            ))
             equivalent("tools/list legacy schemas", p_tools, g_tools)
             go_tool_names = {item["name"] for item in mcp(go_url, "tools/list", {})["tools"]}
             assert not any(name.startswith("artc_") for name in go_tool_names), "Artchais tools leaked into acme catalog"

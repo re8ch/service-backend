@@ -1,0 +1,108 @@
+name: Static site release bundle
+description: Create or verify an immutable RE8CH static-site release bundle.
+inputs:
+  operation:
+    description: create or verify
+    required: true
+  output-directory:
+    description: Static build output used by create.
+    required: false
+  release-directory:
+    description: Directory containing the bundle and release-manifest.json.
+    required: true
+  site-id:
+    description: Public site catalog identifier used by create.
+    required: false
+  deployment-id:
+    description: Public site deployment identifier used by create.
+    required: false
+  source-sha:
+    description: Reviewed product source revision used by create.
+    required: false
+  brand-catalog-git-sha:
+    description: Git revision containing the reviewed brand catalog.
+    required: false
+  brand-catalog-sha256:
+    description: SHA-256 of the exact reviewed public-sites catalog file.
+    required: false
+  build-config:
+    description: Build configuration identity used by create.
+    required: false
+  expected-sha256:
+    description: Previously accepted bundle digest required by verify.
+    required: false
+outputs:
+  bundle:
+    description: Absolute bundle path.
+    value: ${{ steps.create.outputs.bundle || steps.verify.outputs.bundle }}
+  manifest:
+    description: Absolute release manifest path.
+    value: ${{ steps.create.outputs.manifest || steps.verify.outputs.manifest }}
+  artifact_sha256:
+    description: SHA-256 of the immutable static bundle.
+    value: ${{ steps.create.outputs.artifact_sha256 || steps.verify.outputs.artifact_sha256 }}
+  site_id:
+    description: Verified public site identifier.
+    value: ${{ steps.verify.outputs.site_id }}
+  deployment_id:
+    description: Verified deployment identifier.
+    value: ${{ steps.verify.outputs.deployment_id }}
+  source_sha:
+    description: Verified product source revision.
+    value: ${{ steps.verify.outputs.source_sha }}
+  brand_catalog_git_sha:
+    description: Verified Git revision containing the brand catalog.
+    value: ${{ steps.verify.outputs.brand_catalog_git_sha }}
+  brand_catalog_sha256:
+    description: Verified SHA-256 of the exact brand catalog file.
+    value: ${{ steps.verify.outputs.brand_catalog_sha256 }}
+runs:
+  using: composite
+  steps:
+    - name: Validate operation
+      shell: bash
+      env:
+        OPERATION: ${{ inputs.operation }}
+      run: |
+        set -euo pipefail
+        case "$OPERATION" in
+          create|verify) ;;
+          *) echo "operation must be create or verify" >&2; exit 2 ;;
+        esac
+    - id: create
+      if: inputs.operation == 'create'
+      shell: bash
+      env:
+        OUTPUT_DIRECTORY: ${{ inputs.output-directory }}
+        RELEASE_DIRECTORY: ${{ inputs.release-directory }}
+        SITE_ID: ${{ inputs.site-id }}
+        DEPLOYMENT_ID: ${{ inputs.deployment-id }}
+        SOURCE_SHA: ${{ inputs.source-sha }}
+        BRAND_CATALOG_GIT_SHA: ${{ inputs.brand-catalog-git-sha }}
+        BRAND_CATALOG_SHA256: ${{ inputs.brand-catalog-sha256 }}
+        BUILD_CONFIG: ${{ inputs.build-config }}
+      run: |
+        set -euo pipefail
+        python "$GITHUB_ACTION_PATH/../../../operations/public-sites/release_bundle.py" create \
+          --output-directory "$OUTPUT_DIRECTORY" \
+          --release-dir "$RELEASE_DIRECTORY" \
+          --site-id "$SITE_ID" \
+          --deployment-id "$DEPLOYMENT_ID" \
+          --source-sha "$SOURCE_SHA" \
+          --brand-catalog-git-sha "$BRAND_CATALOG_GIT_SHA" \
+          --brand-catalog-sha256 "$BRAND_CATALOG_SHA256" \
+          --build-config "$BUILD_CONFIG" \
+          --github-output "$GITHUB_OUTPUT"
+    - id: verify
+      if: inputs.operation == 'verify'
+      shell: bash
+      env:
+        RELEASE_DIRECTORY: ${{ inputs.release-directory }}
+        EXPECTED_SHA256: ${{ inputs.expected-sha256 }}
+      run: |
+        set -euo pipefail
+        test -n "$EXPECTED_SHA256"
+        python "$GITHUB_ACTION_PATH/../../../operations/public-sites/release_bundle.py" verify \
+          --release-dir "$RELEASE_DIRECTORY" \
+          --expected-sha256 "$EXPECTED_SHA256" \
+          --github-output "$GITHUB_OUTPUT"

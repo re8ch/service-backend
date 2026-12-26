@@ -42,7 +42,9 @@ spec:
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: {name: harbor-supply-chain, namespace: tenant-infrastructure}
+metadata:
+  name: harbor-supply-chain
+  namespace: tenant-infrastructure
 spec:
   replicas: 1
   strategy: {type: Recreate}

@@ -25,6 +25,8 @@ REQUIRED_TOOLS = {
     "service_instance_resume",
     "service_instance_delete",
     "tenant_human_access_issue",
+    "tenant_usage_summary_get",
+    "dynamic_skill_search",
     "harbor_project_get",
     "harbor_repository_list",
 }
@@ -118,8 +120,15 @@ def run_contract(url, token, tenant, publication_only=False):
         require(isinstance(result, dict), "ToolHive capability result is invalid")
         print("PASS ToolHive tenant publication")
         return
-    for name in ("tenant_capabilities_list", "service_catalog_list", "service_instance_list"):
-        result = mcp.tool(name, {})
+    compatibility_calls = (
+        ("tenant_capabilities_list", {}),
+        ("service_catalog_list", {}),
+        ("service_instance_list", {}),
+        ("tenant_usage_summary_get", {}),
+        ("dynamic_skill_search", {"query": "deploy an application with PostgreSQL"}),
+    )
+    for name, arguments in compatibility_calls:
+        result = mcp.tool(name, arguments)
         require(isinstance(result, dict), f"{name} returned no object")
         print(f"PASS {name}")
     count = generated_boundary_checks(mcp, tools)

@@ -1,3 +1,4 @@
+import {organizationIdentity, scopedThread, threadGrants} from './hive.mjs';
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
@@ -189,15 +190,6 @@ const k8sGet = (apiPath) => requestJson(`https://${k8sHost}:${k8sPort}${apiPath}
 });
 
 const verifyIdentity = async (req) => {
-  if (isTrustedInternal(req)) {
-    return {
-      subject: 'internal-operator',
-      email: 'internal-operator@re8ch.local',
-      name: '内网运营',
-      groups: [...operatorGroups],
-      authSource: 'trusted-internal',
-    };
-  }
   const cookie = req.headers.cookie || '';
   const authorization = req.headers.authorization || '';
   if (!cookie && !authorization) return null;
@@ -213,7 +205,7 @@ const verifyIdentity = async (req) => {
       },
       timeout: 4000,
     });
-    return identity?.identity || null;
+    return organizationIdentity(identity?.identity, operatorGroups);
   } catch {
     return null;
   }
@@ -390,6 +382,7 @@ const server = http.createServer(async (req, res) => {
     }
     return json(res, 200, {
       authenticated: true,
+      threads: Array.from(threadGrants(identity), ([id, grants]) => ({id, actions: [...grants]})),
       scope: identityAccess(identity).operator ? 'operator' : 'self',
       identity: {
         sub: identity.subject || identity.sub || null,
@@ -397,6 +390,26 @@ const server = http.createServer(async (req, res) => {
         name: identity.name || identity.preferred_username || identity.email || 'RE8CH 用户',
       },
     });
+  }
+  if (req.method === 'POST' && ['/api/hive/thread', '/api/control/rpc'].includes(requestUrl.pathname)) {
+    if (req.headers['sec-fetch-site'] === 'cross-site' ||
+        !/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) {
+      return json(res, 403, {error: 'invalid_request'});
+    }
+    if (requestUrl.pathname === '/api/hive/thread') {
+      const identity = await verifyIdentity(req);
+      if (!identity) return json(res, 401, {error: 'unauthorized'});
+      let body;
+      try { body = await readBody(req); }
+      catch { return json(res, 400, {error: 'invalid_json'}); }
+      let response;
+      try { response = await scopedThread(identity, body, codexRpc); }
+      catch { response = [502, {error: 'thread_unavailable'}]; }
+      console.info(JSON.stringify({event: 'hive.thread', actor: identityAccess(identity).subject,
+        thread: String(body?.threadId || '').slice(0, 128), action: String(body?.action || '').slice(0, 16),
+        status: response[0]}));
+      return json(res, ...response);
+    }
   }
   if (requestUrl.pathname === '/api/instances') {
     const identity = await verifyIdentity(req);

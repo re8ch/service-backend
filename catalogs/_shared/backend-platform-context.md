@@ -9,8 +9,7 @@ repository 为准；集群、工作区锁定版本、工具与部署关系以本
 - catalogs/<catalog>/catalog.yaml：项目组身份、所有权与知识入口。
 - catalogs/<catalog>/modules/<module>/module.yaml：GitHub repo、默认分支、模块类型、
   本机/R640 路径、工具、依赖和部署目标。
-- catalogs/<catalog>/modules/<module>/MEMORY.md：注入隔离工作区的 Agent 背景；
-  它是生成文件，不替代产品 repository 根目录的 AGENTS.md。
+- 项目进度与案例见 GitHub Projects、Issues 和 Discussions。
 - workspace/workspace.lock.yaml：R640 物化任务工作区必须使用的锁定 commit。
 - indexes/*.json：跨 catalog 的项目、知识、工具与部署反向索引。
 - inventory/：节点和基础设施清单；不得把清单地址当成凭据或直接写入目标。
@@ -45,7 +44,7 @@ federation、AmongCluster 私有服务 federation，还是应用 federation；�
   会话、服务流或应用可用。必须从真实消费者身份验证正确集群、精确权限、实际通路
   和端到端功能；禁止用扩大 RBAC、通配 grant 或错误集群入口补偿网络/会话故障。
 - GitHub PR、签名制品和 bounded Cloud SSA 是正式写入路径。Kubernetes 是运行态
-  权威；本地 Flux writer 已退役，保留的 Flux 声明仅作历史或迁移输入。
+  权威。
 - 网络控制面参考 advanced-fabric、AmongCluster、PublicEdge 与 mihomos-cluster；
   插件/MCP 分发参考 codex-admin-plugins、tool-distribution 与 mcp-registry。
 

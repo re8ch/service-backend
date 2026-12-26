@@ -1,0 +1,47 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-independent-runtime-inventory
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: tenant-infrastructure
+  source:
+    renderer: kustomize
+    revision: sha256:e53ad7bd96ca4e00e6362d8ee64fa8b8b7ca59cdaf176388770521432359d85d
+    repository: re8ch/service-backend
+    path: operations/releases/independent_runtime_bootstrap.py
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/observability-chart-birfucate-metering-tenant-infrastructure
+    resources:
+    - core/ConfigMap
+    - core/Secret
+    - tenancy.re8ch.com/TenantServiceInstance
+    objectNames:
+    - catalog-read-adapter
+    - catalog-read-adapter-database
+    - runtime-source-broker
+    - runtime-source-broker-database
+    - ssa-state-platform-root-initial-independent-runtime-inventory
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:cda745aea5caa9f7ac21429a902acb476b69f2afd6d0d5d71f35510c87aa3c05
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

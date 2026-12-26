@@ -5,4 +5,4 @@ resources:
   - runtime.yaml
 configMapGenerator:
   - name: access-subscription-code
-    files: [app.py, controller.py, core.py, rule_sync.py, telemetry.py]
+    files: [app.py, controller.py, core.py, publication-manifest.json, rule_sync.py, telemetry.py]

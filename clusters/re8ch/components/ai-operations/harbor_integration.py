@@ -24,6 +24,23 @@ SENSITIVE_KEYS = {"password", "secret", "token", "access_token", "refresh_token"
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,254}$")
 
 
+PULL = (("repository", "list"), ("repository", "pull"))
+LEGACY_BUILD = PULL + (("repository", "push"), ("artifact", "read"), ("artifact", "create"), ("scan", "create"))
+ROBOT_ACCESS = {
+    "pull": PULL,
+    "build-push": LEGACY_BUILD + (("artifact", "list"), ("accessory", "list"),
+                                  ("artifact-addition", "read"), ("project", "read")),
+    "project-admin": LEGACY_BUILD + (("repository", "delete"), ("artifact", "delete")),
+}
+
+
+def robot_access(plan):
+    if plan not in ROBOT_ACCESS:
+        raise ValueError("unknown robot permission template")
+    return [{"resource": resource, "action": action, "effect": "allow"}
+            for resource, action in ROBOT_ACCESS[plan]]
+
+
 class HarborError(RuntimeError):
     def __init__(self, status: int, message: str, *, retryable: bool = False):
         super().__init__(message)
@@ -51,6 +68,20 @@ class HarborClient:
 
     def request(self, method: str, path: str, payload: Any | None = None,
                 *, expected: tuple[int, ...] = (200, 201, 202, 204), sanitize_response: bool = True) -> Any:
+        try:
+            return self._request_once(method, path, payload, expected, sanitize_response)
+        except HarborError as exc:
+            # The public gateway consumes one encoding layer before Harbor.
+            # Never replay a write or change the project, reference or query.
+            if method != "GET" or exc.status != 404:
+                raise
+            match = re.fullmatch(r"(/projects/[a-z0-9._-]+/repositories/)([a-z0-9._-]+(?:%2F[a-z0-9._-]+)+)(/artifacts(?:[/?].*)?)", path)
+            if not match or any(part in (".", "..") for part in match[2].split("%2F")):
+                raise
+            retry = match[1] + self.quote(match[2]) + match[3]
+            return self._request_once(method, retry, payload, expected, sanitize_response)
+
+    def _request_once(self, method, path, payload, expected, sanitize_response):
         raw = None if payload is None else json.dumps(payload, separators=(",", ":")).encode()
         auth = base64.b64encode(f"{self.username}:{self.password}".encode()).decode()
         request = urllib.request.Request(
@@ -88,7 +119,9 @@ class HarborClient:
         while True:
             separator = "&" if "?" in path else "?"
             batch = self.request("GET", f"{path}{separator}page={page}&page_size=100")
-            if not isinstance(batch, list) or not batch:
+            if not isinstance(batch, list):
+                raise HarborError(502, "invalid Harbor list response")
+            if not batch:
                 break
             items.extend(batch)
             if len(batch) < 100:
@@ -137,11 +170,22 @@ class HarborClient:
     def robot(self, robot_id: int) -> dict[str, Any]:
         return self.request("GET", f"/robots/{robot_id}")
 
-    def probe_robot_credential(self, username: str, password: str, project: str) -> None:
+    def probe_robot_credential(self, username: str, password: str, project: str, *, artifacts=False) -> None:
         """Verify the exact tenant credential through a project-scoped endpoint."""
         scoped = HarborClient(self.base_url.removesuffix("/api/v2.0"), username, password,
                               opener=self.opener)
-        scoped.repositories(project)
+        try:
+            repos = scoped.repositories(project)
+            if artifacts and repos:
+                name = repos[0]["name"]
+                if not name.startswith(project + "/") or not name.removeprefix(project + "/"):
+                    raise HarborError(502, "invalid Harbor repository scope")
+                repository = scoped.quote(name.removeprefix(project + "/"))
+                result = scoped.request("GET", f"/projects/{self.quote(project)}/repositories/{repository}/artifacts?page_size=1")
+                if not isinstance(result, list):
+                    raise HarborError(502, "invalid Harbor artifact response")
+        except HarborError as exc:
+            raise RuntimeError(f"Harbor robot probe HTTP {exc.status}") from None
 
     def find_user(self, username: str) -> dict[str, Any] | None:
         return next((item for item in self.users() if item.get("username") == username), None)
@@ -199,19 +243,18 @@ class HarborClient:
 
     def create_robot(self, project: str, name: str, permission: str, duration_days: int,
                      description: str | None = None) -> tuple[dict[str, Any], str]:
-        templates = {
-            "pull": [("repository", "pull")],
-            "build-push": [("repository", "pull"), ("repository", "push"), ("artifact", "read"), ("artifact", "create"), ("scan", "create")],
-            "project-admin": [("repository", "pull"), ("repository", "push"), ("repository", "delete"), ("artifact", "read"), ("artifact", "create"), ("artifact", "delete"), ("scan", "create")],
-        }
-        if permission not in templates:
-            raise ValueError("unknown robot permission template")
-        access = [{"resource": resource, "action": action} for resource, action in templates[permission]]
+        access = robot_access(permission)
         response = self.request("POST", "/robots", {"name": name, "description": description or f"RE8CH {permission} robot for {project}", "disable": False, "duration": duration_days, "level": "project", "permissions": [{"kind": "project", "namespace": project, "access": access}]}, sanitize_response=False)
         token = str(response.get("secret") or response.get("token") or "")
         if not token:
             raise HarborError(502, "Harbor did not return the robot secret")
         return sanitized(response), token
+
+    def reconcile_robot_access(self, robot, project, plan):
+        payload = {key: robot[key] for key in ("name", "level", "description")}
+        payload.update(disable=False, permissions=[{"kind": "project", "namespace": project,
+                                                    "access": robot_access(plan)}])
+        self.request("PUT", f"/robots/{robot['id']}", payload)
 
     def disable_robot(self, robot_id: int, disabled: bool = True) -> None:
         robot = self.request("GET", f"/robots/{robot_id}")
@@ -287,14 +330,26 @@ class KubernetesCredentialStore:
     def inject_dockerconfig(self, reference: str, tenant: str, namespace: str, name: str,
                             registry: str) -> dict[str, str]:
         self.parse_reference(reference)
-        if namespace != tenant or not NAME_RE.fullmatch(name):
-            raise PermissionError("credential injection is limited to the tenant namespace")
+        if not NAME_RE.fullmatch(namespace) or not NAME_RE.fullmatch(name):
+            raise PermissionError("credential injection target is invalid")
         material = self.get(reference, tenant)
         username, password = material.get("username", ""), material.get("password", "")
         auth = base64.b64encode(f"{username}:{password}".encode()).decode()
         dockerconfig = json.dumps({"auths": {registry: {"username": username, "password": password, "auth": auth}}}, separators=(",", ":"))
-        manifest = {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": name, "namespace": namespace, "labels": {"credentials.re8ch.com/provider": "harbor", "credentials.re8ch.com/tenant": tenant}}, "type": "kubernetes.io/dockerconfigjson", "stringData": {".dockerconfigjson": dockerconfig}}
-        proc = subprocess.run(self.prefix + ["apply", "-f", "-"], input=json.dumps(manifest).encode(), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=30)
+        manifest = {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": name, "namespace": namespace, "labels": {"credentials.re8ch.com/provider": "harbor", "credentials.re8ch.com/tenant": tenant, "credentials.re8ch.com/managed-by": "credential-broker"}}, "type": "kubernetes.io/dockerconfigjson", "stringData": {".dockerconfigjson": dockerconfig}}
+        # Client-side kubectl apply serializes the full Secret into this annotation.
+        # Remove any legacy copy before rotating, then use SSA so it is never recreated.
+        exists = subprocess.run(self.prefix + ["--namespace", namespace, "get", "secret", name, "-o", "name"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=30)
+        if exists.returncode == 0:
+            cleaned = subprocess.run(self.prefix + ["--namespace", namespace, "annotate", "secret", name,
+                                                   "kubectl.kubernetes.io/last-applied-configuration-", "--overwrite"],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=30)
+            if cleaned.returncode:
+                raise RuntimeError("legacy docker credential annotation removal failed")
+        elif b"NotFound" not in exists.stderr:
+            raise RuntimeError("docker credential target lookup failed")
+        proc = subprocess.run(self.prefix + ["apply", "--server-side", "--field-manager=credential-broker", "-f", "-"], input=json.dumps(manifest).encode(), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=30)
         if proc.returncode:
             raise RuntimeError("docker credential injection failed")
         return {"namespace": namespace, "secret": name, "credential_material_returned": False}

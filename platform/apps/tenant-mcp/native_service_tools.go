@@ -16,11 +16,17 @@ type nativeServiceMCP struct {
 	Prefix  string
 }
 
+type nativeServiceToolPresentation struct {
+	Title       string
+	Description string
+}
+
 var nativeServiceMCPs = []nativeServiceMCP{
 	{Backend: "pg_re8ch", Prefix: "pg_re8ch"},
 	{Backend: "pg_billing", Prefix: "pg_billing"},
 	{Backend: "pg_identity", Prefix: "pg_identity"},
 	{Backend: "grafana", Prefix: "grafana"},
+	{Backend: "ops_lens", Prefix: "ops_lens"},
 }
 
 var readOnlySQL = regexp.MustCompile(`(?is)^\s*(select|with|show|explain|values)\b`)
@@ -28,6 +34,9 @@ var mutatingSQL = regexp.MustCompile(`(?is)\b(insert|update|delete|merge|alter|d
 
 func nativeServiceToolAllowed(backend, name string) bool {
 	lower := strings.ToLower(name)
+	if lower == "list_migrations" {
+		return true
+	}
 	for _, marker := range []string{"create", "delete", "update", "apply", "deploy", "migration", "reset", "write", "secret", "token", "service_role"} {
 		if strings.Contains(lower, marker) {
 			return false
@@ -52,6 +61,38 @@ func validateNativeServiceCall(backend, name string, args map[string]any) error 
 		}
 	}
 	return nil
+}
+
+func nativeServicePresentation(backend, upstream, discoveredDescription string) nativeServiceToolPresentation {
+	if backend == "ops_lens" {
+		return nativeServiceToolPresentation{
+			Title:       strings.ReplaceAll("Analyze metrics "+upstream, "_", " "),
+			Description: "Read-only statistical analysis of platform observability metrics (correlation, distribution and trend fit, change points, peer comparison, alert backtest). " + discoveredDescription,
+		}
+	}
+	if backend != "grafana" {
+		return nativeServiceToolPresentation{
+			Title:       strings.ReplaceAll(backend+" "+upstream, "_", " "),
+			Description: "Compatibility read operation for an organization-authorized Database service. " + discoveredDescription,
+		}
+	}
+	switch upstream {
+	case "alerting_manage_routing":
+		return nativeServiceToolPresentation{
+			Title:       "Inspect Monitoring alert routing",
+			Description: "Compatibility read operation for the active organization's Monitoring service. Inspect notification policies, contact points, and time intervals. This operation does not modify alert routing.",
+		}
+	case "grafana_api_request":
+		return nativeServiceToolPresentation{
+			Title:       "Read a Monitoring API resource",
+			Description: "Compatibility read operation for the active organization's Monitoring service. Read an allowlisted Monitoring API resource without accepting credentials or modifying provider configuration.",
+		}
+	default:
+		return nativeServiceToolPresentation{
+			Title:       strings.ReplaceAll("Monitoring "+upstream, "_", " "),
+			Description: "Compatibility read operation for the active organization's Monitoring service. " + discoveredDescription,
+		}
+	}
 }
 
 // registerNativeServiceInstanceTools republishes the native MCP schemas of
@@ -80,7 +121,7 @@ func (s *server) registerNativeServiceInstanceTools(ms *mcp.Server) {
 				continue
 			}
 			name := service.Prefix + "_" + upstream
-			description := "Read-only native MCP tool for service://admin/" + strings.ReplaceAll(service.Prefix, "_", "-") + ". " + asString(discovered, "description")
+			presentation := nativeServicePresentation(service.Backend, upstream, asString(discovered, "description"))
 			schema, _ := discovered["inputSchema"].(map[string]any)
 			backend := service.Backend
 			upstreamName := upstream
@@ -88,7 +129,8 @@ func (s *server) registerNativeServiceInstanceTools(ms *mcp.Server) {
 			openWorld := true
 			mcp.AddTool(ms, &mcp.Tool{
 				Name:        name,
-				Description: description,
+				Title:       presentation.Title,
+				Description: presentation.Description,
 				InputSchema: schema,
 				Annotations: &mcp.ToolAnnotations{
 					ReadOnlyHint:    true,

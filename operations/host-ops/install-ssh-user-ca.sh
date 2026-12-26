@@ -40,6 +40,7 @@ node_enroll() {
     > /etc/ssh/sshd_config.d/60-re8ch-user-ca.conf
   install -d -m 0755 -o root -g root "$libexec"
   install -m 0755 -o root -g root "$(dirname "$0")/re8ch-host-op" "$libexec/re8ch-host-op"
+  install -m 0755 -o root -g root "$(dirname "$0")/ledger-postgrest-project.py" "$libexec/ledger-postgrest-project"
   printf '%s\n' "$account ALL=(root) NOPASSWD: $libexec/re8ch-host-op *" >/etc/sudoers.d/re8ch-ai-host-ops
   chmod 0440 /etc/sudoers.d/re8ch-ai-host-ops
   visudo -cf /etc/sudoers.d/re8ch-ai-host-ops

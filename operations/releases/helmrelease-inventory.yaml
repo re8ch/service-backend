@@ -4,7 +4,7 @@ source: git
 scanRoots:
 - clusters/re8ch
 - platform
-releaseCount: 19
+releaseCount: 16
 classificationComplete: true
 missingClassifications: []
 staleClassifications: []
@@ -160,7 +160,7 @@ releases:
   declarationSha256: sha256:3ecc0f0eb2c99c0b1dd853864d4b7fa4dc5da8f7150e3568220cde061848eb0c
   occurrences:
   - file: clusters/re8ch/domains/networking/resources.yaml
-    document: 286
+    document: 312
   - file: platform/advanced-fabric/release.yaml
     document: 2
   classification:
@@ -169,98 +169,6 @@ releases:
     rollbackOwner: network platform owner via helm-controller
     evidence: Networking authority uses chart CRD replacement, Helm tests, secret
       values and post-rendering; it is excluded from early canaries.
-- id: helmrelease:flux-system:among-clusters-agent
-  apiVersion: helm.toolkit.fluxcd.io/v2
-  namespace: flux-system
-  name: among-clusters-agent
-  releaseName: among-clusters-agent
-  targetNamespace: among-clusters
-  storageNamespace: among-clusters
-  suspended: false
-  chart:
-    mode: chartRef
-    kind: OCIRepository
-    name: among-clusters-agent
-    namespace: null
-  values:
-    inlinePresent: true
-    inlineSha256: sha256:a6992b3b4e4fb396949557a4946fdd8ba313a00def34680948d10e7c3c8e0a0d
-    references: []
-  lifecycle:
-    install:
-      crds: null
-      remediation:
-        retries: 0
-    upgrade:
-      crds: null
-      cleanupOnFail: false
-      remediation:
-        remediateLastFailure: false
-        retries: 0
-    rollback: {}
-    testsEnabled: false
-    postRenderers: true
-    dependsOn: []
-  maxHistory: null
-  serviceAccountName: null
-  declarationSha256: sha256:cd50d7da52cbc0b32745914fba8b58371c8bec455cf89e8387b71687f68eb836
-  occurrences:
-  - file: clusters/re8ch/domains/networking/resources.yaml
-    document: 287
-  - file: platform/among-clusters/release.yaml
-    document: 4
-  classification:
-    id: helmrelease:flux-system:among-clusters-agent
-    disposition: retain-helm-lifecycle
-    rollbackOwner: cluster federation owner via helm-controller
-    evidence: Cluster connectivity and tenant-bound enrollment use release-specific
-      post-rendering and require a dedicated restore drill.
-- id: helmrelease:flux-system:among-clusters-hub
-  apiVersion: helm.toolkit.fluxcd.io/v2
-  namespace: flux-system
-  name: among-clusters-hub
-  releaseName: among-clusters-hub
-  targetNamespace: among-clusters
-  storageNamespace: among-clusters
-  suspended: false
-  chart:
-    mode: chartRef
-    kind: OCIRepository
-    name: among-clusters-hub
-    namespace: null
-  values:
-    inlinePresent: true
-    inlineSha256: sha256:5867328fd3f47fad19564e337d0b69331b4dfb4abc104c92503fe5e4b9e06fbe
-    references: []
-  lifecycle:
-    install:
-      crds: CreateReplace
-      remediation:
-        retries: 0
-    upgrade:
-      crds: CreateReplace
-      cleanupOnFail: false
-      remediation:
-        remediateLastFailure: false
-        retries: 0
-    rollback: {}
-    testsEnabled: false
-    postRenderers: false
-    dependsOn: []
-  maxHistory: null
-  serviceAccountName: null
-  declarationSha256: sha256:71f225350564631f2dbd918f69347e04b3e87561e465fb4e3fb53910cbcb8468
-  occurrences:
-  - file: clusters/re8ch/domains/networking/resources.yaml
-    document: 288
-  - file: platform/among-clusters/release.yaml
-    document: 2
-  classification:
-    id: helmrelease:flux-system:among-clusters-hub
-    disposition: retain-helm-lifecycle
-    rollbackOwner: cluster federation owner via helm-controller
-    evidence: The hub manages federation CRDs and identity-bearing enrollment state;
-      equivalent ordered SSA lifecycle is not proven.
 - id: helmrelease:flux-system:birfucate-metering
   apiVersion: helm.toolkit.fluxcd.io/v2
   namespace: flux-system
@@ -279,7 +187,7 @@ releases:
       namespace: flux-system
   values:
     inlinePresent: true
-    inlineSha256: sha256:4a96f9234f62f57131e2c4b7070c2ce4d64ba6c4cdecd7e152f2d9ebf73dfdd4
+    inlineSha256: sha256:ea9f59bacfbab4db22e0301f1de7de81b5b02673c9d4a1cfd6cb3eefff65dc92
     references: []
   lifecycle:
     install:
@@ -295,11 +203,11 @@ releases:
     rollback:
       cleanupOnFail: true
     testsEnabled: false
-    postRenderers: false
+    postRenderers: true
     dependsOn: []
   maxHistory: null
   serviceAccountName: null
-  declarationSha256: sha256:070627bea11ad6dbc9ed05b1ca8effb494f41b7621d3067f2910bcc51c32be80
+  declarationSha256: sha256:7bb35ab50ddbd4995e941a7c2467daa36e8dc48260802f61ee91567dff34a286
   occurrences:
   - file: clusters/re8ch/domains/observability-metering/resources.yaml
     document: 85
@@ -326,7 +234,7 @@ releases:
     namespace: null
   values:
     inlinePresent: true
-    inlineSha256: sha256:1e791bce02184d6a7dd403e1b24c44f5e69ddbe596139e54e099b8b9bf78ebf5
+    inlineSha256: sha256:aa8dbaa3abca80cc9f42650cd67205ef84ba0c75bbfd873dce04f9e0dbaf1197
     references: []
   lifecycle:
     install:
@@ -346,7 +254,7 @@ releases:
     dependsOn: []
   maxHistory: null
   serviceAccountName: null
-  declarationSha256: sha256:5fc9b34f5b70b1e37ef919b052fd871e3ecd38a3e1cf8ebf9fc0139466c4666e
+  declarationSha256: sha256:a6d6a5675eb4965e5b7b2078408db15114026f9140b3929a95e0afa6189728f5
   occurrences:
   - file: platform/connectool/release.yaml
     document: 2
@@ -403,58 +311,6 @@ releases:
     rollbackOwner: scheduling platform owner via helm-controller
     evidence: The chart version is declared but the HelmRepository artifact digest,
       rendered inventory and ownership conflicts are unproven.
-- id: helmrelease:flux-system:hyperswitch
-  apiVersion: helm.toolkit.fluxcd.io/v2
-  namespace: flux-system
-  name: hyperswitch
-  releaseName: hyperswitch
-  targetNamespace: payments
-  storageNamespace: payments
-  suspended: false
-  chart:
-    mode: template
-    chart: hyperswitch-stack
-    version: 0.2.26
-    sourceRef:
-      kind: HelmRepository
-      name: hyperswitch
-      namespace: flux-system
-  values:
-    inlinePresent: true
-    inlineSha256: sha256:7eff180b7e704a11bfd00d0751f701857d7ed1fd50760521a24f58f6eb5d99b4
-    references:
-    - kind: Secret
-      name: hyperswitch-runtime-values
-      valuesKey: values.yaml
-      optional: false
-  lifecycle:
-    install:
-      crds: null
-      remediation:
-        retries: 3
-    upgrade:
-      crds: null
-      cleanupOnFail: true
-      remediation:
-        retries: 3
-        strategy: rollback
-    rollback:
-      cleanupOnFail: true
-    testsEnabled: false
-    postRenderers: true
-    dependsOn: []
-  maxHistory: null
-  serviceAccountName: null
-  declarationSha256: sha256:8dc83d8d38ab54345e3ded492c102eebdfa9c9ce54b7f21b948fbabb8650b6bd
-  occurrences:
-  - file: platform/hyperswitch/release.yaml
-    document: 2
-  classification:
-    id: helmrelease:flux-system:hyperswitch
-    disposition: retain-helm-lifecycle
-    rollbackOwner: commerce platform owner via helm-controller
-    evidence: Payment infrastructure consumes secret values and post-rendering; release-specific
-      rollback and deletion semantics must remain intact.
 - id: helmrelease:flux-system:incidentrelay
   apiVersion: helm.toolkit.fluxcd.io/v2
   namespace: flux-system
@@ -567,7 +423,7 @@ releases:
       namespace: null
   values:
     inlinePresent: true
-    inlineSha256: sha256:6d36d6ea4bc29636b6dc4fec213f53405c21b51fee111fc5e3af4e9072e6fbf3
+    inlineSha256: sha256:e445f4629ca6fb115c2bc5db97875a095fa63ee22fe9ebffffe0969cef5a6440
     references: []
   lifecycle:
     install:
@@ -586,7 +442,7 @@ releases:
     dependsOn: []
   maxHistory: null
   serviceAccountName: null
-  declarationSha256: sha256:abec7e7909fd239aa1420083c47161b6016e3afb2cd7e65965b8f1a465740ef8
+  declarationSha256: sha256:f8a694bacf3720571da996c5599d4d64a16e6458b34fa3e49fe8aa4bae2d21b2
   occurrences:
   - file: platform/scheduling-fabric/governance/controllers/releases.yaml
     document: 2
@@ -659,7 +515,7 @@ releases:
     namespace: null
   values:
     inlinePresent: true
-    inlineSha256: sha256:a5f01d509ef883cf4e0861bc434d3b5a3acfd7d71cf2983a0e05b91ea957ddc5
+    inlineSha256: sha256:86efe807888b812e7c470577da7dccc9f945e4f9cb29085061f1217f87fdc904
     references: []
   lifecycle:
     install:
@@ -679,10 +535,10 @@ releases:
     dependsOn: []
   maxHistory: null
   serviceAccountName: null
-  declarationSha256: sha256:d825ec26ed3098892b0bc2e3be3e51aa74416d040bcd3a47191ded9e544f02a0
+  declarationSha256: sha256:2ea96f216b4bd081e14469dce17e8bb2499d67aa4329f0e5833192e0fe1b57f7
   occurrences:
   - file: clusters/re8ch/domains/networking/resources.yaml
-    document: 289
+    document: 313
   - file: platform/public-edge-manager/release.yaml
     document: 2
   classification:
@@ -732,7 +588,7 @@ releases:
   declarationSha256: sha256:996649046f6bd55163f56d4dce965d2f41eb04b6942a7550cd18365a12571a9d
   occurrences:
   - file: clusters/re8ch/domains/tenant-runtime/resources.yaml
-    document: 35
+    document: 41
   - file: platform/runtime-anatomy/release.yaml
     document: 1
   classification:
@@ -781,7 +637,7 @@ releases:
   - file: clusters/re8ch/components/toolhive/operator-release.yaml
     document: 2
   - file: clusters/re8ch/domains/agent-runtime/resources.yaml
-    document: 281
+    document: 263
   classification:
     id: helmrelease:flux-system:toolhive-operator
     disposition: retain-helm-lifecycle

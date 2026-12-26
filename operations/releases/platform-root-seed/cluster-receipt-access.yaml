@@ -1,0 +1,29 @@
+# One-time root seed. Runtime identities remain bounded to receipt observation
+# and TokenReview; neither identity can mutate a workload or accepted state.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: cloud-ssa-receipt-reader, namespace: observability-system}
+rules:
+- apiGroups: [""]
+  resources: [configmaps]
+  verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: cloud-ssa-receipt-reader, namespace: observability-system}
+subjects: [{kind: ServiceAccount, name: receipt-agent, namespace: gitops-events}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: cloud-ssa-receipt-reader}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: cloud-receipt-token-reviewer}
+rules:
+- apiGroups: [authentication.k8s.io]
+  resources: [tokenreviews]
+  verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: cloud-receipt-token-reviewer}
+subjects: [{kind: ServiceAccount, name: cloud-receipt-intake, namespace: ai-operations}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cloud-receipt-token-reviewer}

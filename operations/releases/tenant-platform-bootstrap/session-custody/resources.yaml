@@ -1,0 +1,97 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: tenant-infrastructure
+  name: session-custody
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: re8ch-default
+  name: session-custody-inventory
+rules:
+- apiGroups: [tenancy.re8ch.com]
+  resources: [tenantserviceinstances]
+  verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: re8ch-default
+  name: session-custody-inventory
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: session-custody-inventory
+subjects:
+- kind: ServiceAccount
+  name: session-custody
+  namespace: tenant-infrastructure
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: session-custody
+  namespace: tenant-infrastructure
+spec:
+  podSelector:
+    matchLabels: {app: session-custody}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: session-custody
+  namespace: tenant-infrastructure
+spec:
+  selector: {app: session-custody}
+  ports:
+  - {name: http, port: 80, targetPort: http}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: session-custody
+  namespace: tenant-infrastructure
+spec:
+  # The standalone receiver excludes all legacy targets from its expiry worker.
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: session-custody}
+  template:
+    metadata:
+      labels: {app: session-custody, tenant-runtime: "true"}
+    spec:
+      serviceAccountName: session-custody
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: session-custody
+        image: ghcr.io/re8ch/session-custody@sha256:2d40a2a4c852f58c33aad2a3b2400b91a7633ce3ce9153c9507300611665c134
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+        ports:
+        - {name: http, containerPort: 19448}
+        env:
+        - name: TENANT_CONTROL_URL
+          value: http://tenant-control-controller.tenant-infrastructure.svc
+        - name: SUPABASE_USER_URL
+          value: http://supabase-identity-auth.supabase-identity.svc:9999/user
+        - name: TENANT_CLAIM_SERVICE_TOKEN
+          valueFrom:
+            secretKeyRef: {name: tenant-claim-internal-auth, key: TENANT_CLAIM_SERVICE_TOKEN}
+        - name: CUSTODY_EXCLUSIONS_SOURCE
+          value: tenant-api
+        readinessProbe:
+          httpGet: {path: /readyz, port: http}
+          timeoutSeconds: 5
+        livenessProbe:
+          httpGet: {path: /livez, port: http}
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 500m, memory: 256Mi}

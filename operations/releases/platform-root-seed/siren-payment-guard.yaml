@@ -1,0 +1,57 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: siren-payment-credential-writer
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: [CREATE, UPDATE, DELETE]
+      resources: [secrets]
+      scope: Namespaced
+  matchConditions:
+  - name: isolated-writer
+    expression: request.userInfo.username == 'system:serviceaccount:siren-payment-executor:siren-payment-credential-writer'
+  validations:
+  - expression: >-
+      request.operation == 'UPDATE' && request.namespace == 'payments' &&
+      oldObject != null && object != null && object.type == 'Opaque' && oldObject.type == 'Opaque' &&
+      object.metadata.uid == oldObject.metadata.uid &&
+      object.metadata.resourceVersion == oldObject.metadata.resourceVersion &&
+      !has(object.metadata.deletionTimestamp) && !has(object.stringData) &&
+      (!has(object.immutable) || !object.immutable)
+    message: Only updates to existing mutable payment objects are permitted.
+  - expression: >-
+      object != null && !has(object.metadata.annotations) && !has(object.metadata.labels) &&
+      !has(object.metadata.finalizers) && !has(object.metadata.ownerReferences) &&
+      !has(object.metadata.generateName)
+    message: Writer metadata changes are forbidden.
+  - expression: >-
+      object != null && has(object.data) &&
+      object.data.all(k, size(object.data[k]) > 0 && size(object.data[k]) <= 4096) &&
+      ((object.metadata.name == 'siren-stripe-live' && size(object.data) == 3 &&
+      object.data.all(k, k in ['STRIPE_RESTRICTED_KEY', 'STRIPE_SIGNING_SECRET', 'USAGE_STRIPE_SIGNING_SECRET'])) ||
+      (object.metadata.name == 'siren-paypal-live' && size(object.data) == 2 &&
+      object.data.all(k, k in ['PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET'])))
+    message: An exact Siren payment credential key set is required.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: siren-payment-credential-writer
+spec:
+  policyName: siren-payment-credential-writer
+  validationActions: [Deny]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: siren-payment-credential-writer
+  namespace: payments
+rules:
+- apiGroups: [""]
+  resources: [secrets]
+  resourceNames: [siren-stripe-live, siren-paypal-live]
+  verbs: [patch]

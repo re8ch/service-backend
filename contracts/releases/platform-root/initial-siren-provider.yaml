@@ -1,0 +1,43 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-siren-provider
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: observability-system
+  source:
+    renderer: kustomize
+    revision: sha256:cd714699b8f53ef8d197488b6ee8b0c692e3764ab52b6721b460038baa7443be
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/siren-provider.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-siren-provider
+    resources:
+    - core/ConfigMap
+    - core/ServiceAccount
+    objectNames:
+    - ops-lens-siren-provider
+    - ssa-state-platform-root-initial-siren-provider
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:81445f2679af9e987ca66a818ac7adffa09e660d45af5240176764d269202c77
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

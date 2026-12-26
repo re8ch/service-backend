@@ -1,0 +1,44 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-agent-town-pump-custody-access
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: credential-broker
+  source:
+    renderer: kustomize
+    revision: sha256:da173474d1b6dbe12a5d4b5c22711abe929f3ee3fb2f4e7a2795e84dc5be34c5
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/agent-town-pump-custody-access.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-agent-town-pump-custody-access
+    resources:
+    - core/ConfigMap
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - agent-town-pump-custody-read
+    - ssa-state-platform-root-initial-agent-town-pump-custody-access
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:6fb2d924ba7e7658bf68fd404607d22801bdd44245144406217661d3e1a57754
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

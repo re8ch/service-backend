@@ -3,7 +3,11 @@ kind: PersistentVolumeClaim
 metadata:
   name: harbor-registry-cephfs
   namespace: harbor
-  labels: {app.kubernetes.io/part-of: harbor, re8ch.com/migration-stage: cluster-native}
+  labels:
+    app.kubernetes.io/part-of: harbor
+    re8ch.com/migration-stage: oss-to-local
+    storage.re8ch.com/purpose: registry-primary
+    storage.re8ch.com/replication-policy: oss-backup
 spec:
   accessModes: [ReadWriteMany]
   storageClassName: cephfs-r640

@@ -1,0 +1,48 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-nuclio-observer
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: nuclio
+  source:
+    renderer: kustomize
+    revision: sha256:2380750e6c9733d3f10e55e78fa5614f6eda691c44c8843f6a8ca904c4f73514
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/nuclio-observer.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-nuclio-observer
+    resources:
+    - core/ConfigMap
+    - core/ServiceAccount
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - nuclio-controller-observer
+    - nuclio-dashboard-observer
+    - nuclio-pod-observer
+    - nuclio-runtime-observer
+    - ssa-state-platform-root-initial-nuclio-observer
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:2bd55daf1ec2a863649498937752faac57fe33741791d59bb4cb9847c6ff6c8c
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

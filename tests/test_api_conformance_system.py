@@ -253,7 +253,7 @@ def test_rendered_code_version_is_pinned_for_controller_and_runner():
 def test_pilot_targets_are_digest_pinned_and_fail_closed():
     targets = list(yaml.safe_load_all((BASE / "targets.yaml").read_text()))
     expected_commits = {
-        "cloud-functions-identity": "81a757cdb10784d69957c7a4e7aee8568d36a295",
+        "cloud-functions-identity": "7036d6c546ee28281ed956dd9c649f3972e7ea1c",
         "cloud-functions-payment-credits": "91cfaedabf4978019c6b8a292454653390ef9acc",
         "cloud-functions-commerce": "81a757cdb10784d69957c7a4e7aee8568d36a295",
     }

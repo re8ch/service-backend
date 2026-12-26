@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: supabase-identity-ledger-service-v1
+  name: supabase-identity-application-services-v2
   namespace: supabase-identity
 data:
   migration.sql: |
@@ -33,6 +33,13 @@ data:
     on conflict(service_class) do update set
       display_name=excluded.display_name,description=excluded.description,adapter=excluded.adapter,
       plans=excluded.plans,binding_types=excluded.binding_types,lifecycle=excluded.lifecycle,updated_at=now();
+    insert into core.service_classes(service_class,display_name,description,adapter,plans,binding_types,lifecycle)
+    values('application.agent-rendering.v1','Agent Rendering',
+      'OAuth-authorized access to the retained RE8CH GPU rendering runtime without transferring runtime, model or node ownership.',
+      'existing-agent-rendering-access','["managed-access"]','["endpoint:oauth","runtime:gpu-rendering"]','published')
+    on conflict(service_class) do update set
+      display_name=excluded.display_name,description=excluded.description,adapter=excluded.adapter,
+      plans=excluded.plans,binding_types=excluded.binding_types,lifecycle=excluded.lifecycle,updated_at=now();
     create or replace function public.tenant_service_catalog()
     returns jsonb language sql stable security definer set search_path=pg_catalog,pg_temp as $$
       select coalesce(jsonb_agg(jsonb_build_object(
@@ -55,7 +62,7 @@ data:
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: supabase-identity-ledger-service-v1
+  name: supabase-identity-application-services-v2
   namespace: supabase-identity
 spec:
   backoffLimit: 4
@@ -94,4 +101,4 @@ spec:
           limits: {cpu: 250m, memory: 128Mi}
       volumes:
       - name: sql
-        configMap: {name: supabase-identity-ledger-service-v1}
+        configMap: {name: supabase-identity-application-services-v2}

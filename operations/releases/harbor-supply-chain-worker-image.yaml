@@ -1,0 +1,11 @@
+apiVersion: delivery.re8ch.com/image-source/v1alpha1
+kind: ImageSource
+metadata:
+  name: harbor-supply-chain-worker
+spec:
+  source: ghcr.io/re8ch/harbor-supply-chain-worker@sha256:0c7795d9c8ac6ef6ea9a2b73babcf0f235cee2be3d0ccf9dbf2b8be89becb8a1
+  sourceRepository: https://github.com/re8ch/harbor-supply-chain-worker
+  sourceRevision: 5a42b899fb138367d4e345cdc337e8a11a47e799
+  releaseRun: https://github.com/re8ch/harbor-supply-chain-worker/actions/runs/51404706995
+  signer: https://github.com/re8ch/harbor-supply-chain-worker/.github/workflows/release.yaml@refs/tags/v0.1.13
+  issuer: https://token.actions.githubusercontent.com

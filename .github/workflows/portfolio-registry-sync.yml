@@ -1,0 +1,61 @@
+name: Portfolio registry sync
+
+on:
+  schedule:
+    - cron: '17 */3 * * *'
+  workflow_dispatch:
+
+permissions: {contents: read}
+
+concurrency:
+  group: portfolio-registry-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        repository: [brand-assets, re8ch-corporate-site]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: operations/portfolio-registry
+      - id: source
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        with:
+          app-id: ${{ vars.RE8CH_ENTERPRISE_DELIVERY_APP_ID }}
+          private-key: ${{ secrets.RE8CH_ENTERPRISE_DELIVERY_APP_PRIVATE_KEY }}
+          owner: re8ch
+          repositories: product-portfolio
+          permission-contents: read
+      - id: target
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        with:
+          app-id: ${{ vars.RE8CH_ENTERPRISE_DELIVERY_APP_ID }}
+          private-key: ${{ secrets.RE8CH_ENTERPRISE_DELIVERY_APP_PRIVATE_KEY }}
+          owner: biziops
+          repositories: ${{ matrix.repository }}
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: re8ch/product-portfolio
+          token: ${{ steps.source.outputs.token }}
+          persist-credentials: false
+          fetch-depth: 0
+          path: source
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: biziops/${{ matrix.repository }}
+          token: ${{ steps.target.outputs.token }}
+          path: target
+      - name: Open or update the consumer pull request
+        env:
+          GH_TOKEN: ${{ steps.target.outputs.token }}
+          REPOSITORY: biziops/${{ matrix.repository }}
+        run: operations/portfolio-registry/sync.sh source target "$REPOSITORY"

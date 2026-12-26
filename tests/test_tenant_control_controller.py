@@ -6,6 +6,7 @@ import re
 import urllib.error
 from datetime import datetime, timedelta, timezone
 
+from types import SimpleNamespace
 import pytest
 
 
@@ -143,7 +144,8 @@ def test_tenant_capability_route_requires_service_identity_and_active_tenant(mon
     request.headers = {**request.headers, "X-Tenant-Service-Token": "service-only"}
     controller.Handler.do_GET(request)
     assert request.response == (200, {"tenantRef": "re8ch", "grants": [
-        {"name": "storage", "consumableRef": "storage.volume.v1", "roleRef": "operator", "lifecycle": "Active"}]})
+        {"name": "storage", "consumableRef": "storage.volume.v1", "roleRef": "operator", "lifecycle": "Active"}],
+        "limits": {"maxPublicEndpoints": 5}})
     request.headers = {**request.headers, "X-Tenant-Ref": "other"}
     controller.Handler.do_GET(request)
     assert request.response[0] == 403
@@ -196,7 +198,9 @@ def test_model_gateway_provider_contract_is_bounded(monkeypatch):
     assert value["models"] == ["deepseek-v4-flash", "kimi-k2-5"]
     assert value["tokenBudget"] == 50_000
     for change, message in [
-        ({"models": ["unpublished"]}, "allowlist"),
+        ({"models": ["*"]}, "allowlist"),
+        ({"models": ["all-team-models"]}, "allowlist"),
+        ({"models": [None]}, "allowlist"),
         ({"tokenBudget": 999}, "tokenBudget"),
         ({"concurrency": 33}, "concurrency"),
         ({"expiresAt": (now + timedelta(days=91)).isoformat().replace("+00:00", "Z")}, "90 days"),
@@ -205,6 +209,17 @@ def test_model_gateway_provider_contract_is_bounded(monkeypatch):
         invalid["parameters"].update(change)
         with pytest.raises(PermissionError, match=message):
             controller.provider_service_spec("re8ch", "agent-models", invalid)
+
+
+def test_agent_rendering_provider_contract_is_re8ch_parameterless():
+    request = {"serviceClass": "application.agent-rendering.v1", "planRef": "managed-access", "parameters": {}}
+    assert controller.provider_service_spec("re8ch", "agent-rendering", request) == {}
+    with pytest.raises(PermissionError, match="Re8ch managed-access"):
+        controller.provider_service_spec("acme", "agent-rendering", request)
+    invalid = json.loads(json.dumps(request))
+    invalid["parameters"] = {"endpoint": "https://attacker.invalid"}
+    with pytest.raises(PermissionError, match="Re8ch managed-access"):
+        controller.provider_service_spec("re8ch", "agent-rendering", invalid)
 
 
 def test_stalwart_provider_contract_requires_bounded_member_identity():
@@ -230,6 +245,10 @@ def test_cubesandbox_provider_contract_requires_immutable_bounded_runtime():
     invalid = json.loads(json.dumps(request)); invalid["parameters"]["imageDigest"] = "ghcr.io/re8ch/codex:latest"
     with pytest.raises(PermissionError, match="immutable"):
         controller.provider_service_spec("re8ch", "agent-sandbox", invalid)
+    defaults = json.loads(json.dumps(request))
+    del defaults["parameters"]["networkClass"]
+    assert controller.provider_service_spec("re8ch", "agent-sandbox", defaults)["networkClass"] == "internet"
+    assert controller.provider_service_spec("acme", "agent-sandbox", defaults)["networkClass"] == "restricted"
     invalid = json.loads(json.dumps(request)); invalid["parameters"]["networkClass"] = "host"
     with pytest.raises(PermissionError, match="network"):
         controller.provider_service_spec("re8ch", "agent-sandbox", invalid)
@@ -237,7 +256,7 @@ def test_cubesandbox_provider_contract_requires_immutable_bounded_runtime():
 
 def test_agent_provider_classes_are_explicitly_multi_instance():
     assert controller.MULTI_INSTANCE_PROVIDER_CLASSES == {
-        "ai.model-gateway.v1", "collaboration.stalwart.v1", "sandbox.runtime.v1",
+        "ai.model-gateway.v1", "collaboration.stalwart.v1", "database.postgresql.shared.v1", "sandbox.runtime.v1",
     }
     assert controller.MULTI_INSTANCE_PROVIDER_CLASSES < controller.PROVIDER_SERVICE_CLASSES
 
@@ -248,6 +267,126 @@ def test_provider_service_contract_rejects_cross_tenant_and_over_quota(monkeypat
         controller.provider_service_spec("acme", "registry", {"serviceClass": "registry.harbor.v1", "planRef": "pull", "parameters": {"project": "other", "quotaGiB": 10, "identityUserRef": "11111111-1111-4111-8111-111111111111"}})
     with pytest.raises(PermissionError, match="outside the published limits"):
         controller.provider_service_spec("acme", "registry", {"serviceClass": "registry.harbor.v1", "planRef": "pull", "parameters": {"quotaGiB": 1025, "identityUserRef": "11111111-1111-4111-8111-111111111111"}})
+
+
+def test_harbor_legacy_project_alias_is_exact_and_tenant_bounded(monkeypatch):
+    monkeypatch.setattr(controller, "harbor_project", lambda tenant: tenant)
+    request = {"serviceClass": "registry.harbor.v1", "planRef": "build-push",
+               "parameters": {"project": "ledger", "quotaGiB": 10, "robotDurationDays": 90}}
+    assert controller.provider_service_spec("re8ch", "ledger-build-registry", request) == {
+        "project": "ledger", "quotaGiB": 10, "robotDurationDays": 90}
+    with pytest.raises(PermissionError, match="outside the authenticated tenant"):
+        controller.provider_service_spec("acme", "ledger-build-registry", request)
+    request["parameters"]["project"] = "another-legacy-project"
+    with pytest.raises(PermissionError, match="outside the authenticated tenant"):
+        controller.provider_service_spec("re8ch", "another-registry", request)
+
+
+def test_harbor_allows_distinct_projects_but_rejects_duplicate_active_project(monkeypatch):
+    class ProviderKube:
+        def __init__(self, existing_project):
+            self.existing_project = existing_project
+            self.created = None
+
+        def list(self, plural, namespace=None):
+            if plural == "tenantserviceinstances":
+                return [{"metadata": {"name": "existing-registry"},
+                         "spec": {"tenantRef": "re8ch", "serviceClass": "registry.harbor.v1",
+                                  "parameters": {"project": self.existing_project}},
+                         "status": {"phase": "Ready"}}]
+            if plural == "tenants":
+                return [{"metadata": {"name": "re8ch"}, "spec": {"lifecycle": "Active", "grants": [
+                    {"name": "registry", "consumableRef": "registry.harbor.v1", "roleRef": "operator", "lifecycle": "Active"}]}}]
+            raise AssertionError(plural)
+
+        def create(self, plural, value, namespace):
+            self.created = (plural, value, namespace)
+            return value
+
+        def patch_status(self, *_args):
+            return None
+
+    monkeypatch.setattr(controller, "CLAIM_SERVICE_TOKEN", "test-token")
+    monkeypatch.setattr(controller, "runtime_namespace", lambda _tenant: "re8ch-default")
+    monkeypatch.setattr(controller, "harbor_project", lambda tenant: tenant)
+    body = {"name": "ledger-build-registry", "spec": {"serviceClass": "registry.harbor.v1",
+            "planRef": "build-push", "parameters": {"project": "ledger", "quotaGiB": 10,
+            "robotDurationDays": 90}}, "idempotencyKey": "ledger-registry-3903"}
+
+    class Request:
+        path = "/v1/services"
+        headers = {"X-Tenant-Caller": "tenant", "X-Tenant-Ref": "re8ch",
+                   "X-Tenant-Service-Token": "test-token"}
+
+        def __init__(self):
+            raw = json.dumps(body).encode()
+            self.headers = {**self.headers, "Content-Length": str(len(raw))}
+            self.rfile = io.BytesIO(raw)
+
+        def send_json(self, status, value):
+            self.response = (status, value)
+
+    distinct = ProviderKube("re8ch")
+    monkeypatch.setattr(controller, "KUBE", distinct)
+    request = Request()
+    controller.Handler.do_POST(request)
+    assert request.response[0] == 202
+    assert distinct.created[1]["spec"]["parameters"]["project"] == "ledger"
+
+    duplicate = ProviderKube("ledger")
+    monkeypatch.setattr(controller, "KUBE", duplicate)
+    request = Request()
+    controller.Handler.do_POST(request)
+    assert request.response[0] == 403
+    assert request.response[1]["error"] == "one active Harbor Registry instance per tenant and project is allowed"
+    assert duplicate.created is None
+
+
+@pytest.mark.parametrize("tenant,status", [
+    ("re8ch", 202),
+    ("personal-11111111-1111-4111-8111-111111111111", 403),
+])
+def test_second_postgresql_instance_is_allowed_for_organizations_only(monkeypatch, tenant, status):
+    service_class = "database.postgresql.shared.v1"
+
+    class ProviderKube:
+        created = None
+
+        def list(self, plural, namespace=None):
+            assert plural == "tenantserviceinstances"
+            return [{"metadata": {"name": "ledger-books"},
+                     "spec": {"tenantRef": tenant, "serviceClass": service_class},
+                     "status": {"phase": "Ready"}}]
+
+        def create(self, plural, value, namespace):
+            self.created = value
+            return value
+
+        def patch_status(self, *_args):
+            return None
+
+    kube = ProviderKube()
+    monkeypatch.setattr(controller, "KUBE", kube)
+    monkeypatch.setattr(controller, "CLAIM_SERVICE_TOKEN", "test-token")
+    monkeypatch.setattr(controller, "runtime_namespace", lambda _tenant: "tenant-default")
+    monkeypatch.setattr(controller, "require_tenant_grant", lambda *_args: None)
+    raw = json.dumps({"name": "compocv-db", "spec": {"serviceClass": service_class, "planRef": "standard",
+                      "parameters": {"storageGiB": 1, "connectionClass": "small"}},
+                      "idempotencyKey": "compocv-db-5822"}).encode()
+
+    class Request:
+        path = "/v1/services"
+        headers = {"X-Tenant-Caller": "tenant", "X-Tenant-Ref": tenant,
+                   "X-Tenant-Service-Token": "test-token", "Content-Length": str(len(raw))}
+        rfile = io.BytesIO(raw)
+
+        def send_json(self, code, value):
+            self.response = (code, value)
+
+    request = Request()
+    controller.Handler.do_POST(request)
+    assert request.response[0] == status
+    assert (kube.created is not None) == (status == 202)
 
 
 def test_github_enterprise_governance_is_admin_only_parameterless_singleton():
@@ -276,10 +415,16 @@ def test_ssh_broker_is_admin_only_parameterless_singleton():
         controller.provider_service_spec("admin", "ssh-broker", request)
 
 
-def test_postgresql_adoption_is_admin_only_parameterless_native_instances():
+def test_postgresql_adoption_uses_exact_organization_and_authority_pairs():
     request = {"serviceClass": "database.postgresql.shared.v1", "planRef": "standard", "parameters": {}}
-    for name in ("pg-re8ch", "pg-identity", "pg-billing"):
-        assert controller.provider_service_spec("admin", name, request) == {}
+    for tenant, name in (("re8ch", "pg-re8ch"), ("admin", "pg-identity"), ("admin", "pg-billing")):
+        assert controller.provider_service_spec(tenant, name, request) == {}
+        assert controller.postgresql_access(tenant, name) == (
+            "pigsty-postgresql-adoption", "DatabaseAdministrationCapability"
+        )
+    for tenant, name in (("admin", "pg-re8ch"), ("re8ch", "pg-identity"), ("re8ch", "pg-billing")):
+        with pytest.raises(PermissionError, match="storageGiB"):
+            controller.provider_service_spec(tenant, name, request)
     with pytest.raises(PermissionError, match="storageGiB"):
         controller.provider_service_spec("re8ch", "postgresql-shared", request)
     tenant_request = {**request, "parameters": {"storageGiB": 20, "extensions": ["pgcrypto"]}}
@@ -294,7 +439,7 @@ def test_postgresql_adoption_is_admin_only_parameterless_native_instances():
         controller.provider_service_spec("admin", "another-name", request)
     request["parameters"] = {"storageGiB": 10}
     with pytest.raises(PermissionError, match="parameterless"):
-        controller.provider_service_spec("admin", "pg-re8ch", request)
+        controller.provider_service_spec("re8ch", "pg-re8ch", request)
 
 
 def test_harbor_build_plan_can_be_tenant_owned_without_human_identity(monkeypatch):
@@ -464,6 +609,19 @@ def test_managed_exposure_allows_gateway_identity_only_to_service_backend(monkey
     assert policy["metadata"]["name"] == "tenant-exposure-web"
     assert policy["spec"] == {"endpointSelector": {"matchLabels": {"app": "web"}},
                               "ingress": [{"fromEntities": ["ingress"], "toPorts": [{"ports": [{"port": "http", "protocol": "TCP"}]}]}]}
+    admitted = json.loads(json.dumps(route))
+    admitted["spec"]["parentRefs"][0].update(group="gateway.networking.k8s.io", kind="Gateway")
+    assert controller.tenant_exposure_policy(admitted, tenant_ref, namespace) == policy
+    for key, replacement in (("group", ""), ("group", "foreign.example"), ("kind", ""), ("kind", "Service"),
+                             ("name", "other"), ("namespace", "other"), ("sectionName", "other"), ("port", 443)):
+        invalid = json.loads(json.dumps(admitted))
+        invalid["spec"]["parentRefs"][0][key] = replacement
+        with pytest.raises(PermissionError, match="route authority"):
+            controller.tenant_exposure_policy(invalid, tenant_ref, namespace)
+    doubled = json.loads(json.dumps(admitted))
+    doubled["spec"]["parentRefs"] *= 2
+    with pytest.raises(PermissionError, match="route authority"):
+        controller.tenant_exposure_policy(doubled, tenant_ref, namespace)
     for field, replacement in (("parentRefs", [{"name": "foreign"}]),
                                ("hostnames", ["other.apps.re8ch.com"]),
                                ("rules", [{"backendRefs": [{"name": "web-service", "namespace": "other", "port": 80}]}])):
@@ -797,3 +955,262 @@ def test_organization_dependencies_include_retained_runtime_authority(monkeypatc
     def unavailable(*args, **kwargs): raise RuntimeError('cluster unavailable')
     monkeypatch.setattr(runtime, 'list', unavailable)
     with pytest.raises(RuntimeError): controller.organization_dependencies('personal-user', 'Bearer caller')
+
+
+def test_admitted_exposure_parent_survives_reconciliation_without_policy_churn(monkeypatch):
+    namespace = "re8ch-demo"
+    route = {"metadata": {"name": "web", "namespace": namespace, "labels": {
+        "tenancy.re8ch.com/tenant": "re8ch", "tenancy.re8ch.com/managed-by": "tenant-exposure-controller"}},
+        "spec": {"parentRefs": [{"group": "gateway.networking.k8s.io", "kind": "Gateway",
+                                 "name": "re8ch-gateway-canary", "namespace": "kube-system", "sectionName": "apps-wildcard-https"}],
+                 "hostnames": ["re8ch-web.apps.re8ch.com"], "rules": [{"backendRefs": [{"group": "", "kind": "Service", "name": "web", "port": 80, "weight": 1}]}]}}
+
+    class ExposureKube:
+        def __init__(self): self.policies, self.deleted, self.applied = {}, [], []
+        def list(self, plural, *_args):
+            if plural == "httproutes": return [route]
+            assert plural == "ciliumnetworkpolicies"
+            return list(self.policies.values())
+        def get(self, plural, name, *_args):
+            if plural == "services":
+                return {"spec": {"selector": {"app": "web"}, "ports": [{"port": 80, "targetPort": "http"}]}}
+            if name not in self.policies:
+                raise urllib.error.HTTPError("https://kube.invalid", 404, "missing", {}, None)
+            return self.policies[name]
+        def apply(self, value):
+            self.applied.append(value)
+            self.policies[value["metadata"]["name"]] = value
+        def delete(self, plural, name, *_args):
+            self.deleted.append(name)
+            del self.policies[name]
+
+    fake = ExposureKube()
+    monkeypatch.setattr(controller, "KUBE", fake)
+    for _ in range(2):
+        controller.reconcile_exposure_policies("re8ch", namespace, granted=True)
+        assert set(fake.policies) == {"tenant-exposure-web"}
+        assert fake.deleted == []
+    policy = fake.policies["tenant-exposure-web"]
+    assert policy["spec"] == {"endpointSelector": {"matchLabels": {"app": "web"}},
+                              "ingress": [{"fromEntities": ["ingress"], "toPorts": [{"ports": [{"port": "http", "protocol": "TCP"}]}]}]}
+    # Existing rejection semantics remain: an invalidated route cannot retain
+    # its old managed allow policy, nor produce a replacement allow policy.
+    route["spec"]["parentRefs"][0]["kind"] = "Service"
+    controller.reconcile_exposure_policies("re8ch", namespace, granted=True)
+    assert len(fake.applied) == 2 and fake.policies == {}
+    assert fake.deleted == ["tenant-exposure-web"]
+
+
+@pytest.mark.parametrize("desired", ["Active", "Released"])
+def test_reconcile_persisted_volume_without_user_storage_class(monkeypatch, desired):
+    from unittest.mock import Mock
+
+    request = {"metadata": {"name": "disk"}, "spec": {
+        "tenantRef": "acme", "idempotencyKey": "disk-4281", "ttlSeconds": 3600,
+        "capability": "storage.volume.v1", "parameters": {"plan": "rbd", "sizeGiB": 1},
+    }}
+    claim = controller.plan(request, authenticated_tenant="acme")["normalizedClaim"]
+    claim["metadata"].update(namespace="acme", generation=1, creationTimestamp=controller.iso(controller.utcnow()))
+    claim["spec"]["desiredState"] = desired
+    fake = Mock()
+    fake.get.return_value = {"status": {"phase": "Pending"}}
+    monkeypatch.setattr(controller, "KUBE", fake)
+    monkeypatch.setattr(controller, "harbor_project", lambda tenant: tenant)
+    monkeypatch.setattr(controller, "enforce_quota", lambda *args: None)
+    controller.reconcile_claim(claim)
+    status = fake.patch_status.call_args.args[2]
+    if desired == "Active":
+        assert status["phase"] == "Provisioning"
+        assert fake.apply.call_args.args[0]["spec"]["storageClassName"] == "rbd-r640"
+    else:
+        assert status["phase"] == "Released"
+        fake.apply.assert_not_called()
+        fake.delete.assert_not_called()
+
+
+@pytest.mark.parametrize("invalid", [None, "tenant", "namespace", "claim-uid", "released", "expired",
+                                     "stale", "reference", "deleting", "missing", "bound", "failed"])
+def test_wait_for_first_consumer_requires_observed_managed_pvc(monkeypatch, invalid):
+    volume = controller.plan({"metadata": {"name": "data"}, "spec": {
+        "tenantRef": "acme", "capability": "storage.volume.v1", "idempotencyKey": "volume-123",
+        "ttlSeconds": 3600, "parameters": {"sizeGiB": 1}}}, authenticated_tenant="acme")["normalizedClaim"]
+    volume["metadata"].update(uid="uid", namespace="ns", generation=1)
+    status = volume["status"] = {
+        **controller.binding_status(volume, "ns"), "phase": "Provisioning",
+        "runtimeNamespaceRef": "ns", "volumeAllocation": {"state": "Pending"},
+        "expiresAt": controller.iso(controller.utcnow() + timedelta(hours=1)), "observedGeneration": 1,
+    }
+    pvc = controller.render_resources(volume, "ns")[0]
+    pvc["status"] = {"phase": "Pending"}
+    if invalid == "tenant":
+        volume["spec"]["tenantRef"] = "other"
+    elif invalid == "namespace":
+        pvc["metadata"]["namespace"] = "other"
+    elif invalid == "claim-uid":
+        pvc["metadata"]["labels"]["tenancy.re8ch.com/claim-uid"] = "stale"
+    elif invalid == "released":
+        volume["spec"]["desiredState"] = "Released"
+    elif invalid == "expired":
+        status["expiresAt"] = "2000-01-01T00:00:00Z"
+    elif invalid == "stale":
+        status["observedGeneration"] = 0
+    elif invalid == "reference":
+        status["volumeRef"]["name"] = "other"
+    elif invalid == "deleting":
+        pvc["metadata"]["deletionTimestamp"] = "now"
+    elif invalid == "bound":
+        pvc["status"]["phase"] = "Bound"
+    elif invalid == "failed":
+        status["phase"] = "Failed"
+
+    class Fake:
+        def get(self, kind, name, namespace, api=None):
+            assert namespace == "ns"
+            if kind == "tenantresourceclaims":
+                return volume
+            assert (kind, name) == ("persistentvolumeclaims", "trc-data")
+            if invalid == "missing":
+                raise urllib.error.HTTPError("", 404, "missing", {}, None)
+            return pvc
+
+    monkeypatch.setattr(controller, "KUBE", Fake())
+    workload = {"spec": {"tenantRef": "acme", "capability": "compute.workload.v1",
+                         "parameters": {"volumeMounts": [{"claimName": "data", "mountPath": "/data"}]}}}
+    if invalid:
+        with pytest.raises(PermissionError):
+            controller.validate_volume_mounts(workload, "ns")
+    else:
+        controller.validate_volume_mounts(workload, "ns")
+        assert status["phase"] == "Provisioning"
+
+
+def test_harbor_claim_verification(monkeypatch):
+    image = "registry.example/acme/probe@sha256:" + "a" * 64
+    monkeypatch.setattr(controller, "IMAGE_POLICY_URL", "https://worker.example")
+    monkeypatch.setattr(controller, "IMAGE_POLICY_TOKEN", "test-token")
+    reference = "credential://harbor/acme/" + "c" * 32
+    item = {
+        "metadata": {"generation": 2},
+        "spec": {"tenantRef": "acme", "serviceClass": "registry.harbor.v1", "lifecycle": "Requested"},
+        "status": {"phase": "Ready", "observedGeneration": 2, "access": {
+            "credentialVerified": True, "project": "acme", "robotCredentialRef": reference}},
+    }
+    instances = [item]
+
+    def list_instances(plural, namespace):
+        assert (plural, namespace) == ("tenantserviceinstances", "ns")
+        return instances
+
+    monkeypatch.setattr(controller, "KUBE", SimpleNamespace(list=list_instances))
+    assert controller.registry_verification_ref("acme", "ns") == reference
+    for instances in ([], [item, item], [{**item, "metadata": {"generation": 3}}],
+                      [{**item, "spec": {**item["spec"], "tenantRef": "other"}}],
+                      [{**item, "spec": {**item["spec"], "lifecycle": "Suspended"}}]):
+        with pytest.raises(PermissionError):
+            controller.registry_verification_ref("acme", "ns")
+    instances = [item]
+    checks = dict(signatureVerified=True, scanPassed=True, sbomPresent=True, provenancePresent=True)
+    reply = {"verifiedImageDigest": image, **checks}
+
+    def verify(request, timeout):
+        assert request.full_url == "https://worker.example/v1/images/verify"
+        assert request.get_method() == "POST"
+        assert request.get_header("Authorization") == "Bearer test-token"
+        assert json.loads(request.data) == {"tenant": "acme", "imageDigest": image, "credentialRef": reference}
+        if reply is None:
+            raise urllib.error.HTTPError(request.full_url, 422, "rejected", {}, None)
+        return io.BytesIO(json.dumps(reply).encode())
+
+    monkeypatch.setattr(controller.urllib.request, "urlopen", verify)
+    assert controller.verify_image_policy("acme", image, "ns") == {**reply, "digestVerified": True}
+    for key in checks:
+        for value in (False, "false", None):
+            reply = {"verifiedImageDigest": image, **checks, key: value}
+            with pytest.raises(PermissionError):
+                controller.verify_image_policy("acme", image, "ns")
+    for reply in (checks, {**checks, "verifiedImageDigest": image + "0"}, [], None):
+        with pytest.raises(PermissionError):
+            controller.verify_image_policy("acme", image, "ns")
+
+
+def test_catalog_namespace_delegations(monkeypatch):
+    value = tenant("re8ch")
+    value["metadata"]["uid"] = "uid"
+    monkeypatch.setattr(controller, "KUBE", FakeKube([], [value]))
+    docs = controller.tenant_namespace_resources(value, "re8ch-test")
+    indexed = {(d["kind"], d["metadata"]["name"]): d for d in docs}
+    for role, account in (("catalog-workload-executor", "workload-executor"),
+                          ("catalog-registry-pull", "tenant-provider-reconciler")):
+        binding = indexed["RoleBinding", role]
+        assert binding["metadata"]["namespace"] == "re8ch-test"
+        assert binding["roleRef"]["name"] == role
+        assert binding["subjects"] == [{"kind": "ServiceAccount", "name": account, "namespace": "tenant-infrastructure"}]
+        assert binding["roleRef"]["kind"] == "ClusterRole"
+        assert ("Role", role) not in indexed
+
+def test_shared_postgresql_access_matches_published_catalog():
+    catalog = json.loads((ROOT / "platform/apps/tenant-mcp/service_catalog.json").read_text())
+    shared = next(item for item in catalog if item["serviceClass"] == "database.postgresql.shared.v1")
+    for tenant, name in (("re8ch", "orders"), ("personal", "pg-billing"), ("admin", "pg-re8ch")):
+        assert controller.postgresql_access(tenant, name) == (shared["adapter"], shared["accessUnit"])
+
+
+@pytest.mark.parametrize("path, expected", [
+    ("/openid/v1/jwks", "application/jwk-set+json"),
+    ("/openid/v1/jwks/other", "application/json"),
+    ("/api/v1/namespaces", "application/json"),
+])
+def test_kubernetes_request_negotiates_jwks_only(monkeypatch, path, expected):
+    kube = controller.Kubernetes.__new__(controller.Kubernetes)
+    kube.base, kube.token, kube.ssl = "https://kubernetes.test", "test", None
+
+    def respond(request, **kwargs):
+        assert request.get_header("Accept") == expected
+        assert request.get_header("Authorization") == "Bearer test"
+        assert request.get_header("Content-type") == "application/json"
+        return io.BytesIO(b'{"keys":[]}')
+
+    monkeypatch.setattr(controller.urllib.request, "urlopen", respond)
+    assert kube.request("GET", path) == {"keys": []}
+
+
+def _tenant_with_exposure_policy(monkeypatch, name, policy, claims=()):
+    class PolicyKube:
+        def list(self, plural, *_):
+            if plural == "tenantresourceclaims":
+                return list(claims)
+            spec = {"lifecycle": "Active", "namespacePolicy": {}}
+            if policy is not None:
+                spec["exposurePolicy"] = policy
+            return [{"metadata": {"name": name}, "spec": spec}]
+    monkeypatch.setattr(controller, "KUBE", PolicyKube())
+
+
+@pytest.mark.parametrize("policy,expected", [(None, 5), ({}, 5), ({"maxPublicEndpoints": 1}, 1), ({"maxPublicEndpoints": 50}, 50)])
+def test_public_endpoint_limit_is_per_tenant_with_a_default(monkeypatch, policy, expected):
+    _tenant_with_exposure_policy(monkeypatch, "re8ch", policy)
+    assert controller.tenant_public_endpoint_limit("re8ch") == expected
+
+
+@pytest.mark.parametrize("value", [0, 51, True, "12", None])
+def test_invalid_public_endpoint_limit_fails_closed(monkeypatch, value):
+    _tenant_with_exposure_policy(monkeypatch, "re8ch", {"maxPublicEndpoints": value})
+    with pytest.raises(PermissionError, match="maxPublicEndpoints is invalid"):
+        controller.tenant_public_endpoint_limit("re8ch")
+
+
+def test_personal_organization_uses_its_class_public_endpoint_limit(monkeypatch):
+    _tenant_with_exposure_policy(monkeypatch, "personal-standard", {"maxPublicEndpoints": 2})
+    assert controller.tenant_public_endpoint_limit("personal-789281c2-4061-4e77-b9fd-39d7cec19a86") == 2
+
+
+def test_claim_quota_uses_the_tenant_public_endpoint_limit(monkeypatch):
+    parameters = {"replicas": 1, "exposure": {"enabled": True, "port": 8080},
+                  "resources": {"cpu": "100m", "memory": "128Mi", "ephemeralStorage": "1Gi"}}
+    claim = {"metadata": {"name": "one"}, "spec": {"tenantRef": "re8ch", "capability": "compute.workload.v1", "parameters": parameters}}
+    monkeypatch.setattr(controller, "runtime_namespace", lambda tenant: "re8ch-default")
+    _tenant_with_exposure_policy(monkeypatch, "re8ch", {"maxPublicEndpoints": 1}, [claim])
+    with pytest.raises(PermissionError, match="maxPublicEndpoints quota exceeded"):
+        controller.enforce_quota("re8ch", claim, "two")
+    _tenant_with_exposure_policy(monkeypatch, "re8ch", {"maxPublicEndpoints": 2}, [claim])
+    controller.enforce_quota("re8ch", claim, "two")

@@ -57,10 +57,7 @@ def test_controller_releases_are_pinned_and_initially_non_disruptive():
     }
     assert releases["kyverno"]["spec"]["chart"]["spec"]["version"] == "3.9.1"
     kyverno_values = releases["kyverno"]["spec"]["values"]
-    assert kyverno_values["global"]["extraEnvVars"] == [
-        {"name": "KUBERNETES_SERVICE_HOST", "value": "10.250.0.1"},
-        {"name": "KUBERNETES_SERVICE_PORT", "value": "6443"},
-    ]
+    assert not kyverno_values.get("global", {}).get("extraEnvVars")
     assert kyverno_values["admissionController"]["nodeSelector"] == {
         "kubernetes.io/hostname": "r640"
     }
@@ -265,8 +262,10 @@ def test_dynamic_scheduler_uses_production_metrics_and_hard_spread():
     scheduler = (ROOT / "platform/scheduling-fabric/resources/scheduler.yaml").read_text()
     controller = (ROOT / "platform/scheduling-fabric/resources/controller.yaml").read_text()
     expected = "vmselect-re8ch-metrics.observability-system.svc.cluster.local:8481/select/0/prometheus"
-    assert expected in scheduler
-    assert expected in controller
+    analytics = "vmsingle-re8ch-analytics.observability-system.svc.cluster.local:8429"
+    assert analytics in scheduler and expected not in scheduler
+    assert f"name: VICTORIA_URL, value: 'http://{expected}'" in controller
+    assert f"name: TRIMARAN_URL, value: 'http://{analytics}'" in controller
     assert "whenUnsatisfiable: DoNotSchedule" in scheduler
     assert "replicas: 0" in scheduler
 
@@ -332,7 +331,7 @@ def test_first_unready_cohort_uses_only_reviewed_classes():
         for item in docs(ROOT / "platform/scheduling-fabric/resources/placement.yaml")
     }
     workloads = cohort["spec"]["workloads"]
-    assert len(workloads) == 40
+    assert len(workloads) == 34
     assert {item["placementClass"] for item in workloads} <= classes
     assert cohort["spec"]["enforcement"] == "Audit"
 
@@ -477,3 +476,12 @@ def test_root_includes_governance_but_no_node_taint_object():
     assert "governance/controllers.yaml" in kustomization["resources"]
     rendered_text = "\n".join(path.read_text() for path in (ROOT / "platform/scheduling-fabric").rglob("*.yaml"))
     assert "effect: NoExecute" not in rendered_text
+
+
+def test_penrose_controller_never_lists_terminal_pods():
+    # Evicted/completed pods are not garbage collected quickly; an unfiltered
+    # cluster-wide list (13k+ pods) OOM-killed the controller in Dec 2026.
+    source = (ROOT / "platform/scheduling-fabric/resources/controller.py").read_text()
+    assert 'status.phase!%3DSucceeded,status.phase!%3DFailed' in source
+    pod_lists = [line for line in source.splitlines() if 'items(' in line and '/pods' in line and 'metrics.k8s.io' not in line]
+    assert pod_lists and all("ACTIVE_PODS" in line for line in pod_lists)

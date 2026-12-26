@@ -28,7 +28,6 @@ class MirrorController:
         self.lock = yaml.safe_load(lock_path.read_text())["modules"]
         self.mirror_root = mirror_root
         self.worktree_root = worktree_root
-        self.memory_root = memory_root
 
     def sync(self, modules: set[str] | None = None) -> dict[str, Any]:
         results = []
@@ -61,12 +60,6 @@ class MirrorController:
             proc = run(["git", "clone", "--shared", "--no-checkout", str(mirror), str(target)])
             if proc.returncode == 0:
                 proc = run(["git", "-C", str(target), "checkout", "--detach", item["commit"]])
-            if proc.returncode == 0 and self.memory_root:
-                matches = list(self.memory_root.glob(f"*/modules/{name}/MEMORY.md"))
-                if matches and not (target / "AGENTS.md").exists():
-                    (target / "AGENTS.md").write_text("# RE8CH workspace context (generated; do not commit)\n\n" + matches[0].read_text(errors="replace"))
-                    with (target / ".git/info/exclude").open("a") as handle:
-                        handle.write("\n/AGENTS.md\n")
             results.append({"module": name, "path": str(target), "commit": item["commit"], "exitCode": proc.returncode})
         return self._envelope("worktree.create", results)
 

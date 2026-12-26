@@ -1,0 +1,161 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: supabase-codex-session-presence-v1
+  namespace: supabase-identity
+data:
+  migration.sql: |
+    begin;
+
+    create table if not exists core.ephemeral_agent_sessions (
+      agent_ref text primary key references core.agent_identities(agent_ref) on delete cascade,
+      tenant_ref text not null references core.organizations(tenant_ref),
+      owner_user_id uuid not null references auth.users(id) on delete cascade,
+      session_key text not null check (session_key ~ '^[a-f0-9]{32}$'),
+      expires_at timestamptz not null,
+      last_seen_at timestamptz not null default now(),
+      created_at timestamptz not null default now(),
+      unique (owner_user_id, session_key),
+      unique (tenant_ref, agent_ref)
+    );
+    alter table core.ephemeral_agent_sessions owner to supabase_admin;
+    alter table core.ephemeral_agent_sessions enable row level security;
+    revoke all on core.ephemeral_agent_sessions from public, anon, authenticated, service_role;
+
+    create or replace function api.upsert_my_codex_session_agent(
+      p_session_ref text,
+      p_display_name text default 'Local Codex',
+      p_reported_state text default 'working',
+      p_activity_category text default 'implementation',
+      p_observed_at timestamptz default now())
+    returns jsonb language plpgsql volatile security definer set search_path = pg_catalog, pg_temp as $$
+    declare
+      v_user uuid := api.current_user_id();
+      v_tenant text;
+      v_agent_ref text;
+      v_event_id text;
+      v_session_key text;
+    begin
+      if v_user is null then raise exception 'authentication required' using errcode = '28000'; end if;
+      if length(coalesce(p_session_ref, '')) not between 8 and 160 then
+        raise exception 'session reference must contain 8 through 160 characters' using errcode = '22023';
+      end if;
+      if length(coalesce(p_display_name, '')) not between 1 and 80 then
+        raise exception 'display name must contain 1 through 80 characters' using errcode = '22023';
+      end if;
+      if p_reported_state not in ('idle', 'working', 'waiting', 'degraded', 'offline') then
+        raise exception 'invalid reported state' using errcode = '22023';
+      end if;
+      if p_activity_category not in ('none', 'coordination', 'research', 'planning', 'implementation',
+          'review', 'testing', 'security', 'release', 'operations', 'reporting', 'waiting_approval') then
+        raise exception 'invalid activity category' using errcode = '22023';
+      end if;
+      if p_observed_at > now() + interval '2 minutes' then
+        raise exception 'heartbeat timestamp is in the future' using errcode = '22023';
+      end if;
+
+      select a.tenant_ref into v_tenant
+      from core.user_active_organizations a
+      join core.organization_members m on m.user_id = a.user_id and m.tenant_ref = a.tenant_ref
+      join core.organizations o on o.tenant_ref = a.tenant_ref
+      where a.user_id = v_user and m.status = 'active' and o.status = 'active';
+      if v_tenant is null then raise exception 'active organization required' using errcode = '42501'; end if;
+
+      v_session_key := md5(v_user::text || ':' || p_session_ref);
+      v_agent_ref := 'codex-' || substr(v_session_key, 1, 24);
+      v_event_id := 'codex-' || substr(md5(p_session_ref || ':' || p_observed_at::text || ':' || p_reported_state), 1, 32);
+
+      delete from core.agent_identities i using core.ephemeral_agent_sessions s
+      where i.agent_ref = s.agent_ref and s.owner_user_id = v_user
+        and s.expires_at < now() - interval '24 hours';
+
+      insert into core.agent_identities(agent_ref, tenant_ref, display_name, role_title, public_enabled)
+      values (v_agent_ref, v_tenant, p_display_name, 'Local Codex session', true)
+      on conflict (agent_ref) do update set display_name = excluded.display_name, updated_at = now()
+      where core.agent_identities.tenant_ref = excluded.tenant_ref;
+
+      insert into core.ephemeral_agent_sessions(agent_ref, tenant_ref, owner_user_id, session_key,
+        expires_at, last_seen_at)
+      values (v_agent_ref, v_tenant, v_user, v_session_key, p_observed_at + interval '10 minutes', p_observed_at)
+      on conflict (owner_user_id, session_key) do update set
+        expires_at = excluded.expires_at, last_seen_at = excluded.last_seen_at
+      where core.ephemeral_agent_sessions.agent_ref = excluded.agent_ref
+        and core.ephemeral_agent_sessions.tenant_ref = excluded.tenant_ref;
+      if not found then raise exception 'session identity ownership mismatch' using errcode = '42501'; end if;
+
+      insert into core.agent_presence(agent_ref) values (v_agent_ref) on conflict (agent_ref) do nothing;
+      perform api.record_agent_heartbeat(v_agent_ref, v_event_id, p_reported_state,
+        p_activity_category, 'running', p_observed_at, null, null);
+      return (select to_jsonb(x) from api.public_agent_presence() x where x.agent_ref = v_agent_ref);
+    end $$;
+    alter function api.upsert_my_codex_session_agent(text,text,text,text,timestamptz) owner to supabase_admin;
+    revoke all on function api.upsert_my_codex_session_agent(text,text,text,text,timestamptz)
+      from public, anon, service_role;
+    grant execute on function api.upsert_my_codex_session_agent(text,text,text,text,timestamptz)
+      to authenticated;
+
+    create or replace function api.end_my_codex_session_agent(p_session_ref text)
+    returns jsonb language plpgsql volatile security definer set search_path = pg_catalog, pg_temp as $$
+    declare v_user uuid := api.current_user_id(); v_agent_ref text; v_event_id text; v_session_key text;
+    begin
+      if v_user is null then raise exception 'authentication required' using errcode = '28000'; end if;
+      v_session_key := md5(v_user::text || ':' || p_session_ref);
+      select s.agent_ref into v_agent_ref from core.ephemeral_agent_sessions s
+      where s.owner_user_id = v_user and s.session_key = v_session_key for update;
+      if v_agent_ref is null then return jsonb_build_object('ended', false); end if;
+      v_event_id := 'codex-end-' || substr(md5(p_session_ref || ':' || now()::text), 1, 28);
+      perform api.record_agent_heartbeat(v_agent_ref, v_event_id, 'offline', 'none', 'paused', now(), null, null);
+      delete from core.agent_identities where agent_ref = v_agent_ref;
+      return jsonb_build_object('ended', true, 'agentRef', v_agent_ref);
+    end $$;
+    alter function api.end_my_codex_session_agent(text) owner to supabase_admin;
+    revoke all on function api.end_my_codex_session_agent(text) from public, anon, service_role;
+    grant execute on function api.end_my_codex_session_agent(text) to authenticated;
+
+    create or replace function api.prune_expired_codex_session_agents()
+    returns integer language plpgsql volatile security definer set search_path = pg_catalog, pg_temp as $$
+    declare v_count integer;
+    begin
+      if api.current_user_id() is null then
+        raise exception 'authentication required' using errcode = '28000';
+      end if;
+      delete from core.agent_identities i using core.ephemeral_agent_sessions s
+      where i.agent_ref = s.agent_ref and s.expires_at <= now();
+      get diagnostics v_count = row_count;
+      return v_count;
+    end $$;
+    alter function api.prune_expired_codex_session_agents() owner to supabase_admin;
+    revoke all on function api.prune_expired_codex_session_agents() from public, anon, service_role;
+    grant execute on function api.prune_expired_codex_session_agents() to authenticated;
+
+    notify pgrst, 'reload schema';
+    commit;
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: supabase-codex-session-presence-v1
+  namespace: supabase-identity
+spec:
+  backoffLimit: 4
+  ttlSecondsAfterFinished: 604800
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      containers:
+        - name: migrate
+          image: docker.io/library/postgres@sha256:7c688148e5e156d0e86df7ba8ae5a05a2386aaec1e2ad8e6d11bdf10504b1fb7
+          command: [/bin/sh, -ceu]
+          args: ["psql -X -v ON_ERROR_STOP=1 -f /sql/migration.sql"]
+          env:
+            - {name: PGHOST, value: pg-re8ch-primary.pigsty-external.svc.cluster.local}
+            - {name: PGDATABASE, value: re8ch_identity}
+            - {name: PGUSER, valueFrom: {secretKeyRef: {name: supabase-identity-secrets, key: POSTGRES_USER_READ_WRITE}}}
+            - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: supabase-identity-secrets, key: POSTGRES_PASSWORD}}}
+          volumeMounts: [{name: sql, mountPath: /sql, readOnly: true}]
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+      volumes:
+        - {name: sql, configMap: {name: supabase-codex-session-presence-v1}}

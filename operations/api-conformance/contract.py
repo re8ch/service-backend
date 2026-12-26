@@ -13,6 +13,39 @@ SAFE_METHODS = frozenset({"get", "head", "options"})
 MUTATION_METHODS = frozenset({"post", "put", "patch", "delete"})
 SECRET_KEYS = ("authorization", "cookie", "token", "secret", "password", "private", "credential")
 MAX_REPORT_BYTES = 60 * 1024
+FAILURE_STAGES = frozenset({"initialization", "target_validation", "schema_fetch", "schema_digest",
+    "schema_validation", "operation_selection", "budget", "setup", "engine", "engine_report",
+    "reversal", "cleanup", "summary"})
+FAILURE_CLASSES = frozenset({"ContractError", "UncertainMutation", "HTTPError", "URLError", "TimeoutError",
+    "TimeoutExpired", "SSLError", "SSLCertVerificationError", "ConnectionError", "ConnectionResetError",
+    "ConnectionRefusedError", "JSONDecodeError", "UnicodeDecodeError", "ValueError", "KeyError",
+    "TypeError", "OSError", "FileNotFoundError", "PermissionError", "EngineExit", "IncompleteReport", "OtherError"})
+
+
+def failure_class(exc: Exception) -> str:
+    name = type(exc).__name__
+    return name if name in FAILURE_CLASSES else "OtherError"
+
+
+def project_failure_receipt(value: dict, expected_schema: str) -> dict:
+    """Only finite diagnostics; never exception text or evidence of case coverage."""
+    keys = {"version", "stage", "errorClass", "engineStarted", "reportAvailable",
+            "expectedSchemaSha256", "observedSchemaSha256"}
+    _require(isinstance(value, dict) and set(value) == keys and type(value.get("version")) is int and value["version"] == 1,
+             "invalid failure receipt")
+    _require(value["stage"] in FAILURE_STAGES and value["errorClass"] in FAILURE_CLASSES,
+             "invalid failure classification")
+    _require(type(value["engineStarted"]) is bool and type(value["reportAvailable"]) is bool and
+             (not value["reportAvailable"] or value["engineStarted"]), "invalid engine observation")
+    _require(not value["engineStarted"] or value["stage"] not in {"initialization", "target_validation",
+             "schema_fetch", "schema_digest", "schema_validation", "operation_selection", "budget", "setup"},
+             "pre-engine failure cannot claim engine execution")
+    _require(value["expectedSchemaSha256"] == expected_schema and
+             re.fullmatch(r"[a-f0-9]{64}", expected_schema) and
+             (value["observedSchemaSha256"] is None or
+              isinstance(value["observedSchemaSha256"], str) and
+              re.fullmatch(r"[a-f0-9]{64}", value["observedSchemaSha256"])), "invalid failure schema binding")
+    return {key: value[key] for key in sorted(keys)}
 
 
 class ContractError(ValueError):

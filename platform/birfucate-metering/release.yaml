@@ -33,6 +33,14 @@ spec:
       strategy: rollback
   rollback:
     cleanupOnFail: true
+  postRenderers:
+    - kustomize:
+        patches:
+          - target: {group: toolhive.stacklok.dev, version: v1beta1, kind: MCPServerEntry, name: re8ch-catalog-runtime-backend}
+            patch: |-
+              - op: replace
+                path: /spec/remoteUrl
+                value: https://catalog-runtime.service.re8ch.com/plugin/mcp
   values:
     image:
       repository: python
@@ -50,7 +58,7 @@ spec:
         nodeNames: [r640]
       tolerations:
         - {operator: Exists}
-      image: registry.re8ch.com/image/re8ch-ai-operations@sha256:efc3344c17f82b49c6d5c65376e51c02160acd9ea6aeac2b02c7c22d208b3fcd
+      image: registry.re8ch.com/image/re8ch-ai-operations@sha256:93fb60757de8f79ed503c46751d7a1074ec5688853b1c787e3cb1682265d6248
       tenantAPI:
         # Public ownership proof for the existing OpenAI Re8ch draft (not a credential).
         openAIAppsChallengeToken: "6n3O48vy3O89euYVrri4aHJMeUJ_vkofxLpzxv-6TTE"
@@ -62,6 +70,14 @@ spec:
         # the replicated in-cluster Auth Gateway instead of coupling every MCP
         # request directly to the single GoTrue Pod.
         platformSessionURL: http://re8ch-auth-gateway.auth.svc.cluster.local:8080/auth/v2/platform/session
+        # Public AppID and Secret object/key names are desired-state intent.
+        # Enable only after the approved secret broker has provisioned both keys.
+        doubaoAuth:
+          enabled: true
+          appID: db_app_9kIh7uE
+          credentialSecret: tenant-doubao-auth
+          appSecretKey: app-secret
+          tokenEncryptionKey: token-encryption-key
         invocationTokens:
           issuerURL: http://tenant-control-controller.tenant-infrastructure.svc/v1/invocation-tokens
           jwksURL: http://tenant-control-controller.tenant-infrastructure.svc/.well-known/invocation-jwks.json
@@ -70,12 +86,16 @@ spec:
           credentialKey: TENANT_CLAIM_SERVICE_TOKEN
       provider:
         enabled: true
-        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:efc3344c17f82b49c6d5c65376e51c02160acd9ea6aeac2b02c7c22d208b3fcd
+        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:93fb60757de8f79ed503c46751d7a1074ec5688853b1c787e3cb1682265d6248
         githubEnterpriseGovernance:
           enabled: true
         databaseBindings:
           - {tenantRef: re8ch, database: anysite, namespace: re8ch-anysite, secretName: anysite-db-credentials, secretUID: ecb4edf3-eb40-4b0e-ab28-7bf3dab490c4}
           - {tenantRef: re8ch, database: secretary, namespace: re8ch-secretary, secretName: secretary-db-credentials, secretUID: e31d554c-5cf8-4663-adcd-811849a31b3c}
+      postgresqlProvider:
+        enabled: true
+        image: registry.re8ch.com/image/re8ch-postgresql-provider@sha256:740dc318d8df8347ad73dffe198f4a33d26806132fed967b019f19b9e7171ab8
+        primaryHost: pg-re8ch-primary.pigsty-external.svc.cluster.local
       tenantReadinessPath: /readyz
       state:
         storageClassName: rbd-r640
@@ -243,6 +263,7 @@ spec:
             - {name: re8ch-ai-model-gateway, consumableRef: ai.model-gateway.v1, roleRef: operator, lifecycle: Active}
             - {name: re8ch-sandbox-runtime, consumableRef: sandbox.runtime.v1, roleRef: operator, lifecycle: Active}
             - {name: re8ch-stalwart, consumableRef: collaboration.stalwart.v1, roleRef: operator, lifecycle: Active}
+            - {name: re8ch-agent-rendering, consumableRef: application.agent-rendering.v1, roleRef: operator, lifecycle: Active}
           nativeAccess: true
         - name: tenant-ci
           displayName: Tenant Conformance Canary
@@ -290,6 +311,7 @@ spec:
       # transfers, scans, queries, samples, logs and PostgreSQL activity.
       serviceClasses:
         - application.ledger.v1
+        - application.agent-rendering.v1
         - database.postgresql.shared.v1
         - registry.harbor.v1
         - observability.grafana.v1
@@ -297,9 +319,9 @@ spec:
       # pg-identity and pg-billing are logical authorities backed by the same
       # long-lived pg-re8ch Pigsty service. Keeping both layers explicit makes
       # the dependency visible to AI queries without inventing extra clusters.
-      - {tenantRef: admin, resourceRef: "service://admin/pg-re8ch", serviceClass: database.postgresql.shared.v1, resourceType: database-authority, purpose: shared-postgresql, sourceRef: service-backend, dependencyRefs: [], availabilityQuery: 'max(kube_service_info{namespace="pigsty-external",service="pg-re8ch-primary"})'}
-      - {tenantRef: admin, resourceRef: "service://admin/pg-identity", serviceClass: database.postgresql.shared.v1, resourceType: logical-database, purpose: identity-database, sourceRef: identity-gitops, dependencyRefs: ["service://admin/pg-re8ch"], availabilityQuery: 'max(kube_service_info{namespace="pigsty-external",service="pg-re8ch-primary"})'}
-      - {tenantRef: admin, resourceRef: "service://admin/pg-billing", serviceClass: database.postgresql.shared.v1, resourceType: logical-database, purpose: billing-database, sourceRef: billing, dependencyRefs: ["service://admin/pg-re8ch"], availabilityQuery: 'max(kube_service_info{namespace="pigsty-external",service="pg-re8ch-primary"})'}
+      - {tenantRef: re8ch, resourceRef: "service://re8ch/pg-re8ch", serviceClass: database.postgresql.shared.v1, resourceType: database-authority, purpose: shared-postgresql, sourceRef: service-backend, dependencyRefs: [], availabilityQuery: 'max(kube_service_info{namespace="pigsty-external",service="pg-re8ch-primary"})'}
+      - {tenantRef: admin, resourceRef: "service://admin/pg-identity", serviceClass: database.postgresql.shared.v1, resourceType: logical-database, purpose: identity-database, sourceRef: identity-gitops, dependencyRefs: ["service://re8ch/pg-re8ch"], availabilityQuery: 'max(kube_service_info{namespace="pigsty-external",service="pg-re8ch-primary"})'}
+      - {tenantRef: admin, resourceRef: "service://admin/pg-billing", serviceClass: database.postgresql.shared.v1, resourceType: logical-database, purpose: billing-database, sourceRef: billing, dependencyRefs: ["service://re8ch/pg-re8ch"], availabilityQuery: 'max(kube_service_info{namespace="pigsty-external",service="pg-re8ch-primary"})'}
       - {tenantRef: admin, resourceRef: "service://admin/grafana", serviceClass: observability.grafana.v1, resourceType: observability-component, purpose: dashboards, sourceRef: observability-gitops, dependencyRefs: [], availabilityQuery: 'max(kube_deployment_status_replicas_available{namespace="observability-system",deployment="re8ch-grafana"})'}
       - {tenantRef: admin, resourceRef: "service://admin/kube-metrics", serviceClass: observability.grafana.v1, resourceType: observability-component, purpose: kubernetes-metrics, sourceRef: observability-gitops, dependencyRefs: [], availabilityQuery: 'max(kube_deployment_status_replicas_available{namespace="observability-system",deployment=~".*kube-state-metrics.*"})'}
       - {tenantRef: admin, resourceRef: "service://admin/harbor-registry", serviceClass: registry.harbor.v1, resourceType: registry-authority, purpose: image-registry, sourceRef: storage-gitops, dependencyRefs: [], availabilityQuery: 'max(up{job=~".*harbor.*"})'}

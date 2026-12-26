@@ -316,6 +316,18 @@
     "ref": "npm"
   },
   {
+    "module": "penrose",
+    "ref": "python"
+  },
+  {
+    "module": "penrose",
+    "ref": "helm"
+  },
+  {
+    "module": "penrose",
+    "ref": "kubectl"
+  },
+  {
     "module": "product-public-data",
     "ref": "git"
   },
@@ -334,10 +346,6 @@
   {
     "module": "service-backend",
     "ref": "git-worktree"
-  },
-  {
-    "module": "service-backend",
-    "ref": "flux"
   },
   {
     "module": "service-backend",

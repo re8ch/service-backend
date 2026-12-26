@@ -28,13 +28,12 @@ kind: ConfigMap
 metadata: {name: personal-access-mihomo, namespace: egress-fabric}
 data:
   config.yaml: |
+    # A direct publication endpoint must use the hosting node's own egress.
     allow-lan: false
     mode: rule
     log-level: warning
     external-controller: 127.0.0.1:9090
     secret: __CONTROLLER_SECRET__
-    proxies:
-      - {name: NODE-SMART-EGRESS, type: socks5, server: identity-egress.egress-fabric.svc.cluster.local, port: 17893, udp: true}
     listeners:
       - name: access-anytls
         type: anytls
@@ -45,7 +44,7 @@ data:
         certificate: /etc/mihomo/tls/tls.crt
         private-key:
           /etc/mihomo/tls/tls.key
-        proxy: NODE-SMART-EGRESS
+        proxy: DIRECT
       - name: access-hysteria2
         type: hysteria2
         listen: 0.0.0.0
@@ -57,8 +56,8 @@ data:
         certificate: /etc/mihomo/tls/tls.crt
         private-key:
           /etc/mihomo/tls/tls.key
-        proxy: NODE-SMART-EGRESS
-    rules: ["MATCH,NODE-SMART-EGRESS"]
+        proxy: DIRECT
+    rules: ["MATCH,DIRECT"]
 ---
 apiVersion: v1
 kind: ConfigMap

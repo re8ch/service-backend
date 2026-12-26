@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "profile": "initial-agent-runtime-metadata-read",
+  "namespace": "re8ch-default",
+  "roleName": "tenant-api-agent-runtime-read",
+  "roleUIDDigest": "sha256:28e30d7bbfc410a7dbb391d7981b1143dab0774d49fdef5d7275793cdeffb2c8",
+  "roleResourceVersionDigest": "sha256:bd7eebf122ede32ca950b7e6a55aa369fddf324280bda187dca28bd5c9723028",
+  "oldRules": [
+    {
+      "apiGroups": [
+        "tenancy.re8ch.com"
+      ],
+      "resources": [
+        "tenantserviceinstances"
+      ],
+      "resourceNames": [
+        "centurion-aurora",
+        "centurion-eclipse"
+      ],
+      "verbs": [
+        "get"
+      ]
+    }
+  ],
+  "newRules": [
+    {
+      "apiGroups": [
+        "tenancy.re8ch.com"
+      ],
+      "resources": [
+        "tenantserviceinstances"
+      ],
+      "resourceNames": [
+        "centurion-aurora",
+        "centurion-bioluminescence",
+        "centurion-blizzard",
+        "centurion-bloom",
+        "centurion-chinook",
+        "centurion-cyclone",
+        "centurion-downwelling",
+        "centurion-eclipse",
+        "centurion-ekman",
+        "centurion-erosion",
+        "centurion-faulting",
+        "centurion-folding",
+        "centurion-germination",
+        "centurion-halo",
+        "centurion-karstification",
+        "centurion-langmuir",
+        "centurion-lightning",
+        "centurion-maelstrom",
+        "centurion-magnetar",
+        "centurion-metamorphosis",
+        "centurion-migration",
+        "centurion-monsoon",
+        "centurion-mycorrhiza",
+        "centurion-neaptide",
+        "centurion-nebula",
+        "centurion-orogeny",
+        "centurion-phototropism",
+        "centurion-pollination",
+        "centurion-pulsar",
+        "centurion-quasar",
+        "centurion-rainbow",
+        "centurion-redshift",
+        "centurion-sedimentation",
+        "centurion-seiche",
+        "centurion-seismicity",
+        "centurion-solaris",
+        "centurion-springtide",
+        "centurion-subduction",
+        "centurion-succession",
+        "centurion-supernova",
+        "centurion-symbiosis",
+        "centurion-thermocline",
+        "centurion-thunderstorm",
+        "centurion-tsunami",
+        "centurion-uplift",
+        "centurion-upwelling",
+        "centurion-virga",
+        "centurion-volcanism",
+        "centurion-waterspout",
+        "centurion-zenith"
+      ],
+      "verbs": [
+        "get"
+      ]
+    }
+  ],
+  "bindingName": "tenant-api-agent-runtime-read",
+  "serviceAccount": {
+    "name": "tenant-api",
+    "namespace": "tenant-infrastructure"
+  },
+  "rosterNamesDigest": "sha256:1bb7f41a580b3abf0a903bf9e2c12938ecf4bab9e8249070907dff754d57c675"
+}

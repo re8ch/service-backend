@@ -105,3 +105,98 @@ def test_missing_or_malformed_keys_fail_closed(tmp_path, monkeypatch):
     with pytest.raises(issuer.AuthorityUnavailable): authority.issue(request())
     path.write_text(json.dumps({"currentKid": "none", "keys": []}))
     with pytest.raises(issuer.AuthorityUnavailable): authority.key_ring.jwks()
+
+
+def test_collaboration_passes_only_verified_identity_to_independent_authority(tmp_path, monkeypatch):
+    authority, _, _ = fixture(tmp_path, monkeypatch)
+    authority.collaboration_binding_authority_url = "collaboration"
+    previous = issuer._json_request
+    calls = []
+    ref = "collaboration://" + "a"*32
+    def remote(url, **kwargs):
+        if url != "collaboration": return previous(url, **kwargs)
+        calls.append(kwargs["body"])
+        return [{"binding_ref":ref,"tool_ref":"tool://publisher/search","active_org_ref":"consumer",
+                 "owner_org_ref":"publisher","provider_audience":"real-provider","allowed_scopes":["tools:invoke"],"max_ttl_seconds":20}]
+    monkeypatch.setattr(issuer, "_json_request", remote)
+    result = authority.issue(request(bindingRef=ref))
+    assert calls == [{"p_binding_ref":ref,"p_active_org_ref":"consumer",
+                      "p_verified_subject":"00000000-0000-0000-0000-000000000001",
+                      "p_tool_ref":"tool://publisher/search","p_requested_scopes":["tools:invoke"]}]
+    assert result["claims"]["aud"] == "real-provider" and result["expiresIn"] == 20
+    assert result["claims"]["sub"] != "caller-assertion"
+
+
+@pytest.mark.parametrize("subject", [None,"workload:aurora","not-a-uuid","00000000-0000-0000-0000-000000000000"])
+def test_invalid_gotrue_subject_cannot_reach_binding_authority(tmp_path, monkeypatch, subject):
+    authority, _, _ = fixture(tmp_path, monkeypatch)
+    def remote(url, **kwargs):
+        assert url == "user"
+        return {"id":subject}
+    monkeypatch.setattr(issuer,"_json_request",remote)
+    with pytest.raises(PermissionError): authority.issue(request())
+
+
+def test_collaboration_never_falls_back_to_generic_resolver(tmp_path, monkeypatch):
+    authority, _, _ = fixture(tmp_path, monkeypatch)
+    with pytest.raises(issuer.AuthorityUnavailable):
+        authority.issue(request(bindingRef="collaboration://"+"a"*32))
+
+
+@pytest.mark.parametrize("change", [{"binding_ref":"collaboration://"+"b"*32},
+                                   {"active_org_ref":"other"},{"tool_ref":"tool://other/mail"},
+                                   {"owner_org_ref":"*"},{"provider_audience":""},
+                                   {"allowed_scopes":["mail.read"]}])
+def test_collaboration_authority_mismatch_cannot_sign(tmp_path, monkeypatch, change):
+    authority, _, _ = fixture(tmp_path, monkeypatch)
+    authority.collaboration_binding_authority_url = "collaboration"
+    previous = issuer._json_request
+    ref = "collaboration://"+"a"*32
+    def remote(url, **kwargs):
+        if url != "collaboration": return previous(url, **kwargs)
+        row = {"binding_ref":ref,"tool_ref":"tool://publisher/search","active_org_ref":"consumer",
+               "owner_org_ref":"publisher","provider_audience":"mail-provider","allowed_scopes":["tools:invoke"]}
+        row.update(change)
+        return [row]
+    monkeypatch.setattr(issuer,"_json_request",remote)
+    with pytest.raises(PermissionError): authority.issue(request(bindingRef=ref))
+
+
+@pytest.mark.parametrize("url", ["", "http://billing/rpc/other", "http://billing/prefix/rpc/resolve_tool_invocation",
+                                 "http://billing/rpc/resolve_tool_invocation/", "http://billing/rpc/resolve_tool_invocation?x=1",
+                                 "http://billing/rpc/resolve_tool_invocation#x", "http://billing/rpc/resolve_tool_invocation?",
+                                 "http://billing/rpc/resolve_tool_invocation#", "file:///rpc/resolve_tool_invocation",
+                                 "http://user:secret@billing/rpc/resolve_tool_invocation"])
+def test_collaboration_rpc_derivation_rejects_ambiguous_server_config(url):
+    assert issuer.collaboration_authority_url(url) == ""
+
+
+def test_collaboration_rpc_derives_only_same_origin_exact_server_path():
+    assert issuer.collaboration_authority_url("http://billing:3000/rpc/resolve_tool_invocation") == "http://billing:3000/rpc/resolve_collaboration_invocation"
+    assert issuer.collaboration_authority_url("https://billing/rpc/resolve_tool_invocation") == "https://billing/rpc/resolve_collaboration_invocation"
+    assert issuer.collaboration_authority_url("invalid", "https://reviewed/rpc/resolve_collaboration_invocation") == "https://reviewed/rpc/resolve_collaboration_invocation"
+
+
+def test_catalog_binding_requires_exact_authority_row(tmp_path, monkeypatch):
+    authority, _, _ = fixture(tmp_path, monkeypatch)
+    binding = "toolbind_" + "4" * 32
+    original = issuer._json_request
+
+    def lookup(url, **kwargs):
+        if url != "binding":
+            return original(url, **kwargs)
+        assert kwargs["body"]["p_active_org_ref"] == "consumer"
+        return [{"binding_ref": binding, "tool_ref": "tool://publisher/search",
+                 "owner_org_ref": "publisher", "active_org_ref": "consumer",
+                 "provider_audience": "https://demo.service.re8ch.com",
+                 "allowed_scopes": ["tools:invoke"], "max_ttl_seconds": 300}]
+
+    monkeypatch.setattr(issuer, "_json_request", lookup)
+    claims = decode(authority.issue(request(bindingRef=binding))["accessToken"])[1]
+    assert claims["binding_ref"] == binding
+    with pytest.raises(PermissionError):
+        authority.issue(request(bindingRef="toolbind_" + "5" * 32))
+    with pytest.raises(ValueError):
+        authority.issue(request(toolRef=binding))
+    with pytest.raises(ValueError):
+        authority.issue(request(bindingRef=binding + "0"))

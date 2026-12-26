@@ -1,0 +1,22 @@
+# Fixed sandbox test identity. Delivery executor permissions remain unchanged.
+# Apply only through the reviewed platform-owned bounded bootstrap path.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: release-projection-consumer, namespace: api-conformance-runners}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: release-projection-consumer, namespace: api-conformance-runners}
+rules:
+- apiGroups: ['']
+  resources: [configmaps]
+  resourceNames: [api-conformance-runner-projection-contract, re8ch-release-state-api-conformance-runner-projection]
+  verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: release-projection-consumer, namespace: api-conformance-runners}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: release-projection-consumer}
+subjects:
+- {kind: ServiceAccount, name: release-projection-consumer, namespace: api-conformance-runners}

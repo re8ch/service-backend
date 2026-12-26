@@ -1,0 +1,173 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: supabase-agent-session-071-510a799d93
+  namespace: supabase-identity
+  annotations:
+    delivery.re8ch.com/source-ref: https://github.com/re8ch/cloud-functions/commit/c0e35d1227da357a10377a06499bf2cd0094a621
+    delivery.re8ch.com/sql-sha256: 510a799d93051db7b798c996e3a459999b06489956fb35d32eb9746db1a69425
+immutable: true
+data:
+  auth-owner.sql: "-- Apply as the GoTrue table owner before the identity-owner RPC upgrade.\nbegin;\ncreate or replace function\
+    \ auth.agent_first_login_eligible(p_user_id uuid,p_expected_email text,p_require_empty_password boolean)\nreturns boolean\
+    \ language sql stable security definer set search_path=pg_catalog,pg_temp as $$\n select exists(select 1 from auth.users\
+    \ u where u.id=p_user_id and u.deleted_at is null\n  and u.email=p_expected_email and u.email_confirmed_at is not null\n\
+    \  and case when p_require_empty_password then coalesce(u.encrypted_password,'')='' else true end\n  and u.last_sign_in_at\
+    \ is null\n  and not exists(select 1 from auth.sessions s where s.user_id=u.id)\n  and not exists(select 1 from auth.refresh_tokens\
+    \ r where r.user_id::text=u.id::text));\n$$;\nalter function auth.agent_first_login_eligible(uuid,text,boolean) owner\
+    \ to supabase_auth_admin;\nrevoke all on function auth.agent_first_login_eligible(uuid,text,boolean) from public,anon,authenticated,service_role;\n\
+    grant execute on function auth.agent_first_login_eligible(uuid,text,boolean) to supabase_admin;\ncommit;\n"
+  identity-owner.sql: "begin;\n-- Preserve initialized passwords; only normal GoTrue may create a user session.\ncreate or\
+    \ replace function api.platform_agent_session_bootstrap(p_action text,p_target jsonb,p_receipt jsonb default '{}'::jsonb)\n\
+    returns jsonb language plpgsql volatile security definer set search_path=pg_catalog,pg_temp as $$\ndeclare\n actor uuid:=api.current_user_id();\n\
+    \ target_user uuid; target_runtime uuid; normalized jsonb;\n row core.agent_session_bootstraps%rowtype;\n account auth.users%rowtype;\n\
+    \ hash text; output_ref text; login_method text:=coalesce(nullif(p_target->>'loginMethod',''),'password');\nbegin\n if\
+    \ not core.has_platform_session(actor) then raise exception 'platform session required' using errcode='42501';end if;\n\
+    \ if p_action is null or p_action not in ('plan','inspect','reserve','complete','fail','recovery','revoke','cancel') then\
+    \ raise exception 'invalid action' using errcode='22023';end if;\n target_user:=(p_target->>'userId')::uuid;target_runtime:=(p_target->>'runtimeUID')::uuid;\n\
+    \ if login_method not in ('password','one-time-link') or target_user is null or target_runtime is null or actor=target_user\
+    \ or (p_target->>'agentManaged') is distinct from 'true' or\n    coalesce(p_target->>'organizationRef','') !~ '^[a-z0-9]([-a-z0-9]{0,78}[a-z0-9])?$'\
+    \ or p_target->>'organizationRef'='admin' or\n    length(coalesce(p_target->>'providerSandboxId','')) not between 1 and\
+    \ 128 or\n    length(coalesce(p_target->>'idempotencyKey','')) not between 16 and 128 or\n    length(coalesce(p_target->>'expectedEmail',''))\
+    \ not between 3 and 254 then\n  raise exception 'exact managed identity required' using errcode='22023';\n end if;\n normalized:=jsonb_build_object('userId',target_user,'expectedEmail',p_target->>'expectedEmail',\n\
+    \ 'organizationRef',p_target->>'organizationRef','runtimeUID',target_runtime,\n 'providerSandboxId',p_target->>'providerSandboxId','agentManaged',true);\n\
+    \ if login_method='one-time-link' then normalized:=normalized||jsonb_build_object('loginMethod',login_method);end if;\n\
+    \ -- Serialize only this target. First-login checks are repeated when reserving;\n -- a failed or uncertain initialization\
+    \ never transitions back to planned.\n perform pg_advisory_xact_lock(hashtextextended(target_user::text,0));\n select\
+    \ * into account from auth.users where id=target_user and deleted_at is null;\n if not found or account.email<>p_target->>'expectedEmail'\
+    \ or account.email_confirmed_at is null then\n  raise exception 'identity unavailable or unconfirmed' using errcode='42501';\n\
+    \ end if;\n if exists(select 1 from core.organization_members where user_id=target_user and tenant_ref='admin' and status='active')\
+    \ or\n not exists(select 1 from core.organization_members where user_id=target_user and tenant_ref=p_target->>'organizationRef'\
+    \ and status='active') then\n  raise exception 'managed identity organization mismatch' using errcode='42501';\n end if;\n\
+    \ select * into row from core.agent_session_bootstraps where user_id=target_user for update;\n if row.user_id is not null\
+    \ and (row.target<>normalized or row.idempotency_key<>p_target->>'idempotencyKey' or row.actor_id<>actor) then\n  raise\
+    \ exception 'bootstrap already assigned' using errcode='23505';\n end if;\n if p_action='plan' then\n  if row.user_id\
+    \ is null then\n   if not auth.agent_first_login_eligible(target_user,p_target->>'expectedEmail',login_method='password')\
+    \ then\n    raise exception 'first-login initialization only' using errcode='42501';\n   end if;\n   hash:=encode(sha256(convert_to(normalized::text||':'||actor::text||':'||(p_target->>'idempotencyKey'),'UTF8')),'hex');\n\
+    \   insert into core.agent_session_bootstraps(user_id,target,actor_id,idempotency_key,plan_hash,state,expires_at)\n  \
+    \ values(target_user,normalized,actor,p_target->>'idempotencyKey',hash,'planned',now()+interval '1 hour') returning *\
+    \ into row;\n  end if;\n elsif row.user_id is null then\n  raise exception 'bootstrap plan required' using errcode='42501';\n\
+    \ elsif p_action='cancel' then\n  if row.state<>'planned' or (p_receipt->>'planHash') is distinct from row.plan_hash or\n\
+    \     not auth.agent_first_login_eligible(target_user,p_target->>'expectedEmail',login_method='password') then\n   raise\
+    \ exception 'only untouched preview may be cancelled' using errcode='42501';\n  end if;\n  insert into core.agent_session_bootstrap_events(user_id,actor_id,target,action)\
+    \ values(target_user,actor,normalized,'preview_cancelled');\n  delete from core.agent_session_bootstraps where user_id=target_user;\n\
+    \  row.state:='cancelled';\n elsif p_action='reserve' then\n  if (p_target->>'planHash') is distinct from row.plan_hash\
+    \ or row.expires_at<=now() then raise exception 'bootstrap plan changed or expired' using errcode='23505';end if;\n  if\
+    \ row.state='sealed' then null;\n  elsif row.state<>'planned' then raise exception 'bootstrap requires recovery' using\
+    \ errcode='23505';\n  elsif not auth.agent_first_login_eligible(target_user,p_target->>'expectedEmail',login_method='password')\
+    \ then\n   raise exception 'identity was already initialized' using errcode='42501';\n  else update core.agent_session_bootstraps\
+    \ set state='reserved',updated_at=now() where user_id=target_user returning * into row;\n  end if;\n elsif p_action='complete'\
+    \ then\n  output_ref:='credential://agent-session/'||target_runtime::text;\n  if row.state<>'reserved' or (p_receipt->>'state')\
+    \ is distinct from 'sealed' or (p_receipt->>'planHash') is distinct from row.plan_hash or\n     (p_receipt->>'custodyRef')\
+    \ is distinct from output_ref or (p_receipt->>'expiresAt')::timestamptz>row.expires_at or\n     (p_receipt->>'expiresAt')::timestamptz<=now()\
+    \ then raise exception 'invalid custody acknowledgement' using errcode='42501';end if;\n  update core.agent_session_bootstraps\
+    \ set state='sealed',custody_ref=output_ref,expires_at=(p_receipt->>'expiresAt')::timestamptz,updated_at=now() where user_id=target_user\
+    \ returning * into row;\n elsif p_action in ('fail','recovery','revoke','cancel') then\n  if row.state not in ('reserved','sealed','failed','recovery')\
+    \ then raise exception 'invalid terminal transition' using errcode='23505';end if;\n  update core.agent_session_bootstraps\
+    \ set state=case p_action when 'fail' then 'failed' when 'revoke' then 'revoked' else 'recovery' end,updated_at=now()\
+    \ where user_id=target_user returning * into row;\n end if;\n if row.expires_at<=now() and p_action='plan' then raise\
+    \ exception 'bootstrap expired' using errcode='23505';end if;\n return jsonb_build_object('state',row.state,'planHash',row.plan_hash,'custodyRef',coalesce(row.custody_ref,'credential://agent-session/'||target_runtime::text),'expiresAt',row.expires_at);\n\
+    end $$;\nalter function api.platform_agent_session_bootstrap(text,jsonb,jsonb) owner to supabase_admin;\nrevoke all on\
+    \ function api.platform_agent_session_bootstrap(text,jsonb,jsonb) from public,anon,service_role;\ngrant execute on function\
+    \ api.platform_agent_session_bootstrap(text,jsonb,jsonb) to authenticated;\nnotify pgrst,'reload schema';\ncommit;\n"
+  readback.sql: "do $$ begin\n if current_database()<>'re8ch_identity' then raise exception 'wrong database authority';end\
+    \ if;\n if (select pg_get_userbyid(proowner) from pg_proc where oid='auth.agent_first_login_eligible(uuid,text,boolean)'::regprocedure)<>'supabase_auth_admin'\
+    \ then raise exception 'wrong eligibility owner';end if;\n if (select pg_get_userbyid(proowner) from pg_proc where oid='api.platform_agent_session_bootstrap(text,jsonb,jsonb)'::regprocedure)<>'supabase_admin'\
+    \ then raise exception 'wrong bootstrap owner';end if;\n if position('one-time-link' in pg_get_functiondef('api.platform_agent_session_bootstrap(text,jsonb,jsonb)'::regprocedure))=0\
+    \ then raise exception 'one-time method unavailable';end if;\n if has_function_privilege('authenticated','auth.agent_first_login_eligible(uuid,text,boolean)','EXECUTE')\
+    \ then raise exception 'eligibility leaked to API callers';end if;\n if exists(select 1 from information_schema.columns\
+    \ where table_schema='core' and table_name in ('agent_session_bootstraps','agent_session_bootstrap_events') and column_name\
+    \ ~ '(password|token|secret)') then raise exception 'credential column in metadata ledger';end if;\nend $$;\nselect jsonb_build_object('database',current_database(),'eligibilityOwner',(select\
+    \ pg_get_userbyid(proowner) from pg_proc where oid='auth.agent_first_login_eligible(uuid,text,boolean)'::regprocedure),'bootstrapOwner',(select\
+    \ pg_get_userbyid(proowner) from pg_proc where oid='api.platform_agent_session_bootstrap(text,jsonb,jsonb)'::regprocedure),'oneTimeMethodEnabled',true,'credentialColumns',0)\
+    \ as one_time_bootstrap_readback;\n"
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: supabase-agent-session-071-510a799d93
+  namespace: supabase-identity
+  annotations:
+    delivery.re8ch.com/source-ref: https://github.com/re8ch/cloud-functions/commit/c0e35d1227da357a10377a06499bf2cd0094a621
+    delivery.re8ch.com/sql-sha256: 510a799d93051db7b798c996e3a459999b06489956fb35d32eb9746db1a69425
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 604800
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      tolerations:
+      - key: dedicated
+        operator: Equal
+        value: pg-re8ch
+        effect: NoSchedule
+      initContainers:
+      - name: auth-owner
+        image: docker.io/library/postgres@sha256:7c688148e5e156d0e86df7ba8ae5a05a2386aaec1e2ad8e6d11bdf10504b1fb7
+        command:
+        - /bin/sh
+        - -ceu
+        args:
+        - test "$(psql -X -A -t -v ON_ERROR_STOP=1 "$GOTRUE_DB_DATABASE_URL" -c "SELECT current_database()='re8ch_identity'
+          AND current_user='supabase_auth_admin'")" = t; psql -X -v ON_ERROR_STOP=1 "$GOTRUE_DB_DATABASE_URL" -f /sql/auth-owner.sql
+        env:
+        - name: GOTRUE_DB_DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: supabase-identity-secrets
+              key: GOTRUE_DB_DATABASE_URL
+        volumeMounts:
+        - name: sql
+          mountPath: /sql
+          readOnly: true
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            cpu: 250m
+            memory: 128Mi
+      containers:
+      - name: identity-owner
+        image: docker.io/library/postgres@sha256:7c688148e5e156d0e86df7ba8ae5a05a2386aaec1e2ad8e6d11bdf10504b1fb7
+        command:
+        - /bin/sh
+        - -ceu
+        args:
+        - test "$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT current_database()='re8ch_identity' AND current_user='supabase_admin'
+          AND to_regclass('core.agent_session_bootstraps') IS NOT NULL")" = t; psql -X -v ON_ERROR_STOP=1 -f /sql/identity-owner.sql;
+          psql -X -v ON_ERROR_STOP=1 -f /sql/readback.sql
+        env:
+        - name: PGHOST
+          value: pg-re8ch-primary.pigsty-external.svc.cluster.local
+        - name: PGDATABASE
+          value: re8ch_identity
+        - name: PGUSER
+          valueFrom:
+            secretKeyRef:
+              name: supabase-identity-secrets
+              key: POSTGRES_USER_READ_WRITE
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: supabase-identity-secrets
+              key: POSTGRES_PASSWORD
+        volumeMounts:
+        - name: sql
+          mountPath: /sql
+          readOnly: true
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            cpu: 250m
+            memory: 128Mi
+      volumes:
+      - name: sql
+        configMap:
+          name: supabase-agent-session-071-510a799d93
+  activeDeadlineSeconds: 180

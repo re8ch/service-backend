@@ -1,0 +1,99 @@
+name: Agent Town native Issue materialization
+
+on:
+  workflow_dispatch:
+    inputs:
+      task_ref:
+        description: Immutable external planner task reference
+        required: true
+        type: string
+      agent_ref:
+        description: Agent Directory reference, for example centurion-quasar
+        required: true
+        type: string
+      title:
+        description: Issue outcome title
+        required: true
+        type: string
+      body:
+        description: Reviewed task body
+        required: true
+        type: string
+      source_url:
+        description: Optional GitHub source URL
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: agent-town-issue-${{ inputs.task_ref }}
+  cancel-in-progress: false
+
+jobs:
+  materialize:
+    runs-on:
+      group: RE8CH Self-Hosted
+      labels: re8ch-self-hosted-ephemeral
+    timeout-minutes: 5
+    container:
+      image: python:3.13-bookworm@sha256:ee1a30c36c5cf43df939eb664489fb167e1bbe07cd884ea694054f6aff4dd9d9
+    steps:
+      - name: Mint bounded Collaboration App token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        with:
+          app-id: ${{ vars.RE8CH_ENTERPRISE_COLLABORATION_APP_ID }}
+          private-key: ${{ secrets.RE8CH_ENTERPRISE_COLLABORATION_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: service-backend
+          permission-issues: write
+      - name: Create idempotent App-owned Issue
+        id: issue
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          TASK_REF: ${{ inputs.task_ref }}
+          AGENT_REF: ${{ inputs.agent_ref }}
+          TASK_TITLE: ${{ inputs.title }}
+          TASK_BODY: ${{ inputs.body }}
+          SOURCE_URL: ${{ inputs.source_url }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const taskRef = process.env.TASK_REF;
+            const agentRef = process.env.AGENT_REF;
+            const title = process.env.TASK_TITLE.trim();
+            const body = process.env.TASK_BODY.trim();
+            const sourceUrl = process.env.SOURCE_URL;
+            if (!/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/.test(agentRef)) throw new Error("invalid agent reference");
+            if (!taskRef || taskRef.length > 160 || taskRef.includes("\n") || taskRef.includes("-->")) throw new Error("invalid task reference");
+            if (!title || title.length > 200) throw new Error("invalid title");
+            if (sourceUrl && !sourceUrl.startsWith("https://github.com/")) throw new Error("invalid source URL");
+            const marker = `<!-- agent-town-task-ref:${taskRef} -->`;
+            const q = `repo:${context.repo.owner}/${context.repo.repo} is:issue in:body "${marker}"`;
+            const found = await github.rest.search.issuesAndPullRequests({q, per_page: 1});
+            let issue = found.data.items.find(item => (item.body || "").includes(marker));
+            let created = false;
+            if (!issue) {
+              const signature = [marker, "", body, "", "---", `Agent: \`${agentRef}\``, `Task reference: \`${taskRef}\``, `Source: ${sourceUrl || "GitHub-native planner"}`, "Identity: `re8ch-enterprise-collaboration[bot]`"].join("\n");
+              const result = await github.rest.issues.create({...context.repo, title: `[${agentRef}] ${title}`, body: signature, labels: ["agent-town"]});
+              issue = result.data;
+              created = true;
+            }
+            core.setOutput("issue_url", issue.html_url);
+            core.setOutput("issue_number", issue.number);
+            core.setOutput("created", String(created));
+      - name: Publish identity evidence
+        env:
+          ISSUE_URL: ${{ steps.issue.outputs.issue_url }}
+          CREATED: ${{ steps.issue.outputs.created }}
+          AGENT_REF: ${{ inputs.agent_ref }}
+        run: |
+          {
+            echo "## Agent Town GitHub-native intake"
+            echo
+            echo "- Issue: ${ISSUE_URL}"
+            echo "- Created: ${CREATED}"
+            echo "- Agent: \`${AGENT_REF}\`"
+            echo "- GitHub identity: \`re8ch-enterprise-collaboration[bot]\`"
+          } >> "$GITHUB_STEP_SUMMARY"

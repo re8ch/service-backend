@@ -1,0 +1,65 @@
+name: platform-root-publisher-receipt
+on:
+  workflow_run:
+    workflows: [platform-root-bootstrap]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      publisher_run:
+        description: Completed successful fixed-profile publisher run with structured evidence
+        required: true
+        type: string
+permissions: {contents: read}
+jobs:
+  attest:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && contains(fromJSON('["platform-root-bootstrap / initial-pillars-identity","platform-root-bootstrap / initial-receipt-namespace","platform-root-bootstrap / initial-receipt-writer","platform-root-bootstrap / initial-invocation-rest-access","platform-root-bootstrap / initial-catalog-approval-access","platform-root-bootstrap / initial-catalog-invocation-access","platform-root-bootstrap / initial-customer-catalog-access","platform-root-bootstrap / initial-catalog-image-guard","platform-root-bootstrap / initial-catalog-image-guard-r5","platform-root-bootstrap / initial-catalog-group-retire-r2","platform-root-bootstrap / initial-catalog-group-restore","platform-root-bootstrap / initial-catalog-native-mcp-access","platform-root-bootstrap / initial-eighti-catalog-supplier-access","platform-root-bootstrap / initial-certificate-placement","platform-root-bootstrap / initial-invocation-certificate","platform-root-bootstrap / initial-eighti-plugin-route","platform-root-bootstrap / initial-eighti-receipts","platform-root-bootstrap / initial-eighti-invocation-tls","platform-root-bootstrap / initial-eighti-openapi-access","platform-root-bootstrap / initial-eighti-metered-access","platform-root-bootstrap / initial-eighti-resolver-access","platform-root-bootstrap / initial-harbor-dispatch-access","platform-root-bootstrap / initial-harbor-session-access","platform-root-bootstrap / initial-harbor-review-access","platform-root-bootstrap / initial-harbor-membership-access","platform-root-bootstrap / initial-eighti-publish-access", "platform-root-bootstrap / initial-eighti-install-input", "platform-root-bootstrap / initial-eighti-inbox-v1-access", "platform-root-bootstrap / initial-eighti-install-v2-access", "platform-root-bootstrap / initial-eighti-install-access", "platform-root-bootstrap / initial-receiver-membership", "platform-root-bootstrap / initial-billing-provider-access", "platform-root-bootstrap / initial-agent-channel-access", "platform-root-bootstrap / initial-oauth-client-repair","platform-root-bootstrap / initial-workload-executor-access","platform-root-bootstrap / initial-workload-images-access","platform-root-bootstrap / initial-personal-network","platform-root-bootstrap / initial-personal-database","platform-root-bootstrap / initial-centurion-owner-access","platform-root-bootstrap / initial-centurion-retire-access","platform-root-bootstrap / initial-agent-enrollment-access","platform-root-bootstrap / initial-node-device-access","platform-root-bootstrap / initial-sign-in-feedback-access","platform-root-bootstrap / initial-resource-tree-access","platform-root-bootstrap / initial-siren-payment-guard", "platform-root-bootstrap / initial-siren-payment-targets","platform-root-bootstrap / initial-siren-writer-space","platform-root-bootstrap / initial-siren-writer-account","platform-root-bootstrap / initial-source-custody-space","platform-root-bootstrap / initial-source-custody-access","platform-root-bootstrap / initial-source-broker-access","platform-root-bootstrap / initial-source-entry-access","platform-root-bootstrap / initial-public-exposure-access","platform-root-bootstrap / initial-input-auth-egress","platform-root-bootstrap / initial-siren-provider", "platform-root-bootstrap / initial-nuclio-observer","platform-root-bootstrap / initial-input-grant-access","platform-root-bootstrap / initial-siren-preflight-access","platform-root-bootstrap / initial-agent-key-access","platform-root-bootstrap / initial-tenant-agent-migrations","platform-root-bootstrap / initial-centurion-r640","platform-root-bootstrap / initial-centurion-image", "platform-root-bootstrap / initial-centurion-proxy", "platform-root-bootstrap / initial-centurion-rpc","platform-root-bootstrap / initial-penrose-source-r2", "platform-root-bootstrap / initial-siren-score", "platform-root-bootstrap / initial-siren-placement", "platform-root-bootstrap / initial-siren-proof-v2", "platform-root-bootstrap / initial-siren-retire-score", "platform-root-bootstrap / initial-siren-retire-capacity", "platform-root-bootstrap / initial-siren-controller-source", "platform-root-bootstrap / initial-siren-proof", "platform-root-bootstrap / initial-siren-capacity", "platform-root-bootstrap / initial-siren-admit","platform-root-bootstrap / initial-tenant-workload-account","platform-root-bootstrap / initial-eclipse-access","platform-root-bootstrap / initial-reader-certificate","platform-root-bootstrap / initial-reader-storage","platform-root-bootstrap / initial-reader-seed","platform-root-bootstrap / initial-siren-settlement","platform-root-bootstrap / initial-reader-runtime","platform-root-bootstrap / initial-eclipse-create","platform-root-bootstrap / initial-installation-reviewer","platform-root-bootstrap / initial-identity-supplier-transfer", "platform-root-bootstrap / initial-penrose-authentication","platform-root-bootstrap / initial-journal-install","platform-root-bootstrap / initial-projection-consumer","platform-root-bootstrap / initial-projection-controller","platform-root-bootstrap / initial-broker-network","platform-root-bootstrap / initial-conformance-crd-handoff","platform-root-bootstrap / initial-identity-cli-access","platform-root-bootstrap / initial-user-hub-access","platform-root-bootstrap / initial-agent-town-codex-access","platform-root-bootstrap / initial-cube-egress-maintenance-access","platform-root-bootstrap / initial-authentication-config-handoff","platform-root-bootstrap / initial-agent-town-immutable-oidc-subject","platform-root-bootstrap / initial-agent-custody-route-access","platform-root-bootstrap / initial-tenant-api-cube-access","platform-root-bootstrap / initial-cube-network-activation-access","platform-root-bootstrap / initial-network-customer-artifact","platform-root-bootstrap / initial-tenant-api-aurora-key-read","platform-root-bootstrap / initial-agent-runtime-metadata-read","platform-root-bootstrap / initial-agent-town-egress-access","platform-root-bootstrap / initial-cube-network-activation-r2-access","platform-root-bootstrap / initial-cube-network-activation-r3-access","platform-root-bootstrap / initial-agent-town-pump-custody-access","platform-root-bootstrap / initial-agent-town-pump-api-egress","platform-root-bootstrap / initial-agent-event-route-state","platform-root-bootstrap / initial-independent-runtime-projection-access","platform-root-bootstrap / initial-independent-runtime-custody-access","platform-root-bootstrap / initial-independent-runtime-inventory","platform-root-bootstrap / initial-receiver-inventory","platform-root-bootstrap / initial-receiver-service","platform-root-bootstrap / initial-receiver-broker","platform-root-bootstrap / initial-receiver-cube","platform-root-bootstrap / initial-receiver-runtime"]'), github.event.workflow_run.display_title)))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {contents: read, actions: read, packages: write, id-token: write}
+    concurrency:
+      group: platform-root-receipt-${{ github.event.workflow_run.id || inputs.publisher_run }}
+      cancel-in-progress: false
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62
+    - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    - id: select
+      name: Authenticate the completed publisher and select its exact evidence
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        PUBLISHER_RUN: ${{ github.event.workflow_run.id || inputs.publisher_run }}
+      run: |
+        set -euo pipefail
+        python operations/releases/publisher_receipt.py select --run "$PUBLISHER_RUN" \
+          --output "$RUNNER_TEMP/publisher-run.json" >> "$GITHUB_OUTPUT"
+        echo "run=$PUBLISHER_RUN" >> "$GITHUB_OUTPUT"
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: ${{ steps.select.outputs.artifact }}
+        path: ${{ runner.temp }}/publication
+        repository: re8ch/service-backend
+        run-id: ${{ steps.select.outputs.run }}
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+    - name: Bind original signed subject to the completed run, then attest
+      run: |
+        set -euo pipefail
+        python operations/releases/publisher_receipt.py predicate --run-file "$RUNNER_TEMP/publisher-run.json" \
+          --evidence "$RUNNER_TEMP/publication" --output "$RUNNER_TEMP/predicate.json"
+        profile="$(jq -r .profile "$RUNNER_TEMP/predicate.json")"
+        digest="$(jq -r .artifactDigest "$RUNNER_TEMP/predicate.json")"
+        revision="$(jq -r .sourceRevision "$RUNNER_TEMP/predicate.json")"
+        subject="ghcr.io/re8ch/service-backend-release/platform-root-$profile@$digest"
+        cosign verify --certificate-identity \
+          'https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main' \
+          --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+          --certificate-github-workflow-sha "$revision" "$subject" >/dev/null
+        cosign attest --yes --type 'https://re8ch.com/attestations/platform-root-publisher-result/v1' \
+          --predicate "$RUNNER_TEMP/predicate.json" "$subject"

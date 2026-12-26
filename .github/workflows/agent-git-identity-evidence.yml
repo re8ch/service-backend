@@ -1,0 +1,94 @@
+name: Agent Git identity evidence
+
+on:
+  workflow_dispatch:
+    inputs:
+      agent_ref:
+        description: Agent Directory reference
+        required: true
+        default: centurion-aurora
+      issue:
+        description: Issue closed by the evidence PR
+        required: true
+        default: "4096"
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.13"
+      - uses: ./.github/actions/setup-native-yaml
+      - name: Resolve reviewed Agent identity
+        id: identity
+        env:
+          AGENT_REF: ${{ inputs.agent_ref }}
+        run: |
+          python - <<'PY'
+          import os, pathlib, yaml
+          path = pathlib.Path('operations/migrations/github-first-control-plane/github-app-registrations/agent-git-identity.yaml')
+          agents = yaml.safe_load(path.read_text())['spec']['agents']
+          agent = next((item for item in agents if item['agentRef'] == os.environ['AGENT_REF']), None)
+          if not agent or not agent.get('gitEmail'):
+              raise SystemExit('Agent requires a reviewed gitEmail read back from Stalwart')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              print(f"name={agent['gitName']}", file=output)
+              print(f"email={agent['gitEmail']}", file=output)
+          PY
+      - name: Mint Enterprise Delivery App token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        with:
+          app-id: ${{ vars.RE8CH_ENTERPRISE_DELIVERY_APP_ID }}
+          private-key: ${{ secrets.RE8CH_ENTERPRISE_DELIVERY_APP_PRIVATE_KEY }}
+          owner: re8ch
+          repositories: service-backend
+      - name: Create GitHub-signed Agent commit and App-authored PR
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          AGENT_REF: ${{ inputs.agent_ref }}
+          GIT_NAME: ${{ steps.identity.outputs.name }}
+          GIT_EMAIL: ${{ steps.identity.outputs.email }}
+          ISSUE: ${{ inputs.issue }}
+        run: |
+          set -euo pipefail
+          head_oid="$(gh api repos/re8ch/service-backend/git/ref/heads/main --jq .object.sha)"
+          branch="evidence/${AGENT_REF}-git-identity-${GITHUB_RUN_ID}"
+          gh api --method POST repos/re8ch/service-backend/git/refs \
+            -f ref="refs/heads/${branch}" -f sha="${head_oid}" >/dev/null
+          evidence="$(jq -n \
+            --arg agentRef "$AGENT_REF" \
+            --arg gitName "$GIT_NAME" \
+            --arg gitEmail "$GIT_EMAIL" \
+            --arg appSlug re8ch-enterprise-delivery \
+            --arg installationId "${{ vars.RE8CH_ENTERPRISE_DELIVERY_INSTALLATION_ID }}" \
+            --arg runId "$GITHUB_RUN_ID" \
+            --arg observedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{agentRef:$agentRef,gitName:$gitName,gitEmail:$gitEmail,appSlug:$appSlug,installationId:$installationId,workflowRunId:$runId,observedAt:$observedAt}')"
+          contents="$(printf '%s\n' "$evidence" | base64 -w0)"
+          variables="$(jq -n \
+            --arg repositoryNameWithOwner "$GITHUB_REPOSITORY" \
+            --arg branchName "$branch" \
+            --arg expectedHeadOid "$head_oid" \
+            --arg headline "test(agent-identity): prove ${AGENT_REF} commit metadata" \
+            --arg body "Issue #${ISSUE}; pushed and opened by the Enterprise Delivery App." \
+            --arg name "$GIT_NAME" \
+            --arg email "$GIT_EMAIL" \
+            --arg path "operations/migrations/github-first-control-plane/github-app-registrations/evidence/${AGENT_REF}-${GITHUB_RUN_ID}.json" \
+            --arg contents "$contents" \
+            '{input:{branch:{repositoryNameWithOwner:$repositoryNameWithOwner,branchName:$branchName},message:{headline:$headline,body:$body},expectedHeadOid:$expectedHeadOid,author:{name:$name,email:$email},fileChanges:{additions:[{path:$path,contents:$contents}]}}}')"
+          # GraphQL variables are literal dollar-prefixed names.
+          # shellcheck disable=SC2016
+          result="$(gh api graphql -f query='mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid url } } }' -f variables="$variables")"
+          commit_oid="$(jq -r .data.createCommitOnBranch.commit.oid <<<"$result")"
+          pr_url="$(gh pr create --repo "$GITHUB_REPOSITORY" --head "$branch" --base main \
+            --title "Prove ${AGENT_REF} Git commit identity" \
+            --body "Closes #${ISSUE}\n\nGit author/committer: ${GIT_NAME} <${GIT_EMAIL}>. Ref and PR mutations use the Enterprise-owned Delivery App installation. Commit: ${commit_oid}.")"
+          printf 'commit=%s\npr=%s\n' "$commit_oid" "$pr_url" >>"$GITHUB_STEP_SUMMARY"

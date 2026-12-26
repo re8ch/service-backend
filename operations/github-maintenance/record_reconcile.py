@@ -117,6 +117,10 @@ def record_observation(
     project_owner: str,
     project_number: int,
 ) -> None:
+    policy = json.loads(Path(__file__).with_name("gitops-reconcile-recording.json").read_text())
+    if any(source_repository in {source["repository"], *source.get("aliases", [])}
+           for source in policy.get("externalStatus", [])):
+        return
     destination = route(state)
     record_wiki(wiki_repository, source_repository, dedupe_key, body)
     if destination == "wiki":

@@ -1,0 +1,63 @@
+openapi: 3.1.0
+info:
+  title: BiziOps ordinary Agent session enrollment
+  version: 1.0.0
+servers:
+  - url: https://api.re8ch.com
+paths:
+  /auth/v2/agent-session/bootstrap:
+    post:
+      operationId: platform_agent_session_bootstrap
+      description: Human platform administrator approval for an ordinary managed Agent. Preview with apply false. Submit the identical target and key with the reviewed planHash to apply. Revoke with apply false.
+      security:
+        - userHub: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [userId, expectedEmail, organizationRef, runtimeUID, providerSandboxId, loginMethod, agentManaged, apply, idempotencyKey]
+              properties:
+                userId: {type: string, format: uuid}
+                expectedEmail: {type: string, format: email, maxLength: 254}
+                organizationRef: {type: string, const: re8ch}
+                runtimeUID: {type: string, format: uuid}
+                providerSandboxId: {type: string, minLength: 1, maxLength: 128}
+                loginMethod: {type: string, const: one-time-link}
+                agentManaged: {type: boolean, const: true}
+                action: {type: string, enum: ['', renew, revoke]}
+                apply: {type: boolean}
+                idempotencyKey: {type: string, minLength: 16, maxLength: 128}
+                planHash: {type: string, pattern: '^[a-f0-9]{64}$'}
+              if:
+                properties:
+                  apply: {const: true}
+              then:
+                required: [planHash]
+                properties:
+                  action: {enum: ['', renew]}
+      responses:
+        '200':
+          description: Session receipt without credential material
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [state, planHash, custodyRef, expiresAt]
+                properties:
+                  state: {enum: [planned, sealed, revoked]}
+                  planHash: {type: string}
+                  custodyRef: {type: string}
+                  expiresAt: {type: string, format: date-time}
+                  revision: {type: string}
+                  previousRevision: {type: string}
+                  previousPlanHash: {type: string}
+                  previousExpiresAt: {type: string, format: date-time}
+        default:
+          description: Authentication, approval or custody failed
+components:
+  securitySchemes:
+    userHub: {type: http, scheme: bearer}

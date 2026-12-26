@@ -31,7 +31,8 @@ class GoTrueOAuthTests(unittest.TestCase):
             self.assertTrue(self.app.owned_by({"subject": "hliu74"}, "hliu74"))
             request = open_url.call_args.args[0]
             self.assertEqual(request.get_header("Authorization"), "Bearer gotrue-token")
-            self.assertTrue(request.full_url.endswith("/auth/v1/user"))
+            self.assertEqual(request.full_url,
+                             "http://supabase-identity-auth.supabase-identity.svc.cluster.local:9999/user")
 
     def test_email_or_unlinked_github_identity_cannot_claim_membership(self):
         token = self.app.seal({"access_token": "gotrue-token"}, "session")

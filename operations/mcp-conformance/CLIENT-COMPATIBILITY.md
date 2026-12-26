@@ -8,7 +8,7 @@ protected resource; do not reuse an access token across resources.
 | Cloud Platform | `https://tools.service.re8ch.com/cloud/mcp` |
 | Cluster Infra | `https://tools.service.re8ch.com/infra/mcp` |
 | Agent Orchestra | `https://tools.service.re8ch.com/orchestra/mcp` |
-| Tenant | `https://tools.service.re8ch.com/tenant/mcp` |
+| Tenant | `https://tools.service.re8ch.com/tenant-native/mcp` |
 
 All clients should discover the resource's OAuth metadata from the MCP
 challenge, use authorization code with PKCE S256, and request a token for the
@@ -55,7 +55,7 @@ In WorkBuddy, open Connectors → Custom connectors → Add MCP and merge this
 entry into `mcpServers`, then save, trust the server and select Connect:
 
 ```json
-{"re8ch-tenant": {"type": "streamableHttp", "url": "https://tools.service.re8ch.com/tenant/mcp"}}
+{"re8ch-tenant": {"type": "streamableHttp", "url": "https://tools.service.re8ch.com/tenant-native/mcp"}}
 ```
 
 WorkBuddy uses RFC 8414 discovery at

@@ -1,0 +1,144 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-state-agent-runtime-exact-centurion
+  namespace: re8ch-centurion
+  labels:
+    delivery.re8ch.com/state: accepted
+    delivery.re8ch.com/authority-domain: agent-runtime
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-runtime-exact-centurion
+  namespace: re8ch-centurion
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - statefulsets
+  resourceNames:
+  - centurion-aurora
+  - centurion-eclipse
+  - centurion-magnetar
+  - centurion-nebula
+  - centurion-pulsar
+  - centurion-quasar
+  - centurion-redshift
+  - centurion-solaris
+  - centurion-supernova
+  - centurion-zenith
+  verbs:
+  - get
+  - patch
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-agent-runtime-exact-centurion
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - secrets
+  resourceNames:
+  - centurion-aurora-login
+  - centurion-eclipse-login
+  - centurion-magnetar-login
+  - centurion-nebula-login
+  - centurion-pulsar-login
+  - centurion-quasar-login
+  - centurion-redshift-login
+  - centurion-solaris-login
+  - centurion-supernova-login
+  - centurion-zenith-login
+  verbs:
+  - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-runtime-exact-centurion
+  namespace: re8ch-centurion
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agent-runtime-exact-centurion
+subjects:
+- kind: Group
+  apiGroup: rbac.authorization.k8s.io
+  name: re8ch:release-executor:agent-runtime
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: centurion-aurora-login
+  namespace: re8ch-centurion
+type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: centurion-eclipse-login
+  namespace: re8ch-centurion
+type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: centurion-magnetar-login
+  namespace: re8ch-centurion
+type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: centurion-nebula-login
+  namespace: re8ch-centurion
+type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: centurion-pulsar-login
+  namespace: re8ch-centurion
+type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: centurion-quasar-login
+  namespace: re8ch-centurion
+type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: centurion-redshift-login
+  namespace: re8ch-centurion
+type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: centurion-solaris-login
+  namespace: re8ch-centurion
+type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: centurion-supernova-login
+  namespace: re8ch-centurion
+type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: centurion-zenith-login
+  namespace: re8ch-centurion
+type: Opaque

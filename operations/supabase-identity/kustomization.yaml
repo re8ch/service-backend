@@ -12,6 +12,7 @@ resources:
 - oauth-clients-access-subscription.yaml
 - oauth-clients-catalog.yaml
 - oauth-clients-tenant-mcp.yaml
+- oauth-clients-toolhive.yaml
 - oauth-clients-stalwart.yaml
 - oauth-application-runtime.yaml
 - open-oauth-route.yaml
@@ -25,3 +26,10 @@ resources:
 - identity-data-routes.yaml
 - identity-rest-ro.yaml
 - ledger-service-catalog.yaml
+- agent-town-presence.yaml
+- codex-session-presence.yaml
+- agent-activity-ledger.yaml
+- agent-federation-channels.yaml
+- agent-federation-dispatch.yaml
+- agent-session-bootstrap.yaml
+- agent-one-time-session.yaml

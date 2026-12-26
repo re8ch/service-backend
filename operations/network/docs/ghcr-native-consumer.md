@@ -3,8 +3,7 @@
 Status: proposed; this document and unit tests do not prove runtime activation.
 
 The existing `registry-authority/k3s-registry-authority-installer` owns this
-node configuration. Its historical service-backend Flux labels are not an
-authorization to restore a Flux writer. The component's reviewed source remains
+node configuration. The component's reviewed source remains
 `clusters/re8ch/components/registry-authority/node-installer.yaml`; no current
 network-gitops release contract contains these objects.
 
@@ -79,13 +78,25 @@ strategy, privileges and startup-only lifecycle remain unchanged.
 2. Read the exact R640 installer Pod UID and mounted helper SHA after ConfigMap
    refresh. Do not assume a mounted update executed: the existing Pod sleeps
    after startup and this change deliberately does not trigger a fleet rollout.
+   On selected nodes startup only verifies the two files. A nonzero verification
+   keeps the installer running but unready for diagnosis. Use the explicit
+   fingerprinted activation below to repair drift. Only a successful follow-up
+   verification restores the readiness marker. Missing files and conflicting
+   backups require separate review before activation.
    The initial reviewed activation-node list contains only `r640`. A future
    restart of another installer Pod therefore cannot activate the shared new
    ConfigMap accidentally; its startup reports `not-selected`. `--check` is
    available on all nodes, but writes require the reviewed selected-node list.
    Widen that list through GitOps after the canary; Pod Ready alone is not an
    activation receipt.
-3. Run `/config/install.sh --check` through that existing installer Pod. Review
+3. For K3s implicit endpoints, verification requires an existing hosts root,
+   no GHCR or default namespace, and no durable GHCR override. An
+   `implicit-endpoint` result is read-only and has no activation fingerprint.
+   In that case use `/config/install.sh --verify` to refresh only the Pod
+   readiness marker. Do not activate or synthesize files. A real native pull
+   remains a separate acceptance requirement.
+
+   Run `/config/install.sh --check` through that existing installer Pod. Review
    the two-file change metadata, source SHA and node-bound fingerprint. Run the
    same reviewed helper with `--expected-state <fingerprint>` once. If the
    response is unknown, read back and check again instead of blindly replaying.

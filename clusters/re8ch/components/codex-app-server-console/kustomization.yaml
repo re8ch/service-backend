@@ -8,6 +8,7 @@ resources:
 configMapGenerator:
   - name: codex-app-server-console-code
     files:
+      - hive.mjs=app/hive.mjs
       - server.mjs=app/server.mjs
       - index.html=app/index.html
 generatorOptions:

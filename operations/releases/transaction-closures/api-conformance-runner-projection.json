@@ -1,0 +1,95 @@
+{
+  "selectedContract": "sha256:83a94618285ca58eb5c040bd6e572085b544ff1b8ef802933f459e5a4ce31532",
+  "nodes": {
+    "sha256:461b5fc5ea46db7910c8bf52acf19b66bb33722c03f07c27cdfe4372d42830a3": {
+      "id": "authority",
+      "kind": "authority",
+      "repository": "re8ch/service-backend",
+      "workflow": ".github/workflows/unified-release.yml",
+      "revision": "ff330bd76f58382ee80bc5928940b009aca85eb6",
+      "valueDigest": "sha256:7542fbe9c706fcf5cf3eee02646f6369822a2fac857f49134718138fbc3097ea",
+      "dependencies": []
+    },
+    "sha256:9b2cc2def0215e69ceb48073e11979b3bf6c310af5639015cd6046f1e7e86e8f": {
+      "id": "consumer-schema",
+      "kind": "consumer-schema",
+      "repository": "re8ch/service-backend",
+      "workflow": ".github/workflows/unified-release.yml",
+      "revision": "ff330bd76f58382ee80bc5928940b009aca85eb6",
+      "valueDigest": "sha256:fa9e49e1b6e12220992dd390564b96933c27518c478d1e62eb6906b6ae8ac54e",
+      "dependencies": []
+    },
+    "sha256:ff0aa6f315ed1093dc8438b7082311e7a5bca0779debca6e7f51b966009c7480": {
+      "id": "migration-schema",
+      "kind": "migration-schema",
+      "repository": "re8ch/service-backend",
+      "workflow": ".github/workflows/unified-release.yml",
+      "revision": "ff330bd76f58382ee80bc5928940b009aca85eb6",
+      "valueDigest": "sha256:9c32aaf17a9f14ef6d055247ec33837b483a851515d8cbec7d1ee239141a7665",
+      "dependencies": []
+    },
+    "sha256:10792ba1248730adae887bde4e1a3397284e42377ecce68ca1359db7e255f548": {
+      "id": "permission-schema",
+      "kind": "permission-schema",
+      "repository": "re8ch/service-backend",
+      "workflow": ".github/workflows/unified-release.yml",
+      "revision": "ff330bd76f58382ee80bc5928940b009aca85eb6",
+      "valueDigest": "sha256:c3c19af92f2b7334e69e90ad763057c024bcc0b0246f345db375e556a1b737ba",
+      "dependencies": []
+    },
+    "sha256:b5e47697efacf2664444cfe1534e41abe3f146d9e4357bf82155b08e9ce8aa5a": {
+      "id": "renderer",
+      "kind": "renderer",
+      "repository": "re8ch/service-backend",
+      "workflow": ".github/workflows/unified-release.yml",
+      "revision": "ff330bd76f58382ee80bc5928940b009aca85eb6",
+      "valueDigest": "sha256:5ad72ad932433c5dc94876a434ae53ed8b00b7a01b54917ab571dd70bb6738e8",
+      "dependencies": []
+    },
+    "sha256:734d47ea55a528ae365536a47d1270432f8cfbe1f1ceebe4278ba64a039547bc": {
+      "id": "root-seed",
+      "kind": "root-seed",
+      "repository": "re8ch/service-backend",
+      "workflow": ".github/workflows/unified-release.yml",
+      "revision": "ff330bd76f58382ee80bc5928940b009aca85eb6",
+      "valueDigest": "sha256:666340a110ef89dcc9c1fd55f7991e92d3316c892b9eb2872168b53cf26d0198",
+      "dependencies": []
+    },
+    "sha256:aa60c3ea6447131dbd4862de534fff56b5c6220763470f9995aa7cc7845cd906": {
+      "id": "runtime-image",
+      "kind": "runtime-image",
+      "repository": "re8ch/service-backend",
+      "workflow": ".github/workflows/unified-release.yml",
+      "revision": "ff330bd76f58382ee80bc5928940b009aca85eb6",
+      "valueDigest": "sha256:540c7d91f98ff6880174c40e99067bf5941eb54d818a7a5e094d188b196a934d",
+      "dependencies": []
+    },
+    "sha256:83a94618285ca58eb5c040bd6e572085b544ff1b8ef802933f459e5a4ce31532": {
+      "id": "contract",
+      "kind": "contract",
+      "repository": "re8ch/service-backend",
+      "workflow": ".github/workflows/unified-release.yml",
+      "revision": "ff330bd76f58382ee80bc5928940b009aca85eb6",
+      "valueDigest": "sha256:c665df377af0e74d0f55c0d209100348726bb92f57f074b8b843a5cfc772c2ff",
+      "dependencies": [
+        "sha256:10792ba1248730adae887bde4e1a3397284e42377ecce68ca1359db7e255f548",
+        "sha256:461b5fc5ea46db7910c8bf52acf19b66bb33722c03f07c27cdfe4372d42830a3",
+        "sha256:734d47ea55a528ae365536a47d1270432f8cfbe1f1ceebe4278ba64a039547bc",
+        "sha256:9b2cc2def0215e69ceb48073e11979b3bf6c310af5639015cd6046f1e7e86e8f",
+        "sha256:aa60c3ea6447131dbd4862de534fff56b5c6220763470f9995aa7cc7845cd906",
+        "sha256:b5e47697efacf2664444cfe1534e41abe3f146d9e4357bf82155b08e9ce8aa5a",
+        "sha256:ff0aa6f315ed1093dc8438b7082311e7a5bca0779debca6e7f51b966009c7480"
+      ]
+    }
+  },
+  "scope": {
+    "organization": "admin",
+    "cluster": "re8ch",
+    "namespace": "api-conformance-runners",
+    "clusterBindingDigest": "sha256:4a449b6518ca60bbdbc751ee5dee75063f28b1d4b8ddaa757670738b1a3a50e3"
+  },
+  "consumerExpectation": {
+    "kind": "release-projection",
+    "schemaHash": "fa9e49e1b6e12220992dd390564b96933c27518c478d1e62eb6906b6ae8ac54e"
+  }
+}

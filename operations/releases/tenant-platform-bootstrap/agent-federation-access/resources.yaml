@@ -1,0 +1,42 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: observability-chart-birfucate-metering-agent-federation
+  namespace: tenant-infrastructure
+rules:
+- apiGroups: [apps]
+  resources: [deployments]
+  resourceNames: [agent-federation-controller]
+  verbs: [get, patch, update]
+- apiGroups: [""]
+  resources: [configmaps]
+  resourceNames: [ssa-state-observability-chart-birfucate-metering-age-1a62fa481a]
+  verbs: [get, patch, update]
+- apiGroups: [""]
+  resources: [serviceaccounts, services]
+  resourceNames: [agent-federation-controller]
+  verbs: [get, patch, update]
+- apiGroups: [gateway.networking.k8s.io]
+  resources: [httproutes]
+  resourceNames: [agent-federation-github-webhook]
+  verbs: [get, patch, update]
+- apiGroups: [networking.k8s.io]
+  resources: [networkpolicies]
+  resourceNames: [agent-federation-controller]
+  verbs: [get, patch, update]
+- apiGroups: [cilium.io]
+  resources: [ciliumnetworkpolicies]
+  resourceNames: [agent-federation-controller]
+  verbs: [get, patch, update]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: agent-federation-controller
+  namespace: tenant-infrastructure
+spec:
+  endpointSelector: {matchLabels: {app: agent-federation-controller}}
+  ingress:
+  - fromEntities: [ingress]
+    toPorts:
+    - ports: [{port: "8080", protocol: TCP}]

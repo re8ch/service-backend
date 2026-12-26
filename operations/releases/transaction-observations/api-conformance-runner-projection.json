@@ -1,0 +1,162 @@
+{
+  "authority": {
+    "source": "live-object",
+    "resource": "rolebindings.rbac.authorization.k8s.io",
+    "namespace": "api-conformance-runners",
+    "name": "release-executor-api-conformance-canary",
+    "projection": {
+      "apiVersion": "rbac.authorization.k8s.io/v1",
+      "kind": "RoleBinding",
+      "metadata": {
+        "name": "release-executor-api-conformance-canary",
+        "namespace": "api-conformance-runners"
+      },
+      "roleRef": {
+        "apiGroup": "rbac.authorization.k8s.io",
+        "kind": "Role",
+        "name": "release-executor-api-conformance-canary"
+      },
+      "subjects": [
+        {
+          "apiGroup": "rbac.authorization.k8s.io",
+          "kind": "Group",
+          "name": "re8ch:release-executor:api-conformance"
+        }
+      ]
+    },
+    "revision": "ff330bd76f58382ee80bc5928940b009aca85eb6"
+  },
+  "root-seed": {
+    "source": "live-object",
+    "resource": "roles.rbac.authorization.k8s.io",
+    "namespace": "api-conformance-runners",
+    "name": "release-executor-api-conformance-canary",
+    "projection": {
+      "apiVersion": "rbac.authorization.k8s.io/v1",
+      "kind": "Role",
+      "metadata": {
+        "name": "release-executor-api-conformance-canary",
+        "namespace": "api-conformance-runners"
+      },
+      "rules": [
+        {
+          "apiGroups": [
+            ""
+          ],
+          "resources": [
+            "configmaps"
+          ],
+          "resourceNames": [
+            "api-conformance-runner-projection-contract",
+            "re8ch-release-state-api-conformance-runner-projection"
+          ],
+          "verbs": [
+            "get",
+            "patch",
+            "update"
+          ]
+        }
+      ]
+    },
+    "revision": "ff330bd76f58382ee80bc5928940b009aca85eb6"
+  },
+  "permission-schema": {
+    "source": "live-permissions",
+    "schema": {
+      "user": "github-actions:release-executor-api-conformance:transaction-preflight",
+      "groups": [
+        "re8ch:release-executor:api-conformance"
+      ],
+      "checks": [
+        {
+          "attributes": {
+            "verb": "get",
+            "resource": "configmaps",
+            "name": "api-conformance-runner-projection-contract",
+            "namespace": "api-conformance-runners"
+          },
+          "allowed": true
+        },
+        {
+          "attributes": {
+            "verb": "patch",
+            "resource": "configmaps",
+            "name": "api-conformance-runner-projection-contract",
+            "namespace": "api-conformance-runners"
+          },
+          "allowed": true
+        },
+        {
+          "attributes": {
+            "verb": "update",
+            "resource": "configmaps",
+            "name": "api-conformance-runner-projection-contract",
+            "namespace": "api-conformance-runners"
+          },
+          "allowed": true
+        },
+        {
+          "attributes": {
+            "verb": "get",
+            "resource": "configmaps",
+            "name": "re8ch-release-state-api-conformance-runner-projection",
+            "namespace": "api-conformance-runners"
+          },
+          "allowed": true
+        },
+        {
+          "attributes": {
+            "verb": "patch",
+            "resource": "configmaps",
+            "name": "re8ch-release-state-api-conformance-runner-projection",
+            "namespace": "api-conformance-runners"
+          },
+          "allowed": true
+        },
+        {
+          "attributes": {
+            "verb": "update",
+            "resource": "configmaps",
+            "name": "re8ch-release-state-api-conformance-runner-projection",
+            "namespace": "api-conformance-runners"
+          },
+          "allowed": true
+        },
+        {
+          "attributes": {
+            "verb": "get",
+            "resource": "secrets",
+            "name": "release-projection-negative-probe",
+            "namespace": "api-conformance-runners"
+          },
+          "allowed": false
+        },
+        {
+          "attributes": {
+            "verb": "patch",
+            "resource": "configmaps",
+            "name": "not-authorized",
+            "namespace": "api-conformance-runners"
+          },
+          "allowed": false
+        }
+      ]
+    },
+    "revision": "ff330bd76f58382ee80bc5928940b009aca85eb6"
+  },
+  "migration-schema": {
+    "source": "not-applicable",
+    "predicate": {
+      "applicable": false,
+      "kind": "migration-schema",
+      "contractDigest": "sha256:c665df377af0e74d0f55c0d209100348726bb92f57f074b8b843a5cfc772c2ff",
+      "reason": "selected signed inventory contains only the projection ConfigMap; no executable or migration objects"
+    },
+    "revision": "ff330bd76f58382ee80bc5928940b009aca85eb6"
+  },
+  "consumer-schema": {
+    "source": "consumer-schema",
+    "schemaHash": "fa9e49e1b6e12220992dd390564b96933c27518c478d1e62eb6906b6ae8ac54e",
+    "revision": "ff330bd76f58382ee80bc5928940b009aca85eb6"
+  }
+}

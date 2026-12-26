@@ -41,6 +41,15 @@ func tenantMutableKind(kind string) bool {
 	return false
 }
 
+func hasSecretPayload(manifest map[string]any) bool {
+	if !strings.EqualFold(asString(manifest, "kind"), "Secret") {
+		return false
+	}
+	_, hasData := manifest["data"]
+	_, hasStringData := manifest["stringData"]
+	return hasData || hasStringData
+}
+
 func (s *server) registerKubernetesTools(ms *mcp.Server) {
 	definitions, err := legacyDefinitions()
 	if err != nil {
@@ -57,6 +66,9 @@ func (s *server) registerKubernetesTools(ms *mcp.Server) {
 				return nil, nil, err
 			}
 			if id.PlatformAdmin && id.Tenant == "admin" {
+				if _, present := args["external_inputs"]; present {
+					return nil, nil, errInputs
+				}
 				return s.callMetaKubernetes(ctx, name, args)
 			}
 			if !id.NativeAccess {
@@ -123,9 +135,12 @@ func (s *server) callMetaKubernetes(ctx context.Context, name string, args map[s
 			metadata["namespace"] = namespace
 			manifest["metadata"] = metadata
 		}
+		if hasSecretPayload(manifest) {
+			return nil, nil, errors.New("Secret payloads require an approved write-only credential broker")
+		}
 		if !flag(args, "apply", false) {
 			serialized, _ := json.Marshal(manifest)
-			return callNative("kubectl.exec", map[string]any{"argv": []string{"apply", "--server-side", "--dry-run=server", "--field-manager=" + nativeKubernetesApplyFieldManager, "-f", "-", "-o", "json"}, "stdin": string(serialized), "timeout": 180})
+			return callNative("kubectl.exec", map[string]any{"argv": []string{"apply", "--server-side", "--dry-run=server", "--field-manager=" + nativeKubernetesApplyFieldManager, "-f", "-", "-o", "name"}, "stdin": string(serialized), "timeout": 180})
 		}
 		arguments := map[string]any{"resource": strings.ToLower(asString(manifest, "kind")), "name": asString(metadata, "name"), "manifest": manifest}
 		if namespace != "" {
@@ -502,9 +517,36 @@ func (s *server) callKubernetes(ctx context.Context, id identity, name string, a
 		if err != nil {
 			return nil, err
 		}
+		var config map[string]any
+		if inputs, present := args["external_inputs"]; present {
+			if !flag(args, "apply", false) {
+				plan, err := (inputClient{}).project(ctx, id.Tenant, namespace, labeled, inputs)
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{"tenantRef": id.Tenant, "namespace": namespace, "role": id.Role, "applied": false, "object": labeled, "inputPlan": plan}, nil
+			}
+			client, err := newInputClient()
+			if err != nil {
+				return nil, err
+			}
+			config, err = client.project(ctx, id.Tenant, namespace, labeled, inputs)
+			if err != nil {
+				return nil, err
+			}
+			if err = validateTenantObject(labeled, namespace); err != nil {
+				return nil, err
+			}
+		}
 		preview := map[string]any{"tenantRef": id.Tenant, "namespace": namespace, "role": id.Role, "applied": false, "object": labeled}
 		if !flag(args, "apply", false) {
 			return preview, nil
+		}
+		if config != nil {
+			// Reuse the same tenant-scoped SSA and namespace checks. Don't echo file bytes.
+			if _, err := s.callKubernetes(ctx, id, name, map[string]any{"object": config, "namespace": namespace, "apply": true}); err != nil {
+				return nil, errInputs
+			}
 		}
 		serialized, _ := json.Marshal(labeled)
 		result := commandResult(ctx, []string{"kubectl", "--namespace", namespace, "apply", "--server-side", "--field-manager=re8ch-tenant-api", "-f", "-", "-o", "json"}, ptr(string(serialized)), 180)

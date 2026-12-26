@@ -1,5 +1,11 @@
 # Tenant MCP (Go)
 
+This is the legacy shared runtime and its compatibility implementation. New
+services and missing tool discovery must be resolved through the independently
+owned service and PostgreSQL Catalog publication, authenticated by PG Identity.
+Do not publish or restore this shared runtime to add a service/tool. See the
+[dynamic publication authority](../../../operations/toolhive-catalog/DYNAMIC-PROJECTION.md).
+
 This service replaces the `tenant-api` Python profile, including its MCP tools,
 resources, OAuth token exchange, billing read endpoint, usage ingestion, and
 one-time credential redemption and adoption pages. The `admin-api`, cloud,
@@ -104,7 +110,12 @@ Dynamic skills are reviewed workflow text for the current Agent to interpret
 with its existing tools. They do not execute arbitrary code or add new
 privileges. `dynamic_skill_search` returns published matches for the current
 tenant and platform-wide skills; `dynamic_skill_load` returns a selected
-workflow. Tenant operators can submit a draft with `dynamic_skill_submit`.
+workflow. Static ToolHive tools and self-service capabilities are not dynamic
+Skill records and do not populate search results. A successful empty search
+returns `emptyReason: no_published_matching_workflow`, the searched visibility
+scopes, and the `name` and `description` match fields without revealing Pending,
+Revoked, cross-organization, or other-user records. Tenant operators can submit
+a draft with `dynamic_skill_submit`.
 Drafts remain invisible until an admin reviews them.
 Set `visibility: personal` when submitting a workflow that should follow one
 GoTrue user across computers. The server binds it to the authenticated subject;
@@ -118,22 +129,109 @@ The Python `admin-api` publishes four management tools while the Go tenant API
 is enabled: `dynamic_skill_pending`, `dynamic_skill_publish`,
 `dynamic_skill_review`, and `dynamic_skill_revoke`. They call the Go service's
 separate port 19450, which requires the admin backend token and is reachable
-only from `admin-api` under the chart NetworkPolicy. Skills are stored in
-`dynamic-skills.db` on the existing tenant state volume. A new published
-version revokes the previous version of the same name and tenant.
+only from `admin-api` under the chart NetworkPolicy. Production Skills are
+stored in PostgreSQL table `tenant_runtime.dynamic_skills` through
+`MCP_CATALOG_DATABASE_URL`. SQLite is limited to hermetic tests and the
+separately invoked offline import path; it is never a production fallback. A
+new published version revokes the previous version of the same name, tenant,
+and visibility owner.
 
 ## Build and rollout
 
-`tenant_credits_wallets_list` reads the signed-in user's authorized personal
-and organization Credits balances through the existing Identity Credits Ledger
-`api.credits_wallets()` RPC. The tenant MCP forwards the verified Supabase
-bearer to the read-only identity PostgREST endpoint; the RPC applies wallet
-authorization using `auth.uid()`. Results are Credits units, not currency or
-unpriced usage totals.
+`tenant_credits_wallets_list` keeps the existing verified PG Identity bearer and
+`api.credits_wallets()` compatibility entry. That supplier-owned RPC now reads
+the native Billing/GnuCash wallet projection through a private readonly FDW
+mapping. PG Identity enforces the caller and active organization; native Billing
+provides exact atom strings, units and wallet identifiers. Historical Identity
+Credits tables are not the current balance source. The shared runtime remains
+frozen; this read handoff does not publish a replacement binary or new tool.
+New consumers call the independent biziops native APIs directly.
 
-The Re8ch plugin's public `/tenant-native/mcp` route maps to `/plugin/mcp`.
-Platform operations are published as explicit tools with reviewable input
-schemas; the tenant MCP does not publish a generic catalog-and-dispatch bridge.
+The intended public `/tenant-native/mcp` entry is the ToolHive native aggregate.
+The retained legacy route can still point to a catalog-gateway sidecar of
+tenant-api; a URL or Catalog-backed descriptor does not prove independent
+service routing. Verify the active HTTPRoute, backend and same-identity consumer
+authentication before claiming the handoff is complete.
+Reviewed marketplace plugins use `/tenant-plugin/mcp`, which is served by the
+tenant API's bounded `/plugin/mcp` publication surface.
+
+`tools/list` returns `re8ch.com/catalog` result metadata with a descriptor
+digest of the returned page, pagination completeness and reconnect guidance.
+Each descriptor includes `re8ch.com/input-schema-sha256`. This covers static
+platform tools, including OpenOAuth, independently of dynamic Catalog revisions.
+It describes this runtime's response; `consumerAcknowledged: false` explicitly
+does not assert that ToolHive or an already-open plugin refreshed its snapshot.
+
+Dynamic descriptors additionally expose their projection epoch, immutable
+revision, activation sequence and source definition/schema digests. The source
+schema digest is distinct from the SHA-256 of Go's serialized input schema.
+Refresh reads once per active tenant and skips unchanged projection epochs.
+Clients should re-list on `tools/list_changed`, or reconnect if they retain a
+snapshot. SDK tool updates are not a transaction across an entire catalog.
+Before dynamic dispatch, the runtime rechecks the authenticated principal and
+current active revision, endpoint, binding reference and tool definition.
+`CATALOG_STALE` requires rediscovery; `CATALOG_IDENTITY_CHANGED` requires a new
+authenticated session for the current organization. Authority failures deny
+invocation while discovery retains its last valid projection. This gate depends
+on the authority removing revoked revisions from its active view; it does not
+replace installation/binding authorization or an outbound OAuth session broker.
+
+### Doubao standalone authentication adapter
+
+The optional `/doubao/mcp` publication is a protocol adapter over the same
+tenant MCP and active-organization authority. It does not create another tool
+catalog or tenant database. Doubao calls it with `X-DB-OPENID` and
+`X-DB-ACCESS-TOKEN`; the adapter validates their persisted binding, restores
+the encrypted Re8ch login grant, and then runs the ordinary Supabase and
+tenant-control checks. Missing, expired, revoked, mismatched, or unresolvable
+credentials fail with HTTP 401.
+
+The platform callbacks are `/doubao/auth/fetch-token`, `/doubao/auth/refresh-token`, and
+`/doubao/auth/delete-userinfo`. The preceding `/doubao/auth/login` exchange
+accepts either a verified Re8ch bearer or a single-use pairing code
+from User Hub. It exchanges the host's one-time `login_code` only with Doubao's official
+OpenID endpoint. The application secret and the 32-byte, base64-encoded
+`DOUBAO_TOKEN_ENCRYPTION_KEY` are runtime secrets; neither has a Git value.
+Setting `DOUBAO_APP_ID`, `DOUBAO_APP_SECRET`, and that encryption key enables
+the adapter atomically. Partial configuration fails startup, and the OpenID
+endpoint must use HTTPS.
+
+Login codes and MCP tokens are random values whose SHA-256 digests are stored
+in the PostgreSQL runtime authority. The upstream Re8ch bearer is AES-GCM
+encrypted at rest. Login-code consumption and refresh-token rotation are
+transactional. Refresh invalidates both the prior refresh token and its paired
+access token before the replacement pair is committed. `delete-userinfo`
+records `request_id` idempotently and deletes
+only host-provided profile fields; the adapter currently stores none, so it
+does not revoke tokens, delete a Page session, or unlink the Re8ch account.
+
+User Hub sends an authenticated POST to `/tenant-native/doubao/auth/pair`
+after explicit consent. The plugin sends `pairing_code`, `app_id` and the host
+`login_code` to `/tenant-native/doubao/auth/login`. Pairing expires after five
+minutes. Consumption is atomic and precedes session revalidation and OpenID
+exchange, so any failure requires a new code. Only the resulting developer
+code goes to `postLoginResult`. Never log or persist codes on the client.
+The PublicEdge route
+rewrites `/tenant-native/doubao/*` to the internal `/doubao/*` handlers.
+
+The chart records the public AppID and the exact runtime Secret object/key names
+under `tenantPlatform.tenantAPI.doubaoAuth`; it never declares Secret data. The
+approved secret broker must provision `app-secret` and a base64-encoded 32-byte
+`token-encryption-key` in `tenant-doubao-auth`. Keep `doubaoAuth.enabled=false`
+until both the reviewed thin client and those runtime keys exist. Enabling it
+projects only those two keys into tenant-api and fails closed if either is
+missing. Run `operations/tenant-provider-acceptance/doubao_route.py` after
+delivery to prove the public route reaches the adapter without using or printing
+credentials. Ordinary Re8ch MCP publications remain unaffected while disabled.
+
+Platform-administration operations are published as explicit tools with
+reviewable input schemas. Tenant-owned service instances additionally expose
+the stable `service_instance_capabilities` and `service_instance_invoke`
+contract: capabilities are discovered live from the provider selected by the
+instance's service class, while invocation is bound server-side to the exact
+tenant, subject, instance, Ready binding and granted scopes. This is a bounded
+ServiceInstance dispatch path, not a platform-wide backend catalog, and it
+never returns provider credentials or permits caller-selected origins.
 Calls require a verified user with a current
 `owner` or `admin` membership in the hidden `admin` organization. Listing an
 entry point does not grant access to any backend tool.
@@ -185,11 +283,37 @@ platform-admin membership is still subject to the current plugin tool list
 and backend permissions. Empty tenant consumables or service classes do not
 restrict this administrator authority. The internal `admin` backend publishes
 `postgres_admin_sql` for reviewed Pigsty SQL:
-read-only queries execute through the fixed Supabase database identity; writes
-require an approval ID, first return a plan hash, and execute only with
-`apply=true` and that hash.
+read-only queries execute through the fixed Supabase database identity. The
+gateway publishes this adapter as the protected `admin.database-governance.v1`
+module only while the active organization is `admin`; membership in `re8ch`
+does not cross that organization boundary. Call
+`platform_database_governance_inventory` first. Writes bind that exact
+inventory hash, a reviewed approval ID and an idempotency key into the preview
+plan, and execute only with `apply=true` and that exact plan hash. Completed
+identical retries replay the stored result; an interrupted pending operation
+fails closed for audit inspection instead of executing again.
 Neither callers nor tool results receive the database password. This path
 avoids requiring a fresh Supabase Studio login for every migration.
+It does not replace GitOps: deterministic cluster resources, database workload
+configuration and other static control-plane changes continue through reviewed
+Git and the bounded Cloud SSA executor.
+
+The standalone pg-re8ch publication is a separate resource server at
+`https://pg-re8ch-mcp.service.re8ch.com/mcp`. It reuses the same verified
+PG Identity bearer and requires active `admin` organization platform-admin
+membership. It never publishes the internal Supabase Studio address or its
+credentials. `pg_re8ch_migration_preview` binds the fixed `pg-re8ch` project,
+migration name, `re8ch_billing` database and SQL SHA-256 into a plan hash. Only
+`pg_re8ch_migration_apply` accepts that exact plan together with a reviewed
+approval ID and idempotency key. The server then previews and applies the same
+SQL through the bounded `postgres_admin_sql` backend, so the project-default
+`postgres` database cannot receive tenant-runtime objects. Raw
+`apply_migration` is not published.
+`pg_re8ch_list_migrations`, `pg_re8ch_list_tables`, and
+`pg_re8ch_execute_sql` provide post-apply readback using the upstream schemas,
+through the fixed project backend and reject mutating or multi-statement SQL. SQL and
+credentials remain request/runtime data and never become Catalog or GitOps
+records.
 
 ### Re8ch Admin GitHub Enterprise governance service
 
@@ -223,9 +347,8 @@ contract:
 ```
 
 Execution is cloud-to-cloud from the provider to the allowlisted GitHub REST
-endpoint. Flux, GitRepository artifacts, local checkouts, SSH proxies, and
-Kubernetes write operations are outside this operation contract and must not
-be used as fallback transports.
+endpoint. Local checkouts, SSH proxies and Kubernetes writes are outside this
+operation contract.
 
 The caller must be an `admin` member in the hidden `admin` organization, the
 `integration.github.enterprise-governance.v1` grant must be Active, and the
@@ -284,14 +407,9 @@ is normalized because the Go SDK sorts the list by URI.
 Build locally from the repository root with
 `docker build -f platform/apps/tenant-mcp/Dockerfile -t re8ch-tenant-mcp:local .`.
 
-The `tenant-go-release` GitHub workflow validates PRs. On `main`, a GitHub-hosted
-runner publishes one amd64 GHCR image with provenance and SBOM, then attests its
-immutable digest. Its scoped promotion PR updates
-`clusters/re8ch/tenant-mcp-image/image.yaml`; the active observability
-HelmRelease reads that ConfigMap through a required `valuesFrom` reference.
-Verify the image digest, deployment readiness, tenant ToolHive canary, billing,
-and credential redemption through the runtime before calling the release
-complete. Rollback is a signed PR restoring the previous image digest.
+The PR workflow validates Go code and the local build. Publish changes through
+the owning service and its reviewed Catalog binding. Verify with an authenticated
+consumer after Cloud SSA delivery.
 
 The public HTTP routes and ToolHive backend URL do not change during cutover.
 No credentials or submitted workflow records are committed to Git. Reviewed
@@ -309,6 +427,15 @@ Only GitOps administrators may change module URLs and credential references.
 The currently registered tools from each backend are discovered at runtime;
 the gateway does not maintain a second per-tool allowlist. Credentials never
 appear in the registry.
+
+An HTTPS backend behind an existing Basic boundary uses `authMode: "basic"`
+with `namespace`, `secret`, `usernameSecretKey`, and `passwordSecretKey`.
+Both values are read independently from that Kubernetes Secret and applied with
+HTTP Basic authentication. Basic modules reject HTTP URLs, URL credentials,
+custom headers, and bearer `secretKey` fields. A Basic endpoint is fixed by the
+registry, so an environment URL override cannot redirect its credentials or
+downgrade the connection to plaintext. The username, password, and
+Authorization header are never logged or returned.
 
 Discovery runs concurrently with a five-second total budget per module,
 including initialization, and caches successful or failed discovery for 30
@@ -458,3 +585,80 @@ The authority must return only active-audience, installed, Ready and published
 records. The client repeats organization and structural checks and fails closed
 on mismatches. HTTP 404 or a response with no compatibility envelope preserves
 the static catalog until the Billing list RPC lands.
+
+### Independent network product forwarding
+
+Both `/mcp` and `/plugin/mcp` publish the fixed
+`platform_network_product_capabilities` and `platform_network_product_delivery`
+aliases. Calls require a human platform administrator with active organization
+`admin`; connector service credentials may discover definitions but cannot
+invoke these operations. Capability discovery refreshes only the exact native
+`network.product.delivery` definition and returns definition/schema hashes.
+Delivery forwards an exact installation reference and plan or explicitly
+approved digest to that native operation through the existing authenticated
+provider module and audit boundary. It accepts no endpoint, credential,
+Kubernetes manifest, default installation, or backend mutation fallback.
+
+The cloud runtime must contain the product adapter and an explicitly reviewed
+installation binding for delivery to execute. Without one, the actual native
+`NETWORK_PRODUCT_UNCONFIGURED` outcome is preserved. Deploying this forwarder
+does not install a management profile into an existing platform cluster.
+
+For daily delivery, use `phase: start` with `requestID` (a canonical UUID), the
+approved `expectedDigest` and `approve: true`; poll `phase: status` with the
+returned `jobRef`. Submission and status are short forwards to the product's
+persistent Rust request/job protocol. Retrying the same UUID never queues a
+second worker. A lost submission response has unknown outcome: retain that UUID
+and query/retry it instead of generating a replacement. Status accepts no
+execution approval and reads no cluster identity. Persisted progress and
+`executionLiveness: not_inferred` must not be presented as live-worker or
+consumer-traffic verification.
+
+## Governance task metadata reads
+
+The existing Admin Governance service accepts `issue/get`, `pull_request/get` and
+`discussion/get` with `capability: governance`, exact `owner`, `repo` and numeric
+`id`. These operations return repository visibility and bounded item metadata;
+bodies, comments, source and credentials are not projected. Discussion uses one
+fixed server-side GraphQL query. Caller queries, request bodies, redirects and
+mutation options are rejected. Private metadata must remain in the authorized
+private runtime/controller path and must not enter public workflow artifacts.
+
+The existing human-Admin `platform_agent_session_bootstrap` also accepts
+`network-model-plan`, `network-model-apply`, and `network-model-status`. These
+bootstrap only the fixed restricted tools/mail policy to the reviewed model
+policy for an exact canonical runtime with a live managed grant. Plan and status
+use `apply:false`; apply requires `apply:true`, the returned `planHash`, and the
+same bounded `idempotencyKey`. An expired, undispatched plan may be replaced
+with a fresh key while preserving its old journal by hash. The durable intent prevents repeated product
+mutation after an uncertain result; inspect the same operation instead. Expired
+legacy public dial metadata is archived by content hash before the unchanged
+renewal worker publishes fresh0600 metadata from an actual network lease.
+No session, permission, arbitrary network rule or Internet access is created.
+
+### Versioned workload inputs
+
+Use the optional external_inputs array on runtime_image_build start or
+tenant_kubernetes_apply. Each entry declares kind (file, config or secret),
+binding_ref (binding://TENANT/provider/32hex), version and a relative target.
+Non-secret entries must include sha256 (64 lowercase hex digits) and size_bytes.
+The limit is 16 entries and 1 MiB total. Inline source files remain separate.
+
+Builds use a GitHub HTTPS context, a 40-digit commit, the root Dockerfile and
+the versioned worker route. A secret target is a BuildKit secret ID.
+Use trusted Dockerfiles and omit build arguments with secrets.
+
+Preview a digest-pinned single-container Deployment or Job to get inputPlan
+before authorizing the exact template and inputs. The hash covers the metering
+labels and normalized input list. Preview performs no provider reads.
+Apply requires tenant-specific grants, trusted HTTPS endpoints and a dedicated
+projected executor identity. Use a workload fsGroup for non-root access.
+The executor verifies file bytes before applying an immutable ConfigMap.
+It projects only the approved keys from pre-provisioned versioned Secrets.
+The directory /run/re8ch/inputs is read-only. Restrict native Secret mounts
+and ConfigMap replacement with namespace admission before granting access.
+
+Rotate by approving a new version and applying the same image digest with
+the updated inputs. Revoking a grant stops new resolutions after propagation.
+Retire old pods and unreferenced configuration separately. No automatic
+deletion or revocation of previously read bytes is implied.

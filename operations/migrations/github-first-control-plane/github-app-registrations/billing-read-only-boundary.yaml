@@ -1,0 +1,71 @@
+apiVersion: coordination.re8ch.com/github-app-boundary/v1alpha1
+kind: GitHubAppBoundary
+metadata:
+  name: re8ch-enterprise-billing
+  issue: https://github.com/re8ch/service-backend/issues/4144
+spec:
+  owner: {type: enterprise, slug: re8ch}
+  app: {slug: re8ch-enterprise-billing, appId: 5684196}
+  purpose: enterprise-seat-usage-and-cost-evidence
+  evidence:
+    observedAt: "2026-12-04"
+    registrationPermissions:
+      enterpriseBilling: write
+      enterpriseCopilotMetrics: read
+      enterpriseCopilotUsage: read
+      enterpriseLicensePolicy: write
+    enterpriseInstallation: not-installed
+    organizationPlaceholder:
+      organization: 8iops
+      installationId: 182335086
+      repositorySelection: selected
+      effectivePermissions: {}
+    disposition: registered-but-not-effective
+    authority:
+    - https://github.com/re8ch/service-backend/issues/3071
+    - https://github.com/re8ch/service-backend/issues/3366
+    - https://github.com/re8ch/service-backend/issues/4015
+  desiredInstallation:
+    targetType: Enterprise
+    enterprise: re8ch
+    repositorySelection: not-applicable
+  permissions:
+    enterpriseBilling: read
+    enterpriseCopilotMetrics: read
+    enterpriseCopilotUsage: read
+  evidenceProducts:
+  - enterprise-seat-inventory
+  - copilot-usage-and-metrics-attestation
+  - agent-budget-and-cost-reconciliation
+  - no-new-enterprise-seat-proof
+  denied:
+  - enterprise-billing-write
+  - enterprise-license-policy-write
+  - seat-assignment-write
+  - budget-or-payment-mutation
+  - contents-pull-requests-issues
+  - organization-or-repository-administration
+  - delete-operations
+  interaction:
+    oauthOnInstall: false
+    deviceFlow: false
+    webhook: {active: false, url: null}
+    routineIssueOrPullRequestActor: false
+    exceptionRoutingApp: re8ch-enterprise-collaboration
+  execution:
+    trigger: protected-scheduled-or-workflow-dispatch
+    output: check-dsse-attestation-and-private-cost-report
+    sensitiveFields: [invoice-details, payment-instrument, user-level-usage]
+    publication: aggregate-only
+    mutation: prohibited
+  mutationPlan:
+    requiresSerialChrome: true
+    steps:
+    - change Enterprise Billing from write to read
+    - retain Copilot metrics and usage as read
+    - remove Enterprise License Policy write
+    - install the App for Enterprise re8ch
+    - remove the ineffective 8iops organization placeholder installation
+    - read back the Enterprise installation and effective permissions
+    keyGate: create or rotate a private key only after separate explicit confirmation
+    webhookGate: remain disabled

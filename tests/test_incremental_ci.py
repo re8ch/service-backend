@@ -12,7 +12,7 @@ SPEC.loader.exec_module(impact)
 
 
 def test_focused_source_runs_unit_without_unrelated_scans():
-    plan = impact.select(["operations/releases/domain_publish.py"])
+    plan = impact.select(["tests/test_unit_evidence.py"])
     assert plan["jobs"]["unit"]
     assert not any(value for key, value in plan["jobs"].items() if key != "unit")
     assert not any(plan["checks"].values())
@@ -23,13 +23,6 @@ def test_docs_skip_optional_jobs_and_full_enables_them():
     plan = impact.select([], full=True)
     assert all(plan["jobs"].values())
     assert all(plan["checks"].values())
-
-
-def test_release_lock_keeps_schema_and_render_checks():
-    plan = impact.select(["releases/platform-adapter.yaml"])
-    assert plan["jobs"]["schema"] and plan["jobs"]["render"]
-    assert plan["checks"]["schemas"]
-    assert not plan["checks"]["fabric"]
 
 
 def test_unknown_input_enables_every_check():
@@ -80,12 +73,14 @@ def test_shared_ci_change_fails_safe_to_full():
         assert len(plan["domains"]) == len(impact.load_catalog()["domains"])
 
 
-def test_domain_workflow_change_does_not_expand_to_every_domain():
-    plan = impact.select([".github/workflows/tenant-go-release.yml"])
-    assert plan["domains"] == []
-    assert not plan["full"]
-    assert not plan["run"]
-    assert plan["risky_unknown"] == []
+def test_tenant_workflow_change_selects_its_domain_without_expanding_to_every_domain():
+    for path in (".github/workflows/tenant-go-release.yml", ".github/workflows/tenant-provider-contracts.yml"):
+        plan = impact.select([path])
+        assert plan["domains"] == ["tenant-runtime"]
+        assert not plan["full"]
+        assert plan["run"]
+        assert plan["jobs"]["tenant-select"]
+        assert plan["risky_unknown"] == []
 
 
 def test_tenant_mcp_change_selects_tenant_runtime():
@@ -118,18 +113,11 @@ def test_changed_test_is_not_silently_skipped():
     assert "tests/test_pipeline_archive.py" in impact.select(["tests/test_pipeline_archive.py"])["tests"]
 
 
-def test_focused_repository_tool_does_not_expand_to_full_regression():
-    plan = impact.select([
-        "operations/releases/domain_publish.py",
-        "tests/test_domain_publication.py",
-    ])
-    assert plan["focused_suites"] == ["domain-publication"]
-    assert plan["domains"] == []
-    assert plan["roots"] == []
-    assert plan["risky_unknown"] == []
-    assert plan["run"]
-    assert not plan["full"]
-    assert set(plan["tests"]) == set(impact.load_catalog()["always_tests"]) | {"tests/test_domain_publication.py"}
+def test_public_site_inventory_change_selects_public_site_tests():
+    for path in ("inventory/public-sites.yaml", "operations/public-sites/validate.py"):
+        plan = impact.select([path])
+        assert plan["domains"] == ["delivery"]
+        assert "tests/test_public_sites.py" in plan["tests"]
 
 
 def test_control_plane_workflow_has_one_stable_aggregate_gate():
@@ -143,26 +131,6 @@ def test_control_plane_workflow_has_one_stable_aggregate_gate():
     assert "&& 2 || 0" in jobs["impact"]["steps"][0]["with"]["fetch-depth"]
 
 
-def test_digest_promotion_does_not_trigger_overall_regression():
-    plan = impact.select(["releases/platform-adapter.yaml", "clusters/re8ch/domain-sources/platform-adapter.yaml", "operations/releases/codenames.yaml"])
-    assert plan["domains"] == ["delivery"]
-    assert plan["roots"] == ["platform/adapter"]
-    assert not plan["full"]
-
-
-def test_codename_history_alone_fails_closed():
-    assert impact.select(["operations/releases/codenames.yaml"])["full"]
-
-
-def test_focused_source_only_still_runs_tests():
-    plan = impact.select(["operations/releases/domain_publish.py"])
-    assert plan["focused_suites"] == ["domain-publication"]
-    assert plan["run"]
-    assert not plan["full"]
-    assert plan["domains"] == []
-    assert "tests/test_domain_publication.py" in plan["tests"]
-
-
 def test_fixture_and_parser_consumers_are_all_accounted_for():
     files = {str(p.relative_to(ROOT)) for p in (ROOT / "tests").glob("test_*.py")
              if any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "kustomize_documents"
@@ -173,3 +141,13 @@ def test_fixture_and_parser_consumers_are_all_accounted_for():
                    and any(isinstance(t, ast.Name) and t.id == "TARGETS" for t in node.targets))
     catalog = impact.load_catalog()
     assert set(targets) <= set(catalog["focused_suites"]["native-yaml-contract"]["paths"])
+
+
+def test_conformance_controller_selects_orphan_and_mutation_safety_regressions():
+    plan = impact.select(["operations/api-conformance/controller.py"])
+    assert {
+        "tests/test_conformance_orphan_recovery.py",
+        "tests/test_conformance_uncertainty.py",
+        "tests/test_conformance_restart_lock.py",
+        "tests/test_conformance_delivery.py",
+    } <= set(plan["tests"])

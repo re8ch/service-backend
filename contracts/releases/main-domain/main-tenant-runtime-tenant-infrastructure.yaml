@@ -1,0 +1,44 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: main-tenant-runtime-tenant-infrastructure
+spec:
+  authorityDomain: tenant-runtime
+  target:
+    cluster: re8ch
+    namespace: tenant-infrastructure
+  source:
+    renderer: kustomize
+    revision: github-main-reviewed
+    repository: re8ch/service-backend
+    path: operations/releases/main-domain-ssa/main-tenant-runtime-tenant-infrastructure
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/main-domain-release.yml
+    ref: refs/heads/main
+    environment: release-executor-tenant-runtime
+    audience: https://kube-api.re8ch.com/release-executor-tenant-runtime
+    signer: https://github.com/re8ch/service-backend/.github/workflows/main-domain-release.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/main-tenant-runtime-tenant-infrastructure
+    resources:
+    - apps/Deployment
+    objectNames:
+    - tenant-provider-reconciler
+    allowClusterScoped: false
+    forceConflictObjects:
+    - apps/Deployment/tenant-infrastructure/tenant-provider-reconciler
+    requireExisting: true
+  inventory:
+    digest: sha256:287640be9057295f7d4cfc9d7f97b70482f55713cbfa75c4121642b3b734c1e5
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - CustomResourceDefinition
+    - PersistentVolume
+    - PersistentVolumeClaim
+    - StorageClass
+    deletionAllowlist: []

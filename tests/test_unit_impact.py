@@ -16,10 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.parametrize(("path", "expected"), [
-    ("operations/releases/domain_publish.py", {"domain_publication"}),
-    ("operations/releases/allocate_codename.py", {"release_codenames", "domain_publication", "live_domain_sources"}),
-    ("operations/flux-lightweight/inventory.py", {"flux_lightweight_inventory", "native_yaml_loader"}),
-    ("tests/kustomize_render.py", {"kustomize_render", "flux_controller_ha", "flux_fast_reconcile", "flux_image_controller_retirement", "flux_retirement"}),
+    ("tests/kustomize_render.py", {"kustomize_render"}),
 ])
 def test_known_tools_select_all_declared_consumers_without_global_fallback(path, expected):
     plan = impact.select([path])
@@ -50,7 +47,7 @@ def test_scanned_directory_additions_and_deletions_keep_inventory_checks():
     # Selection is based on paths, so deletion and as-yet-unwritten files match too.
     plan = impact.select(["platform/advanced-fabric/new-or-removed.yaml"])
     assert not plan["full"]
-    assert {"tests/test_flux_lightweight_inventory.py", "tests/test_helmrelease_inventory.py",
+    assert {"tests/test_helmrelease_inventory.py",
             "tests/test_git_k8s_manifests.py"} <= set(plan["tests"])
     assert plan["checks"]["helm_inventory"]
 
@@ -160,7 +157,7 @@ def test_missing_base_falls_back_to_full_with_reason(tmp_path):
 
 
 @pytest.mark.parametrize("args", [
-    ["--path", "operations/releases/allocate_codename.py"],
+    ["--path", "operations/releases/helmrelease_inventory.py"],
     ["--base", "HEAD", "--head", "HEAD"],
 ])
 def test_github_outputs_match_printed_plan(tmp_path, args):
@@ -190,28 +187,6 @@ def test_unsupported_dependency_fields_cli_falls_back_to_full(graph):
     plan = json.loads(result.stdout)
     assert plan["full"] and all(plan["jobs"].values())
     assert plan["fallback_reason"] == "dependencies-unreadable"
-
-
-def test_selected_real_consumer_detects_a_broken_allocator(tmp_path):
-    test = "tests/test_release_codenames.py"
-    source = "operations/releases/allocate_codename.py"
-    assert test in impact.select([source])["tests"]
-    for path in (test, source, "operations/ci/input_snapshot.py", "operations/releases/codenames.yaml", "operations/ci/domain-catalog.yaml"):
-        target = tmp_path / path
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(ROOT / path, target)
-    env = {**os.environ, "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"}
-    for name in ("PYTEST_ADDOPTS", "UNIT_PLAN", "GITHUB_STEP_SUMMARY"):
-        env.pop(name, None)
-    args = [sys.executable, "-m", "pytest", "--color=no", "-q", test]
-    good = subprocess.run(args, cwd=tmp_path, env=env, capture_output=True, text=True)
-    assert good.returncode == 0, good.stdout + good.stderr
-    target = tmp_path / source
-    lines = target.read_text().splitlines()
-    target.write_text("\n".join('    return "broken"' if line.startswith("    return base if") else line for line in lines) + "\n")
-    broken = subprocess.run(args, cwd=tmp_path, env=env, capture_output=True, text=True)
-    assert broken.returncode == 1
-    assert "2 failed, 1 passed" in broken.stdout
 
 
 def test_file_plan_omits_large_actions_output(tmp_path):

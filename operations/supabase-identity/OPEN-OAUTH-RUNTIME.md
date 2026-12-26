@@ -2,8 +2,8 @@
 
 `pg-identity` is the authority for OAuth client identity, exact redirect URIs,
 secret hashes, lifecycle, and the owning organization membership. An application
-registration is a runtime database write through authenticated RPCs. It does not
-create a Git branch, manifest, Flux object, or other per-application GitOps state.
+registration is a runtime database write through authenticated RPCs, not a Git
+or Kubernetes delivery change.
 
 `open.service.re8ch.com` publishes only the four authenticated application-management
 RPCs under `/oauth-applications/v1`; it does not expose the complete PostgREST
@@ -36,6 +36,18 @@ than being duplicated in pg-identity.
   clears the suspended disable marker. Deleted is terminal; restoring a deleted
   application requires a separate reviewed contract that is not part of this API.
 
+The tenant MCP publishes `oauth_application_register` as the bounded
+self-service registration entry point for public clients. It normalizes and
+previews the application name, exact HTTPS redirect URIs, optional HTTPS client
+URI, active organization and operation key, then requires the exact
+`planHash` to apply. The native RPC rechecks the human bearer and active
+organization membership, and the MCP reads the application back before
+acknowledging success. The tool fixes `client_type=public`,
+`token_endpoint_auth_method=none`, and mandatory PKCE; it cannot register a
+confidential client or return credential material. Generic confidential client
+registration remains blocked until an approved Credential Broker projection
+contract exists.
+
 The tables have RLS enabled and no direct authenticated DML grants. The bounded
 security-definer RPCs re-derive current identity, active organization membership,
 and management rights for every operation. `service_role` does not receive these
@@ -45,7 +57,7 @@ user-facing RPC grants.
 
 The reviewed migration requires the existing organization runtime context tables
 and `api.current_user_id()`. Apply it through the normal signed GitOps pull request
-and Flux path, then verify from both the Job and the database. Before exposing a
+and bounded Cloud SSA path, then verify from both the Job and the database. Before exposing a
 public route, exercise public and confidential registration, one-time secret
 semantics, Personal Org ownership, revoked membership, lifecycle transitions, and
 cross-organization denial. Never include returned client secrets in logs or audit

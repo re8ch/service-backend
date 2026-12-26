@@ -36,6 +36,12 @@ func TestPlatformAdminCapabilitiesUseDirectClusterConnection(t *testing.T) {
 				t.Fatalf("unsafe system capability: %#v", capability)
 			}
 			tools := capability["tools"].([]string)
+			if capability["id"] == "system-postgresql" {
+				module := capability["protectedModule"].(map[string]any)
+				if module["organizationRef"] != "admin" || module["inventoryFirst"] != true || !slices.Contains(tools, "platform_database_governance_inventory") {
+					t.Fatalf("database governance was not Admin protected and inventory-first: %#v", capability)
+				}
+			}
 			if capability["id"] == "system-mail" && !slices.Contains(tools, "platform_stalwart_admin") {
 				t.Fatalf("Stalwart admin adapter was not published: %#v", capability)
 			}
@@ -51,25 +57,34 @@ func TestPlatformAdminCapabilitiesUseDirectClusterConnection(t *testing.T) {
 	}
 	found := false
 	for _, capability := range state["capabilities"].([]map[string]any) {
-		if capability["id"] != "platform-cluster" {
+		if capability["id"] != "byoc" {
 			continue
 		}
 		found = true
 		selection, ok := capability["targetSelection"].(map[string]any)
-		if !ok || selection["discoveryTool"] != "byoc_connection_list" || selection["default"] != "re8ch" || selection["kubectlContextFlag"] != "--context" || selection["kubectlTool"] != "platform_kubectl_exec" {
+		if !ok || selection["discoveryTool"] != "byoc_connection_list" || selection["default"] != "re8ch" || selection["parameter"] != "connectionRef" {
 			t.Fatalf("missing managed target selector: %v", capability)
 		}
-		if capability["connection"] != "managed-byoc" || capability["ownership"] != "re8ch-admin" || capability["scope"] != "cluster" || capability["namespaceSelector"] != "*" || capability["grantIndependent"] != true || capability["canRead"] != true || capability["canWrite"] != true || capability["secretValuesReadable"] != false {
-			t.Fatalf("wrong platform capability: %v", capability)
+		if capability["connection"] != "managed-byoc" || capability["ownership"] != "organization" || capability["scope"] != "cluster" || capability["namespaceSelector"] != "*" || capability["grantIndependent"] != true || capability["canRead"] != true || capability["canWrite"] != true || capability["secretValuesReadable"] != false {
+			t.Fatalf("wrong BYOC capability: %v", capability)
+		}
+		tools := capability["tools"].([]string)
+		for _, legacy := range []string{"platform_cluster_bindings_list", "platform_kubectl_exec", "platform_kubernetes_resource_read", "tenant_kubernetes_get"} {
+			if slices.Contains(tools, legacy) {
+				t.Fatalf("legacy provider operation leaked through BYOC: %v", capability)
+			}
+		}
+		if routing := capability["providerRouting"].(map[string]any); routing["mode"] != "internal" {
+			t.Fatalf("provider routing was not internal: %v", capability)
 		}
 	}
 	if !found {
-		t.Fatal("direct platform cluster capability was not published to Re8ch Admin")
+		t.Fatal("BYOC capability was not published to Re8ch Admin")
 	}
 	ordinary := selfServiceCapabilitiesFromState(identity{Tenant: "re8ch", Role: "admin"}, map[string]any{}, nil)
 	for _, capability := range ordinary["capabilities"].([]map[string]any) {
-		if capability["id"] == "platform-cluster" {
-			t.Fatal("direct platform cluster capability leaked to an ordinary tenant admin")
+		if capability["id"] == "byoc" {
+			t.Fatal("admin BYOC capability leaked to an ordinary tenant admin")
 		}
 	}
 }
@@ -139,6 +154,22 @@ func TestSelfServiceCapabilitiesAreBoundToSelectedOrganization(t *testing.T) {
 	t.Setenv("SUPABASE_USER_URL", goTrue.URL)
 	t.Setenv("TENANT_CONTROL_URL", control.URL)
 	t.Setenv("TENANT_CLAIM_SERVICE_TOKEN", "claim-secret")
+	// The internal Catalog surface uses the same membership check before discovery.
+	for _, tc := range []struct {
+		org, token string
+		want       int
+	}{
+		{"", fixtureToken(), 400}, {"re8ch", "invalid", 401}, {"other", fixtureToken(), 403}, {"re8ch", fixtureToken(), 503},
+	} {
+		r := httptest.NewRequest("POST", "/internal/openapi/mcp", nil)
+		r.Header.Set("X-RE8CH-Tenant", tc.org)
+		r.Header.Set("Authorization", "Bearer "+tc.token)
+		w := httptest.NewRecorder()
+		s.handler().ServeHTTP(w, r)
+		if w.Code != tc.want {
+			t.Errorf("internal catalog org=%q: got %d, want %d (%s)", tc.org, w.Code, tc.want, w.Body.String())
+		}
+	}
 	call := func(selected, token string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, "/self-service/capabilities", nil)
 		r.Header.Set("X-RE8CH-Tenant", selected)
@@ -182,7 +213,7 @@ func TestSelfServiceCapabilitiesAreBoundToSelectedOrganization(t *testing.T) {
 		if capability["id"] == "exposure" && (capability["canWrite"] != true || capability["requiredConsumable"] != "network.tenant.v1") {
 			t.Fatalf("exposure discovery does not match active network grant: %v", capability)
 		}
-		if capability["id"] == "database-credential" && (capability["canRead"] != false || capability["databaseState"] != "unverified") {
+		if capability["id"] == "database-credential" && (capability["canRead"] != false || capability["databaseState"] != "per-binding") {
 			t.Fatalf("database credential discovery overstates ungranted availability: %v", capability)
 		}
 	}

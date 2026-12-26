@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-func TestMCPSessionBindsVerifiedUserAndOrganizationButAllowsTokenRefresh(t *testing.T) {
+func TestMCPSessionBindsVerifiedUserWhileRefreshingOrganizationAndToken(t *testing.T) {
 	var calls atomic.Int32
 	var last atomic.Value
 	var lastOperation atomic.Value
@@ -35,7 +35,7 @@ func TestMCPSessionBindsVerifiedUserAndOrganizationButAllowsTokenRefresh(t *test
 		"a-refreshed": {PlatformAdmin: true, Token: "fresh-token", Subject: "user-a", OrganizationRef: "org-a", Tenant: "tenant-a", RuntimeTenantRef: "tenant-a"},
 		"a-reduced":   {Role: "viewer", Subject: "user-a", OrganizationRef: "org-a", Tenant: "tenant-a", RuntimeTenantRef: "tenant-a"},
 		"b":           {Subject: "user-b", OrganizationRef: "org-a", Tenant: "tenant-a", RuntimeTenantRef: "tenant-a"},
-		"other-org":   {Subject: "user-a", OrganizationRef: "org-b", Tenant: "tenant-a", RuntimeTenantRef: "tenant-a"},
+		"other-org":   {Subject: "user-a", OrganizationRef: "org-b", Tenant: "org-b", RuntimeTenantRef: "org-b"},
 	}
 	endpoint := httptest.NewServer(diagnostics.http(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id, ok := identities[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
@@ -70,13 +70,11 @@ func TestMCPSessionBindsVerifiedUserAndOrganizationButAllowsTokenRefresh(t *test
 		t.Fatalf("init status=%d session=%q", resp.StatusCode, sessionID)
 	}
 	toolCall := `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"read_fixture","arguments":{}}}`
-	for _, token := range []string{"b", "other-org"} {
-		for _, method := range []string{"POST", "GET", "DELETE"} {
-			resp = request(method, token, sessionID, toolCall)
-			resp.Body.Close()
-			if resp.StatusCode != 403 {
-				t.Fatalf("%s %s session status=%d want403", token, method, resp.StatusCode)
-			}
+	for _, method := range []string{"POST", "GET", "DELETE"} {
+		resp = request(method, "b", sessionID, toolCall)
+		resp.Body.Close()
+		if resp.StatusCode != 403 {
+			t.Fatalf("different user %s session status=%d want403", method, resp.StatusCode)
 		}
 	}
 	if calls.Load() != 0 {
@@ -93,8 +91,14 @@ func TestMCPSessionBindsVerifiedUserAndOrganizationButAllowsTokenRefresh(t *test
 	if last.Load().(identity).Token != "fresh-token" {
 		t.Fatalf("handler used initial identity token instead of refreshed token")
 	}
-	if lastOperation.Load() != firstOperation || firstOperation == initializeOperation {
-		t.Fatal("tool retained initialization-time diagnostic scope")
+	resp = request("POST", "other-org", sessionID, toolCall)
+	switchOperation := resp.Header.Get("X-Re8ch-Operation-Id")
+	resp.Body.Close()
+	if resp.StatusCode != 200 || calls.Load() != 2 || last.Load().(identity).OrganizationRef != "org-b" {
+		t.Fatalf("same user organization switch status=%d calls=%d identity=%+v", resp.StatusCode, calls.Load(), last.Load())
+	}
+	if lastOperation.Load() != switchOperation || switchOperation == firstOperation || firstOperation == initializeOperation {
+		t.Fatal("organization switch retained another request's diagnostic scope")
 	}
 	resp = request("POST", "a-reduced", sessionID, toolCall)
 	secondOperation := resp.Header.Get("X-Re8ch-Operation-Id")

@@ -58,7 +58,7 @@ data:
         args:
           safeVarianceMargin: 1
           safeVarianceSensitivity: 2
-          metricProvider: {type: Prometheus, address: 'http://vmselect-re8ch-metrics.observability-system.svc.cluster.local:8481/select/0/prometheus'}
+          metricProvider: {type: Prometheus, address: 'http://vmsingle-re8ch-analytics.observability-system.svc.cluster.local:8429'}
       - name: NodeResourcesAllocatable
         args:
           mode: Most

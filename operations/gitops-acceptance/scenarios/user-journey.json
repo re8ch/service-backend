@@ -1,0 +1,17 @@
+{
+  "apiVersion": "acceptance.re8ch.com/gitops-user-journey/v1alpha1",
+  "target": "re8ch/demo",
+  "releaseId": "demo",
+  "commands": ["plan", "apply", "status", "rollback"],
+  "statusPhases": ["accepted", "applied", "healthy", "succeeded"],
+  "planRequired": ["apiVersion", "planId", "releaseId", "target", "bundleDigest", "changes", "expiresAt"],
+  "operationRequired": ["apiVersion", "operationId", "releaseId", "target", "requestedDigest", "phase"],
+  "receiptRequired": ["source", "clusterRef", "operationId", "observedDigest", "sequence", "observedAt", "health"],
+  "functionalRequired": ["status", "probe", "observedAt"],
+  "successRequires": {
+    "phase": "succeeded",
+    "receiptSource": "cluster",
+    "receiptHealth": "healthy",
+    "functionalStatus": "passed"
+  }
+}

@@ -1,3 +1,4 @@
+import json
 import importlib.util
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -22,11 +23,15 @@ def volume_spec(size=10):
 
 def test_catalog_has_service_specific_consumables():
     names = {item["serviceClass"] for item in tenant_infrastructure.catalog()}
-    assert {"database.postgresql.shared.v1", "storage.volume.v1", "storage.bucket.v1", "network.tenant.v1", "network.among-clusters.v1", "registry.harbor.v1", "observability.grafana.v1", "ai.model-gateway.v1", "sandbox.runtime.v1", "application.ledger.v1", "collaboration.stalwart.v1", "infrastructure.ssh-broker.v1", "integration.oauth.application.v1", "integration.mcp.managed.v1"} == names
+    assert {"compute.cloud-functions.v1", "database.postgresql.shared.v1", "storage.volume.v1", "storage.bucket.v1", "network.tenant.v1", "network.among-clusters.v1", "registry.harbor.v1", "observability.grafana.v1", "ai.model-gateway.v1", "sandbox.runtime.v1", "application.ledger.v1", "application.agent-rendering.v1", "collaboration.stalwart.v1", "infrastructure.ssh-broker.v1", "integration.oauth.application.v1", "integration.mcp.managed.v1"} == names
     network = next(item for item in tenant_infrastructure.catalog() if item["serviceClass"] == "network.tenant.v1")
     assert {"public", "full"} <= set(network["plans"])
     grafana = next(item for item in tenant_infrastructure.catalog() if item["serviceClass"] == "observability.grafana.v1")
     assert grafana["accessUnit"] == "OrganizationFolderDatasourceGrant"
+    assert "identity:oauth-web" in grafana["bindings"]
+    harbor = next(item for item in tenant_infrastructure.catalog() if item["serviceClass"] == "registry.harbor.v1")
+    assert "identity:oauth-web" in harbor["bindings"]
+    assert "kubernetes:image-pull-secret" in harbor["bindings"]
 
 
 def test_create_is_tenant_scoped_idempotent_and_secret_free(tmp_path):
@@ -171,3 +176,32 @@ def test_dynamic_oauth_and_managed_mcp_contracts_are_org_scoped():
     managed["parameters"]["audienceOrgRefs"] = ["admin"]
     with pytest.raises(tenant_infrastructure.ServiceError, match="non-admin"):
         tenant_infrastructure.validate_spec(managed)
+
+
+def test_cloud_functions_catalog_preview(tmp_path):
+    cls = "compute.cloud-functions.v1"
+    catalog = json.loads((ROOT / "platform/apps/tenant-mcp/service_catalog.json").read_text())
+    entries = [entry for entry in catalog if entry["serviceClass"] == cls]
+    assert len(entries) == 1
+    assert entries == [entry for entry in tenant_infrastructure.catalog() if entry["serviceClass"] == cls]
+    store = tenant_infrastructure.ServiceStore(tmp_path / "services.db")
+    params = dict(imageRepository="payment-registry-api", registryInstance="functions",
+                  imageDigest="sha256:" + "a" * 64, sourceRevision="b" * 40)
+    item = dict(serviceClass=cls, planRef="standalone-http", regionRef="global", parameters=params)
+    preview = store.plan("re8ch", "payments", item)
+    assert preview["intent"]["registryRef"] == "service://re8ch/functions"
+    assert preview["intent"]["artifact"] == "payment-registry-api@" + params["imageDigest"]
+    assert preview["intent"]["provisioning"] == "preview-only"
+    assert not preview["credentialMaterialReturned"]
+    params.update(databaseInstance="pg-billing", runtimeBindingID="c" * 32)
+    intent = store.plan("re8ch", "payments", item)["intent"]
+    assert intent["databaseRef"] == "service://re8ch/pg-billing"
+    assert intent["secretBindingRef"] == "binding://re8ch/provider/" + "c" * 32
+    for field, value in [("databaseInstance", "admin/billing"), ("runtimeBindingID", "binding://admin/provider/key"),
+                         ("runtimeBindingID", None), ("imageRepository", "other/project"), ("registryInstance", "service://admin/repo"),
+                         ("imageDigest", "latest"), ("sourceRevision", "master"), ("token", "invalid")]:
+        with pytest.raises(tenant_infrastructure.ServiceError):
+            store.plan("re8ch", "payments", {**item, "parameters": {**params, field: value}})
+    with pytest.raises(tenant_infrastructure.ServiceError, match="preview-only"):
+        store.mutate("re8ch", "payments", item, "preview-01")
+    assert not store.list("re8ch")

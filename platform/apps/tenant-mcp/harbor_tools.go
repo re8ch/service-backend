@@ -12,11 +12,15 @@ import (
 )
 
 func (s *server) registerHarborTools(ms *mcp.Server, public bool) {
+	s.registerSelectedHarborTools(ms, public, "tenant_human_access_issue", "runtime_image_catalog", "runtime_image_manage", "runtime_image_build")
+}
+
+func (s *server) registerSelectedHarborTools(ms *mcp.Server, public bool, names ...string) {
 	definitions, err := legacyDefinitions()
 	if err != nil {
 		panic(err)
 	}
-	for _, name := range []string{"tenant_human_access_issue", "runtime_image_catalog", "runtime_image_manage", "runtime_image_build"} {
+	for _, name := range names {
 		if name == "tenant_human_access_issue" && public {
 			continue
 		}
@@ -101,6 +105,12 @@ func runtimeImageOperation(name string, args map[string]any) (string, error) {
 			break
 		}
 		if action == "start" {
+			if _, inline := args["files"]; inline {
+				if len(object(args["files"])) == 0 || args["context"] != nil || args["revision"] != nil || args["source_credential_ref"] != nil {
+					return "", errors.New("invalid inline source")
+				}
+				return operation, require("repository", "tag", "idempotency_key")
+			}
 			return operation, require("credential_ref", "context", "repository", "tag", "idempotency_key")
 		}
 		if action == "get" || action == "cancel" {
@@ -138,10 +148,26 @@ func (s *server) callHarbor(ctx context.Context, id identity, name string, args 
 	if strings.HasPrefix(name, "harbor_build_") && name != "harbor_build_start" {
 		return s.callBuild(ctx, tenant, name, args)
 	}
+	if name == "harbor_build_start" && args["files"] != nil {
+		result, err := controlRequest(ctx, tenant, "/v1/services")
+		if err != nil {
+			return nil, err
+		}
+		reference, err = buildRobot(tenant, reference, slice(result["items"]))
+		if err != nil {
+			return nil, err
+		}
+		args["credential_ref"] = reference
+	}
 	client, project, err := tenantHarbor(ctx, tenant, reference)
 	if err != nil {
 		return nil, err
 	}
+	return client.execute(ctx, tenant, project, name, args)
+}
+
+func (client *harborClient) execute(ctx context.Context, tenant, project, name string, args map[string]any) (any, error) {
+	var err error
 	projectPath := "/projects/" + url.PathEscape(project)
 	repository := asString(args, "repository")
 	ref := asString(args, "reference")
@@ -150,18 +176,10 @@ func (s *server) callHarbor(ctx context.Context, id identity, name string, args 
 	switch name {
 	case "harbor_project_get":
 		value, err := client.request(ctx, http.MethodGet, projectPath, nil, true)
-		if err == nil {
-			return map[string]any{"tenant": tenant, "project": value}, nil
-		}
-		// Project-scoped robots can enumerate their repositories but Harbor may
-		// reject the administrator-oriented project metadata endpoint.
-		repositories, scopedErr := client.paged(ctx, projectPath+"/repositories")
-		if scopedErr != nil {
+		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"tenant": tenant, "project": map[string]any{
-			"name": project, "metadataAvailable": false, "repositoryCount": len(repositories),
-		}}, nil
+		return map[string]any{"tenant": tenant, "project": value}, nil
 	case "harbor_repository_list":
 		value, err := client.paged(ctx, projectPath+"/repositories")
 		return map[string]any{"tenant": tenant, "project": project, "repositories": value}, err
@@ -178,7 +196,7 @@ func (s *server) callHarbor(ctx context.Context, id identity, name string, args 
 		value, err := client.paged(ctx, artifactPath+"/accessories")
 		return map[string]any{"accessories": value}, err
 	case "harbor_audit_log_list":
-		value, err := client.paged(ctx, "/audit-logs?q="+url.QueryEscape("project_name="+project))
+		value, err := client.paged(ctx, projectPath+"/logs")
 		return map[string]any{"events": value}, err
 	case "harbor_artifact_scan_start":
 		preview := mutationPreview("harbor/"+project+"/"+repository+"@"+ref, nil, map[string]any{"scan": "requested"}, flag(args, "apply", false), "scan requests are append-only")
@@ -208,9 +226,11 @@ func (s *server) callHarbor(ctx context.Context, id identity, name string, args 
 		}
 		return preview, nil
 	case "harbor_build_start":
-		// tenantHarbor already validates the tenant-scoped credential and project.
-		// A build-push robot cannot read project metadata, and the worker checks
-		// its repository permissions when it pushes the image.
+		if _, present := args["external_inputs"]; present {
+			if _, err := buildInputs(tenant, args); err != nil {
+				return nil, err
+			}
+		}
 		preview := mutationPreview("harbor/"+project+"/"+repository+":"+asString(args, "tag"), nil, map[string]any{"sbom": true, "provenance": "mode=max", "sign": flag(args, "sign", true), "scan": flag(args, "scan", true)}, flag(args, "apply", false), "cancel build and explicitly delete its artifact")
 		if flag(args, "apply", false) {
 			result, err := startBuild(ctx, tenant, project, args)
@@ -253,6 +273,7 @@ func (s *server) callBuild(ctx context.Context, tenant, name string, args map[st
 var repositoryPattern = regexp.MustCompile(`^[a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*$`)
 var tagPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
 var dockerfilePattern = regexp.MustCompile(`^[A-Za-z0-9_./-]{1,256}$`)
+var githubContextPattern = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?$`)
 
 func startBuild(ctx context.Context, tenant, project string, args map[string]any) (map[string]any, error) {
 	repository, tag := asString(args, "repository"), asString(args, "tag")
@@ -272,13 +293,59 @@ func startBuild(ctx context.Context, tenant, project string, args map[string]any
 		}
 	}
 	contextURL := asString(args, "context")
-	if !strings.HasPrefix(contextURL, "https://") {
+	if args["files"] != nil {
+		contextURL = "inline"
+	} else if !strings.HasPrefix(contextURL, "https://") {
 		return nil, errors.New("build context must be an HTTPS source reference")
+	}
+	sourceCredential := asString(args, "source_credential_ref")
+	if sourceCredential != "" {
+		if !regexp.MustCompile(`^credential://github-source/` + regexp.QuoteMeta(tenant) + `/[a-f0-9]{32}$`).MatchString(sourceCredential) {
+			return nil, errors.New("invalid source credential reference")
+		}
+		if !githubContextPattern.MatchString(contextURL) {
+			return nil, errors.New("source credentials support exact GitHub HTTPS repositories only")
+		}
 	}
 	platforms := args["platforms"]
 	if len(slice(platforms)) == 0 {
 		platforms = []string{"linux/amd64"}
 	}
 	payload := map[string]any{"tenant": tenant, "project": project, "target": project + "/" + repository + ":" + tag, "context": contextURL, "revision": asString(args, "revision"), "dockerfile": dockerfile, "platforms": platforms, "buildArgs": object(args["build_args"]), "credentialRef": args["credential_ref"], "attestations": map[string]any{"sbom": true, "provenance": "mode=max"}, "sign": flag(args, "sign", true), "scan": flag(args, "scan", true), "idempotencyKey": args["idempotency_key"]}
+	if args["files"] != nil {
+		payload["files"] = args["files"]
+	}
+	if sourceCredential != "" {
+		payload["sourceCredentialRef"] = sourceCredential
+	}
+	if _, present := args["external_inputs"]; present {
+		inputs, err := buildInputs(tenant, args)
+		if err != nil {
+			return nil, err
+		}
+		payload["externalInputs"] = inputs
+		return supplyChainRequest(ctx, http.MethodPost, "/v1/builds/with-inputs", payload)
+	}
 	return supplyChainRequest(ctx, http.MethodPost, "/v1/builds", payload)
+}
+
+func buildRobot(tenant, requested string, items []any) (string, error) {
+	var matches []string
+	for _, raw := range items {
+		item := object(raw)
+		meta, spec, status := object(item["metadata"]), object(item["spec"]), object(item["status"])
+		access := object(status["access"])
+		ref := asString(access, "robotCredentialRef")
+		match := credentialRef.FindStringSubmatch(ref)
+		if spec["tenantRef"] != tenant || spec["serviceClass"] != "registry.harbor.v1" || spec["plan"] != "build-push" || spec["lifecycle"] != "Requested" || meta["deletionTimestamp"] != nil || meta["generation"] == nil || status["observedGeneration"] != meta["generation"] || status["phase"] != "Ready" || access["credentialVerified"] != true || len(match) < 3 || match[1] != "harbor" || match[2] != tenant {
+			continue
+		}
+		if requested == "" || requested == ref {
+			matches = append(matches, ref)
+		}
+	}
+	if len(matches) != 1 {
+		return "", errors.New("one verified build-push registry required; select a credential_ref if multiple")
+	}
+	return matches[0], nil
 }

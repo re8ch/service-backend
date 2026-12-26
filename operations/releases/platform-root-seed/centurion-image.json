@@ -1,0 +1,15 @@
+{
+  "image": "ghcr.io/8iops/agent-town-runtime@sha256:cbc761a5f1de399450829e24c7a9b5fd0c6ed5ac6d12d71809c4e083f6278a4b",
+  "uids": {
+    "centurion-aurora": "19b43a20-a6d8-4e60-804a-77616f46a14c",
+    "centurion-eclipse": "96cc0287-6e08-4bd4-8fbe-532a5455d725",
+    "centurion-magnetar": "dc02af5a-77fc-4972-8eb3-a8b7d6147fc3",
+    "centurion-nebula": "9cd2c428-c9d6-4f84-ab84-702598dc0775",
+    "centurion-pulsar": "7b5a2a9b-e3df-46ec-b11a-bf195dafcd6e",
+    "centurion-quasar": "b3890027-ff06-4c49-a1a7-cad1e9969b15",
+    "centurion-redshift": "c832be72-23bd-468a-983e-8a16a0b6c755",
+    "centurion-solaris": "e4be164d-84ca-4788-bd99-5dd562a7d6c6",
+    "centurion-supernova": "2ca35023-2a06-4a88-adfc-c7eb6ec469db",
+    "centurion-zenith": "d45876af-588d-48ec-b64f-a56eb06980c3"
+  }
+}

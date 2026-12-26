@@ -108,6 +108,14 @@ spec:
             summary: Ready node swap use exceeds 80 percent
             description: "Node {{ $labels.node }} swap pressure is sustained. Review workload memory and host swap before changing storage."
             runbook_url: https://github.com/re8ch/service-backend/blob/main/runbooks/observability/ready-node-storage.md
+        - alert: Re8chAgentHostMemoryHeadroomLow
+          expr: min by (node) (node_memory_MemAvailable_bytes{job="re8ch-node-storage-exporter",node="r640"}) < 64 * 1024 * 1024 * 1024 and on (node) (kube_node_status_condition{condition="Ready",status="true"} == 1)
+          for: 10m
+          labels: {severity: warning, owner: platform-storage, service: agent-host-memory, tier: high, alert_layer: prometheus, policy_id: platform-default, signal_domain: storage}
+          annotations:
+            summary: Agent sandbox host has less than 64 GiB available memory
+            description: "{{ $labels.node }} also runs PostgreSQL, Ceph and Identity. Cube sandbox VMs are not limited by Kubernetes Pod memory, so pause new AgentTown sandboxes before platform workloads are squeezed."
+            runbook_url: https://github.com/re8ch/service-backend/blob/main/runbooks/observability/ready-node-storage.md
         - alert: Re8chCephHealthError
           expr: ceph_health_status > 1
           for: 2m

@@ -45,11 +45,16 @@ readback=""
 if [[ -n "$source_id" ]]; then
   directory=$(mktemp -d "$RUNNER_TEMP/readback.XXXXXX")
   if GH_TOKEN="$SOURCE_GH_TOKEN" python operations/github-maintenance/download_reconcile_evidence.py "$source_repo" "$source_id" "$directory"; then
-    evidence=$(python operations/github-maintenance/reconcile_evidence.py "$directory" "$(jq -r .conclusion <<<"$run")" --delivery "${DELIVERY:-}")
+    evidence=$(python operations/github-maintenance/reconcile_evidence.py "$directory" "$(jq -r .conclusion <<<"$run")" --source "$source_repo" --delivery "${DELIVERY:-}")
     state=$(jq -r .state <<<"$evidence")
     action=$(jq -r .action <<<"$evidence")
     readback=$(jq -r '.reports[] | "- " + .release + " " + (.digest // "digest unavailable") + " " + .outcome + " health=" + (.health // "receipt readback") + (if .warning != "" then " " + .warning else "" end)' <<<"$evidence")
-    signal+="; release evidence: $state"
+    resources=$(jq -r '"Resource state " + .resources + " · healthy " + ((.counts.healthy // 0)|tostring) + " · degraded " + ((.counts.degraded // 0)|tostring) + " · unknown " + ((.counts.unknown // 0)|tostring)' <<<"$evidence")
+    exclusions=$(jq -r '.excluded | to_entries[] | "- " + .key + " · excluded from replay · " + .value' <<<"$evidence")
+    signal+=". $resources"
+    if [[ -n "$exclusions" ]]; then
+      readback+=$'\n'"$exclusions"
+    fi
   else
     [[ "$state" == Failed ]] || state=Unknown
     signal+="; release readback unavailable"

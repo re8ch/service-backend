@@ -1,5 +1,10 @@
 # RE8CH Secretary System
 
+Secretary and IncidentRelay are Siren components. Existing evidence is callable
+through the [authenticated read contract, Scalar reference and native Secretary
+client](cli/README.md). Source and workflow candidates require separate production
+publication and real consumer acceptance.
+
 Secretary is a durable interaction-evidence ledger and reasoning graph. It is
 not a notification middleware and does not impose a shared message schema on
 heterogeneous services. Each service and runtime keeps its native notification

@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.re8ch.com/public-brand-portfolio.schema.json",
+  "title": "RE8CH public brand portfolio projection",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "metadata", "brands"],
+  "properties": {
+    "apiVersion": {"const": "brand.re8ch.com/v1alpha1"},
+    "kind": {"const": "PublicBrandPortfolio"},
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "sourceApiVersion", "sourceName", "catalogSha256"],
+      "properties": {
+        "source": {"const": "inventory/public-sites.yaml"},
+        "sourceApiVersion": {"const": "delivery.re8ch.com/v1alpha1"},
+        "sourceName": {"const": "public-sites"},
+        "catalogSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "brands": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/brand"}
+    }
+  },
+  "$defs": {
+    "brand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "displayName", "position", "owner", "repository", "lifecycle", "visibility", "locales", "deployments"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"},
+        "displayName": {"type": "string", "minLength": 1},
+        "position": {"type": "integer", "minimum": 0},
+        "owner": {"type": "string", "pattern": "^[a-z0-9-]+/[a-z0-9-]+$"},
+        "repository": {"type": "string", "pattern": "^https://github\\.com/"},
+        "lifecycle": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["state", "source"],
+          "properties": {
+            "state": {"enum": ["active", "preview", "deprecated", "retired"]},
+            "source": {"enum": ["catalog", "default"]}
+          }
+        },
+        "visibility": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["products", "footer"],
+          "properties": {
+            "products": {"type": "boolean"},
+            "footer": {"type": "boolean"}
+          }
+        },
+        "locales": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["values", "source"],
+          "properties": {
+            "values": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {"type": "string", "minLength": 2}
+            },
+            "source": {"enum": ["catalog", "unavailable"]}
+          }
+        },
+        "deployments": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "region", "primaryUrl", "hostnames"],
+            "properties": {
+              "id": {"type": "string", "minLength": 1},
+              "region": {"enum": ["global", "china"]},
+              "primaryUrl": {"type": "string", "format": "uri", "pattern": "^https://"},
+              "hostnames": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {"type": "string", "format": "hostname"}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -18,6 +18,7 @@ spec:
             nodeSelectorTerms:
               - matchExpressions:
                   - {key: scheduling.re8ch.com/service-plane, operator: In, values: [core]}
+                  - {key: scheduling.re8ch.com/pool-service-core-local, operator: In, values: ["true"]}
         podAntiAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
             - weight: 100
@@ -26,17 +27,19 @@ spec:
                 topologyKey: kubernetes.io/hostname
       containers:
         - name: runtime
-          image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:6c4c68b9fe38eb46f1c3c00dd231212d1f124af8581ffc0aa7c1835e0d7f1cc7
+          image: ghcr.io/re8ch/service-backend-cloud-platform@sha256:fd7792f992a66d08ebb7fd6d27901f3048dd1108f0e4fec515c737ae2e54f127
           ports: [{name: mcp, containerPort: 19443}]
           env:
-            - {name: SENTRY_DSN, value: "https://2b6b17d602c68bbb6789de55c05afa1a@o4509349085577216.ingest.us.sentry.io/4509349088985088"}
             - {name: SENTRY_ENVIRONMENT, value: production}
-            - {name: SENTRY_RELEASE, value: re8ch-cloud-platform@c472221acf8b2a132807832df680a23a3ec94224}
+            - {name: SENTRY_RELEASE, value: re8ch-cloud-platform@b3c189035ae0d5dad26b9df476d62e0bfdf5e620}
             - {name: CONFIG_ROOT, value: /etc/re8ch-platform}
             - {name: KUBECONFIG, value: /etc/re8ch-platform/kubeconfig}
             - {name: KUBERNETES_SERVER_OVERRIDE, value: "https://10.250.0.147:6443"}
+            - {name: NETWORK_PRODUCT_NATIVE_ONLY, value: "true"}
+            - {name: NETWORK_PRODUCT_BINDINGS_FILE, value: /etc/re8ch-network-product/bindings.json}
             - {name: CLUSTER_BINDINGS_FILE, value: /etc/re8ch-cluster-bindings/cluster-bindings.json}
             - {name: WORKSPACE_ROOT, value: /srv/service-backend}
+            - {name: GITOPS_TRANSACTION_ORIGIN, value: "http://re8ch-release-journal.ai-operations.svc.cluster.local:19443"}
             - {name: HYPOTHESIS_STORAGE_DIRECTORY, value: /tmp/hypothesis}
             - {name: OAUTH_AUDIENCE, value: re8ch-cloud-platform-tool}
             # The non-secret PublicEdge origin is rollout-reviewed with this
@@ -52,6 +55,8 @@ spec:
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true, capabilities: {drop: [ALL]}}
           resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: 500m, memory: 512Mi}}
           volumeMounts:
+            - {name: network-product-config, mountPath: /etc/re8ch-network-product, readOnly: true}
+            - {name: network-product-state, mountPath: /var/lib/pillars-network}
             - {name: cluster-bindings, mountPath: /etc/re8ch-cluster-bindings, readOnly: true}
             - {name: cluster-binding-identity, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
             - {name: stalwart-bootstrap-config, mountPath: /etc/stalwart-bootstrap/config, readOnly: true}
@@ -62,6 +67,13 @@ spec:
             - {name: kubeconfig, mountPath: /etc/re8ch-platform/kubeconfig, subPath: kubeconfig, readOnly: true}
             - {name: infrastructure-contracts, mountPath: /etc/re8ch-platform/infrastructure, readOnly: true}
       volumes:
+        - {name: network-product-state, persistentVolumeClaim: {claimName: network-product-state}}
+        - name: network-product-config
+          projected:
+            defaultMode: 288
+            sources:
+              - configMap: {name: network-product-bindings}
+              - secret: {name: network-product-customer-re8ch}
         - {name: cluster-bindings, configMap: {name: cloud-cluster-bindings}}
         - name: cluster-binding-identity
           projected:
@@ -111,6 +123,8 @@ spec:
   parentRefs: [{name: re8ch-gateway-canary, namespace: kube-system, sectionName: tools-wildcard-https}]
   hostnames: [operate.tools.re8ch.com]
   rules:
+    - matches: [{path: {type: PathPrefix, value: /v1/gitops/transactions}}]
+      backendRefs: [{name: re8ch-cloud-platform, port: 19443}]
     - matches: [{path: {type: Exact, value: /cloud/mcp}}]
       filters:
         - type: URLRewrite
@@ -136,7 +150,7 @@ kind: Deployment
 metadata: {name: re8ch-ssh-broker, namespace: ai-operations}
 spec:
   replicas: 1
-  strategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
+  strategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 1, maxSurge: 0}}
   selector: {matchLabels: {app: re8ch-ssh-broker}}
   template:
     metadata: {labels: {app: re8ch-ssh-broker, app.kubernetes.io/component: ssh-control-plane}}
@@ -152,6 +166,7 @@ spec:
             nodeSelectorTerms:
               - matchExpressions:
                   - {key: scheduling.re8ch.com/service-plane, operator: In, values: [core]}
+                  - {key: scheduling.re8ch.com/pool-service-core-local, operator: In, values: ["true"]}
         podAntiAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
             - weight: 100

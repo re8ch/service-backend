@@ -207,8 +207,8 @@ def derived_service_binding(instance, shard_names, namespace, config):
             "datasourceRefs": parameters.get("datasourceRefs") or [],
         }}
         quota = {}
-    elif service_class == "application.ledger.v1":
-        consumable = "application-ledger"
+    elif service_class in {"application.ledger.v1", "application.agent-rendering.v1"}:
+        consumable = "application-ledger" if service_class == "application.ledger.v1" else "application-agent-rendering"
         provider_ref = str((status.get("access") or {}).get("runtimeRef") or "")
         access = {"type": "Endpoint", "endpoint": {
             "endpointRef": (status.get("access") or {}).get("endpointRef"),
@@ -365,6 +365,7 @@ def reconcile(kube, config):
         "registry.harbor.v1": ("harbor", "registry-harbor"),
         "observability.grafana.v1": ("observability-system", "observability-managed"),
         "application.ledger.v1": ("re8ch-ledger", "application-ledger"),
+        "application.agent-rendering.v1": ("comfy-agent", "application-agent-rendering"),
     }
     active_service_bindings = set()
     shards = kube.list(f"{GROUP}/{VERSION}", "serviceshards")

@@ -1,0 +1,43 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-tenant-workload-account
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: re8ch-default
+  source:
+    renderer: kustomize
+    revision: sha256:2c967fce612d8816b820c6c3b17518033e352560b2dbbce60f99121b8ab44624
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/tenant-workload-account.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-tenant-workload-account
+    resources:
+    - core/ConfigMap
+    - core/ServiceAccount
+    objectNames:
+    - ssa-state-platform-root-initial-tenant-workload-account
+    - tenant-workload
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:bc249a3d3ac1c8193ee42e5ddadb252ab8daadcaaa75647130a088e1c1f223e3
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

@@ -15,10 +15,16 @@ on:
   push:
     branches: [main]
     paths:
+      - .github/workflows/tenant-release.yml
       - clusters/re8ch/components/ai-operations/**
       - operations/cloud-platform/re8ch_observability.py
+      - operations/cloud-platform/native_gitops_auth.py
       - operations/cloud-platform/requirements-observability.txt
+      - operations/mcp-conformance/collections/tenant-canary.json
+      - operations/mcp-conformance/mcp_collection.py
+      - operations/mcp-conformance/openoauth-refresh-token.sh
       - operations/mcp-conformance/release-tenant-infrastructure.sh
+      - operations/mcp-conformance/tenant-canary.sh
 permissions:
   contents: read
   id-token: write
@@ -47,7 +53,19 @@ jobs:
           docker buildx inspect r640-mihomos >/dev/null
           echo "BUILDX_CONFIG=$BUILDX_CONFIG" >> "$GITHUB_ENV"
           echo 'TENANT_IMAGE_BUILDER=r640-mihomos' >> "$GITHUB_ENV"
+      - name: Materialize the committed tenant build context
+        shell: bash
+        run: |
+          set -euo pipefail
+          context=$(mktemp -d "$RUNNER_TEMP/tenant-build.XXXXXXXX")
+          git archive "$GITHUB_SHA" -- clusters/re8ch/components/ai-operations \
+            operations/mcp-conformance/release-tenant-infrastructure.sh \
+            operations/cloud-platform operations/tenant-broker operations/registry-promotion-broker \
+            operations/releases/registry_promotion_client.py | tar -x -C "$context"
+          test -x "$context/operations/mcp-conformance/release-tenant-infrastructure.sh"
+          echo "TENANT_BUILD_CONTEXT=$context" >> "$GITHUB_ENV"
       - id: publish
+        working-directory: ${{ env.TENANT_BUILD_CONTEXT }}
         run: |
           ./operations/mcp-conformance/release-tenant-infrastructure.sh
           echo "image=$(cat tenant-infrastructure.image)" >> "$GITHUB_OUTPUT"
@@ -129,7 +147,7 @@ jobs:
           install-dir: ${{ runner.temp }}/cosign-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
       - run: ./operations/mcp-conformance/tenant-canary.sh
         env:
-          TENANT_CANARY_REFRESH_TOKEN: ${{ secrets.TENANT_CANARY_REFRESH_TOKEN }}
+          TENANT_CANARY_OPENOAUTH_REFRESH_TOKEN: ${{ secrets.TENANT_CANARY_OPENOAUTH_REFRESH_TOKEN }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: tenant-canary-${{ github.sha }}

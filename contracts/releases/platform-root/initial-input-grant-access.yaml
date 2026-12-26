@@ -1,0 +1,46 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-input-grant-access
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: auth
+  source:
+    renderer: kustomize
+    revision: sha256:2cc67576cdd3d027bf8bd24e8fa0632c39009c682aa4c7668d5948508f1f229d
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/input-grant-access.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-input-grant-access
+    resources:
+    - core/ConfigMap
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - identity-access-workload-inputs
+    - ssa-state-identity-access-workload-inputs
+    - ssa-state-platform-root-initial-input-grant-access
+    - workload-input-grants
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:2cf676ab24bba78481fc4e2f436e2aa358a152a3955e89781cbda7e15733b14d
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

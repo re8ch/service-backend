@@ -40,14 +40,19 @@ def test_publisher_executes_configured_upload_timeout_without_network(tmp_path):
         path = bindir / name
         path.write_text(f'#!{sys.executable}\n' + body)
         path.chmod(0o755)
-    executable('docker', '''import json, pathlib, sys
+    executable('docker', '''import json, os, pathlib, sys
 args = sys.argv[1:]
+if args[:2] == ['buildx', 'build'] and '--load' in args and os.environ.get('FAIL_ENGINE_LOAD') == '1':
+    sys.exit(1)
 if args[:2] == ['buildx', 'build'] and '--metadata-file' in args:
     pathlib.Path(args[args.index('--metadata-file') + 1]).write_text(json.dumps({'containerimage.digest': 'sha256:' + 'a' * 64}))
+elif args[:1] == ['push']:
+    print('tag: digest: sha256:' + 'b' * 64 + ' size: 857')
 elif args[:3] == ['buildx', 'imagetools', 'inspect']:
     print(json.dumps({'digest': 'sha256:' + 'b' * 64}))
 ''')
     executable('cosign', 'pass\n')
+    executable('sleep', 'pass\n')
     executable('timeout', '''import json, os, subprocess, sys
 with open(os.environ['TIMEOUT_RECORD'], 'a') as stream:
     stream.write(json.dumps(sys.argv[1:]) + '\\n')
@@ -79,6 +84,15 @@ sys.exit(subprocess.call(sys.argv[4:]))
     assert any(row[3:5] == ['docker', 'push'] for row in calls)
     assert any('--load' in row and '--provenance=false' in row for row in calls)
     assert (tmp_path / 'tenant-infrastructure.image').read_text().strip().endswith('@sha256:' + 'b' * 64)
+    env['FAIL_ENGINE_LOAD'] = '1'
+    (tmp_path / 'timeouts.jsonl').write_text('')
+    result = subprocess.run(['bash', script], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    calls = [json.loads(line) for line in (tmp_path / 'timeouts.jsonl').read_text().splitlines()]
+    builds = [row for row in calls if row[3:6] == ['docker', 'buildx', 'build']]
+    assert '--load' in builds[0] and '--push' in builds[1]
+    assert 'falling back to direct BuildKit registry export' in result.stderr
+    env.pop('FAIL_ENGINE_LOAD')
     env.pop('TENANT_IMAGE_DOCKER_PUSH')
     for invalid in ['0', '59', '3601', '0100', 'unbounded']:
         env['TENANT_IMAGE_PUSH_TIMEOUT_SECONDS'] = invalid
@@ -112,6 +126,8 @@ raw = json.dumps(index, separators=(',', ':'))
 digest = 'sha256:' + hashlib.sha256(raw.encode()).hexdigest()
 if args[:1] == ['info']:
     print(json.dumps([] if case == 'classic' else [['driver-type', 'io.containerd.snapshotter.v1']]))
+elif args[:1] == ['push']:
+    print('tag: digest: ' + digest + ' size: 857')
 elif args[:3] == ['buildx', 'imagetools', 'inspect']:
     if '--raw' in args:
         print(raw + (' ' if case == 'wrong-bytes' else ''))
@@ -135,6 +151,9 @@ elif args[:3] == ['buildx', 'imagetools', 'inspect']:
         print(json.dumps({'digest': digest}))
 ''')
     docker.chmod(0o755)
+    sleep = bindir / 'sleep'
+    sleep.write_text(f'#!{sys.executable}\npass\n')
+    sleep.chmod(0o755)
     script = str(ROOT / 'operations/mcp-conformance/release-tenant-infrastructure.sh')
     for case in ('valid', 'valid-v1', 'valid-flat-v1', 'classic', 'missing-provenance', 'missing-sbom', 'wrong-source', 'wrong-subject', 'wrong-bytes'):
         folder = tmp_path / case
@@ -161,7 +180,45 @@ elif args[:3] == ['buildx', 'imagetools', 'inspect']:
             assert len(pushes) == 1 and '--platform' not in pushes[0]
         image = folder / 'tenant-infrastructure.image'
         assert (result.returncode == 0) == (case in {'valid', 'valid-v1', 'valid-flat-v1'}), result.stderr
-        assert image.exists() == (case in {'valid', 'valid-v1', 'valid-flat-v1'})
+        # A failed evidence read retains a published pointer for recovery,
+        # while the nonzero process status still forbids normal finalization.
+        assert image.exists() == (case != 'classic')
         if case in {'valid', 'valid-v1', 'valid-flat-v1'}:
             raw = (folder / 'tenant-infrastructure.index.json').read_bytes().removesuffix(b'\n')
             assert image.read_text().strip().endswith('@sha256:' + hashlib.sha256(raw).hexdigest())
+
+
+def test_release_materializes_committed_inputs_without_working_files(tmp_path):
+    import os
+    import subprocess
+
+    import yaml
+
+    steps = yaml.safe_load((ROOT / ".github/workflows/tenant-release.yml").read_text())["jobs"]["release"]["steps"]
+    publish = next(step for step in steps if step.get("id") == "publish")
+    assert publish["working-directory"] == "${{ env.TENANT_BUILD_CONTEXT }}"
+    prepare = steps[steps.index(publish) - 1]
+    dockerfile = Path("clusters/re8ch/components/ai-operations/Dockerfile")
+    inputs = [dockerfile, Path("operations/mcp-conformance/release-tenant-infrastructure.sh")]
+    inputs.extend(Path(line.split()[1]) for line in (ROOT / dockerfile).read_text().splitlines()
+                  if line.startswith("COPY "))
+    env_file = tmp_path / "env"
+    env = dict(os.environ, RUNNER_TEMP=str(tmp_path), GITHUB_ENV=str(env_file))
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=tmp_path, text=True).strip()
+
+    git("init", "-q")
+    for path in inputs:
+        dest = tmp_path / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text("committed")
+        dest.chmod(0o755)
+    git("add", ".")
+    git("-c", "user.name=fixture", "-c", "user.email=test@example.org",
+        "commit", "--no-gpg-sign", "-qm", "fixture")
+    env["GITHUB_SHA"] = git("rev-parse", "HEAD")
+    (tmp_path / inputs[1]).unlink()
+    (tmp_path / dockerfile).write_text("uncommitted")
+    subprocess.run(["bash", "-c", prepare["run"]], cwd=tmp_path, env=env, check=True)
+    context = Path(env_file.read_text().strip().split("=", 1)[1])
+    assert all((context / path).read_text() == "committed" for path in inputs)

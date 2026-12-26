@@ -56,6 +56,7 @@ rules:
   resources:
   - deployments
   resourceNames:
+  - advfab-public-api
   - external-dns-advfab
   verbs:
   - get
@@ -116,6 +117,7 @@ rules:
   resourceNames:
   - ssa-state-agent-runtime-domain-ai-operations
   - ssa-state-identity-access-domain-ai-operations
+  - ssa-state-main-operations-ui-ai-operations
   - ssa-state-main-tenant-runtime-ai-operations
   - ssa-state-networking-native-ai-operations
   verbs:
@@ -125,7 +127,9 @@ rules:
   resources:
   - deployments
   resourceNames:
+  - cloud-receipt-intake
   - re8ch-cloud-platform
+  - re8ch-release-journal
   - re8ch-ssh-broker
   - stagehand-service
   verbs:
@@ -207,6 +211,7 @@ rules:
   resourceNames:
   - anycam-model-downloader
   - anycam-model-registry
+  - anycam-r640-minio
   verbs:
   - get
 ---
@@ -421,43 +426,6 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: github-actions-release-observer
-  namespace: cloud-disk
-rules:
-- apiGroups:
-  - ''
-  resources:
-  - configmaps
-  resourceNames:
-  - ssa-state-main-data-storage-cloud-disk
-  verbs:
-  - get
-- apiGroups:
-  - apps
-  resources:
-  - deployments
-  resourceNames:
-  - cloud-disk
-  verbs:
-  - get
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: github-actions-release-observer
-  namespace: cloud-disk
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: github-actions-release-observer
-subjects:
-- apiGroup: rbac.authorization.k8s.io
-  kind: Group
-  name: re8ch:credential-contract:node-observer
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: github-actions-release-observer
   namespace: codex-archive
 rules:
 - apiGroups:
@@ -503,6 +471,44 @@ kind: RoleBinding
 metadata:
   name: github-actions-release-observer
   namespace: codex-platform
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: github-actions-release-observer
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:credential-contract:node-observer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: github-actions-release-observer
+  namespace: comfy-agent
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-main-operations-ui-comfy-agent
+  verbs:
+  - get
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - comfyui-agent-r640
+  - comfyui-amd
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: github-actions-release-observer
+  namespace: comfy-agent
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -864,6 +870,43 @@ kind: RoleBinding
 metadata:
   name: github-actions-release-observer
   namespace: git-workspaces
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: github-actions-release-observer
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:credential-contract:node-observer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: github-actions-release-observer
+  namespace: gitops-events
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-main-operations-ui-gitops-events
+  verbs:
+  - get
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - receipt-agent
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: github-actions-release-observer
+  namespace: gitops-events
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -1267,6 +1310,7 @@ rules:
   resources:
   - deployments
   resourceNames:
+  - ops-lens
   - re8ch-fair-value-controller
   - re8ch-grafana
   - re8ch-grafana-postgresql
@@ -1405,8 +1449,6 @@ rules:
   resources:
   - configmaps
   resourceNames:
-  - ssa-state-main-commerce-billing-cluster-bootstrap
-  - ssa-state-main-data-storage-cluster-bootstrap
   - ssa-state-main-data-storage-ops
   - ssa-state-main-operations-ui-cluster-bootstrap
   - ssa-state-main-tenant-runtime-cluster-bootstrap
@@ -1522,6 +1564,7 @@ rules:
   - configmaps
   resourceNames:
   - ssa-state-networking-native-qianwen-ops
+  - ssa-state-observability-domain-qianwen-ops
   verbs:
   - get
 - apiGroups:
@@ -1530,6 +1573,7 @@ rules:
   - deployments
   resourceNames:
   - external-dns-cloudflare
+  - panel-pg-re8ch-primary-vmagent
   verbs:
   - get
 ---
@@ -1797,80 +1841,6 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: github-actions-release-observer
-  namespace: scheduler-system
-rules:
-- apiGroups:
-  - ''
-  resources:
-  - configmaps
-  resourceNames:
-  - ssa-state-main-tenant-runtime-scheduler-system
-  verbs:
-  - get
-- apiGroups:
-  - apps
-  resources:
-  - deployments
-  resourceNames:
-  - scheduler-plugins
-  verbs:
-  - get
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: github-actions-release-observer
-  namespace: scheduler-system
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: github-actions-release-observer
-subjects:
-- apiGroup: rbac.authorization.k8s.io
-  kind: Group
-  name: re8ch:credential-contract:node-observer
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: github-actions-release-observer
-  namespace: scheduling-system
-rules:
-- apiGroups:
-  - ''
-  resources:
-  - configmaps
-  resourceNames:
-  - ssa-state-main-tenant-runtime-scheduling-system
-  verbs:
-  - get
-- apiGroups:
-  - apps
-  resources:
-  - deployments
-  resourceNames:
-  - penrose-controller
-  verbs:
-  - get
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: github-actions-release-observer
-  namespace: scheduling-system
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: github-actions-release-observer
-subjects:
-- apiGroup: rbac.authorization.k8s.io
-  kind: Group
-  name: re8ch:credential-contract:node-observer
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: github-actions-release-observer
   namespace: studio-toolkit
 rules:
 - apiGroups:
@@ -2070,6 +2040,7 @@ rules:
   - ssa-state-agent-runtime-domain-tenant-infrastructure
   - ssa-state-agent-runtime-tenant-crd-authority
   - ssa-state-identity-access-domain-tenant-infrastructure
+  - ssa-state-main-tenant-runtime-tenant-infrastructure
   - ssa-state-observability-chart-birfucate-metering-ten-dff87672e0
   - ssa-state-observability-domain-tenant-infrastructure
   verbs:

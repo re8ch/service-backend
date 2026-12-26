@@ -36,12 +36,9 @@ def test_r640_public_authority_gate_rejects_zerotier_dummy(tmp_path):
         module.validate(inventory, rendered)
 
 
-def test_platform_memories_receive_public_authority_context():
-    for memory in (ROOT / "catalogs/platform/modules").glob("*/MEMORY.md"):
-        text = memory.read_text()
-        assert "## R640 public network authority" in text
-        assert "contracts/network-topology/README.md" in text
-        assert "pinned restricted reference" in text
+def test_navigation_links_to_topology_without_generated_copies():
+    assert "contracts/network-topology/README.md" in (ROOT / "AGENTS.md").read_text()
+    assert not list((ROOT / "catalogs").glob("*/modules/*/MEMORY.md"))
 
 
 def test_re8ch_peer_links_use_provider_public_authority():

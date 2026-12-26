@@ -56,7 +56,19 @@ modules:
       - plugins/tenant-byoc.yaml
     tests:
       - tests/test_tenant_infrastructure.py
+# Go MCP adapters share authentication, catalog projection and operation state.
+# Until provider-specific dependency ownership is declared, run every tenant
+# contract for this surface rather than silently excluding new Go/schema files.
 shared:
+  - platform/apps/tenant-mcp/**
+  - operations/supabase-billing/tenant-runtime-state.sql
+  - operations/supabase-billing/dynamic-mcp-catalog-authority.sql
+  - operations/supabase-billing/tool-publication-authority.sql
+  - operations/tenant-provider-acceptance/**
+  - operations/api-conformance/**
+  - operations/mcp-conformance/**
+  - .github/workflows/tenant-go-release.yml
+  - .github/workflows/tenant-provider-contracts.yml
   - operations/tenant-conformance/**
   - clusters/re8ch/charts/birfucate-metering/templates/_helpers.tpl
   - .github/workflows/ci.yml

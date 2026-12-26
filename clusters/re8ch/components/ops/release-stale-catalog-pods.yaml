@@ -1,0 +1,77 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: release-stale-catalog-pods
+  namespace: tenant-infrastructure
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: release-stale-catalog-pods
+  namespace: tenant-infrastructure
+rules:
+- apiGroups: [""]
+  resources: [pods]
+  resourceNames:
+  - re8ch-catalog-runtime-6555c5fffb-8gtlc
+  - re8ch-catalog-runtime-7885c67bf5-s7dlt
+  verbs: [get, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: release-stale-catalog-pods
+  namespace: tenant-infrastructure
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: release-stale-catalog-pods
+subjects:
+- kind: ServiceAccount
+  name: release-stale-catalog-pods
+  namespace: tenant-infrastructure
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: release-stale-catalog-pods-v1
+  namespace: tenant-infrastructure
+  annotations:
+    governance.re8ch.com/change: issue-3674-release-stale-catalog-pods
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 604800
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: release-stale-catalog-pods
+    spec:
+      serviceAccountName: release-stale-catalog-pods
+      restartPolicy: OnFailure
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      containers:
+      - name: kubectl
+        image: registry.k8s.io/kubectl:v1.34.1@sha256:59bafa07ff3a6d4b417e7633ddb9d79a9606ca98bf64bac080b3e65748669250
+        command: [kubectl]
+        args:
+        - --namespace
+        - tenant-infrastructure
+        - delete
+        - pod
+        - re8ch-catalog-runtime-6555c5fffb-8gtlc
+        - re8ch-catalog-runtime-7885c67bf5-s7dlt
+        - --ignore-not-found=true
+        - --wait=true
+        - --force
+        - --grace-period=0
+        resources:
+          requests: {cpu: 10m, memory: 32Mi}
+          limits: {cpu: 100m, memory: 64Mi}
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: {drop: [ALL]}
+          runAsNonRoot: true
+          runAsUser: 65532
+          runAsGroup: 65532
+          seccompProfile: {type: RuntimeDefault}

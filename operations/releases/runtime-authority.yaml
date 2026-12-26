@@ -16,7 +16,7 @@ authorities:
     targetAuthority: product-runtime
     currentAuthority: control-plane-direct
     migrationPhase: flux-detached
-    productRepositories: [re8ch/cloud-functions]
+    productRepositories: [biziops/identity-gitops]
     productOwned:
       - commerce API image rollout
       - payment-channel availability and catalog state
@@ -34,7 +34,7 @@ authorities:
     targetAuthority: product-runtime
     currentAuthority: control-plane-direct
     migrationPhase: flux-detached
-    productRepositories: [re8ch/cloud-functions, re8ch/user-hub]
+    productRepositories: [biziops/identity-gitops]
     productOwned:
       - auth gateway and user-facing identity runtime releases
       - provider enablement and user lifecycle business state

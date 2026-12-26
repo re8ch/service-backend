@@ -1,0 +1,362 @@
+{
+  "components": {
+    "schemas": {
+      "DiscrepancyRead": {
+        "properties": {
+          "items": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "DiscrepancyRead",
+        "type": "object"
+      },
+      "EventPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EventRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_after_seq": {
+            "minimum": 0.0,
+            "title": "Next After Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "next_after_seq"
+        ],
+        "title": "EventPage",
+        "type": "object"
+      },
+      "EventRow": {
+        "properties": {
+          "event": {
+            "additionalProperties": true,
+            "title": "Event",
+            "type": "object"
+          },
+          "seq": {
+            "minimum": 1.0,
+            "title": "Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "event"
+        ],
+        "title": "EventRow",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "InteractionRead": {
+        "properties": {
+          "interaction_id": {
+            "title": "Interaction Id",
+            "type": "string"
+          },
+          "observations": {
+            "items": {
+              "$ref": "#/components/schemas/ObservationRow"
+            },
+            "title": "Observations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "interaction_id",
+          "observations"
+        ],
+        "title": "InteractionRead",
+        "type": "object"
+      },
+      "ObservationRow": {
+        "properties": {
+          "adopted": {
+            "title": "Adopted",
+            "type": "boolean"
+          },
+          "observation": {
+            "additionalProperties": true,
+            "title": "Observation",
+            "type": "object"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "adopted",
+          "observation"
+        ],
+        "title": "ObservationRow",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "SecretaryQueryToken": {
+        "in": "header",
+        "name": "X-Secretary-Query-Token",
+        "type": "apiKey"
+      }
+    }
+  },
+  "info": {
+    "description": "Read existing private interaction and notification evidence. This instance's query token grants access to its evidence scope; it is not a per-user or cross-tenant authorization system. An observed delivery fact does not establish human ACK or recovery.",
+    "title": "Siren Secretary evidence reads",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/v1/discrepancies": {
+      "get": {
+        "operationId": "secretary_get_discrepancies",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscrepancyRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Missing or invalid instance query token"
+          }
+        },
+        "security": [
+          {
+            "SecretaryQueryToken": []
+          }
+        ],
+        "summary": "Get Discrepancies",
+        "tags": [
+          "evidence-read"
+        ]
+      }
+    },
+    "/v1/event-stream": {
+      "get": {
+        "operationId": "secretary_list_events",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "after_seq",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "After Seq",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "incident_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Incident Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Missing or invalid instance query token"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "SecretaryQueryToken": []
+          }
+        ],
+        "summary": "Event Stream",
+        "tags": [
+          "evidence-read"
+        ]
+      }
+    },
+    "/v1/interactions/{interaction_id}": {
+      "get": {
+        "operationId": "secretary_get_interaction",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "interaction_id",
+            "required": true,
+            "schema": {
+              "title": "Interaction Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InteractionRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Missing or invalid instance query token"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "SecretaryQueryToken": []
+          }
+        ],
+        "summary": "Get Interaction",
+        "tags": [
+          "evidence-read"
+        ]
+      }
+    },
+    "/v1/topology": {
+      "get": {
+        "operationId": "secretary_get_topology",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Secretary Get Topology",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Missing or invalid instance query token"
+          }
+        },
+        "security": [
+          {
+            "SecretaryQueryToken": []
+          }
+        ],
+        "summary": "Get Topology",
+        "tags": [
+          "evidence-read"
+        ]
+      }
+    }
+  }
+}

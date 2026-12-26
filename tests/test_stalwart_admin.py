@@ -349,3 +349,23 @@ def test_non_admin_cannot_discover_or_invoke_management_tools():
         assert failure.value.code == "AUTHORIZATION_DENIED"
     privileged = Identity("admin-1", (ADMIN_GROUP,))
     assert set(admin.BY_NAME) <= {t["name"] for t in tool_list(privileged)}
+
+
+@pytest.mark.parametrize("error,category", [
+    (urllib.error.HTTPError("https://private.invalid", 403, "private", {}, None), "HTTP 403"),
+    (urllib.error.URLError(admin.socket.gaierror("private")), "DNS failure"),
+    (urllib.error.URLError(admin.ssl.SSLError("private")), "TLS failure"),
+    (TimeoutError("private"), "timeout"),
+    (ConnectionResetError("private"), "connection failure"),
+    (urllib.error.URLError("private"), "transport failure"),
+])
+@pytest.mark.parametrize("payload,phase", [(None, "session discovery"), ({}, "JMAP method")])
+def test_management_error_is_bounded_and_never_retried(error, category, payload, phase):
+    transport = Transport([error])
+    client = admin.Client("https://mail.example.test", "private", opener=transport)
+    with pytest.raises(OperationError) as failure:
+        client.request(client.endpoint, payload)
+    assert failure.value.code == "STALWART_PROVIDER_FAILED"
+    assert f"{phase} failed ({category})" in str(failure.value)
+    assert "private" not in str(failure.value)
+    assert len(transport.calls) == 1

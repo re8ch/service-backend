@@ -73,6 +73,31 @@ def test_credential_reference_rejects_cross_tenant():
         store.get("credential://grafana/qwen/" + "a" * 32, "ledger")
 
 
+def test_dockerconfig_projection_removes_legacy_annotation_and_uses_ssa(monkeypatch):
+    store = harbor.KubernetesCredentialStore("credential-broker")
+    reference = "credential://harbor/ledger/" + "a" * 32
+    monkeypatch.setattr(store, "get", lambda *_args: {"username": "robot", "password": "write-only"})
+    calls = []
+
+    class Result:
+        def __init__(self, returncode=0, stderr=b""):
+            self.returncode = returncode
+            self.stderr = stderr
+
+    def run(argv, **kwargs):
+        calls.append((argv, kwargs.get("input")))
+        return Result()
+
+    monkeypatch.setattr(harbor.subprocess, "run", run)
+    result = store.inject_dockerconfig(reference, "ledger", "re8ch-ledger", "harbor-ledger-pull", "registry.re8ch.com")
+    assert calls[0][0][-5:] == ["get", "secret", "harbor-ledger-pull", "-o", "name"]
+    assert calls[1][0][-4:] == ["secret", "harbor-ledger-pull", "kubectl.kubernetes.io/last-applied-configuration-", "--overwrite"]
+    assert "--server-side" in calls[2][0]
+    manifest = json.loads(calls[2][1])
+    assert "annotations" not in manifest["metadata"]
+    assert result == {"namespace": "re8ch-ledger", "secret": "harbor-ledger-pull", "credential_material_returned": False}
+
+
 def test_harbor_project_quota_uses_native_quota_api():
     calls = []
     def opener(request, timeout):
@@ -140,6 +165,18 @@ def test_robot_templates_reject_unknown_permissions():
         client.create_robot("qwen", "bad", "system-admin", 30)
 
 
+def test_robot_templates_allow_repository_listing_for_real_consumer_probe():
+    calls = []
+    def opener(request, timeout):
+        calls.append(json.loads(request.data))
+        return Response({"id": 7, "name": "robot$qwen+ci", "secret": "write-only"})
+    client = harbor.HarborClient("https://registry.example", "admin", "pw", opener)
+    client.create_robot("qwen", "ci", "pull", 30)
+    assert {tuple(item.values()) for item in calls[0]["permissions"][0]["access"]} == {
+        ("repository", "list", "allow"), ("repository", "pull", "allow")
+    }
+
+
 def test_native_supply_chain_endpoints_are_project_scoped():
     calls = []
     def opener(request, timeout):
@@ -185,3 +222,86 @@ def test_broker_manifest_is_digest_pinned_and_admin_secret_is_runtime_only():
     assert runtime["secret"]["secretName"] == "cloud-platform-runtime"
     pvc = next(item for item in documents if item and item.get("kind") == "PersistentVolumeClaim" and item["metadata"]["name"] == "credential-broker-registry")
     assert pvc["spec"]["storageClassName"] == "rbd-r640"
+
+
+def test_robot_update_preserves_identity_and_leaves_duration_and_secret_untouched():
+    calls = []
+
+    def opener(request, timeout):
+        calls.append((request.method, request.full_url, json.loads(request.data)))
+        return Response({})
+
+    client = harbor.HarborClient("https://registry.example", "admin", "pw", opener)
+    client.reconcile_robot_access({"id": 7, "name": "robot$acme+ci", "description": "managed",
+                                   "level": "project", "duration": 90, "secret": "not-for-put"},
+                                  "acme", "build-push")
+    method, url, body = calls[0]
+    assert method == "PUT" and url.endswith("/robots/7")
+    assert set(body) == {"name", "level", "description", "disable", "permissions"}
+    assert body["name"] == "robot$acme+ci" and body["disable"] is False
+    rule, = body["permissions"]
+    assert rule["namespace"] == "acme" and rule["kind"] == "project"
+    assert all(e["effect"] == "allow" and e["action"] != "delete" for e in rule["access"])
+
+
+@pytest.mark.parametrize("status", [200, 403, 502])
+def test_robot_probe_checks_artifact_response_as_robot(status):
+    calls = []
+
+    def opener(request, timeout):
+        calls.append(request.full_url)
+        assert request.get_header("Authorization") == "Basic cm9ib3Q6cHc="
+        if len(calls) == 1:
+            return Response([{"name": "acme/app"}])
+        if status == 403:
+            raise urllib.error.HTTPError(request.full_url, 403, "denied", {}, io.BytesIO(b""))
+        return Response([] if status == 200 else {})
+
+    client = harbor.HarborClient("https://registry.example", "admin", "admin-only", opener)
+    if status == 200:
+        client.probe_robot_credential("robot", "pw", "acme", artifacts=True)
+    else:
+        with pytest.raises(RuntimeError, match=f"robot probe HTTP {status}"):
+            client.probe_robot_credential("robot", "pw", "acme", artifacts=True)
+    assert calls[-1].endswith("/projects/acme/repositories/app/artifacts?page_size=1")
+
+
+def test_probe_nested_repo_public_gateway():
+    calls = []
+
+    def opener(request, timeout):
+        calls.append(request.full_url)
+        assert request.get_header("Authorization") == "Basic cm9ib3Q6cHc="
+        if len(calls) == 1:
+            return Response([{"name": "acme/workloads/team/demo.v1"}])
+        if len(calls) == 2:
+            raise urllib.error.HTTPError(request.full_url, 404, "missing", {}, io.BytesIO(b""))
+        return Response([])
+
+    harbor.HarborClient("https://registry.example", "admin", "ignore", opener).probe_robot_credential(
+        "robot", "pw", "acme", artifacts=True)
+    assert len(calls) == 3
+    assert calls[1].endswith("/projects/acme/repositories/workloads%2Fteam%2Fdemo.v1/artifacts?page_size=1")
+    assert calls[2] == calls[1].replace("%2F", "%252F")
+
+
+@pytest.mark.parametrize("method,status,repo,attempts", [
+    ("GET", 404, "apps%2Fdemo", 2), ("GET", 404, "demo", 1),
+    ("GET", 401, "apps%2Fdemo", 1), ("GET", 403, "apps%2Fdemo", 1),
+    ("POST", 404, "apps%2Fdemo", 1), ("DELETE", 404, "apps%2Fdemo", 1),
+    ("GET", 404, "..%2Fdemo", 1), ("GET", 404, "apps%252Fdemo", 1),
+])
+def test_nested_retry_is_bounded(method, status, repo, attempts):
+    calls = []
+
+    def opener(request, timeout):
+        calls.append(request.full_url)
+        raise urllib.error.HTTPError(request.full_url, status, "failure", {}, io.BytesIO(b""))
+
+    client = harbor.HarborClient("https://registry.example", "robot", "pw", opener)
+    with pytest.raises(harbor.HarborError) as exc:
+        client.request(method, f"/projects/acme/repositories/{repo}/artifacts/sha256%3Aabc/accessories?page=1")
+    assert exc.value.status == status
+    assert len(calls) == attempts
+    if attempts == 2:
+        assert calls[1] == calls[0].replace("apps%2Fdemo", "apps%252Fdemo")

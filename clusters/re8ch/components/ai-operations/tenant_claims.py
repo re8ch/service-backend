@@ -106,6 +106,7 @@ def render_resources(claim: dict[str, Any], namespace: str, image_pull_secret: s
     if params["kind"] == "Deployment":
         workload = {"apiVersion": "apps/v1", "kind": "Deployment", "metadata": metadata, "spec": {"replicas": params["replicas"], "revisionHistoryLimit": 2, "strategy": {"type": "RollingUpdate", "rollingUpdate": {"maxUnavailable": 0, "maxSurge": 1}}, "selector": {"matchLabels": {"tenancy.re8ch.com/claim-uid": labels["tenancy.re8ch.com/claim-uid"]}}, "template": template}}
     else:
+        template["spec"]["restartPolicy"] = "Never"
         workload = {"apiVersion": "batch/v1", "kind": "Job", "metadata": metadata, "spec": {"parallelism": params["parallelism"], "completions": params["completions"], "backoffLimit": 1, "template": template}}
     resources = [workload, _network_policy(namespace, claim, name)]
     if params.get("exposure", {}).get("enabled"):

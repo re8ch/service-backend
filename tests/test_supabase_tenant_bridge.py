@@ -69,7 +69,9 @@ def test_supabase_membership_controls_tenant_role_and_revocation(monkeypatch):
             assert plural == "tenants"
             return [{"metadata": {"name": "tenant-ci"}, "spec": {"lifecycle": "Active", "namespacePolicy": {"defaultNamespace": "tenant-ci-default"}}}]
 
-    monkeypatch.setattr(controller, "KUBE", Kube())
+    cluster = Kube()
+    monkeypatch.setattr(controller, "KUBE", cluster)
+    controller.publish_tenant_snapshot(cluster.list("tenants"))
     rows = [{"tenant_ref": "tenant-ci", "tenant_role": "operator", "tenant_kind": "organization", "is_active": True}]
 
     def memberships(request, timeout):
@@ -97,6 +99,63 @@ def test_supabase_membership_controls_tenant_role_and_revocation(monkeypatch):
         controller.resolve_supabase_membership("valid-token", "admin")
 
 
+def test_supabase_membership_fails_closed_without_a_fresh_tenant_snapshot(monkeypatch):
+    controller = load("tenant_supabase_snapshot", "tenant_control_controller.py")
+    rows = [{"tenant_ref": "tenant-ci", "tenant_role": "operator", "tenant_kind": "organization", "is_active": True}]
+    monkeypatch.setattr(controller.urllib.request, "urlopen", lambda *_args, **_kwargs: Response(json.dumps(rows).encode()))
+
+    with pytest.raises(controller.TenantAuthorityUnavailable, match="snapshot is unavailable"):
+        controller.resolve_supabase_membership("valid-token", "tenant-ci")
+
+    controller.publish_tenant_snapshot(
+        [{"metadata": {"name": "tenant-ci"}, "spec": {"lifecycle": "Active"}}],
+        refreshed_at=100,
+    )
+    monkeypatch.setattr(controller.time, "monotonic", lambda: 100 + controller.TENANT_SNAPSHOT_MAX_AGE_SECONDS + 0.001)
+    with pytest.raises(controller.TenantAuthorityUnavailable, match="snapshot is unavailable"):
+        controller.resolve_supabase_membership("valid-token", "tenant-ci")
+
+
+def test_fresh_supabase_resolution_does_not_read_kubernetes(monkeypatch):
+    controller = load("tenant_supabase_cached_resolution", "tenant_control_controller.py")
+    tenant = {"metadata": {"name": "tenant-ci"}, "spec": {
+        "lifecycle": "Active", "namespacePolicy": {"defaultNamespace": "tenant-ci-default"}}}
+    controller.publish_tenant_snapshot([tenant])
+
+    class Kube:
+        def list(self, *_args, **_kwargs):
+            raise AssertionError("login resolution must not synchronously read Kubernetes")
+
+    monkeypatch.setattr(controller, "KUBE", Kube())
+    rows = [{"tenant_ref": "tenant-ci", "tenant_role": "operator", "tenant_kind": "organization", "is_active": True}]
+    monkeypatch.setattr(controller.urllib.request, "urlopen", lambda *_args, **_kwargs: Response(json.dumps(rows).encode()))
+    assert controller.resolve_supabase_membership("valid-token", "tenant-ci")["defaultNamespace"] == "tenant-ci-default"
+
+
+def test_tenant_snapshot_refresh_cadence_is_independent_of_reconciliation(monkeypatch):
+    controller = load("tenant_supabase_snapshot_loop", "tenant_control_controller.py")
+    tenant = {"metadata": {"name": "tenant-ci"}, "spec": {"lifecycle": "Active"}}
+
+    class Kube:
+        def list(self, plural):
+            assert plural == "tenants"
+            return [tenant]
+
+    class RefreshComplete(Exception):
+        pass
+
+    monkeypatch.setattr(controller, "KUBE", Kube())
+
+    def stop_after_first_refresh(seconds):
+        assert seconds == controller.TENANT_SNAPSHOT_REFRESH_SECONDS
+        raise RefreshComplete
+
+    monkeypatch.setattr(controller.time, "sleep", stop_after_first_refresh)
+    with pytest.raises(RefreshComplete):
+        controller.tenant_snapshot_loop()
+    assert controller.fresh_tenant_snapshot()["tenant-ci"] == tenant
+
+
 def test_new_personal_organizations_share_runtime_class_without_sharing_owner(monkeypatch):
     controller = load("tenant_shared_personal", "tenant_control_controller.py")
 
@@ -119,6 +178,7 @@ def test_new_personal_organizations_share_runtime_class_without_sharing_owner(mo
 
     cluster = Kube()
     monkeypatch.setattr(controller, "KUBE", cluster)
+    controller.publish_tenant_snapshot(cluster.list("tenants"))
     owner = {"tenant_ref": "personal-11111111-1111-4111-8111-111111111111",
              "tenant_role": "admin", "tenant_kind": "personal", "is_active": True}
     other = {"tenant_ref": "personal-22222222-2222-4222-8222-222222222222",
@@ -214,7 +274,9 @@ def test_suspended_dedicated_personal_tenant_cannot_fall_back_to_shared_class(mo
             return [{"metadata": {"name": owner}, "spec": {"lifecycle": "Suspended"}},
                     {"metadata": {"name": "personal-standard"}, "spec": {"lifecycle": "Active"}}]
 
-    monkeypatch.setattr(controller, "KUBE", Kube())
+    cluster = Kube()
+    monkeypatch.setattr(controller, "KUBE", cluster)
+    controller.publish_tenant_snapshot(cluster.list("tenants"))
     rows = [{"tenant_ref": owner, "tenant_role": "admin", "tenant_kind": "personal", "is_active": True}]
     monkeypatch.setattr(controller.urllib.request, "urlopen", lambda *_args, **_kwargs: Response(json.dumps(rows).encode()))
     with pytest.raises(PermissionError, match="not active"):
@@ -269,3 +331,13 @@ def test_internal_supabase_resolver_requires_tenant_service_identity(monkeypatch
     request.headers = {**request.headers, "X-Tenant-Caller": "admin"}
     controller.Handler.do_POST(request)
     assert request.response[0] == 404
+    request.headers = {**request.headers, "X-Tenant-Caller": "tenant"}
+    request.rfile = io.BytesIO(b'{"accessToken":"user-token","tenantRef":"tenant-ci"}')
+    request.headers["Content-Length"] = str(len(request.rfile.getvalue()))
+    monkeypatch.setattr(
+        controller,
+        "resolve_supabase_membership",
+        lambda *_args: (_ for _ in ()).throw(controller.TenantAuthorityUnavailable()),
+    )
+    controller.Handler.do_POST(request)
+    assert request.response == (503, {"error": "tenant_authority_unavailable"})

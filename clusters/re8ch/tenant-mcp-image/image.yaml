@@ -1,9 +1,0 @@
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: tenant-mcp-image
-  namespace: flux-observability-system
-  labels:
-    reconcile.fluxcd.io/watch: Enabled
-data:
-  image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:7336a040432c357ec6f157be2a2f4061a91ff1646be0a263566e92726a504ea7

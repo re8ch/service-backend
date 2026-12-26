@@ -42,7 +42,7 @@ def test_billing_stack_is_isolated_and_activated() -> None:
     identity = yaml.safe_load((ROOT / "clusters/re8ch/domains/identity-access/source/kustomization.yaml").read_text())
     commerce = yaml.safe_load((ROOT / "clusters/re8ch/domains/commerce-billing/source/kustomization.yaml").read_text())
     resource = "../../../../../operations/supabase-billing"
-    assert resource in identity["resources"]
+    assert resource not in identity["resources"]
     assert resource not in commerce["resources"]
 
 

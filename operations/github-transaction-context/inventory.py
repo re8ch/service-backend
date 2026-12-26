@@ -16,7 +16,7 @@ INVENTORY = Path(__file__).with_name("repository-inventory.json")
 
 OWNED_ORGANIZATIONS = {
     "8iops", "Woomou", "advanced-fabrics", "among-clusters",
-    "bifurcate-systems", "biziops", "compocv", "pillars-infra",
+    "bifurcate-systems", "biziops", "compocv", "garageband-mcp", "pillars-infra",
     "public-edge", "re8ch", "re8ch-ai", "re8ch-business", "re8ch-cloud",
     "re8ch-image", "re8ch-observability", "siren-observer", "strata-silica",
 }
@@ -29,10 +29,12 @@ CAPABILITY_STATES = {"available", "missing", "blocked"}
 GITOPS_ADOPTED = {
     "8iops/agent-gitops": "8iops/agent-gitops#329",
     "pillars-infra/network-gitops": "pillars-infra/network-gitops#320",
-    "re8ch/identity-gitops": "re8ch/identity-gitops#99",
+    "biziops/identity-gitops": "re8ch/identity-gitops#99",
     "siren-observer/observability-gitops": "siren-observer/observability-gitops#114",
     "strata-silica/storage-gitops": "strata-silica/storage-gitops#61",
 }
+# Checked from this repository by cross-org-transaction-context.yml (#5337).
+CROSS_ORG_CHECKED = {"siren-observer/observability-gitops"}
 
 
 def strings(value: object):
@@ -110,6 +112,12 @@ def build_inventory() -> dict:
                     "cross-organization Project-read identity"
                 ),
             })
+            if repository in CROSS_ORG_CHECKED:
+                entry["enforcement"] = "available"
+                entry["evidence"] = (
+                    f"{GITOPS_ADOPTED[repository]}; re8ch/service-backend#5337 publishes "
+                    "transaction-context checks; ruleset requirement pending"
+                )
         entries.append(entry)
     return {
         "apiVersion": "governance.re8ch.com/v1alpha1",

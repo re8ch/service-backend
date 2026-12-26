@@ -1,0 +1,59 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: main-operations-ui-ai-operations
+spec:
+  authorityDomain: operations-ui
+  target:
+    cluster: re8ch
+    namespace: ai-operations
+  source:
+    renderer: kustomize
+    revision: github-main-reviewed
+    repository: re8ch/service-backend
+    path: operations/releases/main-domain-ssa/main-operations-ui-ai-operations
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/main-domain-release.yml
+    ref: refs/heads/main
+    environment: release-executor-operations-ui
+    audience: https://kube-api.re8ch.com/release-executor-operations-ui
+    signer: https://github.com/re8ch/service-backend/.github/workflows/main-domain-release.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/main-operations-ui-ai-operations
+    resources:
+    - apps/Deployment
+    - cilium.io/CiliumNetworkPolicy
+    - core/ConfigMap
+    - core/PersistentVolumeClaim
+    - core/Service
+    - core/ServiceAccount
+    - gateway.networking.k8s.io/HTTPRoute
+    - networking.k8s.io/NetworkPolicy
+    objectNames:
+    - cloud-receipt-intake
+    - cloud-receipt-intake-code-59gkh788k2
+    - cloud-receipt-intake-kube-api
+    - receipt-cluster-binding
+    allowClusterScoped: false
+  inventory:
+    digest: sha256:e9a682d22f525d52d44d5357770009c4dcbbcba97147d5572086944fe665072d
+  lifecycle:
+    prune: true
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - CustomResourceDefinition
+    - PersistentVolume
+    - PersistentVolumeClaim
+    - StorageClass
+    deletionAllowlist:
+    - apps/Deployment/ai-operations/cloud-receipt-intake
+    - cilium.io/CiliumNetworkPolicy/ai-operations/cloud-receipt-intake-kube-api
+    - core/ConfigMap/ai-operations/cloud-receipt-intake-code-59gkh788k2
+    - core/ConfigMap/ai-operations/receipt-cluster-binding
+    - core/Service/ai-operations/cloud-receipt-intake
+    - core/ServiceAccount/ai-operations/cloud-receipt-intake
+    - gateway.networking.k8s.io/HTTPRoute/ai-operations/cloud-receipt-intake
+    - networking.k8s.io/NetworkPolicy/ai-operations/cloud-receipt-intake

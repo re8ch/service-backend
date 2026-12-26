@@ -2,6 +2,11 @@ name: GitOps transaction context intake
 
 on:
   workflow_dispatch:
+    inputs:
+      penrose_only:
+        description: Reconcile and verify only the Penrose handoff issue
+        type: boolean
+        default: false
   schedule:
     - cron: '4,19,34,49 * * * *'
 
@@ -14,19 +19,31 @@ concurrency:
 
 jobs:
   reconcile:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       max-parallel: 2
       matrix:
         include:
-          - {owner: re8ch, repo: identity-gitops, project: 1}
           - {owner: strata-silica, repo: storage-gitops, project: 1}
           - {owner: pillars-infra, repo: network-gitops, project: 1}
           - {owner: 8iops, repo: agent-gitops, project: 5}
           - {owner: siren-observer, repo: observability-gitops, project: 1}
+          - {owner: siren-observer, repo: penrose, project: 1}
+          - {owner: siren-observer, repo: secretary, project: 1}
+          - {owner: siren-observer, repo: observable-website, project: 1}
+          - {owner: siren-observer, repo: .github, project: 1}
+          - {owner: siren-observer, repo: product-prd, project: 3}
+          - {owner: siren-observer, repo: observability-gitops, project: 3}
+          - {owner: siren-observer, repo: secretary, project: 3}
+          - {owner: siren-observer, repo: observable-website, project: 3}
+          - {owner: siren-observer, repo: .github, project: 3}
+          # The maintenance App is not installed here; only launch Issues belong on the group board.
+          - {owner: re8ch, repo: product-portfolio, project: 13, collaboration: true, scan_args: "--title-prefix '[launch]' --optional-project-fields"}
     steps:
       - name: Mint repository-scoped maintenance token
+        if: ${{ !matrix.collaboration && (!inputs.penrose_only || (matrix.owner == 'siren-observer' && matrix.repo == 'penrose')) }}
         id: app
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
         env:
@@ -38,17 +55,167 @@ jobs:
           repositories: ${{ matrix.repo }}
           permission-issues: write
           permission-organization-projects: write
+      - name: Mint repository-scoped Collaboration token
+        if: ${{ matrix.collaboration && !inputs.penrose_only }}
+        id: collaboration
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        env:
+          NODE_USE_ENV_PROXY: '1'
+        with:
+          app-id: ${{ vars.RE8CH_ENTERPRISE_COLLABORATION_APP_ID }}
+          private-key: ${{ secrets.RE8CH_ENTERPRISE_COLLABORATION_APP_PRIVATE_KEY }}
+          owner: ${{ matrix.owner }}
+          repositories: ${{ matrix.repo }}
+          permission-issues: write
+          permission-organization-projects: write
       - name: Check out trusted fleet policy
+        if: ${{ !inputs.penrose_only || (matrix.owner == 'siren-observer' && matrix.repo == 'penrose') }}
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: main
           persist-credentials: false
       - name: Fill missing transaction context
+        if: ${{ !inputs.penrose_only }}
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token || steps.collaboration.outputs.token }}
         run: >-
           python operations/github-transaction-context/intake.py
           --repository '${{ matrix.owner }}/${{ matrix.repo }}'
           --project-owner '${{ matrix.owner }}'
           --project-number '${{ matrix.project }}'
-          --scan
+          --scan ${{ matrix.scan_args }}
+
+      - name: Verify Penrose handoff and Project fields
+        if: ${{ inputs.penrose_only && matrix.owner == 'siren-observer' && matrix.repo == 'penrose' }}
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        working-directory: operations/github-transaction-context
+        run: |
+          python - <<'PYTHON'
+          import datetime
+          import os
+          from intake import reconcile
+          print(reconcile(os.environ["GH_TOKEN"], "siren-observer/penrose", 1,
+                          datetime.date.today(), "siren-observer", 1,
+                          verify=True, preserve_existing_type=True))
+          PYTHON
+
+  product-navigation:
+    name: 8iops product navigation
+    if: github.ref == 'refs/heads/main' && !inputs.penrose_only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out reviewed policy
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Verify installation covers future repositories
+        env:
+          APP_ID: ${{ vars.GITOPS_ENTERPRISE_MAINTENANCE_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.GITOPS_ENTERPRISE_MAINTENANCE_PRIVATE_KEY }}
+        run: python operations/github-maintenance/check_product_installation.py --role navigation
+      - name: Verify separate settings authority
+        env:
+          APP_ID: ${{ vars.RE8CH_ENTERPRISE_GOVERNANCE_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.RE8CH_ENTERPRISE_GOVERNANCE_APP_PRIVATE_KEY }}
+        run: python operations/github-maintenance/check_product_installation.py --role settings
+      - name: Mint bounded navigation token
+        id: app
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        env:
+          NODE_USE_ENV_PROXY: '1'
+        with:
+          app-id: ${{ vars.GITOPS_ENTERPRISE_MAINTENANCE_APP_ID }}
+          private-key: ${{ secrets.GITOPS_ENTERPRISE_MAINTENANCE_PRIVATE_KEY }}
+          owner: 8iops
+          permission-contents: write
+          permission-issues: write
+          permission-organization-projects: write
+      - name: Mint bounded settings token
+        id: settings
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        env:
+          NODE_USE_ENV_PROXY: '1'
+        with:
+          app-id: ${{ vars.RE8CH_ENTERPRISE_GOVERNANCE_APP_ID }}
+          private-key: ${{ secrets.RE8CH_ENTERPRISE_GOVERNANCE_APP_PRIVATE_KEY }}
+          owner: 8iops
+          permission-administration: write
+      - name: Reconcile and read back product navigation
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_SETTINGS_TOKEN: ${{ steps.settings.outputs.token }}
+        run: >-
+          python operations/github-maintenance/product_navigation.py
+          --policy operations/github-maintenance/8iops-product-navigation.json
+          --apply --output "$RUNNER_TEMP/product-navigation/report.json"
+      - name: Retain navigation evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: 8iops-product-navigation
+          path: ${{ runner.temp }}/product-navigation/report.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  siren-product-navigation:
+    name: siren-observer product navigation
+    if: github.ref == 'refs/heads/main' && !inputs.penrose_only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out reviewed policy
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Verify installation covers future repositories
+        env:
+          APP_ID: ${{ vars.GITOPS_ENTERPRISE_MAINTENANCE_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.GITOPS_ENTERPRISE_MAINTENANCE_PRIVATE_KEY }}
+        run: python operations/github-maintenance/check_product_installation.py --role navigation --organization siren-observer
+      - name: Verify separate settings authority
+        env:
+          APP_ID: ${{ vars.RE8CH_ENTERPRISE_GOVERNANCE_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.RE8CH_ENTERPRISE_GOVERNANCE_APP_PRIVATE_KEY }}
+        run: python operations/github-maintenance/check_product_installation.py --role settings --organization siren-observer
+      - name: Mint bounded navigation token
+        id: app
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        env:
+          NODE_USE_ENV_PROXY: '1'
+        with:
+          app-id: ${{ vars.GITOPS_ENTERPRISE_MAINTENANCE_APP_ID }}
+          private-key: ${{ secrets.GITOPS_ENTERPRISE_MAINTENANCE_PRIVATE_KEY }}
+          owner: siren-observer
+          permission-contents: write
+          permission-issues: write
+          permission-organization-projects: write
+      - name: Mint bounded settings token
+        id: settings
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        env:
+          NODE_USE_ENV_PROXY: '1'
+        with:
+          app-id: ${{ vars.RE8CH_ENTERPRISE_GOVERNANCE_APP_ID }}
+          private-key: ${{ secrets.RE8CH_ENTERPRISE_GOVERNANCE_APP_PRIVATE_KEY }}
+          owner: siren-observer
+          permission-administration: write
+      - name: Reconcile and read back product navigation
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_SETTINGS_TOKEN: ${{ steps.settings.outputs.token }}
+        run: >-
+          python operations/github-maintenance/product_navigation.py
+          --policy operations/github-maintenance/siren-observer-product-navigation.json
+          --apply --output "$RUNNER_TEMP/product-navigation/report.json"
+      - name: Retain navigation evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: siren-observer-product-navigation
+          path: ${{ runner.temp }}/product-navigation/report.json
+          if-no-files-found: warn
+          retention-days: 14

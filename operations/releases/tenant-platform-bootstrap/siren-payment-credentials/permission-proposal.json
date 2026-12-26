@@ -1,0 +1,31 @@
+{
+  "state": "review-only",
+  "bindingVersion": 2,
+  "trigger": {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "https://kube-api.re8ch.com/release-executor-identity-access",
+    "repository": "biziops/identity-gitops",
+    "repository_id": "1423312101",
+    "repository_owner_id": "334604683",
+    "ref": "refs/heads/main",
+    "workflow_ref": "biziops/identity-gitops/.github/workflows/static-release.yml@refs/heads/main",
+    "environment": "release-executor-identity-access",
+    "event_name": "workflow_dispatch"
+  },
+  "executor": {
+    "authority": "bounded-cloud-ssa",
+    "proposedIsolatedIdentity": "siren-payment-credential-writer",
+    "directCallerGrant": false,
+    "fieldManager": "bounded-cloud-ssa-siren-payment-credentials",
+    "force": false,
+    "requireExisting": true,
+    "response": "status-only"
+  },
+  "permission": {
+    "namespace": "payments",
+    "apiGroups": [""],
+    "resources": ["secrets"],
+    "resourceNames": ["siren-stripe-live", "siren-paypal-live"],
+    "verbs": ["patch"]
+  }
+}

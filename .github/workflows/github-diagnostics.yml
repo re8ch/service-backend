@@ -1,0 +1,40 @@
+name: GitHub Job diagnostics
+on:
+  issue_comment:
+    types: [created]
+permissions: {contents: read}
+concurrency:
+  group: github-diagnostics-${{ github.event.issue.number }}
+  cancel-in-progress: false
+jobs:
+  query:
+    if: github.event.repository.full_name == 're8ch/service-backend' && !github.event.issue.pull_request && startsWith(github.event.comment.body, '/re8ch-diagnostics ')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - id: dispatcher
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
+        with:
+          app-id: ${{ vars.GITOPS_ENTERPRISE_MAINTENANCE_APP_ID }}
+          private-key: ${{ secrets.GITOPS_ENTERPRISE_MAINTENANCE_PRIVATE_KEY }}
+          owner: re8ch
+          repositories: service-backend
+          permission-actions: write
+          permission-issues: read
+      - name: Authorize and dispatch to the established observer identity
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        with:
+          github-token: ${{ steps.dispatcher.outputs.token }}
+          script: |
+            const {data: comment} = await github.rest.issues.getComment({...context.repo, comment_id: context.payload.comment.id});
+            if (comment.user.type !== 'User') throw new Error('Requester requires configured human authorization');
+            const {data: access} = await github.rest.repos.getCollaboratorPermissionLevel({...context.repo, username: comment.user.login});
+            if (!['admin','maintain','write'].includes(access.permission)) throw new Error('Requester denied');
+            const prefix = '/re8ch-diagnostics ';
+            if (!comment.body.startsWith(prefix)) throw new Error('Query was changed');
+            const request = JSON.parse(comment.body.slice(prefix.length));
+            if (Object.keys(request).sort().join(',') !== 'profile,requestId') throw new Error('Only opaque profile queries are accepted');
+            await github.rest.actions.createWorkflowDispatch({...context.repo, workflow_id: 'node-contract-observer.yml', ref: 'main',
+              inputs: {scope:'diagnostics', diagnostic_issue:String(context.payload.issue.number), diagnostic_comment:String(comment.id)}});

@@ -127,3 +127,79 @@ def test_authoritative_route_check_rejects_one_unhealthy_nameserver(monkeypatch)
     monkeypatch.setattr(acceptance.subprocess, "run", fake_run)
     with pytest.raises(acceptance.AcceptanceError, match="ns-bad directs tools.service.re8ch.com to unavailable 179.255.126.104"):
         acceptance.authoritative_route_preflight("tools.service.re8ch.com", "/tenant/mcp", 401)
+
+
+MCP_URL = "https://tools.service.re8ch.com/tenant-native/mcp"
+METADATA_URL = "https://tools.service.re8ch.com/.well-known/oauth-protected-resource/tenant-native/mcp"
+ISSUER = "https://db-rw.re8ch.com/auth/v1"
+
+
+def mock_preflight(monkeypatch, *, bad_method=None, bad_status=401, bad_challenge=None, metadata=None, harbor_info=None):
+    routes, calls = [], []
+    monkeypatch.setattr(acceptance, "authoritative_route_preflight", lambda *args, **kwargs: routes.append((args, kwargs)))
+
+    def fake_request(url, **kwargs):
+        method = kwargs.get("method", "GET")
+        calls.append((url, method))
+        if url == MCP_URL:
+            challenge = f'Bearer realm="{ISSUER}", resource_metadata="{METADATA_URL}"'
+            if method == bad_method:
+                return bad_status, {"wWw-AuThEnTiCaTe": bad_challenge if bad_challenge is not None else challenge}, None
+            return 401, {"wWw-AuThEnTiCaTe": challenge}, None
+        if url == METADATA_URL:
+            return 200, {}, metadata if metadata is not None else {"resource": MCP_URL, "authorization_servers": [ISSUER]}
+        if url.endswith("/api/v2.0/systeminfo"):
+            return 200, {}, harbor_info if harbor_info is not None else {"auth_mode": "oidc_auth", "oidc_provider_name": "RE8CH User Hub"}
+        if url.endswith("/v2/"):
+            return 401, {}, None
+        if url.endswith("/api/health"):
+            return 200, {}, {"database": "ok"}
+        return 200, {}, {"swagger": "2.0"}
+
+    monkeypatch.setattr(acceptance, "request", fake_request)
+    return routes, calls
+
+
+def run_preflight():
+    acceptance.preflight("https://harbor.test", "https://grafana.test", "https://identity.test", MCP_URL)
+
+
+def test_native_preflight_accepts_protected_get_and_post_with_verified_discovery(monkeypatch):
+    routes, calls = mock_preflight(monkeypatch)
+    run_preflight()
+    assert routes[0] == (("tools.service.re8ch.com", "/tenant-native/mcp", 401), {"accept": "application/json, text/event-stream"})
+    assert (MCP_URL, "GET") in calls and (MCP_URL, "POST") in calls
+    assert calls.count((METADATA_URL, "GET")) == 1
+
+
+@pytest.mark.parametrize("method,status,challenge,error", [
+    ("GET", 405, None, "GET auth challenge failed"),
+    ("POST", 200, None, "POST auth challenge failed"),
+    ("GET", 401, "", "GET must advertise a Bearer challenge"),
+    ("POST", 401, 'Basic realm="test"', "POST must advertise a Bearer challenge"),
+    ("GET", 401, f'Bearer realm="https://wrong.test", resource_metadata="{METADATA_URL}"', "GET advertises an incorrect OAuth challenge"),
+    ("POST", 401, f'Bearer realm="{ISSUER}", resource_metadata="https://wrong.test"', "POST advertises an incorrect OAuth challenge"),
+])
+def test_native_preflight_rejects_missing_or_incorrect_authentication_contract(monkeypatch, method, status, challenge, error):
+    mock_preflight(monkeypatch, bad_method=method, bad_status=status, bad_challenge=challenge)
+    with pytest.raises(acceptance.AcceptanceError, match=error):
+        run_preflight()
+
+
+@pytest.mark.parametrize("metadata", [{}, {"resource": MCP_URL, "authorization_servers": ["https://wrong.test"]}, []])
+def test_native_preflight_rejects_invalid_protected_resource_metadata(monkeypatch, metadata):
+    mock_preflight(monkeypatch, metadata=metadata)
+    with pytest.raises(acceptance.AcceptanceError, match="incorrect protected resource"):
+        run_preflight()
+
+
+@pytest.mark.parametrize("info", [
+    {"auth_mode": "db_auth"},
+    {"auth_mode": "ldap_auth"},
+    {"auth_mode": "oidc_auth", "oidc_provider_name": "Other Provider"},
+    {"auth_mode": "oidc_auth"},
+])
+def test_preflight_requires_the_reviewed_harbor_web_identity_provider(monkeypatch, info):
+    mock_preflight(monkeypatch, harbor_info=info)
+    with pytest.raises(acceptance.AcceptanceError, match="Harbor reviewed OIDC provider failed"):
+        run_preflight()

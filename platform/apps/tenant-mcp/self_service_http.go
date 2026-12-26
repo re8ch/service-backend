@@ -10,29 +10,37 @@ import (
 
 // The User Hub reads the same owner-scoped backend as MCP. A requested tenant
 // is only a selector; authenticate verifies the caller's active membership.
-func (s *server) selfServiceCapabilitiesHTTP(w http.ResponseWriter, r *http.Request) {
+func (s *server) selfServiceMember(w http.ResponseWriter, r *http.Request) (identity, bool) {
 	billingHeaders(w, r)
 	selected := r.Header.Get("X-RE8CH-Tenant")
 	if selected == "" || !tenantName.MatchString(selected) {
 		writeJSON(w, 400, map[string]string{"error": "select an organization"})
-		return
+		return identity{}, false
 	}
 	header := r.Header.Get("Authorization")
 	if !strings.HasPrefix(header, "Bearer ") {
 		writeJSON(w, 401, map[string]string{"error": "unauthorized"})
-		return
+		return identity{}, false
 	}
 	id, err := s.authenticate(r.Context(), strings.TrimPrefix(header, "Bearer "), selected)
 	if errors.Is(err, errIdentityUnavailable) {
 		writeJSON(w, 503, map[string]string{"error": "identity_unavailable"})
-		return
+		return identity{}, false
 	}
 	if errors.Is(err, errInvalidToken) || id.Service {
 		writeJSON(w, 401, map[string]string{"error": "unauthorized"})
-		return
+		return identity{}, false
 	}
 	if err != nil || id.Tenant != selected {
 		writeJSON(w, 403, map[string]string{"error": "organization access denied"})
+		return identity{}, false
+	}
+	return id, true
+}
+
+func (s *server) selfServiceCapabilitiesHTTP(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.selfServiceMember(w, r)
+	if !ok {
 		return
 	}
 	result, err := selfServiceCapabilities(r.Context(), id)
@@ -55,6 +63,17 @@ func selfServiceCapabilities(ctx context.Context, id identity) (map[string]any, 
 		return nil, err
 	}
 	result := selfServiceCapabilitiesFromState(id, namespaces, grants)
+	if err := publishPublicEndpointLimit(ctx, id.Tenant, result); err != nil {
+		return nil, err
+	}
+	for _, capability := range result["capabilities"].([]map[string]any) {
+		if capability["id"] == "model-gateway" {
+			configured := modelGatewayConfigured(ctx, id.Tenant)
+			capability["configured"] = configured
+			capability["providerState"] = map[bool]string{true: "Ready", false: "unavailable"}[configured]
+			capability["canRequest"] = configured && hasRequestableGrant(grants, modelGatewayCapability)
+		}
+	}
 	if id.PlatformAdmin && id.Tenant == "admin" {
 		systemAccess, accessErr := tenantSystemAccess(ctx, id.Tenant)
 		if accessErr != nil {
@@ -82,7 +101,7 @@ func selfServiceCapabilitiesFromState(id identity, namespaces map[string]any, gr
 		"tenantRef": id.Tenant, "role": id.Role, "readyNamespaces": ready, "grantedConsumables": grants,
 		"hostingMode": id.HostingMode, "byocAllowed": id.BYOCAllowed, "nativeAccess": id.NativeAccess,
 		"capabilities": []map[string]any{
-			{"id": "model-gateway", "kinds": []string{}, "tools": []string{"model_gateway_catalog", "model_gateway_chat"}, "requiredConsumable": modelGatewayCapability, "configured": modelGatewayConfigured(id.Tenant), "providerState": "unverified", "canRequest": modelGatewayConfigured(id.Tenant) && hasRequestableGrant(grants, modelGatewayCapability), "canWrite": false, "consumesQuota": true},
+			{"id": "model-gateway", "kinds": []string{}, "tools": []string{"model_gateway_catalog", "model_gateway_chat"}, "requiredConsumable": modelGatewayCapability, "configured": false, "providerState": "discover-with-model_gateway_catalog", "canRequest": hasRequestableGrant(grants, modelGatewayCapability), "canWrite": false, "consumesQuota": true},
 			{"id": "namespace", "kinds": []string{"Namespace"}, "tools": []string{"tenant_namespace_list", "tenant_namespace_create", "tenant_namespace_delete"}, "canWrite": canWrite && id.NativeAccess},
 			{"id": "workload", "kinds": []string{"Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob"}, "tools": kubernetesTools, "canWrite": namespacedWrite},
 			{"id": "configmap", "kinds": []string{"ConfigMap"}, "tools": kubernetesTools, "canWrite": namespacedWrite},
@@ -92,26 +111,29 @@ func selfServiceCapabilitiesFromState(id identity, namespaces map[string]any, gr
 			{"id": "workload-policy", "kinds": []string{"HorizontalPodAutoscaler", "PodDisruptionBudget"}, "tools": kubernetesTools, "canWrite": namespacedWrite},
 			{"id": "runtime-observation", "kinds": []string{"Pod", "Event", "Endpoints", "ReplicaSet"}, "tools": observationTools, "canWrite": false},
 			{"id": "secret", "kinds": []string{"Secret"}, "writeOnly": true, "tools": []string{"tenant_secret_upsert", "tenant_secret_metadata_list", "tenant_secret_delete"}, "canWrite": canWrite && len(ready) > 0},
-			{"id": "database-credential", "kinds": []string{"databasecredential"}, "tools": []string{"tenant_kubernetes_get"}, "queryKind": "databasecredential", "metadataOnly": true, "databaseState": "unverified", "requiredConsumable": "database.postgresql.shared.v1", "canRead": canReadDatabaseBindings, "canWrite": false},
-			{"id": "exposure", "kinds": []string{"Managed HTTPRoute"}, "gatewayOwnership": "platform", "hostnameSuffix": ".apps.re8ch.com", "maxPublicEndpoints": maxTenantPublicEndpoints, "requiredConsumable": "network.tenant.v1", "tools": []string{"tenant_exposure_create", "tenant_exposure_list", "tenant_exposure_get", "tenant_exposure_delete"}, "canWrite": canExpose},
+			{"id": "database-credential", "kinds": []string{"databasecredential"}, "tools": []string{"tenant_kubernetes_get"}, "queryKind": "databasecredential", "metadataOnly": true, "databaseState": "per-binding", "requiredConsumable": "database.postgresql.shared.v1", "canRead": canReadDatabaseBindings, "canWrite": false},
+			{"id": "exposure", "kinds": []string{"Managed HTTPRoute"}, "gatewayOwnership": "platform", "hostnameSuffix": ".apps.re8ch.com", "maxPublicEndpoints": defaultTenantPublicEndpoints, "requiredConsumable": "network.tenant.v1", "tools": []string{"tenant_exposure_create", "tenant_exposure_list", "tenant_exposure_get", "tenant_exposure_delete"}, "canWrite": canExpose},
 		},
 	}
 	if collaborationEnabled() {
 		result["capabilities"] = append(result["capabilities"].([]map[string]any), map[string]any{
 			"id": "collaboration", "requiredConsumable": "collaboration.stalwart.v1",
-			"tools":      []string{"collaboration_connection", "mail_query", "mail_read", "calendar_query", "calendar_respond", "contacts_query", "files_list", "files_read"},
+			"tools":      []string{"collaboration_connection", "mail_query", "mail_read", "calendar_query", "calendar_respond", "contacts_query", "files_list", "files_read", "stalwart_capabilities", "stalwart_mail_query", "stalwart_mail_read", "stalwart_mail_send", "stalwart_calendar_query", "stalwart_calendar_respond", "stalwart_contacts_query", "stalwart_files_list", "stalwart_files_read"},
 			"canConnect": hasPersonalCollaborationGrant(grants, id.Role), "providerState": "unverified", "ownership": "organization-and-user",
 		})
 	}
 	if id.PlatformAdmin && id.Tenant == "admin" {
 		result["metaTenant"] = true
-		result["platformClusterBindings"] = map[string]any{"discoveryTool": "byoc_connection_list", "registrationPolicyIndependent": true, "defaultClusterRef": "re8ch"}
+		result["byocConnections"] = map[string]any{"discoveryTool": "byoc_connection_list", "registrationPolicyIndependent": true, "defaultConnectionRef": "re8ch"}
 		result["capabilities"] = append(result["capabilities"].([]map[string]any), map[string]any{
-			"id": "platform-cluster", "ownership": "re8ch-admin", "connection": "managed-byoc", "scope": "cluster", "namespaceSelector": "*", "grantIndependent": true,
-			"targetSelection":       map[string]any{"parameter": "clusterRef", "discoveryTool": "byoc_connection_list", "kubectlContextFlag": "--context", "kubectlTool": "platform_kubectl_exec", "default": "re8ch", "adapters": []string{"local", "among-broker"}},
-			"tools":                 []string{"byoc_connection_list", "platform_cluster_bindings_list", "tenant_kubernetes_get", "tenant_kubernetes_apply", "tenant_kubernetes_delete", "platform_kubernetes_resource_read", "platform_kubernetes_resource_apply", "platform_kubernetes_resource_delete", "platform_kubectl_exec", "platform_nodes_list", "platform_nodes_get", "reconcile_control_plane_authentication_config"},
-			"existingToolInterface": true,
-			"canRead":               true, "canWrite": true, "secretValuesReadable": false,
+			"id": "byoc", "ownership": "organization", "connection": "managed-byoc", "scope": "cluster", "namespaceSelector": "*", "grantIndependent": true,
+			"targetSelection": map[string]any{"parameter": "connectionRef", "discoveryTool": "byoc_connection_list", "default": "re8ch", "adapters": []string{"local", "among-broker"}},
+			"tools":           []string{"byoc_cluster_register", "byoc_registration_list", "byoc_connection_list", "byoc_connection_revoke"},
+			// Concrete Kubernetes, node, command and authentication operations remain
+			// internal provider routes. The public capability surface intentionally
+			// exposes the BYOC entrypoint instead of leaking provider tool names.
+			"providerRouting": map[string]any{"mode": "internal", "domains": []string{"cluster-resources", "cluster-command", "nodes", "authentication"}},
+			"canRead":         true, "canWrite": true, "secretValuesReadable": false,
 		})
 		result["capabilities"] = append(result["capabilities"].([]map[string]any), map[string]any{
 			"id": "ssh-broker", "ownership": "re8ch-admin", "connection": "service-binding", "scope": "reviewed-targets",
@@ -143,7 +165,7 @@ func tenantSystemAccess(ctx context.Context, tenant string) ([]map[string]any, e
 
 func appendAdminSystemCapabilities(result map[string]any, access []map[string]any) {
 	tools := map[string][]string{
-		"system-postgresql":    {"platform_postgres_admin_sql"},
+		"system-postgresql":    {"platform_database_governance_inventory", "platform_postgres_admin_sql", "platform_ledger_postgrest_credential_rotate"},
 		"system-observability": {"platform_observability_status"},
 		"system-mail":          {"platform_stalwart_status", "platform_stalwart_admin"},
 	}
@@ -157,6 +179,8 @@ func appendAdminSystemCapabilities(result map[string]any, access []map[string]an
 			"id": id, "ownership": "platform", "scope": "system", "grantIndependent": true, "role": "admin",
 			"resources": entry["resourceRefs"], "operations": entry["operations"], "tools": published,
 			"canRead": true, "canWrite": true, "secretValuesReadable": false,
+			"protectedModule": map[string]any{"organizationRef": "admin", "inventoryFirst": true,
+				"writeGuards": []string{"approvalId", "inventoryHash", "planHash", "idempotencyKey"}},
 		})
 	}
 }

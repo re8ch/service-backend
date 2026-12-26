@@ -323,6 +323,11 @@
         "kind": "Deployment",
         "namespace": "anycam",
         "name": "anycam-model-registry"
+      },
+      {
+        "kind": "Deployment",
+        "namespace": "anycam",
+        "name": "anycam-r640-minio"
       }
     ]
   },
@@ -626,12 +631,29 @@
   {
     "domain": "main",
     "namespace": "ai-operations",
+    "name": "ssa-state-main-operations-ui-ai-operations",
+    "workloads": [
+      {
+        "kind": "Deployment",
+        "namespace": "ai-operations",
+        "name": "cloud-receipt-intake"
+      }
+    ]
+  },
+  {
+    "domain": "main",
+    "namespace": "ai-operations",
     "name": "ssa-state-main-tenant-runtime-ai-operations",
     "workloads": [
       {
         "kind": "Deployment",
         "namespace": "ai-operations",
         "name": "re8ch-cloud-platform"
+      },
+      {
+        "kind": "Deployment",
+        "namespace": "ai-operations",
+        "name": "re8ch-release-journal"
       },
       {
         "kind": "Deployment",
@@ -648,13 +670,30 @@
   },
   {
     "domain": "main",
-    "namespace": "cloud-disk",
-    "name": "ssa-state-main-data-storage-cloud-disk",
+    "namespace": "comfy-agent",
+    "name": "ssa-state-main-operations-ui-comfy-agent",
     "workloads": [
       {
         "kind": "Deployment",
-        "namespace": "cloud-disk",
-        "name": "cloud-disk"
+        "namespace": "comfy-agent",
+        "name": "comfyui-agent-r640"
+      },
+      {
+        "kind": "Deployment",
+        "namespace": "comfy-agent",
+        "name": "comfyui-amd"
+      }
+    ]
+  },
+  {
+    "domain": "main",
+    "namespace": "gitops-events",
+    "name": "ssa-state-main-operations-ui-gitops-events",
+    "workloads": [
+      {
+        "kind": "Deployment",
+        "namespace": "gitops-events",
+        "name": "receipt-agent"
       }
     ]
   },
@@ -694,18 +733,6 @@
   {
     "domain": "main",
     "namespace": "ops",
-    "name": "ssa-state-main-commerce-billing-cluster-bootstrap",
-    "workloads": []
-  },
-  {
-    "domain": "main",
-    "namespace": "ops",
-    "name": "ssa-state-main-data-storage-cluster-bootstrap",
-    "workloads": []
-  },
-  {
-    "domain": "main",
-    "namespace": "ops",
     "name": "ssa-state-main-data-storage-ops",
     "workloads": [
       {
@@ -735,30 +762,6 @@
   },
   {
     "domain": "main",
-    "namespace": "scheduler-system",
-    "name": "ssa-state-main-tenant-runtime-scheduler-system",
-    "workloads": [
-      {
-        "kind": "Deployment",
-        "namespace": "scheduler-system",
-        "name": "scheduler-plugins"
-      }
-    ]
-  },
-  {
-    "domain": "main",
-    "namespace": "scheduling-system",
-    "name": "ssa-state-main-tenant-runtime-scheduling-system",
-    "workloads": [
-      {
-        "kind": "Deployment",
-        "namespace": "scheduling-system",
-        "name": "penrose-controller"
-      }
-    ]
-  },
-  {
-    "domain": "main",
     "namespace": "studio-toolkit",
     "name": "ssa-state-main-operations-ui-studio-toolkit",
     "workloads": [
@@ -785,10 +788,27 @@
     ]
   },
   {
+    "domain": "main",
+    "namespace": "tenant-infrastructure",
+    "name": "ssa-state-main-tenant-runtime-tenant-infrastructure",
+    "workloads": [
+      {
+        "kind": "Deployment",
+        "namespace": "tenant-infrastructure",
+        "name": "tenant-provider-reconciler"
+      }
+    ]
+  },
+  {
     "domain": "networking",
     "namespace": "advfab-system",
     "name": "ssa-state-networking-native-advfab-system",
     "workloads": [
+      {
+        "kind": "Deployment",
+        "namespace": "advfab-system",
+        "name": "advfab-public-api"
+      },
       {
         "kind": "Deployment",
         "namespace": "advfab-system",
@@ -1304,6 +1324,11 @@
       {
         "kind": "Deployment",
         "namespace": "observability-system",
+        "name": "ops-lens"
+      },
+      {
+        "kind": "Deployment",
+        "namespace": "observability-system",
         "name": "re8ch-fair-value-controller"
       }
     ]
@@ -1340,6 +1365,18 @@
   },
   {
     "domain": "observability-metering",
+    "namespace": "qianwen-ops",
+    "name": "ssa-state-observability-domain-qianwen-ops",
+    "workloads": [
+      {
+        "kind": "Deployment",
+        "namespace": "qianwen-ops",
+        "name": "panel-pg-re8ch-primary-vmagent"
+      }
+    ]
+  },
+  {
+    "domain": "observability-metering",
     "namespace": "supabase-pg-re8ch",
     "name": "ssa-state-observability-domain-supabase-pg-re8ch",
     "workloads": []
@@ -1356,29 +1393,9 @@
     "name": "ssa-state-observability-chart-birfucate-metering-ten-dff87672e0",
     "workloads": [
       {
-        "kind": "DaemonSet",
-        "namespace": "tenant-infrastructure",
-        "name": "tenant-runtime-image-cache"
-      },
-      {
-        "kind": "Deployment",
-        "namespace": "tenant-infrastructure",
-        "name": "admin-api"
-      },
-      {
         "kind": "Deployment",
         "namespace": "tenant-infrastructure",
         "name": "tenant-api"
-      },
-      {
-        "kind": "Deployment",
-        "namespace": "tenant-infrastructure",
-        "name": "tenant-control-controller"
-      },
-      {
-        "kind": "Deployment",
-        "namespace": "tenant-infrastructure",
-        "name": "tenant-provider-reconciler"
       }
     ]
   },

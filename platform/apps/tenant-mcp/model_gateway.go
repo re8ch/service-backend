@@ -5,12 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -25,39 +25,85 @@ const modelGatewayMaxResponse = 262144
 // This is credential location plus a reviewed safety ceiling, not a key/team
 // provisioning system. LiteLLM remains the model and budget authority.
 type modelGatewayBinding struct {
-	TokenEnv string   `json:"tokenEnv"`
-	Models   []string `json:"models"`
+	AccessRef string
+	Models    []string
 }
 
-var modelGatewayTokenEnv = regexp.MustCompile(`^LITELLM_TENANT_[A-Z0-9_]+_KEY$`)
+var modelGatewayCredentialRef = regexp.MustCompile(`^credential://litellm/([a-z0-9][a-z0-9._-]*)/([a-f0-9]{32})$`)
+var modelGatewayCredentialMaterial = credentialMaterial
 
-func tenantModelGatewayBinding(tenant string) (modelGatewayBinding, error) {
-	var bindings map[string]modelGatewayBinding
-	if json.Unmarshal([]byte(os.Getenv("LITELLM_TENANT_BINDINGS_JSON")), &bindings) != nil {
-		return modelGatewayBinding{}, errors.New("tenant model gateway binding is not configured")
+func tenantModelGatewayBindings(ctx context.Context, tenant string) ([]modelGatewayBinding, error) {
+	result, err := controlRequest(ctx, tenant, "/v1/services")
+	if err != nil {
+		return nil, err
 	}
-	binding, ok := bindings[tenant]
-	if !ok || !modelGatewayTokenEnv.MatchString(binding.TokenEnv) || len(binding.Models) == 0 || len(binding.Models) > 100 {
-		return modelGatewayBinding{}, errors.New("tenant model gateway binding is not configured")
-	}
-	seen := map[string]bool{}
-	for _, model := range binding.Models {
-		if strings.TrimSpace(model) != model || model == "" || len(model) > 200 || model == "*" || seen[model] {
-			return modelGatewayBinding{}, errors.New("tenant model gateway binding is invalid")
+	var matches []modelGatewayBinding
+	for _, raw := range slice(result["items"]) {
+		instance := object(raw)
+		meta, spec, status := object(instance["metadata"]), object(instance["spec"]), object(instance["status"])
+		if asString(spec, "tenantRef") != tenant || asString(spec, "serviceClass") != modelGatewayCapability || status["phase"] != "Ready" {
+			continue
 		}
-		seen[model] = true
+		if generation, ok := meta["generation"]; ok && status["observedGeneration"] != generation {
+			continue
+		}
+		access := object(status["access"])
+		matches = append(matches, modelGatewayBinding{AccessRef: asString(access, "accessRef"), Models: stringSlice(access["models"])})
 	}
-	// Reject accidental reuse of one credential reference across organizations.
-	for owner, other := range bindings {
-		if owner != tenant && other.TokenEnv == binding.TokenEnv {
-			return modelGatewayBinding{}, errors.New("tenant model gateway credential reference must be exclusive")
+	// An overlapping alias must never select a key by service list order.
+	owners := map[string]int{}
+	for _, binding := range matches {
+		ref := modelGatewayCredentialRef.FindStringSubmatch(binding.AccessRef)
+		if ref == nil || ref[1] != tenant || len(binding.Models) == 0 || len(binding.Models) > 100 {
+			return nil, errors.New("tenant model gateway binding is not configured")
+		}
+		seen := map[string]bool{}
+		for _, model := range binding.Models {
+			if strings.TrimSpace(model) != model || model == "" || len(model) > 200 || model == "*" || seen[model] {
+				return nil, errors.New("tenant model gateway binding is invalid")
+			}
+			seen[model] = true
+			owners[model]++
+		}
+
+	}
+	var unique []modelGatewayBinding
+	for _, binding := range matches {
+		models := binding.Models[:0]
+		for _, model := range binding.Models {
+			if owners[model] == 1 {
+				models = append(models, model)
+			}
+		}
+		if len(models) > 0 {
+			binding.Models = models
+			unique = append(unique, binding)
 		}
 	}
-	return binding, nil
+	if len(unique) == 0 {
+		return nil, errors.New("no unambiguous Ready tenant model gateway binding")
+	}
+	return unique, nil
+}
+
+func stringSlice(value any) []string {
+	values := slice(value)
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		text, ok := value.(string)
+		if !ok {
+			return nil
+		}
+		result = append(result, text)
+	}
+	return result
 }
 
 func modelGatewayBase() (string, error) {
 	base := strings.TrimRight(os.Getenv("LITELLM_GATEWAY_URL"), "/")
+	if base == "" {
+		base = "https://litellm.service.re8ch.com/v1"
+	}
 	parsed, err := url.Parse(base)
 	if err != nil || parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || (parsed.Path != "" && parsed.Path != "/v1") {
 		return "", errors.New("model gateway URL is not configured")
@@ -74,12 +120,8 @@ func modelGatewayBase() (string, error) {
 	return base, nil
 }
 
-func modelGatewayConfigured(tenant string) bool {
-	binding, err := tenantModelGatewayBinding(tenant)
-	if err != nil || os.Getenv(binding.TokenEnv) == "" {
-		return false
-	}
-	_, err = modelGatewayBase()
+func modelGatewayConfigured(ctx context.Context, tenant string) bool {
+	_, err := tenantModelGatewayBindings(ctx, tenant)
 	return err == nil
 }
 
@@ -100,9 +142,92 @@ func (s *server) registerModelGatewayTools(ms *mcp.Server) {
 					return nil, nil, err
 				}
 				result, err := s.callModelGateway(ctx, id, name, args)
+				if failure := modelGatewayFailureResult(err); failure != nil {
+					var upstream *modelGatewayFailure
+					if errors.As(err, &upstream) {
+						captureToolFailure(ctx, upstream.OperationID, name, upstream.Category, upstream.Stage)
+					}
+					return failure, nil, nil
+				}
 				return nil, result, err
 			})
 	}
+}
+
+// Upstream failures are tool results, not caller argument errors. Provider
+// response bodies and transport errors can contain secrets and never leave here.
+type modelGatewayFailure struct {
+	ProviderCode       string `json:"providerCode,omitempty"`
+	ProviderType       string `json:"providerType,omitempty"`
+	ProviderParameter  string `json:"providerParameter,omitempty"`
+	UpstreamRequestID  string `json:"upstreamRequestID,omitempty"`
+	Status             int    `json:"upstreamStatus,omitempty"`
+	Category           string `json:"category"`
+	Stage              string `json:"stage"`
+	Outcome            string `json:"outcome"`
+	RetrySafe          bool   `json:"retrySafe"`
+	QuotaMaybeConsumed bool   `json:"quotaMaybeConsumed"`
+	OperationID        string `json:"operationId"`
+}
+
+func (f *modelGatewayFailure) Error() string {
+	return "model gateway upstream failure; no automatic retry"
+}
+func gatewayFailure(ctx context.Context, status int, category, outcome string, quota bool) *modelGatewayFailure {
+	id := "op_" + newRef()
+	if state := diagnosticState(ctx); state != nil {
+		id = state.operationID
+	}
+	return &modelGatewayFailure{Status: status, Category: category, Stage: "model_gateway.upstream", Outcome: outcome, QuotaMaybeConsumed: quota, OperationID: id}
+}
+
+// Decode only bounded, exact allowlisted vendor enum values. Never return
+// error.message, arbitrary code/param strings, or the raw provider response.
+func readModelGatewayError(response *http.Response, failure *modelGatewayFailure) {
+	requestID := response.Header.Get("X-Request-ID")
+	if modelGatewayRequestID.MatchString(requestID) {
+		failure.UpstreamRequestID = requestID
+	}
+	raw, err := io.ReadAll(io.LimitReader(response.Body, 8193))
+	if err != nil || len(raw) > 8192 {
+		return
+	}
+	var body struct {
+		Error struct {
+			Code      any    `json:"code"`
+			Type      string `json:"type"`
+			Parameter string `json:"param"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(raw, &body) != nil {
+		return
+	}
+	if code, ok := body.Error.Code.(string); ok {
+		switch code {
+		case "insufficient_quota", "model_not_found", "rate_limit_exceeded", "invalid_api_key", "context_length_exceeded", "budget_exceeded":
+			failure.ProviderCode = code
+		}
+	}
+	switch body.Error.Type {
+	case "invalid_request_error", "authentication_error", "permission_error", "not_found_error", "rate_limit_error", "server_error", "budget_exceeded", "insufficient_quota":
+		failure.ProviderType = body.Error.Type
+	}
+	switch body.Error.Parameter {
+	case "model", "messages", "max_tokens", "stream", "n":
+		failure.ProviderParameter = body.Error.Parameter
+	}
+}
+
+var modelGatewayRequestID = regexp.MustCompile(`^(?:req_[A-Za-z0-9]{8,64}|[A-Fa-f0-9]{16,64}|[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12})$`)
+
+func modelGatewayFailureResult(err error) *mcp.CallToolResult {
+	var failure *modelGatewayFailure
+	if !errors.As(err, &failure) {
+		return nil
+	}
+	value := map[string]any{"error": failure}
+	raw, _ := json.Marshal(value)
+	return &mcp.CallToolResult{IsError: true, StructuredContent: value, Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}}
 }
 
 type modelGatewayClient struct {
@@ -110,21 +235,17 @@ type modelGatewayClient struct {
 	http        *http.Client
 }
 
-func newModelGatewayClient(tenant string) (*modelGatewayClient, modelGatewayBinding, error) {
-	binding, err := tenantModelGatewayBinding(tenant)
-	if err != nil {
-		return nil, binding, err
-	}
-	token := os.Getenv(binding.TokenEnv)
-	if token == "" {
-		return nil, binding, errors.New("tenant model gateway credential is not configured")
+func newModelGatewayClient(ctx context.Context, tenant string, binding modelGatewayBinding) (*modelGatewayClient, error) {
+	provider, material, err := modelGatewayCredentialMaterial(ctx, tenant, binding.AccessRef)
+	if err != nil || provider != "litellm" || material["key"] == "" {
+		return nil, errors.New("tenant model gateway credential is not configured")
 	}
 	base, err := modelGatewayBase()
 	if err != nil {
-		return nil, binding, err
+		return nil, err
 	}
-	client := &http.Client{Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect denied") }}
-	return &modelGatewayClient{base: base, token: token, http: client}, binding, nil
+	client := &http.Client{Transport: tracedInfrastructureTransport(nil, base, "model_gateway.upstream"), Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect denied") }}
+	return &modelGatewayClient{base: base, token: material["key"], http: client}, nil
 }
 
 func (c *modelGatewayClient) request(ctx context.Context, method, path string, payload any) (map[string]any, error) {
@@ -144,19 +265,26 @@ func (c *modelGatewayClient) request(ctx context.Context, method, path string, p
 	req.Header.Set("Content-Type", "application/json")
 	response, err := c.http.Do(req)
 	if err != nil {
-		return nil, errors.New("model gateway request failed; it may have consumed quota; no automatic retry")
+		category := "upstream_transport"
+		var timeout interface{ Timeout() bool }
+		if errors.As(err, &timeout) && timeout.Timeout() {
+			category = "upstream_timeout"
+		}
+		return nil, gatewayFailure(ctx, 0, category, "unknown", method == http.MethodPost)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("model gateway returned HTTP %d; no automatic retry", response.StatusCode)
+		failure := gatewayFailure(ctx, response.StatusCode, "upstream_http", "upstream_error", method == http.MethodPost)
+		readModelGatewayError(response, failure)
+		return nil, failure
 	}
 	raw, err := io.ReadAll(io.LimitReader(response.Body, modelGatewayMaxResponse+1))
 	if err != nil || len(raw) > modelGatewayMaxResponse {
-		return nil, errors.New("model gateway response unavailable or too large")
+		return nil, gatewayFailure(ctx, response.StatusCode, "upstream_response", "unknown", method == http.MethodPost)
 	}
 	var result map[string]any
 	if json.Unmarshal(raw, &result) != nil {
-		return nil, errors.New("model gateway returned invalid JSON")
+		return nil, gatewayFailure(ctx, response.StatusCode, "upstream_response", "unknown", method == http.MethodPost)
 	}
 	return result, nil
 }
@@ -242,7 +370,7 @@ func (s *server) callModelGateway(ctx context.Context, id identity, name string,
 	if err := requireGrantedConsumable(ctx, id, modelGatewayCapability); err != nil {
 		return nil, err
 	}
-	client, binding, err := newModelGatewayClient(id.Tenant)
+	bindings, err := tenantModelGatewayBindings(ctx, id.Tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -251,28 +379,46 @@ func (s *server) callModelGateway(ctx context.Context, id identity, name string,
 		if len(args) != 0 {
 			return nil, errors.New("model catalog takes no arguments")
 		}
-		result, err := client.request(ctx, http.MethodGet, "/models", nil)
-		if err != nil {
-			return nil, err
-		}
-		data, ok := result["data"].([]any)
-		if !ok {
-			return nil, errors.New("model gateway returned an invalid catalog")
-		}
-		native := map[string]bool{}
-		for _, item := range data {
-			native[asString(object(item), "id")] = true
-		}
 		models := []string{}
-		for _, model := range binding.Models {
-			if native[model] {
-				models = append(models, model)
+		for _, binding := range bindings {
+			client, err := newModelGatewayClient(ctx, id.Tenant, binding)
+			if err != nil {
+				return nil, err
+			}
+			result, err := client.request(ctx, http.MethodGet, "/models", nil)
+			if err != nil {
+				return nil, err
+			}
+			data, ok := result["data"].([]any)
+			if !ok {
+				return nil, gatewayFailure(ctx, http.StatusOK, "upstream_response", "unknown", false)
+			}
+			native := map[string]bool{}
+			for _, item := range data {
+				native[asString(object(item), "id")] = true
+			}
+
+			for _, model := range binding.Models {
+				if native[model] {
+					models = append(models, model)
+				}
 			}
 		}
 		sort.Strings(models)
-		return map[string]any{"tenantRef": id.Tenant, "models": models, "budgetAuthority": "LiteLLM virtual key and team", "maxInputBytes": modelGatewayMaxInput, "maxOutputTokens": 2048, "streaming": false}, nil
+		return map[string]any{"tenantRef": id.Tenant, "models": models, "budgetAuthority": "LiteLLM virtual key and team", "maxInputBytes": modelGatewayMaxInput, "maxOutputTokens": 2048, "streaming": false, "catalogScope": "listed-and-authorized", "inferenceVerified": false}, nil
 	case "model_gateway_chat":
+		var binding modelGatewayBinding
+		for _, candidate := range bindings {
+			if slices.Contains(candidate.Models, asString(args, "model")) {
+				binding = candidate
+				break
+			}
+		}
 		payload, err := modelGatewayPayload(args, binding)
+		if err != nil {
+			return nil, err
+		}
+		client, err := newModelGatewayClient(ctx, id.Tenant, binding)
 		if err != nil {
 			return nil, err
 		}
@@ -280,7 +426,11 @@ func (s *server) callModelGateway(ctx context.Context, id identity, name string,
 		if err != nil {
 			return nil, err
 		}
-		return modelGatewayCompletion(result)
+		completion, err := modelGatewayCompletion(result)
+		if err != nil {
+			return nil, gatewayFailure(ctx, http.StatusOK, "upstream_response", "unknown", true)
+		}
+		return completion, nil
 	default:
 		return nil, errors.New("unknown model gateway operation")
 	}

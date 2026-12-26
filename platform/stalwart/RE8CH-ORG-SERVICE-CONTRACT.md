@@ -1,7 +1,8 @@
 # Stalwart 作为 Re8ch Org 基础服务
 
-状态：目标产品契约。它扩展现有 `collaboration.stalwart.v1` 用户绑定，但不把 Re8ch
-Admin 身份、恢复管理员或平台 Secret 暴露给租户。
+状态：历史消费者方案，服务目标已由 [Atlantic 独有邮件服务契约](ATLANTIC-SERVICE-CONTRACT.md)
+取代。下文不再授权平台产品扩展或决定邮件运行时所有权；已有用户绑定和消费者在审查交接前
+保持兼容。邮件服务整顿只以 Atlantic 的运行、数据、交付和真实收发验收为目标。
 
 ## 所有权与产品边界
 
@@ -29,8 +30,36 @@ Admin 身份、恢复管理员或平台 Secret 暴露给租户。
 4. 用户通过 User Hub SSO 建立个人 `collaboration_connection`。
 5. ServiceBinding 将账户实例与当前 subject 绑定；共享账户另走 Stalwart 原生 ACL。
 
+同一 tenant、subject 和精确 scope 集合必须复用已有 Ready Binding；短期 access token
+到期表示需要服务端 refresh，不得把仍有有效 refresh grant 的 Binding 对外显示为
+`Expired`。清理历史连接必须是显式操作，只删除同一 owner 下已撤销、重新授权失败或授权
+窗口已经结束的记录，并保留当前 Ready Binding。普通 `list` 不得隐式删除连接。
+
 创建账户与使用账户是两个独立授权面：创建需要服务实例权限；读取邮件、日历、联系人、
 文件或执行用户操作需要用户自己的 connection 和 scope。
+
+实例消费使用两个长期稳定的 Re8ch 工具：`service_instance_capabilities` 根据
+ServiceInstance 的 service class 和当前用户的 Ready binding 实时返回 provider 操作及
+输入 schema；`service_instance_invoke` 调用其中一个精确操作。调用方不能选择 provider
+origin、替换 binding 或取得 credential，tenant-mcp 在服务端绑定 tenant、subject、实例、
+binding 和已授予 scope。Stalwart 新增正式接口时只需由 provider 发布能力，无需为每个接口
+增加 Re8ch 顶层工具或修改 GitOps；现有显式 Stalwart 工具作为兼容入口保留。
+
+## Agent 工具源码和交付边界
+
+Stalwart 的 JMAP、CalDAV、CardDAV、WebDAV、Sieve 和管理 API 适配源码及兼容性
+基线归 `8iops/stalwart-agent-tools`。ConnecTool 聚合其 MCP 工具，ToolHive 隔离并运行
+不可变制品；`8iops/agent-gitops` 只保存镜像及契约 digest、ToolHive publication、
+策略和 Secret 引用、探针与回滚声明。
+
+本仓库只拥有 `collaboration.stalwart.v1` 服务类、租户 grant、ServiceInstance、
+用户 connection 的不透明引用、调用授权和中立计量。迁移期间现有 tenant-mcp 适配器
+保持兼容，直到独立工具通过同一测试账户、scope、资源 ACL 和真实 PublicEdge 路径的
+等价验收。不得把 ServiceInstance、用户绑定、provider token、邮件内容或账户专属状态
+复制到 GitOps。
+
+普通消费从主集群通过 Stalwart 的稳定 PublicEdge endpoint 访问 Atlantic。独立工具
+不能以 AmongCluster 作为 Kubernetes 控制、凭据或通用 provider 代理。
 
 ## CLI 能力
 

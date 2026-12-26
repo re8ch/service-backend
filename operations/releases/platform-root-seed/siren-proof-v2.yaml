@@ -1,0 +1,32 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: siren-scheduling-proof-5588
+  namespace: scheduler-system
+spec:
+  activeDeadlineSeconds: 180
+  ttlSecondsAfterFinished: 900
+  backoffLimit: 0
+  template:
+    metadata:
+      annotations:
+        scheduling.re8ch.com/placement-class: online-reliable
+    spec:
+      schedulerName: re8ch-dynamic-scheduler
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: proof
+        image: docker.io/library/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
+        command: ["/bin/sh", "-c", "echo scheduled; sleep 10"]
+        resources:
+          requests: {cpu: 5m, memory: 4Mi}
+          limits: {cpu: 20m, memory: 16Mi}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}

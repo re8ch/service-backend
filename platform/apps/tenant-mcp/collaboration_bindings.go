@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -23,6 +24,8 @@ import (
 // existing Kubernetes Credential Broker, never in MCP input/output or logs.
 const collaborationDDL = `CREATE TABLE IF NOT EXISTS collaboration_connections (
  ref TEXT PRIMARY KEY, tenant TEXT NOT NULL, subject TEXT NOT NULL,
+ workload_subject TEXT NOT NULL DEFAULT '',
+ provider_credential_ref TEXT NOT NULL DEFAULT '',
  request_hash TEXT NOT NULL, scopes TEXT NOT NULL, state TEXT NOT NULL,
  account_id TEXT NOT NULL DEFAULT '', expires INTEGER NOT NULL DEFAULT 0,
  verification_uri TEXT NOT NULL DEFAULT '', user_code TEXT NOT NULL DEFAULT '',
@@ -102,7 +105,7 @@ func collaborationRandom() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(raw), nil
 }
 func collaborationScopes(scopes []string) ([]string, string, error) {
-	allowed := map[string]string{"mail.read": "mail", "calendar.read": "calendars", "calendar.respond": "calendars", "contacts.read": "contacts", "files.read": "files"}
+	allowed := map[string]string{"mail.read": "mail", "mail.send": "mail", "calendar.read": "calendars", "calendar.respond": "calendars", "contacts.read": "contacts", "files.read": "files"}
 	unique, native := map[string]bool{}, map[string]bool{}
 	for _, scope := range scopes {
 		service, ok := allowed[scope]
@@ -168,17 +171,17 @@ func collaborationPlanMode(id identity, scopes []string, requestedMode string) (
 }
 
 type collaborationConnection struct {
-	Ref, Tenant, Subject, RequestHash, Scopes, State, AccountID string
-	Expires                                                     int64
-	VerificationURI, UserCode                                   string
-	NextPoll, PollInterval                                      int64
+	Ref, Tenant, Subject, WorkloadSubject, ProviderCredentialRef, RequestHash, Scopes, State, AccountID string
+	Expires                                                                                             int64
+	VerificationURI, UserCode                                                                           string
+	NextPoll, PollInterval                                                                              int64
 }
 
-const collaborationColumns = `ref,tenant,subject,request_hash,scopes,state,account_id,expires,verification_uri,user_code,next_poll,poll_interval`
+const collaborationColumns = `ref,tenant,subject,workload_subject,provider_credential_ref,request_hash,scopes,state,account_id,expires,verification_uri,user_code,next_poll,poll_interval`
 
 func scanCollaboration(row rowScanner) (collaborationConnection, error) {
 	var c collaborationConnection
-	err := row.Scan(&c.Ref, &c.Tenant, &c.Subject, &c.RequestHash, &c.Scopes, &c.State, &c.AccountID, &c.Expires, &c.VerificationURI, &c.UserCode, &c.NextPoll, &c.PollInterval)
+	err := row.Scan(&c.Ref, &c.Tenant, &c.Subject, &c.WorkloadSubject, &c.ProviderCredentialRef, &c.RequestHash, &c.Scopes, &c.State, &c.AccountID, &c.Expires, &c.VerificationURI, &c.UserCode, &c.NextPoll, &c.PollInterval)
 	return c, err
 }
 func (s *server) collaborationConnection(ctx context.Context, id identity, ref string) (collaborationConnection, error) {
@@ -197,12 +200,22 @@ func (s *server) collaborationConnectionByRef(ctx context.Context, ref string) (
 }
 func (c collaborationConnection) public() map[string]any {
 	state := c.State
-	if (state == "Ready" || state == "AuthorizationRequired") && c.Expires <= time.Now().Unix() {
+	if state == "AuthorizationRequired" && c.Expires <= time.Now().Unix() {
 		state = "Expired"
 	}
 	var scopes []string
 	_ = json.Unmarshal([]byte(c.Scopes), &scopes)
 	out := map[string]any{"connectionRef": c.Ref, "bindingRef": c.Ref, "state": state, "scopes": scopes, "expiresAt": c.Expires, "credentialMaterialReturned": false}
+	if c.WorkloadSubject != "" {
+		out["agentIdentityRef"] = c.WorkloadSubject
+		if c.ProviderCredentialRef == "" {
+			out["providerAccountId"] = c.AccountID
+		}
+		out["bindingOwner"] = "current_authenticated_subject"
+	}
+	if state == "Ready" && c.Expires <= time.Now().Unix()+60 {
+		out["refreshRequired"] = true
+	}
 	if state == "AuthorizationRequired" {
 		out["verificationUri"] = c.VerificationURI
 		if c.UserCode != "" {
@@ -213,6 +226,230 @@ func (c collaborationConnection) public() map[string]any {
 		out["pollAfterSeconds"] = c.PollInterval
 	}
 	return out
+}
+
+func validCollaborationWorkloadSubject(subject string) bool {
+	if subject == "" || len(subject) > 512 || strings.TrimSpace(subject) != subject {
+		return false
+	}
+	for _, r := range subject {
+		if r <= 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+var stalwartProviderCredentialRef = regexp.MustCompile(`^credential://stalwart/([a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?)/([a-f0-9]{32})$`)
+
+func providerCollaborationSecretPath(tenant, ref string) (string, error) {
+	match := stalwartProviderCredentialRef.FindStringSubmatch(ref)
+	if len(match) != 3 || match[1] != tenant {
+		return "", errors.New("provider credential reference does not belong to the active organization")
+	}
+	// Native AppPassword sources are owned by the provider in credential-broker;
+	// the OAuth connection namespace is a separate custody authority.
+	return "/api/v1/namespaces/credential-broker/secrets/stalwart-app-" + match[2], nil
+}
+
+func providerCollaborationCredential(ctx context.Context, id identity, ref string) (map[string]string, time.Time, error) {
+	path, err := providerCollaborationSecretPath(id.Tenant, ref)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	secret, err := collaborationBrokerRequest(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return nil, time.Time{}, errors.New("provider credential is unavailable")
+	}
+	labels := object(object(secret["metadata"])["labels"])
+	if labels["credentials.re8ch.com/provider"] != "stalwart" || labels["credentials.re8ch.com/tenant"] != id.Tenant ||
+		labels["credentials.re8ch.com/subject"] != tokenDigest(id.Subject)[:32] || labels["credentials.re8ch.com/type"] != "app-password-source" {
+		return nil, time.Time{}, errors.New("provider credential owner mismatch")
+	}
+	data := map[string]string{}
+	for key, value := range object(secret["data"]) {
+		raw, decodeErr := base64.StdEncoding.DecodeString(fmt.Sprint(value))
+		if decodeErr != nil {
+			return nil, time.Time{}, errors.New("provider credential is invalid")
+		}
+		data[key] = string(raw)
+	}
+	origin, err := collaborationOrigin()
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	expiresAt, err := time.Parse(time.RFC3339, data["expiresAt"])
+	if err != nil || !expiresAt.After(time.Now().Add(time.Minute)) || data["tenant"] != id.Tenant || data["subject"] != id.Subject ||
+		data["origin"] != origin || data["credentialType"] != "stalwart-app-password-v1" || data["accountID"] == "" ||
+		data["providerCredentialID"] == "" || data["username"] == "" || !strings.HasPrefix(data["password"], "app_") {
+		return nil, time.Time{}, errors.New("provider credential binding is invalid or expired")
+	}
+	return data, expiresAt, nil
+}
+
+func providerCollaborationPlan(ctx context.Context, id identity, providerRef, workloadSubject string, scopes []string) (map[string]any, map[string]string, time.Time, error) {
+	if id.Service || id.Tenant == "" || id.Subject == "" {
+		return nil, nil, time.Time{}, errors.New("authenticated organization member required")
+	}
+	if !validCollaborationWorkloadSubject(workloadSubject) {
+		return nil, nil, time.Time{}, errors.New("a valid workload subject is required")
+	}
+	selected, _, err := collaborationScopes(scopes)
+	if err != nil {
+		return nil, nil, time.Time{}, err
+	}
+	data, expiresAt, err := providerCollaborationCredential(ctx, id, providerRef)
+	if err != nil {
+		return nil, nil, time.Time{}, err
+	}
+	request := map[string]any{"tenant": id.Tenant, "subject": id.Subject, "providerCredentialRef": providerRef, "workloadSubject": workloadSubject, "scopes": selected}
+	hash, _ := canonicalHash(request)
+	return map[string]any{"decision": "adoption_ready", "planHash": hash, "providerCredentialRef": providerRef,
+		"workloadSubject": workloadSubject, "scopes": selected, "expiresAt": expiresAt.UTC(), "credentialMaterialReturned": false}, data, expiresAt, nil
+}
+
+func (s *server) adoptProviderCollaboration(ctx context.Context, id identity, providerRef, workloadSubject string, scopes []string, apply bool, planHash, key string) (map[string]any, error) {
+	plan, data, expiresAt, err := providerCollaborationPlan(ctx, id, providerRef, workloadSubject, scopes)
+	if err != nil {
+		return nil, err
+	}
+	if !apply {
+		return plan, nil
+	}
+	if planHash != plan["planHash"] {
+		return nil, errors.New("review the current provider credential adoption plan first")
+	}
+	if len(key) < 8 || len(key) > 128 {
+		return nil, errors.New("idempotency key must contain 8 to 128 characters")
+	}
+	ref := "collaboration://" + tokenDigest(id.Tenant + "\x00" + id.Subject + "\x00provider\x00" + key)[:32]
+	if existing, existingErr := s.collaborationConnection(ctx, id, ref); existingErr == nil {
+		if existing.RequestHash != planHash || existing.ProviderCredentialRef != providerRef || existing.WorkloadSubject != workloadSubject {
+			return nil, errors.New("idempotency key already belongs to another collaboration adoption")
+		}
+		return existing.public(), nil
+	}
+	selected := plan["scopes"].([]string)
+	encoded, _ := json.Marshal(selected)
+	_, err = s.db.ExecContext(ctx, `INSERT INTO collaboration_connections(ref,tenant,subject,workload_subject,provider_credential_ref,request_hash,scopes,state,account_id,expires) VALUES(?,?,?,?,?,?,?,'Ready',?,?)`,
+		ref, id.Tenant, id.Subject, workloadSubject, providerRef, planHash, string(encoded), data["accountID"], expiresAt.Unix())
+	if err != nil {
+		return nil, errors.New("workload subject already has an active collaboration binding or the adoption was already attempted")
+	}
+	connection, err := s.collaborationConnection(ctx, id, ref)
+	if err != nil {
+		return nil, err
+	}
+	return connection.public(), nil
+}
+
+type platformCollaborationAdoptionInput struct {
+	Namespace       string   `json:"namespace"`
+	MailboxInstance string   `json:"mailboxInstance"`
+	WorkloadSubject string   `json:"workloadSubject"`
+	Scopes          []string `json:"scopes"`
+	Apply           bool     `json:"apply,omitempty"`
+	PlanHash        string   `json:"planHash,omitempty"`
+	IdempotencyKey  string   `json:"idempotencyKey,omitempty"`
+}
+
+var collaborationInstanceRequest = kubeRequest
+
+func (s *server) adoptPlatformCollaboration(ctx context.Context, in platformCollaborationAdoptionInput) (map[string]any, error) {
+	actor, err := platformIdentity(ctx)
+	if err != nil || actor.Tenant != "admin" {
+		return nil, errors.New("human platform administrator required")
+	}
+	if !kubernetesName.MatchString(in.Namespace) || !kubernetesName.MatchString(in.MailboxInstance) {
+		return nil, errors.New("exact mailbox instance required")
+	}
+	path := "/apis/tenancy.re8ch.com/v1alpha1/namespaces/" + url.PathEscape(in.Namespace) + "/tenantserviceinstances/" + url.PathEscape(in.MailboxInstance)
+	instance, err := collaborationInstanceRequest(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return nil, errors.New("mailbox instance unavailable")
+	}
+	spec := object(instance["spec"])
+	meta := object(instance["metadata"])
+	labels := object(meta["labels"])
+	tenant := asString(spec, "tenantRef")
+	owner := asString(object(spec["parameters"]), "identityUserRef")
+	access := object(object(instance["status"])["access"])
+	providerRef := asString(access, "providerCredentialRef")
+	if asString(spec, "serviceClass") != "collaboration.stalwart.v1" || asString(spec, "lifecycle") != "Requested" ||
+		tenant == "" || labels["tenancy.re8ch.com/tenant"] != tenant || !organizationUser.MatchString(owner) ||
+		asString(meta, "uid") == "" || providerRef == "" {
+		return nil, errors.New("mailbox instance does not authorize provider adoption")
+	}
+	// Administrative authorization is explicit; the persisted owner remains the
+	// mailbox identity, and broker resolution still requires the exact workload.
+	ownerIdentity := identity{Tenant: tenant, Subject: owner}
+	plan, _, _, err := providerCollaborationPlan(ctx, ownerIdentity, providerRef, in.WorkloadSubject, in.Scopes)
+	if err != nil {
+		return nil, err
+	}
+	boundHash, _ := canonicalHash(map[string]any{"actor": actor.Subject, "namespace": in.Namespace, "instance": in.MailboxInstance, "uid": meta["uid"], "owner": owner, "providerPlan": plan["planHash"]})
+	if !in.Apply {
+		plan["planHash"] = boundHash
+		plan["authorizationActor"] = actor.Subject
+		plan["mailboxIdentityRef"] = owner
+		return plan, nil
+	}
+	if in.PlanHash != boundHash {
+		return nil, errors.New("review the exact administrative adoption plan first")
+	}
+	result, err := s.adoptProviderCollaboration(ctx, ownerIdentity, providerRef, in.WorkloadSubject, in.Scopes, true, plan["planHash"].(string), in.IdempotencyKey)
+	if err != nil {
+		return nil, err
+	}
+	log.Printf("platform_collaboration_adoption actor=%s tenant=%s owner=%s instance=%s/%s", actor.Subject, tenant, owner, in.Namespace, in.MailboxInstance)
+	return result, nil
+}
+
+func (s *server) delegateCollaboration(ctx context.Context, id identity, ref, workloadSubject string) (map[string]any, error) {
+	if !validCollaborationWorkloadSubject(workloadSubject) {
+		return nil, errors.New("a valid workload subject is required")
+	}
+	c, err := s.collaborationConnection(ctx, id, ref)
+	if err != nil {
+		return nil, err
+	}
+	if c.State != "Ready" || c.Expires <= time.Now().Unix() {
+		return nil, errors.New("only a Ready collaboration binding can be delegated")
+	}
+	result, err := s.db.ExecContext(ctx, `UPDATE collaboration_connections SET workload_subject=? WHERE ref=? AND tenant=? AND subject=? AND state='Ready'`, workloadSubject, ref, id.Tenant, id.Subject)
+	if err != nil {
+		return nil, errors.New("workload subject already has an active collaboration binding")
+	}
+	changed, _ := result.RowsAffected()
+	if changed != 1 {
+		return nil, errors.New("collaboration binding is no longer Ready")
+	}
+	c, err = s.collaborationConnection(ctx, id, ref)
+	if err != nil {
+		return nil, err
+	}
+	return c.public(), nil
+}
+
+func (s *server) reusableCollaborationConnection(ctx context.Context, id identity, requestHash string) (collaborationConnection, error) {
+	return scanCollaboration(s.db.QueryRowContext(ctx, `SELECT `+collaborationColumns+` FROM collaboration_connections
+		WHERE tenant=? AND subject=? AND request_hash=? AND state='Ready'
+		ORDER BY expires DESC, ref DESC LIMIT 1`, id.Tenant, id.Subject, requestHash))
+}
+
+func (s *server) reuseCollaborationConnection(ctx context.Context, id identity, requestHash string) (map[string]any, bool) {
+	c, err := s.reusableCollaborationConnection(ctx, id, requestHash)
+	if err != nil {
+		return nil, false
+	}
+	if c.Expires <= time.Now().Unix()+60 {
+		if refreshed, refreshErr := s.refreshCollaboration(ctx, id, c); refreshErr == nil {
+			c = refreshed
+		} else {
+			return nil, false
+		}
+	}
+	return c.public(), true
 }
 func collaborationSecretPath(ref string) (string, error) {
 	suffix := strings.TrimPrefix(ref, "collaboration://")
@@ -355,6 +592,9 @@ func (s *server) startDeviceCollaboration(ctx context.Context, id identity, scop
 	if planHash != plan["planHash"] {
 		return nil, errors.New("review the current collaboration plan first")
 	}
+	if existing, ok := s.reuseCollaborationConnection(ctx, id, planHash); ok {
+		return existing, nil
+	}
 	ref := "collaboration://" + tokenDigest(id.Tenant + "\x00" + id.Subject + "\x00" + key)[:32]
 	if old, e := s.collaborationConnection(ctx, id, ref); e == nil {
 		if old.RequestHash != planHash {
@@ -441,6 +681,9 @@ func (s *server) startAuthHubCollaboration(ctx context.Context, id identity, sco
 	}
 	if planHash != plan["planHash"] {
 		return nil, errors.New("review the current collaboration plan first")
+	}
+	if existing, ok := s.reuseCollaborationConnection(ctx, id, planHash); ok {
+		return existing, nil
 	}
 	ref := "collaboration://" + tokenDigest(id.Tenant + "\x00" + id.Subject + "\x00" + key)[:32]
 	if old, e := s.collaborationConnection(ctx, id, ref); e == nil {
@@ -810,41 +1053,94 @@ func (s *server) refreshCollaboration(ctx context.Context, id identity, c collab
 	return s.collaborationConnection(ctx, id, c.Ref)
 }
 
-func (s *server) resolveCollaboration(ctx context.Context, id identity, ref string) (*collaborationDataClient, error) {
+func collaborationAuthentication(data map[string]string) (bearer, username, password string, err error) {
+	bearer, username, password = data["accessToken"], data["username"], data["password"]
+	if bearer != "" && username == "" && password == "" && data["credentialType"] == "" {
+		return bearer, "", "", nil
+	}
+	if bearer == "" && data["credentialType"] == "stalwart-app-password-v1" && username != "" && strings.HasPrefix(password, "app_") {
+		return "", username, password, nil
+	}
+	return "", "", "", errors.New("collaboration credential authentication mismatch")
+}
+
+func (s *server) resolveCollaborationAccess(ctx context.Context, id identity, ref string) (collaborationDataAccess, string, error) {
 	if !collaborationEnabled() {
-		return nil, errors.New("collaboration is not published")
+		return collaborationDataAccess{}, "", errors.New("collaboration is not published")
 	}
 	c, err := s.collaborationConnection(ctx, id, ref)
 	if err != nil {
-		return nil, err
+		return collaborationDataAccess{}, "", err
 	}
-	if c.State == "Ready" && c.Expires <= time.Now().Unix()+60 {
+	if c.State != "Ready" || (c.ProviderCredentialRef == "" && c.Expires <= time.Now().Unix()) {
+		return collaborationDataAccess{}, "", errors.New("collaboration binding is revoked, expired or not ready")
+	}
+	var data map[string]string
+	expiresAt := time.Unix(c.Expires, 0)
+	if c.ProviderCredentialRef != "" {
+		data, expiresAt, err = providerCollaborationCredential(ctx, id, c.ProviderCredentialRef)
+	} else {
+		_, data, err = collaborationSecret(ctx, id, c)
+	}
+	if err != nil {
+		return collaborationDataAccess{}, "", err
+	}
+	bearer, username, password, err := collaborationAuthentication(data)
+	if err != nil {
+		return collaborationDataAccess{}, "", err
+	}
+	if c.ProviderCredentialRef == "" && bearer != "" && c.Expires <= time.Now().Unix()+60 {
 		c, err = s.refreshCollaboration(ctx, id, c)
 		if err != nil {
-			return nil, err
+			return collaborationDataAccess{}, "", err
 		}
-	}
-	if c.State != "Ready" || c.Expires <= time.Now().Unix() {
-		return nil, errors.New("collaboration binding is revoked, expired or not ready")
-	}
-	_, data, err := collaborationSecret(ctx, id, c)
-	if err != nil {
-		return nil, err
+		_, data, err = collaborationSecret(ctx, id, c)
+		if err != nil {
+			return collaborationDataAccess{}, "", err
+		}
+		bearer, username, password, err = collaborationAuthentication(data)
+		if err != nil || bearer == "" {
+			return collaborationDataAccess{}, "", errors.New("refreshed collaboration credential authentication mismatch")
+		}
 	}
 	origin, err := collaborationOrigin()
 	if err != nil {
-		return nil, err
+		return collaborationDataAccess{}, "", err
 	}
 	if data["origin"] != origin || data["accountID"] != c.AccountID {
-		return nil, errors.New("provider binding mismatch")
+		return collaborationDataAccess{}, "", errors.New("provider binding mismatch")
 	}
 	var scopes []string
 	if json.Unmarshal([]byte(c.Scopes), &scopes) != nil {
-		return nil, errors.New("invalid binding scopes")
+		return collaborationDataAccess{}, "", errors.New("invalid binding scopes")
 	}
 	// Numeric JMAP account ids are not assumed to be DAV path ids. The adapter
 	// discovers/validates provider paths and enforces native sharing permissions.
-	return newCollaborationDataClient(id, collaborationDataAccess{Tenant: id.Tenant, Subject: id.Subject, AccountID: c.AccountID, CredentialRef: c.Ref, Bearer: data["accessToken"], Scopes: scopes, ExpiresAt: time.Unix(c.Expires, 0)}, origin)
+	return collaborationDataAccess{Tenant: id.Tenant, Subject: id.Subject, AccountID: c.AccountID, CredentialRef: c.Ref, Bearer: bearer, Username: username, Password: password, Scopes: scopes, ExpiresAt: expiresAt}, origin, nil
+}
+
+func (s *server) resolveDelegatedCollaborationAccess(ctx context.Context, workload identity, ref string) (collaborationDataAccess, string, error) {
+	if workload.Tenant == "" || !validCollaborationWorkloadSubject(workload.Subject) {
+		return collaborationDataAccess{}, "", errors.New("verified workload subject required")
+	}
+	c, err := scanCollaboration(s.db.QueryRowContext(ctx, `SELECT `+collaborationColumns+` FROM collaboration_connections WHERE ref=? AND tenant=? AND workload_subject=?`, ref, workload.Tenant, workload.Subject))
+	if err != nil {
+		return collaborationDataAccess{}, "", errors.New("delegated collaboration binding not found")
+	}
+	owner := identity{Tenant: c.Tenant, OrganizationRef: c.Tenant, Subject: c.Subject}
+	access, origin, err := s.resolveCollaborationAccess(ctx, owner, ref)
+	if err != nil {
+		return collaborationDataAccess{}, "", err
+	}
+	access.Subject = workload.Subject
+	return access, origin, nil
+}
+func (s *server) resolveCollaboration(ctx context.Context, id identity, ref string) (*collaborationDataClient, error) {
+	access, origin, err := s.resolveCollaborationAccess(ctx, id, ref)
+	if err != nil {
+		return nil, err
+	}
+	return newCollaborationDataClient(id, access, origin)
 }
 func (s *server) revokeCollaboration(ctx context.Context, id identity, ref string) (map[string]any, error) {
 	c, err := s.collaborationConnection(ctx, id, ref)
@@ -854,6 +1150,9 @@ func (s *server) revokeCollaboration(ctx context.Context, id identity, ref strin
 	_, err = s.db.ExecContext(ctx, `UPDATE collaboration_connections SET state='Revoked',user_code='',verification_uri='' WHERE ref=? AND tenant=? AND subject=?`, ref, id.Tenant, id.Subject)
 	if err != nil {
 		return nil, err
+	}
+	if c.ProviderCredentialRef != "" {
+		return map[string]any{"connectionRef": ref, "state": "Revoked", "credentialCleanup": "provider-owned", "providerDataDeleted": false}, nil
 	}
 	// Deny future reads before removing material. A failed cleanup must never
 	// restore Ready; repeating revoke safely retries cleanup without provider data deletion.
@@ -872,4 +1171,85 @@ func (s *server) revokeCollaboration(ctx context.Context, id identity, ref strin
 	return map[string]any{"connectionRef": ref, "state": "Revoked", "credentialCleanup": cleanup, "providerDataDeleted": false}, nil
 }
 
+func (s *server) cleanupCollaborationConnections(ctx context.Context, id identity, keepRef string) (map[string]any, error) {
+	if keepRef != "" {
+		if _, err := s.collaborationConnection(ctx, id, keepRef); err != nil {
+			return nil, err
+		}
+	} else {
+		_ = s.db.QueryRowContext(ctx, `SELECT ref FROM collaboration_connections WHERE tenant=? AND subject=? AND state='Ready' ORDER BY expires DESC,ref DESC LIMIT 1`, id.Tenant, id.Subject).Scan(&keepRef)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+collaborationColumns+` FROM collaboration_connections
+		WHERE tenant=? AND subject=? AND ref<>? AND (state IN ('Revoked','ReauthorizationRequired') OR (state='AuthorizationRequired' AND expires<=?))
+		ORDER BY ref LIMIT 100`, id.Tenant, id.Subject, keepRef, time.Now().Unix())
+	if err != nil {
+		return nil, err
+	}
+	var stale []collaborationConnection
+	for rows.Next() {
+		c, scanErr := scanCollaboration(rows)
+		if scanErr != nil {
+			rows.Close()
+			return nil, scanErr
+		}
+		stale = append(stale, c)
+	}
+	if err = rows.Close(); err != nil {
+		return nil, err
+	}
+	removed, pending := 0, 0
+	for _, c := range stale {
+		if c.ProviderCredentialRef == "" {
+			secret, _, readErr := collaborationSecret(ctx, id, c)
+			if readErr == nil {
+				path, _ := collaborationSecretPath(c.Ref)
+				_, readErr = collaborationBrokerRequest(ctx, http.MethodDelete, path, map[string]any{"apiVersion": "v1", "kind": "DeleteOptions", "preconditions": map[string]any{"uid": object(secret["metadata"])["uid"]}})
+			}
+			if readErr != nil && !errors.Is(readErr, errCollaborationCredentialMissing) {
+				pending++
+				continue
+			}
+		}
+		result, deleteErr := s.db.ExecContext(ctx, `DELETE FROM collaboration_connections WHERE ref=? AND tenant=? AND subject=? AND ref<>?`, c.Ref, id.Tenant, id.Subject, keepRef)
+		if deleteErr != nil {
+			return nil, deleteErr
+		}
+		count, _ := result.RowsAffected()
+		removed += int(count)
+	}
+	return map[string]any{"state": "Cleaned", "keptConnectionRef": keepRef, "removed": removed, "credentialCleanupPending": pending, "truncated": len(stale) == 100}, nil
+}
+
 func collaborationNumber(v any) float64 { n, _ := v.(float64); return n }
+
+// Provider reconciliation is independent of caller authorization. Never turn a
+// connection record into a provider health claim or trust an upstream projection.
+func (s *server) projectMailboxConnections(ctx context.Context, id identity, items []any) {
+	for _, item := range items {
+		inst := object(item)
+		spec, status := object(inst["spec"]), object(inst["status"])
+		if spec["serviceClass"] != "collaboration.stalwart.v1" {
+			continue
+		}
+		access := object(status["access"])
+		delete(access, "callerConnection")
+		if id.Subject == "" || id.Tenant == "" || id.Service || spec["tenantRef"] != id.Tenant || object(spec["parameters"])["identityUserRef"] != id.Subject || status["phase"] != "AuthorizationRequired" || access["authorizationState"] != "WorkloadBindingRequired" {
+			continue
+		}
+		meta := object(inst["metadata"])
+		if meta["deletionTimestamp"] != nil || meta["generation"] == nil || meta["generation"] != status["observedGeneration"] {
+			continue
+		}
+		provider := asString(access, "providerCredentialRef")
+		account, ok := strings.CutPrefix(asString(access, "providerAccountRef"), "stalwart-account://")
+		if !ok || account == "" || !strings.HasPrefix(provider, "credential://stalwart/"+id.Tenant+"/") {
+			continue
+		}
+		c, err := scanCollaboration(s.db.QueryRowContext(ctx, `SELECT `+collaborationColumns+` FROM collaboration_connections
+ WHERE tenant=? AND subject=? AND workload_subject=? AND provider_credential_ref=? AND account_id=?
+ AND state='Ready' AND expires>? ORDER BY expires DESC,ref DESC LIMIT 1`, id.Tenant, id.Subject, id.Subject, provider, account, time.Now().Unix()))
+		if err == nil {
+			access["callerConnection"] = c.public()
+		}
+	}
+}

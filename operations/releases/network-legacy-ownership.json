@@ -1,0 +1,217 @@
+{
+  "sourceRepository": "https://github.com/pillars-infra/network-gitops",
+  "sourceCommit": "503142c1329a46ac783134026a068fc803214219",
+  "scope": "Exact legacy network release IDs and field managers; backend refusal only, no migration or network-repo executor change",
+  "releases": [
+    {
+      "releaseId": "networking-helm-advanced-fabric-kube-system",
+      "fieldManager": "re8ch-release/networking-helm-advanced-fabric-kube-system",
+      "sourceFile": "networking-helm-advanced-fabric-kube-system.yaml"
+    },
+    {
+      "releaseId": "networking-helm-among-clusters-agent-among-clusters",
+      "fieldManager": "re8ch-release/networking-helm-among-clusters-agent-among-clusters",
+      "sourceFile": "networking-helm-among-clusters-agent-among-clusters.yaml"
+    },
+    {
+      "releaseId": "networking-helm-among-clusters-hub-among-clusters",
+      "fieldManager": "re8ch-release/networking-helm-among-clusters-hub-among-clusters",
+      "sourceFile": "networking-helm-among-clusters-hub-among-clusters.yaml"
+    },
+    {
+      "releaseId": "networking-helm-among-clusters-hub-credential-broker",
+      "fieldManager": "re8ch-release/networking-helm-among-clusters-hub-credential-broker",
+      "sourceFile": "networking-helm-among-clusters-hub-credential-broker.yaml"
+    },
+    {
+      "releaseId": "networking-helm-among-clusters-hub-kube-system",
+      "fieldManager": "re8ch-release/networking-helm-among-clusters-hub-kube-system",
+      "sourceFile": "networking-helm-among-clusters-hub-kube-system.yaml"
+    },
+    {
+      "releaseId": "networking-helm-cilium-kube-system",
+      "fieldManager": "re8ch-release/networking-helm-cilium-kube-system",
+      "sourceFile": "networking-helm-cilium-kube-system.yaml"
+    },
+    {
+      "releaseId": "networking-helm-public-edge-manager-regional-routing",
+      "fieldManager": "re8ch-release/networking-helm-public-edge-manager-regional-routing",
+      "sourceFile": "networking-helm-public-edge-manager-regional-routing.yaml"
+    },
+    {
+      "releaseId": "networking-native-advfab-system",
+      "fieldManager": "re8ch-release/networking-native-advfab-system",
+      "sourceFile": "networking-native-advfab-system.yaml"
+    },
+    {
+      "releaseId": "networking-native-ai-operations",
+      "fieldManager": "re8ch-release/networking-native-ai-operations",
+      "sourceFile": "networking-native-ai-operations.yaml"
+    },
+    {
+      "releaseId": "networking-native-among-clusters",
+      "fieldManager": "re8ch-release/networking-native-among-clusters",
+      "sourceFile": "networking-native-among-clusters.yaml"
+    },
+    {
+      "releaseId": "networking-native-artchais",
+      "fieldManager": "re8ch-release/networking-native-artchais",
+      "sourceFile": "networking-native-artchais.yaml"
+    },
+    {
+      "releaseId": "networking-native-atlantic-among-clusters",
+      "fieldManager": "re8ch-release/networking-native-atlantic-among-clusters",
+      "sourceFile": "networking-native-atlantic-among-clusters.yaml"
+    },
+    {
+      "releaseId": "networking-native-atlantic-bootstrap",
+      "fieldManager": "re8ch-release/networking-native-atlantic-bootstrap",
+      "sourceFile": "networking-native-atlantic-bootstrap.yaml"
+    },
+    {
+      "releaseId": "networking-native-atlantic-kubernetes-advertisement",
+      "fieldManager": "re8ch-release/networking-native-atlantic-kubernetes-advertisement",
+      "sourceFile": "networking-native-atlantic-kubernetes-advertisement.yaml"
+    },
+    {
+      "releaseId": "networking-native-atlantic-mail-system",
+      "fieldManager": "re8ch-release/networking-native-atlantic-mail-system",
+      "sourceFile": "networking-native-atlantic-mail-system.yaml"
+    },
+    {
+      "releaseId": "networking-native-atlantic-mihomo-global-exit",
+      "fieldManager": "re8ch-release/networking-native-atlantic-mihomo-global-exit",
+      "sourceFile": "networking-native-atlantic-mihomo-global-exit.yaml"
+    },
+    {
+      "releaseId": "networking-native-atlantic-personal-access",
+      "fieldManager": "re8ch-release/networking-native-atlantic-personal-access",
+      "sourceFile": "networking-native-atlantic-personal-access.yaml"
+    },
+    {
+      "releaseId": "networking-native-byoc-pilot",
+      "fieldManager": "re8ch-release/networking-native-byoc-pilot",
+      "sourceFile": "networking-native-byoc-pilot.yaml"
+    },
+    {
+      "releaseId": "networking-native-cert-manager",
+      "fieldManager": "re8ch-release/networking-native-cert-manager",
+      "sourceFile": "networking-native-cert-manager.yaml"
+    },
+    {
+      "releaseId": "networking-native-codex-platform",
+      "fieldManager": "re8ch-release/networking-native-codex-platform",
+      "sourceFile": "networking-native-codex-platform.yaml"
+    },
+    {
+      "releaseId": "networking-native-credential-broker",
+      "fieldManager": "re8ch-release/networking-native-credential-broker",
+      "sourceFile": "networking-native-credential-broker.yaml"
+    },
+    {
+      "releaseId": "networking-native-dataspace",
+      "fieldManager": "re8ch-release/networking-native-dataspace",
+      "sourceFile": "networking-native-dataspace.yaml"
+    },
+    {
+      "releaseId": "networking-native-egress-fabric",
+      "fieldManager": "re8ch-release/networking-native-egress-fabric",
+      "sourceFile": "networking-native-egress-fabric.yaml"
+    },
+    {
+      "releaseId": "networking-native-flux-network-system",
+      "fieldManager": "re8ch-release/networking-native-flux-network-system",
+      "sourceFile": "networking-native-flux-network-system.yaml"
+    },
+    {
+      "releaseId": "networking-native-flux-system",
+      "fieldManager": "re8ch-release/networking-native-flux-system",
+      "sourceFile": "networking-native-flux-system.yaml"
+    },
+    {
+      "releaseId": "networking-native-headlamp",
+      "fieldManager": "re8ch-release/networking-native-headlamp",
+      "sourceFile": "networking-native-headlamp.yaml"
+    },
+    {
+      "releaseId": "networking-native-kube-api",
+      "fieldManager": "re8ch-release/networking-native-kube-api",
+      "sourceFile": "networking-native-kube-api.yaml"
+    },
+    {
+      "releaseId": "networking-native-kube-system",
+      "fieldManager": "re8ch-release/networking-native-kube-system",
+      "sourceFile": "networking-native-kube-system.yaml"
+    },
+    {
+      "releaseId": "networking-native-llm-gateway",
+      "fieldManager": "re8ch-release/networking-native-llm-gateway",
+      "sourceFile": "networking-native-llm-gateway.yaml"
+    },
+    {
+      "releaseId": "networking-native-mail-system",
+      "fieldManager": "re8ch-release/networking-native-mail-system",
+      "sourceFile": "networking-native-mail-system.yaml"
+    },
+    {
+      "releaseId": "networking-native-mihomo-routing",
+      "fieldManager": "re8ch-release/networking-native-mihomo-routing",
+      "sourceFile": "networking-native-mihomo-routing.yaml"
+    },
+    {
+      "releaseId": "networking-native-nuclio",
+      "fieldManager": "re8ch-release/networking-native-nuclio",
+      "sourceFile": "networking-native-nuclio.yaml"
+    },
+    {
+      "releaseId": "networking-native-observability-system",
+      "fieldManager": "re8ch-release/networking-native-observability-system",
+      "sourceFile": "networking-native-observability-system.yaml"
+    },
+    {
+      "releaseId": "networking-native-opensandbox-system",
+      "fieldManager": "re8ch-release/networking-native-opensandbox-system",
+      "sourceFile": "networking-native-opensandbox-system.yaml"
+    },
+    {
+      "releaseId": "networking-native-ops",
+      "fieldManager": "re8ch-release/networking-native-ops",
+      "sourceFile": "networking-native-ops.yaml"
+    },
+    {
+      "releaseId": "networking-native-payments",
+      "fieldManager": "re8ch-release/networking-native-payments",
+      "sourceFile": "networking-native-payments.yaml"
+    },
+    {
+      "releaseId": "networking-native-qianwen-ops",
+      "fieldManager": "re8ch-release/networking-native-qianwen-ops",
+      "sourceFile": "networking-native-qianwen-ops.yaml"
+    },
+    {
+      "releaseId": "networking-native-re8ch-secretary",
+      "fieldManager": "re8ch-release/networking-native-re8ch-secretary",
+      "sourceFile": "networking-native-re8ch-secretary.yaml"
+    },
+    {
+      "releaseId": "networking-native-regional-routing",
+      "fieldManager": "re8ch-release/networking-native-regional-routing",
+      "sourceFile": "networking-native-regional-routing.yaml"
+    },
+    {
+      "releaseId": "networking-native-supabase-pg-re8ch",
+      "fieldManager": "re8ch-release/networking-native-supabase-pg-re8ch",
+      "sourceFile": "networking-native-supabase-pg-re8ch.yaml"
+    },
+    {
+      "releaseId": "networking-native-toolhive-system",
+      "fieldManager": "re8ch-release/networking-native-toolhive-system",
+      "sourceFile": "networking-native-toolhive-system.yaml"
+    },
+    {
+      "releaseId": "networking-native-voice-observability",
+      "fieldManager": "re8ch-release/networking-native-voice-observability",
+      "sourceFile": "networking-native-voice-observability.yaml"
+    }
+  ]
+}

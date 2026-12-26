@@ -1,0 +1,87 @@
+name: public-site-runtime-verify
+
+on:
+  workflow_dispatch:
+    inputs:
+      site_id:
+        description: Optional catalog site id
+        required: false
+        type: string
+      deployment_id:
+        description: Optional deployment id, used with site_id
+        required: false
+        type: string
+  schedule:
+    - cron: "17 */6 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: public-site-checks
+          persist-credentials: false
+          sparse-checkout: |
+            inventory
+            operations/public-sites
+      - id: plan
+        env:
+          SITE_ID: ${{ inputs.site_id }}
+          DEPLOYMENT_ID: ${{ inputs.deployment_id }}
+        run: |
+          args=()
+          if [[ -n "$SITE_ID" ]]; then args+=(--site "$SITE_ID"); fi
+          if [[ -n "$DEPLOYMENT_ID" ]]; then args+=(--deployment "$DEPLOYMENT_ID"); fi
+          python public-site-checks/operations/public-sites/runtime.py plan "${args[@]}"
+
+  edge:
+    needs: plan
+    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: public-site-checks
+          persist-credentials: false
+          sparse-checkout: |
+            inventory
+            operations/public-sites
+      - name: Verify DNS, TLS and public edge paths
+        run: >-
+          python public-site-checks/operations/public-sites/runtime.py verify-edge
+          --site '${{ matrix.site }}'
+          --deployment '${{ matrix.deployment }}'
+          --output 'edge-${{ matrix.site }}-${{ matrix.deployment }}.json'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edge-${{ matrix.site }}-${{ matrix.deployment }}
+          path: edge-${{ matrix.site }}-${{ matrix.deployment }}.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+  coverage:
+    if: github.event_name == 'schedule' || inputs.site_id == ''
+    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: public-site-checks
+          persist-credentials: false
+          sparse-checkout: |
+            inventory
+            operations/public-sites
+      - name: Report product discovery and feedback coverage
+        working-directory: public-site-checks
+        run: |
+          python3 -m unittest discover -s operations/public-sites -p coverage_test.py
+          python3 operations/public-sites/coverage_report.py >> "$GITHUB_STEP_SUMMARY"
