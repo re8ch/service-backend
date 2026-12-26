@@ -23,6 +23,7 @@ jobs:
         id: notify
         env:
           TOKEN: ${{ secrets.RE8CH_WORKSPACE_AGENT_TOKEN }}
+          AGY_ENABLED: ${{ vars.COORDINATOR_AGY_ENABLED }}
           PRIVATE_PRODUCTS: ${{ vars.AGY_PRIVATE_PRODUCTS }}
           CLOUD_PRODUCTS: ${{ vars.COORDINATOR_CLOUD_PRODUCTS }}
           PRODUCT: ${{ inputs.product }}
@@ -132,7 +133,8 @@ jobs:
                   with open(env["GITHUB_OUTPUT"], "a") as out:
                       print("build=true", file=out)
                   request["input"] += "这是云端开发候选任务。先核查需求并跟进对应看板，等待单独验证源码和执行范围后再开发。"
-              if (env["REPO_ID"] == hub and env["EVENT"] == "issues" and kind == "issues"
+              if (env.get("AGY_ENABLED") == "true" and env["REPO_ID"] == hub
+                      and env["EVENT"] == "issues" and kind == "issues"
                       and evidence["action"] in ("opened", "reopened") and env.get("GITHUB_OUTPUT")):
                   with open(env["GITHUB_OUTPUT"], "a") as out:
                       print("consult=true", file=out)
@@ -259,11 +261,12 @@ jobs:
           permission-pull-requests: ${{ needs.route.outputs.build == 'true' && 'write' || '' }}
       - name: Continue private project thread and verify offline
         env:
+          AGY_ENABLED: ${{ vars.COORDINATOR_AGY_ENABLED }}
           PRIVATE_PRODUCTS: ${{ vars.AGY_PRIVATE_PRODUCTS }}
-          AGY_PRIVATE_CREDENTIAL: ${{ inputs.product == 'pillars-infra' && secrets.PILLARS_AGY_PRIVATE_KEY || inputs.product == 'strata-silica' && secrets.STRATA_AGY_PRIVATE_KEY || '' }}
+          AGY_PRIVATE_CREDENTIAL: ${{ vars.COORDINATOR_AGY_ENABLED == 'true' && (inputs.product == 'pillars-infra' && secrets.PILLARS_AGY_PRIVATE_KEY || inputs.product == 'strata-silica' && secrets.STRATA_AGY_PRIVATE_KEY || '') || '' }}
           BUILD_ALLOWED: ${{ needs.route.outputs.build }}
-          AGY_KEY: ${{ inputs.product == 'pillars-infra' && secrets.PILLARS_AGY_KEY || '' }}
-          STRATA_KEY: ${{ inputs.product == 'strata-silica' && secrets.STRATA_AGY_KEY || '' }}
+          AGY_KEY: ${{ vars.COORDINATOR_AGY_ENABLED == 'true' && (inputs.product == 'pillars-infra' && secrets.PILLARS_AGY_KEY || '') || '' }}
+          STRATA_KEY: ${{ vars.COORDINATOR_AGY_ENABLED == 'true' && (inputs.product == 'strata-silica' && secrets.STRATA_AGY_KEY || '') || '' }}
           HUB_TOKEN: ${{ steps.hub.outputs.token }}
           REPO_TOKEN: ${{ steps.repo.outputs.token }}
           AGENT_TOKEN: ${{ secrets.RE8CH_WORKSPACE_AGENT_TOKEN }}

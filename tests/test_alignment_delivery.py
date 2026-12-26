@@ -115,14 +115,14 @@ def test_thread_routing(monkeypatch, tmp_path):
     data = dict(repo="product-prd", kind="issues", action="opened", title="Cloud: Test")
     simulate(monkeypatch, ["accepted", "completed"], [], EVENT="issues", NUMBER="42",
              GITHUB_OUTPUT=str(out), REPO_ID="1391174976", EVIDENCE=json.dumps(data))
-    assert out.read_text() == "build=true\nconsult=true\n"
+    assert out.read_text() == "build=true\n"
 
 
 def test_private_delegation_routing(monkeypatch, tmp_path):
     data = dict(repo="product-prd", kind="issues", action="opened", title="Antigravity: Review")
     def route(enabled):
         return simulate(monkeypatch, ["accepted", "completed"], [], EVENT="issues", NUMBER="42",
-                        PRIVATE_PRODUCTS=enabled, GITHUB_OUTPUT=str(tmp_path / "output"),
+                        AGY_ENABLED="true", PRIVATE_PRODUCTS=enabled, GITHUB_OUTPUT=str(tmp_path / "output"),
                         REPO_ID="1391174976", EVIDENCE=json.dumps(data))
     assert "[antigravity-private:" in route("pillars-infra,strata-silica")
     assert "[antigravity-private:" not in route("strata-silica")
