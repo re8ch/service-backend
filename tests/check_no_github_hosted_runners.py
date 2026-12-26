@@ -93,6 +93,17 @@ def reviewed_cloud_job(path: Path, job_name: str, job: dict) -> bool:
                 and job.get('permissions') == {'contents':'read','id-token':'write','packages':'read'}
                 and job.get('needs') == 'select' and job.get('timeout-minutes') == 10
                 and job.get('if') == "inputs.verify_accepted && github.ref == 'refs/heads/main'")
+    if path == Path(".github/workflows/product-alignment.yml") and job_name == "route":
+        doc = yaml.safe_load(path.read_text())
+        steps = job.get("steps", [])
+        return (
+            job.get("runs-on") == "ubuntu-24.04"
+            and list(doc.get("on", doc.get(True))) == ["workflow_dispatch"]
+            and doc.get("permissions") == {} and job.get("permissions") == {}
+            and job.get("if") == "github.ref == 'refs/heads/main' && github.actor == 're8ch-enterprise-delivery[bot]'"
+            and len(steps) == 1 and steps[0].get("shell") == "python"
+            and "uses" not in steps[0] and job.get("timeout-minutes") == 7
+        )
     if path == Path('.github/workflows/tenant-image-source-inspect.yml'):
         read_only = job.get('permissions') == {'contents': 'read'}
         hosted = job.get('runs-on') == 'ubuntu-24.04'
