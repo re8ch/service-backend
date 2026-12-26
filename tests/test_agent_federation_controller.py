@@ -324,4 +324,4 @@ def test_push_scope(monkeypatch):
         keys.add(controller.push_key(org, 1))
         repo["owner"]["id"] = 0
         assert not controller.push_route(payload)
-    assert len(keys) == 2
+    assert len(keys) == len(controller.PUSH_ORGS) == 18

@@ -126,3 +126,22 @@ def test_private_delegation_routing(monkeypatch, tmp_path):
                         REPO_ID="1391174976", EVIDENCE=json.dumps(data))
     assert "[antigravity-private:" in route("pillars-infra,strata-silica")
     assert "[antigravity-private:" not in route("strata-silica")
+
+
+def test_portfolio_routes(monkeypatch, tmp_path):
+    from runpy import run_path
+    backend = run_path(str(Path(__file__).parents[1] / "clusters/re8ch/components/ai-operations/agent_federation_controller.py"))
+    organizations = {org: owner for owner, org in backend["ALIGNMENT_TARGETS"].values()}
+    assert len(organizations) == 18
+    assert organizations == {org: pair[0] for org, pair in backend["PUSH_ORGS"].items()}
+    out = tmp_path / "out"
+    for org in organizations.keys() - {"pillars-infra", "strata-silica"}:
+        for event, data in [
+            ("issues", dict(kind="issues", repo="product-prd", action="opened", title="Cloud: Test")),
+            ("push", dict(kind="commit", repo="implementation", action="pushed", sha="b"*40)),
+        ]:
+            text = simulate(monkeypatch, ["accepted", "completed"], [], PRODUCT=org, EVENT=event,
+                            REPO_ID="123", GITHUB_OUTPUT=str(out), EVIDENCE=json.dumps(data))
+            assert f"github.com/{org}/" in text and "只读" in text
+            assert "Enterprise Collaboration" not in text
+    assert not out.exists()
