@@ -219,13 +219,22 @@ func TestMCPRejectedBearerReturnsOAuthChallenge(t *testing.T) {
 }
 
 func TestMCPVerifiedBearerWithoutTenantCanStartWithNoTenantTools(t *testing.T) {
+	checkUnassignedAccess(t, "select an active tenant", "personal_provisioning", "sign in again to provision or restore the Personal organization")
+}
+
+func TestMCPUnavailableTenantDefinitionPreservesDenial(t *testing.T) {
+	checkUnassignedAccess(t, "active tenant definition is unavailable", "tenant_definition_unavailable", "ask the cluster administrator to verify the selected organization's runtime tenant definition and lifecycle")
+}
+
+func checkUnassignedAccess(t *testing.T, denial, status, recovery string) {
+	t.Helper()
 	s := testServer(t)
 	goTrue := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, 200, map[string]string{"id": "user-1"})
 	}))
 	defer goTrue.Close()
 	control := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "select an active tenant"})
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": denial})
 	}))
 	defer control.Close()
 	t.Setenv("SUPABASE_USER_URL", goTrue.URL)
@@ -249,8 +258,8 @@ func TestMCPVerifiedBearerWithoutTenantCanStartWithNoTenantTools(t *testing.T) {
 			t.Fatalf("unassigned user saw tenant tools: %s", response.Body.String())
 		}
 		if method == "tools/call" && (!strings.Contains(response.Body.String(), `"tenantAuthorized":false`) ||
-			!strings.Contains(response.Body.String(), `"status":"personal_provisioning"`) ||
-			!strings.Contains(response.Body.String(), `"recoveryAction":"sign in again to provision or restore the Personal organization"`)) {
+			!strings.Contains(response.Body.String(), `"status":"`+status+`"`) ||
+			!strings.Contains(response.Body.String(), `"recoveryAction":"`+recovery+`"`)) {
 			t.Fatalf("unassigned status did not report the boundary: %s", response.Body.String())
 		}
 	}
