@@ -10,9 +10,11 @@ import yaml
 SCRIPT = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/product-alignment.yml").read_text())["jobs"]["route"]["steps"][0]["run"]
 
 
-def simulate(monkeypatch, replies, keys):
+def simulate(monkeypatch, replies, keys, **overrides):
     for key, value in dict(PRODUCT="pillars-infra", TOKEN="fixture", RECEIPT="a"*64,
                            NUMBER="69", REPO_ID="1", EVENT="issues").items():
+        monkeypatch.setenv(key, value)
+    for key, value in overrides.items():
         monkeypatch.setenv(key, value)
     clock = [0]
     monkeypatch.setattr(time, "sleep", lambda seconds: clock.__setitem__(0, clock[0]+seconds))
@@ -43,6 +45,7 @@ def simulate(monkeypatch, replies, keys):
     monkeypatch.setattr(http.client, "HTTPSConnection", Connection)
     exec(compile(SCRIPT, "route-step", "exec"), scope)
     assert not replies
+    return scope["request"]["input"]
 
 
 def test_retry_keys(monkeypatch):
@@ -59,3 +62,16 @@ def test_fail_closed(monkeypatch, states, posts):
     with pytest.raises(SystemExit):
         simulate(monkeypatch, states, keys)
     assert len(keys) == posts
+
+
+@pytest.mark.parametrize("product,repo,number", [
+    ("pillars-infra", "1391174976", "69"), ("strata-silica", "1391174812", "29")])
+def test_receipt_scope(monkeypatch, product, repo, number):
+    args = dict(PRODUCT=product, REPO_ID=repo, NUMBER=number, EVENT="issue_comment")
+    for change in ({}, {"NUMBER": "1"}, {"REPO_ID": "2"}, {"EVENT": "issues"},
+                   {"PRODUCT": "pillars-infra" if number == "29" else "strata-silica"}):
+        text = simulate(monkeypatch, ["accepted", "completed"], [], **{**args, **change})
+        if change:
+            assert "只读" in text and "comment_issue" not in text
+        else:
+            assert "comment_issue" in text and f"#{number}" in text and product in text
