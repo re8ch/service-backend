@@ -117,6 +117,10 @@ jobs:
           sha = evidence.get("sha", "")
           push = (env["EVENT"] == "push" and kind == "commit" and
                   re.fullmatch("[a-f0-9]{40}", sha) and sha != "0"*40 and evidence.get("action") == "pushed")
+          if (env["EVENT"] == "push" and kind == "commit" and sha == "0"*40
+                  and evidence.get("action") == "deleted"):
+              print("Deleted ref, no live commit to coordinate")
+              raise SystemExit(0)
           if hub is None:
               if env["EVENT"] == "joint_turn":
                   raise SystemExit("Invalid joint turn")
