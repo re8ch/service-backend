@@ -137,7 +137,11 @@ def reviewed_cloud_job(path: Path, job_name: str, job: dict) -> bool:
         return (
             job.get("needs") == "route" and job.get("runs-on") == "ubuntu-24.04"
             and job.get("permissions") == {"contents": "read"} and len(steps) == 3
-            and job.get("if", "").startswith("github.ref == 'refs/heads/main' && github.actor == 're8ch-enterprise-delivery[bot]' && ")
+            and job.get("if", "").startswith(
+                "github.ref == 'refs/heads/main' && github.actor == 're8ch-enterprise-delivery[bot]' && "
+                "!cancelled() && (needs.route.result == 'success' || "
+                "(needs.route.result == 'failure' && needs.route.outputs.credits_blocked == 'true')) && ")
+            and steps[2].get("env", {}).get("BOARD_ONLY") == "${{ needs.route.result != 'success' }}"
             and steps[0]["uses"] == "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"
             and steps[0]["with"] == {"persist-credentials": False, "sparse-checkout": "operations/portfolio"}
             and steps[1]["uses"] == "actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1"
@@ -145,7 +149,8 @@ def reviewed_cloud_job(path: Path, job_name: str, job: dict) -> bool:
                 "app-id": "${{ vars.RE8CH_ENTERPRISE_COLLABORATION_APP_ID }}",
                 "private-key": "${{ secrets.RE8CH_ENTERPRISE_COLLABORATION_APP_PRIVATE_KEY }}",
                 "owner": "${{ inputs.product }}", "repositories": "product-prd",
-                "permission-issues": "write", "permission-discussions": "write",
+                "permission-issues": "${{ needs.route.result == 'success' && 'write' || 'read' }}",
+                "permission-discussions": "${{ needs.route.result == 'success' && 'write' || 'read' }}",
                 "permission-organization-projects": "write", "permission-pull-requests": "read"}
             and steps[2]["run"] == "python3 operations/portfolio/coordinate.py"
         )

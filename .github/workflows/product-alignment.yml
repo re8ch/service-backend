@@ -294,10 +294,10 @@ jobs:
   coordinate:
     needs: route
     if: >-
-      !cancelled() &&
+      github.ref == 'refs/heads/main' && github.actor == 're8ch-enterprise-delivery[bot]' && !cancelled() &&
       (needs.route.result == 'success' ||
-       (needs.route.result == 'failure' && needs.route.outputs.credits_blocked == 'true')) &&
-      github.ref == 'refs/heads/main' && github.actor == 're8ch-enterprise-delivery[bot]' && inputs.product != 'pillars-infra' && inputs.product != 'strata-silica' && inputs.product != 'expCEO' && contains(fromJSON('["issues","pull_request","push","discussion","issue_comment","pull_request_review"]'), inputs.event)
+      (needs.route.result == 'failure' && needs.route.outputs.credits_blocked == 'true')) &&
+      inputs.product != 'pillars-infra' && inputs.product != 'strata-silica' && inputs.product != 'expCEO' && contains(fromJSON('["issues","pull_request","push","discussion","issue_comment","pull_request_review"]'), inputs.event)
     permissions:
       contents: read
     runs-on: ubuntu-24.04
