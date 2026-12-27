@@ -1,0 +1,59 @@
+{
+  "wed2c": {
+    "home": "https://business.wed2c.com/home/index",
+    "orders": "https://business.wed2c.com/order",
+    "share": "https://business.wed2c.com/share",
+    "store": "https://re8chpicks.wed2c.com"
+  },
+  "ebay": {
+    "home": "https://www.ebay.com/sh/ovw"
+  },
+  "amazon": {
+    "home": "https://sellercentral.amazon.com"
+  },
+  "jd": {
+    "home": "https://shop.jd.com"
+  },
+  "taobao": {
+    "home": "https://qn.taobao.com"
+  },
+  "metricool": {
+    "home": "https://app.metricool.com"
+  },
+  "meta": {
+    "home": "https://business.facebook.com/commerce/1844476996764227/home/"
+  },
+  "youtube": {
+    "home": "https://studio.youtube.com"
+  },
+  "tiktok": {
+    "home": "https://www.tiktok.com/tiktokstudio"
+  },
+  "instagram": {
+    "home": "https://www.instagram.com"
+  },
+  "cj": {
+    "home": "https://www.cjdropshipping.com"
+  },
+  "admitad": {
+    "home": "https://store.admitad.com/en/webmaster/"
+  },
+  "hypersku": {
+    "home": "https://app.hypersku.com"
+  },
+  "wiio": {
+    "home": "https://app.wiio.io"
+  },
+  "eprolo": {
+    "home": "https://eprolo.com"
+  },
+  "sourcinbox": {
+    "home": "https://app.sourcinbox.com"
+  },
+  "litcommerce": {
+    "home": "https://app.litcommerce.com"
+  },
+  "channable": {
+    "home": "https://app.channable.com"
+  }
+}

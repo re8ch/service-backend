@@ -88,7 +88,7 @@ MERCHANT_ACTION = 'initial-merchant-console-v3'
 MERCHANT_OPERATOR = 'initial-merchant-console-v4'
 MERCHANT_CLOUD = 'initial-merchant-cloud'
 EXPOSURE_ACCESS = 'initial-public-exposure-access'
-CREATE_ONLY_PROFILES = {'initial-merchant-identity-egress', MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+CREATE_ONLY_PROFILES = {'initial-merchant-workspaces', 'initial-merchant-identity-egress', MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
     GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
     CATALOG_GUARD: ('catalog-image-guard.yaml', 'payments'),
@@ -147,6 +147,7 @@ PROFILES = {
     MERCHANT_ACTION: ('merchant-console-v3.yaml', 'ai-operations'),
     MERCHANT_OPERATOR: ('merchant-console-v4.yaml', 'ai-operations'),
     'initial-merchant-identity-egress': ('merchant-identity-egress.yaml', 're8ch-default'),
+    'initial-merchant-workspaces': ('merchant-workspaces', 're8ch-merchant'),
     MERCHANT_CLOUD: ('merchant-cloud.yaml', 're8ch-default'),
     EXPOSURE_ACCESS: ('public-exposure-access.yaml', 'tenant-infrastructure'),
     'initial-siren-payment-guard': ('siren-payment-guard.yaml', 'payments'),
@@ -246,6 +247,7 @@ EXACT_APPROVALS[MERCHANT_CHAT] = 'issue://re8ch/service-backend/5963'
 EXACT_APPROVALS[MERCHANT_ACTION] = 'issue://re8ch/service-backend/5965'
 EXACT_APPROVALS[MERCHANT_OPERATOR] = 'issue://re8ch/service-backend/5967'
 EXACT_APPROVALS['initial-merchant-identity-egress'] = 'issue://re8ch/service-backend/5969'
+EXACT_APPROVALS['initial-merchant-workspaces'] = 'issue://re8ch/service-backend/5990'
 EXACT_APPROVALS[MERCHANT_CLOUD] = 'issue://re8ch/service-backend/5969'
 EXACT_APPROVALS[EXPOSURE_ACCESS] = 'issue://re8ch/service-backend/5859'
 EXACT_APPROVALS[SIREN_SETTLEMENT] = 'issue://re8ch/service-backend/5793'
@@ -549,7 +551,10 @@ def objects(profile):
     if profile not in PROFILES:
         raise ValueError('unknown fixed initial profile')
     filename, namespace = PROFILES[profile]
-    if profile == MERCHANT_PAIR:
+    if profile == 'initial-merchant-workspaces':
+        from merchant.workspaces import infrastructure, portal_policy
+        docs = infrastructure() + [portal_policy()]
+    elif profile == MERCHANT_PAIR:
         import merchant_pair
         docs = merchant_pair.objects()
     elif profile == MERCHANT_CHAT:
@@ -878,6 +883,10 @@ def objects(profile):
         expected = {'cilium.io/CiliumNetworkPolicy/re8ch-default/merchant-identity-egress'}
         if digest(canonical(docs)) != 'sha256:c0b73b4d7b37b2b983151efe4283b0b5b65084207e573c7eda06b00a751fbab4':
             raise ValueError('Merchant identity egress differs from reviewed scope')
+    elif profile == 'initial-merchant-workspaces':
+        if digest(canonical(docs)) != 'sha256:d4134c2e02067140653122cf18e3fd34e48d3fa60ff5062c97ec2f35aebee29d':
+            raise ValueError('Merchant workspace inventory differs from reviewed scope')
+        expected = {object_identity(d) for d in docs}
     elif profile == MERCHANT_CLOUD:
         expected = {'cert-manager.io/Certificate/re8ch-default/merchant-mcp-a',
                     'cert-manager.io/Certificate/re8ch-default/merchant-mcp-b',
@@ -1224,6 +1233,8 @@ def contract(profile):
         result['spec']['lifecycle']['stages'] = [
             {'name': 'runtime', 'kinds': ['ConfigMap', 'NetworkPolicy', 'Service']},
             {'name': 'health-acceptance', 'kinds': ['Deployment']}]
+    if profile == 'initial-merchant-workspaces':
+        result['spec']['source']['path']='operations/releases/merchant/workspaces.py'
     if profile in CREATE_ONLY_PROFILES:
         result['spec']['authorization']['forceConflictObjects'] = []
     if profile in CENTURION_GENERATION:
