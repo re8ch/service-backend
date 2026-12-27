@@ -16,6 +16,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 7
     outputs:
+      credits_blocked: ${{ steps.notify.outputs.credits_blocked }}
       build: ${{ steps.notify.outputs.build }}
       consult: ${{ steps.notify.outputs.consult }}
     steps:
@@ -95,6 +96,9 @@ jobs:
                               body = None
                           error = body.get("error") if isinstance(body, dict) else None
                           if isinstance(error, dict) and error.get("code") == "insufficient_workspace_credits":
+                              if env.get("GITHUB_OUTPUT"):
+                                  with open(env["GITHUB_OUTPUT"], "a") as out:
+                                      print("credits_blocked=true", file=out)
                               raise SystemExit("Workspace Agent HTTP 409: insufficient_workspace_credits")
                           print("Workspace trigger conflict: cause unconfirmed")
                           delay = 10 * (attempt + 1)
@@ -289,7 +293,11 @@ jobs:
 
   coordinate:
     needs: route
-    if: github.ref == 'refs/heads/main' && github.actor == 're8ch-enterprise-delivery[bot]' && inputs.product != 'pillars-infra' && inputs.product != 'strata-silica' && inputs.product != 'expCEO' && contains(fromJSON('["issues","pull_request","push","discussion","issue_comment","pull_request_review"]'), inputs.event)
+    if: >-
+      !cancelled() &&
+      (needs.route.result == 'success' ||
+       (needs.route.result == 'failure' && needs.route.outputs.credits_blocked == 'true')) &&
+      github.ref == 'refs/heads/main' && github.actor == 're8ch-enterprise-delivery[bot]' && inputs.product != 'pillars-infra' && inputs.product != 'strata-silica' && inputs.product != 'expCEO' && contains(fromJSON('["issues","pull_request","push","discussion","issue_comment","pull_request_review"]'), inputs.event)
     permissions:
       contents: read
     runs-on: ubuntu-24.04
@@ -310,8 +318,8 @@ jobs:
           private-key: ${{ secrets.RE8CH_ENTERPRISE_COLLABORATION_APP_PRIVATE_KEY }}
           owner: ${{ inputs.product }}
           repositories: product-prd
-          permission-issues: write
-          permission-discussions: write
+          permission-issues: ${{ needs.route.result == 'success' && 'write' || 'read' }}
+          permission-discussions: ${{ needs.route.result == 'success' && 'write' || 'read' }}
           permission-organization-projects: write
           permission-pull-requests: read
       - name: Reconcile shared work
@@ -321,6 +329,7 @@ jobs:
           REPO_ID: ${{ inputs.repo_id }}
           EVIDENCE: ${{ inputs.evidence }}
           TOKEN: ${{ steps.hub.outputs.token }}
+          BOARD_ONLY: ${{ needs.route.result != 'success' }}
         run: python3 operations/portfolio/coordinate.py
 
   project-thread:
