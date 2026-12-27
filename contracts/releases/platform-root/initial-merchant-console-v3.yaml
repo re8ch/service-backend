@@ -1,0 +1,42 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-merchant-console-v3
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: ai-operations
+  source:
+    renderer: kustomize
+    revision: sha256:129782c3204ac39cdc8b70bf2c46d3bb80c0433e3abc386c35c651bd642e6efb
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/merchant-console-v3.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-merchant-console-v3
+    resources:
+    - core/ConfigMap
+    objectNames:
+    - merchant-console-v3
+    - ssa-state-platform-root-initial-merchant-console-v3
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:49fce6975dd6ea005b967ffab2b66c40b904bd79a9cf3e9a925d930de9deb454
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
