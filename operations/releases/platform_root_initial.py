@@ -857,10 +857,14 @@ def objects(profile):
         if digest(canonical(docs)) != 'sha256:46f8d7da8eb4c620c96320ce03ea7d9d0509aa51369879a615124a9c07d82a59':
             raise ValueError('Merchant chat differs from reviewed scope')
     elif profile == MERCHANT_CLOUD:
-        expected = {'cilium.io/CiliumNetworkPolicy/re8ch-default/merchant-workspace-private',
+        expected = {'cert-manager.io/Certificate/re8ch-default/merchant-mcp-a',
+                    'cert-manager.io/Certificate/re8ch-default/merchant-mcp-b',
+                    'cilium.io/CiliumNetworkPolicy/re8ch-default/merchant-workspace-private',
                     'core/ConfigMap/re8ch-default/merchant-console-v5',
+                    'core/Service/re8ch-default/merchant-mcp-a',
+                    'core/Service/re8ch-default/merchant-mcp-b',
                     'networking.k8s.io/NetworkPolicy/re8ch-default/merchant-workspace-private'}
-        if digest(canonical(sorted(docs,key=object_identity))) != 'sha256:95a089ed0f8b70b140a7728efe1bc9c957f681a3d5c26b4376c9e16b1c70c9a7':
+        if digest(canonical(sorted(docs,key=object_identity))) != 'sha256:32db295e834fdd7645e951aba959ce6c0e18744727d53caa5a551d947c58f9e1':
             raise ValueError('Merchant cloud differs from reviewed scope')
     elif profile == MERCHANT_ACCESS:
         release = 'agent-runtime-exact-merchant-pair'

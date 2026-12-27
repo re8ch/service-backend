@@ -9,7 +9,7 @@ spec:
     namespace: re8ch-default
   source:
     renderer: kustomize
-    revision: sha256:3e29f296cd26bb3a90a1495217911ff6eb865f067157d7b320d7a421249a5f05
+    revision: sha256:c699128d798de7bb11633259b2d9ea540b0526e6b28a7f3974bdaa71bfe040f8
     repository: re8ch/service-backend
     path: operations/releases/platform-root-seed/merchant-cloud.yaml
   provenance:
@@ -23,18 +23,22 @@ spec:
   authorization:
     fieldManager: re8ch-release/platform-root-initial-merchant-cloud
     resources:
+    - cert-manager.io/Certificate
     - cilium.io/CiliumNetworkPolicy
     - core/ConfigMap
+    - core/Service
     - networking.k8s.io/NetworkPolicy
     objectNames:
     - merchant-console-v5
+    - merchant-mcp-a
+    - merchant-mcp-b
     - merchant-workspace-private
     - ssa-state-platform-root-initial-merchant-cloud
     allowClusterScoped: false
     requireExisting: false
     forceConflictObjects: []
   inventory:
-    digest: sha256:ae1d8f83c1bc6180abf41447502c370a5639da83c2b6dfae523bcb9eed28fd2b
+    digest: sha256:3a79457a4ab2d654010d30fa252d3748ce738d7774de33ee5ecc36984c6977d1
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300

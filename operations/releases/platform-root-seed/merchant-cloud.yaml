@@ -32,16 +32,49 @@ metadata:
   namespace: re8ch-default
   labels:
     tenancy.re8ch.com/tenant: re8ch
-spec:
-  endpointSelector:
+specs:
+- endpointSelector:
+    matchLabels:
+      k8s:app.kubernetes.io/name: catalog-70a230eea603701676e42dd8
+  ingress:
+  - fromEntities:
+    - ingress
+    toPorts:
+    - ports:
+      - port: '8787'
+        protocol: TCP
+  ingressDeny:
+  - fromEndpoints:
+    - matchExpressions:
+      - key: k8s:io.kubernetes.pod.namespace
+        operator: Exists
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchPattern: '*'
+  - toEndpoints:
+    - matchLabels:
+        k8s:app: merchant-browser
+        k8s:account: a
+        k8s:io.kubernetes.pod.namespace: re8ch-default
+    toPorts:
+    - ports:
+      - port: '8787'
+        protocol: TCP
+- endpointSelector:
     matchLabels:
       k8s:app: merchant-browser
-    matchExpressions:
-    - key: k8s:account
-      operator: In
-      values:
-      - a
-      - b
+      k8s:account: a
   egress:
   - toEndpoints:
     - matchLabels:
@@ -87,6 +120,61 @@ spec:
       serverNames:
       - db-rw.re8ch.com
   ingress:
+  - fromEndpoints:
+    - matchLabels:
+        k8s:app.kubernetes.io/name: catalog-70a230eea603701676e42dd8
+        k8s:io.kubernetes.pod.namespace: re8ch-default
+        k8s:resource_ref: e3461ecc740a00e186eb9e1c5c59b90e
+    toPorts:
+    - ports:
+      - port: '8787'
+        protocol: TCP
+  ingressDeny:
+  - fromEntities:
+    - ingress
+  - fromEndpoints:
+    - matchExpressions:
+      - key: k8s:io.kubernetes.pod.namespace
+        operator: Exists
+      - key: k8s:io.kubernetes.pod.namespace
+        operator: NotIn
+        values:
+        - re8ch-default
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: re8ch-default
+      matchExpressions:
+      - key: k8s:app.kubernetes.io/name
+        operator: NotIn
+        values:
+        - catalog-70a230eea603701676e42dd8
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: re8ch-default
+      matchExpressions:
+      - key: k8s:resource_ref
+        operator: NotIn
+        values:
+        - e3461ecc740a00e186eb9e1c5c59b90e
+  - fromEndpoints:
+    - matchLabels:
+        k8s:app.kubernetes.io/name: catalog-70a230eea603701676e42dd8
+        k8s:io.kubernetes.pod.namespace: re8ch-default
+        k8s:resource_ref: e3461ecc740a00e186eb9e1c5c59b90e
+    toPorts:
+    - ports:
+      - port: '1'
+        endPort: 8786
+        protocol: TCP
+      - port: '8788'
+        endPort: 65535
+        protocol: TCP
+      - port: '0'
+        protocol: UDP
+      - port: '0'
+        protocol: SCTP
+- endpointSelector:
+    matchLabels:
+      k8s:app.kubernetes.io/name: catalog-b0541a1dc6585839077440df
+  ingress:
   - fromEntities:
     - ingress
     toPorts:
@@ -98,3 +186,198 @@ spec:
     - matchExpressions:
       - key: k8s:io.kubernetes.pod.namespace
         operator: Exists
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchPattern: '*'
+  - toEndpoints:
+    - matchLabels:
+        k8s:app: merchant-browser
+        k8s:account: b
+        k8s:io.kubernetes.pod.namespace: re8ch-default
+    toPorts:
+    - ports:
+      - port: '8787'
+        protocol: TCP
+- endpointSelector:
+    matchLabels:
+      k8s:app: merchant-browser
+      k8s:account: b
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchPattern: '*'
+  - toFQDNs:
+    - matchName: mms.pinduoduo.com
+    - matchName: mms-static.pddpic.com
+    - matchName: funimg.pddpic.com
+    - matchName: api.pinduoduo.com
+    - matchName: promotion.pddpic.com
+    - matchName: commimg.pddpic.com
+    - matchName: xg.pinduoduo.com
+    - matchName: mmstk.pinduoduo.com
+    toPorts:
+    - ports:
+      - port: '443'
+        protocol: TCP
+      serverNames:
+      - mms.pinduoduo.com
+      - mms-static.pddpic.com
+      - funimg.pddpic.com
+      - api.pinduoduo.com
+      - promotion.pddpic.com
+      - commimg.pddpic.com
+      - xg.pinduoduo.com
+      - mmstk.pinduoduo.com
+  - toFQDNs:
+    - matchName: db-rw.re8ch.com
+    toPorts:
+    - ports:
+      - port: '443'
+        protocol: TCP
+      serverNames:
+      - db-rw.re8ch.com
+  ingress:
+  - fromEndpoints:
+    - matchLabels:
+        k8s:app.kubernetes.io/name: catalog-b0541a1dc6585839077440df
+        k8s:io.kubernetes.pod.namespace: re8ch-default
+        k8s:resource_ref: 4c2c40f73bfa42916af9daae541c5db2
+    toPorts:
+    - ports:
+      - port: '8787'
+        protocol: TCP
+  ingressDeny:
+  - fromEntities:
+    - ingress
+  - fromEndpoints:
+    - matchExpressions:
+      - key: k8s:io.kubernetes.pod.namespace
+        operator: Exists
+      - key: k8s:io.kubernetes.pod.namespace
+        operator: NotIn
+        values:
+        - re8ch-default
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: re8ch-default
+      matchExpressions:
+      - key: k8s:app.kubernetes.io/name
+        operator: NotIn
+        values:
+        - catalog-b0541a1dc6585839077440df
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: re8ch-default
+      matchExpressions:
+      - key: k8s:resource_ref
+        operator: NotIn
+        values:
+        - 4c2c40f73bfa42916af9daae541c5db2
+  - fromEndpoints:
+    - matchLabels:
+        k8s:app.kubernetes.io/name: catalog-b0541a1dc6585839077440df
+        k8s:io.kubernetes.pod.namespace: re8ch-default
+        k8s:resource_ref: 4c2c40f73bfa42916af9daae541c5db2
+    toPorts:
+    - ports:
+      - port: '1'
+        endPort: 8786
+        protocol: TCP
+      - port: '8788'
+        endPort: 65535
+        protocol: TCP
+      - port: '0'
+        protocol: UDP
+      - port: '0'
+        protocol: SCTP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: merchant-mcp-a
+  namespace: re8ch-default
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  type: ClusterIP
+  selector:
+    app: merchant-browser
+    account: a
+  ports:
+  - name: https
+    protocol: TCP
+    port: 8787
+    targetPort: 8787
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: merchant-mcp-a
+  namespace: re8ch-default
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  secretName: merchant-mcp-a-tls
+  privateKey:
+    rotationPolicy: Always
+  dnsNames:
+  - merchant-mcp-a.re8ch.com
+  issuerRef:
+    name: re8ch-service-dns01
+    kind: ClusterIssuer
+    group: cert-manager.io
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: merchant-mcp-b
+  namespace: re8ch-default
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  type: ClusterIP
+  selector:
+    app: merchant-browser
+    account: b
+  ports:
+  - name: https
+    protocol: TCP
+    port: 8787
+    targetPort: 8787
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: merchant-mcp-b
+  namespace: re8ch-default
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  secretName: merchant-mcp-b-tls
+  privateKey:
+    rotationPolicy: Always
+  dnsNames:
+  - merchant-mcp-b.re8ch.com
+  issuerRef:
+    name: re8ch-service-dns01
+    kind: ClusterIssuer
+    group: cert-manager.io
