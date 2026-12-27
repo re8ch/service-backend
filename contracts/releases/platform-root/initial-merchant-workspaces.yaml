@@ -1,0 +1,71 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-merchant-workspaces
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: re8ch-merchant
+  source:
+    renderer: kustomize
+    revision: sha256:5e7a0eb704a0aa017128bda5f4914ad69df150b828690a863186d4cb5e85f678
+    repository: re8ch/service-backend
+    path: operations/releases/merchant/workspaces.py
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-merchant-workspaces
+    resources:
+    - cert-manager.io/Certificate
+    - cert-manager.io/Issuer
+    - cilium.io/CiliumNetworkPolicy
+    - core/ConfigMap
+    - core/Service
+    - core/ServiceAccount
+    - networking.k8s.io/NetworkPolicy
+    objectNames:
+    - merchant-admitad-a
+    - merchant-amazon-a
+    - merchant-bootstrap
+    - merchant-ca
+    - merchant-channable-a
+    - merchant-cj-a
+    - merchant-ebay-a
+    - merchant-eprolo-a
+    - merchant-hypersku-a
+    - merchant-instagram-a
+    - merchant-jd-a
+    - merchant-litcommerce-a
+    - merchant-meta-a
+    - merchant-metricool-a
+    - merchant-portal
+    - merchant-portal-client
+    - merchant-portal-private
+    - merchant-sourcinbox-a
+    - merchant-taobao-a
+    - merchant-tiktok-a
+    - merchant-wed2c-a
+    - merchant-wiio-a
+    - merchant-workspace-v1
+    - merchant-youtube-a
+    - ssa-state-platform-root-initial-merchant-workspaces
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:0023ee75ba2d29bc54df9a2c21f9f8e15c55675953bfd12e399d9eb9cde5a180
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
