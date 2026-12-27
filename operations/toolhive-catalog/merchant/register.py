@@ -9,9 +9,10 @@ import hashlib
 import http.client
 import json
 import re
-import auth
 import sys
 import uuid
+
+import auth
 
 HOST = auth.HOST
 ROOT = "/catalog/v1"
@@ -19,6 +20,10 @@ ORG = "re8ch"
 NAMESPACE = "re8ch-default"
 SLOTS = ("a", "b")
 ACTIONS = ("observe", "home", "open")
+
+
+class CatalogError(ValueError):
+    pass
 
 
 def draft(slot):
@@ -63,14 +68,14 @@ def api(token):
             raise ValueError("unexpected service")
         if body is not None and body.get("namespace", NAMESPACE) != NAMESPACE:
             raise ValueError("unexpected namespace")
-        client = http.client.HTTPSConnection(HOST, timeout=20)
+        client = http.client.HTTPSConnection(HOST, timeout=60)
         try:
             client.request("GET" if body is None else "POST", ROOT + path,
                            None if body is None else json.dumps(body),
                            {"Content-Type": "application/json", "Authorization": b"Bearer " + token})
             res = client.getresponse()
             if res.status not in (200, 201, 202):
-                raise ValueError(f"{path} returned HTTP {res.status}")
+                raise CatalogError(f"{path.split(chr(63))[0]} returned HTTP {res.status}")
             raw = res.read(4194305)
             if len(raw) > 4194304:
                 raise ValueError("oversize response")
@@ -148,7 +153,7 @@ def main():
     try:
         for result in run(api(auth.login()), args.action, slots):
             print(json.dumps(result), flush=True)
-    except auth.AuthError as exc:
+    except (auth.AuthError, CatalogError) as exc:
         sys.exit(str(exc))
     except (ValueError, KeyError, TypeError, AttributeError, OSError, http.client.HTTPException):
         sys.exit("Catalog operation unverified. Check identity and read back drafts before any retry.")
