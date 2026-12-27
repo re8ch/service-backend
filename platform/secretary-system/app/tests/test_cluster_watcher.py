@@ -20,5 +20,21 @@ class ClusterWatcherTest(unittest.TestCase):
         self.assertTrue(payload["interaction_id"].startswith("cluster-health:"))
 
 
+
+class NodeImpactTest(unittest.TestCase):
+    def test_node_state_is_only_evidence(self):
+        # Service loss and core role are evaluated by Siren, not this observer.
+        for state in ("True", "False", "Unknown", None):
+            conditions = [] if state is None else [{"type":"Ready", "status":state}]
+            node = {"metadata":{"name":"worker"}, "status":{"conditions":conditions}}
+            with patch("builtins.open", unittest.mock.mock_open(read_data="test")), \
+                 patch.object(cluster_watcher, "request_json", return_value={"items":[node]}) as req:
+                cluster_watcher.observe_nodes()
+                self.assertEqual(req.call_count, 1 if state == "True" else 2)
+                if state != "True":
+                    self.assertEqual(req.call_args.kwargs["body"]["metadata"]["severity"], "info")
+                    self.assertTrue(req.call_args.args[0].endswith("/observations"))
+
+
 if __name__ == "__main__":
     unittest.main()
