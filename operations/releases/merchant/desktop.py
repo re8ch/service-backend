@@ -20,6 +20,9 @@ rm -f headed/SingletonLock headed/SingletonCookie headed/SingletonSocket
 """
 
 
+RELAY_PORTS = {"meta": 18081, "youtube": 18082, "instagram": 18083, "tiktok": 18084}
+
+
 def render(platform, account, browser, controller, *, canary=False):
     if platform not in PAGES or not re.fullmatch("[a-z][a-z0-9-]{0,15}", account):
         raise ValueError("unknown platform or invalid account")
@@ -47,9 +50,9 @@ def render(platform, account, browser, controller, *, canary=False):
                              "limits": {"cpu": "2", "memory": "3Gi"}},
                "volumeMounts": [{"name": "profile", "subPath": "headed", "mountPath": "/app/api/user-data-dir"},
                                 {"name": "shm", "mountPath": "/dev/shm"}]}
-    if not canary and account == "a" and platform in {"meta", "youtube", "instagram", "tiktok"}:
+    if not canary and account == "a" and platform in RELAY_PORTS:
         desktop["env"].extend([
-            {"name": "https_proxy", "value": "http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891"},
+            {"name": "https_proxy", "value": f"http://merchant-relay.re8ch-merchant.svc.cluster.local:{RELAY_PORTS[platform]}"},
             {"name": "no_proxy", "value": "127.0.0.1,localhost,::1"},
         ])
     console = {"name": "console", "image": controller, "securityContext": security,
