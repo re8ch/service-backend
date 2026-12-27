@@ -21,6 +21,10 @@ def test_ownership():
     assert c.busy(dict(item, closedByPullRequestsReferences=dict(nodes=[dict(state="OPEN")])))
     assert c.busy(dict(item, comments=dict(totalCount=1, nodes=[dict(body="接手", author=dict(login="claude"))])))
     assert c.busy(dict(item, authorAssociation="NONE"))
+    owner = dict(item, authorAssociation="NONE", author=dict(databaseId=61690719))
+    assert not c.busy(owner)
+    assert c.busy(dict(owner, assignees=dict(totalCount=1)))
+    assert c.busy(dict(owner, author=dict(databaseId=1)))
 
 
 def test_board_scope():

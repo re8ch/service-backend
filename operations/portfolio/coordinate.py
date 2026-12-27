@@ -64,7 +64,7 @@ def source(org, n, e):
 
 
 def read(org, n):
-    return hub(org, 'issue(number:%d)' % n + '''{id state locked title body updatedAt authorAssociation
+    return hub(org, 'issue(number:%d)' % n + '''{id state locked title body updatedAt authorAssociation author{... on User{databaseId}}
         assignees(first:1){totalCount} closedByPullRequestsReferences(first:5){nodes{state}}
         labels(first:50){nodes{name}} comments(last:50){nodes{body author{login}} totalCount}
         projectItems(first:20){nodes{id project{number url closed}
@@ -73,7 +73,8 @@ def read(org, n):
 
 def busy(item):
     if (not item or item["state"] != "OPEN" or item["locked"] or item["assignees"]["totalCount"]
-            or item["authorAssociation"] not in ("MEMBER", "OWNER", "COLLABORATOR")
+            or (item["authorAssociation"] not in ("MEMBER", "OWNER", "COLLABORATOR")
+                and (item.get("author") or {}).get("databaseId") != 61690719)
             or any(p["state"] == "OPEN" for p in item["closedByPullRequestsReferences"]["nodes"])
             or item["comments"]["totalCount"] >= 50):
         return True
@@ -106,7 +107,11 @@ def reconcile(org, rid, n, e):
         return
     item = read(org, num)
     if busy(item):
-        print("Defer to existing work or owner")
+        print("Defer to existing work or owner", {
+            "association": item["authorAssociation"], "state": item["state"],
+            "assigned": bool(item["assignees"]["totalCount"]), "locked": item["locked"],
+            "open_pr": any(p["state"] == "OPEN" for p in item["closedByPullRequestsReferences"]["nodes"])
+        } if item else "missing")
         return
     link = source(org, n, e)
     direct = rid == HUBS[org] and e["kind"] == "issues"
@@ -128,6 +133,8 @@ def reconcile(org, rid, n, e):
         p = gql('''query($o:String!,$n:Int!){organization(login:$o){projectV2(number:$n){
             id closed public field(name:"Status"){... on ProjectV2SingleSelectField{id options{id name}}}}}}''',
                 o=org, n=project)["organization"]["projectV2"]
+        print("Board eligibility", project, bool(p), bool(p and p["closed"]), bool(p and p["public"]),
+              bool(p and p["field"]))
         if p and not p["closed"] and not p["public"] and p["field"]:
             status = "In Progress" if progress else "Todo"
             option = next((v for v in p["field"]["options"] if v["name"].lower() == status.lower()), None)
