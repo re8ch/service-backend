@@ -83,12 +83,17 @@ jobs:
                       response = conn.getresponse()
                       if response.status == (202 if data else 200):
                           return json.load(response)
-                      if response.status not in transient:
+                      # A trigger conflict may be temporary. Never change the
+                      # receipt or conversation to force a second dispatch.
+                      conflict = response.status == 409 and path == '/trigger' and data and key
+                      if conflict:
+                          delay = 10 * (attempt + 1)
+                      elif response.status not in transient:
                           raise SystemExit(f'Workspace Agent HTTP {response.status}')
                       retry = response.getheader('Retry-After', '')
                       if retry.isdigit():
                           delay = max(delay, int(retry))
-                      print('Transient HTTP', response.status)
+                      print('Workspace Agent HTTP', response.status, 'trigger' if data else 'poll', 'attempt', attempt + 1)
                   except (OSError, http.client.HTTPException, json.JSONDecodeError) as exc:
                       print('Uncertain transport', type(exc).__name__)
                   finally:
