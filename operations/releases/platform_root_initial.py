@@ -86,8 +86,9 @@ MERCHANT_ACCESS = 'initial-merchant-runtime-access'
 MERCHANT_CHAT = 'initial-merchant-console-v2'
 MERCHANT_ACTION = 'initial-merchant-console-v3'
 MERCHANT_OPERATOR = 'initial-merchant-console-v4'
+MERCHANT_CLOUD = 'initial-merchant-cloud'
 EXPOSURE_ACCESS = 'initial-public-exposure-access'
-CREATE_ONLY_PROFILES = {MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+CREATE_ONLY_PROFILES = {MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
     GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
     CATALOG_GUARD: ('catalog-image-guard.yaml', 'payments'),
@@ -144,6 +145,7 @@ PROFILES = {
     MERCHANT_CHAT: ('merchant-console-v2.yaml', 'ai-operations'),
     MERCHANT_ACTION: ('merchant-console-v3.yaml', 'ai-operations'),
     MERCHANT_OPERATOR: ('merchant-console-v4.yaml', 'ai-operations'),
+    MERCHANT_CLOUD: ('merchant-cloud.yaml', 're8ch-default'),
     EXPOSURE_ACCESS: ('public-exposure-access.yaml', 'tenant-infrastructure'),
     'initial-siren-payment-guard': ('siren-payment-guard.yaml', 'payments'),
     INPUT_AUTH: ('input-auth-egress.yaml', 'tenant-infrastructure'),
@@ -241,6 +243,7 @@ EXACT_APPROVALS[MERCHANT_ACCESS] = 'issue://re8ch/service-backend/5961'
 EXACT_APPROVALS[MERCHANT_CHAT] = 'issue://re8ch/service-backend/5963'
 EXACT_APPROVALS[MERCHANT_ACTION] = 'issue://re8ch/service-backend/5965'
 EXACT_APPROVALS[MERCHANT_OPERATOR] = 'issue://re8ch/service-backend/5967'
+EXACT_APPROVALS[MERCHANT_CLOUD] = 'issue://re8ch/service-backend/5969'
 EXACT_APPROVALS[EXPOSURE_ACCESS] = 'issue://re8ch/service-backend/5859'
 EXACT_APPROVALS[SIREN_SETTLEMENT] = 'issue://re8ch/service-backend/5793'
 EXACT_APPROVALS.update(dict.fromkeys(READER_PROFILES, 'issue://re8ch/service-backend/5769'))
@@ -550,6 +553,12 @@ def objects(profile):
         docs = [yaml.safe_load((base/'platform-root-seed'/filename).read_text())]
         docs[0]['data'] = {'controller.mjs': (base/'merchant/controller-v4.mjs').read_text(),
                            'console.html': (base/'merchant/console-v4.html').read_text()}
+    elif profile == MERCHANT_CLOUD:
+        base = ROOT/'operations/releases'
+        docs = list(yaml.safe_load_all((base/'platform-root-seed'/filename).read_text()))
+        docs[0]['data'] = {'controller.mjs': (base/'merchant/controller-v5.mjs').read_text(),
+                           'console.html': (base/'merchant/console-v4.html').read_text(),
+                           'cloud.mjs': (base/'merchant/cloud.mjs').read_text()}
     elif profile in CENTURION_GENERATION:
         seeds = ROOT/'operations/releases/platform-root-seed'
         lock = json.loads((seeds/'centurion-image.json').read_text())
@@ -847,6 +856,16 @@ def objects(profile):
         expected = {'core/ConfigMap/ai-operations/merchant-console-v4'}
         if digest(canonical(docs)) != 'sha256:46f8d7da8eb4c620c96320ce03ea7d9d0509aa51369879a615124a9c07d82a59':
             raise ValueError('Merchant chat differs from reviewed scope')
+    elif profile == MERCHANT_CLOUD:
+        expected = {'cert-manager.io/Certificate/re8ch-default/merchant-mcp-a',
+                    'cert-manager.io/Certificate/re8ch-default/merchant-mcp-b',
+                    'cilium.io/CiliumNetworkPolicy/re8ch-default/merchant-workspace-private',
+                    'core/ConfigMap/re8ch-default/merchant-console-v5',
+                    'core/Service/re8ch-default/merchant-mcp-a',
+                    'core/Service/re8ch-default/merchant-mcp-b',
+                    'networking.k8s.io/NetworkPolicy/re8ch-default/merchant-workspace-private'}
+        if digest(canonical(sorted(docs,key=object_identity))) != 'sha256:32db295e834fdd7645e951aba959ce6c0e18744727d53caa5a551d947c58f9e1':
+            raise ValueError('Merchant cloud differs from reviewed scope')
     elif profile == MERCHANT_ACCESS:
         release = 'agent-runtime-exact-merchant-pair'
         expected = {'core/ConfigMap/ai-operations/ssa-state-' + release,
