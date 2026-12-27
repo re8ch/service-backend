@@ -4,3 +4,11 @@ resources:
   - namespace.yaml
   - runtime.yaml
 
+# Generate an immutable, content-addressed module for the watcher only.
+configMapGenerator:
+  - name: secretary-watcher-policy
+    namespace: re8ch-secretary
+    files:
+      - app/secretary/cluster_watcher.py
+    options:
+      immutable: true
