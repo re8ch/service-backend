@@ -87,6 +87,16 @@ jobs:
                       # receipt or conversation to force a second dispatch.
                       conflict = response.status == 409 and path == '/trigger' and data and key
                       if conflict:
+                          # Only an explicit API code establishes quota exhaustion.
+                          # Do not log error messages, arbitrary codes or request data.
+                          try:
+                              body = json.loads(response.read(16384))
+                          except (ValueError, RecursionError):
+                              body = None
+                          error = body.get("error") if isinstance(body, dict) else None
+                          if isinstance(error, dict) and error.get("code") == "insufficient_workspace_credits":
+                              raise SystemExit("Workspace Agent HTTP 409: insufficient_workspace_credits")
+                          print("Workspace trigger conflict: cause unconfirmed")
                           delay = 10 * (attempt + 1)
                       elif response.status not in transient:
                           raise SystemExit(f'Workspace Agent HTTP {response.status}')
