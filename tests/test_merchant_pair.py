@@ -35,3 +35,5 @@ def test_private_merchant_pair():
         env = {v['name']:v.get('value') for v in console['env']}
         assert env['WORKSPACE'] == slot.upper() and env['LOCAL_PORT'] == port
         assert not env['LITELLM_API_KEY']
+        assert steel['lifecycle']['preStop']['exec']['command'] == ['sleep','40']
+        assert spec['terminationGracePeriodSeconds'] >= 60

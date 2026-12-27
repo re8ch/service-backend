@@ -74,6 +74,7 @@ spec:
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
+      terminationGracePeriodSeconds: 75
       nodeSelector: {kubernetes.io/hostname: r640}
       initContainers:
       - name: clear-stale-lock
@@ -93,6 +94,11 @@ spec:
         resources:
           requests: {cpu: "500m", memory: 1Gi}
           limits: {cpu: "3", memory: 4Gi}
+        # Keep Chromium alive for its delayed cookie-store flush after operator disconnect.
+        lifecycle:
+          preStop:
+            exec:
+              command: ["sleep", "40"]
         readinessProbe:
           httpGet: {path: /v1/health, port: 3000}
           periodSeconds: 10

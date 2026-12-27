@@ -794,7 +794,7 @@ def objects(profile):
                     'cilium.io/CiliumNetworkPolicy/ai-operations/merchant-private'}
         expected.update(f'{kind}/ai-operations/merchant-{slot}' for slot in ('a', 'b')
                         for kind in ('apps/Deployment', 'core/PersistentVolumeClaim'))
-        if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:d723974932168372c83a6beb022514e9d6dc12e114a55f40314ebd092b03eaa6':
+        if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:9c8b7040b733a4d3b9a3b7c3cdf31d1babf0d05d028ca28c71f6629bf85cde42':
             raise ValueError('Merchant workspaces differ from reviewed inventory')
     elif profile == STEEL_RUNTIME:
         expected = {'apps/Deployment/ai-operations/steel-trial',

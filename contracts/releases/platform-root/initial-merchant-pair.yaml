@@ -9,7 +9,7 @@ spec:
     namespace: ai-operations
   source:
     renderer: kustomize
-    revision: sha256:81809b1b88d0726ee29100bfb3972e938915e3b91ad86b32cb1c741f1ac7f616
+    revision: sha256:1026736ffd3c2b88001d0fab75faad3e590222a434f1bc5a0a953dc9a12ffb92
     repository: re8ch/service-backend
     path: operations/releases/platform-root-seed/merchant-pair.yaml
   provenance:
