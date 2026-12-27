@@ -1264,6 +1264,19 @@ def reconcile_harbor_robot(kube, instance: dict[str, Any], client: HarborClient,
             "credentialMaterialReturned": False}
 
 
+def catalog_pull_target(instance):
+    meta, spec = instance["metadata"], instance["spec"]
+    tenant = spec["tenantRef"]
+    if meta["name"] == tenant + "-build":
+        return True
+    # Only the original supplier instance may consume its independently enrolled slot.
+    return (tenant == "re8ch" and meta["namespace"] == "re8ch-default"
+            and meta["name"] == "re8ch-build-registry" and meta["uid"] == "53164f9c-b019-4dde-84fa-85eafde6a42f"
+            and spec["serviceClass"] == "registry.harbor.v1" and spec["plan"] == "build-push"
+            and spec["lifecycle"] == "Requested" and spec["parameters"].get("project") == tenant
+            and not spec["parameters"].get("identityUserRef") and not meta.get("deletionTimestamp"))
+
+
 def project_catalog_pull(kube, instance, pull):
     """Project only the verified pull slot associated with this Catalog registry."""
     meta, spec = instance["metadata"], instance["spec"]
@@ -1271,7 +1284,7 @@ def project_catalog_pull(kube, instance, pull):
     name = "catalog-registry-pull"
     uid = meta["uid"]
     slot = uuid.uuid5(uuid.NAMESPACE_URL, f"harbor:{tenant}:{uid}:workload-pull").hex
-    if (meta["name"] != tenant + "-build" or namespace != tenant + "-default"
+    if (not catalog_pull_target(instance) or namespace != tenant + "-default"
             or meta.get("deletionTimestamp") or spec["plan"] != "build-push"
             or meta["labels"]["tenancy.re8ch.com/tenant"] != tenant
             or pull["robotCredentialRef"] != f"credential://harbor/{tenant}/{slot}"
@@ -1289,6 +1302,10 @@ def project_catalog_pull(kube, instance, pull):
     if (data["project"] != project.encode() or data["robot_id"] != str(pull["robotId"]).encode()
             or not data["username"] or not data["password"]):
         raise PermissionError("pull identity mismatch")
+    if meta["name"] == "re8ch-build-registry":
+        if (labels.get("credentials.re8ch.com/projection") != "re8ch-default-catalog"
+                or data["username"] != ("robot$re8ch+workload-pull-" + uid).encode()):
+            raise PermissionError("dedicated Catalog pull enrollment required")
     project_pull_config(kube, meta, "registry.re8ch.com", data["username"], data["password"])
 
 
@@ -2106,7 +2123,7 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
             # A failed pull probe must neither downgrade the builder nor authorize its use by kubelet.
             try:
                 pull = reconcile_harbor_robot(kube, instance, client, workload_pull=True)
-                if meta["name"] == tenant + "-build" and pull["credentialVerified"]:
+                if catalog_pull_target(instance) and pull["credentialVerified"]:
                     project_catalog_pull(kube, instance, pull)
                     access.update(pullSecretName="catalog-registry-pull", pullSecretNamespace=namespace)
             except Exception as exc:
