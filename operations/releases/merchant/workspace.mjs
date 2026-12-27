@@ -4,7 +4,13 @@ import {Stagehand} from '@browserbasehq/stagehand';
 import {profile,gate} from './profile.mjs';
 const {platform,workspace,address,classify}=profile(process.env.PLATFORM,process.env.ACCOUNT);
 const api='http://127.0.0.1:3000/v1/sessions';
-const sessions=await (await fetch(api,{signal:AbortSignal.timeout(5000)})).json();
+let sessions;
+for(let i=0;i<35;i++){
+  const res=await fetch(api,{signal:AbortSignal.timeout(3000)}).catch(()=>null);
+  if(res?.ok){sessions=await res.json();break}
+  await new Promise(resolve=>setTimeout(resolve,1000));
+}
+if(!sessions)throw Error('Steel unavailable');
 const session=sessions.sessions.find(s=>s.status==='live')??await (await fetch(api,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({persist:true,timezone:'Asia/Shanghai',dimensions:{width:1366,height:768}})})).json();
 if(!session.id)throw Error('Steel unavailable');
 const endpoint=api.replace('http:','ws:')+'/'+encodeURIComponent(session.id)+'/cdp';
@@ -35,7 +41,7 @@ if(targets.length!==1)throw Error('expected one active page');
 sid=(await send('Target.attachToTarget',{targetId:targets[0].targetId,flatten:true})).sessionId;
 await send('Network.enable');
 await send('Network.setBlockedURLs',{urls:['*://localhost:*','*://127.*','*://[::1]*','file:*']});
-if(targets[0].url==='about:blank')await send('Page.navigate',{url:address()});
+if(targets[0].url==='about:blank')await send('Page.navigate',{url:address()}).catch(()=>{});
 const gated=gate();
 async function state(){
   const {href,ready}=await page.evaluate(()=>({href:location.href,ready:document.readyState}));

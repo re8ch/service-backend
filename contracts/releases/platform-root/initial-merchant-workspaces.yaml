@@ -9,7 +9,7 @@ spec:
     namespace: re8ch-merchant
   source:
     renderer: kustomize
-    revision: sha256:5e7a0eb704a0aa017128bda5f4914ad69df150b828690a863186d4cb5e85f678
+    revision: sha256:d68622a5690751e0a5579ad31c5cc45e065ffadb535c88fe6ab4fa657c636e56
     repository: re8ch/service-backend
     path: operations/releases/merchant/workspaces.py
   provenance:

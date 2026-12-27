@@ -884,7 +884,7 @@ def objects(profile):
         if digest(canonical(docs)) != 'sha256:c0b73b4d7b37b2b983151efe4283b0b5b65084207e573c7eda06b00a751fbab4':
             raise ValueError('Merchant identity egress differs from reviewed scope')
     elif profile == 'initial-merchant-workspaces':
-        if digest(canonical(docs)) != 'sha256:8d33719022811f7434f0988b82494f470bf36d5a6b50c9798d52b028ce98eb70':
+        if digest(canonical(docs)) != 'sha256:d4134c2e02067140653122cf18e3fd34e48d3fa60ff5062c97ec2f35aebee29d':
             raise ValueError('Merchant workspace inventory differs from reviewed scope')
         expected = {object_identity(d) for d in docs}
     elif profile == MERCHANT_CLOUD:
