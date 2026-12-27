@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<title>商家工作台 · ACCOUNT_LABEL</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f4f7;color:#162b42;font:15px system-ui}
+header,nav,footer{display:flex;align-items:center;gap:12px;padding:14px 3vw}
+header{background:#10263b;color:white}b{letter-spacing:2px}strong{font-size:18px}span{margin-left:auto}
+button{padding:9px 16px;border:1px solid #bbc9d5;border-radius:7px;background:white;color:#17334f;font:inherit;cursor:pointer}
+button.primary{background:#006958;color:white;border-color:transparent}button:disabled{opacity:.48}
+main{margin:auto;width:min(94vw, calc((100vh - 190px)*1.778));background:#142636;border-radius:9px;overflow:hidden;box-shadow:0 6px 20px #14263620}
+img{display:block;outline-offset:-3px;width:100%;aspect-ratio:1366/768;object-fit:contain;cursor:default}
+footer{font-size:13px;color:#446078}#status{color:#9befda}
+</style>
+<header><b>RE8CH</b> / 商家工作台 <strong>账号 ACCOUNT_LABEL</strong><span id="status">正在连接</span><button id="logout">锁定</button></header>
+<nav><button id="home">起始页</button><button id="open">打开拼多多</button><button id="ai">允许 Agent</button><button id="take" class="primary">人工接管</button><span id="site"></span></nav>
+<main><img tabindex="0" id="screen" draggable="false" alt="远程浏览器画面"></main>
+<footer>人工接管会暂停 Agent，点击允许后恢复。登录、扫码和验证由你操作。<span>点击画面后可输入或滚动 · 关闭标签页不会退出店铺</span></footer>
+<script>
+const el=id=>document.getElementById(id),screenView=el('screen');
+let frame,serial=Promise.resolve();
+async function call(path,value={}){
+ const res=await fetch('/'+path,{method:'POST',headers:{'x-workspace':'REQUEST_ID','content-type':'application/json'},body:JSON.stringify(value)});
+ if(!res.ok)throw Error();
+ return res.json();
+}
+function action(path,value){
+ serial=serial.then(()=>call(path,value)).catch(()=>{el('status').textContent='操作未完成，请检查当前页面'});
+}
+for(const id of ['open','home','ai','take']) el(id).onclick=()=>action(id);
+el('logout').onclick=async()=>{await call('logout');location.replace('/desk')};
+async function update(){
+ try{
+   if(!document.hidden){
+    frame=await call('view');
+    screenView.style.aspectRatio=frame.w+'/'+frame.h;
+    screenView.src='data:image/jpeg;base64,'+frame.data;
+    el('status').textContent=frame.notice;
+    el('site').textContent=frame.site;
+    el('ai').disabled=!frame.manual;
+    el('open').disabled=el('home').disabled=!frame.manual;
+   }
+ }catch{frame=null;screenView.removeAttribute('src');el('status').textContent='连接中断，请刷新或重新启动入口'}
+ setTimeout(update,350);
+}
+function at(e){const r=screenView.getBoundingClientRect();return {x:(e.clientX-r.left)*frame.w/r.width,y:(e.clientY-r.top)*frame.h/r.height}}
+screenView.onclick=e=>{screenView.focus();if(frame?.manual)action('click',at(e))};
+screenView.onwheel=e=>{if(frame?.manual){e.preventDefault(); action('scroll',{...at(e),dy:e.deltaY})}};
+screenView.onkeydown=e=>{
+ if(!frame?.manual||e.ctrlKey||e.metaKey||e.altKey)return;
+ e.preventDefault();
+ if(e.key.length===1) action('text',{text:e.key});
+ else if(['Enter','Tab','Backspace','ArrowLeft','ArrowRight','Escape','Delete'].includes(e.key))action('key',{key:e.key});
+};
+screenView.onpaste=e=>{if(frame?.manual){e.preventDefault();action('text',{text:e.clipboardData.getData('text/plain')})}};
+update();
+</script></html>
