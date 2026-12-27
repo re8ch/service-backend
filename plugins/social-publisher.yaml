@@ -1,0 +1,16 @@
+apiVersion: plugins.re8ch.com/v1alpha1
+kind: PluginDefinition
+metadata: {name: social-publisher}
+spec:
+  source:
+    type: cli
+    repository: https://github.com/re8ch/cloud-functions.git
+    revision: 38c9a404670df30f4f4fe4fce1d2dbdd34be7c1b
+    package: ./cmd/social-publisher
+    mode: offline
+  identityRef: tenant-self
+  policy:
+    resourceScopes: [tenant-self]
+    allowedOperations: [discover, submit, review, approve, cancel, status, run-due]
+    deniedFields: [tenant, principal, roles, target, token, password, secret, credentialMaterial, webhook, transport]
+  publication: {enabled: false, toolPrefix: social-publisher}
