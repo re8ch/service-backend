@@ -60,7 +60,7 @@ def observe_nodes() -> None:
         if ready.get("status") != "True":
             name = node["metadata"]["name"]
             transition = ready.get("lastTransitionTime") or node["metadata"].get("resourceVersion", "unknown")
-            observe(f"node/{name}", transition, "high", f"Kubernetes node {name} is {ready.get('status', 'Unknown')}: {ready.get('reason', 'unknown')}", f"node-{name}")
+            observe(f"node/{name}", transition, "info", f"Kubernetes node {name} is {ready.get('status', 'Unknown')}: {ready.get('reason', 'unknown')}", f"node-{name}")
 
 
 def observe_public_probes(failures: dict[str, int]) -> None:
