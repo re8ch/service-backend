@@ -8,7 +8,7 @@ spec:
     revision: 38c9a404670df30f4f4fe4fce1d2dbdd34be7c1b
     package: ./cmd/social-publisher
     mode: offline
-  identityRef: tenant-self
+  identityRef: social-publisher
   policy:
     resourceScopes: [tenant-self]
     allowedOperations: [discover, submit, review, approve, cancel, status, run-due]

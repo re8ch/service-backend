@@ -26,7 +26,7 @@ def test_offline_contract():
     assert source["repository"] == "https://github.com/re8ch/cloud-functions.git"
     assert source["package"] == "./cmd/social-publisher"
     assert re.fullmatch("[0-9a-f]{40}", source["revision"])
-    assert SPEC["identityRef"] == "tenant-self"
+    assert SPEC["identityRef"] == "social-publisher"
     assert SPEC["publication"]["enabled"] is False
     assert SPEC["policy"]["resourceScopes"] == ["tenant-self"]
     assert set(SPEC["policy"]["allowedOperations"]) == {"discover"}.union(*ROLES.values())
