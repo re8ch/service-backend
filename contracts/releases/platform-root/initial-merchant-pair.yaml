@@ -1,0 +1,61 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-merchant-pair
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: ai-operations
+  source:
+    renderer: kustomize
+    revision: sha256:81809b1b88d0726ee29100bfb3972e938915e3b91ad86b32cb1c741f1ac7f616
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/merchant-pair.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-merchant-pair
+    resources:
+    - apps/Deployment
+    - cilium.io/CiliumNetworkPolicy
+    - core/ConfigMap
+    - core/PersistentVolumeClaim
+    - networking.k8s.io/NetworkPolicy
+    objectNames:
+    - merchant-a
+    - merchant-b
+    - merchant-console
+    - merchant-private
+    - ssa-state-platform-root-initial-merchant-pair
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:a55e7aa95bb0542d0114680629ac4cd4997954098d2a264f897d1e27503f882e
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
+    stages:
+    - name: cluster-rbac
+      kinds:
+      - NetworkPolicy
+      - CiliumNetworkPolicy
+    - name: runtime
+      kinds:
+      - ConfigMap
+      - PersistentVolumeClaim
+    - name: health-acceptance
+      kinds:
+      - Deployment
