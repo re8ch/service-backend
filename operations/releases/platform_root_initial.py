@@ -83,8 +83,9 @@ MERCHANT_PAIR = 'initial-merchant-pair'
 STEEL_RUNTIME = 'initial-steel-trial-runtime'
 STEEL_ACCESS = 'initial-steel-trial-access'
 MERCHANT_ACCESS = 'initial-merchant-runtime-access'
+MERCHANT_CHAT = 'initial-merchant-console-v2'
 EXPOSURE_ACCESS = 'initial-public-exposure-access'
-CREATE_ONLY_PROFILES = {MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+CREATE_ONLY_PROFILES = {MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
     GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
     CATALOG_GUARD: ('catalog-image-guard.yaml', 'payments'),
@@ -138,6 +139,7 @@ PROFILES = {
     STEEL_RUNTIME: ('steel-trial-runtime.yaml', 'ai-operations'),
     STEEL_ACCESS: ('steel-trial-access.yaml', 'ai-operations'),
     MERCHANT_ACCESS: ('merchant-runtime-access.yaml', 'ai-operations'),
+    MERCHANT_CHAT: ('merchant-console-v2.yaml', 'ai-operations'),
     EXPOSURE_ACCESS: ('public-exposure-access.yaml', 'tenant-infrastructure'),
     'initial-siren-payment-guard': ('siren-payment-guard.yaml', 'payments'),
     INPUT_AUTH: ('input-auth-egress.yaml', 'tenant-infrastructure'),
@@ -232,6 +234,7 @@ EXACT_APPROVALS[MERCHANT_PAIR] = 'issue://re8ch/service-backend/5959'
 EXACT_APPROVALS[STEEL_RUNTIME] = 'issue://re8ch/service-backend/5950'
 EXACT_APPROVALS[STEEL_ACCESS] = 'issue://re8ch/service-backend/5948'
 EXACT_APPROVALS[MERCHANT_ACCESS] = 'issue://re8ch/service-backend/5961'
+EXACT_APPROVALS[MERCHANT_CHAT] = 'issue://re8ch/service-backend/5963'
 EXACT_APPROVALS[EXPOSURE_ACCESS] = 'issue://re8ch/service-backend/5859'
 EXACT_APPROVALS[SIREN_SETTLEMENT] = 'issue://re8ch/service-backend/5793'
 EXACT_APPROVALS.update(dict.fromkeys(READER_PROFILES, 'issue://re8ch/service-backend/5769'))
@@ -526,6 +529,11 @@ def objects(profile):
     if profile == MERCHANT_PAIR:
         import merchant_pair
         docs = merchant_pair.objects()
+    elif profile == MERCHANT_CHAT:
+        base = ROOT/'operations/releases'
+        docs = [yaml.safe_load((base/'platform-root-seed'/filename).read_text())]
+        docs[0]['data'] = {'controller.mjs': (base/'merchant/controller-v2.mjs').read_text(),
+                           'console.html': (base/'merchant/console.html').read_text()}
     elif profile in CENTURION_GENERATION:
         seeds = ROOT/'operations/releases/platform-root-seed'
         lock = json.loads((seeds/'centurion-image.json').read_text())
@@ -811,6 +819,10 @@ def objects(profile):
                     'rbac.authorization.k8s.io/RoleBinding/ai-operations/' + release}
         if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:571cc6e421ca058d721f75fda08f644fbf10c164cfc82704aabe80fe7b8ff5ea':
             raise ValueError('Steel trial grants differ from reviewed scope')
+    elif profile == MERCHANT_CHAT:
+        expected = {'core/ConfigMap/ai-operations/merchant-console-v2'}
+        if digest(canonical(docs)) != 'sha256:f4e56fce085a3f1979450ef1dfd20fa741cf6e3acd3efb09c1253b64a507e936':
+            raise ValueError('Merchant chat differs from reviewed scope')
     elif profile == MERCHANT_ACCESS:
         release = 'agent-runtime-exact-merchant-pair'
         expected = {'core/ConfigMap/ai-operations/ssa-state-' + release,
