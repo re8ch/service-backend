@@ -145,3 +145,12 @@ def test_portfolio_routes(monkeypatch, tmp_path):
             assert f"github.com/{org}/" in text and "只读" in text
             assert "Enterprise Collaboration" not in text
     assert not out.exists()
+
+
+@pytest.mark.parametrize("org", ["8iops", "pillars-infra"])
+def test_deleted_ref_is_quiet(monkeypatch, org):
+    keys = []
+    with pytest.raises(SystemExit) as done:
+        simulate(monkeypatch, [], keys, PRODUCT=org, EVENT="push", NUMBER="0",
+                 EVIDENCE=json.dumps(dict(repo="implementation", kind="commit", sha="0"*40, action="deleted")))
+    assert done.value.code == 0 and not keys
