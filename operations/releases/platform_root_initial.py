@@ -82,8 +82,9 @@ SOURCE_NS = 'runtime-source-custody'
 MERCHANT_PAIR = 'initial-merchant-pair'
 STEEL_RUNTIME = 'initial-steel-trial-runtime'
 STEEL_ACCESS = 'initial-steel-trial-access'
+MERCHANT_ACCESS = 'initial-merchant-runtime-access'
 EXPOSURE_ACCESS = 'initial-public-exposure-access'
-CREATE_ONLY_PROFILES = {MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+CREATE_ONLY_PROFILES = {MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
     GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
     CATALOG_GUARD: ('catalog-image-guard.yaml', 'payments'),
@@ -136,6 +137,7 @@ PROFILES = {
     MERCHANT_PAIR: ('merchant-pair.yaml', 'ai-operations'),
     STEEL_RUNTIME: ('steel-trial-runtime.yaml', 'ai-operations'),
     STEEL_ACCESS: ('steel-trial-access.yaml', 'ai-operations'),
+    MERCHANT_ACCESS: ('merchant-runtime-access.yaml', 'ai-operations'),
     EXPOSURE_ACCESS: ('public-exposure-access.yaml', 'tenant-infrastructure'),
     'initial-siren-payment-guard': ('siren-payment-guard.yaml', 'payments'),
     INPUT_AUTH: ('input-auth-egress.yaml', 'tenant-infrastructure'),
@@ -229,6 +231,7 @@ EXACT_APPROVALS[SOURCE_ENTRY] = 'issue://re8ch/service-backend/5851'
 EXACT_APPROVALS[MERCHANT_PAIR] = 'issue://re8ch/service-backend/5959'
 EXACT_APPROVALS[STEEL_RUNTIME] = 'issue://re8ch/service-backend/5950'
 EXACT_APPROVALS[STEEL_ACCESS] = 'issue://re8ch/service-backend/5948'
+EXACT_APPROVALS[MERCHANT_ACCESS] = 'issue://re8ch/service-backend/5961'
 EXACT_APPROVALS[EXPOSURE_ACCESS] = 'issue://re8ch/service-backend/5859'
 EXACT_APPROVALS[SIREN_SETTLEMENT] = 'issue://re8ch/service-backend/5793'
 EXACT_APPROVALS.update(dict.fromkeys(READER_PROFILES, 'issue://re8ch/service-backend/5769'))
@@ -808,6 +811,13 @@ def objects(profile):
                     'rbac.authorization.k8s.io/RoleBinding/ai-operations/' + release}
         if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:571cc6e421ca058d721f75fda08f644fbf10c164cfc82704aabe80fe7b8ff5ea':
             raise ValueError('Steel trial grants differ from reviewed scope')
+    elif profile == MERCHANT_ACCESS:
+        release = 'agent-runtime-exact-merchant-pair'
+        expected = {'core/ConfigMap/ai-operations/ssa-state-' + release,
+                    'rbac.authorization.k8s.io/Role/ai-operations/' + release,
+                    'rbac.authorization.k8s.io/RoleBinding/ai-operations/' + release}
+        if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:feb76a82478e3f6c080b9c07f7930f22267a96f55cc9be9384491f4883b80dc1':
+            raise ValueError('Merchant pair grants differ from reviewed scope')
     elif profile == EXPOSURE_ACCESS:
         release = 'agent-runtime-exact-public-exposure'
         expected = {'admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/public-exposure-route-boundary',
