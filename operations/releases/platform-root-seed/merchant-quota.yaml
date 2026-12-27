@@ -1,0 +1,67 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: generate-tenant-resource-boundaries
+  uid: 8a6fcbd6-4826-41f4-b3e4-9ac0bfe643db
+spec:
+  rules:
+  - name: generate-default-resource-quota
+    match:
+      any:
+      - resources:
+          kinds:
+          - Namespace
+          selector:
+            matchLabels:
+              tenancy.re8ch.com/managed: 'true'
+    generate:
+      apiVersion: v1
+      kind: ResourceQuota
+      name: tenant-governance-defaults
+      namespace: '{{ request.object.metadata.name }}'
+      synchronize: true
+      data:
+        spec:
+          hard:
+            pods: '{{ (request.object.metadata.name == ''re8ch-centurion'' && ''50'') || ''20'' }}'
+            requests.cpu: '{{ (request.object.metadata.name == ''re8ch-merchant'' && ''18'') || (request.object.metadata.name == ''re8ch-centurion'' &&
+              ''15'') || ''4'' }}'
+            requests.memory: '{{ (request.object.metadata.name == ''re8ch-merchant'' && ''40Gi'') || (request.object.metadata.name == ''re8ch-centurion''
+              && ''32Gi'') || ''8Gi'' }}'
+            limits.cpu: '{{ (request.object.metadata.name == ''re8ch-merchant'' && ''62'') || (request.object.metadata.name == ''re8ch-ontology-microscope''
+              && ''12'') || (request.object.metadata.name == ''re8ch-centurion'' && ''192'') || (request.object.metadata.name == ''re8ch-arc-runners'' &&
+              ''48'') || ''8'' }}'
+            limits.memory: '{{ (request.object.metadata.name == ''re8ch-merchant'' && ''96Gi'') || (request.object.metadata.name == ''re8ch-centurion''
+              && ''144Gi'') || (request.object.metadata.name == ''re8ch-arc-runners'' && ''128Gi'') || ''16Gi'' }}'
+            persistentvolumeclaims: '{{ (request.object.metadata.name == ''re8ch-merchant'' && ''20'') || (request.object.metadata.name == ''re8ch-centurion''
+              && ''50'') || ''10'' }}'
+    skipBackgroundRequests: true
+  - name: generate-default-limit-range
+    match:
+      any:
+      - resources:
+          kinds:
+          - Namespace
+          selector:
+            matchLabels:
+              tenancy.re8ch.com/managed: 'true'
+    generate:
+      apiVersion: v1
+      kind: LimitRange
+      name: tenant-governance-defaults
+      namespace: '{{ request.object.metadata.name }}'
+      synchronize: true
+      data:
+        spec:
+          limits:
+          - type: Container
+            defaultRequest:
+              cpu: 100m
+              memory: 128Mi
+            default:
+              cpu: '1'
+              memory: 1Gi
+            max:
+              cpu: '4'
+              memory: 8Gi
+    skipBackgroundRequests: true
