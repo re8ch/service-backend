@@ -92,7 +92,7 @@ MERCHANT_ACTION = 'initial-merchant-console-v3'
 MERCHANT_OPERATOR = 'initial-merchant-console-v4'
 MERCHANT_CLOUD = 'initial-merchant-cloud'
 EXPOSURE_ACCESS = 'initial-public-exposure-access'
-CREATE_ONLY_PROFILES = {'initial-merchant-origins', 'initial-merchant-assets', 'initial-merchant-signin', 'initial-merchant-workspaces', 'initial-merchant-identity-egress', MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+CREATE_ONLY_PROFILES = {'initial-merchant-social', 'initial-merchant-origins', 'initial-merchant-assets', 'initial-merchant-signin', 'initial-merchant-workspaces', 'initial-merchant-identity-egress', MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
     GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
     CATALOG_GUARD: ('catalog-image-guard.yaml', 'payments'),
@@ -155,6 +155,7 @@ PROFILES = {
     'initial-merchant-signin': ('merchant-signin.yaml', 're8ch-merchant'),
     'initial-merchant-assets': ('merchant-assets.yaml', 're8ch-merchant'),
     'initial-merchant-origins': ('merchant-origins.yaml', 're8ch-merchant'),
+    'initial-merchant-social': ('merchant-social.yaml', 're8ch-merchant'),
     MERCHANT_CLOUD: ('merchant-cloud.yaml', 're8ch-default'),
     EXPOSURE_ACCESS: ('public-exposure-access.yaml', 'tenant-infrastructure'),
     'initial-siren-payment-guard': ('siren-payment-guard.yaml', 'payments'),
@@ -260,6 +261,7 @@ EXACT_APPROVALS['initial-merchant-signin'] = 'issue://re8ch/service-backend/5993
 EXACT_APPROVALS['initial-merchant-assets'] = 'issue://re8ch/service-backend/5997'
 EXACT_APPROVALS['initial-merchant-origins'] = 'issue://re8ch/service-backend/6000'
 EXACT_APPROVALS[MERCHANT_QUOTA] = 'issue://re8ch/service-backend/6003'
+EXACT_APPROVALS['initial-merchant-social'] = 'issue://re8ch/service-backend/6005'
 EXACT_APPROVALS[MERCHANT_CLOUD] = 'issue://re8ch/service-backend/5969'
 EXACT_APPROVALS[EXPOSURE_ACCESS] = 'issue://re8ch/service-backend/5859'
 EXACT_APPROVALS[SIREN_SETTLEMENT] = 'issue://re8ch/service-backend/5793'
@@ -938,6 +940,11 @@ def objects(profile):
             raise ValueError('Merchant required origins differ from reviewed scope')
         expected = {'cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-'+platform+'-a-origins'
                     for platform in ('wed2c', 'jd', 'amazon', 'cj', 'admitad', 'channable')}
+    elif profile == 'initial-merchant-social':
+        if digest(canonical(docs)) != 'sha256:94a63303698d9c09e74fd178bce4ca0ed1c6a15e488ce4cd608244fa74fbd627':
+            raise ValueError('Merchant required origins differ from reviewed scope')
+        expected = {'cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-'+platform+'-a-social'
+                    for platform in ('meta', 'youtube', 'instagram', 'tiktok')}
     elif profile == MERCHANT_CLOUD:
         expected = {'cert-manager.io/Certificate/re8ch-default/merchant-mcp-a',
                     'cert-manager.io/Certificate/re8ch-default/merchant-mcp-b',
