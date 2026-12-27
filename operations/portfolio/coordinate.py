@@ -100,6 +100,9 @@ def board(org, item):
 def reconcile(org, rid, n, e):
     if e.get("action") in ("deleted", "transferred") or not e.get("repo"):
         return
+    board_only = os.environ.get("BOARD_ONLY") == "true"
+    if board_only:
+        print("Workspace credits blocked: existing private board cards only")
     recent = hub(org, 'issues(first:60,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number body}}')
     num = target(org, rid, n, e, recent["issues"]["nodes"])
     if not num:
@@ -123,6 +126,18 @@ def reconcile(org, rid, n, e):
     if not direct and not progress and not decision:
         return
 
+    if board_only:
+        # Require a direct hub issue or an exact backlink in trusted issue text.
+        # Never rely on a reference supplied solely by a webhook payload.
+        if not direct and not (progress and re.search(re.escape(link) + r"(?![a-zA-Z0-9/])", item["body"])):
+            print("No confirmed board source")
+            return
+        if direct and e["repo"] != "product-prd":
+            return
+        statuses = {v["name"].lower() for v in item["labels"]["nodes"] if v["name"].lower().startswith("status/")}
+        if statuses - {"status/ready"} or decision or not board(org, item):
+            return
+
     def current():
         latest = read(org, num)
         if busy(latest) or latest != item:
@@ -144,6 +159,9 @@ def reconcile(org, rid, n, e):
                              f"https://github.com/orgs/{org}/projects/{project}"), None)
 
             row = card(item)
+            if board_only and not row:
+                print("No existing card")
+                return
             if not row and option:
                 current()
                 gql('''mutation($p:ID!,$i:ID!){addProjectV2ItemById(input:{projectId:$p,contentId:$i}){item{id}}}''',
@@ -161,6 +179,8 @@ def reconcile(org, rid, n, e):
                     raise RuntimeError("status not confirmed")
                 print("Verified board", project, status)
 
+    if board_only:
+        return
     issue = f"https://github.com/{org}/product-prd/issues/{num}"
     discussion = None
     if decision:
