@@ -132,6 +132,23 @@ def reviewed_cloud_job(path: Path, job_name: str, job: dict) -> bool:
                                              "permission-pull-requests": "${{ needs.route.outputs.build == 'true' && 'write' || '' }}"}]
             and steps[3].get("run") == "python3 operations/project-thread/run.py"
         )
+    if path == Path(".github/workflows/product-alignment.yml") and job_name == "coordinate":
+        steps = job.get("steps", [])
+        return (
+            job.get("needs") == "route" and job.get("runs-on") == "ubuntu-24.04"
+            and job.get("permissions") == {"contents": "read"} and len(steps) == 3
+            and job.get("if", "").startswith("github.ref == 'refs/heads/main' && github.actor == 're8ch-enterprise-delivery[bot]' && ")
+            and steps[0]["uses"] == "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"
+            and steps[0]["with"] == {"persist-credentials": False, "sparse-checkout": "operations/portfolio"}
+            and steps[1]["uses"] == "actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1"
+            and steps[1]["with"] == {
+                "app-id": "${{ vars.RE8CH_ENTERPRISE_COLLABORATION_APP_ID }}",
+                "private-key": "${{ secrets.RE8CH_ENTERPRISE_COLLABORATION_APP_PRIVATE_KEY }}",
+                "owner": "${{ inputs.product }}", "repositories": "product-prd",
+                "permission-issues": "write", "permission-discussions": "write",
+                "permission-organization-projects": "write", "permission-pull-requests": "read"}
+            and steps[2]["run"] == "python3 operations/portfolio/coordinate.py"
+        )
     if path == Path(".github/workflows/product-alignment.yml") and job_name == "route":
         doc = yaml.safe_load(path.read_text())
         steps = job.get("steps", [])
