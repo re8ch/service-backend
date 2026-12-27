@@ -1,0 +1,175 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-merchant
+  name: merchant-meta-a-social
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-workspace
+      k8s:platform: meta
+      k8s:account: a
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchName: mihomos-node-cn-local.egress-fabric.svc.cluster.local
+  - toEntities:
+    - host
+    toPorts:
+    - ports:
+      - port: '17891'
+        protocol: TCP
+      rules:
+        http:
+        - method: ^CONNECT$
+          host: ^business[.]facebook[.]com:443$
+        - method: ^CONNECT$
+          host: ^connect[.]facebook[.]net:443$
+        - method: ^CONNECT$
+          host: ^static[.]xx[.]fbcdn[.]net:443$
+        - method: ^CONNECT$
+          host: ^www[.]facebook[.]com:443$
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-merchant
+  name: merchant-youtube-a-social
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-workspace
+      k8s:platform: youtube
+      k8s:account: a
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchName: mihomos-node-cn-local.egress-fabric.svc.cluster.local
+  - toEntities:
+    - host
+    toPorts:
+    - ports:
+      - port: '17891'
+        protocol: TCP
+      rules:
+        http:
+        - method: ^CONNECT$
+          host: ^accounts[.]google[.]com:443$
+        - method: ^CONNECT$
+          host: ^accounts[.]gstatic[.]com:443$
+        - method: ^CONNECT$
+          host: ^i[.]ytimg[.]com:443$
+        - method: ^CONNECT$
+          host: ^studio[.]youtube[.]com:443$
+        - method: ^CONNECT$
+          host: ^www[.]gstatic[.]com:443$
+        - method: ^CONNECT$
+          host: ^www[.]youtube[.]com:443$
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-merchant
+  name: merchant-instagram-a-social
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-workspace
+      k8s:platform: instagram
+      k8s:account: a
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchName: mihomos-node-cn-local.egress-fabric.svc.cluster.local
+  - toEntities:
+    - host
+    toPorts:
+    - ports:
+      - port: '17891'
+        protocol: TCP
+      rules:
+        http:
+        - method: ^CONNECT$
+          host: ^static[.]cdninstagram[.]com:443$
+        - method: ^CONNECT$
+          host: ^www[.]facebook[.]com:443$
+        - method: ^CONNECT$
+          host: ^www[.]instagram[.]com:443$
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-merchant
+  name: merchant-tiktok-a-social
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-workspace
+      k8s:platform: tiktok
+      k8s:account: a
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchName: mihomos-node-cn-local.egress-fabric.svc.cluster.local
+  - toEntities:
+    - host
+    toPorts:
+    - ports:
+      - port: '17891'
+        protocol: TCP
+      rules:
+        http:
+        - method: ^CONNECT$
+          host: ^lf16-tiktok-web[.]ttwstatic[.]com:443$
+        - method: ^CONNECT$
+          host: ^sf16-website-login[.]neutral[.]ttwstatic[.]com:443$
+        - method: ^CONNECT$
+          host: ^www[.]tiktok[.]com:443$
