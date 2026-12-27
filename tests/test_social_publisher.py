@@ -62,7 +62,9 @@ def test_offline_release(tmp_path):
     for role, actions in ROLES.items():
         assert set(invoke(role, "discover")) == actions | {"discover"}
     invoke("outsider", "discover", reject=True)
-    invoke("author", "submit", reject=True, Tenant="other")
+    for field in SPEC["policy"]["deniedFields"]:
+        invoke("reader", "discover", reject=True, **{field: "injected"})
+    invoke("author", "run-due", reject=True)
 
     def now():
         return datetime.now(timezone.utc)
@@ -72,7 +74,10 @@ def test_offline_release(tmp_path):
                        Post=dict(Platform=name, Title="Offline test", Text="Unpublished"))
         reviewed = invoke("reviewer", "review", ID=key)
         assert reviewed == draft
+        invoke("author", "approve", reject=True, ID=key, Revision=draft["Revision"])
+        invoke("reviewer", "approve", reject=True, ID=key, Revision="stale")
         invoke("reviewer", "approve", ID=key, Revision=reviewed["Revision"])
+
 
     for name in targets:
         schedule(name, name, now())
