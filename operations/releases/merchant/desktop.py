@@ -47,6 +47,11 @@ def render(platform, account, browser, controller, *, canary=False):
                              "limits": {"cpu": "2", "memory": "3Gi"}},
                "volumeMounts": [{"name": "profile", "subPath": "headed", "mountPath": "/app/api/user-data-dir"},
                                 {"name": "shm", "mountPath": "/dev/shm"}]}
+    if not canary and account == "a" and platform in {"meta", "youtube", "instagram", "tiktok"}:
+        desktop["env"].extend([
+            {"name": "https_proxy", "value": "http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891"},
+            {"name": "no_proxy", "value": "127.0.0.1,localhost,::1"},
+        ])
     console = {"name": "console", "image": controller, "securityContext": security,
                "command": ["node", "/app/desktop.mjs"],
                "env": [{"name": "PLATFORM", "value": platform}, {"name": "ACCOUNT", "value": account}],
