@@ -79,10 +79,11 @@ SOURCE_CUSTODY = 'initial-source-custody-access'
 SOURCE_ACCESS = 'initial-source-broker-access'
 SOURCE_ENTRY = 'initial-source-entry-access'
 SOURCE_NS = 'runtime-source-custody'
+MERCHANT_PAIR = 'initial-merchant-pair'
 STEEL_RUNTIME = 'initial-steel-trial-runtime'
 STEEL_ACCESS = 'initial-steel-trial-access'
 EXPOSURE_ACCESS = 'initial-public-exposure-access'
-CREATE_ONLY_PROFILES = {STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+CREATE_ONLY_PROFILES = {MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
     GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
     CATALOG_GUARD: ('catalog-image-guard.yaml', 'payments'),
@@ -132,6 +133,7 @@ PROFILES = {
     SOURCE_CUSTODY: ('source-custody-access.yaml', SOURCE_NS),
     SOURCE_ACCESS: ('source-broker-access.yaml', 'tenant-infrastructure'),
     SOURCE_ENTRY: ('source-entry-access.yaml', 'tenant-infrastructure'),
+    MERCHANT_PAIR: ('merchant-pair.yaml', 'ai-operations'),
     STEEL_RUNTIME: ('steel-trial-runtime.yaml', 'ai-operations'),
     STEEL_ACCESS: ('steel-trial-access.yaml', 'ai-operations'),
     EXPOSURE_ACCESS: ('public-exposure-access.yaml', 'tenant-infrastructure'),
@@ -224,6 +226,7 @@ EXACT_APPROVALS={SIREN_PROVIDER:'issue://re8ch/service-backend/5806',WRITER_SPAC
 EXACT_APPROVALS[READER_CERT] = 'issue://re8ch/service-backend/5777'
 EXACT_APPROVALS.update(dict.fromkeys((SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS), 'issue://re8ch/service-backend/5843'))
 EXACT_APPROVALS[SOURCE_ENTRY] = 'issue://re8ch/service-backend/5851'
+EXACT_APPROVALS[MERCHANT_PAIR] = 'issue://re8ch/service-backend/5959'
 EXACT_APPROVALS[STEEL_RUNTIME] = 'issue://re8ch/service-backend/5950'
 EXACT_APPROVALS[STEEL_ACCESS] = 'issue://re8ch/service-backend/5948'
 EXACT_APPROVALS[EXPOSURE_ACCESS] = 'issue://re8ch/service-backend/5859'
@@ -517,7 +520,10 @@ def objects(profile):
     if profile not in PROFILES:
         raise ValueError('unknown fixed initial profile')
     filename, namespace = PROFILES[profile]
-    if profile in CENTURION_GENERATION:
+    if profile == MERCHANT_PAIR:
+        import merchant_pair
+        docs = merchant_pair.objects()
+    elif profile in CENTURION_GENERATION:
         seeds = ROOT/'operations/releases/platform-root-seed'
         lock = json.loads((seeds/'centurion-image.json').read_text())
         if digest(canonical(lock)) != 'sha256:87b941733bfa35448125422ace635334ac3ccfd3ddc4746026c30f4dd41801ac':
@@ -782,6 +788,14 @@ def objects(profile):
                     for kind in ('Role', 'RoleBinding')}
         if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:188667340b60f9d71d903166465b8fe5811c42b5075c74cd50ab7e8ceded9e34':
             raise ValueError('source entry access differs from reviewed scope')
+    elif profile == MERCHANT_PAIR:
+        expected = {'core/ConfigMap/ai-operations/merchant-console',
+                    'networking.k8s.io/NetworkPolicy/ai-operations/merchant-private',
+                    'cilium.io/CiliumNetworkPolicy/ai-operations/merchant-private'}
+        expected.update(f'{kind}/ai-operations/merchant-{slot}' for slot in ('a', 'b')
+                        for kind in ('apps/Deployment', 'core/PersistentVolumeClaim'))
+        if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:9c8b7040b733a4d3b9a3b7c3cdf31d1babf0d05d028ca28c71f6629bf85cde42':
+            raise ValueError('Merchant workspaces differ from reviewed inventory')
     elif profile == STEEL_RUNTIME:
         expected = {'apps/Deployment/ai-operations/steel-trial',
                     'networking.k8s.io/NetworkPolicy/ai-operations/steel-trial'}
@@ -1114,6 +1128,11 @@ def contract(profile):
         result['spec']['lifecycle']['stages'] = [
             {'name': 'runtime', 'kinds': ['ConfigMap', 'PersistentVolumeClaim']},
             {'name': 'health-acceptance', 'kinds': ['Job']}]
+    if profile == MERCHANT_PAIR:
+        result['spec']['lifecycle']['stages'] = [
+            {'name': 'cluster-rbac', 'kinds': ['NetworkPolicy', 'CiliumNetworkPolicy']},
+            {'name': 'runtime', 'kinds': ['ConfigMap', 'PersistentVolumeClaim']},
+            {'name': 'health-acceptance', 'kinds': ['Deployment']}]
     if profile in {'initial-reader-runtime', STEEL_RUNTIME}:
         result['spec']['lifecycle']['stages'] = [
             {'name': 'runtime', 'kinds': ['ConfigMap', 'NetworkPolicy', 'Service']},
