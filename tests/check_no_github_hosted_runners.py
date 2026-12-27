@@ -18,6 +18,7 @@ CLOUD_JOBS = {
     ".github/workflows/cloud-release-pages.yml": {"validate", "deploy"},
     ".github/workflows/gitops-cli-cache.yml": {"warm"},
     ".github/workflows/secretary-read-tools.yml": {"api"},
+    ".github/workflows/secretary-watcher-release.yml": {"publish"},
     ".github/workflows/crd-handoff-api.yml": {"api-semantics"},
     ".github/workflows/platform-root-publisher-receipt.yml": {"attest"},
     ".github/workflows/platform-root-bootstrap.yml": {"artifact", "bootstrap"},
