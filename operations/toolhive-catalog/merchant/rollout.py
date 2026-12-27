@@ -1,5 +1,6 @@
 """Run both merchant entry builds and private deployments in one Catalog session."""
 import argparse
+from contextlib import contextmanager
 import fcntl
 import hashlib
 import http.client
@@ -28,23 +29,33 @@ def report(slot, state, **fields):
     print(json.dumps(dict(account=slot, state=state, **fields)), flush=True)
 
 
-def rollout(call, source, directory, timeout=1200, delay=15):
-    actor = register.manager(call)
-    plans = {s: workload.build_request(s, source) for s in register.SLOTS}
-    if not all(register.existing(call, register.draft(s)) for s in register.SLOTS):
-        raise ValueError("both paused drafts required")
+@contextmanager
+def locked(directory):
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     owner = directory.stat()
     if directory.is_symlink() or owner.st_uid != os.getuid() or owner.st_mode & 0o077:
         raise ValueError("private receipt directory required")
     with (directory / "rollout.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def receipt_path(directory, slot, body):
+    digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
+    return directory / f"{slot}-{digest}.json"
+
+
+def rollout(call, source, directory, timeout=1200, delay=15):
+    actor = register.manager(call)
+    plans = {s: workload.build_request(s, source) for s in register.SLOTS}
+    if not all(register.existing(call, register.draft(s)) for s in register.SLOTS):
+        raise ValueError("both paused drafts required")
+    with locked(directory):
         end = time.monotonic() + timeout
         rows = {}
         paths = {}
         for slot, body in plans.items():
-            digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
-            path = directory / f"{slot}-{digest}.json"
+            path = receipt_path(directory, slot, body)
             paths[slot] = path
             state = json.loads(path.read_bytes()) if path.exists() else {}
             rows[slot] = state
