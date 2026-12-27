@@ -1,0 +1,22 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-default
+  name: merchant-identity-egress
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-browser
+    matchExpressions:
+    - key: k8s:account
+      operator: In
+      values: [a, b]
+  egress:
+  - toEntities: [host]
+    toPorts:
+    - ports:
+      - port: "443"
+        protocol: TCP
+      serverNames: [db-rw.re8ch.com]
