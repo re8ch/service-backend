@@ -1,0 +1,100 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: merchant-console-v5, namespace: re8ch-default, labels: {tenancy.re8ch.com/tenant: re8ch}}
+immutable: true
+data: {}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: merchant-workspace-private
+  namespace: re8ch-default
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  podSelector:
+    matchLabels:
+      app: merchant-browser
+    matchExpressions:
+    - key: account
+      operator: In
+      values:
+      - a
+      - b
+  policyTypes:
+  - Ingress
+  - Egress
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: merchant-workspace-private
+  namespace: re8ch-default
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-browser
+    matchExpressions:
+    - key: k8s:account
+      operator: In
+      values:
+      - a
+      - b
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchPattern: '*'
+  - toFQDNs:
+    - matchName: mms.pinduoduo.com
+    - matchName: mms-static.pddpic.com
+    - matchName: funimg.pddpic.com
+    - matchName: api.pinduoduo.com
+    - matchName: promotion.pddpic.com
+    - matchName: commimg.pddpic.com
+    - matchName: xg.pinduoduo.com
+    - matchName: mmstk.pinduoduo.com
+    toPorts:
+    - ports:
+      - port: '443'
+        protocol: TCP
+      serverNames:
+      - mms.pinduoduo.com
+      - mms-static.pddpic.com
+      - funimg.pddpic.com
+      - api.pinduoduo.com
+      - promotion.pddpic.com
+      - commimg.pddpic.com
+      - xg.pinduoduo.com
+      - mmstk.pinduoduo.com
+  - toFQDNs:
+    - matchName: db-rw.re8ch.com
+    toPorts:
+    - ports:
+      - port: '443'
+        protocol: TCP
+      serverNames:
+      - db-rw.re8ch.com
+  ingress:
+  - fromEntities:
+    - ingress
+    toPorts:
+    - ports:
+      - port: '8787'
+        protocol: TCP
+  ingressDeny:
+  - fromEndpoints:
+    - matchExpressions:
+      - key: k8s:io.kubernetes.pod.namespace
+        operator: Exists
