@@ -1,0 +1,71 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-merchant
+  name: merchant-jd-a-signin
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-workspace
+      k8s:platform: jd
+      k8s:account: a
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchName: passport.shop.jd.com
+  - toFQDNs:
+    - matchName: passport.shop.jd.com
+    toPorts:
+    - ports:
+      - port: '443'
+        protocol: TCP
+      serverNames:
+      - passport.shop.jd.com
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-merchant
+  name: merchant-admitad-a-signin
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-workspace
+      k8s:platform: admitad
+      k8s:account: a
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchName: admitad.com
+  - toFQDNs:
+    - matchName: admitad.com
+    toPorts:
+    - ports:
+      - port: '443'
+        protocol: TCP
+      serverNames:
+      - admitad.com
