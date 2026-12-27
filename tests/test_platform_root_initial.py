@@ -21,7 +21,7 @@ def test_fixed_initial_profile_roundtrip(profile, tmp_path):
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-merchant-exposure-limit','initial-source-custody-space','initial-source-broker-access','initial-public-exposure-access','initial-siren-writer-space','initial-siren-payment-guard','initial-siren-placement','initial-catalog-image-guard-r5','initial-catalog-image-guard','initial-pillars-identity','initial-personal-network','initial-personal-database','initial-receipt-namespace','initial-workload-executor-access','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-merchant-exposure-limit','initial-source-custody-space','initial-source-broker-access','initial-public-exposure-access','initial-siren-writer-space','initial-siren-payment-guard','initial-siren-placement','initial-merchant-quota','initial-catalog-image-guard-r5','initial-catalog-image-guard','initial-pillars-identity','initial-personal-network','initial-personal-database','initial-receipt-namespace','initial-workload-executor-access','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -1411,3 +1411,35 @@ def test_merchant_limit_only_updates_pinned_tenant():
     assert tenant['metadata']['name'] == 're8ch'
     assert tenant['metadata']['uid'] == 'a7432962-fd99-4168-ae1a-1269e86a5a10'
     assert tenant['spec'] == {'exposurePolicy': {'maxPublicEndpoints': 7}}
+
+
+def test_merchant_quota_only_transfers_the_reviewed_penrose_rules():
+    profile = initial.MERCHANT_QUOTA
+    state, desired = initial.objects(profile)
+    assert state['kind'] == 'ConfigMap'
+    assert 'df2bc6e467bd63259b1863f4456584da35149879' in state['data']['penrose-source']
+    assert initial.object_identity(desired) == initial.MERCHANT_QUOTA_ID
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == [initial.MERCHANT_QUOTA_ID]
+    assert set(desired['spec']) == {'rules'}
+    assert desired['metadata']['uid'] == '8a6fcbd6-4826-41f4-b3e4-9ac0bfe643db'
+    live = copy.deepcopy(desired)
+    live['spec'].update(admission=True, emitWarning=False, background=True, generateExisting=True,
+                        validationFailureAction='Audit')
+    hard = live['spec']['rules'][0]['generate']['data']['spec']['hard']
+    for key, target in [('requests.cpu', '18'), ('requests.memory', '40Gi'), ('limits.cpu', '62'),
+                        ('limits.memory', '96Gi'), ('persistentvolumeclaims', '20')]:
+        clause = "(request.object.metadata.name == 're8ch-merchant' && '" + target + "') || "
+        assert hard[key].count(clause) == 1
+        hard[key] = hard[key].replace(clause, '')
+    owner = {'manager': 'siren-penrose', 'operation': 'Update', 'fieldsV1': {'f:spec': {'f:rules': {}}}}
+    live['metadata'].update(uid=desired['metadata']['uid'], resourceVersion='17', managedFields=[owner])
+    executor = SimpleNamespace(command=lambda args: SimpleNamespace(stdout=json.dumps(live)))
+    assert initial.merchant_quota_version(executor, desired) == '17'
+    for data, key, value in [(owner, 'manager', 'unrelated'), (live['metadata'], 'uid', 'replaced'),
+                             (live['spec'], 'background', False), (hard, 'pods', '100'),
+                             (desired['spec'], 'rules', [])]:
+        old = data[key]
+        data[key] = value
+        with pytest.raises(ValueError):
+            initial.merchant_quota_version(executor, desired)
+        data[key] = old

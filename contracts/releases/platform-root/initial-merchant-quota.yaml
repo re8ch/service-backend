@@ -1,0 +1,44 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-merchant-quota
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: kyverno
+  source:
+    renderer: kustomize
+    revision: sha256:0aaf3fc94b8e04e34798be809532a6eab6ff5fba7311c99037fe596bcbbc0487
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/merchant-quota.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-merchant-quota
+    resources:
+    - core/ConfigMap
+    - kyverno.io/ClusterPolicy
+    objectNames:
+    - generate-tenant-resource-boundaries
+    - ssa-state-platform-root-initial-merchant-quota
+    allowClusterScoped: true
+    requireExisting: false
+    forceConflictObjects:
+    - kyverno.io/ClusterPolicy/_/generate-tenant-resource-boundaries
+  inventory:
+    digest: sha256:331791d13880bf211f9fb25b184b371c550ba3ecacc75edd6dba93ab7c0e06ad
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

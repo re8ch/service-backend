@@ -56,6 +56,10 @@ SIREN_CUTOVER = {
     'initial-siren-retire-capacity': 'sha256:d4752748986babcffbbd096f436dd9620c260956b095dfe63b7cb705c72e0a6b',
     'initial-siren-controller-source': 'sha256:f31359169ff1a89cbee3e98a73f41d21f0daec8c2c492b668da77435549d63f0',
 }
+MERCHANT_QUOTA = 'initial-merchant-quota'
+MERCHANT_QUOTA_ID = 'kyverno.io/ClusterPolicy/_/generate-tenant-resource-boundaries'
+MERCHANT_QUOTA_SOURCE = 'sha256:77d77911299b3bf1064325f6bbd6a9d862201d0f1f09e092d4e5f43da5fc0c90'
+MERCHANT_QUOTA_TARGET = 'sha256:bbd6311e9463c82f9abe57d0e0a69fa81d27745a8b3ac5c9c416ea6751d4b9e5'
 SIREN_PLACEMENT = 'initial-siren-placement'
 SIREN_PROOF_V2 = 'initial-siren-proof-v2'
 SIREN_POLICY_ID = 'kyverno.io/ClusterPolicy/_/audit-placement-class-contract'
@@ -176,6 +180,7 @@ PROFILES = {
     'initial-siren-retire-score': ('siren-retire-score.yaml', 'scheduler-system'),
     'initial-siren-retire-capacity': ('siren-retire-capacity.yaml', 'scheduling-system'),
     'initial-siren-controller-source': ('siren-controller-source.yaml', 'scheduling-system'),
+    MERCHANT_QUOTA: ('merchant-quota.yaml', 'kyverno'),
     SIREN_PLACEMENT: ('siren-placement.yaml', 'kyverno'),
     SIREN_PROOF_V2: ('siren-proof-v2.yaml', 'scheduler-system'),
     SIREN_PROOF: ('siren-proof.yaml', 'scheduler-system'),
@@ -254,6 +259,7 @@ EXACT_APPROVALS['initial-merchant-workspaces'] = 'issue://re8ch/service-backend/
 EXACT_APPROVALS['initial-merchant-signin'] = 'issue://re8ch/service-backend/5993'
 EXACT_APPROVALS['initial-merchant-assets'] = 'issue://re8ch/service-backend/5997'
 EXACT_APPROVALS['initial-merchant-origins'] = 'issue://re8ch/service-backend/6000'
+EXACT_APPROVALS[MERCHANT_QUOTA] = 'issue://re8ch/service-backend/6003'
 EXACT_APPROVALS[MERCHANT_CLOUD] = 'issue://re8ch/service-backend/5969'
 EXACT_APPROVALS[EXPOSURE_ACCESS] = 'issue://re8ch/service-backend/5859'
 EXACT_APPROVALS[SIREN_SETTLEMENT] = 'issue://re8ch/service-backend/5793'
@@ -302,6 +308,21 @@ EXISTING_TARGETS={READER_CERT:(READER_CERT_ID,'reader_certificate_uid'),
                   'initial-broker-network':(BROKER_POLICY,'broker_policy_uid'),
                   'initial-identity-cli-access':('rbac.authorization.k8s.io/Role/supabase-identity/identity-access-domain-supabase-identity','identity_role_uid'),
                   'initial-user-hub-access':('rbac.authorization.k8s.io/Role/auth/auth-gateway-runtime-release','user_hub_role_uid')}
+
+
+def merchant_quota_version(executor, desired):
+    live = json.loads(executor.command(['kubectl', 'get', 'clusterpolicy', 'generate-tenant-resource-boundaries',
+                                       '--show-managed-fields', '-o', 'json']).stdout)
+    meta, spec = live['metadata'], live['spec']
+    owners = [(f['manager'], f['operation']) for f in meta['managedFields']
+              if 'f:rules' in f.get('fieldsV1', {}).get('f:spec', {})]
+    if (object_identity(live) != MERCHANT_QUOTA_ID or meta.get('deletionTimestamp')
+            or meta.get('uid') != desired['metadata']['uid']
+            or owners != [('siren-penrose', 'Update')]
+            or digest(canonical(spec)) != MERCHANT_QUOTA_SOURCE
+            or digest(canonical({**spec, **desired['spec']})) != MERCHANT_QUOTA_TARGET):
+        raise ValueError('quota owner, source or destination changed')
+    return meta['resourceVersion']
 
 
 class Executor(SharedExecutor):
@@ -396,6 +417,15 @@ class Executor(SharedExecutor):
                         or len(reduced) != len(live['rules']) or live['metadata'].get('deletionTimestamp')):
                     raise ValueError('legacy scheduling role changed before retirement')
                 meta['resourceVersion'] = live['metadata']['resourceVersion']
+        if profile == MERCHANT_QUOTA:
+            for item in objects:
+                if object_identity(item) != MERCHANT_QUOTA_ID:
+                    continue
+                if (field_manager != 're8ch-release/platform-root-initial-merchant-quota'
+                        or set(force_objects or ()) != {MERCHANT_QUOTA_ID}
+                        or set(item['spec']) != {'rules'}):
+                    raise ValueError('invalid merchant quota authority')
+                item['metadata']['resourceVersion'] = merchant_quota_version(self, item)
         if profile == SIREN_PLACEMENT:
             for item in objects:
                 if object_identity(item) != SIREN_POLICY_ID:
@@ -1025,6 +1055,10 @@ def objects(profile):
                 d['kind'] != 'Role' or not d['metadata'].get('uid') or
                 any(rule['verbs'] != ['get'] for rule in d['rules']) for d in docs):
             raise ValueError('retired scheduling roles must be UID-bound and read-only')
+    elif profile == MERCHANT_QUOTA:
+        expected = {MERCHANT_QUOTA_ID}
+        if digest(canonical(docs)) != 'sha256:0941060f965f5db9ab2b8599106b33c4744a916b8c89e2a8775b2ffb726cb3e4':
+            raise ValueError('unexpected merchant quota projection')
     elif profile == SIREN_PLACEMENT:
         expected = {SIREN_POLICY_ID}
         if digest(canonical(docs)) != 'sha256:13faaa09889987e7b60b8cb88fcfee6cbd6765983f7bfaef6279e9e5e89a32a9' or docs[0]['spec']['validationFailureAction'] != 'Audit':
@@ -1195,6 +1229,9 @@ def objects(profile):
     state = {'apiVersion':'v1','kind':'ConfigMap','metadata':{
         'namespace':namespace,'name':state_configmap_name('platform-root-'+profile),
         'labels':{'delivery.re8ch.com/state':'accepted','delivery.re8ch.com/authority-domain':'platform-root'}}}
+    if profile == MERCHANT_QUOTA:
+        state['data'] = {'penrose-source': 'https://github.com/siren-observer/penrose/blob/'
+                         'df2bc6e467bd63259b1863f4456584da35149879/platform/scheduling-fabric/governance/policies/kyverno.yaml'}
     if profile==ACTIVATION_PROFILE:
         state['data']={'executor-guard.json':json.dumps({'policy':'typed-json-patch-ownership-v2','guardSourceDigest':digest((ROOT/'operations/releases/network_ownership.py').read_bytes())},sort_keys=True,separators=(',',':'))}
     if profile in CATALOG_PROFILES:
@@ -1276,6 +1313,8 @@ def contract(profile):
             {'name': 'health-acceptance', 'kinds': ['Job']}]
     if profile == CERT_ZONE:
         result['spec']['authorization']['fieldManager'] = 're8ch-release/platform-root-initial-eighti-invocation-tls'
+    if profile == MERCHANT_QUOTA:
+        result['spec']['authorization'].update(allowClusterScoped=True, forceConflictObjects=[MERCHANT_QUOTA_ID])
     if profile == SIREN_PLACEMENT:
         result['spec']['authorization'].update(allowClusterScoped=True, forceConflictObjects=[SIREN_POLICY_ID])
     if profile in {RESTORE_GROUP, RETIRE_GROUP}:
@@ -1557,6 +1596,10 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     from publisher_receipt import verify_completed_receipt
     completion=verify_completed_receipt(profile,oci_digest,revision,publisher_run,executor.command)
     target=owner_target(executor)
+    if profile == MERCHANT_QUOTA:
+        if ownership_ref != 'audit://re8ch/service-backend/6003/merchant-quota-window':
+            raise ValueError('reviewed merchant quota window required')
+        merchant_quota_version(executor, next(d for d in objects(profile) if object_identity(d) == MERCHANT_QUOTA_ID))
     if profile == CATALOG_IMAGE:
         verify_catalog_guard(executor)
     if profile == receipts.PROFILE:
@@ -1804,6 +1847,9 @@ def readback(executor, profile, expected_uids=None, *, reader_successor=False):
         meta = desired['metadata']
         kind = 'tenants.tenancy.re8ch.com' if desired['kind'] == 'Tenant' and desired['apiVersion'].startswith('tenancy.re8ch.com/') else desired['kind']
         live = canonical_optional_empty(json.loads(executor.command(['kubectl','get',kind,meta['name'],*(['-n',meta['namespace']] if meta.get('namespace') else []),'-o','json']).stdout), desired)
+        if profile == MERCHANT_QUOTA and desired['kind'] == 'ClusterPolicy':
+            if digest(canonical(live['spec'])) != MERCHANT_QUOTA_TARGET:
+                raise ValueError('quota policy readback differs from the reviewed destination')
         if expected_uids is not None and live.get('metadata',{}).get('uid') != expected_uids.get(object_identity(desired)):
             raise ValueError('applied object was replaced: '+object_identity(desired))
         if profile == 'initial-input-grant-access':
