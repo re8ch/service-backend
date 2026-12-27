@@ -37,3 +37,24 @@ class Broker(unittest.TestCase):
 
     def test_unexpected_permission_revoked(self):
         with self.assertRaises(ValueError):self.mock_mint('DELIVERY',{'secrets':'write'})
+
+    def test_no_private_error_output(self):
+        import contextlib,io,os
+        from broker import main
+        env={'GITHUB_REPOSITORY_ID':'1367237854','GITHUB_REF':'refs/heads/main',
+             'GITHUB_REF_PROTECTED':'true','GITHUB_EVENT_NAME':'schedule',
+             'CENTRAL_DRAFT_TARGETS':json.dumps([self.row]),'DELIVERY_KEY':'not-a-key',
+             'COLLABORATION_KEY':'not-a-key'}
+        output=io.StringIO()
+        with patch.dict(os.environ,env,clear=True),patch('broker.installation',side_effect=ValueError('private details')),contextlib.redirect_stdout(output),contextlib.redirect_stderr(output):
+            self.assertEqual(main(),1)
+        self.assertEqual(output.getvalue(),'')
+
+    def test_configuration_is_mandatory(self):
+        import os
+        from broker import main
+        env={'GITHUB_REPOSITORY_ID':'1367237854','GITHUB_REF':'refs/heads/main',
+             'GITHUB_REF_PROTECTED':'true','GITHUB_EVENT_NAME':'schedule','CENTRAL_DRAFT_TARGETS':'[]'}
+        with patch.dict(os.environ,env,clear=True),patch('broker.installation') as mint:
+            with self.assertRaises(ValueError):main()
+            mint.assert_not_called()

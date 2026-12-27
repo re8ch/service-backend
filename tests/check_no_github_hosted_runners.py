@@ -80,6 +80,13 @@ CLOUD_JOBS = {
 
 
 def reviewed_cloud_job(path: Path, job_name: str, job: dict) -> bool:
+    if path == Path(".github/workflows/central-draft.yml") and job_name == "drafts":
+        # App credentials must never land on shared untrusted build workers.
+        # Require review again for any change to events, credentials or commands.
+        import hashlib
+        return (job.get("runs-on") == "ubuntu-24.04"
+                and hashlib.sha256(path.read_bytes()).hexdigest()
+                == "ae8f010aadda30baf4ee52a913ba545f2cbb034a3bc14e6e2a70004230fc2732")
     if path == Path(".github/workflows/alignment-probe.yml") and job_name == "probe":
         # Never load workspace credentials on shared untrusted build runners.
         doc = yaml.safe_load(path.read_text())
