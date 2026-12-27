@@ -3939,6 +3939,8 @@ spec:
       - byocAllowed: false
         deletionPolicy: Retain
         displayName: RE8CH
+        exposurePolicy:
+          maxPublicEndpoints: 7
         grants:
         - consumableRef: compute.workload.v1
           lifecycle: Active

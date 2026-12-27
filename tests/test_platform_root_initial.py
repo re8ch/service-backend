@@ -21,7 +21,7 @@ def test_fixed_initial_profile_roundtrip(profile, tmp_path):
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-source-custody-space','initial-source-broker-access','initial-public-exposure-access','initial-siren-writer-space','initial-siren-payment-guard','initial-siren-placement','initial-catalog-image-guard-r5','initial-catalog-image-guard','initial-pillars-identity','initial-personal-network','initial-personal-database','initial-receipt-namespace','initial-workload-executor-access','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-merchant-exposure-limit','initial-source-custody-space','initial-source-broker-access','initial-public-exposure-access','initial-siren-writer-space','initial-siren-payment-guard','initial-siren-placement','initial-catalog-image-guard-r5','initial-catalog-image-guard','initial-pillars-identity','initial-personal-network','initial-personal-database','initial-receipt-namespace','initial-workload-executor-access','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -1400,3 +1400,14 @@ def test_provider_rejects_prebound_subjects(scope):
         data['items'] = [{'metadata': {}, 'subjects': [subject]}]
         with pytest.raises(ValueError, match='must remain unbound'):
             initial.require_unbound_provider(executor)
+
+
+def test_merchant_limit_only_updates_pinned_tenant():
+    docs = initial.objects('initial-merchant-exposure-limit')
+    state, tenant = docs
+    assert state['kind'] == 'ConfigMap'
+    assert state['metadata']['name'] == 'ssa-state-platform-root-initial-merchant-exposure-limit'
+    assert tenant['kind'] == 'Tenant'
+    assert tenant['metadata']['name'] == 're8ch'
+    assert tenant['metadata']['uid'] == 'a7432962-fd99-4168-ae1a-1269e86a5a10'
+    assert tenant['spec'] == {'exposurePolicy': {'maxPublicEndpoints': 7}}
