@@ -219,6 +219,7 @@ spec:
           nativeAccess: true
         - name: re8ch
           displayName: RE8CH
+          exposurePolicy: {maxPublicEndpoints: 7}
           lifecycle: Active
           deletionPolicy: Retain
           namespacePolicy:
