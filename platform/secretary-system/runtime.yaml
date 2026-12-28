@@ -372,7 +372,7 @@ spec:
       securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: watcher
-          image: registry.re8ch.com/secretary-system/secretary-system@sha256:e8ae4dadd49ba6221a94aab50dfddbee0e39f28e6b31aff141c1f07de310d855
+          image: registry.re8ch.com/secretary-system/secretary-system@sha256:35c2e359d03486008027989f8def7d139caf2173f4c2cda67df18f875878577a
           command: [python, -m, secretary.cluster_watcher]
           env:
             - {name: SECRETARY_API_URL, value: "http://secretary-api/v1/observations"}
