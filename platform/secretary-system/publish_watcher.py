@@ -16,14 +16,16 @@ CRANE = 'gcr.io/go-containerregistry/crane@sha256:1f968817b95790bed063f71175aa6b
 
 
 def render():
-    source = (ROOT / 'app/secretary/cluster_watcher.py').read_bytes()
-    key = hashlib.sha256(source).hexdigest()
-    name = 'secretary-publish-' + key[:16]
     output = io.BytesIO()
     with tarfile.open(fileobj=output, mode='w') as archive:
-        entry = tarfile.TarInfo('app/secretary/cluster_watcher.py')
-        entry.size = len(source)
-        archive.addfile(entry, io.BytesIO(source))
+        for module in ('cluster_watcher', 'api', 'read_contract'):
+            path = 'app/secretary/' + module + '.py'
+            source = (ROOT / path).read_bytes()
+            entry = tarfile.TarInfo(path)
+            entry.size = len(source)
+            archive.addfile(entry, io.BytesIO(source))
+    key = hashlib.sha256(output.getvalue()).hexdigest()
+    name = 'secretary-publish-' + key[:16]
     layer = gzip.compress(output.getvalue(), mtime=0)
     metadata = dict(namespace=NAMESPACE, name=name)
     config = dict(apiVersion='v1', kind='ConfigMap', metadata=metadata, immutable=True,
