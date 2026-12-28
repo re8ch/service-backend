@@ -100,12 +100,13 @@ def alertmanager_events(payload: dict[str, Any]) -> list[FactEvent]:
     A webhook proves that Alertmanager invoked this receiver. Delivery facts are
     emitted separately, and only when Secretary invokes an outbound channel.
     """
-    status = str(payload.get("status") or "firing")
+    group_status = str(payload.get("status") or "firing")
     receiver = str(payload.get("receiver") or "unknown")
     group_key = str(payload.get("groupKey") or "unknown")
     external_url = str(payload.get("externalURL") or "")
     results: list[FactEvent] = []
     for alert in payload.get("alerts") or []:
+        status = str(alert.get("status") or group_status)
         labels = {str(k): str(v) for k, v in (alert.get("labels") or {}).items()}
         annotations = {str(k): str(v) for k, v in (alert.get("annotations") or {}).items()}
         fingerprint = str(alert.get("fingerprint") or hashlib.sha256(json.dumps(labels, sort_keys=True).encode()).hexdigest())
@@ -113,6 +114,8 @@ def alertmanager_events(payload: dict[str, Any]) -> list[FactEvent]:
         incident_id = alert_incident_id(fingerprint, starts_at)
         subject = labels.get("service") or labels.get("alertname") or fingerprint
         common = {
+            "priority": {"incidentrelay-critical": "P0", "incidentrelay-warning": "P1"}.get(
+                receiver, "P3" if labels.get("severity") == "info" and labels.get("alertname") != "SirenDiskForecast" else "P2"),
             "alert_fingerprint": fingerprint,
             "group_key": group_key,
             "receiver_id": receiver,
@@ -141,11 +144,12 @@ def alertmanager_events(payload: dict[str, Any]) -> list[FactEvent]:
 
 def alertmanager_observations(payload: dict[str, Any]) -> list[InteractionObservation]:
     """Preserve Alertmanager semantics while recording only routing evidence."""
-    status = str(payload.get("status") or "firing")
+    group_status = str(payload.get("status") or "firing")
     receiver = str(payload.get("receiver") or "unknown")
     group_key = str(payload.get("groupKey") or "unknown")
     observations: list[InteractionObservation] = []
     for alert in payload.get("alerts") or []:
+        status = str(alert.get("status") or group_status)
         labels = {str(k): str(v) for k, v in (alert.get("labels") or {}).items()}
         fingerprint = str(alert.get("fingerprint") or hashlib.sha256(json.dumps(labels, sort_keys=True).encode()).hexdigest())
         starts_at = str(alert.get("startsAt") or "unknown")
