@@ -1567,8 +1567,13 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("ttlSeconds must be an integer from 300 to 604800")
                 if ttl is not None and namespace == policy["defaultNamespace"]:
                     raise PermissionError("the tenant default namespace cannot expire")
-                active = [item for item in kube().list("tenantnamespaces") if item.get("spec", {}).get("tenantRef") == tenant and item.get("spec", {}).get("operation") == "EnsurePresent"]
-                if namespace not in {item["spec"]["namespaceName"] for item in active} and len(active) >= policy["maxNamespaces"]:
+                active_names = {
+                    item["spec"]["namespaceName"]
+                    for item in kube().list("tenantnamespaces")
+                    if item.get("spec", {}).get("tenantRef") == tenant
+                    and item["spec"].get("operation") == "EnsurePresent"
+                }
+                if namespace not in active_names and len(active_names) >= policy["maxNamespaces"]:
                     raise PermissionError("tenant namespace quota exceeded")
                 name = tenant_namespace_name(tenant, namespace)
                 desired = {"apiVersion": f"{GROUP}/{VERSION}", "kind": "TenantNamespace", "metadata": {"name": name, "labels": {"tenancy.re8ch.com/tenant": tenant}}, "spec": {"tenantRef": tenant, "namespaceName": namespace, "operation": "EnsurePresent"}}
