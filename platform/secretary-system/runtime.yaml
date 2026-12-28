@@ -368,17 +368,12 @@ spec:
     metadata: {labels: {app.kubernetes.io/name: secretary-cluster-watcher}}
     spec:
       serviceAccountName: secretary-cluster-observer
-      volumes:
-        - name: watcher-policy
-          configMap: {name: secretary-watcher-policy}
       nodeSelector: {kubernetes.io/hostname: r640}
       securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: watcher
-          image: registry.re8ch.com/secretary-system/secretary-system@sha256:7101b40a67eac49a6d4cc0045660dd457d42887c5f6491c788ef136adebfd3fb
+          image: registry.re8ch.com/secretary-system/secretary-system@sha256:3951e606ef844da2b2f4012185697f4638e3b18d5fe22ca8a1304e0c044a904c
           command: [python, -m, secretary.cluster_watcher]
-          volumeMounts:
-            - {name: watcher-policy, mountPath: /app/secretary/cluster_watcher.py, subPath: cluster_watcher.py, readOnly: true}
           env:
             - {name: SECRETARY_API_URL, value: "http://secretary-api/v1/observations"}
             - {name: SECRETARY_WEBHOOK_SECRET, valueFrom: {secretKeyRef: {name: secretary-runtime, key: webhook-secret}}}
