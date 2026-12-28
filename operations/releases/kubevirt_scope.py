@@ -7,6 +7,8 @@ from pathlib import Path
 
 import yaml
 
+import kubevirt_initial as initial
+
 from unified_bundle import YAML_SAFE_LOADER, assert_pinned_images, canonical, digest, object_identity
 
 LOCK = json.loads(Path(__file__).with_name("kubevirt.lock.json").read_text())
@@ -52,11 +54,26 @@ def constrain(deployment, installation):
 def review(directory):
     docs = read_assets(directory)
     constrain(docs[-2], docs[-1])
+    # Omit the unbound role that aggregates KubeVirt management into admin.
+    if docs[3]["metadata"]["name"] != "kubevirt.io:operator":
+        raise ValueError("unexpected KubeVirt aggregation role")
+    del docs[3]
+    docs[2]["preemptionPolicy"] = "Never"
+    docs.insert(3, initial.pilot_identity())
+    # The API omits the empty upstream defaults on readback.
+    spec = docs[-1]["spec"]
+    for field in ("certificateRotateStrategy", "workloadUpdateStrategy", "customizeComponents"):
+        if spec.pop(field) != {}:
+            raise ValueError("KubeVirt defaults changed")
+    if spec["configuration"]["developerConfiguration"].pop("featureGates") != []:
+        raise ValueError("unexpected feature gates")
     assert_pinned_images(docs)
+    if docs != [d for profile in initial.PROFILES for d in initial.objects(profile)]:
+        raise ValueError("KubeVirt delivery differs from upstream and reviewed overlay")
     # Placement restricts scheduling only. Never infer RBAC isolation from it.
     cluster_roles = {object_identity(doc): doc["rules"] for doc in docs
                      if doc["kind"] == "ClusterRole"}
-    return {"version": LOCK["version"], "inventory": LOCK["inventory"],
+    return {"version": LOCK["version"], "inventory": list(map(object_identity, docs)),
             "candidateDigest": digest(canonical(docs)), "clusterRoleRules": cluster_roles}
 
 

@@ -96,11 +96,10 @@ assets, their ordered inventory and component images. To inspect the complete
 cluster role rules and constrained candidate digest offline, download the two
 named YAML files from the [locked release](https://github.com/kubevirt/kubevirt/releases/tag/v1.10.0)
 and run `python operations/releases/kubevirt_scope.py <asset-directory>`.
-This command has no Kubernetes client or delivery registration.
+This command verifies the checked-in seeds against the reviewed upstream overlay without contacting Kubernetes.
 
 The placement selector requires NodeRestriction and an independently verified
 single pilot node. It restricts scheduling only. The operator can still change
-cluster RBAC, admission webhooks and workloads outside its namespace. Keep the
-candidate outside the shared cluster pending isolation and an explicit delivery
-contract for bootstrap, state and operator-managed resources. The pilot excludes
-emulation, CDI, guest creation and tenant network grants.
+cluster RBAC, admission webhooks and workloads outside its namespace. See
+[the first-install boundary](KUBEVIRT-INITIAL.md) for authority, phased
+dependencies and recovery. No VM or tenant network grant is part of bootstrap.
