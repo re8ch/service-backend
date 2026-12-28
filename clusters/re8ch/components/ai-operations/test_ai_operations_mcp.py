@@ -511,7 +511,7 @@ class RegistryTests(unittest.TestCase):
         class Response:
             def __enter__(self): return self
             def __exit__(self, *_args): return None
-            def read(self): return b'{"tenantRef":"research-a","runtimeNamespaceRef":"research-a"}'
+            def read(self): return b'{"tenantRef":"research-a","defaultNamespace":"research-a"}'
         m.urllib.request.urlopen = lambda *_args, **_kwargs: Response()
         identity = {
             "auth_type": "dex", "issuer": "https://auth.re8ch.com",

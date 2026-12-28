@@ -282,7 +282,7 @@ def test_missing_token_diagnostic_is_domain_scoped(monkeypatch,capsys):
 
 def test_observer_tokens_are_repository_scoped_and_failure_isolated():
     workflow=yaml.safe_load((ROOT/'.github/workflows/node-contract-observer.yml').read_text())
-    steps=workflow['jobs']['flux']['steps']
+    steps=workflow['jobs']['runtime']['steps']
     collector=next(s for s in steps if s.get('run')=='python operations/releases/cloud-view/collect.py')
     expected={'main':('service-backend','MAIN_OBSERVER_TOKEN'),
               'identity':('identity-gitops','IDENTITY_OBSERVER_TOKEN'),

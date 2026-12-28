@@ -14,6 +14,7 @@ ROOTS = (
 )
 
 CLOUD_JOBS = {
+    ".github/workflows/retired-interfaces.yml": {"check"},
     ".github/workflows/agent-merge-broker.yml": {"merge"},
     ".github/workflows/cloud-release-pages.yml": {"validate", "deploy"},
     ".github/workflows/gitops-cli-cache.yml": {"warm"},
@@ -31,7 +32,7 @@ CLOUD_JOBS = {
     ".github/workflows/gitops-receipt-observation.yml": {"receipts", "observe"},
     ".github/workflows/gitops-maintenance-callback.yml": {"configure"},
     ".github/workflows/k6-contracts.yml": {"contracts"},
-    ".github/workflows/node-contract-observer.yml": {"flux", "diagnostics-e2e", "diagnostics", "diagnostics-retention"},
+    ".github/workflows/node-contract-observer.yml": {"runtime", "diagnostics-e2e", "diagnostics", "diagnostics-retention"},
     ".github/workflows/github-diagnostics.yml": {"query"},
     ".github/workflows/github-presence.yml": {"presence"},
     ".github/workflows/portfolio-registry-sync.yml": {"sync"},

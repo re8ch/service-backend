@@ -15,7 +15,6 @@ import sys
 SYSTEM_NAMESPACES = {
     "among-clusters",
     "cert-manager",
-    "flux-system",
     "kube-system",
     "rook-ceph",
 }
