@@ -141,3 +141,25 @@ def test_node_patch_only_sets_signed_label(monkeypatch, dry_run):
     executor.apply([item], MANAGER, dry_run)
     assert len(calls) == 1
     assert executor.create_only_uids == ({} if dry_run else {identifier: "uid"})
+
+
+def test_receipts_bound_per_profile_on_same_revision(tmp_path):
+    import publisher_receipt as receipt
+    import platform_root_bootstrap as bootstrap
+
+    revision = "c" * 40
+    proofs = []
+    for run_id, profile in enumerate(kv.PROFILES, 10):
+        assert profile in bootstrap.PUBLICATION_PROFILES
+        run = {"id": run_id, "head_sha": revision, "head_branch": "main",
+               "head_repository": {"id": receipt.REPOSITORY_ID},
+               "repository": {"id": receipt.REPOSITORY_ID, "full_name": receipt.REPOSITORY},
+               "path": receipt.WORKFLOW, "display_title": "platform-root-bootstrap / " + profile,
+               "event": "workflow_dispatch", "status": "completed", "conclusion": "success", "run_attempt": 1}
+        artifact = kv.digest(kv.canonical(initial.contract(profile)))
+        publication = receipt.publication(profile, artifact, revision, str(run_id), 1)
+        (tmp_path / "publication.json").write_text(json.dumps(publication))
+        proofs.append(receipt.completed_predicate(run, tmp_path))
+        with pytest.raises(ValueError):
+            receipt.completed_predicate({**run, "id": run_id + 1}, tmp_path)
+    assert len({p["artifactDigest"] for p in proofs}) == len(kv.PROFILES)
