@@ -15,3 +15,19 @@ The [Portal](https://re8ch-merchant-portal.apps.re8ch.com/) handles interactive 
 [relay.py](relay.py) renders the internal Service and relay Deployment. Match the browser account and listener to the [social policy](../platform-root-seed/merchant-relay.yaml), [Metricool A policy](../platform-root-seed/merchant-metricool.yaml) and the [relay implementation](https://github.com/8iops/agent-gitops/tree/main/runtime/merchant-relay). Only configured social and Metricool A slots use this path. Keep direct access to debugging and desktop ports private.
 
 Use reviewed delivery and read back the live workload. Check an allowed destination and a denied destination from the actual consumer, then verify Chromium rendering, operator handoff and an authenticated MCP call. A successful CONNECT response alone cannot establish any of those outcomes.
+
+## Selkies desktop
+
+The optional `selkies` argument to `desktop.render` requires a verified
+`ghcr.io/8iops/merchant-selkies` digest. Keep the pinned browser image as
+the profile initializer. Budget one extra CPU and 1 GiB of memory per
+workspace at the limit. Use Recreate with one writer per account.
+The first XFCE session starts with an empty `selkies` directory on the
+account volume. Omitting the argument returns to the previous `headed`
+profile. Never copy a live browser profile between the two directories.
+
+Use the existing PG Identity portal and controller for operator handoff.
+Only loopback RFB and CDP may reach the controller. Keep the native
+Selkies listener private. Test the portal and native streaming separately.
+Before using a real account, verify sandboxing, protected credential
+storage, the per-account network policy and a signed-in Agent call.
