@@ -122,6 +122,8 @@ spec:
             - {secretRef: {name: tenant-claim-internal-auth, optional: true}}
             - {secretRef: {name: tenant-invocation-authority, optional: true}}
           env:
+            - name: PROVISIONER_BINDINGS
+              value: {{ .Values.tenantPlatform.provisionerBindings | default dict | toJson | quote }}
             - {name: LISTEN_PORT, value: "19447"}
             - {name: IMAGE_POLICY_URL, value: "http://harbor-supply-chain.tenant-infrastructure.svc"}
             - {name: IDENTITY_REST_URL, value: "http://supabase-identity-rest.supabase-identity.svc:3000"}

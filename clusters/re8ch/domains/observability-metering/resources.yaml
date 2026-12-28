@@ -3717,6 +3717,13 @@ spec:
         githubEnterpriseGovernance:
           enabled: true
         image: registry.re8ch.com/image/re8ch-ai-operations@sha256:93fb60757de8f79ed503c46751d7a1074ec5688853b1c787e3cb1682265d6248
+      provisionerBindings:
+        admin:
+        - tenant-infrastructure
+        artchais:
+        - artchais
+        re8ch:
+        - ledger
       state:
         size: 1Gi
         storageClassName: rbd-r640
@@ -3884,7 +3891,6 @@ spec:
           defaultNamespace: tenant-infrastructure
           maxNamespaces: 1
         nativeAccess: true
-        runtimeNamespaceRef: tenant-infrastructure
       - deletionPolicy: Retain
         displayName: Artchais
         grants:
@@ -3935,7 +3941,6 @@ spec:
           defaultNamespace: artchais-default
           maxNamespaces: 20
         nativeAccess: true
-        runtimeNamespaceRef: artchais
       - byocAllowed: false
         deletionPolicy: Retain
         displayName: RE8CH
@@ -4051,7 +4056,6 @@ spec:
           defaultNamespace: re8ch-default
           maxNamespaces: 20
         nativeAccess: true
-        runtimeNamespaceRef: ledger
         visibility: Private
       - deletionPolicy: RevokeThenDelete
         displayName: Tenant Conformance Canary
@@ -4091,7 +4095,6 @@ spec:
           defaultNamespace: tenant-ci-default
           maxNamespaces: 10
         nativeAccess: true
-        runtimeNamespaceRef: tenant-ci-default
       tolerations:
       - operator: Exists
     usageSink:

@@ -83,7 +83,7 @@ def test_supabase_membership_controls_tenant_role_and_revocation(monkeypatch):
     monkeypatch.setattr(controller.urllib.request, "urlopen", memberships)
     assert controller.resolve_supabase_membership("valid-token", "tenant-ci") == {
         "tenantRef": "tenant-ci", "runtimeTenantRef": "tenant-ci", "role": "operator",
-        "defaultNamespace": "tenant-ci-default", "runtimeNamespaceRef": "tenant-ci-default",
+        "defaultNamespace": "tenant-ci-default",
         "hostingMode": "platform-managed", "byocAllowed": False, "nativeAccess": True,
     }
     rows.append({"tenant_ref": "personal-example", "tenant_role": "admin", "tenant_kind": "personal", "is_active": False})
@@ -297,12 +297,12 @@ def test_tenant_runtime_passes_token_only_to_internal_authorizer(monkeypatch):
         assert json.loads(request.data) in ({"tenantRef": "tenant-ci", "accessToken": "verified-user-token"},
                                             {"tenantRef": "", "accessToken": "verified-user-token"})
         assert timeout == 8
-        return Response(b'{"tenantRef":"tenant-ci","role":"operator","defaultNamespace":"tenant-ci-default","runtimeNamespaceRef":"tenant-ci-default"}')
+        return Response(b'{"tenantRef":"tenant-ci","role":"operator","defaultNamespace":"tenant-ci-default"}')
 
     monkeypatch.setattr(mcp.urllib.request, "urlopen", authorizer)
     identity = {"auth_type": "supabase", "subject": "user-id", "requested_tenant": "tenant-ci", "_supabase_access_token": "verified-user-token"}
     result = mcp.authenticated_tenant_context(identity)
-    assert result == {"tenantRef": "tenant-ci", "role": "operator", "defaultNamespace": "tenant-ci-default", "runtimeNamespaceRef": "tenant-ci-default"}
+    assert result == {"tenantRef": "tenant-ci", "role": "operator", "defaultNamespace": "tenant-ci-default"}
     assert "verified-user-token" not in json.dumps(result)
     assert mcp.authenticated_tenant_context({**identity, "requested_tenant": ""})["tenantRef"] == "tenant-ci"
 
