@@ -58,3 +58,24 @@ class Broker(unittest.TestCase):
         with patch.dict(os.environ,env,clear=True),patch('broker.installation') as mint:
             with self.assertRaises(ValueError):main()
             mint.assert_not_called()
+
+class WakeTest(unittest.TestCase):
+    def test_only_unedited_bot_signal_on_fixed_issue(self):
+        from broker import trusted_wake
+        from copy import deepcopy
+        bot=dict(id=368531144,login='8i-agent[bot]',type='Bot')
+        event=dict(action='created',repository=dict(id=1367237854),sender=bot.copy(),
+                   issue=dict(number=6019,id=7320394400),
+                   comment=dict(user=bot.copy(),body='8i-delivery-wake-v1',created_at='t',updated_at='t'))
+        self.assertTrue(trusted_wake(event))
+        for path,value in [('action','edited'),('repository.id',1),('issue.number',1),
+                           ('issue.id',1),('issue.pull_request',{}),('sender.id',1),
+                           ('comment.user.type','User'),('comment.user.login','other'),
+                           ('comment.updated_at','x'),('comment.body','8i-delivery-wake-v1 extra')]:
+            modified=deepcopy(event)
+            target=modified
+            *fields,key=path.split('.')
+            for field in fields:
+                target=target[field]
+            target[key]=value
+            self.assertFalse(trusted_wake(modified),path)

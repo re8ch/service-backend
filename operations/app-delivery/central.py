@@ -55,6 +55,32 @@ def scan(target,delivery,collab):
             failures+=1
     need(not failures,'claim refused')
 
+def fresh_receipt(get,claim,state,prefix):
+    """Accept one revalidation of the unchanged original claim, never a chain."""
+    consumed=state.get('consumed_at')
+    now=time.time()
+    if type(consumed) is not int or now<consumed:
+        return False
+    if 'reconfirmed_at' not in state:
+        return now-consumed<1800
+    stamp=state['reconfirmed_at']
+    if (type(stamp) is not int or not 1800<=stamp-consumed<5400
+            or not 0<=now-stamp<1800 or len(claim['parents'])!=1):
+        return False
+    oid=claim['parents'][0]['sha']
+    need(re.fullmatch('[a-f0-9]{40}',oid),'claim parent')
+    old=get('/git/commits/'+oid)
+    need(old['sha']==oid and old['tree']['sha']==claim['tree']['sha']
+         and old['message'].startswith(prefix) and len(old['message'])<2000,'claim ancestry')
+    before=json.loads(old['message'][len(prefix):])
+    after=dict(state)
+    del after['reconfirmed_at']
+    previous=before.pop('transition')
+    current=after.pop('transition')
+    return (before==after and previous!=current and
+            all(re.fullmatch('[a-f0-9]{32}',x) for x in (previous,current)))
+
+
 def process(target,number,delivery,collab):
     repo,rid,pin=target['repo'],target['id'],target['pin']
     need(type(number) is int and 0<number<2**31 and re.fullmatch('[a-f0-9]{40}',pin),'unapproved source')
@@ -110,7 +136,7 @@ def process(target,number,delivery,collab):
          and [x['sha'] for x in commit['parents']]==[base],'signed commit')
     body=f'Refs #{issue}\n\nWorker: {worker[1]}\n\nBase: `{base}`\n\nPatch SHA256: `{digest}`\n\nReceipt: {runid}/{r["run_attempt"]}'
     def validate(pr):
-        need(pr['state']=='open' and pr['draft'] is True and pr['user']['login']==BOT and pr['user']['id']==354557845
+        need(pr['state']=='open' and type(pr.get('draft')) is bool and pr['user']['login']==BOT and pr['user']['id']==354557845
              and pr['head']['repo']['id']==pr['base']['repo']['id']==rid
              and pr['head']['sha']==head and pr['head']['ref']==branch
              and pr['base']['sha']==base and pr['base']['ref']=='main'
@@ -145,7 +171,7 @@ def process(target,number,delivery,collab):
                   task_sha256=task,run=str(runid),state='unconfirmed')
     need(all(state.get(k)==v for k,v in expected.items()) and
          re.fullmatch('[a-f0-9]{64}',state.get('consumed','')) and
-         0<=time.time()-state['consumed_at']<1800,'stale claim')
+         fresh_receipt(get,claim,state,prefix),'stale claim')
     need(get(ref)['object']['sha']==oid and
          collab(root+'/issues/'+issue)['updated_at']==item['updated_at'],'claim changed')
     live=get(run)
@@ -158,4 +184,5 @@ def process(target,number,delivery,collab):
         found=existing()
         if not found:raise
         return found
+    need(made.get('draft') is True,'creation did not return draft')
     return validate(get('/pulls/'+str(int(made['number']))))

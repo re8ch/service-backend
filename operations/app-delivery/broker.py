@@ -66,11 +66,23 @@ def installation(role,key,target):
     finally:
         scoped('/installation/token',method='DELETE')
 
+def trusted_wake(event):
+    issue,comment=event['issue'],event['comment']
+    return (event['action']=='created' and event['repository']['id']==1367237854
+            and issue['number']==6019 and issue['id']==7320394400 and 'pull_request' not in issue
+            and comment['body']=='8i-delivery-wake-v1' and comment['created_at']==comment['updated_at']
+            and all(u['id']==368531144 and u['type']=='Bot' and u['login']=='8i-agent[bot]'
+                    for u in (event['sender'],comment['user'])))
+
+
 def main():
     need(os.environ.get('GITHUB_REPOSITORY_ID')=='1367237854'
          and os.environ.get('GITHUB_REF')=='refs/heads/main'
          and os.environ.get('GITHUB_REF_PROTECTED')=='true'
-         and os.environ.get('GITHUB_EVENT_NAME') in ('schedule','workflow_dispatch'),'context')
+         and os.environ.get('GITHUB_EVENT_NAME') in ('schedule','workflow_dispatch','issue_comment'),'context')
+    if os.environ['GITHUB_EVENT_NAME']=='issue_comment':
+        with open(os.environ['GITHUB_EVENT_PATH'],encoding='utf-8') as source:
+            need(os.environ.get('GITHUB_ACTOR')=='8i-agent[bot]' and trusted_wake(json.load(source)),'wake')
     raw=os.environ.pop('CENTRAL_DRAFT_TARGETS')
     if not raw:
         print('No targets configured. Delivery is inactive.')
