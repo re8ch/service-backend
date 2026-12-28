@@ -22,6 +22,7 @@ from operation_materialize import hydrate, request, state_configmap_name, state_
 from ssa_executor import Executor as SharedExecutor, Store, load_archive, atomic_json
 import eighti_private_receipts as receipts
 import catalog_release as catalog
+import kubevirt_initial as kubevirt
 from unified_bundle import canonical, compile_bundle, digest, object_identity, validate_schema
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -92,8 +93,9 @@ MERCHANT_ACTION = 'initial-merchant-console-v3'
 MERCHANT_OPERATOR = 'initial-merchant-console-v4'
 MERCHANT_CLOUD = 'initial-merchant-cloud'
 EXPOSURE_ACCESS = 'initial-public-exposure-access'
-CREATE_ONLY_PROFILES = {'initial-merchant-metricool', 'initial-merchant-relay', 'initial-merchant-social', 'initial-merchant-origins', 'initial-merchant-assets', 'initial-merchant-signin', 'initial-merchant-workspaces', 'initial-merchant-identity-egress', MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+CREATE_ONLY_PROFILES = set(kubevirt.PROFILES) | {'initial-merchant-metricool', 'initial-merchant-relay', 'initial-merchant-social', 'initial-merchant-origins', 'initial-merchant-assets', 'initial-merchant-signin', 'initial-merchant-workspaces', 'initial-merchant-identity-egress', MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
+    **kubevirt.PROFILES,
     GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
     CATALOG_GUARD: ('catalog-image-guard.yaml', 'payments'),
     CERT_ZONE: ('invocation-certificate.yaml','tenant-infrastructure'),
@@ -282,6 +284,7 @@ EXACT_APPROVALS.update(dict.fromkeys(SIREN_ACCESS, 'issue://re8ch/service-backen
 EXACT_APPROVALS.update(dict.fromkeys(SIREN_CUTOVER, 'issue://re8ch/service-backend/5586'))
 EXACT_APPROVALS.update(dict.fromkeys([SIREN_PLACEMENT, SIREN_PROOF_V2], 'issue://re8ch/service-backend/5588'))
 EXACT_APPROVALS[SIREN_PROOF] = 'issue://re8ch/service-backend/5584'
+EXACT_APPROVALS.update(dict.fromkeys(kubevirt.PROFILES, 'issue://re8ch/service-backend/6065'))
 EXACT_APPROVALS[PENROSE_SOURCE] = 'issue://re8ch/service-backend/5578'
 EXACT_APPROVALS['initial-eclipse-create'] = 'issue://re8ch/service-backend/5604'
 EXACT_APPROVALS['initial-eclipse-access'] = 'issue://re8ch/service-backend/5597'
@@ -353,6 +356,20 @@ class Executor(SharedExecutor):
                 or any(expected.get(object_identity(item)) != item for item in items)):
             raise ValueError('profile requires the exact create-only seed')
         for item in items:
+            if self.initial_profile == kubevirt.FOUNDATION and item['kind'] == 'Node':
+                # This signed member is strictly existing-only. CAS one absent label,
+                # omitting generic delivery annotations and disallowing automatic retries.
+                live = kubevirt.pilot(self, unbound=True)
+                if live['uid'] != self.kubevirt_pilot_uid:
+                    raise ValueError('pilot node replaced after preview')
+                patch = kubevirt.pilot_identity()
+                patch['metadata'].update(uid=live['uid'], resourceVersion=live['resourceVersion'])
+                super().apply([patch], manager, dry_run)
+                if not dry_run:
+                    if kubevirt.pilot(self)['uid'] != self.kubevirt_pilot_uid:
+                        raise ValueError('pilot node replaced during installation')
+                    self.create_only_uids[object_identity(item)] = live['uid']
+                continue
             args = ['kubectl', 'create', '--field-manager=' + manager, '-f', '-', '-o', 'json']
             if dry_run:
                 args.append('--dry-run=server')
@@ -379,7 +396,11 @@ class Executor(SharedExecutor):
                     raise ValueError('unexpected tenant workload service account defaults')
             if item['kind'] == 'Tenant' and result.get('spec') != item['spec']:
                 raise ValueError('unexpected Pillars tenant spec')
-            if self.initial_profile not in {WRITER_SPACE, SOURCE_SPACE} and item['kind'] == 'Namespace' and result['metadata'].get('labels', {}).get('tenancy.re8ch.com/tenant') != 'pillars-infra':
+            if self.initial_profile == kubevirt.FOUNDATION and item['kind'] == 'Namespace':
+                labels = result['metadata'].get('labels', {})
+                if labels.get('tenancy.re8ch.com/tenant') or labels.get('pod-security.kubernetes.io/enforce') != 'privileged':
+                    raise ValueError('unexpected KubeVirt namespace admission')
+            if self.initial_profile not in {WRITER_SPACE, SOURCE_SPACE, kubevirt.FOUNDATION} and item['kind'] == 'Namespace' and result['metadata'].get('labels', {}).get('tenancy.re8ch.com/tenant') != 'pillars-infra':
                 raise ValueError('unexpected Pillars namespace owner')
             if not dry_run:
                 uid = result['metadata'].get('uid')
@@ -596,7 +617,9 @@ def objects(profile):
     if profile not in PROFILES:
         raise ValueError('unknown fixed initial profile')
     filename, namespace = PROFILES[profile]
-    if profile == 'initial-merchant-workspaces':
+    if profile in kubevirt.PROFILES:
+        docs = kubevirt.objects(profile)
+    elif profile == 'initial-merchant-workspaces':
         from merchant.workspaces import infrastructure, portal_policy
         docs = infrastructure() + [portal_policy()]
     elif profile == MERCHANT_PAIR:
@@ -671,7 +694,7 @@ def objects(profile):
         docs = [d for d in yaml.safe_load_all((ROOT/'operations/releases/platform-root-seed'/filename).read_text()) if d]
     if profile=='initial-conformance-crd-handoff':
         docs=[d for d in docs if d['kind']=='CustomResourceDefinition' and d['metadata']['name']=='apiconformanceruns.conformance.re8ch.com']
-    if profile in receiver.PROFILES:
+    if profile in receiver.PROFILES or profile in kubevirt.PROFILES:
         expected={object_identity(d) for d in docs}
     elif profile in RUNTIME_PROFILES:
         from independent_runtime_bootstrap import desired_objects
@@ -1332,6 +1355,8 @@ def contract(profile):
             {'name': 'health-acceptance', 'kinds': ['Deployment']}]
     if profile == 'initial-merchant-workspaces':
         result['spec']['source']['path']='operations/releases/merchant/workspaces.py'
+    if profile in kubevirt.PROFILES:
+        kubevirt.lifecycle(profile, result['spec'])
     if profile in CREATE_ONLY_PROFILES:
         result['spec']['authorization']['forceConflictObjects'] = []
     if profile in CENTURION_GENERATION:
@@ -1649,6 +1674,8 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
         require_unbound_provider(executor)
     if (profile in CREATE_ONLY_PROFILES or profile in {'initial-eighti-mailcheck-v1-access', 'initial-eighti-maildiag-v1-access'}) and not (profile == PAYMENT_TARGETS and recover_empty):
         for item in objects(profile):
+            if profile == kubevirt.FOUNDATION and item == kubevirt.pilot_identity():
+                continue
             if executor.command(['kubectl', 'get', '-f', '-', '--ignore-not-found', '-o', 'name' if profile == PAYMENT_TARGETS else 'json'],
                                 json.dumps(item)).stdout.strip():
                 raise ValueError('initial target already exists; adoption forbidden')
@@ -1679,6 +1706,9 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
           'contractDigest':digest(canonical(value)),'runtimeWriter':('typed-runtime-metadata-projection' if profile==METADATA_PROFILE else 'typed-activation-r3-authority-projection' if profile==R3_PROFILE else 'typed-activation-r2-authority-projection' if profile==R2_PROFILE else 'typed-customer-artifact-projection' if profile==CUSTOMER_ARTIFACT_PROFILE else 'typed-authentication-config-reconciler' if profile in AUTH_PROFILES else 'bounded-cloud-ssa'),
           'publisherRunAttempt':completion['runAttempt'],'publisherReceiptDigest':completion['receiptPredicateDigest'],
           'executionIdentity':'audited-native-owner','ownershipMode':'owner-reviewed-initial-establishment','publisherIdentity':value['spec']['provenance']['signer']}
+    if profile in kubevirt.PROFILES:
+        body['kubevirtDependencies'] = kubevirt.dependencies(executor, profile, ownership_ref, STATE_ROOT, contract, readback)
+        executor.kubevirt_pilot_uid = body['kubevirtDependencies']['nodeUID']
     if profile == SIREN_SETTLEMENT:
         body['settlementDependencies'] = siren_settlement_dependencies(executor)
     if profile in {WRITER_SPACE, WRITER_ACCOUNT}:
@@ -1886,6 +1916,11 @@ def readback(executor, profile, expected_uids=None, *, reader_successor=False):
         meta = desired['metadata']
         kind = 'tenants.tenancy.re8ch.com' if desired['kind'] == 'Tenant' and desired['apiVersion'].startswith('tenancy.re8ch.com/') else desired['kind']
         live = canonical_optional_empty(json.loads(executor.command(['kubectl','get',kind,meta['name'],*(['-n',meta['namespace']] if meta.get('namespace') else []),'-o','json']).stdout), desired)
+        if profile in kubevirt.PROFILES:
+            if live['metadata'].get('deletionTimestamp'):
+                raise ValueError('KubeVirt target terminating')
+            if kind == 'Namespace' and live['metadata'].get('labels', {}).get('tenancy.re8ch.com/tenant'):
+                raise ValueError('KubeVirt namespace has a tenant owner')
         if profile == MERCHANT_QUOTA and desired['kind'] == 'ClusterPolicy':
             if digest(canonical(live['spec'])) != MERCHANT_QUOTA_TARGET:
                 raise ValueError('quota policy readback differs from the reviewed destination')
@@ -1973,7 +2008,10 @@ def readback(executor, profile, expected_uids=None, *, reader_successor=False):
                 raise ValueError('Catalog changed during retirement')
         if profile=='initial-agent-town-codex-access' and object_identity(desired)==SUPERVISOR_BINDING and live['metadata']['uid']!=getattr(executor,'supervisor_binding_uid',None):
             raise ValueError('existing supervisor writer binding was replaced')
-        if desired['kind'] in {'Role','RoleBinding'}:
+        if (desired['kind'] in {'Role','RoleBinding'} or
+                (profile == kubevirt.OPERATOR and desired['kind'] in {'ClusterRole', 'ClusterRoleBinding'})):
+            if profile == kubevirt.OPERATOR and live.get('aggregationRule') is not None:
+                raise ValueError('unexpected KubeVirt role aggregation')
             for field in ['rules','subjects','roleRef']:
                 if live.get(field) != desired.get(field):
                     raise ValueError('fixed initial RBAC authority differs')
@@ -2039,6 +2077,9 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     root.mkdir(parents=True,exist_ok=True,mode=0o700)
     with (STATE_ROOT/'native-owner.lock').open('a+') as lock:
         fcntl.flock(lock.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if profile in kubevirt.PROFILES and kubevirt.dependencies(
+                executor, profile, ownership_ref, STATE_ROOT, contract, readback) != plan['kubevirtDependencies']:
+            raise ValueError('KubeVirt dependencies changed after preview')
         if profile == SIREN_SETTLEMENT and siren_settlement_dependencies(executor) != plan['settlementDependencies']:
             raise ValueError('Siren installation target changed after plan')
         if profile in READER_PROFILES and reader_dependencies(executor, profile) != plan['readerDependencies']:

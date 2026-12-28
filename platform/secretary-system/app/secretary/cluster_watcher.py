@@ -65,7 +65,8 @@ def observe_nodes() -> None:
 
 
 def probe_ok(probe):
-    with urllib.request.urlopen(probe["url"], timeout=probe.get("timeout_seconds", 8)) as response:
+    request = urllib.request.Request(probe["url"], headers={"User-Agent": "Siren/1.0 (service health)", "Accept": "application/json"})
+    with urllib.request.urlopen(request, timeout=probe.get("timeout_seconds", 8)) as response:
         if not 200 <= response.status < 300:
             return False
         kind = probe.get("contract")
