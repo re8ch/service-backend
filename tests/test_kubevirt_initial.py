@@ -47,15 +47,33 @@ def fake(items):
     return SimpleNamespace(command=command)
 
 
-def test_exact_window_and_unique_node(tmp_path):
-    node = {"metadata": {"uid": "uid", "labels": {kv.PILOT: "enabled", "kubernetes.io/os": "linux",
-                                                "kubernetes.io/arch": "amd64"}},
+MANAGER = "re8ch-release/platform-root-" + kv.FOUNDATION
+
+
+def ready_node():
+    name = kv.pilot_identity()["metadata"]["name"]
+    return {"metadata": {"name": name, "uid": "uid", "resourceVersion": "12",
+                         "labels": {"kubernetes.io/os": "linux", "kubernetes.io/arch": "amd64",
+                                    "kubernetes.io/hostname": name}},
             "spec": {}, "status": {"conditions": [{"type": "Ready", "status": "True"}]}}
+
+
+def bind(node):
+    node["metadata"]["labels"][kv.PILOT] = "enabled"
+    node["metadata"]["managedFields"] = [{"manager": MANAGER, "operation": "Apply", "fieldsV1": {
+        "f:metadata": {"f:labels": {"f:" + kv.PILOT: {}}}}}]
+
+
+def test_exact_window_and_unique_node(tmp_path):
+    node = ready_node()
     with pytest.raises(ValueError, match="window"):
         kv.dependencies(None, kv.FOUNDATION, "wrong", tmp_path, None, None)
     with pytest.raises(ValueError, match="exactly one"):
         kv.pilot(fake([node, node]))
     assert kv.dependencies(fake([node]), kv.FOUNDATION, kv.WINDOW, tmp_path, None, None) == {"nodeUID": "uid"}
+    bind(node)
+    with pytest.raises(ValueError, match="exclusive"):
+        kv.pilot(fake([node]), unbound=True)
     with pytest.raises(FileNotFoundError):
         kv.dependencies(fake([node]), kv.OPERATOR, kv.WINDOW, tmp_path, None, None)
     node["spec"]["unschedulable"] = True
@@ -71,3 +89,55 @@ def test_prebound_operator_rejected():
     binding["subjects"] = [{"kind": "ServiceAccount", "name": "kubevirt-operator", "namespace": "kubevirt"}]
     with pytest.raises(ValueError, match="already bound"):
         kv.reject_existing_authority(fake([binding]))
+
+
+def test_wrong_or_additional_tagged_node_fails():
+    node = ready_node()
+    other = ready_node()
+    other["metadata"]["name"] = "unrelated"
+    bind(other)
+    with pytest.raises(ValueError, match="exclusive"):
+        kv.pilot(fake([node, other]), unbound=True)
+    bind(node)
+    with pytest.raises(ValueError, match="exclusive"):
+        kv.pilot(fake([node, other]))
+    node["metadata"]["managedFields"][0]["manager"] = "foreign"
+    with pytest.raises(ValueError, match="ownership"):
+        kv.pilot(fake([node]))
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_node_patch_only_sets_signed_label(monkeypatch, dry_run):
+    node = ready_node()
+    executor = initial.Executor()
+    executor.initial_profile = kv.FOUNDATION
+    item = kv.pilot_identity()
+    identifier = initial.object_identity(item)
+    item["metadata"]["annotations"] = {"delivery.re8ch.com/release-id": "example"}
+    executor.create_only_expected = {identifier: item}
+    executor.create_only_uids = {}
+    calls = []
+
+    def command(args, stdin=None, **kwargs):
+        if args[1] == "get":
+            return fake([node]).command(args)
+        assert args[:3] == ["kubectl", "apply", "--server-side"]
+        assert "--force-conflicts" not in args
+        assert ("--dry-run=server" in args) == dry_run
+        expected = kv.pilot_identity()
+        expected["metadata"].update(uid="uid", resourceVersion="12")
+        assert json.loads(stdin) == expected
+        calls.append(expected)
+        if not dry_run:
+            bind(node)
+        return SimpleNamespace(stdout=json.dumps(expected))
+
+    monkeypatch.setattr(executor, "command", command)
+    executor.kubevirt_pilot_uid = "replaced"
+    with pytest.raises(ValueError, match="replaced"):
+        executor.apply([item], MANAGER, dry_run)
+    assert not calls
+    executor.kubevirt_pilot_uid = "uid"
+    executor.apply([item], MANAGER, dry_run)
+    assert len(calls) == 1
+    assert executor.create_only_uids == ({} if dry_run else {identifier: "uid"})

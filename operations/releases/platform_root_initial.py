@@ -356,6 +356,20 @@ class Executor(SharedExecutor):
                 or any(expected.get(object_identity(item)) != item for item in items)):
             raise ValueError('profile requires the exact create-only seed')
         for item in items:
+            if self.initial_profile == kubevirt.FOUNDATION and item['kind'] == 'Node':
+                # This signed member is strictly existing-only. CAS one absent label,
+                # omitting generic delivery annotations and disallowing automatic retries.
+                live = kubevirt.pilot(self, unbound=True)
+                if live['uid'] != self.kubevirt_pilot_uid:
+                    raise ValueError('pilot node replaced after preview')
+                patch = kubevirt.pilot_identity()
+                patch['metadata'].update(uid=live['uid'], resourceVersion=live['resourceVersion'])
+                super().apply([patch], manager, dry_run)
+                if not dry_run:
+                    if kubevirt.pilot(self)['uid'] != self.kubevirt_pilot_uid:
+                        raise ValueError('pilot node replaced during installation')
+                    self.create_only_uids[object_identity(item)] = live['uid']
+                continue
             args = ['kubectl', 'create', '--field-manager=' + manager, '-f', '-', '-o', 'json']
             if dry_run:
                 args.append('--dry-run=server')
@@ -1660,6 +1674,8 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
         require_unbound_provider(executor)
     if (profile in CREATE_ONLY_PROFILES or profile in {'initial-eighti-mailcheck-v1-access', 'initial-eighti-maildiag-v1-access'}) and not (profile == PAYMENT_TARGETS and recover_empty):
         for item in objects(profile):
+            if profile == kubevirt.FOUNDATION and item == kubevirt.pilot_identity():
+                continue
             if executor.command(['kubectl', 'get', '-f', '-', '--ignore-not-found', '-o', 'name' if profile == PAYMENT_TARGETS else 'json'],
                                 json.dumps(item)).stdout.strip():
                 raise ValueError('initial target already exists; adoption forbidden')
@@ -1692,6 +1708,7 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
           'executionIdentity':'audited-native-owner','ownershipMode':'owner-reviewed-initial-establishment','publisherIdentity':value['spec']['provenance']['signer']}
     if profile in kubevirt.PROFILES:
         body['kubevirtDependencies'] = kubevirt.dependencies(executor, profile, ownership_ref, STATE_ROOT, contract, readback)
+        executor.kubevirt_pilot_uid = body['kubevirtDependencies']['nodeUID']
     if profile == SIREN_SETTLEMENT:
         body['settlementDependencies'] = siren_settlement_dependencies(executor)
     if profile in {WRITER_SPACE, WRITER_ACCOUNT}:

@@ -17,7 +17,7 @@ PROFILES = {
     INSTALL: ("kubevirt-install.json", "kubevirt"),
 }
 LOCKS = {
-    FOUNDATION: "sha256:fa19025daed04655c863332d42a57201e2eef2e0099a2620f8d90d48620638fe",
+    FOUNDATION: "sha256:31b04a9f82d88dd3275cc3cb6bae45b47272436fe931d5cdf735b27b9dc3f051",
     OPERATOR: "sha256:7913b88ac38b32a7f0d7b66df257e898c4459c765f2a680e0c903f8497101d18",
     INSTALL: "sha256:d514451fab49f6fa41876c8f24340d7eef4ccd6745c070c53053078ba88e97ac",
 }
@@ -36,6 +36,11 @@ def lifecycle(profile, spec):
         spec["authorization"]["allowClusterScoped"] = True
     lifecycle = spec["lifecycle"]
     lifecycle["manualRollbackKinds"] = sorted({d["kind"] for d in objects(profile)})
+    if profile == FOUNDATION:
+        lifecycle["stages"] = [
+            {"name": "runtime", "kinds": ["Node"]},
+            {"name": "crd-schema", "kinds": ["Namespace", "CustomResourceDefinition", "PriorityClass", "ConfigMap"]},
+        ]
     if profile == OPERATOR:
         lifecycle["stages"] = [
             {"name": "cluster-rbac", "kinds": ["ServiceAccount", "Role", "ClusterRole", "ConfigMap"]},
@@ -56,19 +61,38 @@ def inventory(executor, resource, *args):
     return listing["items"]
 
 
-def pilot(executor):
-    nodes = inventory(executor, "nodes", "-l", PILOT + "=enabled")
-    if len(nodes) != 1:
-        raise ValueError("exactly one protected desktop pilot node required")
-    node, = nodes
+def pilot_identity():
+    node = objects(FOUNDATION)[-1]
+    if node != {"apiVersion": "v1", "kind": "Node",
+                "metadata": {"name": "r640", "labels": {PILOT: "enabled"}}}:
+        raise ValueError("unexpected pilot node patch")
+    return node
+
+
+def pilot(executor, *, unbound=False):
+    target = pilot_identity()["metadata"]["name"]
+    nodes = inventory(executor, "nodes", "--show-managed-fields")
+    candidates = [n for n in nodes if n["metadata"]["name"] == target]
+    tagged = [n for n in nodes if PILOT in n["metadata"].get("labels", {})]
+    if len(candidates) != 1 or tagged != ([] if unbound else candidates):
+        raise ValueError("exactly one reviewed node and exclusive pilot label required")
+    node, = candidates
     meta = node["metadata"]
     labels = meta["labels"]
-    if (not meta.get("uid") or meta.get("deletionTimestamp") or node["spec"].get("unschedulable")
-            or labels.get(PILOT) != "enabled" or labels.get("kubernetes.io/os") != "linux"
+    if (not meta.get("uid") or not meta.get("resourceVersion") or meta.get("deletionTimestamp")
+            or node["spec"].get("unschedulable") or labels.get("kubernetes.io/hostname") != target
+            or (not unbound and labels.get(PILOT) != "enabled") or labels.get("kubernetes.io/os") != "linux"
             or labels.get("kubernetes.io/arch") != "amd64"
             or not any(c["type"] == "Ready" and c["status"] == "True" for c in node["status"]["conditions"])):
         raise ValueError("desktop pilot is unavailable")
-    return meta["uid"]
+    owners = [f for f in meta.get("managedFields", []) if f["manager"] == "re8ch-release/platform-root-" + FOUNDATION]
+    if unbound:
+        if owners:
+            raise ValueError("pilot field manager already in use")
+    elif (len(owners) != 1 or owners[0]["operation"] != "Apply"
+          or "f:" + PILOT not in owners[0]["fieldsV1"]["f:metadata"]["f:labels"]):
+        raise ValueError("pilot label ownership differs")
+    return meta
 
 
 def reject_existing_authority(executor):
@@ -89,7 +113,7 @@ def reject_existing_authority(executor):
 def dependencies(executor, profile, ownership_ref, state_root, contract, readback):
     if ownership_ref != WINDOW:
         raise ValueError("exact KubeVirt installation window required")
-    target = {"nodeUID": pilot(executor)}
+    target = {"nodeUID": pilot(executor, unbound=profile == FOUNDATION)["uid"]}
     for prior in list(PROFILES)[:list(PROFILES).index(profile)]:
         receipt = json.loads((state_root / prior / "receipt.json").read_text())
         if (receipt["outcome"] != "applied" or receipt["profile"] != prior

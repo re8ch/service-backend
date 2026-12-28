@@ -18,9 +18,12 @@ the shared-cluster installation. Avoid overlap with other release writers.
 Require explicit cluster-owner approval and an exclusive window for all three
 inventories, their state ConfigMaps and local receipts. Record approval on
 the profile's linked Issue. Verify Node authorizer and NodeRestriction, then
-confirm in the authenticated topology that the sole Ready Linux amd64 node
-with `re8ch.com.node-restriction.kubernetes.io/desktop-pilot=enabled` is the
-approved KVM host. These profiles never label nodes or adopt existing objects.
+confirm the approved KVM host in the authenticated topology. The foundation
+profile binds only `re8ch.com.node-restriction.kubernetes.io/desktop-pilot=enabled`
+on the existing reviewed node. It rejects any pre-existing pilot label or
+manager, pins the live UID during planning and rechecks resourceVersion for
+a single non-forcing SSA write. Other members remain create-only. Validate
+actual label ownership and identity before proceeding.
 
 Use the signed platform-root publication and audited first-install procedure
 in [the delivery guide](README.md) separately for each profile. Recheck the
@@ -29,7 +32,7 @@ reference is defined in [the fixed module](kubevirt_initial.py).
 
 | Profile | Bootstrap contents | Required observation before proceeding |
 |---|---|---|
-| initial-kubevirt-foundation | Privileged namespace, KubeVirt CRD, non-default PriorityClass | Exact namespace owner and CRD Established |
+| initial-kubevirt-foundation | Pilot label, privileged namespace, KubeVirt CRD, non-default PriorityClass | Exact namespace owner and CRD Established |
 | initial-kubevirt-operator | Dedicated ServiceAccount, Role, ClusterRole, corresponding bindings and pinned Deployment | Exact rule and subject readback, available operator, no pre-existing installation |
 | initial-kubevirt-install | Single KubeVirt custom resource | Deployed phase, Ready components, handler only on pilot, KVM allocatable, expected admission and RBAC inventory |
 
@@ -53,3 +56,7 @@ operator uninstall lifecycle while its Deployment and permissions are still
 available. Verify cluster-scoped webhooks and API services have been removed
 before retiring operator access. Namespace and CRD deletion require explicit
 data-loss review. Never remove finalizers to force completion.
+
+If the label landed before a later failure, keep its UID and field-manager
+evidence. Never retry by dropping the existing-label check. Label removal
+requires separately reviewed decommissioning after all consumers have stopped.
