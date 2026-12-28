@@ -543,6 +543,39 @@ def test_admin_identity_projects_to_re8ch_operator_in_tenant_publication(monkeyp
     }
 
 
+@pytest.mark.parametrize(("active_names", "requested", "expected"), [
+    (["acme-a", "acme-a"], "acme-b", 202),
+    (["acme-a", "acme-b"], "acme-c", 403),
+    (["acme-a", "acme-b"], "acme-b", 202),
+])
+def test_namespace_quota_counts_distinct_present_names_per_tenant(monkeypatch, active_names, requested, expected):
+    value = tenant("acme")
+    value["spec"]["namespacePolicy"] = {"defaultNamespace": "acme-a", "allowCreate": True, "maxNamespaces": 2}
+    fake = FakeKube([], [value])
+    fake.values["tenantnamespaces"] = [
+        {"spec": {"tenantRef": "acme", "operation": "EnsurePresent", "namespaceName": name}}
+        for name in active_names
+    ] + [
+        {"spec": {"tenantRef": "other", "operation": "EnsurePresent", "namespaceName": "other-a"}},
+        {"spec": {"tenantRef": "acme", "operation": "EnsureAbsent", "namespaceName": "acme-old"}},
+    ]
+    fake.create = lambda plural, desired: desired
+    monkeypatch.setattr(controller, "KUBE", fake)
+    monkeypatch.setattr(controller, "CLAIM_SERVICE_TOKEN", "test-token")
+    payload = json.dumps({"namespaceName": requested}).encode()
+    responses = []
+    request = SimpleNamespace(
+        path="/v1/namespaces", rfile=io.BytesIO(payload),
+        headers={"X-Tenant-Caller": "tenant", "X-Tenant-Ref": "acme",
+                 "X-Tenant-Service-Token": "test-token", "Content-Length": str(len(payload))},
+        send_json=lambda status, body: responses.append((status, body)),
+    )
+    controller.Handler.do_POST(request)
+    assert responses[0][0] == expected
+    if expected == 403:
+        assert responses[0][1] == {"error": "tenant namespace quota exceeded"}
+
+
 def test_namespace_policy_rejects_foreign_and_reserved_names(monkeypatch):
     value = tenant("re8ch")
     value["spec"]["namespacePolicy"] = {"defaultNamespace": "re8ch-default", "allowedPrefixes": ["re8ch-"], "maxNamespaces": 20, "allowCreate": True, "allowDelete": True}
