@@ -1,0 +1,56 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-merchant
+  name: merchant-metricool-a-relay
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-workspace
+      k8s:platform: metricool
+      k8s:account: a
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchName: merchant-relay.re8ch-merchant.svc.cluster.local
+  - toEndpoints:
+    - matchLabels:
+        k8s:app: merchant-relay
+    toPorts:
+    - ports:
+      - port: '18085'
+        protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-merchant
+  name: merchant-relay-metricool-a
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-relay
+  ingress:
+  - fromEndpoints:
+    - matchLabels:
+        k8s:app: merchant-workspace
+        k8s:platform: metricool
+        k8s:account: a
+    toPorts:
+    - ports:
+      - port: '18085'
+        protocol: TCP

@@ -21,7 +21,7 @@ class Desktop(unittest.TestCase):
                 self.assertEqual([m["name"] for m in agent["volumeMounts"]], ["ui", "tls"])
                 self.assertEqual(browser["env"][0]["value"], PAGES[platform]["home"])
                 proxy = "merchant-relay" in str(browser)
-                self.assertEqual(proxy, slot == "a" and platform in {"meta", "youtube", "instagram", "tiktok"})
+                self.assertEqual(proxy, slot == "a" and platform in {"meta", "youtube", "instagram", "tiktok", "metricool"})
                 self.assertNotIn("merchant-relay", str(agent))
                 self.assertNotIn("steel", str(pod))
         probe = render("jd", "a", *images, canary=True)
@@ -44,11 +44,18 @@ class Relay(unittest.TestCase):
         self.assertEqual(svc["spec"]["selector"], deploy["spec"]["selector"]["matchLabels"])
         ports = {p["name"]: p["targetPort"] for p in svc["spec"]["ports"]}
         self.assertEqual(ports, RELAY_PORTS)
-        self.assertEqual(len(set(ports.values())), 4)
+        self.assertEqual(ports, {"meta": 18081, "youtube": 18082, "instagram": 18083, "tiktok": 18084, "metricool": 18085})
         seed = Path(__file__).resolve().parents[1] / "platform-root-seed" / "merchant-relay.yaml"
         policies = list(yaml.safe_load_all(seed.read_text()))
         self.assertEqual(len(policies), 5)
-        for policy, rule in zip(policies[:4], policies[4]["spec"]["ingress"], strict=True):
+        metricool, listener = yaml.safe_load_all(seed.with_name("merchant-metricool.yaml").read_text())
+        self.assertNotIn("egress", listener["spec"])
+        self.assertEqual(listener["spec"]["endpointSelector"], policies[4]["spec"]["endpointSelector"])
+        self.assertEqual(metricool["spec"]["egress"][0], policies[0]["spec"]["egress"][0])
+        sources = policies[:4] + [metricool]
+        ingress = policies[4]["spec"]["ingress"] + listener["spec"]["ingress"]
+        self.assertEqual({p["spec"]["endpointSelector"]["matchLabels"]["k8s:platform"] for p in sources}, set(ports))
+        for policy, rule in zip(sources, ingress, strict=True):
             src = policy["spec"]["endpointSelector"]
             self.assertEqual(rule["fromEndpoints"], [src])
             self.assertEqual(src["matchLabels"]["k8s:account"], "a")
