@@ -1,0 +1,55 @@
+# KubeVirt platform-root first installation
+
+The [upstream release](https://github.com/kubevirt/kubevirt/releases/tag/v1.10.0)
+is a cluster-wide authority. Its operator can create admission webhooks,
+modify cluster RBAC, delete workloads across namespaces and patch nodes.
+The protected placement label restricts scheduling. It cannot restrict those
+API permissions. Do not use ordinary workload approval as installation consent.
+
+The seed files retain the upstream schema, remove the standalone
+`aggregate-to-admin` role, disable preemption for this priority class,
+pin operator and operand images, and constrain placement to the pilot.
+The operator manages additional resources after activation. Review its
+generated inventory, webhook scope and RBAC independently before approving
+the shared-cluster installation. Avoid overlap with other release writers.
+
+## Preconditions and order
+
+Require explicit cluster-owner approval and an exclusive window for all three
+inventories, their state ConfigMaps and local receipts. Record approval on
+the profile's linked Issue. Verify Node authorizer and NodeRestriction, then
+confirm in the authenticated topology that the sole Ready Linux amd64 node
+with `re8ch.com.node-restriction.kubernetes.io/desktop-pilot=enabled` is the
+approved KVM host. These profiles never label nodes or adopt existing objects.
+
+Use the signed platform-root publication and audited first-install procedure
+in [the delivery guide](README.md) separately for each profile. Recheck the
+current plan hash and exact inventory at each step. The expected ownership
+reference is defined in [the fixed module](kubevirt_initial.py).
+
+| Profile | Bootstrap contents | Required observation before proceeding |
+|---|---|---|
+| initial-kubevirt-foundation | Privileged namespace, KubeVirt CRD, non-default PriorityClass | Exact namespace owner and CRD Established |
+| initial-kubevirt-operator | Dedicated ServiceAccount, Role, ClusterRole, corresponding bindings and pinned Deployment | Exact rule and subject readback, available operator, no pre-existing installation |
+| initial-kubevirt-install | Single KubeVirt custom resource | Deployed phase, Ready components, handler only on pilot, KVM allocatable, expected admission and RBAC inventory |
+
+Publication and first-install receipts establish artifact and object identity.
+The initializer records apply-only evidence. Require independent runtime
+observation including a disposable, network-isolated Linux guest before
+publishing any Catalog service. This bootstrap grants no tenant account, VM,
+CDI, ingress, egress or credential access.
+
+## Recovery
+
+First installation has no previous accepted revision. No deletion or pruning
+is authorized. Stop on conflict, incomplete writes, receipt drift or an unknown
+outcome. Preserve in-flight evidence, compare UIDs and actual ownership, and
+prepare an independently reviewed reconciliation for exactly the missing or
+incorrect objects. Do not replay a partial first apply.
+
+If decommissioning is approved separately, inventory all dependent resources
+and preserve user volumes. Establish that no guests remain. Use the supported
+operator uninstall lifecycle while its Deployment and permissions are still
+available. Verify cluster-scoped webhooks and API services have been removed
+before retiring operator access. Namespace and CRD deletion require explicit
+data-loss review. Never remove finalizers to force completion.

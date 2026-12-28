@@ -1,0 +1,51 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-kubevirt-foundation
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: tenant-infrastructure
+  source:
+    renderer: kustomize
+    revision: sha256:bebebbb060926213a153034ef1598ad54d051f4f5db3e617c2962f6d8df82c3d
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/kubevirt-foundation.json
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-kubevirt-foundation
+    resources:
+    - apiextensions.k8s.io/CustomResourceDefinition
+    - core/ConfigMap
+    - core/Namespace
+    - scheduling.k8s.io/PriorityClass
+    objectNames:
+    - kubevirt
+    - kubevirt-cluster-critical
+    - kubevirts.kubevirt.io
+    - ssa-state-platform-root-initial-kubevirt-foundation
+    allowClusterScoped: true
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:0d03821cd8727624cbee2983e29c46517394a4e03c4e1eefdbe0a6d6c3a8fa7c
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
+    manualRollbackKinds:
+    - CustomResourceDefinition
+    - Namespace
+    - PriorityClass
