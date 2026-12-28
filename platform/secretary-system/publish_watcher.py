@@ -36,7 +36,7 @@ def render():
         env=[dict(name='DOCKER_CONFIG', value='/registry')],
         securityContext=dict(readOnlyRootFilesystem=True, allowPrivilegeEscalation=False,
                              capabilities=dict(drop=['ALL'])),
-        resources=dict(requests=dict(cpu='50m',memory='64Mi'),limits=dict(cpu='1',memory='512Mi')),
+        resources=dict(requests=dict(cpu='50m',memory='64Mi'),limits=dict(cpu='400m',memory='512Mi')),
         volumeMounts=[dict(name=n,mountPath='/'+n,readOnly=True) for n in ('layer','registry')])
     pod = dict(automountServiceAccountToken=False, restartPolicy='Never',
         nodeSelector={'kubernetes.io/hostname':'r640','kubernetes.io/arch':'amd64'},
