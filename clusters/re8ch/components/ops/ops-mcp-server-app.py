@@ -144,7 +144,7 @@ PLATFORM_NAMESPACE_DOMAINS = {
 def namespace_config_authority(name, labels):
     """Return the controller that owns namespace configuration.
 
-    Static platform namespaces are Git/Flux desired state. Tenant namespaces
+    Static platform namespaces are GitHub Cloud SSA desired state. Tenant namespaces
     are intentionally materialized by tenant-control-controller and must not be
     counted as GitOps drift. Other controller-owned namespaces can opt in with
     the generic managed-by label; everything else remains visible as
@@ -217,30 +217,6 @@ RESOURCE_PATHS = {
     "podmetrics": "/apis/metrics.k8s.io/v1beta1/namespaces/%s/pods",
 }
 
-# Explicit cluster-control reads for the platform observe profile. These aliases
-# avoid accepting an arbitrary API path from the caller while still exposing the
-# Flux reconciliation state needed for GitHub-first operations.
-FLUX_NAMESPACES = (
-    "flux-system",
-    "flux-agent-system",
-    "flux-identity-system",
-    "flux-observability-system",
-    "flux-network-system",
-)
-PLATFORM_RESOURCE_PATHS = {
-    "fluxdeployments": "/apis/apps/v1/namespaces/%s/deployments",
-    "fluxgitrepositories": "/apis/source.toolkit.fluxcd.io/v1/namespaces/%s/gitrepositories",
-    "fluxocirepositories": "/apis/source.toolkit.fluxcd.io/v1/namespaces/%s/ocirepositories",
-    "fluxhelmrepositories": "/apis/source.toolkit.fluxcd.io/v1/namespaces/%s/helmrepositories",
-    "fluxhelmcharts": "/apis/source.toolkit.fluxcd.io/v1/namespaces/%s/helmcharts",
-    "fluxkustomizations": "/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/%s/kustomizations",
-    "fluxhelmreleases": "/apis/helm.toolkit.fluxcd.io/v2/namespaces/%s/helmreleases",
-    "fluxevents": "/api/v1/namespaces/%s/events",
-    "fluxreceivers": "/apis/notification.toolkit.fluxcd.io/v1/namespaces/%s/receivers",
-    "fluxproviders": "/apis/notification.toolkit.fluxcd.io/v1beta3/namespaces/%s/providers",
-    "fluxalerts": "/apis/notification.toolkit.fluxcd.io/v1beta3/namespaces/%s/alerts",
-}
-
 RESOURCE_KINDS = {
     "pods": "Pod",
     "services": "Service",
@@ -261,12 +237,6 @@ RESOURCE_KINDS = {
     "podmetrics": "PodMetrics",
     "nodes": "Node",
     "nodemetrics": "NodeMetrics",
-    "fluxdeployments": "Deployment",
-    "fluxgitrepositories": "GitRepository",
-    "fluxkustomizations": "Kustomization",
-    "fluxreceivers": "Receiver",
-    "fluxproviders": "Provider",
-    "fluxalerts": "Alert",
 }
 
 GUIDE = """Ops MCP for re8ch/qwen
@@ -1237,19 +1207,12 @@ ALTER ROLE re8ch_billing_migrator IN DATABASE re8ch_billing
                 pass
 
 def resource_path(kind, namespace=None):
+    if namespace is not None:
+        raise ValueError("namespace override is not supported")
     if kind == "nodes":
         return "/api/v1/nodes"
     if kind == "nodemetrics":
         return "/apis/metrics.k8s.io/v1beta1/nodes"
-    if kind in PLATFORM_RESOURCE_PATHS:
-        if OPS_TOOL_PROFILE not in ("observe", "admin"):
-            raise PermissionError("Flux control-plane reads require the platform observe profile")
-        namespace = namespace or "flux-system"
-        if namespace not in FLUX_NAMESPACES:
-            raise ValueError("unsupported Flux namespace: %s" % namespace)
-        return PLATFORM_RESOURCE_PATHS[kind] % namespace
-    if namespace is not None:
-        raise ValueError("namespace is accepted only for fixed Flux resource kinds")
     if kind not in RESOURCE_PATHS:
         raise ValueError("unsupported kind: %s" % kind)
     return RESOURCE_PATHS[kind] % current_namespace()
@@ -1303,135 +1266,15 @@ def simplify_resource(item, default_kind=None):
         out["message"] = item.get("message")
         out["type"] = item.get("type")
         out["lastTimestamp"] = item.get("lastTimestamp") or item.get("eventTime")
-    elif kind in ("GitRepository", "OCIRepository", "HelmRepository", "HelmChart", "Kustomization", "HelmRelease", "Receiver", "Provider", "Alert"):
-        out["suspended"] = bool(spec.get("suspend", False))
-        out["conditions"] = [
-            {key: condition.get(key) for key in ("type", "status", "reason", "message")}
-            for condition in status.get("conditions", [])
-        ]
-        if kind in ("GitRepository", "OCIRepository", "HelmRepository", "HelmChart"):
-            out["url"] = spec.get("url")
-            out["revision"] = status.get("artifact", {}).get("revision")
-            out["artifactDigest"] = status.get("artifact", {}).get("digest")
-        elif kind == "Kustomization":
-            out["lastAppliedRevision"] = status.get("lastAppliedRevision")
-            out["sourceRef"] = spec.get("sourceRef")
-        elif kind == "HelmRelease":
-            out["lastAppliedRevision"] = status.get("lastAppliedRevision")
-            out["lastAttemptedRevision"] = status.get("lastAttemptedRevision")
-        elif kind == "Receiver":
-            out["webhookPath"] = status.get("webhookPath")
-            out["receiverType"] = spec.get("type")
-        elif kind == "Provider":
-            out["providerType"] = spec.get("type")
-            out["address"] = spec.get("address")
-        elif kind == "Alert":
-            out["providerRef"] = spec.get("providerRef")
     else:
         out["status"] = status if status else None
     return out
 
 def list_resources(kind, namespace=None):
-    if namespace == "all":
-        if kind not in PLATFORM_RESOURCE_PATHS:
-            raise ValueError("namespace=all is accepted only for fixed Flux resource kinds")
-        namespaces = FLUX_NAMESPACES
-    else:
-        namespaces = (namespace,)
-    items = []
-    for selected_namespace in namespaces:
-        doc = kube_request("GET", resource_path(kind, selected_namespace))
-        items.extend(doc.get("items", []))
+    items = kube_request("GET", resource_path(kind, namespace)).get("items", [])
     default_kind = RESOURCE_KINDS.get(kind)
-    selected = "all" if namespace == "all" else (namespace or ("flux-system" if kind in PLATFORM_RESOURCE_PATHS else current_namespace()))
-    return {"kind": kind, "tenant": current_tenant(), "namespace": selected, "count": len(items), "items": [simplify_resource(x, default_kind) for x in items]}
+    return {"kind": kind, "tenant": current_tenant(), "namespace": current_namespace(), "count": len(items), "items": [simplify_resource(x, default_kind) for x in items]}
 
-FLUX_AUTHORITY_DOMAINS = {
-    "flux-agent-system": "agent-runtime",
-    "flux-identity-system": "identity-access",
-    "flux-observability-system": "observability-metering",
-    "flux-network-system": "networking",
-}
-
-def _condition(status, condition_type):
-    return next((item for item in status.get("conditions", []) if item.get("type") == condition_type), {})
-
-def platform_flux_status():
-    """Return an authority-aware, sanitized Flux control-plane snapshot."""
-    if OPS_TOOL_PROFILE not in ("observe", "admin"):
-        raise PermissionError("Flux control-plane reads require the platform observe profile")
-    observed_at = datetime.now(timezone.utc).isoformat()
-    resources = []
-    helm_owners = {}
-    kinds = (
-        ("fluxgitrepositories", "GitRepository"),
-        ("fluxocirepositories", "OCIRepository"),
-        ("fluxkustomizations", "Kustomization"),
-        ("fluxhelmreleases", "HelmRelease"),
-    )
-    for namespace in FLUX_NAMESPACES:
-        for resource_kind, default_kind in kinds:
-            for item in kube_request("GET", resource_path(resource_kind, namespace)).get("items", []):
-                metadata = item.get("metadata", {})
-                spec = item.get("spec", {})
-                status = item.get("status", {})
-                ready = _condition(status, "Ready")
-                reconciling = _condition(status, "Reconciling")
-                stalled = _condition(status, "Stalled")
-                suspended = bool(spec.get("suspend", False))
-                authoritative = namespace in FLUX_AUTHORITY_DOMAINS or namespace == "flux-system"
-                owner_state = "authoritative" if authoritative else "rollback-only"
-                if suspended:
-                    owner_state = "migration-frozen"
-                row = {
-                    "domain": FLUX_AUTHORITY_DOMAINS.get(namespace, "platform-bootstrap"),
-                    "kind": item.get("kind") or default_kind,
-                    "namespace": namespace,
-                    "name": metadata.get("name"),
-                    "ownerState": owner_state,
-                    "ready": ready.get("status") == "True",
-                    "reconciling": reconciling.get("status") == "True",
-                    "stalled": stalled.get("status") == "True",
-                    "observedGeneration": status.get("observedGeneration"),
-                    "generation": metadata.get("generation"),
-                    "revision": status.get("lastAppliedRevision") or status.get("artifact", {}).get("revision"),
-                    "freshness": "current" if status.get("observedGeneration") in (None, metadata.get("generation")) else "stale",
-                    "rootCause": ready.get("message") if ready.get("status") == "False" else stalled.get("message"),
-                }
-                resources.append(row)
-                if row["kind"] == "HelmRelease" and not suspended:
-                    key = (
-                        spec.get("storageNamespace") or namespace,
-                        spec.get("releaseName") or metadata.get("name"),
-                        spec.get("targetNamespace") or namespace,
-                    )
-                    helm_owners.setdefault(key, []).append(row)
-    conflicts = []
-    for key, owners in helm_owners.items():
-        if len(owners) < 2:
-            continue
-        for owner in owners:
-            owner["ownerState"] = "conflict"
-        conflicts.append({
-            "storageNamespace": key[0], "releaseName": key[1], "targetNamespace": key[2],
-            "owners": [{"namespace": item["namespace"], "name": item["name"]} for item in owners],
-        })
-    active = [item for item in resources if item["ownerState"] not in ("migration-frozen", "rollback-only")]
-    return {
-        "apiVersion": "status.platform.re8ch.com/v1",
-        "observedAt": observed_at,
-        "source": "flux-standard-conditions",
-        "summary": {
-            "authoritative": len(active),
-            "ready": sum(1 for item in active if item["ready"]),
-            "failed": sum(1 for item in active if not item["ready"] and not item["reconciling"]),
-            "reconciling": sum(1 for item in active if item["reconciling"]),
-            "frozen": sum(1 for item in resources if item["ownerState"] == "migration-frozen"),
-            "ownershipConflicts": len(conflicts),
-        },
-        "conflicts": conflicts,
-        "resources": resources,
-    }
 
 def _platform_service_status(name, url):
     request = urllib.request.Request(url, headers={"User-Agent": "re8ch-platform-status/1.0"})
@@ -4764,7 +4607,7 @@ def mcp_tools(include_admin=False):
         {"name": "get_usage_guide", "description": "Return the Ops usage guide.", "inputSchema": schema()},
         {"name": "get_tenant_context", "description": "Return the authenticated tenant endpoints and safety boundaries.", "inputSchema": schema()},
         {"name": "get_kubeconfig", "description": "Return the authenticated tenant operator kubeconfig for CLI automation.", "inputSchema": schema()},
-        {"name": "list_k8s_resources", "description": "List tenant Kubernetes resources or read-only nodes. Platform observe also accepts sanitized Flux resources in the main and four autonomous Flux namespaces; pass namespace=all to aggregate them.", "inputSchema": schema({"kind": {"type": "string", "default": "pods"}, "namespace": {"type": "string", "enum": list(FLUX_NAMESPACES) + ["all"]}})},
+        {"name": "list_k8s_resources", "description": "List tenant Kubernetes resources or read-only nodes.", "inputSchema": schema({"kind": {"type": "string", "default": "pods"}})},
         {"name": "restart_deployment", "description": "Restart one Deployment in the authenticated tenant namespace.", "inputSchema": schema({"deployment": {"type": "string"}}, ["deployment"])},
         {"name": "get_registry_info", "description": "Return Harbor registry information for authenticated tenant images.", "inputSchema": schema()},
         {"name": "get_tenant_resource_catalog", "description": "Return the tenant resource name catalog. Normal token returns this tenant; admin token can pass allTenants=true.", "inputSchema": schema({"allTenants": {"type": "boolean", "default": False}})},
@@ -5161,9 +5004,6 @@ class Handler(BaseHTTPRequestHandler):
             elif parsed.path == "/api/metrics/summary":
                 if self.require_auth():
                     self.send_json(get_tenant_metrics_summary())
-            elif parsed.path == "/api/platform/status/v1/flux":
-                if self.require_auth():
-                    self.send_json(platform_flux_status())
             elif parsed.path == "/api/platform/status/v1/public-edge":
                 if self.require_auth():
                     self.send_json(_platform_service_status("public-edge-manager", PUBLIC_EDGE_STATUS_URL))

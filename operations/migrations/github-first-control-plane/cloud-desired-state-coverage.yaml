@@ -22,7 +22,6 @@ spec:
         - clusters/re8ch
       evidence:
         yamlFiles: 545
-        fluxKustomizations: 75
         helmReleases: 21
         ociRepositories: 32
         helmRepositories: 10

@@ -56,6 +56,8 @@ ALLOWED_CALLERS = {"admin", "tenant"}
 CLAIM_MUTATION_LOCK = threading.Lock()
 INVOCATION_ISSUER = None
 LOG = logging.getLogger("tenant-control-controller")
+# Platform-owned namespaces are reconciled only under the chart's explicit RoleBindings.
+PROVISIONER_BINDINGS = json.loads(os.environ.get("PROVISIONER_BINDINGS", "{}"))
 RESERVED_NAMESPACES = {"default", "kube-system", "kube-public", "kube-node-lease", "flux-system", "tenant-infrastructure", "toolhive-system"}
 TENANT_NAME_RE = re.compile(r"^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$")
 PERSONAL_RUNTIME_CLASS = "personal-standard"
@@ -303,12 +305,11 @@ def resolve(issuer, subject_hash, groups=None, caller="tenant", requested_tenant
     if role not in ROLE_ORDER:
         raise PermissionError("identity binding has an invalid role")
     policy = tenant.get("spec", {}).get("namespacePolicy", {})
-    default_namespace = policy.get("defaultNamespace") or tenant.get("spec", {}).get("runtimeNamespaceRef") or selected
+    default_namespace = policy.get("defaultNamespace") or selected
     return {
         "tenantRef": selected,
         "role": role,
         "defaultNamespace": default_namespace,
-        "runtimeNamespaceRef": default_namespace,
     }
 
 
@@ -371,10 +372,10 @@ def resolve_supabase_membership(access_token, requested_tenant):
             LOG.warning("Personal namespace declaration pending for %s: %s", requested_tenant, exc)
     tenant = tenant_definition_from(tenants, requested_tenant)
     policy = tenant.get("spec", {}).get("namespacePolicy", {})
-    namespace = policy.get("defaultNamespace") or tenant.get("spec", {}).get("runtimeNamespaceRef") or runtime_ref
+    namespace = policy.get("defaultNamespace") or runtime_ref
     spec = tenant.get("spec", {})
     return {"tenantRef": requested_tenant, "runtimeTenantRef": runtime_ref,
-            "role": selected["tenant_role"], "defaultNamespace": namespace, "runtimeNamespaceRef": namespace,
+            "role": selected["tenant_role"], "defaultNamespace": namespace,
             "hostingMode": spec.get("hostingMode", "platform-managed"),
             "byocAllowed": bool(spec.get("byocAllowed", False)),
             "nativeAccess": bool(spec.get("nativeAccess", True))}
@@ -469,7 +470,7 @@ def ensure_personal_namespace(owner_ref):
 
 def runtime_namespace(tenant_ref):
     spec = tenant_definition(tenant_ref).get("spec", {})
-    value = spec.get("namespacePolicy", {}).get("defaultNamespace") or spec.get("runtimeNamespaceRef")
+    value = spec.get("namespacePolicy", {}).get("defaultNamespace")
     if value:
         return value
     raise PermissionError("active tenant runtime namespace is unavailable")
@@ -479,7 +480,7 @@ def namespace_policy(tenant_ref):
     spec = tenant_definition(tenant_ref).get("spec", {})
     policy = spec.get("namespacePolicy") or {}
     return {
-        "defaultNamespace": policy.get("defaultNamespace") or spec.get("runtimeNamespaceRef"),
+        "defaultNamespace": policy.get("defaultNamespace"),
         "allowedPrefixes": policy.get("allowedPrefixes") or [tenant_ref + "-"],
         "maxNamespaces": int(policy.get("maxNamespaces", 20)),
         "allowCreate": bool(policy.get("allowCreate", False)),
@@ -1275,9 +1276,7 @@ def reconcile_loop():
                 if tenant.get("status", {}).get("observedGeneration") != status["observedGeneration"] or tenant.get("status", {}).get("managedNamespaces") != managed:
                     kube().patch_status("tenants", tenant_ref, status)
                 claim_namespaces = set(managed)
-                legacy = tenant.get("spec", {}).get("runtimeNamespaceRef")
-                if legacy:
-                    claim_namespaces.add(legacy)
+                claim_namespaces.update(PROVISIONER_BINDINGS.get(tenant_ref, []))
                 for namespace in claim_namespaces:
                     for claim in kube().list("tenantresourceclaims", namespace):
                         try:
@@ -1442,9 +1441,8 @@ class Handler(BaseHTTPRequestHandler):
                     items.append({
                         "tenantRef": meta.get("name"), "displayName": spec.get("displayName"),
                         "visibility": spec.get("visibility", "Private"), "state": spec.get("lifecycle"),
-                        "defaultNamespace": (spec.get("namespacePolicy") or {}).get("defaultNamespace") or spec.get("runtimeNamespaceRef"),
+                        "defaultNamespace": (spec.get("namespacePolicy") or {}).get("defaultNamespace"),
                         "managedNamespaces": status.get("managedNamespaces", []),
-                        "runtimeNamespaceRef": spec.get("runtimeNamespaceRef"),
                         "ready": bool(ready and ready.get("status") == "True"),
                         "observedGeneration": status.get("observedGeneration"),
                     })

@@ -498,7 +498,7 @@ def test_claim_reads_return_empty_only_when_runtime_namespace_is_absent(monkeypa
 
 def test_identity_resolves_only_one_active_tenant(monkeypatch):
     monkeypatch.setattr(controller, "KUBE", FakeKube([binding("acme")], [tenant("acme")]))
-    assert controller.resolve("https://dex.service.re8ch.com/", "sha256:" + "a" * 64) == {"tenantRef": "acme", "role": "viewer", "defaultNamespace": "acme", "runtimeNamespaceRef": "acme"}
+    assert controller.resolve("https://dex.service.re8ch.com/", "sha256:" + "a" * 64) == {"tenantRef": "acme", "role": "viewer", "defaultNamespace": "acme"}
 
 
 def test_group_identity_resolves_highest_role_for_one_tenant(monkeypatch):
@@ -508,7 +508,7 @@ def test_group_identity_resolves_highest_role_for_one_tenant(monkeypatch):
     ]
     monkeypatch.setattr(controller, "KUBE", FakeKube(bindings, [tenant("artchais")]))
     result = controller.resolve("https://dex.service.re8ch.com", "", ["Artchais:tenant-viewers", "Artchais:tenant-operators"])
-    assert result == {"tenantRef": "artchais", "role": "operator", "defaultNamespace": "artchais", "runtimeNamespaceRef": "artchais"}
+    assert result == {"tenantRef": "artchais", "role": "operator", "defaultNamespace": "artchais"}
 
 
 def test_tenant_publication_excludes_admin_binding(monkeypatch):
@@ -535,13 +535,11 @@ def test_admin_identity_projects_to_re8ch_operator_in_tenant_publication(monkeyp
         "tenantRef": "re8ch",
         "role": "operator",
         "defaultNamespace": "re8ch",
-        "runtimeNamespaceRef": "re8ch",
     }
     assert controller.resolve("https://dex.service.re8ch.com", "", groups, caller="admin") == {
         "tenantRef": "admin",
         "role": "admin",
         "defaultNamespace": "admin",
-        "runtimeNamespaceRef": "admin",
     }
 
 
@@ -749,7 +747,6 @@ def test_explicit_subject_binding_overrides_group_membership_in_another_tenant(m
         "tenantRef": "re8ch",
         "role": "operator",
         "defaultNamespace": "re8ch",
-        "runtimeNamespaceRef": "re8ch",
     }
 
 

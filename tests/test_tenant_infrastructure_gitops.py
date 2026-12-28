@@ -529,7 +529,7 @@ def test_tenancy_crds_are_structural_and_status_enabled():
         assert version["schema"]["openAPIV3Schema"]["type"] == "object"
     tenant = next(item for item in docs if item["metadata"]["name"] == "tenants.tenancy.re8ch.com")
     tenant_spec = tenant["spec"]["versions"][0]["schema"]["openAPIV3Schema"]["properties"]["spec"]
-    assert "runtimeNamespaceRef" not in tenant_spec["required"]
+    assert not {"runtimeNamespaceRef", "businessNamespaces"} & tenant_spec["properties"].keys()
     identity = next(item for item in docs if item["metadata"]["name"].startswith("tenantidentitybindings."))
     validations = identity["spec"]["versions"][0]["schema"]["openAPIV3Schema"]["x-kubernetes-validations"]
     rules = " ".join(item["rule"] for item in validations)
@@ -545,7 +545,7 @@ def test_artchais_github_team_bindings_have_explicit_roles():
     tenant = next(item for item in docs if item["kind"] == "Tenant" and item["apiVersion"].startswith("tenancy.re8ch.com/") and item["metadata"]["name"] == "artchais")
     bindings = [item for item in docs if item["kind"] == "TenantIdentityBinding" and item["spec"]["tenantRef"] == "artchais"]
     assert tenant["metadata"]["name"] == "artchais"
-    assert tenant["spec"]["runtimeNamespaceRef"] == "artchais"
+    assert tenant["spec"]["namespacePolicy"]["defaultNamespace"] == "artchais-default"
     assert tenant["spec"]["imagePullSecretRef"] == "harbor-functions-shared-pull"
     assert {(item["spec"]["group"], item["spec"]["role"]) for item in bindings} == {
         ("Artchais:tenant-admins", "admin"),
@@ -684,18 +684,30 @@ def test_tenant_bootstrap_binds_controller_only_inside_runtime_namespace():
     assert "kind: ClusterRole\n  name: tenant-resource-provisioner" in script
 
 
+def test_production_provisioner_bindings_are_separate_from_tenant_defaults():
+    values = documents(ROOT / "platform/birfucate-metering/release.yaml")[0]["spec"]["values"]
+    docs = tenant_chart_documents(extra_values=values)
+    bindings = {
+        item["metadata"]["labels"]["tenancy.re8ch.com/tenant"]: item["metadata"]["namespace"]
+        for item in docs
+        if item["kind"] == "RoleBinding" and item["metadata"]["name"] == "tenant-resource-provisioner"
+    }
+    assert bindings == {"admin": "tenant-infrastructure", "artchais": "artchais", "re8ch": "ledger"}
+    for item in docs:
+        if item["kind"] == "Tenant":
+            assert not {"runtimeNamespaceRef", "businessNamespaces"} & item["spec"].keys()
+
+
 def test_chart_binds_controller_in_every_declared_runtime_namespace():
     docs = tenant_chart_documents()
-    tenants = {
-        item["metadata"]["name"]: item["spec"]["runtimeNamespaceRef"]
-        for item in docs
-        if item["kind"] == "Tenant" and item["apiVersion"].startswith("tenancy.") and item["spec"].get("runtimeNamespaceRef")
-        and item["spec"]["runtimeNamespaceRef"] not in next(
-            tenant["namespacePolicy"]["bootstrapNamespaces"]
-            for tenant in documents(ROOT / "clusters/re8ch/charts/birfucate-metering/values.yaml")[0]["tenantPlatform"]["tenants"]
-            if tenant["name"] == item["metadata"]["name"]
-        )
-    }
+    tenants = {"admin": "tenant-infrastructure", "artchais": "artchais"}
+    deployment = next(item for item in docs if item["kind"] == "Deployment" and item["metadata"]["name"] == "tenant-control-controller")
+    env = deployment["spec"]["template"]["spec"]["containers"][0]["env"]
+    actual = json.loads(next(item["value"] for item in env if item["name"] == "PROVISIONER_BINDINGS"))
+    assert actual == {tenant: [namespace] for tenant, namespace in tenants.items()}
+    for item in docs:
+        if item["kind"] == "Tenant":
+            assert not {"runtimeNamespaceRef", "businessNamespaces"} & item["spec"].keys()
     bindings = {
         item["metadata"]["namespace"]: item
         for item in docs
