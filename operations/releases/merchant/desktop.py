@@ -20,7 +20,7 @@ rm -f headed/SingletonLock headed/SingletonCookie headed/SingletonSocket
 """
 
 
-RELAY_PORTS = {"meta": 18081, "youtube": 18082, "instagram": 18083, "tiktok": 18084}
+RELAY_PORTS = {"meta": 18081, "youtube": 18082, "instagram": 18083, "tiktok": 18084, "metricool": 18085}
 
 
 def render(platform, account, browser, controller, *, canary=False):

@@ -1,4 +1,4 @@
-"""Tenant resources for the four-port, destination-restricted CONNECT relay."""
+"""Tenant resources for the destination-restricted CONNECT relay."""
 import re
 from .desktop import RELAY_PORTS
 
