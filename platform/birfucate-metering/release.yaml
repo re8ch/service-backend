@@ -62,7 +62,7 @@ spec:
         nodeNames: [r640]
       tolerations:
         - {operator: Exists}
-      image: registry.re8ch.com/image/re8ch-ai-operations@sha256:93fb60757de8f79ed503c46751d7a1074ec5688853b1c787e3cb1682265d6248
+      image: registry.re8ch.com/image/re8ch-ai-operations@sha256:8eda41ac432a7bfe18b0063f5a0ff5ebf87d603edae5a24e903afc40c040af0e
       tenantAPI:
         # Public ownership proof for the existing OpenAI Re8ch draft (not a credential).
         openAIAppsChallengeToken: "6n3O48vy3O89euYVrri4aHJMeUJ_vkofxLpzxv-6TTE"
@@ -90,7 +90,7 @@ spec:
           credentialKey: TENANT_CLAIM_SERVICE_TOKEN
       provider:
         enabled: true
-        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:93fb60757de8f79ed503c46751d7a1074ec5688853b1c787e3cb1682265d6248
+        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:8eda41ac432a7bfe18b0063f5a0ff5ebf87d603edae5a24e903afc40c040af0e
         githubEnterpriseGovernance:
           enabled: true
         databaseBindings:
