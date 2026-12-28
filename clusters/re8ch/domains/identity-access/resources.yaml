@@ -6970,7 +6970,7 @@ spec:
               name: secretary-email
         - name: SECRETARY_ACK_TIMEOUT_SECONDS
           value: "900"
-        image: registry.re8ch.com/secretary-system/secretary-system@sha256:7101b40a67eac49a6d4cc0045660dd457d42887c5f6491c788ef136adebfd3fb
+        image: registry.re8ch.com/secretary-system/secretary-system@sha256:e8ae4dadd49ba6221a94aab50dfddbee0e39f28e6b31aff141c1f07de310d855
         livenessProbe:
           httpGet:
             path: /healthz
@@ -7072,8 +7072,10 @@ spec:
               key: recipient-id
               name: secretary-email
         - name: SECRETARY_PUBLIC_PROBES_JSON
-          value: '[{"name":"harbor","url":"https://registry.re8ch.com/api/v2.0/health","severity":"high","failure_threshold":3},{"name":"stalwart-jmap","url":"https://id.re8ch.com/.well-known/jmap","severity":"high","failure_threshold":3}]'
-        image: registry.re8ch.com/secretary-system/secretary-system@sha256:3951e606ef844da2b2f4012185697f4638e3b18d5fe22ca8a1304e0c044a904c
+          value: '[{"name":"harbor","url":"https://registry.re8ch.com/api/v2.0/health","severity":"high","failure_threshold":3,"contract":"registry"},{"name":"stalwart-jmap","url":"https://id.re8ch.com/.well-known/jmap","severity":"high","failure_threshold":3},{"name":"openid","contract":"openid","url":"https://db-rw.re8ch.com/auth/v1/.well-known/openid-configuration"},{"name":"alerts","contract":"alerts","url":"https://srn.observer/api/siren/views/alerts?range=1h"},{"name":"triage","contract":"triage","url":"https://srn.observer/api/siren/views/triage?range=24h"}]'
+        - name: SECRETARY_ALERTMANAGER_HEADLESS
+          value: vmalertmanager-re8ch-alertmanager.observability-system.svc
+        image: registry.re8ch.com/secretary-system/secretary-system@sha256:e8ae4dadd49ba6221a94aab50dfddbee0e39f28e6b31aff141c1f07de310d855
         name: watcher
         resources:
           limits:
