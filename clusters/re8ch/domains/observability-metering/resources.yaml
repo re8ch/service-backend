@@ -3690,10 +3690,6 @@ spec:
     serviceMonitor:
       enabled: false
     tenantPlatform:
-      provisionerBindings:
-        admin: [tenant-infrastructure]
-        artchais: [artchais]
-        re8ch: [ledger]
       enabled: true
       image: registry.re8ch.com/image/re8ch-ai-operations@sha256:93fb60757de8f79ed503c46751d7a1074ec5688853b1c787e3cb1682265d6248
       invocationCredentials:
@@ -3721,6 +3717,13 @@ spec:
         githubEnterpriseGovernance:
           enabled: true
         image: registry.re8ch.com/image/re8ch-ai-operations@sha256:93fb60757de8f79ed503c46751d7a1074ec5688853b1c787e3cb1682265d6248
+      provisionerBindings:
+        admin:
+        - tenant-infrastructure
+        artchais:
+        - artchais
+        re8ch:
+        - ledger
       state:
         size: 1Gi
         storageClassName: rbd-r640
