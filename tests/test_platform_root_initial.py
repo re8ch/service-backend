@@ -392,7 +392,6 @@ def test_customer_migration_grant_is_bounded(monkeypatch, profile, names):
     ('initial-eighti-install-access', 'supabase-pg-re8ch', ['billing-eighti-install-v1']),
     ('initial-eighti-inbox-v1-access', 'supabase-pg-re8ch', ['billing-eighti-inbox-v1']),
     ('initial-eighti-peer-v1-access', 'supabase-pg-re8ch', ['billing-eighti-peer-v1']),
-    ('initial-eighti-maildiag-v1-access', 'supabase-pg-re8ch', ['billing-eighti-maildiag-v1']),
     ('initial-eighti-install-v2-access', 'supabase-pg-re8ch', ['billing-eighti-install-v2']),
     ('initial-billing-provider-access', 'supabase-pg-re8ch', ['billing-catalog-provider-v1', 'billing-eighti-meta-v1']),
 ])
@@ -405,7 +404,7 @@ def test_migration_grant_is_bounded(monkeypatch, profile, namespace, resource_na
         'name': 're8ch:release-executor:identity-access'}]
     assert docs['RoleBinding']['roleRef']['name'] == docs['Role']['metadata']['name']
     assert docs['Role']['rules'] == [
-        {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch', 'create'] if profile in {'initial-eighti-inbox-v1-access','initial-eighti-peer-v1-access','initial-eighti-maildiag-v1-access','initial-eighti-install-v2-access','initial-eighti-install-access','initial-eighti-publish-access','initial-catalog-approval-access','initial-catalog-invocation-access','initial-catalog-native-mcp-access','initial-eighti-catalog-supplier-access','initial-eighti-openapi-access','initial-eighti-metered-access','initial-eighti-resolver-access','initial-harbor-dispatch-access','initial-harbor-session-access','initial-harbor-review-access','initial-harbor-membership-access'} else ['get', 'patch'],
+        {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch', 'create'] if profile in {'initial-eighti-inbox-v1-access','initial-eighti-peer-v1-access','initial-eighti-install-v2-access','initial-eighti-install-access','initial-eighti-publish-access','initial-catalog-approval-access','initial-catalog-invocation-access','initial-catalog-native-mcp-access','initial-eighti-catalog-supplier-access','initial-eighti-openapi-access','initial-eighti-metered-access','initial-eighti-resolver-access','initial-harbor-dispatch-access','initial-harbor-session-access','initial-harbor-review-access','initial-harbor-membership-access'} else ['get', 'patch'],
          'resourceNames': resource_names}
         for group, resource in [('', 'configmaps'), ('batch', 'jobs')]]
     assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
@@ -1449,6 +1448,18 @@ def test_merchant_quota_only_transfers_the_reviewed_penrose_rules():
 
 def test_mailcheck_publisher_is_retired(monkeypatch):
     profile = 'initial-eighti-mailcheck-v1-access'
+    docs = {d['kind']: d for d in initial.objects(profile)}
+    assert docs['Role']['rules'] == []
+    assert docs['RoleBinding']['subjects'] == []
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
+    docs['RoleBinding']['subjects'].append(dict(kind='Group', name='unexpected'))
+    monkeypatch.setattr(initial.yaml, 'safe_load_all', lambda _: [docs['Role'], docs['RoleBinding']])
+    with pytest.raises(ValueError, match='approved scope'):
+        initial.objects(profile)
+
+
+def test_maildiag_publisher_is_retired(monkeypatch):
+    profile = 'initial-eighti-maildiag-v1-access'
     docs = {d['kind']: d for d in initial.objects(profile)}
     assert docs['Role']['rules'] == []
     assert docs['RoleBinding']['subjects'] == []
