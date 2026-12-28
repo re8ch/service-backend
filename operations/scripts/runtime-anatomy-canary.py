@@ -83,8 +83,6 @@ def main():
     evidence = {"schemaVersion": 1, "run": run, "namespace": NAMESPACE, "startedAt": int(time.time()), "checks": {}}
     install_failure_evidence(evidence, args.evidence)
 
-    wait_exists("flux-system", "helmrelease", "runtime-anatomy", args.preflight_timeout)
-    kubectl("-n", "flux-system", "wait", "--for=condition=Ready", "helmrelease/runtime-anatomy", f"--timeout={args.preflight_timeout}s")
     wait_exists("runtime-anatomy", "configmap", "runtime-anatomy-runtime-anatomy-scope", args.preflight_timeout)
     kubectl("-n", "runtime-anatomy", "rollout", "status", "deployment/runtime-anatomy-runtime-anatomy-controller", "--timeout=180s")
     discovered = [line.split(".")[0] for line in kubectl("api-resources", "--api-group=anatomy.re8ch.com", "-o", "name").splitlines()]

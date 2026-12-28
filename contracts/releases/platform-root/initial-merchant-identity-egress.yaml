@@ -1,0 +1,43 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-merchant-identity-egress
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: re8ch-default
+  source:
+    renderer: kustomize
+    revision: sha256:317d6ff40d3bc03371133071720424d30197799812931edd30a6f6943f6f0949
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/merchant-identity-egress.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-merchant-identity-egress
+    resources:
+    - cilium.io/CiliumNetworkPolicy
+    - core/ConfigMap
+    objectNames:
+    - merchant-identity-egress
+    - ssa-state-platform-root-initial-merchant-identity-egress
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:bece7df5e9dc08058d9877f47c4ec01d69a62bf8901e1f012a7e8e7dc986391c
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

@@ -1,0 +1,64 @@
+name: Product alignment cloud probe
+on: workflow_dispatch
+permissions: {}
+concurrency: product-alignment-probe
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - product: pillars-infra
+            channel: agtch_6b2fd7b6697c8191bc0ed62d808292b1
+            agent: agt_6b2fd6709708819189e3431733e3b2e9
+          - product: strata-silica
+            channel: agtch_6b2fd7b630d88191bfe6e65185505b96
+            agent: agt_6b2fd6708f388191aff417bbf89d789f
+    steps:
+      - name: Verify identity and terminal status without reading agent content
+        env:
+          TOKEN: ${{ secrets.RE8CH_WORKSPACE_AGENT_TOKEN }}
+          PRODUCT: ${{ matrix.product }}
+          CHANNEL: ${{ matrix.channel }}
+          AGENT: ${{ matrix.agent }}
+        shell: python
+        run: |
+          import json, os, re, time, http.client
+          env = os.environ
+          if not env['TOKEN']:
+              raise SystemExit('Missing workspace agent credential')
+          def call(path, data=None):
+              conn = http.client.HTTPSConnection('api.chatgpt.com', timeout=20)
+              headers = {'Authorization': 'Bearer ' + env['TOKEN'],
+                         'OpenAI-Beta': 'workspace_agent_runs=v1'}
+              if data:
+                  headers['Content-Type'] = 'application/json'
+                  headers['Idempotency-Key'] = env['PRODUCT'] + '-' + env['GITHUB_RUN_ID']
+              conn.request('POST' if data else 'GET',
+                           '/v1/workspace_agents/' + env['CHANNEL'] + path,
+                           json.dumps(data) if data else None, headers)
+              response = conn.getresponse()
+              if response.status != (202 if data else 200):
+                  raise SystemExit(f'Workspace Agent HTTP {response.status}')
+              return json.load(response)
+          run = call('/trigger', {'input': 'Cloud routing check for ' + env['PRODUCT'] +
+                      '. Reply with your product name only. Do not use tools or change any data.'})
+          rid = run.get('agent_trigger_run_id', '')
+          if not re.fullmatch(r'apirun_[A-Za-z0-9_-]+', rid):
+              raise SystemExit('No valid run receipt')
+          for _ in range(30):
+              time.sleep(8)
+              result = call('/runs/' + rid)
+              if (result.get('id'), result.get('agent_id'), result.get('api_trigger_id')) != (
+                      rid, env['AGENT'], env['CHANNEL']):
+                  raise SystemExit('Unexpected run identity')
+              if result['status'] == 'completed':
+                  print(env['PRODUCT'], 'verified completed')
+                  break
+              if result['status'] == 'failed':
+                  raise SystemExit('Agent run failed')
+          else:
+              raise SystemExit('Run not confirmed completed')

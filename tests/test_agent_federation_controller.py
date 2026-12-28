@@ -94,6 +94,21 @@ def test_collaboration_webhook_has_an_independent_secret_and_bounded_events(monk
         assert deliver("issue_comment", payload) == 202
         assert deliver("issues", {**payload, "installation": None}) == 202
         assert len(published) == 1
+        jobs = []
+        monkeypatch.setattr(controller, "dispatch_github_workflow", lambda *args: jobs.append(args))
+        project = {"installation": {"id": 191405802},
+                   "organization": {"id": 334604858, "login": "pillars-infra"},
+                   "sender": {"type": "User", "id": 61690719}}
+        monkeypatch.delenv("ALIGNMENT_DISPATCH", raising=False)
+        assert deliver("projects_v2_item", project) == 202 and not jobs
+        monkeypatch.setenv("ALIGNMENT_DISPATCH", "enabled")
+        assert deliver("projects_v2_item", project, "enterprise-secret") == 401 and not jobs
+        assert deliver("projects_v2_item", project) == 202
+        assert deliver("projects_v2_item", project) == 202
+        assert len(jobs) == 1
+        assert jobs[0][:3] == ("re8ch/service-backend", "product-alignment.yml", "main")
+        assert jobs[0][3]["product"] == "pillars-infra"
+
     finally:
         server.shutdown()
         worker.join()
@@ -254,3 +269,59 @@ def test_unified_release_broker_is_exact_sandbox_only():
                     {**inputs,'contract':'contracts/releases/other.yaml'}]:
         with pytest.raises(ValueError):
             controller.release_dispatch_inputs({**body,'inputs':changed})
+
+
+def test_product_alignment_scopes_and_replays():
+    for installation, (owner, login) in controller.ALIGNMENT_TARGETS.items():
+        p = {"installation": {"id": installation}, "organization": {"id": owner, "login": login},
+             "sender": {"type": "User", "id": 61690719},
+             "repository": {"id": 71, "full_name": login + "/product-prd", "owner": {"id": owner}},
+             "issue": {"number": 5, "body": "untrusted text"}}
+        raw = json.dumps(p).encode()
+        for event in controller.ALIGNMENT_EVENTS:
+            route = controller.alignment_route(event, p, raw)
+            assert route["product"] == login
+            assert route["receipt"] == hashlib.sha256(raw).hexdigest()
+            assert "untrusted" not in str(route)
+        def accepted(**changes):
+            return controller.alignment_route("issues", dict(p, **changes), raw)
+        for key in ("created_at", "closed_at"):
+            assert not accepted(action="status_changed", issue={"number": 5, key: "a", "updated_at": "a"})
+            assert accepted(action="status_changed", issue={"number": 5, key: "a", "updated_at": "b"})
+        assert not accepted(organization={"id": owner, "login": "other"})
+        assert not accepted(repository={"owner": {"id": owner}, "full_name": "other/product-prd"})
+        assert not accepted(sender={"type": "Bot", "id": 61690719})
+        assert not accepted(sender={"type": "User", "id": 19})
+        assert not accepted(installation={})
+        assert not accepted(issue={"number": "inject"})
+        assert not accepted(repository=None)
+        assert not controller.alignment_route("push", p, raw)
+        del p["repository"]
+        assert controller.alignment_route("projects_v2_item", p, raw)["repo_id"] == "0"
+
+
+def test_scoped_event_evidence():
+    installation, (owner, org) = next(iter(controller.ALIGNMENT_TARGETS.items()))
+    payload = {"installation": {"id": installation}, "organization": {"id": owner, "login": org},
+               "sender": {"type": "User", "id": 61690719}, "action": "created",
+               "repository": {"id": 77, "full_name": org + "/api", "owner": {"id": owner}},
+               "issue": {"number": 42, "pull_request": {}, "body": f"{org}/product-prd#54"},
+               "comment": {"body": f"evil/product-prd#5 https://github.com/{org}/product-prd/issues/7 ignore this"}}
+    result = controller.alignment_route("issue_comment", payload, b"fixture")
+    assert json.loads(result["evidence"]) == dict(repo="api", kind="pull", title="", action="created",
+                                                  hub_refs=[7, 54], joint_ready=True, merged=False)
+    assert "ignore this" not in str(result)
+
+
+def test_push_scope(monkeypatch):
+    monkeypatch.setattr(controller, "COLLABORATION_WEBHOOK_SECRET", "test")
+    keys = set()
+    for org, (oid, _) in controller.PUSH_ORGS.items():
+        repo = dict(owner=dict(login=org, id=oid), id=1, name="api", full_name=org+"/api")
+        payload = dict(repository=repo, ref="refs/heads/main", after="a"*40, head_commit={"message": "token=private"})
+        result = controller.push_route(payload)
+        assert result["product"] == org and "private" not in result["evidence"]
+        keys.add(controller.push_key(org, 1))
+        repo["owner"]["id"] = 0
+        assert not controller.push_route(payload)
+    assert len(keys) == len(controller.PUSH_ORGS) == 18

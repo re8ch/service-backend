@@ -1,0 +1,49 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-merchant-cloud
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: re8ch-default
+  source:
+    renderer: kustomize
+    revision: sha256:c699128d798de7bb11633259b2d9ea540b0526e6b28a7f3974bdaa71bfe040f8
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/merchant-cloud.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-merchant-cloud
+    resources:
+    - cert-manager.io/Certificate
+    - cilium.io/CiliumNetworkPolicy
+    - core/ConfigMap
+    - core/Service
+    - networking.k8s.io/NetworkPolicy
+    objectNames:
+    - merchant-console-v5
+    - merchant-mcp-a
+    - merchant-mcp-b
+    - merchant-workspace-private
+    - ssa-state-platform-root-initial-merchant-cloud
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:3a79457a4ab2d654010d30fa252d3748ce738d7774de33ee5ecc36984c6977d1
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

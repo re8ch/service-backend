@@ -1,0 +1,97 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: steel-trial, namespace: ai-operations}
+spec:
+  podSelector:
+    matchLabels: {app: steel-trial}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: steel-trial, namespace: ai-operations}
+spec:
+  replicas: 2
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: steel-trial}
+  template:
+    metadata:
+      labels: {app: steel-trial}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector: {kubernetes.io/hostname: r640}
+      tolerations:
+      - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+      containers:
+      - name: steel
+        image: ghcr.io/steel-dev/steel-browser-api:latest@sha256:21142907c6f9c4eb671defc9c722ee68e2be48a3490a30f12405f181f61ca0f4
+        securityContext:
+          allowPrivilegeEscalation: false
+        env:
+        - {name: SKIP_FINGERPRINT_INJECTION, value: "true"}
+        - {name: LOG_STORAGE_ENABLED, value: "false"}
+        resources:
+          requests: {cpu: 500m, memory: 1Gi}
+          limits: {cpu: "2", memory: 3Gi}
+        startupProbe:
+          timeoutSeconds: 30
+          periodSeconds: 35
+          failureThreshold: 3
+          initialDelaySeconds: 10
+          exec:
+            command:
+            - node
+            - --input-type=module
+            - -e
+            - |
+              const api = "http://127.0.0.1:3000/v1/sessions";
+              const response = await fetch(api, {
+                method: "POST", headers: {"content-type": "application/json"}, body: "{}",
+              });
+              if (!response.ok) throw Error("session creation: " + response.status);
+              const {id} = await response.json();
+              if (!id) throw Error("missing session id");
+              const session = api + "/" + encodeURIComponent(id);
+              const socket = new WebSocket(session.replace("http:", "ws:") + "/cdp");
+              try {
+                const request = (id, method, params = {}, sessionId) => new Promise((resolve, reject) => {
+                  const timer = setTimeout(() => reject(Error(method + " timeout")), 5000);
+                  timer.unref();
+                  socket.onerror = () => reject(Error("CDP socket"));
+                  socket.onmessage = ({data}) => {
+                    const msg = JSON.parse(data);
+                    if (msg.id !== id) return;
+                    clearTimeout(timer);
+                    if (msg.error) reject(Error(method + " failed"));
+                    else resolve(msg.result);
+                  };
+                  const send = () => socket.send(JSON.stringify({id, method, params, sessionId}));
+                  if (socket.readyState === WebSocket.OPEN) send();
+                  else socket.onopen = send;
+                });
+                const {product} = await request(1, "Browser.getVersion");
+                if (!product) throw Error("missing browser version");
+                const {targetInfos} = await request(2, "Target.getTargets");
+                const {targetId} = targetInfos.find(t => t.type === "page" && t.url === "about:blank");
+                const {sessionId} = await request(3, "Target.attachToTarget", {targetId, flatten: true});
+                const marker = crypto.randomUUID();
+                const {result} = await request(4, "Runtime.evaluate", {
+                  expression: 'document.title = "' + marker + '"; document.title',
+                }, sessionId);
+                if (result.value !== marker) throw Error("page marker mismatch");
+              } finally {
+                socket.close();
+                const release = await fetch(session + "/release", {method: "POST"});
+                if (!release.ok) throw Error("session release: " + release.status);
+              }
+        readinessProbe:
+          httpGet: {path: /v1/health, port: 3000}
+          periodSeconds: 10
+          timeoutSeconds: 3
+        volumeMounts:
+        - {name: shm, mountPath: /dev/shm}
+        - {name: profile, mountPath: /app/api/user-data-dir}
+      volumes:
+      - {name: shm, emptyDir: {medium: Memory, sizeLimit: 1Gi}}
+      - {name: profile, emptyDir: {sizeLimit: 1Gi}}

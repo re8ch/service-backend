@@ -1,0 +1,140 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: merchant-private, namespace: ai-operations}
+spec:
+  podSelector:
+    matchLabels: {app: merchant-browser}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: merchant-private, namespace: ai-operations}
+spec:
+  endpointSelector:
+    matchLabels: {k8s:app: merchant-browser}
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - {port: "53", protocol: UDP}
+      - {port: "53", protocol: TCP}
+      rules:
+        dns:
+        - matchPattern: "*"
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: llm-gateway
+        k8s:app.kubernetes.io/name: litellm
+    toPorts:
+    - ports:
+      - {port: "4000", protocol: TCP}
+  - toFQDNs:
+    - {matchName: mms.pinduoduo.com}
+    - {matchName: mms-static.pddpic.com}
+    - {matchName: funimg.pddpic.com}
+    - {matchName: api.pinduoduo.com}
+    - {matchName: promotion.pddpic.com}
+    - {matchName: commimg.pddpic.com}
+    - {matchName: xg.pinduoduo.com}
+    - {matchName: mmstk.pinduoduo.com}
+    toPorts:
+    - ports:
+      - {port: "443", protocol: TCP}
+      serverNames: [mms.pinduoduo.com, mms-static.pddpic.com, funimg.pddpic.com, api.pinduoduo.com, promotion.pddpic.com, commimg.pddpic.com, xg.pinduoduo.com, mmstk.pinduoduo.com]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: merchant-console, namespace: ai-operations}
+immutable: true
+data: {}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: merchant-ACCOUNT, namespace: ai-operations}
+spec:
+  storageClassName: cephfs-r640
+  accessModes: [ReadWriteMany]
+  resources:
+    requests: {storage: 5Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: merchant-ACCOUNT, namespace: ai-operations}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: merchant-browser, account: ACCOUNT}
+  template:
+    metadata:
+      labels: {app: merchant-browser, account: ACCOUNT}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 75
+      nodeSelector: {kubernetes.io/hostname: r640}
+      initContainers:
+      - name: clear-stale-lock
+        image: ghcr.io/steel-dev/steel-browser-api@sha256:21142907c6f9c4eb671defc9c722ee68e2be48a3490a30f12405f181f61ca0f4
+        command: ["/bin/sh","-ec","rm -f /profile/SingletonLock /profile/SingletonCookie /profile/SingletonSocket"]
+        securityContext: {allowPrivilegeEscalation: false}
+        volumeMounts:
+        - {name: profile, mountPath: /profile}
+      containers:
+      - name: steel
+        image: ghcr.io/steel-dev/steel-browser-api@sha256:21142907c6f9c4eb671defc9c722ee68e2be48a3490a30f12405f181f61ca0f4
+        securityContext: {allowPrivilegeEscalation: false}
+        env:
+        - {name: SKIP_FINGERPRINT_INJECTION, value: "true"}
+        - {name: LOG_STORAGE_ENABLED, value: "false"}
+        - {name: DEFAULT_TIMEZONE, value: Asia/Shanghai}
+        resources:
+          requests: {cpu: "500m", memory: 1Gi}
+          limits: {cpu: "3", memory: 4Gi}
+        # Keep Chromium alive for its delayed cookie-store flush after operator disconnect.
+        lifecycle:
+          preStop:
+            exec:
+              command: ["sleep", "40"]
+        readinessProbe:
+          httpGet: {path: /v1/health, port: 3000}
+          periodSeconds: 10
+          timeoutSeconds: 4
+        volumeMounts:
+        - {name: profile, mountPath: /app/api/user-data-dir}
+        - {name: shm, mountPath: /dev/shm}
+      - name: console
+        image: ghcr.io/re8ch/stagehand-service@sha256:3e7a39dc30d4286e6c9795a04f76bc2c793bd4117b9cf96f83dc8f9a0c6765bb
+        command: ["node","/app/merchant/controller.mjs"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          runAsNonRoot: true
+          runAsUser: 1000
+          capabilities: {drop: [ALL]}
+        resources:
+          requests: {cpu: "500m", memory: 512Mi}
+          limits: {cpu: "2", memory: 2Gi}
+        env:
+        - {name: WORKSPACE, value: SLOT}
+        - {name: LOCAL_PORT, value: "FORWARD_PORT"}
+        - {name: OPERATOR_PUBLIC_KEY, value: "BMLh9YYY5syEDyd0JVWxl/kjmfniuF5EYC6yQi5xTW7SMfMzgvN6vgtJHvldf3cqmKBAjBHt8dl/rAWgnZ++Xrw="}
+        - {name: OPEN_MERCHANT, value: "yes"}
+        - {name: STAGEHAND_MODEL, value: openai/kimi-k2-5}
+        - {name: LITELLM_BASE_URL, value: "http://litellm.llm-gateway.svc.cluster.local:4000/v1"}
+        - name: LITELLM_API_KEY
+          valueFrom:
+            secretKeyRef: {name: cluster-infra-litellm, key: LITELLM_API_TOKEN}
+        readinessProbe:
+          exec:
+            command: ["node","-e","fetch('http://127.0.0.1:8765/').then(r=>process.exit(r.status===403?0:1))"]
+          timeoutSeconds: 5
+          periodSeconds: 15
+        volumeMounts:
+        - {name: ui, mountPath: /app/merchant, readOnly: true}
+      volumes:
+      - {name: profile, persistentVolumeClaim: {claimName: merchant-ACCOUNT}}
+      - {name: shm, emptyDir: {medium: Memory, sizeLimit: 1Gi}}
+      - {name: ui, configMap: {name: merchant-console}}

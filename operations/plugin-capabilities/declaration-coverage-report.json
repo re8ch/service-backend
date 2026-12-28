@@ -504,6 +504,27 @@
       "semanticConformance": "not_run"
     },
     {
+      "plugin": "social-publisher",
+      "definition": "plugins/social-publisher.yaml",
+      "publicationEnabled": false,
+      "implementedDirectoryTools": [],
+      "declaredOperations": [
+        "discover",
+        "submit",
+        "review",
+        "approve",
+        "cancel",
+        "status",
+        "run-due"
+      ],
+      "gaps": [
+        "no_operation_adapter_in_this_registry"
+      ],
+      "liveRegistration": "not_verified",
+      "httpConformance": "not_run",
+      "semanticConformance": "not_run"
+    },
+    {
       "plugin": "tenant",
       "definition": "plugins/tenant.yaml",
       "publicationEnabled": false,

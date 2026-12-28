@@ -7073,7 +7073,7 @@ spec:
               name: secretary-email
         - name: SECRETARY_PUBLIC_PROBES_JSON
           value: '[{"name":"harbor","url":"https://registry.re8ch.com/api/v2.0/health","severity":"high","failure_threshold":3},{"name":"stalwart-jmap","url":"https://id.re8ch.com/.well-known/jmap","severity":"high","failure_threshold":3}]'
-        image: registry.re8ch.com/secretary-system/secretary-system@sha256:7101b40a67eac49a6d4cc0045660dd457d42887c5f6491c788ef136adebfd3fb
+        image: registry.re8ch.com/secretary-system/secretary-system@sha256:3951e606ef844da2b2f4012185697f4638e3b18d5fe22ca8a1304e0c044a904c
         name: watcher
         resources:
           limits:

@@ -89,7 +89,7 @@ jobs:
               echo "::error::Atlantic mail inventory unavailable. Check named get permissions and resource presence."
               exit 1
             fi
-            jq -e '{count: (.items | length), readyWorkloads:
+            jq -e '{count: (.items | length), lastMailSuccess: (.items[] | select(.kind == "CronJob" and .metadata.name == "stalwart-tls-reloader") | .status.lastSuccessfulTime), readyWorkloads:
               [.items[] | select(.kind == "Deployment" or .kind == "StatefulSet")
               | select(.status.readyReplicas == .spec.replicas and .status.readyReplicas > 0)] | length,
               previouslyManaged: [.items[] | select(any(.metadata.managedFields[]?;
@@ -102,3 +102,31 @@ jobs:
           fi
           kubectl apply --server-side --field-manager=atlantic-reconcile --dry-run=server -f atlantic.yaml
           kubectl apply --server-side --field-manager=atlantic-reconcile -f atlantic.yaml
+      - name: Check public STARTTLS and staged recipients without sending DATA
+        if: github.event_name == 'workflow_dispatch' && inputs.mail_preflight
+        shell: python
+        run: |
+          import secrets
+          import smtplib
+          import ssl
+          import sys
+
+          domains = ("8i.fyi", "advfab.org", "amocls.org", "bifurc.org", "bzops.net",
+                     "distribew.net", "pbedge.org", "pilrs.org", "srn.observer", "stsil.com")
+          verified = 0
+          for domain in domains:
+              with smtplib.SMTP("mail.re8ch.com", 25, timeout=12) as smtp:
+                  smtp.starttls(context=ssl.create_default_context())
+                  smtp.ehlo()
+                  code, _ = smtp.mail("")
+                  if code != 250:
+                      sys.exit(f"Envelope rejected before recipient checks ({code})")
+                  codes = [smtp.rcpt(f"{name}@{domain}")[0]
+                           for name in ("hello", "support", secrets.token_hex(12))]
+                  smtp.rset()
+                  print(domain, "hello, support, unknown", codes, flush=True)
+                  if codes == [250, 250, 550]:
+                      verified += 1
+                  elif codes[:2] == [550, 550]:
+                      sys.exit("Both recipients rejected, stopping to avoid repeated invalid recipients")
+          sys.exit(0 if verified == len(domains) else 1)

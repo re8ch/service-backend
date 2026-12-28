@@ -1,0 +1,208 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-merchant
+  name: merchant-meta-a-relay
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-workspace
+      k8s:platform: meta
+      k8s:account: a
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchName: merchant-relay.re8ch-merchant.svc.cluster.local
+  - toEndpoints:
+    - matchLabels:
+        k8s:app: merchant-relay
+    toPorts:
+    - ports:
+      - port: '18081'
+        protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-merchant
+  name: merchant-youtube-a-relay
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-workspace
+      k8s:platform: youtube
+      k8s:account: a
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchName: merchant-relay.re8ch-merchant.svc.cluster.local
+  - toEndpoints:
+    - matchLabels:
+        k8s:app: merchant-relay
+    toPorts:
+    - ports:
+      - port: '18082'
+        protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-merchant
+  name: merchant-instagram-a-relay
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-workspace
+      k8s:platform: instagram
+      k8s:account: a
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchName: merchant-relay.re8ch-merchant.svc.cluster.local
+  - toEndpoints:
+    - matchLabels:
+        k8s:app: merchant-relay
+    toPorts:
+    - ports:
+      - port: '18083'
+        protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-merchant
+  name: merchant-tiktok-a-relay
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-workspace
+      k8s:platform: tiktok
+      k8s:account: a
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchName: merchant-relay.re8ch-merchant.svc.cluster.local
+  - toEndpoints:
+    - matchLabels:
+        k8s:app: merchant-relay
+    toPorts:
+    - ports:
+      - port: '18084'
+        protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-merchant
+  name: merchant-relay
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-relay
+  ingress:
+  - fromEndpoints:
+    - matchLabels:
+        k8s:app: merchant-workspace
+        k8s:platform: meta
+        k8s:account: a
+    toPorts:
+    - ports:
+      - port: '18081'
+        protocol: TCP
+  - fromEndpoints:
+    - matchLabels:
+        k8s:app: merchant-workspace
+        k8s:platform: youtube
+        k8s:account: a
+    toPorts:
+    - ports:
+      - port: '18082'
+        protocol: TCP
+  - fromEndpoints:
+    - matchLabels:
+        k8s:app: merchant-workspace
+        k8s:platform: instagram
+        k8s:account: a
+    toPorts:
+    - ports:
+      - port: '18083'
+        protocol: TCP
+  - fromEndpoints:
+    - matchLabels:
+        k8s:app: merchant-workspace
+        k8s:platform: tiktok
+        k8s:account: a
+    toPorts:
+    - ports:
+      - port: '18084'
+        protocol: TCP
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchName: mihomos-node-cn-local.egress-fabric.svc.cluster.local
+  - toEntities:
+    - host
+    toPorts:
+    - ports:
+      - port: '17891'
+        protocol: TCP

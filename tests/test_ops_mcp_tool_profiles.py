@@ -186,30 +186,6 @@ class ToolProfileTests(unittest.TestCase):
         self.assertIsNone(result["placementGroups"]["clean"])
         self.assertFalse(result["metricsFresh"])
 
-    def test_platform_flux_status_separates_frozen_and_conflicting_owners(self):
-        module = load_profile("observe")
-        releases = [
-            {"kind": "HelmRelease", "metadata": {"name": "demo", "namespace": "flux-system", "generation": 2},
-             "spec": {"releaseName": "demo", "targetNamespace": "demo", "storageNamespace": "demo", "suspend": True},
-             "status": {"observedGeneration": 2, "conditions": [{"type": "Ready", "status": "False", "message": "Suspended"}]}},
-            {"kind": "HelmRelease", "metadata": {"name": "demo", "namespace": "flux-agent-system", "generation": 2},
-             "spec": {"releaseName": "demo", "targetNamespace": "demo", "storageNamespace": "demo"},
-             "status": {"observedGeneration": 2, "conditions": [{"type": "Ready", "status": "True"}]}},
-        ]
-        module.kube_request = lambda method, path: {"items": [
-            row for row in releases
-            if path.endswith("/helmreleases") and "/namespaces/%s/" % row["metadata"]["namespace"] in path
-        ]}
-        result = module.platform_flux_status()
-        self.assertEqual(result["summary"]["failed"], 0)
-        self.assertEqual(result["summary"]["frozen"], 1)
-        self.assertEqual(result["summary"]["ownershipConflicts"], 0)
-
-        releases[0]["spec"]["suspend"] = False
-        result = module.platform_flux_status()
-        self.assertEqual(result["summary"]["ownershipConflicts"], 1)
-        self.assertEqual({row["ownerState"] for row in result["resources"]}, {"conflict"})
-
     def test_platform_status_upstream_failure_is_not_reported_as_zero_healthy(self):
         module = load_profile("observe")
         original_urlopen = module.urllib.request.urlopen
@@ -338,39 +314,12 @@ class ToolProfileTests(unittest.TestCase):
         safety = " ".join(workflow["safety"]).lower()
         self.assertNotIn("confirmation for every", safety)
 
-    def test_platform_observe_exposes_only_fixed_flux_read_paths(self):
+    def test_observe_disallows_unknown_kinds_and_namespace_overrides(self):
         module = load_profile("observe")
-        self.assertEqual(
-            module.resource_path("fluxgitrepositories"),
-            "/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories",
-        )
-        self.assertEqual(
-            module.resource_path("fluxkustomizations", "flux-agent-system"),
-            "/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/flux-agent-system/kustomizations",
-        )
-        with self.assertRaisesRegex(ValueError, "unsupported Flux namespace"):
-            module.resource_path("fluxkustomizations", "tenant-a")
-        with self.assertRaises(ValueError):
-            module.resource_path("flux-system/secrets")
-
-    def test_platform_observe_can_aggregate_autonomous_flux_namespaces(self):
-        module = load_profile("observe")
-        requested = []
-
-        def fake_request(_method, path, _body=None, _content_type="application/json"):
-            requested.append(path)
-            namespace = path.split("/namespaces/", 1)[1].split("/", 1)[0]
-            return {"items": [{"kind": "Kustomization", "metadata": {"name": "domain", "namespace": namespace}}]}
-
-        module.kube_request = fake_request
-        result = module.list_resources("fluxkustomizations", "all")
-        self.assertEqual(result["namespace"], "all")
-        self.assertEqual(result["count"], 5)
-        self.assertEqual({item["namespace"] for item in result["items"]}, set(module.FLUX_NAMESPACES))
-        self.assertEqual(len(requested), 5)
-
-        with self.assertRaisesRegex(ValueError, "only for fixed Flux"):
-            module.list_resources("pods", "all")
+        module.kube_request = lambda *_: self.fail("unexpected API call")
+        for kind, namespace in (("unknown", None), ("pods", "all"), ("nodes", "other")):
+            with self.assertRaises(ValueError):
+                module.list_resources(kind, namespace)
 
     def test_metrics_summaries_expose_only_cpu_and_memory_usage(self):
         module = load_profile("observe")

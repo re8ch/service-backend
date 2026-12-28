@@ -1,0 +1,51 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-merchant-assets
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: re8ch-merchant
+  source:
+    renderer: kustomize
+    revision: sha256:0959654d6b9118dc434b1467c2bcd8250387df49c313cc52015e94416cf837dd
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/merchant-assets.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-merchant-assets
+    resources:
+    - cilium.io/CiliumNetworkPolicy
+    - core/ConfigMap
+    objectNames:
+    - merchant-amazon-a-assets
+    - merchant-cj-a-assets
+    - merchant-ebay-a-assets
+    - merchant-hypersku-a-assets
+    - merchant-jd-a-assets
+    - merchant-litcommerce-a-assets
+    - merchant-metricool-a-assets
+    - merchant-taobao-a-assets
+    - merchant-wed2c-a-assets
+    - ssa-state-platform-root-initial-merchant-assets
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:85d267ffd4cb8385cb3ee6c8ec253c31cc1050e3bb897cea99a4da9260d1a15e
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

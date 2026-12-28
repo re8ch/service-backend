@@ -21,7 +21,7 @@ def test_fixed_initial_profile_roundtrip(profile, tmp_path):
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-source-custody-space','initial-source-broker-access','initial-siren-writer-space','initial-siren-payment-guard','initial-siren-placement','initial-catalog-image-guard-r5','initial-catalog-image-guard','initial-pillars-identity','initial-personal-network','initial-personal-database','initial-receipt-namespace','initial-workload-executor-access','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-merchant-exposure-limit','initial-source-custody-space','initial-source-broker-access','initial-public-exposure-access','initial-siren-writer-space','initial-siren-payment-guard','initial-siren-placement','initial-merchant-quota','initial-catalog-image-guard-r5','initial-catalog-image-guard','initial-pillars-identity','initial-personal-network','initial-personal-database','initial-receipt-namespace','initial-workload-executor-access','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -391,6 +391,8 @@ def test_customer_migration_grant_is_bounded(monkeypatch, profile, names):
     ('initial-eighti-publish-access', 'supabase-pg-re8ch', ['billing-catalog-eighti-meta-v1', 'billing-catalog-provider-v1', 'billing-eighti-meta-v1']),
     ('initial-eighti-install-access', 'supabase-pg-re8ch', ['billing-eighti-install-v1']),
     ('initial-eighti-inbox-v1-access', 'supabase-pg-re8ch', ['billing-eighti-inbox-v1']),
+    ('initial-eighti-peer-v1-access', 'supabase-pg-re8ch', ['billing-eighti-peer-v1']),
+    ('initial-eighti-maildiag-v1-access', 'supabase-pg-re8ch', ['billing-eighti-maildiag-v1']),
     ('initial-eighti-install-v2-access', 'supabase-pg-re8ch', ['billing-eighti-install-v2']),
     ('initial-billing-provider-access', 'supabase-pg-re8ch', ['billing-catalog-provider-v1', 'billing-eighti-meta-v1']),
 ])
@@ -403,7 +405,7 @@ def test_migration_grant_is_bounded(monkeypatch, profile, namespace, resource_na
         'name': 're8ch:release-executor:identity-access'}]
     assert docs['RoleBinding']['roleRef']['name'] == docs['Role']['metadata']['name']
     assert docs['Role']['rules'] == [
-        {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch', 'create'] if profile in {'initial-eighti-inbox-v1-access','initial-eighti-install-v2-access','initial-eighti-install-access','initial-eighti-publish-access','initial-catalog-approval-access','initial-catalog-invocation-access','initial-catalog-native-mcp-access','initial-eighti-catalog-supplier-access','initial-eighti-openapi-access','initial-eighti-metered-access','initial-eighti-resolver-access','initial-harbor-dispatch-access','initial-harbor-session-access','initial-harbor-review-access','initial-harbor-membership-access'} else ['get', 'patch'],
+        {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch', 'create'] if profile in {'initial-eighti-inbox-v1-access','initial-eighti-peer-v1-access','initial-eighti-maildiag-v1-access','initial-eighti-install-v2-access','initial-eighti-install-access','initial-eighti-publish-access','initial-catalog-approval-access','initial-catalog-invocation-access','initial-catalog-native-mcp-access','initial-eighti-catalog-supplier-access','initial-eighti-openapi-access','initial-eighti-metered-access','initial-eighti-resolver-access','initial-harbor-dispatch-access','initial-harbor-session-access','initial-harbor-review-access','initial-harbor-membership-access'} else ['get', 'patch'],
          'resourceNames': resource_names}
         for group, resource in [('', 'configmaps'), ('batch', 'jobs')]]
     assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
@@ -1310,6 +1312,43 @@ def test_source_broker_scope_is_custody_only(monkeypatch):
         initial.objects(initial.SOURCE_CUSTODY)
 
 
+def test_source_entry_scope_is_the_brokers_own_entry():
+    profile = initial.SOURCE_ENTRY
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert not initial.contract(profile)['spec']['authorization']['forceConflictObjects']
+    assert initial.EXACT_APPROVALS[profile].endswith('/5851')
+    role = next(d for d in initial.objects(profile) if d['kind'] == 'Role')
+    assert {r for rule in role['rules'] for r in rule['resources']} == {
+        'httproutes', 'ingresses', 'ciliumnetworkpolicies'}
+    for rule in role['rules']:
+        assert rule['resourceNames'] == ['runtime-source-broker']
+        assert rule['verbs'] == ['get', 'create', 'patch', 'update']
+
+
+def test_public_exposure_routes_are_bounded_before_they_are_granted():
+    profile = initial.EXPOSURE_ACCESS
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert not initial.contract(profile)['spec']['authorization']['forceConflictObjects']
+    assert initial.EXACT_APPROVALS[profile].endswith('/5859')
+    docs = initial.objects(profile)
+    kinds = [d['kind'] for d in docs]
+    # Objects are created in this order, so the boundary exists before the grant.
+    assert kinds.index('ValidatingAdmissionPolicyBinding') < kinds.index('ClusterRoleBinding')
+    by_kind = {d['kind']: d for d in docs}
+    policy = by_kind['ValidatingAdmissionPolicy']['spec']
+    assert policy['failurePolicy'] == 'Fail'
+    assert by_kind['ValidatingAdmissionPolicyBinding']['spec']['validationActions'] == ['Deny']
+    subject = by_kind['ClusterRoleBinding']['subjects'][0]
+    user = 'system:serviceaccount:' + subject['namespace'] + ':' + subject['name']
+    assert user in policy['matchConditions'][0]['expression']
+    writes = {(r, v) for rule in by_kind['ClusterRole']['rules'] for r in rule['resources']
+              for v in rule['verbs'] if v not in {'get', 'list'}}
+    assert writes == {('httproutes', v) for v in ('create', 'update', 'delete')}
+    assert set(policy['matchConstraints']['resourceRules'][0]['operations']) == {'CREATE', 'UPDATE', 'DELETE'}
+    for rule in by_kind['Role']['rules']:
+        assert rule['resourceNames'] in (['public-exposure'], ['ssa-state-agent-runtime-exact-public-exposure'])
+
+
 def test_source_custody_access_requires_established_custody_namespace(monkeypatch):
     checked = []
     def missing(executor, profile):
@@ -1363,3 +1402,58 @@ def test_provider_rejects_prebound_subjects(scope):
         data['items'] = [{'metadata': {}, 'subjects': [subject]}]
         with pytest.raises(ValueError, match='must remain unbound'):
             initial.require_unbound_provider(executor)
+
+
+def test_merchant_limit_only_updates_pinned_tenant():
+    docs = initial.objects('initial-merchant-exposure-limit')
+    state, tenant = docs
+    assert state['kind'] == 'ConfigMap'
+    assert state['metadata']['name'] == 'ssa-state-platform-root-initial-merchant-exposure-limit'
+    assert tenant['kind'] == 'Tenant'
+    assert tenant['metadata']['name'] == 're8ch'
+    assert tenant['metadata']['uid'] == 'a7432962-fd99-4168-ae1a-1269e86a5a10'
+    assert tenant['spec'] == {'exposurePolicy': {'maxPublicEndpoints': 7}}
+
+
+def test_merchant_quota_only_transfers_the_reviewed_penrose_rules():
+    profile = initial.MERCHANT_QUOTA
+    state, desired = initial.objects(profile)
+    assert state['kind'] == 'ConfigMap'
+    assert 'df2bc6e467bd63259b1863f4456584da35149879' in state['data']['penrose-source']
+    assert initial.object_identity(desired) == initial.MERCHANT_QUOTA_ID
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == [initial.MERCHANT_QUOTA_ID]
+    assert set(desired['spec']) == {'rules'}
+    assert desired['metadata']['uid'] == '8a6fcbd6-4826-41f4-b3e4-9ac0bfe643db'
+    live = copy.deepcopy(desired)
+    live['spec'].update(admission=True, emitWarning=False, background=True, generateExisting=True,
+                        validationFailureAction='Audit')
+    hard = live['spec']['rules'][0]['generate']['data']['spec']['hard']
+    for key, target in [('requests.cpu', '18'), ('requests.memory', '40Gi'), ('limits.cpu', '62'),
+                        ('limits.memory', '96Gi'), ('persistentvolumeclaims', '20')]:
+        clause = "(request.object.metadata.name == 're8ch-merchant' && '" + target + "') || "
+        assert hard[key].count(clause) == 1
+        hard[key] = hard[key].replace(clause, '')
+    owner = {'manager': 'siren-penrose', 'operation': 'Update', 'fieldsV1': {'f:spec': {'f:rules': {}}}}
+    live['metadata'].update(uid=desired['metadata']['uid'], resourceVersion='17', managedFields=[owner])
+    executor = SimpleNamespace(command=lambda args: SimpleNamespace(stdout=json.dumps(live)))
+    assert initial.merchant_quota_version(executor, desired) == '17'
+    for data, key, value in [(owner, 'manager', 'unrelated'), (live['metadata'], 'uid', 'replaced'),
+                             (live['spec'], 'background', False), (hard, 'pods', '100'),
+                             (desired['spec'], 'rules', [])]:
+        old = data[key]
+        data[key] = value
+        with pytest.raises(ValueError):
+            initial.merchant_quota_version(executor, desired)
+        data[key] = old
+
+
+def test_mailcheck_publisher_is_retired(monkeypatch):
+    profile = 'initial-eighti-mailcheck-v1-access'
+    docs = {d['kind']: d for d in initial.objects(profile)}
+    assert docs['Role']['rules'] == []
+    assert docs['RoleBinding']['subjects'] == []
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
+    docs['RoleBinding']['subjects'].append(dict(kind='Group', name='unexpected'))
+    monkeypatch.setattr(initial.yaml, 'safe_load_all', lambda _: [docs['Role'], docs['RoleBinding']])
+    with pytest.raises(ValueError, match='approved scope'):
+        initial.objects(profile)

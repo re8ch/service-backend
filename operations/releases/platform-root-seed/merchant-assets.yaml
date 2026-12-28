@@ -1,0 +1,380 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-merchant
+  name: merchant-wed2c-a-assets
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-workspace
+      k8s:platform: wed2c
+      k8s:account: a
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchName: at.alicdn.com
+        - matchName: cj-woocommerce.oss-cn-hangzhou.aliyuncs.com
+        - matchName: frontend.wed2c.com
+        - matchName: image.wed2c.com
+  - toFQDNs:
+    - matchName: at.alicdn.com
+    - matchName: cj-woocommerce.oss-cn-hangzhou.aliyuncs.com
+    - matchName: frontend.wed2c.com
+    - matchName: image.wed2c.com
+    toPorts:
+    - ports:
+      - port: '443'
+        protocol: TCP
+      serverNames:
+      - at.alicdn.com
+      - cj-woocommerce.oss-cn-hangzhou.aliyuncs.com
+      - frontend.wed2c.com
+      - image.wed2c.com
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-merchant
+  name: merchant-jd-a-assets
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-workspace
+      k8s:platform: jd
+      k8s:account: a
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchName: gias.jd.com
+        - matchName: img10.360buyimg.com
+        - matchName: img11.360buyimg.com
+        - matchName: img12.360buyimg.com
+        - matchName: img13.360buyimg.com
+        - matchName: jcap.m.jd.com
+        - matchName: jrsecstatic.jdpay.com
+        - matchName: pageframe.jd.com
+        - matchName: storage.jd.com
+  - toFQDNs:
+    - matchName: gias.jd.com
+    - matchName: img10.360buyimg.com
+    - matchName: img11.360buyimg.com
+    - matchName: img12.360buyimg.com
+    - matchName: img13.360buyimg.com
+    - matchName: jcap.m.jd.com
+    - matchName: jrsecstatic.jdpay.com
+    - matchName: pageframe.jd.com
+    - matchName: storage.jd.com
+    toPorts:
+    - ports:
+      - port: '443'
+        protocol: TCP
+      serverNames:
+      - gias.jd.com
+      - img10.360buyimg.com
+      - img11.360buyimg.com
+      - img12.360buyimg.com
+      - img13.360buyimg.com
+      - jcap.m.jd.com
+      - jrsecstatic.jdpay.com
+      - pageframe.jd.com
+      - storage.jd.com
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-merchant
+  name: merchant-amazon-a-assets
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-workspace
+      k8s:platform: amazon
+      k8s:account: a
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchName: d1a8zcxmm3zflg.cloudfront.net
+        - matchName: d1t40axu4ik42k.cloudfront.net
+        - matchName: d1x7xei5gu2pjq.cloudfront.net
+        - matchName: d3216uwaav9lg7.cloudfront.net
+  - toFQDNs:
+    - matchName: d1a8zcxmm3zflg.cloudfront.net
+    - matchName: d1t40axu4ik42k.cloudfront.net
+    - matchName: d1x7xei5gu2pjq.cloudfront.net
+    - matchName: d3216uwaav9lg7.cloudfront.net
+    toPorts:
+    - ports:
+      - port: '443'
+        protocol: TCP
+      serverNames:
+      - d1a8zcxmm3zflg.cloudfront.net
+      - d1t40axu4ik42k.cloudfront.net
+      - d1x7xei5gu2pjq.cloudfront.net
+      - d3216uwaav9lg7.cloudfront.net
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-merchant
+  name: merchant-ebay-a-assets
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-workspace
+      k8s:platform: ebay
+      k8s:account: a
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchName: ir.ebaystatic.cn
+  - toFQDNs:
+    - matchName: ir.ebaystatic.cn
+    toPorts:
+    - ports:
+      - port: '443'
+        protocol: TCP
+      serverNames:
+      - ir.ebaystatic.cn
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-merchant
+  name: merchant-metricool-a-assets
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-workspace
+      k8s:platform: metricool
+      k8s:account: a
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchName: static.metricool.com
+  - toFQDNs:
+    - matchName: static.metricool.com
+    toPorts:
+    - ports:
+      - port: '443'
+        protocol: TCP
+      serverNames:
+      - static.metricool.com
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-merchant
+  name: merchant-taobao-a-assets
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-workspace
+      k8s:platform: taobao
+      k8s:account: a
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchName: gw.alicdn.com
+        - matchName: hudong.alicdn.com
+        - matchName: i.alicdn.com
+  - toFQDNs:
+    - matchName: gw.alicdn.com
+    - matchName: hudong.alicdn.com
+    - matchName: i.alicdn.com
+    toPorts:
+    - ports:
+      - port: '443'
+        protocol: TCP
+      serverNames:
+      - gw.alicdn.com
+      - hudong.alicdn.com
+      - i.alicdn.com
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-merchant
+  name: merchant-cj-a-assets
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-workspace
+      k8s:platform: cj
+      k8s:account: a
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchName: at.alicdn.com
+        - matchName: frontend-h2.cjdropshipping.com
+        - matchName: frontend.cjdropshipping.com
+  - toFQDNs:
+    - matchName: at.alicdn.com
+    - matchName: frontend-h2.cjdropshipping.com
+    - matchName: frontend.cjdropshipping.com
+    toPorts:
+    - ports:
+      - port: '443'
+        protocol: TCP
+      serverNames:
+      - at.alicdn.com
+      - frontend-h2.cjdropshipping.com
+      - frontend.cjdropshipping.com
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-merchant
+  name: merchant-hypersku-a-assets
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-workspace
+      k8s:platform: hypersku
+      k8s:account: a
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchName: cdn.etailerhub.com
+        - matchName: dcsaascdn.net
+  - toFQDNs:
+    - matchName: cdn.etailerhub.com
+    - matchName: dcsaascdn.net
+    toPorts:
+    - ports:
+      - port: '443'
+        protocol: TCP
+      serverNames:
+      - cdn.etailerhub.com
+      - dcsaascdn.net
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-merchant
+  name: merchant-litcommerce-a-assets
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-workspace
+      k8s:platform: litcommerce
+      k8s:account: a
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:app.kubernetes.io/name: advanced-fabric-doh
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchName: cdn.sheetjs.com
+  - toFQDNs:
+    - matchName: cdn.sheetjs.com
+    toPorts:
+    - ports:
+      - port: '443'
+        protocol: TCP
+      serverNames:
+      - cdn.sheetjs.com

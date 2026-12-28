@@ -48,7 +48,7 @@ def test_human_credential_requires_ready_matching_instance(monkeypatch):
 
 def test_native_apply_forces_resolved_namespace(monkeypatch):
     module = load(monkeypatch)
-    monkeypatch.setattr(module, "authenticated_tenant_context", lambda _identity: {"tenantRef": "acme", "role": "operator", "runtimeNamespaceRef": "tenant-acme"})
+    monkeypatch.setattr(module, "authenticated_tenant_context", lambda _identity: {"tenantRef": "acme", "role": "operator", "defaultNamespace": "tenant-acme"})
     allow_ready_namespace(monkeypatch, module)
     value = module.call_tool("tenant_kubernetes_apply", {"object": {"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "demo"}, "spec": {}}, "apply": False}, {"subject": "agent"})
     assert value["namespace"] == "tenant-acme"
@@ -61,7 +61,7 @@ def test_native_apply_forces_resolved_namespace(monkeypatch):
 
 def test_native_pvc_is_metered_without_claim_ownership(monkeypatch):
     module = load(monkeypatch)
-    monkeypatch.setattr(module, "authenticated_tenant_context", lambda _identity: {"tenantRef": "acme", "role": "operator", "runtimeNamespaceRef": "tenant-acme"})
+    monkeypatch.setattr(module, "authenticated_tenant_context", lambda _identity: {"tenantRef": "acme", "role": "operator", "defaultNamespace": "tenant-acme"})
     allow_ready_namespace(monkeypatch, module)
     obj = {"apiVersion": "v1", "kind": "PersistentVolumeClaim", "metadata": {"name": "data"}, "spec": {"resources": {"requests": {"storage": "1Gi"}}}}
     value = module.call_tool("tenant_kubernetes_apply", {"object": obj, "apply": False}, {"subject": "agent"})
@@ -92,7 +92,7 @@ def test_claim_usage_summary_reports_accepted_events(monkeypatch, tmp_path):
 
 def test_native_apply_rejects_cross_tenant_namespace(monkeypatch):
     module = load(monkeypatch)
-    monkeypatch.setattr(module, "authenticated_tenant_context", lambda _identity: {"tenantRef": "acme", "role": "operator", "runtimeNamespaceRef": "tenant-acme"})
+    monkeypatch.setattr(module, "authenticated_tenant_context", lambda _identity: {"tenantRef": "acme", "role": "operator", "defaultNamespace": "tenant-acme"})
     allow_ready_namespace(monkeypatch, module)
     import pytest
     with pytest.raises(PermissionError, match="outside"):
@@ -101,7 +101,7 @@ def test_native_apply_rejects_cross_tenant_namespace(monkeypatch):
 
 def test_native_delete_uses_supported_name_output(monkeypatch):
     module = load(monkeypatch)
-    monkeypatch.setattr(module, "authenticated_tenant_context", lambda _identity: {"tenantRef": "acme", "role": "operator", "runtimeNamespaceRef": "tenant-acme"})
+    monkeypatch.setattr(module, "authenticated_tenant_context", lambda _identity: {"tenantRef": "acme", "role": "operator", "defaultNamespace": "tenant-acme"})
     allow_ready_namespace(monkeypatch, module)
     calls = []
     monkeypatch.setattr(module, "command_result", lambda argv, stdin, timeout: calls.append(argv) or {"exit_code": 0, "stdout": "deployment.apps/demo", "stderr": ""})
@@ -114,7 +114,7 @@ def test_native_delete_rejects_read_only_kinds_and_foreign_namespace(monkeypatch
     import pytest
 
     module = load(monkeypatch)
-    monkeypatch.setattr(module, "authenticated_tenant_context", lambda _identity: {"tenantRef": "acme", "role": "operator", "runtimeNamespaceRef": "tenant-acme"})
+    monkeypatch.setattr(module, "authenticated_tenant_context", lambda _identity: {"tenantRef": "acme", "role": "operator", "defaultNamespace": "tenant-acme"})
     calls = []
     monkeypatch.setattr(module, "command_result", lambda *args: calls.append(args) or {"exit_code": 0})
     allow_ready_namespace(monkeypatch, module)
@@ -304,7 +304,7 @@ def test_service_catalog_excludes_intent_only_classes_and_rejects_fake_provision
 
 def test_namespace_tools_use_authenticated_tenant_and_explicit_prefix(monkeypatch):
     module = load(monkeypatch)
-    monkeypatch.setattr(module, "authenticated_tenant_context", lambda _identity: {"tenantRef": "re8ch", "role": "operator", "defaultNamespace": "re8ch-default", "runtimeNamespaceRef": "re8ch-default"})
+    monkeypatch.setattr(module, "authenticated_tenant_context", lambda _identity: {"tenantRef": "re8ch", "role": "operator", "defaultNamespace": "re8ch-default", "defaultNamespace": "re8ch-default"})
     calls = []
     monkeypatch.setattr(module, "tenant_control_request", lambda path, tenant, payload=None, method=None, caller="tenant": calls.append((path, tenant, payload, method)) or {"status": "accepted"})
     value = module.call_tool("tenant_namespace_create", {"namespace": "re8ch-demo"}, {"subject": "agent"})
@@ -314,7 +314,7 @@ def test_namespace_tools_use_authenticated_tenant_and_explicit_prefix(monkeypatc
 
 def test_tenant_namespace_ttl_is_forwarded_and_expired_namespace_is_denied(monkeypatch):
     module = load(monkeypatch)
-    monkeypatch.setattr(module, "authenticated_tenant_context", lambda _identity: {"tenantRef": "re8ch", "role": "operator", "defaultNamespace": "re8ch-default", "runtimeNamespaceRef": "re8ch-default"})
+    monkeypatch.setattr(module, "authenticated_tenant_context", lambda _identity: {"tenantRef": "re8ch", "role": "operator", "defaultNamespace": "re8ch-default", "defaultNamespace": "re8ch-default"})
     calls = []
     def request(path, tenant, payload=None, method=None, caller="tenant"):
         calls.append((path, tenant, payload))
@@ -330,7 +330,7 @@ def test_tenant_namespace_ttl_is_forwarded_and_expired_namespace_is_denied(monke
 
 def test_explicit_workload_namespace_must_be_ready_and_owned(monkeypatch):
     module = load(monkeypatch)
-    monkeypatch.setattr(module, "authenticated_tenant_context", lambda _identity: {"tenantRef": "re8ch", "role": "operator", "defaultNamespace": "re8ch-default", "runtimeNamespaceRef": "re8ch-default"})
+    monkeypatch.setattr(module, "authenticated_tenant_context", lambda _identity: {"tenantRef": "re8ch", "role": "operator", "defaultNamespace": "re8ch-default", "defaultNamespace": "re8ch-default"})
     monkeypatch.setattr(module, "tenant_control_request", lambda *_args, **_kwargs: {"items": [{"spec": {"tenantRef": "re8ch", "namespaceName": "re8ch-demo", "operation": "EnsurePresent"}, "status": {"phase": "Ready"}}]})
     value = module.call_tool("tenant_kubernetes_apply", {"namespace": "re8ch-demo", "object": {"apiVersion": "v1", "kind": "Service", "metadata": {"name": "demo"}}, "apply": False}, {"subject": "agent"})
     assert value["namespace"] == "re8ch-demo"

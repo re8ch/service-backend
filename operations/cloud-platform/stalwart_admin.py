@@ -11,6 +11,8 @@ import json
 import logging
 import os
 import re
+import socket
+import ssl
 import time
 import urllib.error
 import urllib.parse
@@ -116,9 +118,25 @@ class Client:
                 if response.status != 200:
                     raise OperationError("STALWART_PROVIDER_FAILED", "Management provider returned an unexpected status")
                 raw = response.read(MAX_RESPONSE + 1)
-        except (urllib.error.URLError, TimeoutError, OSError):
-            # Provider error text can echo credentials or request data.
-            raise OperationError("STALWART_PROVIDER_FAILED", "Management request failed; no automatic replay") from None
+        except OSError as error:
+            # Provider messages and URLs may echo sensitive material.
+            phase = "session discovery" if payload is None else "JMAP method"
+            reason = error.reason if isinstance(error, urllib.error.URLError) else error
+            category = "transport failure"
+            if isinstance(error, urllib.error.HTTPError):
+                category = f"HTTP {error.code:d}"
+            elif isinstance(reason, socket.gaierror):
+                category = "DNS failure"
+            elif isinstance(reason, ssl.SSLError):
+                category = "TLS failure"
+            elif isinstance(reason, TimeoutError):
+                category = "timeout"
+            elif isinstance(reason, ConnectionError):
+                category = "connection failure"
+            raise OperationError(
+                "STALWART_PROVIDER_FAILED",
+                f"Management {phase} failed ({category}); no automatic replay",
+            ) from None
         if len(raw) > MAX_RESPONSE:
             raise OperationError("STALWART_RESPONSE_LIMIT", "Management response exceeded the byte limit")
         try:

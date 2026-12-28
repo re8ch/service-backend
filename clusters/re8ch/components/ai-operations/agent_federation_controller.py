@@ -474,16 +474,254 @@ def claim_release_dispatch(inputs, authorization):
         raise ValueError("journal dispatch already claimed")
 
 
+# Installation and immutable organization IDs verified via GitHub's installation API.
+ALIGNMENT_TARGETS = {
+    191405611: (333648531, "seeisbelieving"),
+    191405641: (333648605, "farseer-video"),
+    191405597: (333648501, "anycam-app"),
+    191405655: (333648641, "garageband-mcp"),
+    191405663: (333648667, "jjklive"),
+    191405831: (362441360, "expCEO"),
+    188595778: (283958313, "re8ch"),
+    182334913: (334604670, "8iops"),
+    191405772: (334604683, "biziops"),
+    191405818: (334604879, "siren-observer"),
+    191405627: (333648573, "compocv"),
+    191405674: (333648681, "lizhang-ledger"),
+    191405741: (333648734, "asymmachine"),
+    191405688: (333648710, "motor-muscle-sim"),
+    191405585: (333648470, "aesthete-robotics"),
+    191405571: (333648312, "anysiteonearth"),
+    191405802: (334604858, "pillars-infra"),
+    191405792: (334604832, "strata-silica"),
+}
+ALIGNMENT_EVENTS = {
+    "discussion", "discussion_comment", "issue_comment", "issue_dependencies",
+    "issue_relates_to", "issues", "label", "milestone", "projects_v2",
+    "projects_v2_item", "projects_v2_status_update", "pull_request",
+    "pull_request_review", "pull_request_review_comment", "pull_request_review_thread",
+    "sub_issues",
+}
+
+
+_recent_dispatches = {}
+_dispatch_locks = [threading.Lock() for _ in range(16)]
+_dispatch_cache_lock = threading.Lock()
+
+
+PUSH_ORGS = {
+    "seeisbelieving": (333648531, 180346512),
+    "farseer-video": (333648605, 180346519),
+    "anycam-app": (333648501, 180346508),
+    "garageband-mcp": (333648641, 180346522),
+    "jjklive": (333648667, 180346523),
+    "expCEO": (362441360, 191405847),
+    "re8ch": (283958313, 180346345),
+    "8iops": (334604670, 180346567),
+    "biziops": (334604683, 180346570),
+    "siren-observer": (334604879, 180346594),
+    "compocv": (333648573, 180346517),
+    "lizhang-ledger": (333648681, 180346529),
+    "asymmachine": (333648734, 180346553),
+    "motor-muscle-sim": (333648710, 180346538),
+    "aesthete-robotics": (333648470, 180346504),
+    "anysiteonearth": (333648312, 180346496),
+    "pillars-infra": (334604858, 180346588), "strata-silica": (334604832, 180346579)}
+PUSH_URL = "https://api.re8ch.com/hooks/agent-federation/push"
+
+
+def push_key(org, rid):
+    if not COLLABORATION_WEBHOOK_SECRET or org not in PUSH_ORGS or type(rid) is not int or rid < 1:
+        raise ValueError("invalid repository")
+    return hmac.new(COLLABORATION_WEBHOOK_SECRET.encode(), f"push/v1/{org}/{rid}".encode(),
+                    hashlib.sha256).hexdigest()
+
+
+def sync_push_hooks(org):
+    owner_id, installation = PUSH_ORGS[org]
+    app = os.environ["GITHUB_GOVERNANCE_APP_ID"]
+    if app != "5684168":
+        raise PermissionError
+    jwt = app_jwt(app, os.environ["GITHUB_GOVERNANCE_PRIVATE_KEY"])
+    token = github_json(f"/app/installations/{installation}/access_tokens", jwt, "POST",
+                        {"permissions": {"metadata": "read", "repository_hooks": "write"}})["token"]
+    page = 1
+    while True:
+        repos = github_json(f"/installation/repositories?per_page=100&page={page}", token)["repositories"]
+        for repo in repos:
+            if repo.get("archived") or repo.get("disabled") or repo["owner"]["id"] != owner_id:
+                continue
+            rid = repo["id"]
+            path = f"/repos/{org}/{repo['name']}/hooks"
+            try:
+                hooks = github_json(path + "?per_page=100", token)
+                current = next((h for h in hooks if h["config"].get("url") == PUSH_URL), None)
+                config = {"url": PUSH_URL, "content_type": "json", "insecure_ssl": "0",
+                          "secret": push_key(org, rid)}
+                if current and current["active"] and current["events"] == ["push"] and current["config"].get("secret"):
+                    continue
+                endpoint = path + "/" + str(current["id"]) if current else path
+                github_json(endpoint, token, "PATCH" if current else "POST",
+                            {"name": "web", "active": True, "events": ["push"], "config": config})
+            except Exception as exc:
+                LOG.error("push hook sync failed %s %s %s", org, rid, getattr(exc, "code", type(exc).__name__))
+        if len(repos) < 100:
+            break
+        page += 1
+
+
+def push_loop():
+    while True:
+        for org in PUSH_ORGS:
+            try:
+                sync_push_hooks(org)
+            except Exception as exc:
+                LOG.error("push sync failed %s %s", org, getattr(exc, "code", type(exc).__name__))
+        time.sleep(900)
+
+
+def event_topic(value):
+    text = str(value or "").splitlines()
+    line = text[0] if text else ""
+    if re.search(r"(?i)https?://|@|password|secret|token|[a-z0-9_-]{32,}|[=]", line):
+        return ""
+    return re.sub(r"[^\w .:/#-]", " ", line[:150])
+
+
+def push_route(payload):
+    repo = payload.get("repository") or {}
+    owner = repo.get("owner") or {}
+    org, rid = owner.get("login"), repo.get("id")
+    name, sha, ref = repo.get("name", ""), payload.get("after", ""), payload.get("ref", "")
+    if (org not in PUSH_ORGS or owner.get("id") != PUSH_ORGS[org][0] or
+            not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", name) or repo.get("full_name") != f"{org}/{name}" or
+            not re.fullmatch("[a-f0-9]{40}", sha) or not ref.startswith(("refs/heads/", "refs/tags/")) or
+            (payload.get("sender") or {}).get("login") == "re8ch-enterprise-collaboration[bot]"):
+        return None
+    summary = (payload.get("head_commit") or {}).get("message", "").split("\n")[0][:160]
+    evidence = {"repo": name, "kind": "commit", "sha": sha, "action": "deleted" if payload.get("deleted") else "pushed",
+                "default": ref == "refs/heads/" + repo.get("default_branch", ""), "title": event_topic(summary)}
+    key = json.dumps([org, rid, ref, payload.get("before"), sha])
+    return dict(product=org, event="push", repo_id=str(rid), number="0",
+                receipt=hashlib.sha256(key.encode()).hexdigest(), evidence=json.dumps(evidence, ensure_ascii=False))
+
+
+def dispatch_alignment(inputs):
+    receipt = inputs["receipt"]
+    with _dispatch_locks[int(receipt[0], 16)]:
+        with _dispatch_cache_lock:
+            if _recent_dispatches.get(receipt, 0) > time.monotonic():
+                return
+        dispatch_github_workflow("re8ch/service-backend", "product-alignment.yml", "main", inputs)
+        with _dispatch_cache_lock:
+            _recent_dispatches.pop(receipt, None)
+            _recent_dispatches[receipt] = time.monotonic() + 3600
+            if len(_recent_dispatches) > 4096:
+                del _recent_dispatches[next(iter(_recent_dispatches))]
+
+
+def alignment_route(event, payload, raw):
+    """Pass only stable identifiers from an authenticated collaboration delivery."""
+    target = ALIGNMENT_TARGETS.get((payload.get("installation") or {}).get("id"))
+    sender = payload.get("sender") or {}
+    if not target or event not in ALIGNMENT_EVENTS or sender.get("type") != "User":
+        return None
+    org_id, product = target
+    org = payload.get("organization") or {}
+    if org.get("id") != org_id or org.get("login") != product:
+        return None
+    repo = payload.get("repository") or {}
+    if not repo and not event.startswith("projects_v2"):
+        return None
+    if repo and ((repo.get("owner") or {}).get("id") != org_id or
+                 not repo.get("full_name", "").startswith(product + "/")):
+        return None
+    # Public contributors cannot spend workspace credits. Only the verified
+    # owner or GitHub-attributed organization members can wake a coordinator.
+    primary = next((payload[k] for k in ("comment", "review", "issue", "discussion", "pull_request")
+                    if isinstance(payload.get(k), dict)), {})
+    if sender.get("id") != 61690719 and not (
+        primary.get("author_association") in {"MEMBER", "OWNER"} and
+        (primary.get("user") or {}).get("id") == sender.get("id") and sender.get("id")
+    ):
+        return None
+    # The paired status_changed delivery has a different payload from opened
+    # or closed. Preserve independent status edits on already-open issues.
+    issue = payload.get("issue") or {}
+    if event == "issues" and payload.get("action") == "status_changed" and issue.get("updated_at"):
+        if issue["updated_at"] in (issue.get("created_at"), issue.get("closed_at")):
+            return None
+    entity = next((payload[k] for k in ("issue", "discussion", "pull_request", "projects_v2")
+                   if isinstance(payload.get(k), dict)), {})
+    number = entity.get("number", 0)
+    repo_id = repo.get("id", 0)
+    if not all(type(v) is int and v >= 0 for v in (number, repo_id)):
+        return None
+    result = {"product": product, "event": event, "repo_id": str(repo_id),
+              "number": str(number), "receipt": hashlib.sha256(raw).hexdigest()}
+    # Forward identifiers and a bounded topic, never full bodies. Issue comments can target PRs.
+    kind = ("pull" if "pull_request" in issue or payload.get("pull_request") else
+            "issues" if issue else "discussions" if payload.get("discussion") else "project")
+    source = repo.get("full_name", "").split("/")[-1]
+    if source and not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", source):
+        return None
+    action = payload.get("action", "")
+    refs = set()
+    for obj in (entity, payload.get("comment"), payload.get("review")):
+        if not isinstance(obj, dict):
+            continue
+        for match in re.finditer(
+                r"(?<![\w./-])(?:https://github\.com/)?" + re.escape(product) +
+                r"/product-prd(?:/issues/|#)([1-9][0-9]{0,8})\b", str(obj.get("body") or "")[:65536], re.I):
+            refs.add(int(match.group(1)))
+    result["evidence"] = json.dumps({
+        "repo": source, "kind": kind, "title": event_topic(entity.get("title")), "action": action if isinstance(action, str) and
+        re.fullmatch("[a-z_]{1,48}", action) else "",
+        "merged": kind == "pull" and entity.get("merged") is True,
+        "hub_refs": sorted(refs)[:5], "joint_ready": True,
+    }, separators=(",", ":"))
+    return result
+
+
 class WebhookHandler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path.startswith("/alignment/"):
+            from alignment_mcp import serve
+            return serve(self, github_json, app_jwt, dispatch_alignment)
         if self.path == "/healthz":
             self.send_response(200); self.end_headers(); self.wfile.write(b"ok\n")
         else:
             self.send_error(404)
 
     def do_POST(self):
+        if self.path.startswith("/alignment/"):
+            from alignment_mcp import serve
+            return serve(self, github_json, app_jwt, dispatch_alignment)
         if self.path == "/v1/releases/dispatch":
             return self.release_dispatch()
+        if self.path == "/hooks/push":
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= 25 * 1024 * 1024:
+                    return self.send_error(413)
+                raw = self.rfile.read(size)
+                payload = json.loads(raw)
+                repo = payload["repository"]
+                key = push_key(repo["owner"]["login"], repo["id"])
+                expected = "sha256=" + hmac.new(key.encode(), raw, hashlib.sha256).hexdigest()
+                if not hmac.compare_digest(expected, self.headers.get("X-Hub-Signature-256", "")):
+                    return self.send_error(401)
+                if self.headers.get("X-GitHub-Event") == "push" and os.getenv("ALIGNMENT_DISPATCH") == "enabled":
+                    inputs = push_route(payload)
+                    if inputs:
+                        dispatch_alignment(inputs)
+            except (KeyError, TypeError, ValueError, AttributeError):
+                return self.send_error(400)
+            except Exception:
+                return self.send_error(503)
+            self.send_response(202)
+            self.end_headers()
+            return
         secrets = {
             "/hooks/github": WEBHOOK_SECRET,
             "/hooks/github-app": COLLABORATION_WEBHOOK_SECRET,
@@ -510,6 +748,15 @@ class WebhookHandler(BaseHTTPRequestHandler):
         if (eligible_delivery and event in {"issues", "pull_request", "discussion", "discussion_comment"}
                 and repository in product_worker().REPOSITORIES):
             product_worker().WAKE.set()
+        if self.path == "/hooks/github-app" and os.getenv("ALIGNMENT_DISPATCH") == "enabled":
+            inputs = alignment_route(event, payload, raw)
+            if inputs:
+                try:
+                    dispatch_alignment(inputs)
+                except Exception:
+                    LOG.error("Alignment dispatch failed for %s", inputs["receipt"])
+                    self.send_error(503)
+                    return
         self.send_response(202); self.end_headers()
 
     def release_dispatch(self):
@@ -560,6 +807,8 @@ def controller_loop() -> None:
 
 def main() -> None:
     logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(message)s")
+    if os.getenv("PUSH_HOOK_SYNC") == "enabled":
+        return push_loop()
     threading.Thread(target=product_worker().loop, args=(types.SimpleNamespace(**globals()),), daemon=True).start()
     threading.Thread(target=controller_loop, daemon=True).start()
     server = ThreadingHTTPServer(("0.0.0.0", int(os.getenv("PORT", "8080"))), WebhookHandler)

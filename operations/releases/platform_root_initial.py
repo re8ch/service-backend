@@ -56,6 +56,10 @@ SIREN_CUTOVER = {
     'initial-siren-retire-capacity': 'sha256:d4752748986babcffbbd096f436dd9620c260956b095dfe63b7cb705c72e0a6b',
     'initial-siren-controller-source': 'sha256:f31359169ff1a89cbee3e98a73f41d21f0daec8c2c492b668da77435549d63f0',
 }
+MERCHANT_QUOTA = 'initial-merchant-quota'
+MERCHANT_QUOTA_ID = 'kyverno.io/ClusterPolicy/_/generate-tenant-resource-boundaries'
+MERCHANT_QUOTA_SOURCE = 'sha256:77d77911299b3bf1064325f6bbd6a9d862201d0f1f09e092d4e5f43da5fc0c90'
+MERCHANT_QUOTA_TARGET = 'sha256:bbd6311e9463c82f9abe57d0e0a69fa81d27745a8b3ac5c9c416ea6751d4b9e5'
 SIREN_PLACEMENT = 'initial-siren-placement'
 SIREN_PROOF_V2 = 'initial-siren-proof-v2'
 SIREN_POLICY_ID = 'kyverno.io/ClusterPolicy/_/audit-placement-class-contract'
@@ -77,8 +81,18 @@ PAYMENT_TARGETS = 'initial-siren-payment-targets'
 SOURCE_SPACE = 'initial-source-custody-space'
 SOURCE_CUSTODY = 'initial-source-custody-access'
 SOURCE_ACCESS = 'initial-source-broker-access'
+SOURCE_ENTRY = 'initial-source-entry-access'
 SOURCE_NS = 'runtime-source-custody'
-CREATE_ONLY_PROFILES = {SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+MERCHANT_PAIR = 'initial-merchant-pair'
+STEEL_RUNTIME = 'initial-steel-trial-runtime'
+STEEL_ACCESS = 'initial-steel-trial-access'
+MERCHANT_ACCESS = 'initial-merchant-runtime-access'
+MERCHANT_CHAT = 'initial-merchant-console-v2'
+MERCHANT_ACTION = 'initial-merchant-console-v3'
+MERCHANT_OPERATOR = 'initial-merchant-console-v4'
+MERCHANT_CLOUD = 'initial-merchant-cloud'
+EXPOSURE_ACCESS = 'initial-public-exposure-access'
+CREATE_ONLY_PROFILES = {'initial-merchant-metricool', 'initial-merchant-relay', 'initial-merchant-social', 'initial-merchant-origins', 'initial-merchant-assets', 'initial-merchant-signin', 'initial-merchant-workspaces', 'initial-merchant-identity-egress', MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 PROFILES = {
     GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
     CATALOG_GUARD: ('catalog-image-guard.yaml', 'payments'),
@@ -108,6 +122,9 @@ PROFILES = {
     'initial-eighti-publish-access': ('eighti-publish-access.yaml', 'supabase-pg-re8ch'),
     'initial-eighti-install-input': ('eighti-install-input.yaml', 'supabase-pg-re8ch'),
     'initial-eighti-inbox-v1-access': ('eighti-inbox-v1-access.yaml', 'supabase-pg-re8ch'),
+    'initial-eighti-peer-v1-access': ('eighti-peer-v1-access.yaml', 'supabase-pg-re8ch'),
+    'initial-eighti-maildiag-v1-access': ('eighti-maildiag-v1-access.yaml', 'supabase-pg-re8ch'),
+    'initial-eighti-mailcheck-v1-access': ('eighti-mailcheck-v1-access.yaml', 'supabase-pg-re8ch'),
     'initial-eighti-install-v2-access': ('eighti-install-v2-access.yaml', 'supabase-pg-re8ch'),
     'initial-eighti-install-access': ('eighti-install-access.yaml', 'supabase-pg-re8ch'),
     'initial-receiver-membership': ('receiver-membership.yaml', 'tenant-infrastructure'),
@@ -117,6 +134,7 @@ PROFILES = {
     'initial-workload-executor-access': ('workload-executor-access.yaml', 'tenant-infrastructure'),
     'initial-workload-images-access': ('workload-images-access.yaml', 'tenant-infrastructure'),
     'initial-personal-database': ('personal-database.yaml', 'tenant-infrastructure'),
+    'initial-merchant-exposure-limit': ('merchant-exposure-limit.yaml', 'tenant-infrastructure'),
     'initial-personal-network': ('personal-network.yaml', 'tenant-infrastructure'),
     'initial-centurion-owner-access': ('centurion-owner-access.yaml', 're8ch-centurion'),
     'initial-centurion-retire-access': ('centurion-retire-access.yaml', 'supabase-identity'),
@@ -127,6 +145,24 @@ PROFILES = {
     SOURCE_SPACE: ('source-custody-space.yaml', 'tenant-infrastructure'),
     SOURCE_CUSTODY: ('source-custody-access.yaml', SOURCE_NS),
     SOURCE_ACCESS: ('source-broker-access.yaml', 'tenant-infrastructure'),
+    SOURCE_ENTRY: ('source-entry-access.yaml', 'tenant-infrastructure'),
+    MERCHANT_PAIR: ('merchant-pair.yaml', 'ai-operations'),
+    STEEL_RUNTIME: ('steel-trial-runtime.yaml', 'ai-operations'),
+    STEEL_ACCESS: ('steel-trial-access.yaml', 'ai-operations'),
+    MERCHANT_ACCESS: ('merchant-runtime-access.yaml', 'ai-operations'),
+    MERCHANT_CHAT: ('merchant-console-v2.yaml', 'ai-operations'),
+    MERCHANT_ACTION: ('merchant-console-v3.yaml', 'ai-operations'),
+    MERCHANT_OPERATOR: ('merchant-console-v4.yaml', 'ai-operations'),
+    'initial-merchant-identity-egress': ('merchant-identity-egress.yaml', 're8ch-default'),
+    'initial-merchant-workspaces': ('merchant-workspaces', 're8ch-merchant'),
+    'initial-merchant-signin': ('merchant-signin.yaml', 're8ch-merchant'),
+    'initial-merchant-assets': ('merchant-assets.yaml', 're8ch-merchant'),
+    'initial-merchant-origins': ('merchant-origins.yaml', 're8ch-merchant'),
+    'initial-merchant-social': ('merchant-social.yaml', 're8ch-merchant'),
+    'initial-merchant-relay': ('merchant-relay.yaml', 're8ch-merchant'),
+    'initial-merchant-metricool': ('merchant-metricool.yaml', 're8ch-merchant'),
+    MERCHANT_CLOUD: ('merchant-cloud.yaml', 're8ch-default'),
+    EXPOSURE_ACCESS: ('public-exposure-access.yaml', 'tenant-infrastructure'),
     'initial-siren-payment-guard': ('siren-payment-guard.yaml', 'payments'),
     INPUT_AUTH: ('input-auth-egress.yaml', 'tenant-infrastructure'),
     SIREN_PROVIDER: ('siren-provider.yaml', PROVIDER_NS),
@@ -150,6 +186,7 @@ PROFILES = {
     'initial-siren-retire-score': ('siren-retire-score.yaml', 'scheduler-system'),
     'initial-siren-retire-capacity': ('siren-retire-capacity.yaml', 'scheduling-system'),
     'initial-siren-controller-source': ('siren-controller-source.yaml', 'scheduling-system'),
+    MERCHANT_QUOTA: ('merchant-quota.yaml', 'kyverno'),
     SIREN_PLACEMENT: ('siren-placement.yaml', 'kyverno'),
     SIREN_PROOF_V2: ('siren-proof-v2.yaml', 'scheduler-system'),
     SIREN_PROOF: ('siren-proof.yaml', 'scheduler-system'),
@@ -211,10 +248,29 @@ R3_PROFILE='initial-cube-network-activation-r3-access'
 EVENT_STATE_PROFILE='initial-agent-event-route-state'
 PUMP_CUSTODY_PROFILE='initial-agent-town-pump-custody-access'
 PUMP_EGRESS_PROFILE='initial-agent-town-pump-api-egress'
-EXACT_APPROVALS={SIREN_PROVIDER:'issue://re8ch/service-backend/5806',WRITER_SPACE:'issue://re8ch/service-backend/5803',WRITER_ACCOUNT:'issue://re8ch/service-backend/5803',PAYMENT_TARGETS:'issue://re8ch/service-backend/5791','initial-input-grant-access':'issue://re8ch/service-backend/5757',INPUT_AUTH:'issue://re8ch/service-backend/5757',NUCLIO_OBSERVER:'issue://re8ch/service-backend/5746','initial-siren-payment-guard':'issue://re8ch/service-backend/5751','initial-personal-database':'issue://re8ch/service-backend/5694','initial-personal-network':'issue://re8ch/service-backend/5659','initial-workload-images-access':'issue://re8ch/service-backend/5639','initial-workload-executor-access':'issue://re8ch/service-backend/5667','initial-centurion-owner-access':'issue://re8ch/service-backend/5577','initial-eighti-inbox-v1-access':'issue://re8ch/service-backend/5558',receipts.PROFILE:'issue://re8ch/service-backend/5519',CERT_ZONE:'issue://re8ch/service-backend/5514',RESTORE_GROUP:CATALOG_APPROVAL,RETIRE_GROUP:CATALOG_APPROVAL,GUARD_UPGRADE:CATALOG_APPROVAL,CATALOG_GUARD:'issue://re8ch/service-backend/5472',CATALOG_IMAGE:'issue://re8ch/service-backend/5460',PILLARS:'issue://re8ch/service-backend/5438','initial-invocation-rest-access':'issue://re8ch/service-backend/5309','initial-catalog-approval-access':'issue://re8ch/service-backend/5313','initial-catalog-invocation-access':'issue://re8ch/service-backend/5303','initial-catalog-native-mcp-access':'issue://re8ch/service-backend/5298','initial-eighti-catalog-supplier-access':'issue://re8ch/service-backend/5465','initial-certificate-placement':'issue://re8ch/service-backend/5511','initial-eighti-plugin-route':'issue://re8ch/service-backend/5509','initial-eighti-invocation-tls':'issue://re8ch/service-backend/5506','initial-eighti-openapi-access':'issue://re8ch/service-backend/5682','initial-eighti-metered-access':'issue://re8ch/service-backend/5489','initial-eighti-resolver-access':'issue://re8ch/service-backend/5476','initial-harbor-dispatch-access':'issue://re8ch/service-backend/5271','initial-harbor-session-access':'issue://re8ch/service-backend/5268','initial-harbor-review-access':'issue://re8ch/service-backend/5265','initial-receiver-membership':'issue://re8ch/service-backend/5261','initial-eighti-install-v2-access':'issue://re8ch/service-backend/5257','initial-eighti-install-input':'issue://re8ch/service-backend/5250','initial-eighti-install-access':'issue://re8ch/service-backend/5240','initial-harbor-membership-access':'issue://re8ch/service-backend/5237','initial-eighti-publish-access':'issue://re8ch/service-backend/5231','initial-billing-provider-access':'issue://re8ch/service-backend/5227','initial-agent-channel-access':'issue://re8ch/service-backend/5217','initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-centurion-retire-access':'issue://re8ch/service-backend/5555','initial-agent-enrollment-access':'issue://re8ch/service-backend/5552','initial-node-device-access':'issue://re8ch/service-backend/5709','initial-sign-in-feedback-access':'issue://re8ch/service-backend/5833','initial-resource-tree-access':'issue://re8ch/service-backend/5839','initial-siren-preflight-access':'issue://re8ch/service-backend/5722','initial-agent-key-access':'issue://re8ch/service-backend/5540','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
+EXACT_APPROVALS={'initial-merchant-exposure-limit':'issue://re8ch/service-backend/5973',SIREN_PROVIDER:'issue://re8ch/service-backend/5806',WRITER_SPACE:'issue://re8ch/service-backend/5803',WRITER_ACCOUNT:'issue://re8ch/service-backend/5803',PAYMENT_TARGETS:'issue://re8ch/service-backend/5791','initial-input-grant-access':'issue://re8ch/service-backend/5757',INPUT_AUTH:'issue://re8ch/service-backend/5757',NUCLIO_OBSERVER:'issue://re8ch/service-backend/5746','initial-siren-payment-guard':'issue://re8ch/service-backend/5751','initial-personal-database':'issue://re8ch/service-backend/5694','initial-personal-network':'issue://re8ch/service-backend/5659','initial-workload-images-access':'issue://re8ch/service-backend/5639','initial-workload-executor-access':'issue://re8ch/service-backend/5667','initial-centurion-owner-access':'issue://re8ch/service-backend/5577','initial-eighti-inbox-v1-access':'issue://re8ch/service-backend/5558','initial-eighti-peer-v1-access':'issue://re8ch/service-backend/6032','initial-eighti-maildiag-v1-access':'issue://re8ch/service-backend/6038','initial-eighti-mailcheck-v1-access':'issue://re8ch/service-backend/6036',receipts.PROFILE:'issue://re8ch/service-backend/5519',CERT_ZONE:'issue://re8ch/service-backend/5514',RESTORE_GROUP:CATALOG_APPROVAL,RETIRE_GROUP:CATALOG_APPROVAL,GUARD_UPGRADE:CATALOG_APPROVAL,CATALOG_GUARD:'issue://re8ch/service-backend/5472',CATALOG_IMAGE:'issue://re8ch/service-backend/5460',PILLARS:'issue://re8ch/service-backend/5438','initial-invocation-rest-access':'issue://re8ch/service-backend/5309','initial-catalog-approval-access':'issue://re8ch/service-backend/5313','initial-catalog-invocation-access':'issue://re8ch/service-backend/5303','initial-catalog-native-mcp-access':'issue://re8ch/service-backend/5298','initial-eighti-catalog-supplier-access':'issue://re8ch/service-backend/5465','initial-certificate-placement':'issue://re8ch/service-backend/5511','initial-eighti-plugin-route':'issue://re8ch/service-backend/5509','initial-eighti-invocation-tls':'issue://re8ch/service-backend/5506','initial-eighti-openapi-access':'issue://re8ch/service-backend/5682','initial-eighti-metered-access':'issue://re8ch/service-backend/5489','initial-eighti-resolver-access':'issue://re8ch/service-backend/5476','initial-harbor-dispatch-access':'issue://re8ch/service-backend/5271','initial-harbor-session-access':'issue://re8ch/service-backend/5268','initial-harbor-review-access':'issue://re8ch/service-backend/5265','initial-receiver-membership':'issue://re8ch/service-backend/5261','initial-eighti-install-v2-access':'issue://re8ch/service-backend/5257','initial-eighti-install-input':'issue://re8ch/service-backend/5250','initial-eighti-install-access':'issue://re8ch/service-backend/5240','initial-harbor-membership-access':'issue://re8ch/service-backend/5237','initial-eighti-publish-access':'issue://re8ch/service-backend/5231','initial-billing-provider-access':'issue://re8ch/service-backend/5227','initial-agent-channel-access':'issue://re8ch/service-backend/5217','initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-centurion-retire-access':'issue://re8ch/service-backend/5555','initial-agent-enrollment-access':'issue://re8ch/service-backend/5552','initial-node-device-access':'issue://re8ch/service-backend/5709','initial-sign-in-feedback-access':'issue://re8ch/service-backend/5833','initial-resource-tree-access':'issue://re8ch/service-backend/5839','initial-siren-preflight-access':'issue://re8ch/service-backend/5722','initial-agent-key-access':'issue://re8ch/service-backend/5540','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
 
 EXACT_APPROVALS[READER_CERT] = 'issue://re8ch/service-backend/5777'
 EXACT_APPROVALS.update(dict.fromkeys((SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS), 'issue://re8ch/service-backend/5843'))
+EXACT_APPROVALS[SOURCE_ENTRY] = 'issue://re8ch/service-backend/5851'
+EXACT_APPROVALS[MERCHANT_PAIR] = 'issue://re8ch/service-backend/5959'
+EXACT_APPROVALS[STEEL_RUNTIME] = 'issue://re8ch/service-backend/5950'
+EXACT_APPROVALS[STEEL_ACCESS] = 'issue://re8ch/service-backend/5948'
+EXACT_APPROVALS[MERCHANT_ACCESS] = 'issue://re8ch/service-backend/5961'
+EXACT_APPROVALS[MERCHANT_CHAT] = 'issue://re8ch/service-backend/5963'
+EXACT_APPROVALS[MERCHANT_ACTION] = 'issue://re8ch/service-backend/5965'
+EXACT_APPROVALS[MERCHANT_OPERATOR] = 'issue://re8ch/service-backend/5967'
+EXACT_APPROVALS['initial-merchant-identity-egress'] = 'issue://re8ch/service-backend/5969'
+EXACT_APPROVALS['initial-merchant-workspaces'] = 'issue://re8ch/service-backend/5990'
+EXACT_APPROVALS['initial-merchant-signin'] = 'issue://re8ch/service-backend/5993'
+EXACT_APPROVALS['initial-merchant-assets'] = 'issue://re8ch/service-backend/5997'
+EXACT_APPROVALS['initial-merchant-origins'] = 'issue://re8ch/service-backend/6000'
+EXACT_APPROVALS[MERCHANT_QUOTA] = 'issue://re8ch/service-backend/6003'
+EXACT_APPROVALS['initial-merchant-social'] = 'issue://re8ch/service-backend/6005'
+EXACT_APPROVALS['initial-merchant-relay'] = 'issue://re8ch/service-backend/6014'
+EXACT_APPROVALS['initial-merchant-metricool'] = 'issue://re8ch/service-backend/6042'
+EXACT_APPROVALS[MERCHANT_CLOUD] = 'issue://re8ch/service-backend/5969'
+EXACT_APPROVALS[EXPOSURE_ACCESS] = 'issue://re8ch/service-backend/5859'
 EXACT_APPROVALS[SIREN_SETTLEMENT] = 'issue://re8ch/service-backend/5793'
 EXACT_APPROVALS.update(dict.fromkeys(READER_PROFILES, 'issue://re8ch/service-backend/5769'))
 EXACT_APPROVALS[CENTURION_PROXY] = 'issue://re8ch/service-backend/5547'
@@ -261,6 +317,21 @@ EXISTING_TARGETS={READER_CERT:(READER_CERT_ID,'reader_certificate_uid'),
                   'initial-broker-network':(BROKER_POLICY,'broker_policy_uid'),
                   'initial-identity-cli-access':('rbac.authorization.k8s.io/Role/supabase-identity/identity-access-domain-supabase-identity','identity_role_uid'),
                   'initial-user-hub-access':('rbac.authorization.k8s.io/Role/auth/auth-gateway-runtime-release','user_hub_role_uid')}
+
+
+def merchant_quota_version(executor, desired):
+    live = json.loads(executor.command(['kubectl', 'get', 'clusterpolicy', 'generate-tenant-resource-boundaries',
+                                       '--show-managed-fields', '-o', 'json']).stdout)
+    meta, spec = live['metadata'], live['spec']
+    owners = [(f['manager'], f['operation']) for f in meta['managedFields']
+              if 'f:rules' in f.get('fieldsV1', {}).get('f:spec', {})]
+    if (object_identity(live) != MERCHANT_QUOTA_ID or meta.get('deletionTimestamp')
+            or meta.get('uid') != desired['metadata']['uid']
+            or owners != [('siren-penrose', 'Update')]
+            or digest(canonical(spec)) != MERCHANT_QUOTA_SOURCE
+            or digest(canonical({**spec, **desired['spec']})) != MERCHANT_QUOTA_TARGET):
+        raise ValueError('quota owner, source or destination changed')
+    return meta['resourceVersion']
 
 
 class Executor(SharedExecutor):
@@ -320,6 +391,17 @@ class Executor(SharedExecutor):
 
     def apply(self, objects, field_manager, dry_run, force_objects=None, require_existing=False):
         profile=getattr(self,'initial_profile',None)
+        if profile == 'initial-merchant-exposure-limit':
+            for item in objects:
+                if item['kind'] != 'Tenant':
+                    continue
+                live = json.loads(self.command(['kubectl','get','tenants.tenancy.re8ch.com','re8ch','-o','json']).stdout)
+                meta, spec = live['metadata'], live['spec']
+                if (meta['uid'] != item['metadata']['uid'] or meta.get('deletionTimestamp')
+                        or spec.get('lifecycle') != 'Active'
+                        or spec.get('exposurePolicy',{}).get('maxPublicEndpoints',5) not in (5,7)):
+                    raise ValueError('unexpected re8ch tenant or exposure limit')
+                item['metadata']['resourceVersion'] = meta['resourceVersion']
         if profile in {'initial-personal-network','initial-personal-database'}:
             for item in objects:
                 if item['kind'] != 'Tenant':
@@ -344,6 +426,15 @@ class Executor(SharedExecutor):
                         or len(reduced) != len(live['rules']) or live['metadata'].get('deletionTimestamp')):
                     raise ValueError('legacy scheduling role changed before retirement')
                 meta['resourceVersion'] = live['metadata']['resourceVersion']
+        if profile == MERCHANT_QUOTA:
+            for item in objects:
+                if object_identity(item) != MERCHANT_QUOTA_ID:
+                    continue
+                if (field_manager != 're8ch-release/platform-root-initial-merchant-quota'
+                        or set(force_objects or ()) != {MERCHANT_QUOTA_ID}
+                        or set(item['spec']) != {'rules'}):
+                    raise ValueError('invalid merchant quota authority')
+                item['metadata']['resourceVersion'] = merchant_quota_version(self, item)
         if profile == SIREN_PLACEMENT:
             for item in objects:
                 if object_identity(item) != SIREN_POLICY_ID:
@@ -505,7 +596,34 @@ def objects(profile):
     if profile not in PROFILES:
         raise ValueError('unknown fixed initial profile')
     filename, namespace = PROFILES[profile]
-    if profile in CENTURION_GENERATION:
+    if profile == 'initial-merchant-workspaces':
+        from merchant.workspaces import infrastructure, portal_policy
+        docs = infrastructure() + [portal_policy()]
+    elif profile == MERCHANT_PAIR:
+        import merchant_pair
+        docs = merchant_pair.objects()
+    elif profile == MERCHANT_CHAT:
+        base = ROOT/'operations/releases'
+        docs = [yaml.safe_load((base/'platform-root-seed'/filename).read_text())]
+        docs[0]['data'] = {'controller.mjs': (base/'merchant/controller-v2.mjs').read_text(),
+                           'console.html': (base/'merchant/console.html').read_text()}
+    elif profile == MERCHANT_ACTION:
+        base = ROOT/'operations/releases'
+        docs = [yaml.safe_load((base/'platform-root-seed'/filename).read_text())]
+        docs[0]['data'] = {'controller.mjs': (base/'merchant/controller-v3.mjs').read_text(),
+                           'console.html': (base/'merchant/console.html').read_text()}
+    elif profile == MERCHANT_OPERATOR:
+        base = ROOT/'operations/releases'
+        docs = [yaml.safe_load((base/'platform-root-seed'/filename).read_text())]
+        docs[0]['data'] = {'controller.mjs': (base/'merchant/controller-v4.mjs').read_text(),
+                           'console.html': (base/'merchant/console-v4.html').read_text()}
+    elif profile == MERCHANT_CLOUD:
+        base = ROOT/'operations/releases'
+        docs = list(yaml.safe_load_all((base/'platform-root-seed'/filename).read_text()))
+        docs[0]['data'] = {'controller.mjs': (base/'merchant/controller-v5.mjs').read_text(),
+                           'console.html': (base/'merchant/console-v4.html').read_text(),
+                           'cloud.mjs': (base/'merchant/cloud.mjs').read_text()}
+    elif profile in CENTURION_GENERATION:
         seeds = ROOT/'operations/releases/platform-root-seed'
         lock = json.loads((seeds/'centurion-image.json').read_text())
         if digest(canonical(lock)) != 'sha256:87b941733bfa35448125422ace635334ac3ccfd3ddc4746026c30f4dd41801ac':
@@ -580,6 +698,10 @@ def objects(profile):
             docs = [(d if profile == RESTORE_GROUP else dict(d, subjects=[])) for d in docs if d['kind']=='RoleBinding']
             docs[0]['metadata'].setdefault('annotations', {})[catalog.GENERATION] = catalog.marker(CATALOG_LOCK)
             expected = {RETIRE_ID}
+    elif profile == 'initial-merchant-exposure-limit':
+        if digest(canonical(docs)) != 'sha256:b370224aea5971a07adaf4d569c0d5dcf787ce3c24f6e65d6312eb206d88eefa':
+            raise ValueError('unexpected tenant exposure limit')
+        expected = {'tenancy.re8ch.com/Tenant/_/re8ch'}
     elif profile in {'initial-personal-network','initial-personal-database'}:
         approved = {'initial-personal-network': 'sha256:99041f80098ef364de2fce32379d8b7c3e9a0118f7f24cc37746380c9a3373f6',
                     'initial-personal-database': 'sha256:858a238e5f7ca86868f616840080e769e980c0a069b62412e66446528bb2e06f'}
@@ -694,6 +816,21 @@ def objects(profile):
                   for kind in ('Role','RoleBinding')}
         if digest(canonical(sorted(docs,key=object_identity)))!='sha256:8def908652b31f5860898e5644020d6110e766beaa0c04088b03df8b7aebcf1e':
             raise ValueError('customer migration grant differs from approved scope')
+    elif profile=='initial-eighti-peer-v1-access':
+        expected={'rbac.authorization.k8s.io/'+kind+'/supabase-pg-re8ch/customer-eighti-peer-v1-access'
+                  for kind in ('Role','RoleBinding')}
+        if digest(canonical(sorted(docs,key=object_identity)))!='sha256:c18c32a720df4905c81b2021693020a967fd9904c7b0aac16aa0a6ea14ff417b':
+            raise ValueError('customer migration grant differs from approved scope')
+    elif profile=='initial-eighti-maildiag-v1-access':
+        expected={'rbac.authorization.k8s.io/'+kind+'/supabase-pg-re8ch/customer-eighti-maildiag-v1-access'
+                  for kind in ('Role','RoleBinding')}
+        if digest(canonical(sorted(docs,key=object_identity)))!='sha256:76d02a64bbee8cbea38184b36556d9b73e2bc8afc9c6ba5119c34dd3f99a2e74':
+            raise ValueError('customer migration grant differs from approved scope')
+    elif profile=='initial-eighti-mailcheck-v1-access':
+        expected={'rbac.authorization.k8s.io/'+kind+'/supabase-pg-re8ch/customer-eighti-mailcheck-v1-access'
+                  for kind in ('Role','RoleBinding')}
+        if digest(canonical(sorted(docs,key=object_identity)))!='sha256:d5138e65aa2ab529fb1326da70142c60cf2885ab953fbeb5a0b1c07a0e00291c':
+            raise ValueError('customer migration grant differs from approved scope')
     elif profile=='initial-eighti-install-v2-access':
         expected={'rbac.authorization.k8s.io/'+kind+'/supabase-pg-re8ch/customer-eighti-install-v2-access'
                   for kind in ('Role','RoleBinding')}
@@ -765,6 +902,109 @@ def objects(profile):
                     'rbac.authorization.k8s.io/ClusterRoleBinding/_/runtime-source-broker-token-review'}
         if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:902f9b96789907d81592aaea8649b902cab0ebf4b7659325387b774c14a229d2':
             raise ValueError('source broker access differs from reviewed scope')
+    elif profile == SOURCE_ENTRY:
+        expected = {'rbac.authorization.k8s.io/' + kind + '/tenant-infrastructure/agent-runtime-exact-runtime-source-broker-entry'
+                    for kind in ('Role', 'RoleBinding')}
+        if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:188667340b60f9d71d903166465b8fe5811c42b5075c74cd50ab7e8ceded9e34':
+            raise ValueError('source entry access differs from reviewed scope')
+    elif profile == MERCHANT_PAIR:
+        expected = {'core/ConfigMap/ai-operations/merchant-console',
+                    'networking.k8s.io/NetworkPolicy/ai-operations/merchant-private',
+                    'cilium.io/CiliumNetworkPolicy/ai-operations/merchant-private'}
+        expected.update(f'{kind}/ai-operations/merchant-{slot}' for slot in ('a', 'b')
+                        for kind in ('apps/Deployment', 'core/PersistentVolumeClaim'))
+        if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:9c8b7040b733a4d3b9a3b7c3cdf31d1babf0d05d028ca28c71f6629bf85cde42':
+            raise ValueError('Merchant workspaces differ from reviewed inventory')
+    elif profile == STEEL_RUNTIME:
+        expected = {'apps/Deployment/ai-operations/steel-trial',
+                    'networking.k8s.io/NetworkPolicy/ai-operations/steel-trial'}
+        if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:d8aef283b02a32ef103a7354ebb259e85b8dddb4a839d38d60770ec30a1e1058':
+            raise ValueError('Steel trial differs from the reviewed offline pair')
+    elif profile == STEEL_ACCESS:
+        release = 'agent-runtime-exact-steel-trial'
+        expected = {'core/ConfigMap/ai-operations/ssa-state-' + release,
+                    'rbac.authorization.k8s.io/Role/ai-operations/' + release,
+                    'rbac.authorization.k8s.io/RoleBinding/ai-operations/' + release}
+        if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:571cc6e421ca058d721f75fda08f644fbf10c164cfc82704aabe80fe7b8ff5ea':
+            raise ValueError('Steel trial grants differ from reviewed scope')
+    elif profile == MERCHANT_CHAT:
+        expected = {'core/ConfigMap/ai-operations/merchant-console-v2'}
+        if digest(canonical(docs)) != 'sha256:f4e56fce085a3f1979450ef1dfd20fa741cf6e3acd3efb09c1253b64a507e936':
+            raise ValueError('Merchant chat differs from reviewed scope')
+    elif profile == MERCHANT_ACTION:
+        expected = {'core/ConfigMap/ai-operations/merchant-console-v3'}
+        if digest(canonical(docs)) != 'sha256:9edd8295b180832a832c6c500ba363ea059b9e838385f700db5546c4ea7c75c7':
+            raise ValueError('Merchant chat differs from reviewed scope')
+    elif profile == MERCHANT_OPERATOR:
+        expected = {'core/ConfigMap/ai-operations/merchant-console-v4'}
+        if digest(canonical(docs)) != 'sha256:46f8d7da8eb4c620c96320ce03ea7d9d0509aa51369879a615124a9c07d82a59':
+            raise ValueError('Merchant chat differs from reviewed scope')
+    elif profile == 'initial-merchant-identity-egress':
+        expected = {'cilium.io/CiliumNetworkPolicy/re8ch-default/merchant-identity-egress'}
+        if digest(canonical(docs)) != 'sha256:c0b73b4d7b37b2b983151efe4283b0b5b65084207e573c7eda06b00a751fbab4':
+            raise ValueError('Merchant identity egress differs from reviewed scope')
+    elif profile == 'initial-merchant-workspaces':
+        if digest(canonical(docs)) != 'sha256:d4134c2e02067140653122cf18e3fd34e48d3fa60ff5062c97ec2f35aebee29d':
+            raise ValueError('Merchant workspace inventory differs from reviewed scope')
+        expected = {object_identity(d) for d in docs}
+    elif profile == 'initial-merchant-signin':
+        if digest(canonical(docs)) != 'sha256:e7bccf88fab459f06f85d4d7203a4b1c99d7a500226f209d8ed9e8a0db08df70':
+            raise ValueError('Merchant login redirects differ from reviewed scope')
+        expected = {'cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-'+platform+'-a-signin'
+                    for platform in ('jd','admitad')}
+    elif profile == 'initial-merchant-assets':
+        if digest(canonical(docs)) != 'sha256:677bae203b9756f13ee4d615e84b545e5ed5566bd1c14cc46cd1ac21850b00cc':
+            raise ValueError('Merchant render assets differ from reviewed scope')
+        expected = {'cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-'+platform+'-a-assets'
+                    for platform in ('wed2c', 'jd', 'amazon', 'ebay', 'metricool', 'taobao', 'cj', 'hypersku', 'litcommerce')}
+    elif profile == 'initial-merchant-origins':
+        if digest(canonical(docs)) != 'sha256:cdaba7cd30566212f81d35e79a9dcb88fd7a425aab4fa23c249d707090b887f0':
+            raise ValueError('Merchant required origins differ from reviewed scope')
+        expected = {'cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-'+platform+'-a-origins'
+                    for platform in ('wed2c', 'jd', 'amazon', 'cj', 'admitad', 'channable')}
+    elif profile == 'initial-merchant-social':
+        if digest(canonical(docs)) != 'sha256:94a63303698d9c09e74fd178bce4ca0ed1c6a15e488ce4cd608244fa74fbd627':
+            raise ValueError('Merchant required origins differ from reviewed scope')
+        expected = {'cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-'+platform+'-a-social'
+                    for platform in ('meta', 'youtube', 'instagram', 'tiktok')}
+    elif profile == 'initial-merchant-relay':
+        if digest(canonical(docs)) != 'sha256:eec179c6ac4f66173c11c6063295af587784ef85e1fc345c4d403356c3e39569':
+            raise ValueError('Merchant required origins differ from reviewed scope')
+        expected = {'cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-'+platform+'-a-relay'
+                    for platform in ('meta', 'youtube', 'instagram', 'tiktok')} | {'cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-relay'}
+    elif profile == 'initial-merchant-metricool':
+        if digest(canonical(docs)) != 'sha256:f408983e390ad2d90703df4b116d0a4d6e460d5b3a95353cf26a9b22bab11dc6':
+            raise ValueError('Metricool listener policy differs from reviewed scope')
+        expected = {'cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-metricool-a-relay',
+                    'cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-relay-metricool-a'}
+    elif profile == MERCHANT_CLOUD:
+        expected = {'cert-manager.io/Certificate/re8ch-default/merchant-mcp-a',
+                    'cert-manager.io/Certificate/re8ch-default/merchant-mcp-b',
+                    'cilium.io/CiliumNetworkPolicy/re8ch-default/merchant-workspace-private',
+                    'core/ConfigMap/re8ch-default/merchant-console-v5',
+                    'core/Service/re8ch-default/merchant-mcp-a',
+                    'core/Service/re8ch-default/merchant-mcp-b',
+                    'networking.k8s.io/NetworkPolicy/re8ch-default/merchant-workspace-private'}
+        if digest(canonical(sorted(docs,key=object_identity))) != 'sha256:32db295e834fdd7645e951aba959ce6c0e18744727d53caa5a551d947c58f9e1':
+            raise ValueError('Merchant cloud differs from reviewed scope')
+    elif profile == MERCHANT_ACCESS:
+        release = 'agent-runtime-exact-merchant-pair'
+        expected = {'core/ConfigMap/ai-operations/ssa-state-' + release,
+                    'rbac.authorization.k8s.io/Role/ai-operations/' + release,
+                    'rbac.authorization.k8s.io/RoleBinding/ai-operations/' + release}
+        if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:feb76a82478e3f6c080b9c07f7930f22267a96f55cc9be9384491f4883b80dc1':
+            raise ValueError('Merchant pair grants differ from reviewed scope')
+    elif profile == EXPOSURE_ACCESS:
+        release = 'agent-runtime-exact-public-exposure'
+        expected = {'admissionregistration.k8s.io/ValidatingAdmissionPolicy/_/public-exposure-route-boundary',
+                    'admissionregistration.k8s.io/ValidatingAdmissionPolicyBinding/_/public-exposure-route-boundary',
+                    'core/ConfigMap/tenant-infrastructure/ssa-state-' + release,
+                    'rbac.authorization.k8s.io/ClusterRole/_/public-exposure',
+                    'rbac.authorization.k8s.io/ClusterRoleBinding/_/public-exposure',
+                    'rbac.authorization.k8s.io/Role/tenant-infrastructure/' + release,
+                    'rbac.authorization.k8s.io/RoleBinding/tenant-infrastructure/' + release}
+        if digest(canonical(sorted(docs, key=object_identity))) != 'sha256:becc8a51c2bfc07076887fba4717a757b7b96d7cd329bdb80bf24d9c15858255':
+            raise ValueError('public exposure access differs from reviewed scope')
     elif profile == PAYMENT_TARGETS:
         targets = [{'apiVersion': 'v1', 'kind': 'Secret', 'type': 'Opaque',
                     'metadata': {'name': 'siren-' + provider + '-live', 'namespace': 'payments'}}
@@ -854,6 +1094,10 @@ def objects(profile):
                 d['kind'] != 'Role' or not d['metadata'].get('uid') or
                 any(rule['verbs'] != ['get'] for rule in d['rules']) for d in docs):
             raise ValueError('retired scheduling roles must be UID-bound and read-only')
+    elif profile == MERCHANT_QUOTA:
+        expected = {MERCHANT_QUOTA_ID}
+        if digest(canonical(docs)) != 'sha256:0941060f965f5db9ab2b8599106b33c4744a916b8c89e2a8775b2ffb726cb3e4':
+            raise ValueError('unexpected merchant quota projection')
     elif profile == SIREN_PLACEMENT:
         expected = {SIREN_POLICY_ID}
         if digest(canonical(docs)) != 'sha256:13faaa09889987e7b60b8cb88fcfee6cbd6765983f7bfaef6279e9e5e89a32a9' or docs[0]['spec']['validationFailureAction'] != 'Audit':
@@ -1024,6 +1268,9 @@ def objects(profile):
     state = {'apiVersion':'v1','kind':'ConfigMap','metadata':{
         'namespace':namespace,'name':state_configmap_name('platform-root-'+profile),
         'labels':{'delivery.re8ch.com/state':'accepted','delivery.re8ch.com/authority-domain':'platform-root'}}}
+    if profile == MERCHANT_QUOTA:
+        state['data'] = {'penrose-source': 'https://github.com/siren-observer/penrose/blob/'
+                         'df2bc6e467bd63259b1863f4456584da35149879/platform/scheduling-fabric/governance/policies/kyverno.yaml'}
     if profile==ACTIVATION_PROFILE:
         state['data']={'executor-guard.json':json.dumps({'policy':'typed-json-patch-ownership-v2','guardSourceDigest':digest((ROOT/'operations/releases/network_ownership.py').read_bytes())},sort_keys=True,separators=(',',':'))}
     if profile in CATALOG_PROFILES:
@@ -1060,8 +1307,8 @@ def contract(profile):
         'authorization':{'fieldManager':('re8ch-auth-config-self-service' if profile in AUTH_PROFILES else 're8ch-release/main-tenant-runtime-ai-operations' if profile=='initial-journal-install'
                                          else 're8ch-release/platform-root-'+profile),
             'resources':sorted({object_identity(d).split('/')[0]+'/'+d['kind'] for d in docs}),
-            'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile in {SOURCE_SPACE,SOURCE_ACCESS,WRITER_SPACE,'initial-siren-payment-guard',PILLARS,CATALOG_GUARD,'initial-personal-network','initial-personal-database','initial-workload-executor-access','initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-cube-egress-maintenance-access',ACTIVATION_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE},'requireExisting':False,
-            'forceConflictObjects':[object_identity(d) for d in docs if (d['kind']=='Role' and profile not in WORKER_PROFILES|set(receiver.PROFILES)|{ROUTE_PROFILE,ACTIVATION_PROFILE,METADATA_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE,PUMP_CUSTODY_PROFILE,EVENT_STATE_PROFILE,'initial-receipt-writer','initial-workload-executor-access','initial-workload-images-access','initial-centurion-owner-access','initial-centurion-retire-access','initial-agent-enrollment-access','initial-node-device-access','initial-sign-in-feedback-access','initial-resource-tree-access','initial-siren-preflight-access','initial-agent-key-access','initial-tenant-agent-migrations','initial-invocation-rest-access','initial-catalog-approval-access',CATALOG_IMAGE,'initial-catalog-invocation-access','initial-catalog-native-mcp-access','initial-eighti-catalog-supplier-access','initial-eighti-openapi-access','initial-eighti-metered-access','initial-eighti-resolver-access','initial-harbor-dispatch-access','initial-harbor-session-access','initial-harbor-review-access','initial-harbor-membership-access','initial-eighti-publish-access','initial-eighti-inbox-v1-access','initial-eighti-install-v2-access','initial-eighti-install-access','initial-billing-provider-access','initial-agent-channel-access','initial-oauth-client-repair'}) or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY) or (profile=='initial-agent-town-codex-access' and object_identity(d)==SUPERVISOR_BINDING)]},
+            'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile in {'initial-merchant-exposure-limit',SOURCE_SPACE,SOURCE_ACCESS,EXPOSURE_ACCESS,WRITER_SPACE,'initial-siren-payment-guard',PILLARS,CATALOG_GUARD,'initial-personal-network','initial-personal-database','initial-workload-executor-access','initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-cube-egress-maintenance-access',ACTIVATION_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE},'requireExisting':False,
+            'forceConflictObjects':[object_identity(d) for d in docs if (d['kind']=='Role' and profile not in WORKER_PROFILES|set(receiver.PROFILES)|{ROUTE_PROFILE,ACTIVATION_PROFILE,METADATA_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE,PUMP_CUSTODY_PROFILE,EVENT_STATE_PROFILE,'initial-receipt-writer','initial-workload-executor-access','initial-workload-images-access','initial-centurion-owner-access','initial-centurion-retire-access','initial-agent-enrollment-access','initial-node-device-access','initial-sign-in-feedback-access','initial-resource-tree-access','initial-siren-preflight-access','initial-agent-key-access','initial-tenant-agent-migrations','initial-invocation-rest-access','initial-catalog-approval-access',CATALOG_IMAGE,'initial-catalog-invocation-access','initial-catalog-native-mcp-access','initial-eighti-catalog-supplier-access','initial-eighti-openapi-access','initial-eighti-metered-access','initial-eighti-resolver-access','initial-harbor-dispatch-access','initial-harbor-session-access','initial-harbor-review-access','initial-harbor-membership-access','initial-eighti-publish-access','initial-eighti-inbox-v1-access','initial-eighti-peer-v1-access','initial-eighti-maildiag-v1-access','initial-eighti-mailcheck-v1-access','initial-eighti-install-v2-access','initial-eighti-install-access','initial-billing-provider-access','initial-agent-channel-access','initial-oauth-client-repair'}) or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY) or (profile=='initial-agent-town-codex-access' and object_identity(d)==SUPERVISOR_BINDING)]},
         'inventory':{'digest':digest(canonical([object_identity(d) for d in docs]))},
         'lifecycle':{'prune':False,'healthTimeoutSeconds':300,'protectedKinds':['Namespace','Secret','PersistentVolumeClaim'],
                      'deletionAllowlist':[]}}}
@@ -1074,10 +1321,17 @@ def contract(profile):
         result['spec']['lifecycle']['stages'] = [
             {'name': 'runtime', 'kinds': ['ConfigMap', 'PersistentVolumeClaim']},
             {'name': 'health-acceptance', 'kinds': ['Job']}]
-    if profile == 'initial-reader-runtime':
+    if profile == MERCHANT_PAIR:
+        result['spec']['lifecycle']['stages'] = [
+            {'name': 'cluster-rbac', 'kinds': ['NetworkPolicy', 'CiliumNetworkPolicy']},
+            {'name': 'runtime', 'kinds': ['ConfigMap', 'PersistentVolumeClaim']},
+            {'name': 'health-acceptance', 'kinds': ['Deployment']}]
+    if profile in {'initial-reader-runtime', STEEL_RUNTIME}:
         result['spec']['lifecycle']['stages'] = [
             {'name': 'runtime', 'kinds': ['ConfigMap', 'NetworkPolicy', 'Service']},
             {'name': 'health-acceptance', 'kinds': ['Deployment']}]
+    if profile == 'initial-merchant-workspaces':
+        result['spec']['source']['path']='operations/releases/merchant/workspaces.py'
     if profile in CREATE_ONLY_PROFILES:
         result['spec']['authorization']['forceConflictObjects'] = []
     if profile in CENTURION_GENERATION:
@@ -1098,6 +1352,8 @@ def contract(profile):
             {'name': 'health-acceptance', 'kinds': ['Job']}]
     if profile == CERT_ZONE:
         result['spec']['authorization']['fieldManager'] = 're8ch-release/platform-root-initial-eighti-invocation-tls'
+    if profile == MERCHANT_QUOTA:
+        result['spec']['authorization'].update(allowClusterScoped=True, forceConflictObjects=[MERCHANT_QUOTA_ID])
     if profile == SIREN_PLACEMENT:
         result['spec']['authorization'].update(allowClusterScoped=True, forceConflictObjects=[SIREN_POLICY_ID])
     if profile in {RESTORE_GROUP, RETIRE_GROUP}:
@@ -1379,6 +1635,10 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     from publisher_receipt import verify_completed_receipt
     completion=verify_completed_receipt(profile,oci_digest,revision,publisher_run,executor.command)
     target=owner_target(executor)
+    if profile == MERCHANT_QUOTA:
+        if ownership_ref != 'audit://re8ch/service-backend/6003/merchant-quota-window':
+            raise ValueError('reviewed merchant quota window required')
+        merchant_quota_version(executor, next(d for d in objects(profile) if object_identity(d) == MERCHANT_QUOTA_ID))
     if profile == CATALOG_IMAGE:
         verify_catalog_guard(executor)
     if profile == receipts.PROFILE:
@@ -1387,7 +1647,7 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
         readback(executor, 'initial-siren-payment-guard')
     if profile == SIREN_PROVIDER:
         require_unbound_provider(executor)
-    if profile in CREATE_ONLY_PROFILES and not (profile == PAYMENT_TARGETS and recover_empty):
+    if (profile in CREATE_ONLY_PROFILES or profile in {'initial-eighti-mailcheck-v1-access', 'initial-eighti-maildiag-v1-access'}) and not (profile == PAYMENT_TARGETS and recover_empty):
         for item in objects(profile):
             if executor.command(['kubectl', 'get', '-f', '-', '--ignore-not-found', '-o', 'name' if profile == PAYMENT_TARGETS else 'json'],
                                 json.dumps(item)).stdout.strip():
@@ -1626,6 +1886,9 @@ def readback(executor, profile, expected_uids=None, *, reader_successor=False):
         meta = desired['metadata']
         kind = 'tenants.tenancy.re8ch.com' if desired['kind'] == 'Tenant' and desired['apiVersion'].startswith('tenancy.re8ch.com/') else desired['kind']
         live = canonical_optional_empty(json.loads(executor.command(['kubectl','get',kind,meta['name'],*(['-n',meta['namespace']] if meta.get('namespace') else []),'-o','json']).stdout), desired)
+        if profile == MERCHANT_QUOTA and desired['kind'] == 'ClusterPolicy':
+            if digest(canonical(live['spec'])) != MERCHANT_QUOTA_TARGET:
+                raise ValueError('quota policy readback differs from the reviewed destination')
         if expected_uids is not None and live.get('metadata',{}).get('uid') != expected_uids.get(object_identity(desired)):
             raise ValueError('applied object was replaced: '+object_identity(desired))
         if profile == 'initial-input-grant-access':
@@ -1657,8 +1920,10 @@ def readback(executor, profile, expected_uids=None, *, reader_successor=False):
                 check_writer_boundary(executor, profile)
         if profile == WRITER_SPACE and kind == 'Namespace' and live['metadata'].get('deletionTimestamp'):
             raise ValueError('writer namespace terminating')
-        if profile in {SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS} and live['metadata'].get('deletionTimestamp'):
+        if profile in {SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY} and live['metadata'].get('deletionTimestamp'):
             raise ValueError('source custody target terminating')
+        if profile == EXPOSURE_ACCESS and live['metadata'].get('deletionTimestamp'):
+            raise ValueError('public exposure access target terminating')
         if profile == PAYMENT_TARGETS and kind == 'Secret':
             if live.get('immutable') or any(live['metadata'].get(k) for k in
                     ('labels','annotations','ownerReferences','finalizers','deletionTimestamp')):

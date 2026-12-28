@@ -1,0 +1,28 @@
+# The exact broker release opens only its own entry.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-runtime-exact-runtime-source-broker-entry
+  namespace: tenant-infrastructure
+rules:
+- apiGroups: [gateway.networking.k8s.io]
+  resources: [httproutes]
+  resourceNames: [runtime-source-broker]
+  verbs: [get, create, patch, update]
+- apiGroups: [networking.k8s.io]
+  resources: [ingresses]
+  resourceNames: [runtime-source-broker]
+  verbs: [get, create, patch, update]
+- apiGroups: [cilium.io]
+  resources: [ciliumnetworkpolicies]
+  resourceNames: [runtime-source-broker]
+  verbs: [get, create, patch, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-runtime-exact-runtime-source-broker-entry
+  namespace: tenant-infrastructure
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-runtime-exact-runtime-source-broker-entry}
+subjects:
+- {apiGroup: rbac.authorization.k8s.io, kind: Group, name: 're8ch:release-executor:agent-runtime'}

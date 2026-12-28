@@ -1,5 +1,7 @@
 # Domain releases
 
+[Merchant workspaces and MCP operations](merchant/README.md)
+
 ## Current authority
 
 GitHub Actions and the bounded cloud SSA executor are the platform delivery

@@ -295,6 +295,8 @@ def compile_outputs() -> dict[Path, str]:
             if name == "main-operations-ui-headlamp":
                 contract["spec"]["authorization"]["forceConflictObjects"].append(
                     "core/ConfigMap/headlamp/headlamp-public-edge-v033-mb4t89f2c6")
+                contract["spec"]["authorization"]["forceConflictObjects"].append(
+                    "core/ConfigMap/headlamp/headlamp-birfucate-browser-v048-dhtf86f4bh")
             if name == "main-tenant-runtime-ai-operations":
                 contract["spec"]["authorization"]["forceConflictObjects"].extend([
                     "core/ConfigMap/ai-operations/cloud-cluster-bindings",
