@@ -1,0 +1,33 @@
+{
+  "version": "v1.10.0",
+  "assets": {
+    "kubevirt-cr.yaml": "sha256:43106136dbce3312bdbfdeae612aacafc6c12da518d233f90645b4685d84a2af",
+    "kubevirt-operator.yaml": "sha256:ad36ebf8aab206c538e1746e9ac295cb7ac473489dc27b99a6225a17915e9bf2"
+  },
+  "inventory": [
+    "core/Namespace/_/kubevirt",
+    "apiextensions.k8s.io/CustomResourceDefinition/_/kubevirts.kubevirt.io",
+    "scheduling.k8s.io/PriorityClass/_/kubevirt-cluster-critical",
+    "rbac.authorization.k8s.io/ClusterRole/_/kubevirt.io:operator",
+    "core/ServiceAccount/kubevirt/kubevirt-operator",
+    "rbac.authorization.k8s.io/Role/kubevirt/kubevirt-operator",
+    "rbac.authorization.k8s.io/RoleBinding/kubevirt/kubevirt-operator-rolebinding",
+    "rbac.authorization.k8s.io/ClusterRole/_/kubevirt-operator",
+    "rbac.authorization.k8s.io/ClusterRoleBinding/_/kubevirt-operator",
+    "apps/Deployment/kubevirt/virt-operator",
+    "kubevirt.io/KubeVirt/kubevirt/kubevirt"
+  ],
+  "images": {
+    "GS_IMAGE": "quay.io/kubevirt/libguestfs-tools@sha256:5bf4732489e420a0a82e689e5ee7a81f55b432b1073279bef9618211ff5a4842",
+    "PR_HELPER_IMAGE": "quay.io/kubevirt/pr-helper@sha256:9861e7a072f33c68a53d020a071f4dc62e0e4373f7b380c710942e97e60cb833",
+    "SIDECAR_SHIM_IMAGE": "quay.io/kubevirt/sidecar-shim@sha256:93d211a7de2a1e47a45da63ec8ea93ef8e84ae2fb6bf2de07f310e7093fa6891",
+    "VIRT_API_IMAGE": "quay.io/kubevirt/virt-api@sha256:876171a8625f7f20c337aba14d4ee4275923d612674c776fa25db5bf75901d5b",
+    "VIRT_CONTROLLER_IMAGE": "quay.io/kubevirt/virt-controller@sha256:a3e588b9b88662153c29bc0c32f429b871880ff2a1aef6c01d83e69fc3d584ab",
+    "VIRT_EXPORTPROXY_IMAGE": "quay.io/kubevirt/virt-exportproxy@sha256:ae0b9039f376cbb90445f20877a1a449b9dc5ffa7deeed3184a22e671e9c7fb2",
+    "VIRT_EXPORTSERVER_IMAGE": "quay.io/kubevirt/virt-exportserver@sha256:394de63c4abc2c1ad894e6c9dce4685918aa0e7f1575242b2727750a9a395a6a",
+    "VIRT_HANDLER_IMAGE": "quay.io/kubevirt/virt-handler@sha256:1cc169b352ea09ad25824f633b955b2692a5a284c15e9689bf393992b1c6d199",
+    "VIRT_LAUNCHER_IMAGE": "quay.io/kubevirt/virt-launcher@sha256:e8ac130526a7ca76c93127cbe005e0c9d155361dfe3a16eaf8d3bb6fc8d659d1",
+    "VIRT_OPERATOR_IMAGE": "quay.io/kubevirt/virt-operator@sha256:37c1287ad094eed25c4c6cc78744c06dd9bf340f7301eb0d26bdf3c4c230b738",
+    "VIRT_SYNCHRONIZATIONCONTROLLER_IMAGE": "quay.io/kubevirt/virt-synchronization-controller@sha256:db90aa35f2e056c1a39b7da7e42562dfa56e0661d3d131cf45460f9d32c33ed9"
+  }
+}
