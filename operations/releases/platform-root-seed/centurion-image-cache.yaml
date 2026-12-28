@@ -1,0 +1,51 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: centurion-image-cache
+  namespace: re8ch-centurion
+spec:
+  replicas: 1
+  revisionHistoryLimit: 1
+  progressDeadlineSeconds: 3600
+  selector:
+    matchLabels: {app.kubernetes.io/name: centurion-image-cache}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: centurion-image-cache}
+    spec:
+      nodeSelector: {kubernetes.io/hostname: r640}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 1
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: cache
+        image: ghcr.io/8iops/agent-town-runtime@sha256:d856b6befab0103c6d56f051e68e5368c7fc833caf19bc7f561836439eb89616
+        imagePullPolicy: IfNotPresent
+        command: ["python3", "-I", "-c", "import time;time.sleep(2147483647)"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+        resources:
+          requests: {cpu: 1m, memory: 16Mi}
+          limits: {cpu: 50m, memory: 64Mi}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: centurion-image-cache, namespace: re8ch-centurion}
+rules:
+- apiGroups: [apps]
+  resources: [deployments]
+  resourceNames: [centurion-image-cache]
+  verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: centurion-image-cache, namespace: re8ch-centurion}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: centurion-image-cache}
+subjects:
+- {kind: Group, apiGroup: rbac.authorization.k8s.io, name: 're8ch:release-executor:agent-runtime'}
