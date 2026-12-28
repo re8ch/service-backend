@@ -26,7 +26,7 @@ type KubeObject = { apiVersion?: string; kind?: string; metadata?: {name?: strin
 type TenantView = {
   name: string; displayName: string; lifecycle: string; visibility: string;
   hostingMode: string; byocAllowed: boolean; runtimeNamespace: string;
-  businessNamespaces: string[]; observedNamespaces: string[];
+  managedNamespaces: string[]; observedNamespaces: string[];
   identities: KubeObject[]; registrations: KubeObject[];
 };
 type Row = {
@@ -205,8 +205,8 @@ function Dashboard() {
           visibility: spec.visibility || 'Private',
           hostingMode: spec.hostingMode || 'platform-managed',
           byocAllowed: spec.byocAllowed === true,
-          runtimeNamespace: spec.runtimeNamespaceRef || '-',
-          businessNamespaces: spec.businessNamespaces || [],
+          runtimeNamespace: spec.namespacePolicy?.defaultNamespace || '-',
+          managedNamespaces: item.status?.managedNamespaces || [],
           observedNamespaces: namespaceObjects.filter(namespace => Object.values(namespace.metadata?.labels || {}).includes(name) && Object.keys(namespace.metadata?.labels || {}).some(key=>key.includes('tenant'))).map(namespace => namespace.metadata?.name || '').filter(Boolean),
           identities: identityObjects.filter(binding => binding.spec?.tenantRef === name),
           registrations: registrations.filter(registration => registration.spec?.tenantRef === name),
@@ -249,7 +249,7 @@ function Dashboard() {
   const visibleTenantViews = tenantViews.filter(x => !tenant || x.name === tenant);
   const tenantLabelKeys=['saas.re8ch.com/tenant','re8ch.com/tenant','tenancy.re8ch.com/tenant','app.kubernetes.io/tenant'];
   const namespaceOwners = new Map<string,string>();
-  tenantViews.forEach(view=>[view.runtimeNamespace,...view.businessNamespaces,...view.observedNamespaces].filter(name=>name && name!=='-').forEach(name=>namespaceOwners.set(name,view.name)));
+  tenantViews.forEach(view=>[view.runtimeNamespace,...view.managedNamespaces,...view.observedNamespaces].filter(name=>name && name!=='-').forEach(name=>namespaceOwners.set(name,view.name)));
   namespaces.forEach(item=>{const owner=tenantLabelKeys.map(key=>item.metadata?.labels?.[key] || item.metadata?.annotations?.[key]).find(Boolean);if(owner&&item.metadata?.name)namespaceOwners.set(item.metadata.name,owner);});
   resourceClaims.forEach(item=>{const owner=String(item.spec?.tenantRef || '');const runtime=String(item.status?.runtimeNamespace || item.status?.runtimeNamespaceRef || item.status?.workloadRef?.namespace || '');if(owner&&runtime)namespaceOwners.set(runtime,owner);});
   const objectOwner=(item:KubeObject)=>tenantLabelKeys.map(key=>item.metadata?.labels?.[key] || item.metadata?.annotations?.[key]).find(Boolean) || namespaceOwners.get(item.metadata?.namespace || '') || '';
@@ -266,7 +266,7 @@ function Dashboard() {
     'registry.harbor.v1':'Harbor registry','storage.bucket.v1':'Object storage','ai.model-gateway.v1':'Model gateway','sandbox.runtime.v1':'Sandbox',
   };
 
-  const tenantNamespaces=new Set(visibleTenantViews.flatMap(view=>[view.runtimeNamespace,...view.businessNamespaces,...view.observedNamespaces]).filter(name=>name && name!=='-'));
+  const tenantNamespaces=new Set(visibleTenantViews.flatMap(view=>[view.runtimeNamespace,...view.managedNamespaces,...view.observedNamespaces]).filter(name=>name && name!=='-'));
   const quotaFacts:CapacityFact[]=resourceQuotas.filter(item=>tenantNamespaces.has(item.metadata?.namespace || '')).flatMap(item=>{
     const hard=item.status?.hard || item.spec?.hard || {}; const used=item.status?.used || {};
     return Object.keys(hard).map(dimension=>({id:`quota:${item.metadata?.namespace}:${item.metadata?.name}:${dimension}`,resourceClass:dimension,source:'ResourceQuota',unit:dimension,capacity:quantity(hard[dimension]),allocated:quantity(hard[dimension]),used:quantity(used[dimension]),scope:item.metadata?.namespace || '-',evidence:`${item.metadata?.namespace}/${item.metadata?.name}`}));
@@ -368,7 +368,7 @@ function Dashboard() {
         {header:'Tenant',accessorFn:(x:TenantView)=><Box><Typography variant="body2">{x.displayName}</Typography><Typography variant="caption" color="text.secondary">{x.name} · 业务租户</Typography></Box>},
         {header:'Lifecycle',accessorFn:(x:TenantView)=><Box><StatusLabel status={x.lifecycle === 'Active' ? 'success' : 'warning'}>{x.lifecycle}</StatusLabel><Typography variant="caption" display="block" color="text.secondary">{x.visibility}</Typography></Box>},
         {header:'Hosting / BYOC',accessorFn:(x:TenantView)=><Box><Chip size="small" label={x.hostingMode === 'platform-managed' ? '平台托管' : x.hostingMode}/><Typography variant="caption" display="block" color="text.secondary">BYOC {x.byocAllowed ? `允许 · ${x.registrations.length} registrations` : '禁用'}</Typography></Box>},
-        {header:'Namespaces',accessorFn:(x:TenantView)=><Box><Typography variant="body2">runtime: {x.runtimeNamespace}</Typography><Typography variant="caption" color="text.secondary">声明 {x.businessNamespaces.join(', ') || '-'}<br/>已标记 {x.observedNamespaces.join(', ') || '-'}</Typography></Box>},
+        {header:'Namespaces',accessorFn:(x:TenantView)=><Box><Typography variant="body2">runtime: {x.runtimeNamespace}</Typography><Typography variant="caption" color="text.secondary">托管 {x.managedNamespaces.join(', ') || '-'}<br/>已标记 {x.observedNamespaces.join(', ') || '-'}</Typography></Box>},
         {header:'OIDC identities',accessorFn:(x:TenantView)=><Box>{x.identities.map(binding=><Chip key={binding.metadata?.name} size="small" variant="outlined" label={`${binding.spec?.group} · ${binding.spec?.role}`} sx={{mr:.5,mb:.5}}/>)}<Typography variant="caption" display="block" color="text.secondary">{[...new Set(x.identities.map(binding=>binding.spec?.issuer))].filter(Boolean).join(', ') || '-'}</Typography></Box>},
       ] as any}/>
     </SectionBox>
