@@ -1,16 +1,25 @@
 name: Verify delivery receipts
 on:
+  issue_comment:
+    types: [created]
   workflow_dispatch:
   schedule:
     - cron: '7,22,37,52 * * * *'
 permissions:
   contents: read
-concurrency:
-  group: verified-draft-delivery
-  cancel-in-progress: false
 jobs:
   drafts:
-    if: github.repository_id == '1367237854' && github.ref == 'refs/heads/main' && github.ref_protected
+    if: >-
+      github.repository_id == '1367237854' && github.ref == 'refs/heads/main' && github.ref_protected &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'issue_comment' && github.event.action == 'created' &&
+        !github.event.issue.pull_request && github.event.issue.number == 6019 &&
+        github.event.issue.id == '7320394400' && github.actor == '8i-agent[bot]' &&
+        github.event.sender.id == 368531144 && github.event.comment.user.id == 368531144 &&
+        github.event.comment.user.type == 'Bot' && github.event.comment.body == '8i-delivery-wake-v1'))
+    concurrency:
+      group: verified-draft-delivery
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

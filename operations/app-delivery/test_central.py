@@ -122,3 +122,47 @@ class Test(unittest.TestCase):
         self.db['/actions/runs/55/attempts/1/jobs?per_page=100']['total_count']=2
         with self.assertRaises(ValueError):self.execute()
         self.assertFalse(self.posts)
+
+    def test_ready_replay_keeps_reviewers_decision(self):
+        self.execute()
+        self.prs[0]['draft']=False
+        self.assertEqual(self.execute(),291)
+        self.assertIs(self.prs[0]['draft'],False)
+        self.assertEqual(len(self.posts),1)
+        self.prs[0]['user']['id']=42
+        with self.assertRaises(ValueError):self.execute()
+
+    def renewed(self,age=2100,delay=1900,prior=None):
+        prefix='8i owner queue v1\n'
+        current=json.loads(self.order['message'][len(prefix):])
+        current.update(consumed_at=int(time.time())-age,transition='a'*32)
+        old=dict(current)
+        old.update(prior or {})
+        parent='7'*40
+        self.db['/git/commits/'+parent]=dict(sha=parent,tree=dict(sha=self.base),message=prefix+json.dumps(old))
+        current.update(reconfirmed_at=current['consumed_at']+delay,transition='b'*32)
+        self.order.update(tree=dict(sha=self.base),parents=[dict(sha=parent)],message=prefix+json.dumps(current))
+
+    def test_one_reconfirmation(self):
+        self.renewed()
+        self.assertEqual(self.execute(),291)
+        self.assertEqual(self.execute(),291)
+        self.assertEqual(len(self.posts),1)
+
+    def test_refuse_invalid_reconfirmation(self):
+        for params in [dict(age=4000),dict(delay=1799),dict(delay=4000),
+                       dict(age=5600,delay=5400),dict(prior=dict(reconfirmed_at=1)),
+                       dict(prior=dict(fence='9'*32)),dict(prior=dict(run='56')),
+                       dict(prior=dict(consumed_at=1)),dict(prior=dict(transition='b'*32))]:
+            self.setUp()
+            self.renewed(**params)
+            with self.assertRaises(ValueError):self.execute()
+            self.assertFalse(self.posts)
+
+    def test_old_receipt_alone_is_not_enough(self):
+        prefix='8i owner queue v1\n'
+        state=json.loads(self.order['message'][len(prefix):])
+        state['consumed_at']=int(time.time())-1801
+        self.order['message']=prefix+json.dumps(state)
+        with self.assertRaises(ValueError):self.execute()
+        self.assertFalse(self.posts)
