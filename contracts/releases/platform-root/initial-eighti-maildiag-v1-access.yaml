@@ -9,7 +9,7 @@ spec:
     namespace: supabase-pg-re8ch
   source:
     renderer: kustomize
-    revision: sha256:9e933f55976e160f4139741733be0995df94a6b880831962c39b787c21f9a322
+    revision: sha256:bc05a3551fe7f0100131b101bc83f70f1032c7fbb5dbe45d73fefc002c66a523
     repository: re8ch/service-backend
     path: operations/releases/platform-root-seed/eighti-maildiag-v1-access.yaml
   provenance:
