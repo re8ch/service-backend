@@ -22,10 +22,6 @@ spec:
 {{- with $tenant.exposurePolicy }}
   exposurePolicy: {{ toJson . }}
 {{- end }}
-{{- if $tenant.runtimeNamespaceRef }}
-  # Deprecated read-only compatibility for claims created before namespace autonomy.
-  runtimeNamespaceRef: {{ $tenant.runtimeNamespaceRef }}
-{{- end }}
   imagePullSecretRef: {{ $tenant.imagePullSecretRef }}
   harborProjectRef: {{ $tenant.harborProjectRef }}
   visibility: {{ default "Private" $tenant.visibility }}
@@ -46,13 +42,13 @@ spec:
   namespaceName: {{ $namespace }}
   operation: EnsurePresent
 {{- end }}
-{{- if and $tenant.runtimeNamespaceRef (not (has $tenant.runtimeNamespaceRef $tenant.namespacePolicy.bootstrapNamespaces)) }}
+{{- range $namespace := index ($.Values.tenantPlatform.provisionerBindings | default dict) $tenant.name }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: tenant-resource-provisioner
-  namespace: {{ $tenant.runtimeNamespaceRef }}
+  namespace: {{ $namespace }}
   labels:
     app.kubernetes.io/part-of: birfucate-metering
     tenancy.re8ch.com/tenant: {{ $tenant.name }}

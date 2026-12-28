@@ -55,10 +55,6 @@ spec:
                 enum:
                 - Retain
                 - RevokeThenDelete
-              runtimeNamespaceRef:
-                description: Deprecated compatibility field. New writes use namespacePolicy.defaultNamespace.
-                type: string
-                pattern: ^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$
               namespacePolicy:
                 type: object
                 required: [defaultNamespace, allowedPrefixes, maxNamespaces, allowCreate, allowDelete]
@@ -156,12 +152,6 @@ spec:
                       items:
                         type: string
                         enum: [read, status, plan, apply]
-              businessNamespaces:
-                description: Deprecated compatibility field. Namespace inventory is reported in status.managedNamespaces.
-                type: array
-                items:
-                  type: string
-                  pattern: ^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$
           status:
             type: object
             properties:

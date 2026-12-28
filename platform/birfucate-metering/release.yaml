@@ -49,6 +49,10 @@ spec:
     nodeSelector:
       kubernetes.io/hostname: r640
     tenantPlatform:
+      provisionerBindings:
+        admin: [tenant-infrastructure]
+        artchais: [artchais]
+        re8ch: [ledger]
       enabled: true
       invocationCredentials:
         enabled: true
@@ -167,7 +171,6 @@ spec:
             allowCreate: false
             allowDelete: false
             bootstrapNamespaces: []
-          runtimeNamespaceRef: tenant-infrastructure
           imagePullSecretRef: harbor-functions-shared-pull
           harborProjectRef: re8ch
           identityBindings:
@@ -197,7 +200,6 @@ spec:
             allowCreate: true
             allowDelete: true
             bootstrapNamespaces: [artchais-default]
-          runtimeNamespaceRef: artchais
           imagePullSecretRef: harbor-functions-shared-pull
           harborProjectRef: artchais
           identityBindings:
@@ -229,7 +231,6 @@ spec:
             allowCreate: true
             allowDelete: true
             bootstrapNamespaces: [re8ch-default, re8ch-ledger, re8ch-neo4j, re8ch-anysite, re8ch-dataspace, re8ch-anycam, re8ch-compocv, re8ch-farseer, re8ch-incidentrelay, re8ch-payments, re8ch-comfy-cloud]
-          runtimeNamespaceRef: ledger
           imagePullSecretRef: harbor-functions-shared-pull
           harborProjectRef: re8ch
           visibility: Private
@@ -279,7 +280,6 @@ spec:
             bootstrapNamespaces: [tenant-ci-default]
           # Compatibility bridge for clusters whose pre-autonomy Tenant CRD
           # still requires this field while Helm upgrades the CRD in-place.
-          runtimeNamespaceRef: tenant-ci-default
           imagePullSecretRef: harbor-functions-shared-pull
           harborProjectRef: tenant-ci
           identityBindings:
