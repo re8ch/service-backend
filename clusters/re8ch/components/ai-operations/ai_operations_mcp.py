@@ -1357,10 +1357,10 @@ def authenticated_tenant_context(identity: dict[str, Any]) -> dict[str, str]:
             if tenant:
                 if PROFILE == "admin" and (tenant != "admin" or "re8ch:tenant-admins" not in groups):
                     raise PermissionError("admin runtime requires the protected admin tenant and group")
-                namespace = str(resolved.get("defaultNamespace") or resolved.get("runtimeNamespaceRef") or "")
+                namespace = str(resolved.get("defaultNamespace") or "")
                 if not namespace:
                     raise RuntimeError("tenant runtime namespace is unavailable")
-                return {"tenantRef": tenant, "role": role, "defaultNamespace": namespace, "runtimeNamespaceRef": namespace}
+                return {"tenantRef": tenant, "role": role, "defaultNamespace": namespace}
         except urllib.error.HTTPError as exc:
             raise PermissionError("identity is not bound to an active tenant") from exc
         except (urllib.error.URLError, ValueError) as exc:
@@ -1474,7 +1474,7 @@ def call_tenant_kubernetes_tool(name: str, args: dict[str, Any], identity: dict[
         if not args.get("apply"):
             return preview
         return {**preview, "deleted": True, "operation": tenant_control_request("/v1/namespaces/" + urllib.parse.quote(namespace, safe=""), tenant, method="DELETE")}
-    namespace = valid_kubernetes_name(str(args.get("namespace") or context.get("defaultNamespace") or context["runtimeNamespaceRef"]))
+    namespace = valid_kubernetes_name(str(args.get("namespace") or context["defaultNamespace"]))
     owned = tenant_control_request("/v1/namespaces", tenant).get("items", [])
     ready_namespaces = set()
     for item in owned:
