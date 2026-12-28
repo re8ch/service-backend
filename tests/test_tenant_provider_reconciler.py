@@ -1898,3 +1898,44 @@ def test_catalog_shared_pull_and_revocation(monkeypatch):
     provider.reconcile_instance(kube, value)
     assert kube.status["phase"] == "Suspended"
     assert not kube.status["access"]["pullCredentialVerified"]
+
+
+def test_supplier_catalog_projection_requires_exact_owner_enrollment(monkeypatch):
+    import uuid
+    uid = "53164f9c-b019-4dde-84fa-85eafde6a42f"
+    item = instance("registry.harbor.v1", {"project": "re8ch"}, "build-push")
+    item["spec"]["tenantRef"] = "re8ch"
+    meta = item["metadata"]
+    meta.update(uid=uid, name="re8ch-build-registry", namespace="re8ch-default",
+                labels={"tenancy.re8ch.com/tenant": "re8ch"})
+    assert provider.catalog_pull_target(item)
+    for section, key, value in [(meta, "uid", "replacement"), (meta, "namespace", "other-default"),
+                                (meta, "name", "other"), (item["spec"], "tenantRef", "other"),
+                                (item["spec"], "plan", "pull"), (item["spec"], "lifecycle", "Suspended"),
+                                (item["spec"]["parameters"], "project", "other")]:
+        with monkeypatch.context() as patch:
+            patch.setitem(section, key, value)
+            assert not provider.catalog_pull_target(item)
+    slot = uuid.uuid5(uuid.NAMESPACE_URL, f"harbor:re8ch:{uid}:workload-pull").hex
+    pull = dict(robotId=81, credentialVerified=True, robotCredentialRef="credential://harbor/re8ch/" + slot)
+    labels = {"credentials.re8ch.com/" + k: v for k, v in
+              {"tenant": "re8ch", "provider": "harbor", "project": "re8ch", "type": "robot",
+               "instance-uid": uid, "plan": "pull"}.items()}
+    login = "robot$re8ch+workload-pull-" + uid
+    data = {k: base64.b64encode(v.encode()).decode() for k, v in
+            dict(username=login, password="fixture", robot_id="81", project="re8ch").items()}
+    kube, writes = FakeKube("registry.harbor.v1"), []
+    monkeypatch.setattr(provider.control, "harbor_project", lambda tenant: tenant)
+    monkeypatch.setattr(provider, "project_pull_config", lambda *args: writes.append(args[3]))
+    kube.secrets["credential-broker", "harbor-" + slot] = {"metadata": {"labels": labels}, "data": data}
+    with pytest.raises(PermissionError):
+        provider.project_catalog_pull(kube, item, pull)
+    labels["credentials.re8ch.com/projection"] = "re8ch-default-catalog"
+    for section, key, value in [(data, "username", "YnVpbGRlcg=="), (pull, "credentialVerified", False),
+                                (labels, "credentials.re8ch.com/plan", "build-push"), (pull, "robotId", 82)]:
+        with monkeypatch.context() as patch, pytest.raises(PermissionError):
+            patch.setitem(section, key, value)
+            provider.project_catalog_pull(kube, item, pull)
+    assert not writes
+    provider.project_catalog_pull(kube, item, pull)
+    assert writes == [login.encode()]
