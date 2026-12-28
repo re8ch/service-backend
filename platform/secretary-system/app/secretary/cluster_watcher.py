@@ -5,6 +5,7 @@ import hmac
 import json
 import os
 import ssl
+import socket
 import time
 import urllib.error
 import urllib.request
@@ -32,11 +33,11 @@ def request_json(url: str, *, token: str | None = None, body: dict[str, Any] | N
         return json.loads(response.read() or b"{}")
 
 
-def observe(service: str, transition: str, severity: str, description: str, failure_domain: str) -> None:
+def observe(service: str, transition: str, severity: str, description: str, failure_domain: str, *, recovered: bool = False) -> None:
     fingerprint = hashlib.sha256(f"{service}:{transition}".encode()).hexdigest()
     payload = {
         "interaction_id": f"cluster-health:{fingerprint[:24]}",
-        "native_type": "cluster.health", "native_status": "failed", "relation": "health_observed",
+        "native_type": "cluster.health", "native_status": "recovered" if recovered else "failed", "relation": "health_observed",
         "source": {"kind": "observer", "id": "secretary-cluster-watcher", "runtime_id": "kubernetes"},
         "target": {"kind": "service", "id": service, "runtime_id": "kubernetes"},
         "runtime": {"kind": "runtime", "id": "kubernetes"},
@@ -46,7 +47,7 @@ def observe(service: str, transition: str, severity: str, description: str, fail
             "method": "kubernetes-api-or-public-probe", "confidence": 0.8,
             "artifact_ref": f"kubernetes:{service}:{transition}",
         },
-        "idempotency_key": f"cluster-health:{fingerprint}",
+        "idempotency_key": f"cluster-health:{fingerprint}" + (":recovered" if recovered else ""),
         "metadata": {"severity": severity, "summary": description},
     }
     request_json(os.environ.get("SECRETARY_API_URL", "http://secretary-api/v1/observations"), body=payload)
@@ -63,31 +64,81 @@ def observe_nodes() -> None:
             observe(f"node/{name}", transition, "info", f"Kubernetes node {name} is {ready.get('status', 'Unknown')}: {ready.get('reason', 'unknown')}", f"node-{name}")
 
 
-def observe_public_probes(failures: dict[str, int]) -> None:
+def probe_ok(probe):
+    with urllib.request.urlopen(probe["url"], timeout=probe.get("timeout_seconds", 8)) as response:
+        if not 200 <= response.status < 300:
+            return False
+        kind = probe.get("contract")
+        if not kind:
+            return True
+        doc = json.load(response)
+        if kind == "alerts":
+            return doc.get("evidenceClass") == "live-anonymized" and any(
+                s["labels"]["alertname"].endswith("Watchdog") and
+                any(0 <= time.time() - t < 600 and v > 0 for t, v in s["values"])
+                for s in doc["series"])
+        if kind == "registry":
+            return doc.get("status") == "healthy"
+        if kind == "openid":
+            return all(str(doc.get(k, "")).startswith("https://") for k in ("issuer", "jwks_uri", "authorization_endpoint"))
+        if kind == "triage":
+            return doc.get("evidenceClass") == "live-anonymized" and doc.get("view") == "triage"
+        return False
+
+
+def sample(state, name, ok, threshold=3):
+    row = state.setdefault(name, {"bad": 0, "good": 0, "start": None})
+    row["bad"] = 0 if ok else row["bad"] + 1
+    row["good"] = row["good"] + 1 if ok else 0
+    if row["bad"] >= threshold and not row["start"]:
+        start = row.setdefault("pending", utc_now())
+        observe("probe/" + name, start, "info", name + " failed consecutive checks", "probe-" + name)
+        row["start"] = start
+    if ok:
+        row.pop("pending", None)
+    if row["good"] >= 2 and row["start"]:
+        observe("probe/" + name, row["start"], "info", name + " recovered on two checks", "probe-" + name, recovered=True)
+        row["start"] = None
+
+
+def observe_public_probes(state):
     for probe in json.loads(os.environ.get("SECRETARY_PUBLIC_PROBES_JSON", "[]")):
-        url, name = probe["url"], probe.get("name") or probe["url"]
         try:
-            with urllib.request.urlopen(url, timeout=int(probe.get("timeout_seconds", 10))) as response:
-                if response.status >= 500:
-                    raise RuntimeError(f"HTTP {response.status}")
-            failures[name] = 0
-        except Exception as exc:
-            failures[name] = failures.get(name, 0) + 1
-            if failures[name] == int(probe.get("failure_threshold", 3)):
-                bucket = str(int(time.time()) // 300)
-                observe(f"public/{name}", bucket, probe.get("severity", "high"), f"Public probe {url} failed: {type(exc).__name__}", f"external-{name}")
+            ok = probe_ok(probe)
+        except Exception:
+            ok = False
+        sample(state, probe["name"], ok, int(probe.get("failure_threshold", 3)))
+
+
+def observe_peers(state):
+    host = os.environ.get("SECRETARY_ALERTMANAGER_HEADLESS")
+    if not host:
+        return
+    try:
+        peers = sorted({r[4][0] for r in socket.getaddrinfo(host, 9093, socket.AF_INET)})
+    except OSError:
+        peers = []
+    sample(state, "peer-redundancy", len(peers) >= 2)
+    healthy = 0
+    for ip in peers:
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
+                    f"http://{ip}:9093/-/ready", timeout=3) as response:
+                healthy += response.status == 200
+        except OSError:
+            pass
+    sample(state, "peer-path", bool(peers) and healthy == len(peers))
+    print(f"alertmanager ready paths {healthy}/{len(peers)}", flush=True)
 
 
 def main() -> None:
-    failures: dict[str, int] = {}
+    state = {}
     while True:
-        try:
-            observe_nodes()
-            observe_public_probes(failures)
-        except urllib.error.HTTPError as exc:
-            print(f"cluster watcher request failed: HTTP {exc.code}", flush=True)
-        except Exception as exc:
-            print(f"cluster watcher cycle failed: {type(exc).__name__}", flush=True)
+        for check in (observe_nodes, lambda: observe_public_probes(state), lambda: observe_peers(state)):
+            try:
+                check()
+            except Exception as exc:
+                print(f"cluster watcher cycle failed: {type(exc).__name__}", flush=True)
         time.sleep(int(os.environ.get("SECRETARY_WATCH_INTERVAL_SECONDS", "30")))
 
 
