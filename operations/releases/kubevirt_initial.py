@@ -1,0 +1,116 @@
+"""Fixed, sequential KubeVirt first-install inputs and live dependency checks."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from unified_bundle import canonical, digest
+
+FOUNDATION = "initial-kubevirt-foundation"
+OPERATOR = "initial-kubevirt-operator"
+INSTALL = "initial-kubevirt-install"
+WINDOW = "audit://re8ch/service-backend/6065/kubevirt-initial-window"
+PILOT = "re8ch.com.node-restriction.kubernetes.io/desktop-pilot"
+PROFILES = {
+    FOUNDATION: ("kubevirt-foundation.json", "tenant-infrastructure"),
+    OPERATOR: ("kubevirt-operator.json", "kubevirt"),
+    INSTALL: ("kubevirt-install.json", "kubevirt"),
+}
+LOCKS = {
+    FOUNDATION: "sha256:fa19025daed04655c863332d42a57201e2eef2e0099a2620f8d90d48620638fe",
+    OPERATOR: "sha256:7913b88ac38b32a7f0d7b66df257e898c4459c765f2a680e0c903f8497101d18",
+    INSTALL: "sha256:d514451fab49f6fa41876c8f24340d7eef4ccd6745c070c53053078ba88e97ac",
+}
+
+
+def objects(profile):
+    path = Path(__file__).with_name("platform-root-seed") / PROFILES[profile][0]
+    docs = json.loads(path.read_bytes())
+    if digest(canonical(docs)) != LOCKS[profile]:
+        raise ValueError("KubeVirt seed differs from reviewed installation")
+    return docs
+
+
+def lifecycle(profile, spec):
+    if profile in (FOUNDATION, OPERATOR):
+        spec["authorization"]["allowClusterScoped"] = True
+    lifecycle = spec["lifecycle"]
+    lifecycle["manualRollbackKinds"] = sorted({d["kind"] for d in objects(profile)})
+    if profile == OPERATOR:
+        lifecycle["stages"] = [
+            {"name": "cluster-rbac", "kinds": ["ServiceAccount", "Role", "ClusterRole", "ConfigMap"]},
+            {"name": "runtime", "kinds": ["RoleBinding", "ClusterRoleBinding"]},
+            {"name": "health-acceptance", "kinds": ["Deployment"]},
+        ]
+    if profile == INSTALL:
+        lifecycle.update(healthTimeoutSeconds=900, healthChecks=[{
+            "apiVersion": "kubevirt.io/v1", "kind": "KubeVirt", "name": "kubevirt",
+            "namespace": "kubevirt", "jsonPointer": "/status/phase", "equals": "Deployed",
+        }])
+
+
+def inventory(executor, resource, *args):
+    listing = json.loads(executor.command(["kubectl", "get", resource, *args, "-o", "json"]).stdout)
+    if not isinstance(listing.get("items"), list) or listing.get("metadata", {}).get("continue"):
+        raise ValueError("incomplete KubeVirt preflight inventory")
+    return listing["items"]
+
+
+def pilot(executor):
+    nodes = inventory(executor, "nodes", "-l", PILOT + "=enabled")
+    if len(nodes) != 1:
+        raise ValueError("exactly one protected desktop pilot node required")
+    node, = nodes
+    meta = node["metadata"]
+    labels = meta["labels"]
+    if (not meta.get("uid") or meta.get("deletionTimestamp") or node["spec"].get("unschedulable")
+            or labels.get(PILOT) != "enabled" or labels.get("kubernetes.io/os") != "linux"
+            or labels.get("kubernetes.io/arch") != "amd64"
+            or not any(c["type"] == "Ready" and c["status"] == "True" for c in node["status"]["conditions"])):
+        raise ValueError("desktop pilot is unavailable")
+    return meta["uid"]
+
+
+def reject_existing_authority(executor):
+    # Kubernetes permits bindings that name a role or account before it exists.
+    for resource, flags in (("clusterrolebindings", []), ("rolebindings", ["-A"])):
+        for binding in inventory(executor, resource + ".rbac.authorization.k8s.io", *flags):
+            namespace = binding["metadata"].get("namespace")
+            role = binding["roleRef"]
+            if role["name"] == "kubevirt-operator" and (role["kind"] == "ClusterRole" or namespace == "kubevirt"):
+                raise ValueError("KubeVirt role already referenced")
+            for s in binding.get("subjects", []):
+                if ((s["kind"] == "ServiceAccount" and (s.get("namespace") or namespace) == "kubevirt")
+                        or s["name"].startswith("system:serviceaccount:kubevirt:")
+                        or s["name"] == "system:serviceaccounts:kubevirt"):
+                    raise ValueError("KubeVirt service account already bound")
+
+
+def dependencies(executor, profile, ownership_ref, state_root, contract, readback):
+    if ownership_ref != WINDOW:
+        raise ValueError("exact KubeVirt installation window required")
+    target = {"nodeUID": pilot(executor)}
+    for prior in list(PROFILES)[:list(PROFILES).index(profile)]:
+        receipt = json.loads((state_root / prior / "receipt.json").read_text())
+        if (receipt["outcome"] != "applied" or receipt["profile"] != prior
+                or receipt["contractDigest"] != digest(canonical(contract(prior)))
+                or receipt["kubevirtDependencies"] != target or receipt["ownershipRef"] != WINDOW):
+            raise ValueError("KubeVirt bootstrap dependency drift")
+        uids = {i["object"]: i["uid"] for i in receipt["objects"]}
+        readback(executor, prior, expected_uids=uids)
+        target[prior] = uids
+    if profile != FOUNDATION:
+        crd = next(o for o in objects(FOUNDATION) if o["kind"] == "CustomResourceDefinition")
+        if not executor.healthy(crd)[0]:
+            raise ValueError("KubeVirt custom resource definition is not established")
+        if inventory(executor, "kubevirts.kubevirt.io", "-A"):
+            raise ValueError("KubeVirt installation already present")
+    if profile == OPERATOR:
+        if inventory(executor, "pods", "-n", "kubevirt"):
+            raise ValueError("unexpected pod in operator namespace")
+        reject_existing_authority(executor)
+    if profile == INSTALL:
+        deployment = next(obj for obj in objects(OPERATOR) if obj["kind"] == "Deployment")
+        if not executor.healthy(deployment)[0]:
+            raise ValueError("KubeVirt operator unavailable")
+    return target
