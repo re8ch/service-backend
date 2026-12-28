@@ -9,7 +9,7 @@ on:
     inputs:
       scope:
         type: choice
-        options: [nodes, flux, config, topology, recover, diagnostics-e2e, diagnostics, diagnostics-retention]
+        options: [nodes, runtime, config, topology, recover, diagnostics-e2e, diagnostics, diagnostics-retention]
         default: nodes
       retention_probe:
         description: Verify Robot-owned diagnostic retention with a short-lived synthetic draft
@@ -359,11 +359,11 @@ jobs:
           GITOPS_MAINTENANCE_PROJECT: "4"
         run: python operations/github-maintenance/node_contract_governance.py node-contract-evidence.fernet
 
-  flux:
+  runtime:
     name: Cloud synchronization and runtime observation
     env:
       NODE_USE_ENV_PROXY: '1'
-    if: github.ref == 'refs/heads/main' && (github.event.schedule == '2-57/5 * * * *' || (github.event_name == 'workflow_dispatch' && inputs.scope == 'flux'))
+    if: github.ref == 'refs/heads/main' && (github.event.schedule == '2-57/5 * * * *' || (github.event_name == 'workflow_dispatch' && inputs.scope == 'runtime'))
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     environment: cluster-observation

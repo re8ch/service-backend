@@ -14,6 +14,7 @@ ROOTS = (
 )
 
 CLOUD_JOBS = {
+    ".github/workflows/retired-interfaces.yml": {"check"},
     ".github/workflows/agent-merge-broker.yml": {"merge"},
     ".github/workflows/cloud-release-pages.yml": {"validate", "deploy"},
     ".github/workflows/gitops-cli-cache.yml": {"warm"},
@@ -31,7 +32,7 @@ CLOUD_JOBS = {
     ".github/workflows/gitops-receipt-observation.yml": {"receipts", "observe"},
     ".github/workflows/gitops-maintenance-callback.yml": {"configure"},
     ".github/workflows/k6-contracts.yml": {"contracts"},
-    ".github/workflows/node-contract-observer.yml": {"flux", "diagnostics-e2e", "diagnostics", "diagnostics-retention"},
+    ".github/workflows/node-contract-observer.yml": {"runtime", "diagnostics-e2e", "diagnostics", "diagnostics-retention"},
     ".github/workflows/github-diagnostics.yml": {"query"},
     ".github/workflows/github-presence.yml": {"presence"},
     ".github/workflows/portfolio-registry-sync.yml": {"sync"},
@@ -81,13 +82,6 @@ CLOUD_JOBS = {
 
 
 def reviewed_cloud_job(path: Path, job_name: str, job: dict) -> bool:
-    if path == Path(".github/workflows/central-draft.yml") and job_name == "drafts":
-        # App credentials must never land on shared untrusted build workers.
-        # Require review again for any change to events, credentials or commands.
-        import hashlib
-        return (job.get("runs-on") == "ubuntu-24.04"
-                and hashlib.sha256(path.read_bytes()).hexdigest()
-                == "733f9f07ed416f07af19748c93c1c83310f33c3b4d7258cc8ffc90f0d4b65d74")
     if path == Path(".github/workflows/alignment-probe.yml") and job_name == "probe":
         # Never load workspace credentials on shared untrusted build runners.
         doc = yaml.safe_load(path.read_text())
