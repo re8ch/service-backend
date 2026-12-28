@@ -83,3 +83,24 @@ Run the dependency-free policy tests with:
 ```bash
 python -m unittest discover -s platform/secretary-system/app/tests -v
 ```
+
+## Watcher publication
+
+The Secretary watcher image workflow prepares the two publication manifests.
+A workflow artifact alone does not publish the image. On the reviewed revision,
+run `python3 platform/secretary-system/publish_watcher.py publication` to reproduce
+them. The watcher is pinned to r640 (linux/amd64). The layer replaces only
+`/app/secretary/cluster_watcher.py` on the pinned runtime. Review the base
+before changes to dependencies, the data model or the execution platform.
+
+Preview and apply the generated ConfigMap and Job, in that order, through the
+RE8CH platform resource tool. Only the registry client mounts the namespace's
+Docker configuration. No shared registry password is needed on GitHub.
+Wait for Job success and take the digest from the final crane output. Verify
+a fresh pull under the watcher service account with the module hash and
+readiness tests. Remove the publication input after the Job completes.
+
+Pin the verified digest in runtime.yaml and regenerate the identity-access
+inventory. Roll out only the watcher, then check the running digest, module
+hash, live readiness classification and API acceptance. Preserve the previous
+revision until the new replica is ready.
