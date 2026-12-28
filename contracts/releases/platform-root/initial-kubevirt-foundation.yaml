@@ -9,7 +9,7 @@ spec:
     namespace: tenant-infrastructure
   source:
     renderer: kustomize
-    revision: sha256:bebebbb060926213a153034ef1598ad54d051f4f5db3e617c2962f6d8df82c3d
+    revision: sha256:0578bed6638148070f326289da8e287cf2466506c39c4d239a40134fea3775a0
     repository: re8ch/service-backend
     path: operations/releases/platform-root-seed/kubevirt-foundation.json
   provenance:
@@ -26,17 +26,19 @@ spec:
     - apiextensions.k8s.io/CustomResourceDefinition
     - core/ConfigMap
     - core/Namespace
+    - core/Node
     - scheduling.k8s.io/PriorityClass
     objectNames:
     - kubevirt
     - kubevirt-cluster-critical
     - kubevirts.kubevirt.io
+    - r640
     - ssa-state-platform-root-initial-kubevirt-foundation
     allowClusterScoped: true
     requireExisting: false
     forceConflictObjects: []
   inventory:
-    digest: sha256:0d03821cd8727624cbee2983e29c46517394a4e03c4e1eefdbe0a6d6c3a8fa7c
+    digest: sha256:92327931594d09907f05e3f26c04487602391ef5d5096357b86f67e31f80609e
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300
@@ -48,4 +50,15 @@ spec:
     manualRollbackKinds:
     - CustomResourceDefinition
     - Namespace
+    - Node
     - PriorityClass
+    stages:
+    - name: runtime
+      kinds:
+      - Node
+    - name: crd-schema
+      kinds:
+      - Namespace
+      - CustomResourceDefinition
+      - PriorityClass
+      - ConfigMap
