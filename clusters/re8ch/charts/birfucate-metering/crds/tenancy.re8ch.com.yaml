@@ -29,6 +29,9 @@ spec:
     schema:
       openAPIV3Schema:
         type: object
+        x-kubernetes-validations:
+        - rule: "self.metadata.name == 're8ch' || self.spec.namespacePolicy.maxNamespaces <= 100"
+          message: Only re8ch may exceed 100 namespaces
         required:
         - spec
         properties:
@@ -72,7 +75,7 @@ spec:
                   maxNamespaces:
                     type: integer
                     minimum: 1
-                    maximum: 100
+                    maximum: 200
                   allowCreate: {type: boolean}
                   allowDelete: {type: boolean}
               exposurePolicy:

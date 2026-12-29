@@ -23,7 +23,7 @@ from ssa_executor import Executor as SharedExecutor, Store, load_archive, atomic
 import eighti_private_receipts as receipts
 import catalog_release as catalog
 import kubevirt_initial as kubevirt
-from merchant import pilot_release as pilot
+from merchant import pilot_release as pilot, tenant_limit
 from unified_bundle import canonical, compile_bundle, digest, object_identity, validate_schema
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -180,7 +180,7 @@ PROFILES = {
     DESKTOP_ACCESS: ('catalog-desktop-access.yaml', DESKTOP_NAMESPACE),
     'initial-desktop-bindings': ('desktop-bindings.yaml', 'tenant-infrastructure'),
     **VNC_PROFILES,
-    **pilot.PROFILES,
+    **pilot.PROFILES, **tenant_limit.PROFILES,
     'initial-merchant-metricool': ('merchant-metricool.yaml', 're8ch-merchant'),
     MERCHANT_CLOUD: ('merchant-cloud.yaml', 're8ch-default'),
     EXPOSURE_ACCESS: ('public-exposure-access.yaml', 'tenant-infrastructure'),
@@ -291,6 +291,7 @@ EXACT_APPROVALS['initial-merchant-origins'] = 'issue://re8ch/service-backend/600
 EXACT_APPROVALS[MERCHANT_QUOTA] = 'issue://re8ch/service-backend/6003'
 EXACT_APPROVALS['initial-merchant-social'] = 'issue://re8ch/service-backend/6005'
 EXACT_APPROVALS['initial-merchant-relay'] = 'issue://re8ch/service-backend/6014'
+EXACT_APPROVALS.update(dict.fromkeys(tenant_limit.PROFILES, 'issue://re8ch/service-backend/6113'))
 EXACT_APPROVALS[pilot.INGRESS] = 'issue://re8ch/service-backend/6101'
 EXACT_APPROVALS.update(dict.fromkeys(pilot.EXISTING, 'issue://re8ch/service-backend/6107'))
 EXACT_APPROVALS[DESKTOP_ACCESS] = 'issue://re8ch/service-backend/6076'
@@ -340,7 +341,8 @@ def existing_custody_route(executor, expected_uid=None):
     return {'object':ROUTE_ID,'uid':meta['uid']}
 
 
-EXISTING_TARGETS={**pilot.EXISTING, READER_CERT:(READER_CERT_ID,'reader_certificate_uid'),
+EXISTING_TARGETS={**tenant_limit.EXISTING,
+                  **pilot.EXISTING, READER_CERT:(READER_CERT_ID,'reader_certificate_uid'),
                   CERT_ZONE:(CERT_ID,'invocation_certificate_uid'),RESTORE_GROUP:(RETIRE_ID,'catalog_group_uid'),RETIRE_GROUP:(RETIRE_ID,'catalog_group_uid'),GUARD_UPGRADE:(GUARD_ID,'catalog_guard_uid'),'initial-agent-town-codex-access':(SUPERVISOR_BINDING,'supervisor_binding_uid'),
                   'initial-broker-network':(BROKER_POLICY,'broker_policy_uid'),
                   'initial-identity-cli-access':('rbac.authorization.k8s.io/Role/supabase-identity/identity-access-domain-supabase-identity','identity_role_uid'),
@@ -616,6 +618,9 @@ class Executor(SharedExecutor):
             guarded=[]
             for item in objects:
                 if object_identity(item)==target:
+                    if profile in tenant_limit.PROFILES:
+                        tenant_limit.patch(self, profile, item, field_manager, force_objects, dry_run)
+                        continue
                     if profile in pilot.EXISTING:
                         pilot.guard_patch(self, profile, item, field_manager, force_objects, dry_run=dry_run)
                         continue
@@ -683,6 +688,8 @@ def objects(profile):
     filename, namespace = PROFILES[profile]
     if profile in pilot.PROFILES:
         docs = [pilot.policy(profile)]
+    elif profile in tenant_limit.PROFILES:
+        docs = [tenant_limit.desired(profile)]
     elif profile in kubevirt.PROFILES:
         docs = kubevirt.objects(profile)
     elif profile == 'initial-merchant-workspaces':
@@ -1419,7 +1426,7 @@ def contract(profile):
         'authorization':{'fieldManager':('re8ch-auth-config-self-service' if profile in AUTH_PROFILES else 're8ch-release/main-tenant-runtime-ai-operations' if profile=='initial-journal-install'
                                          else 're8ch-release/platform-root-'+profile),
             'resources':sorted({object_identity(d).split('/')[0]+'/'+d['kind'] for d in docs}),
-            'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile in {'initial-merchant-exposure-limit',SOURCE_SPACE,SOURCE_ACCESS,EXPOSURE_ACCESS,WRITER_SPACE,'initial-siren-payment-guard',PILLARS,CATALOG_GUARD,'initial-personal-network','initial-personal-database','initial-workload-executor-access','initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-cube-egress-maintenance-access',ACTIVATION_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE},'requireExisting':False,
+            'objectNames':sorted({d['metadata']['name'] for d in docs}),'allowClusterScoped':profile in {*tenant_limit.PROFILES,'initial-merchant-exposure-limit',SOURCE_SPACE,SOURCE_ACCESS,EXPOSURE_ACCESS,WRITER_SPACE,'initial-siren-payment-guard',PILLARS,CATALOG_GUARD,'initial-personal-network','initial-personal-database','initial-workload-executor-access','initial-receipt-namespace','initial-installation-reviewer','initial-projection-controller','initial-cube-egress-maintenance-access',ACTIVATION_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE},'requireExisting':False,
             'forceConflictObjects':[object_identity(d) for d in docs if (d['kind']=='Role' and profile not in WORKER_PROFILES|set(receiver.PROFILES)|{ROUTE_PROFILE,ACTIVATION_PROFILE,METADATA_PROFILE,R2_PROFILE,R3_PROFILE,EGRESS_PROFILE,PUMP_CUSTODY_PROFILE,EVENT_STATE_PROFILE,'initial-receipt-writer','initial-workload-executor-access','initial-workload-images-access','initial-centurion-owner-access','initial-centurion-retire-access','initial-agent-enrollment-access','initial-node-device-access','initial-sign-in-feedback-access','initial-resource-tree-access','initial-siren-preflight-access','initial-agent-key-access','initial-tenant-agent-migrations','initial-invocation-rest-access','initial-catalog-approval-access',CATALOG_IMAGE,'initial-catalog-invocation-access','initial-catalog-native-mcp-access','initial-eighti-catalog-supplier-access','initial-eighti-openapi-access','initial-eighti-metered-access','initial-eighti-resolver-access','initial-harbor-dispatch-access','initial-harbor-session-access','initial-harbor-review-access','initial-harbor-membership-access','initial-eighti-publish-access','initial-eighti-inbox-v1-access','initial-eighti-peer-v1-access','initial-eighti-maildiag-v1-access','initial-eighti-mailcheck-v1-access','initial-eighti-install-v2-access','initial-eighti-install-access','initial-billing-provider-access','initial-agent-channel-access','initial-oauth-client-repair'}) or (profile=='initial-broker-network' and object_identity(d)==BROKER_POLICY) or (profile=='initial-agent-town-codex-access' and object_identity(d)==SUPERVISOR_BINDING)]},
         'inventory':{'digest':digest(canonical([object_identity(d) for d in docs]))},
         'lifecycle':{'prune':False,'healthTimeoutSeconds':300,'protectedKinds':['Namespace','Secret','PersistentVolumeClaim'],
@@ -1446,6 +1453,8 @@ def contract(profile):
         result['spec']['source']['path']='operations/releases/merchant/workspaces.py'
     if profile in kubevirt.PROFILES:
         kubevirt.lifecycle(profile, result['spec'])
+    if profile in tenant_limit.PROFILES:
+        result['spec']['source']['path'] = 'operations/releases/merchant/tenant_limit.py'
     if profile in pilot.PROFILES:
         result['spec']['source']['path'] = 'operations/releases/merchant/pilot_release.py'
         if profile in pilot.EXISTING:
@@ -1883,7 +1892,11 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     if profile in EXISTING_TARGETS:
         existing_target,attribute=EXISTING_TARGETS[profile]
         desired=next(d for d in objects(profile) if object_identity(d)==existing_target)
-        if profile in pilot.EXISTING:
+        if profile in tenant_limit.PROFILES:
+            executor.limit_window = ownership_ref
+            executor.limit_source = tenant_limit.source(executor, profile, ownership_ref)
+            current = {'metadata': executor.limit_source}
+        elif profile in pilot.EXISTING:
             current = {'metadata': executor.pilot_source}
         elif profile == CERT_ZONE:
             current = {'metadata': invocation_version(executor)}
@@ -1908,6 +1921,8 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
           'contractDigest':digest(canonical(value)),'runtimeWriter':('typed-runtime-metadata-projection' if profile==METADATA_PROFILE else 'typed-activation-r3-authority-projection' if profile==R3_PROFILE else 'typed-activation-r2-authority-projection' if profile==R2_PROFILE else 'typed-customer-artifact-projection' if profile==CUSTOMER_ARTIFACT_PROFILE else 'typed-authentication-config-reconciler' if profile in AUTH_PROFILES else 'bounded-cloud-ssa'),
           'publisherRunAttempt':completion['runAttempt'],'publisherReceiptDigest':completion['receiptPredicateDigest'],
           'executionIdentity':'audited-native-owner','ownershipMode':'owner-reviewed-initial-establishment','publisherIdentity':value['spec']['provenance']['signer']}
+    if profile in tenant_limit.PROFILES:
+        body['tenantResourceVersion'] = executor.limit_source['resourceVersion']
     if profile == DESKTOP_ACCESS:
         body['desktopPrerequisites'] = desktop_prerequisites(executor, ownership_ref)
         executor.desktop_prerequisites = body['desktopPrerequisites']
@@ -2139,6 +2154,8 @@ def readback(executor, profile, expected_uids=None, *, reader_successor=False, p
                     raise ValueError('KubeVirt priority must remain non-default')
             if kind == 'Namespace' and live['metadata'].get('labels', {}).get('tenancy.re8ch.com/tenant'):
                 raise ValueError('KubeVirt namespace has a tenant owner')
+        if profile in tenant_limit.PROFILES and desired['kind'] != 'ConfigMap':
+            tenant_limit.verify(live, profile, tenant_limit.LIMITS[profile][1])
         if profile in pilot.PROFILES and kind == 'CiliumNetworkPolicy':
             pilot.exact(live, desired)
         if profile in {DESKTOP_ACCESS, VNC_NETWORK} and (live['metadata'].get('deletionTimestamp')
