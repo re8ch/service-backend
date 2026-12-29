@@ -61,3 +61,23 @@ class CodexOwner(unittest.TestCase):
                                         "rules": {"dns": [{"matchName": h} for h in hosts]}}])
         self.assertEqual(tls, [{"toFQDNs": [{"matchName": h}], "toPorts": [{
             "ports": [{"port": "443", "protocol": "TCP"}], "serverNames": [h]}]} for h in hosts])
+
+    def test_console_is_separate_exact_portal_only_opt_in(self):
+        for flags in ({"enable_console": True}, {"enable_console": 1, "enable_identity": True}):
+            with self.assertRaises(ValueError):
+                render(**flags)
+        owner, account, home, peer = render(enable_identity=True, enable_console=True)
+        self.assertEqual((account, home), render()[1:])
+        namespace = "k8s:io.kubernetes.pod.namespace"
+        sa = "k8s:io.cilium.k8s.policy.serviceaccount"
+        portal = {namespace: "re8ch-merchant", "k8s:app": "merchant-portal", sa: "merchant-portal"}
+        ports = [{"ports": [{"port": "5900", "protocol": "TCP"}]}]
+        deny, wrong_name, wrong_sa, allow = owner["specs"]
+        for rule in (wrong_name, wrong_sa):
+            self.assertEqual(rule["ingressDeny"], [{"fromEntities": ["all"]}])
+        self.assertEqual(len(deny["ingressDeny"]), 4)
+        self.assertEqual(allow["ingress"], [{"fromEndpoints": [{"matchLabels": portal}], "toPorts": ports}])
+        self.assertEqual(peer["metadata"]["namespace"], portal[namespace])
+        self.assertEqual(peer["spec"]["endpointSelector"]["matchLabels"], {"k8s:app": "merchant-portal", sa: "merchant-portal"})
+        self.assertEqual(peer["spec"]["egress"], [{"toEndpoints": [{"matchLabels": {
+            namespace: self.namespace, "k8s:app.kubernetes.io/name": self.name, sa: self.name}}], "toPorts": ports}])

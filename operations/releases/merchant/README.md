@@ -82,3 +82,13 @@ own reviewed binding. Before accepting delivery, require a real owner OAuth
 round trip, tool discovery, a permitted Stagehand observation and a restart
 test. For rollback stop the private workload, restore the closed policy,
 revoke the owner connection and retain the private claim.
+
+[Catalog's owner profile](https://github.com/biziops/catalog/pull/177)
+requires an additional explicit `enable_console=True` alongside
+`enable_identity=True` for interactive login. Review and apply both policy
+directions before starting the dedicated workload. Permit TCP 5900 from
+the existing merchant Portal service account only. Require encryption in
+transit, owner session enforcement and negative tests from other pods before
+turning on [the Portal entry](https://github.com/8iops/agent-gitops/pull/1884).
+Keep 17747 and App Server private. Disable the Portal entry first on rollback,
+restore the closed policy and remove the dedicated Portal egress policy.
