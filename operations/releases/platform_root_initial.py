@@ -1835,7 +1835,7 @@ def vnc_preflight(executor, profile, ownership_ref):
         readback(executor, 'initial-vnc-network')
 
 
-def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor,*,recover_empty=False, recover_foundation=False):
+def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor,*,recover_empty=False, recover_foundation=False, recover_schema=False):
     if (profile not in PROFILES or not re.fullmatch('sha256:[0-9a-f]{64}',oci_digest)
             or approval_ref!=(EXACT_APPROVALS[profile] if profile in EXACT_APPROVALS else 'issue://re8ch/service-backend/4480' if profile==CUSTOMER_ARTIFACT_PROFILE else 'issue://re8ch/service-backend/4471' if profile==ACTIVATION_PROFILE else 'issue://re8ch/service-backend/4472' if profile=='initial-agent-town-immutable-oidc-subject' else 'issue://re8ch/service-backend/4468' if profile in WORKER_PROFILES else 'issue://re8ch/service-backend/4462' if profile==ROUTE_PROFILE else 'issue://re8ch/service-backend/4459' if profile in AUTH_PROFILES else 'issue://re8ch/service-backend/3797' if profile=='initial-user-hub-access' else 'issue://re8ch/service-backend/4140')
             or not re.fullmatch(r'audit://[A-Za-z0-9/_:-]+',ownership_ref)):
@@ -1894,7 +1894,12 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
         desired=next(d for d in objects(profile) if object_identity(d)==existing_target)
         if profile in tenant_limit.PROFILES:
             executor.limit_window = ownership_ref
-            executor.limit_source = tenant_limit.source(executor, profile, ownership_ref)
+            if recover_schema and profile == tenant_limit.SCHEMA:
+                # Reconstruct the signed pre-write plan. The current CRD is
+                # validated separately against the complete post-write spec.
+                executor.limit_source = {"uid": tenant_limit.CRD_UID, "resourceVersion": "308068212"}
+            else:
+                executor.limit_source = tenant_limit.source(executor, profile, ownership_ref)
             current = {'metadata': executor.limit_source}
         elif profile in pilot.EXISTING:
             current = {'metadata': executor.pilot_source}
@@ -2238,7 +2243,13 @@ def readback(executor, profile, expected_uids=None, *, reader_successor=False, p
                 raise ValueError('receipt projection changed')
         elif desired['kind']=='Secret' and live.get('data',{})!=desired.get('data',{}):
             raise ValueError('initial Secret custody changed')
-        if desired['kind']=='CustomResourceDefinition':
+        if desired['kind']=='CustomResourceDefinition' and profile in (tenant_limit.SCHEMA, tenant_limit.REVERT):
+            # tenant_limit.verify above checks the full normalized spec and
+            # exact CEL. The signed object describes only the field delta.
+            ready = {c['type'] for c in live.get('status', {}).get('conditions', []) if c['status'] == 'True'}
+            if not {'Established', 'NamesAccepted'} <= ready:
+                raise ValueError('tenant schema is not established')
+        elif desired['kind']=='CustomResourceDefinition':
             if [(v['name'],v.get('schema')) for v in live['spec']['versions']] != [(v['name'],v.get('schema')) for v in desired['spec']['versions']]:
                 raise ValueError('initial CRD schema differs')
         if profile in {'initial-identity-cli-access','initial-user-hub-access'} and desired['kind']=='Role' and live['metadata']['uid']!=getattr(executor,EXISTING_TARGETS[profile][1],None):
@@ -2515,17 +2526,18 @@ def finalization(profile, oci_digest, revision, publisher_run, approval_ref, own
                  artifact, executor_revision, recovery_hash=None, *, executor=None):
     """Finalize only a proved complete first apply; never reapply desired objects."""
     foundation = profile == kubevirt.FOUNDATION
+    schema = profile == tenant_limit.SCHEMA
     empty = profile == PAYMENT_TARGETS
     if empty:
         import siren_empty_recovery as repair
-    elif not foundation and profile != 'initial-agent-town-codex-access':
+    elif not foundation and not schema and profile != 'initial-agent-town-codex-access':
         raise ValueError('finalization is limited to the reviewed Codex bootstrap')
     os.environ['KUBECONFIG']=KUBECONFIG
     os.environ.pop('EXECUTOR_AUDIENCE',None)
     verified_source(executor_revision,publisher_run)
     executor=executor or Executor()
     executor.initial_profile=profile
-    plan=prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor,**({"recover_empty":True} if empty else {"recover_foundation":True} if foundation else {}))
+    plan=prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor,**({"recover_empty":True} if empty else {"recover_foundation":True} if foundation else {"recover_schema":True} if schema else {}))
     root=STATE_ROOT/profile
     with (STATE_ROOT/'native-owner.lock').open('a+') as lock:
         fcntl.flock(lock.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -2573,6 +2585,8 @@ def finalization(profile, oci_digest, revision, publisher_run, approval_ref, own
                 or state.get('appliedDigest') != oci_digest or state.get('acceptedDigest') != oci_digest
                 or state.get('blocked') is not False or state.get('suspended') or 'healthyDigest' in state):
             raise ValueError('finalization local accepted state differs from the complete apply')
+        if schema:
+            tenant_limit.verify_schema_evidence(root, plan, operation)
         original_state=state
         state=json.loads(json.dumps(state))
         recorded_existing={item['object']:item['uid'] for item in plan.get('existingObjects',[])}
@@ -2605,6 +2619,8 @@ def finalization(profile, oci_digest, revision, publisher_run, approval_ref, own
         if live['metadata'].get('uid') != uids['core/ConfigMap/'+namespace+'/'+state_name] or not live['metadata'].get('resourceVersion'):
             raise ValueError('finalization state object was replaced')
         existing=live.get('data',{})
+        if schema:
+            tenant_limit.verify_schema_state(live, oci_digest, archived=archived.exists())
         if empty:
             repair.verify(live,repair.STATE)
         if foundation and (live.get('binaryData') or (existing and (
@@ -2660,6 +2676,9 @@ def finalization(profile, oci_digest, revision, publisher_run, approval_ref, own
             atomic_json(patch,payload)
             executor.command(['kubectl','patch','configmap',state_name,'-n',namespace,'--type=merge','--patch-file',str(patch)])
         confirmed=json.loads(executor.command(['kubectl','get','configmap',state_name,'-n',namespace,'-o','json']).stdout)
+        if schema:
+            tenant_limit.verify_schema_state(confirmed, oci_digest, archived=True)
+            readback(executor, profile, uids)
         if (confirmed['metadata']['uid']!=live['metadata']['uid']
                 or json.loads(confirmed.get('data',{}).get('accepted-state.json','null'))!=state
                 or json.loads(confirmed.get('data',{}).get('last-result.json','null'))!=result

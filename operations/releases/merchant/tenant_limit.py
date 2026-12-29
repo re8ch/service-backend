@@ -124,3 +124,36 @@ def patch(executor, profile, item, manager, force, dry_run):
     if dry_run:
         args.append("--dry-run=server")
     verify(json.loads(executor.command(args).stdout), profile, after)
+
+
+# Immutable journal of the one applied-but-uncheckpointed schema change.
+SCHEMA_PLAN = "sha256:c3926625f399f26df3479dd3cd22bfb7b5a4cff7fc524784cfdaa6fe66e18112"
+SCHEMA_OPERATION = "0b630dcf-e395-4454-9cde-f4708676b92d"
+SCHEMA_STATE_UID = "21539f47-beac-4922-ba8f-d4774fbd0c9a"
+SCHEMA_EVIDENCE = {
+    "apply-operation.json": "96798b19fa01d38f574b11013fc5f4ad8f0dc7a47eb0d18b4857f15449c62650",
+    "apply-result.json": "194bc4cf2acd3e213df7e69f885f7259186db4a1e821f9054c6ae932b49e609b",
+    "apply/state/platform-root-initial-tenant-schema.json":
+        "0eb6d4ec6b5b8a83509dc0dae2b7a3d1cf5cdf935745a29088b33ab060b6de00",
+}
+
+
+def verify_schema_evidence(root, plan, operation):
+    if (plan["planHash"] != SCHEMA_PLAN or operation["operationId"] != SCHEMA_OPERATION
+            or any(hashlib.sha256((root / path).read_bytes()).hexdigest() != expected
+                   for path, expected in SCHEMA_EVIDENCE.items())):
+        raise ValueError("only the reviewed applied tenant schema operation can be finalized")
+
+
+def verify_schema_state(live, artifact, *, archived):
+    meta = live["metadata"]
+    data = live.get("data", {})
+    expected_keys = {"accepted-state.json", "last-result.json", "initial-existing-objects.json"}
+    if (meta.get("uid") != SCHEMA_STATE_UID or meta.get("deletionTimestamp")
+            or meta.get("ownerReferences") or meta.get("finalizers") or live.get("immutable")
+            or live.get("binaryData") or meta.get("annotations") != {
+                "delivery.re8ch.com/artifact-digest": artifact,
+                "delivery.re8ch.com/release-id": "platform-root-" + SCHEMA}
+            or (data and (set(data) != expected_keys or not isinstance(json.loads(data["accepted-state.json"]), dict)))
+            or (not data and archived)):
+        raise ValueError("unexpected tenant schema checkpoint")
