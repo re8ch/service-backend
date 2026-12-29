@@ -1561,3 +1561,39 @@ def test_tenant_schema_keeps_other_tenants_bounded():
         "self.metadata.name == 're8ch' || self.spec.namespacePolicy.maxNamespaces <= 100")
     policy = schema["properties"]["spec"]["properties"]["namespacePolicy"]
     assert policy["properties"]["maxNamespaces"] == {"type": "integer", "minimum": 1, "maximum": 200}
+
+
+def test_merchant_direct_public_web_policy():
+    import ipaddress
+
+    profile = "initial-merchant-web"
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert initial.EXACT_APPROVALS[profile] == "issue://re8ch/service-backend/6121"
+    policy, state = initial.objects(profile)
+    assert initial.object_identity(policy) == "cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-direct-web"
+    assert state["metadata"]["namespace"] == "re8ch-merchant"
+    spec = policy["spec"]
+    assert set(spec) == {"endpointSelector", "egress", "egressDeny"}
+    assert spec["endpointSelector"] == {
+        "matchLabels": {"k8s:app": "merchant-workspace", "k8s:account": "a",
+                        "k8s:io.cilium.k8s.policy.serviceaccount": "default"},
+        "matchExpressions": [{"key": "k8s:platform", "operator": "In",
+                              "values": "admitad amazon channable cj ebay eprolo hypersku jd litcommerce sourcinbox taobao wed2c wiio".split()}]}
+    dns, public = spec["egress"]
+    assert dns == {"toEndpoints": [{"matchLabels": {
+        "k8s:io.kubernetes.pod.namespace": "kube-system",
+        "k8s:app.kubernetes.io/name": "advanced-fabric-doh"}}],
+        "toPorts": [{"ports": [{"port": "53", "protocol": protocol} for protocol in ("UDP", "TCP")],
+                     "rules": {"dns": [{"matchPattern": "*"}]}}]}
+    ports = [{"ports": [{"port": str(port), "protocol": "TCP"} for port in (80, 443)]}]
+    assert public == {"toEntities": ["world"], "toPorts": ports}
+    cluster, private = spec["egressDeny"]
+    assert cluster == {"toEntities": ["cluster", "host", "remote-node", "kube-apiserver", "ingress"],
+                       "toPorts": ports}
+    assert private["toPorts"] == ports
+    denied = [ipaddress.ip_network(cidr) for cidr in private["toCIDR"]]
+    for address in ("127.0.0.1", "169.254.169.254", "100.100.100.200", "10.43.0.10", "10.250.0.147",
+                    "172.31.255.255", "192.168.0.1", "198.18.1.1", "::1", "fc00::1", "64:ff9b::a00:1"):
+        assert any(ipaddress.ip_address(address) in net for net in denied)
+    for address in ("1.1.1.1", "8.8.8.8", "223.5.5.5"):
+        assert not any(ipaddress.ip_address(address) in net for net in denied)
