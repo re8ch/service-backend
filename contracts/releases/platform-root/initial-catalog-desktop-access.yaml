@@ -1,0 +1,46 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-catalog-desktop-access
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: re8ch-desktop
+  source:
+    renderer: kustomize
+    revision: sha256:9d6ca6e402353b0ac94873fb9a9d81b277ddc4802f8cda7901536e03a88df3cc
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/catalog-desktop-access.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-catalog-desktop-access
+    resources:
+    - cilium.io/CiliumNetworkPolicy
+    - core/ConfigMap
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - catalog-desktop-executor
+    - catalog-desktop-isolation
+    - ssa-state-platform-root-initial-catalog-desktop-access
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:cb680d69042f97d9affe0aacd5ddbad18df65c936830dc35603738bc29f057fd
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
