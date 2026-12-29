@@ -15,6 +15,12 @@ const desktopPilot = "re8ch.com.node-restriction.kubernetes.io/desktop-pilot"
 
 type desktopAPI func(context.Context, string, string, any) (map[string]any, error)
 
+func desktopUID(value any) bool {
+	uid, ok := value.(string)
+	v, e := uuid.Parse(uid)
+	return ok && e == nil && v != uuid.Nil && v.String() == uid
+}
+
 func desktopArgs(a map[string]any, ref, name string) bool {
 	if a["namespace"] != desktopNS || a["service_ref"] != ref || a["name"] != name {
 		return false
@@ -22,10 +28,10 @@ func desktopArgs(a map[string]any, ref, name string) bool {
 	switch a["action"] {
 	case "create", "status":
 		return len(a) == 4
+	case "network_attach", "network_detach":
+		return ref == pilotService && name == pilotVM && len(a) == 5 && desktopUID(a["expected_uid"])
 	case "start", "stop", "delete":
-		uid, ok := a["expected_uid"].(string)
-		v, e := uuid.Parse(uid)
-		return len(a) == 5 && ok && e == nil && v != uuid.Nil && v.String() == uid
+		return len(a) == 5 && desktopUID(a["expected_uid"])
 	}
 	return false
 }
@@ -47,7 +53,7 @@ func desktopGuest(ref, name string) map[string]any {
 
 // The disk and Pillars deny policy are provisioned separately. Bind to their
 // approved UIDs outside the tenant namespace, never to tenant labels alone.
-func desktopInputs(ctx context.Context, api desktopAPI, ref, name string) error {
+func desktopInputs(ctx context.Context, api desktopAPI, ref, name string, online bool) error {
 	approval, e := api(ctx, "GET", "/api/v1/namespaces/tenant-infrastructure/configmaps/catalog-desktop-bindings", nil)
 	if e != nil {
 		return e
@@ -68,7 +74,16 @@ func desktopInputs(ctx context.Context, api desktopAPI, ref, name string) error 
 	pm := object(policy["metadata"])
 	spec := object(policy["spec"])
 	deny := []any{map[string]any{"toEntities": []any{"all"}}}
-	if asString(pm, "uid") == "" || pm["uid"] != data["policy.uid"] || pm["deletionTimestamp"] != nil || !reflect.DeepEqual(spec["endpointSelector"], map[string]any{}) || !reflect.DeepEqual(spec["egressDeny"], deny) {
+	if asString(pm, "uid") == "" || pm["uid"] != data["policy.uid"] || pm["deletionTimestamp"] != nil {
+		return errExecutorScope
+	}
+	if online {
+		if ref != pilotService || name != pilotVM || approval["immutable"] != true || object(approval["metadata"])["deletionTimestamp"] != nil || !desktopRelayPolicy(policy) {
+			return errExecutorScope
+		}
+		return nil
+	}
+	if policy["specs"] != nil || !reflect.DeepEqual(spec["endpointSelector"], map[string]any{}) || !reflect.DeepEqual(spec["egressDeny"], deny) {
 		return errExecutorScope
 	}
 	return nil
@@ -119,7 +134,7 @@ func desktopLifecycle(ctx context.Context, api desktopAPI, ref, name string, a m
 		if action != "create" {
 			return nil, errExecutorScope
 		}
-		if e = desktopInputs(ctx, api, ref, name); e != nil {
+		if e = desktopInputs(ctx, api, ref, name, false); e != nil {
 			return nil, e
 		}
 		vm, e = api(ctx, "POST", desktopVMs, desktopGuest(ref, name))
@@ -155,6 +170,17 @@ func desktopLifecycle(ctx context.Context, api desktopAPI, ref, name string, a m
 		return nil, errExecutorScope
 	}
 	switch action {
+	case "network_attach", "network_detach":
+		if phase != "Stopped" || ref != pilotService || name != pilotVM {
+			return nil, errExecutorScope
+		}
+		mode, err := changeDesktopNetwork(ctx, api, vm, action == "network_attach")
+		if err != nil {
+			return nil, err
+		}
+		result := reply(uid, phase)
+		result["networkMode"] = mode
+		return result, nil
 	case "delete":
 		if phase != "Stopped" {
 			return nil, errExecutorScope
@@ -169,10 +195,15 @@ func desktopLifecycle(ctx context.Context, api desktopAPI, ref, name string, a m
 			if phase == "Running" || phase == "Starting" {
 				return reply(uid, phase), nil
 			}
-			if phase != "Stopped" || !desktopTemplateMatches(spec, name) {
+			pilot := ref == pilotService && name == pilotVM
+			online := pilot && migratedPilotTemplate(spec, true)
+			if pilot && !online && !pilotTemplate(spec, false) {
 				return nil, errExecutorScope
 			}
-			if e = desktopInputs(ctx, api, ref, name); e != nil {
+			if phase != "Stopped" || (!online && !desktopTemplateMatches(spec, name)) {
+				return nil, errExecutorScope
+			}
+			if e = desktopInputs(ctx, api, ref, name, online); e != nil {
 				return nil, e
 			}
 			spec["runStrategy"] = "Always"
