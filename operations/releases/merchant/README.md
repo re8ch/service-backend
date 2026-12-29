@@ -58,7 +58,10 @@ Both stopped migration actions install one virtual USB tablet named `pointer` fo
 The [offline renderer](codex_owner.py) targets only the proposed
 `re8ch/merchant/codex-owner` in the dedicated `re8ch-merchant-owner` namespace.
 It emits a closed Pillars policy, an unprivileged service account and a new
-single-writer CephFS claim. Never apply the namespace-wide deny to a shared
+single-writer RBD claim. Reuse the [Centurion private home storage pattern](https://github.com/8iops/agent-gitops/blob/main/runtime/agent-town/native/render.py)
+with a fresh 5 GiB `rbd-r640` volume for Codex only. Browser account profiles
+remain on CephFS. Never reuse a Centurion grant, identity, volume or session.
+Never apply the namespace-wide deny to a shared
 namespace. No workload, route or credential is delivered by this renderer.
 
 Before delivery, verify the Catalog service owner and Ready namespace through

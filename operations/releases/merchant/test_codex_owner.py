@@ -31,7 +31,10 @@ class CodexOwner(unittest.TestCase):
         self.assertFalse(account["automountServiceAccountToken"])
         self.assertEqual(home["metadata"]["name"], self.name + "-home")
         self.assertEqual(home["spec"]["accessModes"], ["ReadWriteOncePod"])
-        self.assertEqual(home["spec"]["storageClassName"], "cephfs-r640")
+        self.assertEqual(home["spec"]["storageClassName"], "rbd-r640")
+        self.assertEqual(home["spec"]["resources"], {"requests": {"storage": "5Gi"}})
+        self.assertEqual(home["spec"]["volumeMode"], "Filesystem")
+        self.assertEqual(set(home["spec"]), {"accessModes", "storageClassName", "volumeMode", "resources"})
         self.assertEqual(policy["specs"], [{"endpointSelector": {},
             "ingressDeny": [{"fromEntities": ["all"]}], "egressDeny": [{"toEntities": ["all"]}]}])
         for flag in (1, "true", None):

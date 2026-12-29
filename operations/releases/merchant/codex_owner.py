@@ -17,8 +17,8 @@ def render(*, enable_identity=False):
                "metadata": {"name": NAME, "namespace": NAMESPACE,
                             "labels": {"tenancy.re8ch.com/tenant": "re8ch"}}}
     home = resource("v1", "PersistentVolumeClaim", NAME + "-home", NAMESPACE, {
-        "accessModes": ["ReadWriteOncePod"], "storageClassName": "cephfs-r640", "volumeMode": "Filesystem",
-        "resources": {"requests": {"storage": "2Gi"}}})
+        "accessModes": ["ReadWriteOncePod"], "storageClassName": "rbd-r640", "volumeMode": "Filesystem",
+        "resources": {"requests": {"storage": "5Gi"}}})
     deny = {"endpointSelector": {}, "ingressDeny": [{"fromEntities": ["all"]}]}
     rules = [deny]
     if not enable_identity:
