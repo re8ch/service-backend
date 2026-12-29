@@ -1,0 +1,113 @@
+[
+  {
+    "endpointSelector": {},
+    "ingressDeny": [
+      {
+        "fromEntities": [
+          "all"
+        ]
+      }
+    ]
+  },
+  {
+    "egressDeny": [
+      {
+        "toEntities": [
+          "all"
+        ]
+      }
+    ],
+    "endpointSelector": {
+      "matchExpressions": [
+        {
+          "key": "k8s:catalog.re8ch.com/desktop",
+          "operator": "NotIn",
+          "values": [
+            "catalog-662f6c7993fb8e3fe5802b98"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "egressDeny": [
+      {
+        "toEntities": [
+          "all"
+        ]
+      }
+    ],
+    "endpointSelector": {
+      "matchExpressions": [
+        {
+          "key": "k8s:kubevirt.io",
+          "operator": "NotIn",
+          "values": [
+            "virt-launcher"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "egress": [
+      {
+        "toEndpoints": [
+          {
+            "matchLabels": {
+              "k8s:app.kubernetes.io/name": "advanced-fabric-doh",
+              "k8s:io.kubernetes.pod.namespace": "kube-system"
+            }
+          }
+        ],
+        "toPorts": [
+          {
+            "ports": [
+              {
+                "port": "53",
+                "protocol": "UDP"
+              },
+              {
+                "port": "53",
+                "protocol": "TCP"
+              }
+            ],
+            "rules": {
+              "dns": [
+                {
+                  "matchName": "merchant-relay.re8ch-merchant.svc.cluster.local"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "toEndpoints": [
+          {
+            "matchLabels": {
+              "k8s:app": "merchant-relay",
+              "k8s:io.kubernetes.pod.namespace": "re8ch-merchant"
+            }
+          }
+        ],
+        "toPorts": [
+          {
+            "ports": [
+              {
+                "port": "18086",
+                "protocol": "TCP"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "endpointSelector": {
+      "matchLabels": {
+        "k8s:catalog.re8ch.com/desktop": "catalog-662f6c7993fb8e3fe5802b98",
+        "k8s:kubevirt.io": "virt-launcher"
+      }
+    }
+  }
+]

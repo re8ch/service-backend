@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import unittest
 
@@ -68,3 +69,9 @@ class PilotNetwork(unittest.TestCase):
         self.assertEqual(container.pop("env"), [{"name": "MERCHANT_CHROME_PILOT", "value": "agent001"}])
         self.assertEqual((service, deployment), default)
         self.assertEqual(relay(image), default)
+
+
+    def test_executor_policy_snapshot(self):
+        _, isolation = render(self.offline, enable=True)
+        snapshot = Path(__file__).resolve().parents[3] / "platform/apps/tenant-mcp/desktop_pilot_policy.json"
+        self.assertEqual(json.loads(snapshot.read_text()), isolation["specs"])
