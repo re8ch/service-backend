@@ -1,0 +1,45 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-social-publisher-access
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: re8ch-default
+  source:
+    renderer: kustomize
+    revision: sha256:aad2af5abc7f605b06fa3e073c25b466f24b2c35c1ca6380690c5aadcf075dff
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/social-publisher-access.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-social-publisher-access
+    resources:
+    - core/ConfigMap
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - main-tenant-runtime-re8ch-default
+    - ssa-state-main-tenant-runtime-re8ch-default
+    - ssa-state-platform-root-initial-social-publisher-access
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:ba8b68abbf469b019756e28697137a2014ae3b32e14535d1649725c9388c12bf
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

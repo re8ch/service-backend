@@ -1457,3 +1457,31 @@ def test_mailcheck_publisher_is_retired(monkeypatch):
     monkeypatch.setattr(initial.yaml, 'safe_load_all', lambda _: [docs['Role'], docs['RoleBinding']])
     with pytest.raises(ValueError, match='approved scope'):
         initial.objects(profile)
+
+
+def test_social_publisher_bootstrap_is_exact_and_read_only_on_conflict(tmp_path, monkeypatch):
+    profile = 'initial-social-publisher-access'
+    release = 'main-tenant-runtime-re8ch-default'
+    docs = initial.objects(profile)
+    assert len(docs) == 4
+    assert all(x['metadata']['namespace'] == 're8ch-default' for x in docs)
+    assert {x['metadata']['name'] for x in docs if x['kind'] == 'ConfigMap'} == {
+        'ssa-state-' + release, 'ssa-state-platform-root-' + profile}
+    role, binding = [x for x in docs if x['kind'] != 'ConfigMap']
+    assert role['metadata']['name'] == binding['metadata']['name'] == release
+    assert binding['subjects'] == [{'kind': 'Group', 'apiGroup': 'rbac.authorization.k8s.io',
+                                    'name': 're8ch:release-executor:tenant-runtime'}]
+    assert binding['roleRef'] == {'kind': 'Role', 'name': release, 'apiGroup': 'rbac.authorization.k8s.io'}
+    assert all(rule['verbs'] == ['get', 'patch', 'update'] for rule in role['rules'])
+    assert {(tuple(r['apiGroups']), tuple(r['resources']), tuple(r['resourceNames'])) for r in role['rules']} == {
+        (('apps',), ('deployments',), ('social-publisher',)),
+        (('',), ('configmaps',), ('social-publisher-policy', 'ssa-state-' + release)),
+        (('',), ('persistentvolumeclaims',), ('social-publisher-ledger',))}
+    assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
+    role['rules'][0]['verbs'].append('create')
+    seed = tmp_path/'operations/releases/platform-root-seed/social-publisher-access.yaml'
+    seed.parent.mkdir(parents=True)
+    seed.write_text(initial.yaml.safe_dump_all([x for x in docs if x['metadata']['name'] != 'ssa-state-platform-root-' + profile]))
+    monkeypatch.setattr(initial, 'ROOT', tmp_path)
+    with pytest.raises(ValueError, match='social publisher access differs'):
+        initial.objects(profile)
