@@ -30,8 +30,7 @@ spec:
     - ssa-state-platform-root-initial-pilot-retire
     allowClusterScoped: false
     requireExisting: false
-    forceConflictObjects:
-    - cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-relay-chrome-agent001
+    forceConflictObjects: []
   inventory:
     digest: sha256:9b32bb899a4780721de386d29d4cf03c13bad0b40c71fae17eb042c1fdad4f63
   lifecycle:

@@ -30,8 +30,7 @@ spec:
     - ssa-state-platform-root-initial-pilot-online
     allowClusterScoped: false
     requireExisting: false
-    forceConflictObjects:
-    - cilium.io/CiliumNetworkPolicy/re8ch-desktop/catalog-desktop-isolation
+    forceConflictObjects: []
   inventory:
     digest: sha256:b889ee1e8234d2afd71b0a6d0140d3cc8444d6eb50928e8aa148dcaa3864bde1
   lifecycle:
