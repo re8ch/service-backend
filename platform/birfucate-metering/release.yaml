@@ -227,7 +227,7 @@ spec:
           namespacePolicy:
             defaultNamespace: re8ch-default
             allowedPrefixes: [re8ch-]
-            maxNamespaces: 21
+            maxNamespaces: 200
             allowCreate: true
             allowDelete: true
             bootstrapNamespaces: [re8ch-default, re8ch-ledger, re8ch-neo4j, re8ch-anysite, re8ch-dataspace, re8ch-anycam, re8ch-compocv, re8ch-farseer, re8ch-incidentrelay, re8ch-payments, re8ch-comfy-cloud]

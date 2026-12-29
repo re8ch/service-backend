@@ -55,7 +55,7 @@ def test_birfucate_publishes_re8ch_with_ai_sandbox_but_without_byoc_grants():
     assert re8ch["namespacePolicy"] == {
         "defaultNamespace": "re8ch-default",
         "allowedPrefixes": ["re8ch-"],
-        "maxNamespaces": 21,
+        "maxNamespaces": 200,
         "allowCreate": True,
         "allowDelete": True,
         "bootstrapNamespaces": [
