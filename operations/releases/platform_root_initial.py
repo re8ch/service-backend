@@ -93,7 +93,8 @@ MERCHANT_ACTION = 'initial-merchant-console-v3'
 MERCHANT_OPERATOR = 'initial-merchant-console-v4'
 MERCHANT_CLOUD = 'initial-merchant-cloud'
 EXPOSURE_ACCESS = 'initial-public-exposure-access'
-CREATE_ONLY_PROFILES = set(kubevirt.PROFILES) | {'initial-merchant-metricool', 'initial-merchant-relay', 'initial-merchant-social', 'initial-merchant-origins', 'initial-merchant-assets', 'initial-merchant-signin', 'initial-merchant-workspaces', 'initial-merchant-identity-egress', MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+CREATE_ONLY_PROFILES = (set(kubevirt.PROFILES) - {kubevirt.PLACEMENT}) | {'initial-merchant-metricool', 'initial-merchant-relay', 'initial-merchant-social', 'initial-merchant-origins', 'initial-merchant-assets', 'initial-merchant-signin', 'initial-merchant-workspaces', 'initial-merchant-identity-egress', MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+SEED_PROFILES = CREATE_ONLY_PROFILES | {kubevirt.PLACEMENT}
 PROFILES = {
     **kubevirt.PROFILES,
     GUARD_UPGRADE: ('catalog-image-guard.yaml', 'payments'),
@@ -487,6 +488,26 @@ class Executor(SharedExecutor):
                         if actual != expected:
                             raise ValueError('Centurion runtime image drift')
                 meta['resourceVersion'] = live['metadata']['resourceVersion']
+        if profile == kubevirt.PLACEMENT:
+            if (field_manager != 're8ch-release/platform-root-' + profile
+                    or set(force_objects or ()) != {kubevirt.DEPLOYMENT} or require_existing):
+                raise ValueError('invalid KubeVirt placement authority')
+            for item in objects:
+                if item['kind'] == 'ConfigMap':
+                    self.create_exact_seed([item], field_manager, dry_run, set(), False)
+                    continue
+                patch, = kubevirt.objects(profile)
+                if self.create_only_expected.get(kubevirt.DEPLOYMENT) != item or item['spec'] != patch['spec']:
+                    raise ValueError('unexpected KubeVirt placement patch')
+                uid = self.placement_uid
+                # Send only the pinned required affinity, never delivery annotations.
+                patch['metadata'].update(kubevirt.placement_version(self, uid))
+                super().apply([patch], field_manager, dry_run, force_objects)
+                if not dry_run:
+                    kubevirt.placement_version(self, uid, installed=True)
+                    item['metadata']['uid'] = uid
+                    self.create_only_uids[kubevirt.DEPLOYMENT] = uid
+            return
         if profile in CREATE_ONLY_PROFILES:
             return self.create_exact_seed(objects, field_manager, dry_run, force_objects, require_existing)
         if profile in RUNTIME_PROFILES:
@@ -1357,8 +1378,8 @@ def contract(profile):
         result['spec']['source']['path']='operations/releases/merchant/workspaces.py'
     if profile in kubevirt.PROFILES:
         kubevirt.lifecycle(profile, result['spec'])
-    if profile in CREATE_ONLY_PROFILES:
-        result['spec']['authorization']['forceConflictObjects'] = []
+    if profile in SEED_PROFILES:
+        result['spec']['authorization']['forceConflictObjects'] = [kubevirt.DEPLOYMENT] if profile == kubevirt.PLACEMENT else []
     if profile in CENTURION_GENERATION:
         result['spec']['authorization']['forceConflictObjects'] = [
             object_identity(d) for d in docs if d['kind'] == 'StatefulSet']
@@ -1672,8 +1693,10 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
         readback(executor, 'initial-siren-payment-guard')
     if profile == SIREN_PROVIDER:
         require_unbound_provider(executor)
-    if (profile in CREATE_ONLY_PROFILES or profile in {'initial-eighti-mailcheck-v1-access', 'initial-eighti-maildiag-v1-access'}) and not (profile == PAYMENT_TARGETS and recover_empty) and not (profile == kubevirt.FOUNDATION and recover_foundation):
+    if (profile in SEED_PROFILES or profile in {'initial-eighti-mailcheck-v1-access', 'initial-eighti-maildiag-v1-access'}) and not (profile == PAYMENT_TARGETS and recover_empty) and not (profile == kubevirt.FOUNDATION and recover_foundation):
         for item in objects(profile):
+            if profile == kubevirt.PLACEMENT and object_identity(item) == kubevirt.DEPLOYMENT:
+                continue
             if profile == kubevirt.FOUNDATION and item == kubevirt.pilot_identity():
                 continue
             if executor.command(['kubectl', 'get', '-f', '-', '--ignore-not-found', '-o', 'name' if profile == PAYMENT_TARGETS else 'json'],
@@ -1713,6 +1736,8 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
             body['kubevirtDependencies'] = {'nodeUID': kubevirt.pilot(executor)['uid']}
         else:
             body['kubevirtDependencies'] = kubevirt.dependencies(executor, profile, ownership_ref, STATE_ROOT, contract, readback)
+        if profile == kubevirt.PLACEMENT:
+            executor.placement_uid = body['kubevirtDependencies'][kubevirt.OPERATOR][kubevirt.DEPLOYMENT]
         executor.kubevirt_pilot_uid = body['kubevirtDependencies']['nodeUID']
     if profile == SIREN_SETTLEMENT:
         body['settlementDependencies'] = siren_settlement_dependencies(executor)
@@ -1900,7 +1925,7 @@ def receipt_boundary(executor):
     return identities
 
 
-def readback(executor, profile, expected_uids=None, *, reader_successor=False):
+def readback(executor, profile, expected_uids=None, *, reader_successor=False, placement_successor=False):
     """Prove each fixed desired field; RBAC authority is compared without defaults."""
     if profile in RUNTIME_PROFILES:
         from independent_runtime_bootstrap import readback as runtime_readback
@@ -1924,6 +1949,8 @@ def readback(executor, profile, expected_uids=None, *, reader_successor=False):
         if profile in kubevirt.PROFILES:
             if live['metadata'].get('deletionTimestamp'):
                 raise ValueError('KubeVirt target terminating')
+            if placement_successor and profile == kubevirt.OPERATOR and kind == 'Deployment':
+                kubevirt.affinity(desired)[kubevirt.REQUIRED] = kubevirt.affinity(kubevirt.objects(kubevirt.PLACEMENT)[0])[kubevirt.REQUIRED]
             # scheduling/v1 omits a false globalDefault on GET.
             if profile == kubevirt.FOUNDATION and kind == 'PriorityClass':
                 if live.setdefault('globalDefault', False) is not False:
@@ -2067,11 +2094,11 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     os.environ['KUBECONFIG']=KUBECONFIG
     os.environ.pop('EXECUTOR_AUDIENCE',None)
     executor=executor or Executor()
-    if (profile in CENTURION_GENERATION or profile in EXISTING_TARGETS or profile in CREATE_ONLY_PROFILES or profile in {ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES or profile in RUNTIME_PROFILES) and type(executor).apply is not Executor.apply:
+    if (profile in CENTURION_GENERATION or profile in EXISTING_TARGETS or profile in SEED_PROFILES or profile in {ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES or profile in RUNTIME_PROFILES) and type(executor).apply is not Executor.apply:
         raise ValueError('fixed existing-object executor guard is required')
-    if profile in CENTURION_GENERATION or profile in EXISTING_TARGETS or profile in CREATE_ONLY_PROFILES or profile in {ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES or profile in RUNTIME_PROFILES:
+    if profile in CENTURION_GENERATION or profile in EXISTING_TARGETS or profile in SEED_PROFILES or profile in {ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES or profile in RUNTIME_PROFILES:
         executor.initial_profile=profile
-    if profile in CREATE_ONLY_PROFILES:
+    if profile in SEED_PROFILES:
         executor.create_only_uids = {}
         desired = SharedExecutor.with_audit(objects(profile), {
             'releaseId': 'platform-root-' + profile, 'bundle': {'digest': oci_digest}})
@@ -2210,7 +2237,7 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
         if profile==ACTIVATION_PROFILE:
             from cube_network_activation_access import initialize_state,verify
             initialize_state(executor);verify(executor)
-        if profile in CREATE_ONLY_PROFILES:
+        if profile in SEED_PROFILES:
             evidence=readback(executor,profile,expected_uids=executor.create_only_uids)
         elif profile in RUNTIME_PROFILES:
             evidence=readback(executor,profile,expected_uids=executor.runtime_binding['existing'])

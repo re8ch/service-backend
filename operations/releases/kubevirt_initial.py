@@ -8,17 +8,24 @@ from unified_bundle import canonical, digest
 
 FOUNDATION = "initial-kubevirt-foundation"
 OPERATOR = "initial-kubevirt-operator"
+PLACEMENT = "initial-kubevirt-placement"
+DEPLOYMENT = "apps/Deployment/kubevirt/virt-operator"
+SOURCE = "sha256:4ee7b7b66e4e5cf91dd8f3f1a1e9dd6fafedb952dac9bc02623d9dda89e99303"
+DESTINATION = "sha256:1fe2157bb571f548b21c6e1b254b0fd93aeb9d909d7ccee5cdf0adba1ebb4a74"
+REQUIRED = "requiredDuringSchedulingIgnoredDuringExecution"
 INSTALL = "initial-kubevirt-install"
 WINDOW = "audit://re8ch/service-backend/6065/kubevirt-initial-window"
 PILOT = "re8ch.com.node-restriction.kubernetes.io/desktop-pilot"
 PROFILES = {
     FOUNDATION: ("kubevirt-foundation.json", "tenant-infrastructure"),
     OPERATOR: ("kubevirt-operator.json", "kubevirt"),
+    PLACEMENT: ("kubevirt-placement.json", "kubevirt"),
     INSTALL: ("kubevirt-install.json", "kubevirt"),
 }
 LOCKS = {
     FOUNDATION: "sha256:31b04a9f82d88dd3275cc3cb6bae45b47272436fe931d5cdf735b27b9dc3f051",
     OPERATOR: "sha256:7913b88ac38b32a7f0d7b66df257e898c4459c765f2a680e0c903f8497101d18",
+    PLACEMENT: "sha256:ae6017ac1b3f804edc6af65dff0c7594d2e0aae253b033e0216bc3de3cbc5124",
     INSTALL: "sha256:d514451fab49f6fa41876c8f24340d7eef4ccd6745c070c53053078ba88e97ac",
 }
 
@@ -110,6 +117,31 @@ def reject_existing_authority(executor):
                     raise ValueError("KubeVirt service account already bound")
 
 
+def affinity(deployment):
+    return deployment["spec"]["template"]["spec"]["affinity"]["nodeAffinity"]
+
+
+def placement_version(executor, uid, *, installed=False):
+    live = json.loads(executor.command(["kubectl", "get", "deployment", "virt-operator",
+                                        "-n", "kubevirt", "--show-managed-fields", "-o", "json"]).stdout)
+    meta = live["metadata"]
+    manager = "re8ch-release/platform-root-" + (PLACEMENT if installed else OPERATOR)
+    owners = []
+    for field in meta["managedFields"]:
+        fields = field["fieldsV1"]
+        for part in ("spec", "template", "spec", "affinity", "nodeAffinity"):
+            fields = fields.get("f:" + part, {})
+        if "f:" + REQUIRED in fields:
+            owners.append((field["manager"], field["operation"]))
+        if not installed and field["manager"] == "re8ch-release/platform-root-" + PLACEMENT:
+            raise ValueError("placement field manager already in use")
+    if (meta.get("uid") != uid or not uid or not meta.get("resourceVersion") or meta.get("deletionTimestamp")
+            or digest(canonical(live["spec"])) != (DESTINATION if installed else SOURCE)
+            or owners != [(manager, "Apply" if installed else "Update")]):
+        raise ValueError("KubeVirt placement identity, spec or field ownership differs")
+    return {"uid": uid, "resourceVersion": meta["resourceVersion"]}
+
+
 def dependencies(executor, profile, ownership_ref, state_root, contract, readback):
     if ownership_ref != WINDOW:
         raise ValueError("exact KubeVirt installation window required")
@@ -121,7 +153,14 @@ def dependencies(executor, profile, ownership_ref, state_root, contract, readbac
                 or receipt["kubevirtDependencies"] != target or receipt["ownershipRef"] != WINDOW):
             raise ValueError("KubeVirt bootstrap dependency drift")
         uids = {i["object"]: i["uid"] for i in receipt["objects"]}
-        readback(executor, prior, expected_uids=uids)
+        if prior == OPERATOR:
+            placement_version(executor, uids[DEPLOYMENT], installed=profile == INSTALL)
+        if prior == PLACEMENT and uids[DEPLOYMENT] != target[OPERATOR][DEPLOYMENT]:
+            raise ValueError("operator UID differs from its placement receipt")
+        if prior == OPERATOR and profile == INSTALL:
+            readback(executor, prior, expected_uids=uids, placement_successor=True)
+        else:
+            readback(executor, prior, expected_uids=uids)
         target[prior] = uids
     if profile != FOUNDATION:
         crd = next(o for o in objects(FOUNDATION) if o["kind"] == "CustomResourceDefinition")

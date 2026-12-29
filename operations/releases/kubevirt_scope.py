@@ -68,7 +68,7 @@ def review(directory):
     if spec["configuration"]["developerConfiguration"].pop("featureGates") != []:
         raise ValueError("unexpected feature gates")
     assert_pinned_images(docs)
-    if docs != [d for profile in initial.PROFILES for d in initial.objects(profile)]:
+    if docs != [d for profile in (initial.FOUNDATION, initial.OPERATOR, initial.INSTALL) for d in initial.objects(profile)]:
         raise ValueError("KubeVirt delivery differs from upstream and reviewed overlay")
     # Placement restricts scheduling only. Never infer RBAC isolation from it.
     cluster_roles = {object_identity(doc): doc["rules"] for doc in docs
