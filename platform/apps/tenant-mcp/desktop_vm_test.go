@@ -133,3 +133,25 @@ func TestDesktopRejectTemplateDrift(t *testing.T) {
 		}
 	}
 }
+
+func TestDesktopTopologyDefault(t *testing.T) {
+	const key = "kubevirt.io/pci-topology-version"
+	for _, tc := range []struct {
+		value any
+		want  bool
+	}{
+		{nil, true},
+		{map[string]any{}, true},
+		{map[string]any{key: "v3"}, true},
+		{map[string]any{key: "v2"}, false},
+		{map[string]any{key: "v3", "unexpected": "v3"}, false},
+		{map[string]any{"unexpected": "v3"}, false},
+		{"v3", false},
+	} {
+		spec := object(desktopGuest("r", "n")["spec"])
+		object(object(spec["template"])["metadata"])["annotations"] = tc.value
+		if desktopTemplateMatches(spec, "n") != tc.want {
+			t.Errorf("unexpected result for annotations %v", tc.value)
+		}
+	}
+}

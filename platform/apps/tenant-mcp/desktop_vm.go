@@ -81,8 +81,14 @@ func desktopTemplateMatches(spec map[string]any, name string) bool {
 	guest := object(tmpl["spec"])
 	domain := object(guest["domain"])
 	devices := object(domain["devices"])
+	if raw := object(tmpl["metadata"])["annotations"]; raw != nil {
+		annotations, ok := raw.(map[string]any)
+		if !ok || (len(annotations) != 0 && (len(annotations) != 1 || annotations["kubevirt.io/pci-topology-version"] != "v3")) {
+			return false
+		}
+	}
 	volumes := slice(guest["volumes"])
-	if len(volumes) != 1 || len(slice(spec["dataVolumeTemplates"])) != 0 || spec["instancetype"] != nil || spec["preference"] != nil || len(object(object(tmpl["metadata"])["annotations"])) != 0 {
+	if len(volumes) != 1 || len(slice(spec["dataVolumeTemplates"])) != 0 || spec["instancetype"] != nil || spec["preference"] != nil {
 		return false
 	}
 	root := object(volumes[0])
