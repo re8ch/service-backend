@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -323,22 +325,35 @@ func (s *server) adoptProviderCollaboration(ctx context.Context, id identity, pr
 		return nil, errors.New("idempotency key must contain 8 to 128 characters")
 	}
 	ref := "collaboration://" + tokenDigest(id.Tenant + "\x00" + id.Subject + "\x00provider\x00" + key)[:32]
-	if existing, existingErr := s.collaborationConnection(ctx, id, ref); existingErr == nil {
-		if existing.RequestHash != planHash || existing.ProviderCredentialRef != providerRef || existing.WorkloadSubject != workloadSubject {
-			return nil, errors.New("idempotency key already belongs to another collaboration adoption")
-		}
-		return existing.public(), nil
-	}
 	selected := plan["scopes"].([]string)
 	encoded, _ := json.Marshal(selected)
-	_, err = s.db.ExecContext(ctx, `INSERT INTO collaboration_connections(ref,tenant,subject,workload_subject,provider_credential_ref,request_hash,scopes,state,account_id,expires) VALUES(?,?,?,?,?,?,?,'Ready',?,?)`,
+	// Let the primary key and the active workload index arbitrate concurrent
+	// requests. A conflict never overwrites or renews the winning binding.
+	_, err = s.db.ExecContext(ctx, `INSERT INTO collaboration_connections(ref,tenant,subject,workload_subject,provider_credential_ref,request_hash,scopes,state,account_id,expires)
+		VALUES(?,?,?,?,?,?,?,'Ready',?,?) ON CONFLICT DO NOTHING`,
 		ref, id.Tenant, id.Subject, workloadSubject, providerRef, planHash, string(encoded), data["accountID"], expiresAt.Unix())
 	if err != nil {
-		return nil, errors.New("workload subject already has an active collaboration binding or the adoption was already attempted")
+		return nil, errors.New("collaboration adoption storage write failed")
 	}
-	connection, err := s.collaborationConnection(ctx, id, ref)
-	if err != nil {
-		return nil, err
+	// An already-used key takes precedence over a different key's active row.
+	connection, err := scanCollaboration(s.db.QueryRowContext(ctx, `SELECT `+collaborationColumns+` FROM collaboration_connections
+		WHERE tenant=? AND subject=? AND (ref=? OR (workload_subject=? AND state<>'Revoked'))
+		ORDER BY CASE WHEN ref=? THEN 0 ELSE 1 END LIMIT 1`, id.Tenant, id.Subject, ref, workloadSubject, ref))
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, errors.New("collaboration adoption storage read failed")
+	}
+	if connection.Ref == ref && connection.RequestHash != planHash {
+		return nil, errors.New("idempotency key already belongs to another collaboration adoption")
+	}
+	var granted []string
+	if err != nil || connection.State != "Ready" || connection.Expires <= time.Now().Unix() ||
+		connection.WorkloadSubject != workloadSubject || connection.ProviderCredentialRef != providerRef ||
+		connection.AccountID != data["accountID"] || json.Unmarshal([]byte(connection.Scopes), &granted) != nil {
+		return nil, errors.New("collaboration binding conflict")
+	}
+	sort.Strings(granted)
+	if !slices.Equal(granted, selected) {
+		return nil, errors.New("collaboration binding conflict")
 	}
 	return connection.public(), nil
 }
