@@ -11,8 +11,8 @@ sourceDomains:
 - delivery-products
 - operations-ui
 - tenant-runtime
-releaseCount: 24
-objectCount: 176
+releaseCount: 25
+objectCount: 179
 legacyObjectCount: 44
 deferredSSAObjects: []
 remainingCapabilities:
@@ -305,6 +305,11 @@ releases:
   namespace: ops
   scope: cluster-bootstrap
   objects: 43
+- name: main-tenant-runtime-re8ch-default
+  domain: tenant-runtime
+  namespace: re8ch-default
+  scope: namespaced
+  objects: 3
 - name: main-tenant-runtime-scheduler-system
   domain: tenant-runtime
   namespace: scheduler-system

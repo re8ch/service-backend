@@ -35,7 +35,13 @@ def test_generated_partition_is_current_complete_and_excludes_autonomous_domains
     cohort = yaml.load((ROOT / "operations/releases/main-domain-ssa/cohort.yaml").read_text(), Loader=YAML_SAFE_LOADER)
     assert set(cohort["sourceDomains"]) == DOMAINS
     assert set(cohort["autonomousDomainsExcluded"]) == AUTONOMOUS
-    assert cohort["releaseCount"] == 24
+    assert cohort["releaseCount"] == 25
+    publisher = ROOT / "operations/releases/main-domain-ssa/main-tenant-runtime-re8ch-default/resources.yaml"
+    assert {compiler.identity(item) for item in documents(publisher)} == {
+        "apps/Deployment/re8ch-default/social-publisher",
+        "core/ConfigMap/re8ch-default/social-publisher-policy",
+        "core/PersistentVolumeClaim/re8ch-default/social-publisher-ledger",
+    }
     assert not (ROOT / "operations/releases/main-domain-ssa/main-commerce-billing-cluster-bootstrap").exists()
     source = {compiler.identity(item) for domain in DOMAINS
               for item in documents(ROOT / f"clusters/re8ch/domains/{domain}/resources.yaml")}
