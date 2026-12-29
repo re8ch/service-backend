@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  namespace: tenant-infrastructure
+  name: catalog-desktop-bindings
+immutable: true
+data:
+  catalog-662f6c7993fb8e3fe5802b98.service: re8ch/merchant/desktop-a
+  catalog-662f6c7993fb8e3fe5802b98.disk: 9d77b2b7-f54a-4412-9c39-46078342ed2d
+  policy.uid: cf3ab8f3-1904-4522-ad62-d11de1ecc88c
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: tenant-infrastructure
+  name: catalog-desktop-bindings
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - catalog-desktop-bindings
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: tenant-infrastructure
+  name: catalog-desktop-bindings
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: catalog-desktop-bindings
+subjects:
+- kind: ServiceAccount
+  namespace: tenant-infrastructure
+  name: workload-executor

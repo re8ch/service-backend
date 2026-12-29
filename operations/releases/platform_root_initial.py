@@ -100,7 +100,7 @@ VNC_PROFILES = {
     'initial-vnc-network': ('vnc-network.yaml', 're8ch-merchant'),
     'initial-vnc-access': ('vnc-access.yaml', 're8ch-desktop'),
 }
-CREATE_ONLY_PROFILES = set(VNC_PROFILES) | (set(kubevirt.PROFILES) - {kubevirt.PLACEMENT}) | {DESKTOP_ACCESS, 'initial-merchant-metricool', 'initial-merchant-relay', 'initial-merchant-social', 'initial-merchant-origins', 'initial-merchant-assets', 'initial-merchant-signin', 'initial-merchant-workspaces', 'initial-merchant-identity-egress', MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+CREATE_ONLY_PROFILES = set(VNC_PROFILES) | (set(kubevirt.PROFILES) - {kubevirt.PLACEMENT}) | {DESKTOP_ACCESS, 'initial-desktop-bindings', 'initial-merchant-metricool', 'initial-merchant-relay', 'initial-merchant-social', 'initial-merchant-origins', 'initial-merchant-assets', 'initial-merchant-signin', 'initial-merchant-workspaces', 'initial-merchant-identity-egress', MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 SEED_PROFILES = CREATE_ONLY_PROFILES | {kubevirt.PLACEMENT}
 PROFILES = {
     **kubevirt.PROFILES,
@@ -171,6 +171,7 @@ PROFILES = {
     'initial-merchant-social': ('merchant-social.yaml', 're8ch-merchant'),
     'initial-merchant-relay': ('merchant-relay.yaml', 're8ch-merchant'),
     DESKTOP_ACCESS: ('catalog-desktop-access.yaml', DESKTOP_NAMESPACE),
+    'initial-desktop-bindings': ('desktop-bindings.yaml', 'tenant-infrastructure'),
     **VNC_PROFILES,
     'initial-merchant-metricool': ('merchant-metricool.yaml', 're8ch-merchant'),
     MERCHANT_CLOUD: ('merchant-cloud.yaml', 're8ch-default'),
@@ -282,6 +283,7 @@ EXACT_APPROVALS[MERCHANT_QUOTA] = 'issue://re8ch/service-backend/6003'
 EXACT_APPROVALS['initial-merchant-social'] = 'issue://re8ch/service-backend/6005'
 EXACT_APPROVALS['initial-merchant-relay'] = 'issue://re8ch/service-backend/6014'
 EXACT_APPROVALS[DESKTOP_ACCESS] = 'issue://re8ch/service-backend/6076'
+EXACT_APPROVALS['initial-desktop-bindings'] = 'issue://re8ch/service-backend/6077'
 EXACT_APPROVALS['initial-merchant-metricool'] = 'issue://re8ch/service-backend/6042'
 EXACT_APPROVALS[MERCHANT_CLOUD] = 'issue://re8ch/service-backend/5969'
 EXACT_APPROVALS[EXPOSURE_ACCESS] = 'issue://re8ch/service-backend/5859'
@@ -1040,6 +1042,12 @@ def objects(profile):
         expected = {'cilium.io/CiliumNetworkPolicy/re8ch-desktop/catalog-desktop-isolation',
                     'rbac.authorization.k8s.io/Role/re8ch-desktop/catalog-desktop-executor',
                     'rbac.authorization.k8s.io/RoleBinding/re8ch-desktop/catalog-desktop-executor'}
+    elif profile == 'initial-desktop-bindings':
+        if digest(canonical(docs)) != 'sha256:a58583924f500a1067e47be5b1a6e6e2a5ea9eb97e043eff20160a27898acf36':
+            raise ValueError('desktop identity binding differs from the reviewed resources')
+        expected = {'core/ConfigMap/tenant-infrastructure/catalog-desktop-bindings',
+                    'rbac.authorization.k8s.io/Role/tenant-infrastructure/catalog-desktop-bindings',
+                    'rbac.authorization.k8s.io/RoleBinding/tenant-infrastructure/catalog-desktop-bindings'}
     elif profile == 'initial-vnc-network':
         if digest(canonical(docs)) != 'sha256:3438661d8b6ff64ebec683b2dbc3dc38bf776aae8b2262f211c9829f5fea4fc5':
             raise ValueError('merchant VNC policy differs from reviewed scope')
@@ -1770,6 +1778,17 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     target=owner_target(executor)
     if profile in VNC_PROFILES:
         vnc_preflight(executor, profile, ownership_ref)
+    if profile == 'initial-desktop-bindings':
+        if ownership_ref != 'audit://re8ch/service-backend/6077/desktop-binding-window':
+            raise ValueError('reviewed desktop binding window required')
+        binding = next(obj['data'] for obj in objects(profile) if obj.get('immutable') is True)
+        for kind, name, uid in [
+            ('persistentvolumeclaims', 'catalog-662f6c7993fb8e3fe5802b98-linux', binding['catalog-662f6c7993fb8e3fe5802b98.disk']),
+            ('ciliumnetworkpolicies.cilium.io', 'catalog-desktop-isolation', binding['policy.uid']),
+        ]:
+            current = json.loads(executor.command(['kubectl','get',kind,name,'-n','re8ch-desktop','-o','json']).stdout)
+            if current['metadata']['uid'] != uid or current['metadata'].get('deletionTimestamp'):
+                raise ValueError('desktop prerequisite changed')
     if profile == MERCHANT_QUOTA:
         if ownership_ref != 'audit://re8ch/service-backend/6003/merchant-quota-window':
             raise ValueError('reviewed merchant quota window required')
