@@ -15,7 +15,7 @@ the shared-cluster installation. Avoid overlap with other release writers.
 
 ## Preconditions and order
 
-Require explicit cluster-owner approval and an exclusive window for all three
+Require explicit cluster-owner approval and an exclusive window for all four
 inventories, their state ConfigMaps and local receipts. Record approval on
 the profile's linked Issue. Verify Node authorizer and NodeRestriction, then
 confirm the approved KVM host in the authenticated topology. The foundation
@@ -33,7 +33,8 @@ reference is defined in [the fixed module](kubevirt_initial.py).
 | Profile | Bootstrap contents | Required observation before proceeding |
 |---|---|---|
 | initial-kubevirt-foundation | Pilot label, privileged namespace, KubeVirt CRD, non-default PriorityClass | Exact namespace owner and CRD Established |
-| initial-kubevirt-operator | Dedicated ServiceAccount, Role, ClusterRole, corresponding bindings and pinned Deployment | Exact rule and subject readback, available operator, no pre-existing installation |
+| initial-kubevirt-operator | Dedicated ServiceAccount, Role, ClusterRole, corresponding bindings and pinned Deployment | Exact rule and subject readback, no pre-existing installation |
+| initial-kubevirt-placement | Existing operator required node affinity and dedicated state only | Same Deployment UID and protected pilot, exact adjusted spec and available operator |
 | initial-kubevirt-install | Single KubeVirt custom resource | Deployed phase, Ready components, handler only on pilot, KVM allocatable, expected admission and RBAC inventory |
 
 Publication and first-install receipts establish artifact and object identity.
@@ -41,6 +42,26 @@ The initializer records apply-only evidence. Require independent runtime
 observation including a disposable, network-isolated Linux guest before
 publishing any Catalog service. This bootstrap grants no tenant account, VM,
 CDI, ingress, egress or credential access.
+
+## Operator scheduling correction
+
+Obtain an exclusive amendment on the linked Issue for the existing
+`kubevirt/virt-operator` Deployment, its required node affinity and the new
+`kubevirt/ssa-state-platform-root-initial-kubevirt-placement` ConfigMap
+and local checkpoint. Keep the original operator and foundation receipts.
+The signed upstream seed requires a control-plane role. The placement
+profile replaces that requirement with the same protected pilot label
+already required by the node selector. It does not modify node roles,
+images, RBAC, tolerations, preferences or other scheduling settings.
+
+The prior Update manager must be the sole owner of the required affinity.
+The placement manager must be unused. Check exact before/after Deployment
+spec digests and the operator receipt UID. Only the reviewed affinity patch
+may force its conflict, bound to UID and live resourceVersion without retry.
+The ConfigMap is atomic create-only. Check rollout, field ownership and
+the actual pod on the pilot before using the install profile. Stop for
+independent review on any conflict or uncertain result. Reverting placement
+requires a separate approved correction and can leave the operator pending.
 
 ## Recovery
 

@@ -11,12 +11,12 @@ import platform_root_initial as initial
 
 
 def test_fixed_inventory_and_lifecycle():
-    assert set(kv.PROFILES) <= initial.CREATE_ONLY_PROFILES
+    assert set(kv.PROFILES) - {kv.PLACEMENT} <= initial.CREATE_ONLY_PROFILES
     for profile in kv.PROFILES:
         assert initial.EXACT_APPROVALS[profile] == "issue://re8ch/service-backend/6065"
         spec = initial.contract(profile)["spec"]
-        assert spec["authorization"]["forceConflictObjects"] == []
-        assert spec["authorization"]["allowClusterScoped"] == (profile != kv.INSTALL)
+        assert spec["authorization"]["forceConflictObjects"] == ([kv.DEPLOYMENT] if profile == kv.PLACEMENT else [])
+        assert spec["authorization"]["allowClusterScoped"] == (profile in {kv.FOUNDATION, kv.OPERATOR})
         assert not spec["lifecycle"]["prune"]
         assert not spec["lifecycle"]["deletionAllowlist"]
     assert [s["name"] for s in initial.contract(kv.OPERATOR)["spec"]["lifecycle"]["stages"]] == [
@@ -246,3 +246,70 @@ def test_foundation_recovery_only_persists_original_complete_apply(tmp_path, mon
     assert len(receipt["objects"]) == 5 and not (root / "in-flight.json").exists()
     finalize(finalize()["planHash"])
     assert writes == ["state"]
+
+
+def test_placement_only_takes_the_original_required_affinity(monkeypatch):
+    deployment = kv.objects(kv.OPERATOR)[-1]
+    old = kv.affinity(deployment)[kv.REQUIRED]
+    manager = "re8ch-release/platform-root-" + kv.PLACEMENT
+    fields = {"f:" + kv.REQUIRED: {}}
+    for part in ("nodeAffinity", "affinity", "spec", "template", "spec"):
+        fields = {"f:" + part: fields}
+    owner = {"manager": "re8ch-release/platform-root-" + kv.OPERATOR, "operation": "Update", "fieldsV1": fields}
+    deployment["metadata"].update(uid="existing", resourceVersion="17", managedFields=[owner])
+    monkeypatch.setattr(kv, "SOURCE", kv.digest(kv.canonical(deployment["spec"])))
+    patch, = kv.objects(kv.PLACEMENT)
+    desired = {"nodeSelectorTerms": [{"matchExpressions": [
+        {"key": kv.PILOT, "operator": "In", "values": ["enabled"]}]}]}
+    assert patch["spec"] == {"template": {"spec": {"affinity": {"nodeAffinity": {kv.REQUIRED: desired}}}}}
+    kv.affinity(deployment)[kv.REQUIRED] = desired
+    monkeypatch.setattr(kv, "DESTINATION", kv.digest(kv.canonical(deployment["spec"])))
+    kv.affinity(deployment)[kv.REQUIRED] = old
+    calls = []
+
+    def command(argv, stdin=None, **kwargs):
+        if argv[1] == "get":
+            assert "--show-managed-fields" in argv
+        else:
+            assert argv[:3] == ["kubectl", "apply", "--server-side"]
+            assert "--force-conflicts" in argv
+            expected, = kv.objects(kv.PLACEMENT)
+            expected["metadata"].update(uid="existing", resourceVersion="17")
+            assert json.loads(stdin) == expected
+            calls.append(argv)
+            if "--dry-run=server" not in argv:
+                kv.affinity(deployment)[kv.REQUIRED] = desired
+                owner.update(manager=manager, operation="Apply")
+        return SimpleNamespace(stdout=json.dumps(deployment))
+
+    executor = initial.Executor()
+    executor.initial_profile = kv.PLACEMENT
+    executor.command = command
+    executor.create_only_uids = {}
+    patch["metadata"]["annotations"] = {"delivery.re8ch.com/release-id": "unused"}
+    executor.create_only_expected = {kv.DEPLOYMENT: patch}
+    executor.placement_uid = "replacement"
+
+    def apply(dry_run=True):
+        executor.apply([patch], manager, dry_run, {kv.DEPLOYMENT})
+
+    with pytest.raises(ValueError, match="identity"):
+        apply()
+    executor.placement_uid = "existing"
+    original = owner["manager"]
+    owner["manager"] = "external"
+    with pytest.raises(ValueError, match="ownership"):
+        apply()
+    owner["manager"] = original
+    deployment["spec"]["replicas"] = 2
+    with pytest.raises(ValueError, match="spec"):
+        apply()
+    deployment["spec"]["replicas"] = 1
+    assert not calls
+    apply()
+    assert not executor.create_only_uids
+    apply(False)
+    assert executor.create_only_uids == {kv.DEPLOYMENT: "existing"}
+    with pytest.raises(ValueError, match="already in use"):
+        apply()
+    assert len(calls) == 2

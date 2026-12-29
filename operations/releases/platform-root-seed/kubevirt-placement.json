@@ -1,0 +1,35 @@
+[
+  {
+    "apiVersion": "apps/v1",
+    "kind": "Deployment",
+    "metadata": {
+      "namespace": "kubevirt",
+      "name": "virt-operator"
+    },
+    "spec": {
+      "template": {
+        "spec": {
+          "affinity": {
+            "nodeAffinity": {
+              "requiredDuringSchedulingIgnoredDuringExecution": {
+                "nodeSelectorTerms": [
+                  {
+                    "matchExpressions": [
+                      {
+                        "key": "re8ch.com.node-restriction.kubernetes.io/desktop-pilot",
+                        "operator": "In",
+                        "values": [
+                          "enabled"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+]
