@@ -44,3 +44,9 @@ Before activation, require all of the following.
 - Render with explicit `enable=True` from the unmodified seed. Use reviewed bounded SSA to install relay ingress first, then replace the isolation object's `spec` with `specs` under its existing owner. Stop on ownership drift, stale fields or failed policy validation. Verify namespace ingress denial, denial for unmatched launchers, exact relay DNS and port, and denied direct egress before enabling the guest. Repeat with the real guest before sign-in.
 
 To roll back, halt the pilot, detach the NIC and restore the reviewed offline isolation via `rollback`. Verify deny-all in both directions and restore the offline executor contract before retiring the dedicated ingress policy and relay port. Preserve the disk.
+
+### Catalog migration contract
+
+Only the registered service `re8ch/merchant/desktop-a` accepts `network_attach` and `network_detach` on the private desktop operation. Observe the VM UID, halt the VM and wait for `Stopped`. Supply the observed UID with either action. Both operations preserve the disk and leave the VM halted. Attachment requires the immutable binding, bound disk, exact reviewed desktop policy and a valid Cilium condition. Online starts revalidate those inputs. The compiled [policy snapshot](../../../platform/apps/tenant-mcp/desktop_pilot_policy.json) must match the rendered desktop rules. Separate delivery evidence must cover the relay, other effective network policies and actual traffic.
+
+A successful mutation returns `networkMode` set to `google-relay` or `offline`. If a write has an uncertain outcome, keep the VM halted and repeat the same action with the observed UID. Detachment accepts only a recognized template and remains possible if the relay or policy becomes unavailable. Restore offline isolation before restarting the offline VM.
