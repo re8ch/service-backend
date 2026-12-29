@@ -305,7 +305,7 @@ func (c *collaborationDataClient) Mailboxes(ctx context.Context) (map[string]any
 	}
 	return collaborationList(r, []string{"id", "name", "parentId", "role", "totalEmails", "unreadEmails", "myRights"}, 50), nil
 }
-func (c *collaborationDataClient) MailQuery(ctx context.Context, text, mailboxID string, position, limit int) (map[string]any, error) {
+func (c *collaborationDataClient) MailQuery(ctx context.Context, text, mailboxID, after, before string, position, limit int) (map[string]any, error) {
 	if err := c.require("mail.read"); err != nil {
 		return nil, err
 	}
@@ -317,6 +317,15 @@ func (c *collaborationDataClient) MailQuery(ctx context.Context, text, mailboxID
 		return nil, errors.New("mail search text too long")
 	}
 	filter := map[string]any{}
+	if after != "" || before != "" {
+		start, errStart := time.Parse(time.RFC3339, after)
+		end, errEnd := time.Parse(time.RFC3339, before)
+		if errStart != nil || errEnd != nil || !end.After(start) || end.Sub(start) > 31*24*time.Hour {
+			return nil, errors.New("mail window requires RFC3339 after and before within 31 days")
+		}
+		filter["after"] = start.UTC().Format(time.RFC3339Nano)
+		filter["before"] = end.UTC().Format(time.RFC3339Nano)
+	}
 	if text != "" {
 		filter["text"] = text
 	}
