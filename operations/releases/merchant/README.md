@@ -78,8 +78,9 @@ Only after reviewing the private transport, selectively render
 grants. Test exact DNS and HTTPS with SNI for PG Identity, its hosted consent page
 at `auth.re8ch.com` and Merchant Portal
 and denial of unrelated destinations. Use the native PG Identity login.
-Optional external sign-in providers remain out of scope. If public endpoints resolve to node
-addresses, stop for a separate Pillars review. Model inference requires its
+Optional external sign-in providers remain out of scope. The R640 PublicEdge exception permits only the Portal SNI on node TCP 443.
+Verify denial of other hostnames, ports and traffic without SNI. Stop if
+other public endpoints resolve to node addresses. Model inference requires its
 own reviewed binding. Before accepting delivery, require a real owner OAuth
 round trip, tool discovery, a permitted Stagehand observation and a restart
 test. For rollback stop the private workload, restore the closed policy,

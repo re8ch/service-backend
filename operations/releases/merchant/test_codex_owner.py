@@ -52,7 +52,10 @@ class CodexOwner(unittest.TestCase):
                 {"key": key, "operator": "NotIn", "values": [self.name]}]},
                 "egressDeny": [{"toEntities": ["all"]}]})
         self.assertEqual(allow["endpointSelector"]["matchLabels"], dict.fromkeys(keys, self.name))
-        dns, *tls = allow["egress"]
+        dns, *tls, local = allow["egress"]
+        self.assertEqual(local, {"toEntities": ["host"], "toPorts": [{
+            "ports": [{"port": "443", "protocol": "TCP"}],
+            "serverNames": ["re8ch-merchant-portal.apps.re8ch.com"]}]})
         hosts = ["db-rw.re8ch.com", "auth.re8ch.com", "re8ch-merchant-portal.apps.re8ch.com"]
         self.assertEqual(dns["toEndpoints"], [{"matchLabels": {
             "k8s:io.kubernetes.pod.namespace": "kube-system",

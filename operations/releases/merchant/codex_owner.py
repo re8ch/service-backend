@@ -6,7 +6,8 @@ from .workspaces import NS, PORTAL, SA, resource
 SERVICE = "re8ch/merchant/codex-owner"
 NAMESPACE = "re8ch-merchant-owner"
 NAME = "catalog-" + sha256(SERVICE.encode()).hexdigest()[:24]
-HOSTS = ("db-rw.re8ch.com", "auth.re8ch.com", "re8ch-merchant-portal.apps.re8ch.com")
+PORTAL_HOST = "re8ch-merchant-portal.apps.re8ch.com"
+HOSTS = ("db-rw.re8ch.com", "auth.re8ch.com", PORTAL_HOST)
 
 
 def render(*, enable_identity=False, enable_console=False):
@@ -36,6 +37,10 @@ def render(*, enable_identity=False, enable_console=False):
             "rules": {"dns": [{"matchName": host} for host in HOSTS]}}]}
         tls = [{"toFQDNs": [{"matchName": host}], "toPorts": [{
             "ports": [{"port": "443", "protocol": "TCP"}], "serverNames": [host]}]} for host in HOSTS]
+        # PublicEdge terminates the Portal on this node's ExternalIP. Cilium
+        # classifies that destination as host rather than a world FQDN.
+        tls.append({"toEntities": ["host"], "toPorts": [{
+            "ports": [{"port": "443", "protocol": "TCP"}], "serverNames": [PORTAL_HOST]}]})
         rules.append({"endpointSelector": {"matchLabels": labels}, "egress": [dns, *tls]})
     policy = {"apiVersion": "cilium.io/v2", "kind": "CiliumNetworkPolicy",
               "metadata": {"name": NAME + "-isolation", "namespace": NAMESPACE,
