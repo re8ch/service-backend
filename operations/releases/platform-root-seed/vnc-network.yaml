@@ -17,5 +17,3 @@ spec:
     - ports:
       - protocol: TCP
         port: "6443"
-      serverNames:
-      - kubernetes.default.svc
