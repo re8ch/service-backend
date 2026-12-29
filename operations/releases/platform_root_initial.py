@@ -93,7 +93,11 @@ MERCHANT_ACTION = 'initial-merchant-console-v3'
 MERCHANT_OPERATOR = 'initial-merchant-console-v4'
 MERCHANT_CLOUD = 'initial-merchant-cloud'
 EXPOSURE_ACCESS = 'initial-public-exposure-access'
-CREATE_ONLY_PROFILES = (set(kubevirt.PROFILES) - {kubevirt.PLACEMENT}) | {'initial-merchant-metricool', 'initial-merchant-relay', 'initial-merchant-social', 'initial-merchant-origins', 'initial-merchant-assets', 'initial-merchant-signin', 'initial-merchant-workspaces', 'initial-merchant-identity-egress', MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+VNC_PROFILES = {
+    'initial-vnc-network': ('vnc-network.yaml', 're8ch-merchant'),
+    'initial-vnc-access': ('vnc-access.yaml', 're8ch-desktop'),
+}
+CREATE_ONLY_PROFILES = set(VNC_PROFILES) | (set(kubevirt.PROFILES) - {kubevirt.PLACEMENT}) | {'initial-merchant-metricool', 'initial-merchant-relay', 'initial-merchant-social', 'initial-merchant-origins', 'initial-merchant-assets', 'initial-merchant-signin', 'initial-merchant-workspaces', 'initial-merchant-identity-egress', MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 SEED_PROFILES = CREATE_ONLY_PROFILES | {kubevirt.PLACEMENT}
 PROFILES = {
     **kubevirt.PROFILES,
@@ -163,6 +167,7 @@ PROFILES = {
     'initial-merchant-origins': ('merchant-origins.yaml', 're8ch-merchant'),
     'initial-merchant-social': ('merchant-social.yaml', 're8ch-merchant'),
     'initial-merchant-relay': ('merchant-relay.yaml', 're8ch-merchant'),
+    **VNC_PROFILES,
     'initial-merchant-metricool': ('merchant-metricool.yaml', 're8ch-merchant'),
     MERCHANT_CLOUD: ('merchant-cloud.yaml', 're8ch-default'),
     EXPOSURE_ACCESS: ('public-exposure-access.yaml', 'tenant-infrastructure'),
@@ -253,6 +258,7 @@ PUMP_CUSTODY_PROFILE='initial-agent-town-pump-custody-access'
 PUMP_EGRESS_PROFILE='initial-agent-town-pump-api-egress'
 EXACT_APPROVALS={'initial-merchant-exposure-limit':'issue://re8ch/service-backend/5973',SIREN_PROVIDER:'issue://re8ch/service-backend/5806',WRITER_SPACE:'issue://re8ch/service-backend/5803',WRITER_ACCOUNT:'issue://re8ch/service-backend/5803',PAYMENT_TARGETS:'issue://re8ch/service-backend/5791','initial-input-grant-access':'issue://re8ch/service-backend/5757',INPUT_AUTH:'issue://re8ch/service-backend/5757',NUCLIO_OBSERVER:'issue://re8ch/service-backend/5746','initial-siren-payment-guard':'issue://re8ch/service-backend/5751','initial-personal-database':'issue://re8ch/service-backend/5694','initial-personal-network':'issue://re8ch/service-backend/5659','initial-workload-images-access':'issue://re8ch/service-backend/5639','initial-workload-executor-access':'issue://re8ch/service-backend/5667','initial-centurion-owner-access':'issue://re8ch/service-backend/5577','initial-eighti-inbox-v1-access':'issue://re8ch/service-backend/5558','initial-eighti-peer-v1-access':'issue://re8ch/service-backend/6032','initial-eighti-maildiag-v1-access':'issue://re8ch/service-backend/6038','initial-eighti-mailcheck-v1-access':'issue://re8ch/service-backend/6036',receipts.PROFILE:'issue://re8ch/service-backend/5519',CERT_ZONE:'issue://re8ch/service-backend/5514',RESTORE_GROUP:CATALOG_APPROVAL,RETIRE_GROUP:CATALOG_APPROVAL,GUARD_UPGRADE:CATALOG_APPROVAL,CATALOG_GUARD:'issue://re8ch/service-backend/5472',CATALOG_IMAGE:'issue://re8ch/service-backend/5460',PILLARS:'issue://re8ch/service-backend/5438','initial-invocation-rest-access':'issue://re8ch/service-backend/5309','initial-catalog-approval-access':'issue://re8ch/service-backend/5313','initial-catalog-invocation-access':'issue://re8ch/service-backend/5303','initial-catalog-native-mcp-access':'issue://re8ch/service-backend/5298','initial-eighti-catalog-supplier-access':'issue://re8ch/service-backend/5465','initial-certificate-placement':'issue://re8ch/service-backend/5511','initial-eighti-plugin-route':'issue://re8ch/service-backend/5509','initial-eighti-invocation-tls':'issue://re8ch/service-backend/5506','initial-eighti-openapi-access':'issue://re8ch/service-backend/5682','initial-eighti-metered-access':'issue://re8ch/service-backend/5489','initial-eighti-resolver-access':'issue://re8ch/service-backend/5476','initial-harbor-dispatch-access':'issue://re8ch/service-backend/5271','initial-harbor-session-access':'issue://re8ch/service-backend/5268','initial-harbor-review-access':'issue://re8ch/service-backend/5265','initial-receiver-membership':'issue://re8ch/service-backend/5261','initial-eighti-install-v2-access':'issue://re8ch/service-backend/5257','initial-eighti-install-input':'issue://re8ch/service-backend/5250','initial-eighti-install-access':'issue://re8ch/service-backend/5240','initial-harbor-membership-access':'issue://re8ch/service-backend/5237','initial-eighti-publish-access':'issue://re8ch/service-backend/5231','initial-billing-provider-access':'issue://re8ch/service-backend/5227','initial-agent-channel-access':'issue://re8ch/service-backend/5217','initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-centurion-retire-access':'issue://re8ch/service-backend/5555','initial-agent-enrollment-access':'issue://re8ch/service-backend/5552','initial-node-device-access':'issue://re8ch/service-backend/5709','initial-sign-in-feedback-access':'issue://re8ch/service-backend/5833','initial-resource-tree-access':'issue://re8ch/service-backend/5839','initial-siren-preflight-access':'issue://re8ch/service-backend/5722','initial-agent-key-access':'issue://re8ch/service-backend/5540','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
 
+EXACT_APPROVALS.update(dict.fromkeys(VNC_PROFILES, 'issue://re8ch/service-backend/6080'))
 EXACT_APPROVALS[READER_CERT] = 'issue://re8ch/service-backend/5777'
 EXACT_APPROVALS.update(dict.fromkeys((SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS), 'issue://re8ch/service-backend/5843'))
 EXACT_APPROVALS[SOURCE_ENTRY] = 'issue://re8ch/service-backend/5851'
@@ -1016,6 +1022,15 @@ def objects(profile):
             raise ValueError('Merchant required origins differ from reviewed scope')
         expected = {'cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-'+platform+'-a-relay'
                     for platform in ('meta', 'youtube', 'instagram', 'tiktok')} | {'cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-relay'}
+    elif profile == 'initial-vnc-network':
+        if digest(canonical(docs)) != 'sha256:3438661d8b6ff64ebec683b2dbc3dc38bf776aae8b2262f211c9829f5fea4fc5':
+            raise ValueError('merchant VNC policy differs from reviewed scope')
+        expected = {'cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-pilot-vnc'}
+    elif profile == 'initial-vnc-access':
+        if digest(canonical(docs)) != 'sha256:2ff2c8e5a6fc045b1b67ca8fb8b8a9d54a4e0826a1a57d9a26c458a3632bd3af':
+            raise ValueError('merchant VNC grant differs from reviewed scope')
+        expected = {'rbac.authorization.k8s.io/Role/re8ch-desktop/merchant-pilot-vnc',
+                    'rbac.authorization.k8s.io/RoleBinding/re8ch-desktop/merchant-pilot-vnc'}
     elif profile == 'initial-merchant-metricool':
         if digest(canonical(docs)) != 'sha256:f408983e390ad2d90703df4b116d0a4d6e460d5b3a95353cf26a9b22bab11dc6':
             raise ValueError('Metricool listener policy differs from reviewed scope')
@@ -1665,6 +1680,39 @@ def siren_settlement_dependencies(executor):
     return bindings
 
 
+def vnc_preflight(executor, profile, ownership_ref):
+    if ownership_ref != 'audit://re8ch/service-backend/6080/merchant-vnc-window':
+        raise ValueError('reviewed merchant VNC window required')
+
+    def live(kind, name, uid, namespace=None):
+        scope = ['-n', namespace] if namespace else []
+        obj = json.loads(executor.command(['kubectl', 'get', kind, name, *scope, '-o', 'json']).stdout)
+        meta = obj['metadata']
+        if meta.get('uid') != uid or meta.get('deletionTimestamp'):
+            raise ValueError('merchant VNC prerequisite replaced or terminating')
+        return obj
+
+    merchant, desktop = 're8ch-merchant', 're8ch-desktop'
+    for ns, uid in [(merchant, 'd6efa9c8-88f2-4ca5-aae4-21dea1bb91d0'), (desktop, 'b068f182-3fee-4f0b-8bb3-95d6e671299b')]:
+        if live('namespace', ns, uid)['metadata']['labels'].get('tenancy.re8ch.com/tenant') != 're8ch':
+            raise ValueError('merchant VNC tenant mismatch')
+    portal = 'merchant-portal'
+    sa = live('serviceaccount', portal, 'dc746776-acf8-48ab-b9b7-2866733d6018', merchant)
+    deploy = live('deployment', portal, 'c44fdc17-3fcb-4efd-b263-6e1c8e7839d9', merchant)['spec']
+    pod = deploy['template']['spec']
+    labels = deploy['template']['metadata']['labels']
+    if (sa.get('automountServiceAccountToken') is not False or pod.get('automountServiceAccountToken') is not False
+            or pod.get('serviceAccountName') != portal or deploy['replicas'] != 1 or deploy['strategy']['type'] != 'Recreate'
+            or pod['nodeSelector'].get('kubernetes.io/hostname') != 'r640' or labels.get('app') != portal
+            or labels.get('resource_ref') != 'ecd636e33a475cb508d2b81cd09446e8'):
+        raise ValueError('merchant portal isolation mismatch')
+    pvc = live('pvc', 'catalog-662f6c7993fb8e3fe5802b98-linux', '9d77b2b7-f54a-4412-9c39-46078342ed2d', desktop)
+    if pvc['status']['phase'] != 'Bound':
+        raise ValueError('merchant VNC disk unavailable')
+    if profile == 'initial-vnc-access':
+        readback(executor, 'initial-vnc-network')
+
+
 def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor,*,recover_empty=False, recover_foundation=False):
     if (profile not in PROFILES or not re.fullmatch('sha256:[0-9a-f]{64}',oci_digest)
             or approval_ref!=(EXACT_APPROVALS[profile] if profile in EXACT_APPROVALS else 'issue://re8ch/service-backend/4480' if profile==CUSTOMER_ARTIFACT_PROFILE else 'issue://re8ch/service-backend/4471' if profile==ACTIVATION_PROFILE else 'issue://re8ch/service-backend/4472' if profile=='initial-agent-town-immutable-oidc-subject' else 'issue://re8ch/service-backend/4468' if profile in WORKER_PROFILES else 'issue://re8ch/service-backend/4462' if profile==ROUTE_PROFILE else 'issue://re8ch/service-backend/4459' if profile in AUTH_PROFILES else 'issue://re8ch/service-backend/3797' if profile=='initial-user-hub-access' else 'issue://re8ch/service-backend/4140')
@@ -1681,6 +1729,8 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     from publisher_receipt import verify_completed_receipt
     completion=verify_completed_receipt(profile,oci_digest,revision,publisher_run,executor.command)
     target=owner_target(executor)
+    if profile in VNC_PROFILES:
+        vnc_preflight(executor, profile, ownership_ref)
     if profile == MERCHANT_QUOTA:
         if ownership_ref != 'audit://re8ch/service-backend/6003/merchant-quota-window':
             raise ValueError('reviewed merchant quota window required')
