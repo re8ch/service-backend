@@ -23,6 +23,7 @@ from ssa_executor import Executor as SharedExecutor, Store, load_archive, atomic
 import eighti_private_receipts as receipts
 import catalog_release as catalog
 import kubevirt_initial as kubevirt
+from merchant import pilot_release as pilot
 from unified_bundle import canonical, compile_bundle, digest, object_identity, validate_schema
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -106,7 +107,7 @@ VNC_IDENTITIES = {
     'cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-pilot-vnc': '70c260b3-dcae-452e-a7b5-9b81289f2861',
     'core/ConfigMap/re8ch-merchant/ssa-state-platform-root-initial-vnc-network': '6099191b-dbec-4ab8-9ad8-b6f87b407b1e',
 }
-CREATE_ONLY_PROFILES = {'initial-vnc-access'} | (set(kubevirt.PROFILES) - {kubevirt.PLACEMENT}) | {DESKTOP_ACCESS, 'initial-desktop-bindings', 'initial-merchant-metricool', 'initial-merchant-relay', 'initial-merchant-social', 'initial-merchant-origins', 'initial-merchant-assets', 'initial-merchant-signin', 'initial-merchant-workspaces', 'initial-merchant-identity-egress', MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+CREATE_ONLY_PROFILES = {'initial-vnc-access', pilot.INGRESS} | (set(kubevirt.PROFILES) - {kubevirt.PLACEMENT}) | {DESKTOP_ACCESS, 'initial-desktop-bindings', 'initial-merchant-metricool', 'initial-merchant-relay', 'initial-merchant-social', 'initial-merchant-origins', 'initial-merchant-assets', 'initial-merchant-signin', 'initial-merchant-workspaces', 'initial-merchant-identity-egress', MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 SEED_PROFILES = CREATE_ONLY_PROFILES | {kubevirt.PLACEMENT}
 PROFILES = {
     **kubevirt.PROFILES,
@@ -179,6 +180,7 @@ PROFILES = {
     DESKTOP_ACCESS: ('catalog-desktop-access.yaml', DESKTOP_NAMESPACE),
     'initial-desktop-bindings': ('desktop-bindings.yaml', 'tenant-infrastructure'),
     **VNC_PROFILES,
+    **pilot.PROFILES,
     'initial-merchant-metricool': ('merchant-metricool.yaml', 're8ch-merchant'),
     MERCHANT_CLOUD: ('merchant-cloud.yaml', 're8ch-default'),
     EXPOSURE_ACCESS: ('public-exposure-access.yaml', 'tenant-infrastructure'),
@@ -289,6 +291,7 @@ EXACT_APPROVALS['initial-merchant-origins'] = 'issue://re8ch/service-backend/600
 EXACT_APPROVALS[MERCHANT_QUOTA] = 'issue://re8ch/service-backend/6003'
 EXACT_APPROVALS['initial-merchant-social'] = 'issue://re8ch/service-backend/6005'
 EXACT_APPROVALS['initial-merchant-relay'] = 'issue://re8ch/service-backend/6014'
+EXACT_APPROVALS.update(dict.fromkeys(pilot.PROFILES, 'issue://re8ch/service-backend/6101'))
 EXACT_APPROVALS[DESKTOP_ACCESS] = 'issue://re8ch/service-backend/6076'
 EXACT_APPROVALS['initial-desktop-bindings'] = 'issue://re8ch/service-backend/6077'
 EXACT_APPROVALS['initial-merchant-metricool'] = 'issue://re8ch/service-backend/6042'
@@ -336,7 +339,7 @@ def existing_custody_route(executor, expected_uid=None):
     return {'object':ROUTE_ID,'uid':meta['uid']}
 
 
-EXISTING_TARGETS={READER_CERT:(READER_CERT_ID,'reader_certificate_uid'),
+EXISTING_TARGETS={**pilot.EXISTING, READER_CERT:(READER_CERT_ID,'reader_certificate_uid'),
                   CERT_ZONE:(CERT_ID,'invocation_certificate_uid'),RESTORE_GROUP:(RETIRE_ID,'catalog_group_uid'),RETIRE_GROUP:(RETIRE_ID,'catalog_group_uid'),GUARD_UPGRADE:(GUARD_ID,'catalog_guard_uid'),'initial-agent-town-codex-access':(SUPERVISOR_BINDING,'supervisor_binding_uid'),
                   'initial-broker-network':(BROKER_POLICY,'broker_policy_uid'),
                   'initial-identity-cli-access':('rbac.authorization.k8s.io/Role/supabase-identity/identity-access-domain-supabase-identity','identity_role_uid'),
@@ -394,6 +397,9 @@ class Executor(SharedExecutor):
             args = ['kubectl', 'create', '--field-manager=' + manager, '-f', '-', '-o', 'json']
             if dry_run:
                 args.append('--dry-run=server')
+            if self.initial_profile == pilot.INGRESS and item['kind'] == 'CiliumNetworkPolicy':
+                if pilot.preflight(self, pilot.INGRESS, self.pilot_window) != self.pilot_source:
+                    raise ValueError('desktop isolation changed after preview')
             if self.initial_profile == DESKTOP_ACCESS and not dry_run and item['kind'] != 'ConfigMap':
                 if desktop_prerequisites(self, DESKTOP_WINDOW) != self.desktop_prerequisites:
                     raise ValueError('desktop access identity changed after planning')
@@ -415,7 +421,7 @@ class Executor(SharedExecutor):
                 result = json.loads(self.command(args, json.dumps(item), timeout=120).stdout)
             if object_identity(result) != object_identity(item) or result['apiVersion'] != item['apiVersion']:
                 raise ValueError('unexpected initial resource')
-            if self.initial_profile == DESKTOP_ACCESS:
+            if self.initial_profile in {DESKTOP_ACCESS, pilot.INGRESS}:
                 for field in ('spec', 'specs', 'rules', 'subjects', 'roleRef'):
                     if result.get(field) != item.get(field):
                         raise ValueError('desktop admission changed network or executor authority')
@@ -610,7 +616,9 @@ class Executor(SharedExecutor):
             for item in objects:
                 if object_identity(item)==target:
                     item=json.loads(json.dumps(item))
-                    if profile == CERT_ZONE:
+                    if profile in pilot.EXISTING:
+                        pilot.guard_patch(self, profile, item, field_manager, force_objects)
+                    elif profile == CERT_ZONE:
                         if item['spec'] != invocation_spec('eighti-invocation.re8ch.com'):
                             raise ValueError('unexpected invocation certificate destination')
                         item['metadata'].update(invocation_version(self))
@@ -671,7 +679,9 @@ def objects(profile):
     if profile not in PROFILES:
         raise ValueError('unknown fixed initial profile')
     filename, namespace = PROFILES[profile]
-    if profile in kubevirt.PROFILES:
+    if profile in pilot.PROFILES:
+        docs = [pilot.policy(profile)]
+    elif profile in kubevirt.PROFILES:
         docs = kubevirt.objects(profile)
     elif profile == 'initial-merchant-workspaces':
         from merchant.workspaces import infrastructure, portal_policy
@@ -748,7 +758,9 @@ def objects(profile):
         docs = [d for d in yaml.safe_load_all((ROOT/'operations/releases/platform-root-seed'/filename).read_text()) if d]
     if profile=='initial-conformance-crd-handoff':
         docs=[d for d in docs if d['kind']=='CustomResourceDefinition' and d['metadata']['name']=='apiconformanceruns.conformance.re8ch.com']
-    if profile in receiver.PROFILES or profile in kubevirt.PROFILES:
+    if profile in pilot.PROFILES:
+        expected = {pilot.RECEIVER if profile in (pilot.INGRESS, pilot.RETIRE) else pilot.ISOLATION}
+    elif profile in receiver.PROFILES or profile in kubevirt.PROFILES:
         expected={object_identity(d) for d in docs}
     elif profile in RUNTIME_PROFILES:
         from independent_runtime_bootstrap import desired_objects
@@ -1432,6 +1444,11 @@ def contract(profile):
         result['spec']['source']['path']='operations/releases/merchant/workspaces.py'
     if profile in kubevirt.PROFILES:
         kubevirt.lifecycle(profile, result['spec'])
+    if profile in pilot.PROFILES:
+        result['spec']['source']['path'] = 'operations/releases/merchant/pilot_release.py'
+        if profile in pilot.EXISTING:
+            result['spec']['authorization'].update(fieldManager=pilot.manager(profile),
+                                                   forceConflictObjects=[pilot.EXISTING[profile][0]])
     if profile == VNC_NETWORK:
         result['spec']['authorization']['forceConflictObjects'] = sorted(VNC_IDENTITIES)
     if profile in SEED_PROFILES:
@@ -1824,6 +1841,9 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     from publisher_receipt import verify_completed_receipt
     completion=verify_completed_receipt(profile,oci_digest,revision,publisher_run,executor.command)
     target=owner_target(executor)
+    if profile in pilot.PROFILES:
+        executor.pilot_window = ownership_ref
+        executor.pilot_source = pilot.preflight(executor, profile, ownership_ref)
     if profile in VNC_PROFILES:
         vnc_preflight(executor, profile, ownership_ref)
     if profile == 'initial-desktop-bindings':
@@ -1862,7 +1882,9 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     if profile in EXISTING_TARGETS:
         existing_target,attribute=EXISTING_TARGETS[profile]
         desired=next(d for d in objects(profile) if object_identity(d)==existing_target)
-        if profile == CERT_ZONE:
+        if profile in pilot.EXISTING:
+            current = {'metadata': executor.pilot_source}
+        elif profile == CERT_ZONE:
             current = {'metadata': invocation_version(executor)}
         elif profile in {RESTORE_GROUP, RETIRE_GROUP}:
             version, executor.catalog_delivery = catalog_retirement(executor, after=profile == RESTORE_GROUP)
@@ -2116,6 +2138,8 @@ def readback(executor, profile, expected_uids=None, *, reader_successor=False, p
                     raise ValueError('KubeVirt priority must remain non-default')
             if kind == 'Namespace' and live['metadata'].get('labels', {}).get('tenancy.re8ch.com/tenant'):
                 raise ValueError('KubeVirt namespace has a tenant owner')
+        if profile in pilot.PROFILES and kind == 'CiliumNetworkPolicy':
+            pilot.exact(live, desired)
         if profile in {DESKTOP_ACCESS, VNC_NETWORK} and (live['metadata'].get('deletionTimestamp')
                 or kind == 'CiliumNetworkPolicy' and (live.get('spec') != desired['spec'] or live.get('specs'))):
             raise ValueError('desktop isolation or authority changed')
@@ -2405,6 +2429,10 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
         if profile==ACTIVATION_PROFILE:
             from cube_network_activation_access import initialize_state,verify
             initialize_state(executor);verify(executor)
+        if profile in pilot.PROFILES:
+            meta = pilot.policy(profile)['metadata']
+            executor.command(['kubectl', 'wait', '--for=condition=Valid', '--timeout=30s',
+                              'ciliumnetworkpolicy/' + meta['name'], '-n', meta['namespace']])
         if profile in SEED_PROFILES:
             evidence=readback(executor,profile,expected_uids=executor.create_only_uids)
         elif profile in RUNTIME_PROFILES:
