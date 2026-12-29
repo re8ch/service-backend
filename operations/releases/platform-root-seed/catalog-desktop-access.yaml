@@ -1,0 +1,49 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: catalog-desktop-isolation
+  namespace: re8ch-desktop
+spec:
+  endpointSelector: {}
+  ingressDeny:
+  - fromEntities: [all]
+  egressDeny:
+  - toEntities: [all]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: catalog-desktop-executor
+  namespace: re8ch-desktop
+rules:
+# Kubernetes cannot constrain create by resourceNames. The private executor
+# builds the VM from a fixed template and requires approved input UIDs.
+- apiGroups: [kubevirt.io]
+  resources: [virtualmachines]
+  verbs: [create]
+- apiGroups: [kubevirt.io]
+  resources: [virtualmachines]
+  resourceNames: [catalog-662f6c7993fb8e3fe5802b98]
+  verbs: [get, update, delete]
+- apiGroups: ['']
+  resources: [persistentvolumeclaims]
+  resourceNames: [catalog-662f6c7993fb8e3fe5802b98-linux]
+  verbs: [get]
+- apiGroups: [cilium.io]
+  resources: [ciliumnetworkpolicies]
+  resourceNames: [catalog-desktop-isolation]
+  verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: catalog-desktop-executor
+  namespace: re8ch-desktop
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: catalog-desktop-executor
+subjects:
+- kind: ServiceAccount
+  namespace: tenant-infrastructure
+  name: workload-executor
