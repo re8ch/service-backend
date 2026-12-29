@@ -26,6 +26,9 @@ import kubevirt_initial as kubevirt
 from unified_bundle import canonical, compile_bundle, digest, object_identity, validate_schema
 
 ROOT = Path(__file__).resolve().parents[2]
+DESKTOP_ACCESS = 'initial-catalog-desktop-access'
+DESKTOP_NAMESPACE = 're8ch-desktop'
+DESKTOP_WINDOW = 'audit://re8ch/service-backend/6076/desktop-access-window'
 CERT_ZONE = 'initial-invocation-certificate'
 CERT_ID = 'cert-manager.io/Certificate/tenant-infrastructure/eighti-invocation'
 RESTORE_GROUP = 'initial-catalog-group-restore'
@@ -97,7 +100,7 @@ VNC_PROFILES = {
     'initial-vnc-network': ('vnc-network.yaml', 're8ch-merchant'),
     'initial-vnc-access': ('vnc-access.yaml', 're8ch-desktop'),
 }
-CREATE_ONLY_PROFILES = set(VNC_PROFILES) | (set(kubevirt.PROFILES) - {kubevirt.PLACEMENT}) | {'initial-merchant-metricool', 'initial-merchant-relay', 'initial-merchant-social', 'initial-merchant-origins', 'initial-merchant-assets', 'initial-merchant-signin', 'initial-merchant-workspaces', 'initial-merchant-identity-egress', MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+CREATE_ONLY_PROFILES = set(VNC_PROFILES) | (set(kubevirt.PROFILES) - {kubevirt.PLACEMENT}) | {DESKTOP_ACCESS, 'initial-merchant-metricool', 'initial-merchant-relay', 'initial-merchant-social', 'initial-merchant-origins', 'initial-merchant-assets', 'initial-merchant-signin', 'initial-merchant-workspaces', 'initial-merchant-identity-egress', MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 SEED_PROFILES = CREATE_ONLY_PROFILES | {kubevirt.PLACEMENT}
 PROFILES = {
     **kubevirt.PROFILES,
@@ -167,6 +170,7 @@ PROFILES = {
     'initial-merchant-origins': ('merchant-origins.yaml', 're8ch-merchant'),
     'initial-merchant-social': ('merchant-social.yaml', 're8ch-merchant'),
     'initial-merchant-relay': ('merchant-relay.yaml', 're8ch-merchant'),
+    DESKTOP_ACCESS: ('catalog-desktop-access.yaml', DESKTOP_NAMESPACE),
     **VNC_PROFILES,
     'initial-merchant-metricool': ('merchant-metricool.yaml', 're8ch-merchant'),
     MERCHANT_CLOUD: ('merchant-cloud.yaml', 're8ch-default'),
@@ -277,6 +281,7 @@ EXACT_APPROVALS['initial-merchant-origins'] = 'issue://re8ch/service-backend/600
 EXACT_APPROVALS[MERCHANT_QUOTA] = 'issue://re8ch/service-backend/6003'
 EXACT_APPROVALS['initial-merchant-social'] = 'issue://re8ch/service-backend/6005'
 EXACT_APPROVALS['initial-merchant-relay'] = 'issue://re8ch/service-backend/6014'
+EXACT_APPROVALS[DESKTOP_ACCESS] = 'issue://re8ch/service-backend/6076'
 EXACT_APPROVALS['initial-merchant-metricool'] = 'issue://re8ch/service-backend/6042'
 EXACT_APPROVALS[MERCHANT_CLOUD] = 'issue://re8ch/service-backend/5969'
 EXACT_APPROVALS[EXPOSURE_ACCESS] = 'issue://re8ch/service-backend/5859'
@@ -380,6 +385,9 @@ class Executor(SharedExecutor):
             args = ['kubectl', 'create', '--field-manager=' + manager, '-f', '-', '-o', 'json']
             if dry_run:
                 args.append('--dry-run=server')
+            if self.initial_profile == DESKTOP_ACCESS and not dry_run and item['kind'] != 'ConfigMap':
+                if desktop_prerequisites(self, DESKTOP_WINDOW) != self.desktop_prerequisites:
+                    raise ValueError('desktop access identity changed after planning')
             if self.initial_profile == 'initial-input-grant-access' and item['kind'] == 'Role':
                 check_input_bindings(self, installed=False)
             if self.initial_profile in {WRITER_SPACE, WRITER_ACCOUNT}:
@@ -398,6 +406,10 @@ class Executor(SharedExecutor):
                 result = json.loads(self.command(args, json.dumps(item), timeout=120).stdout)
             if object_identity(result) != object_identity(item) or result['apiVersion'] != item['apiVersion']:
                 raise ValueError('unexpected initial resource')
+            if self.initial_profile == DESKTOP_ACCESS:
+                for field in ('spec', 'specs', 'rules', 'subjects', 'roleRef'):
+                    if result.get(field) != item.get(field):
+                        raise ValueError('desktop admission changed network or executor authority')
             if self.initial_profile in {SIREN_PROVIDER,WRITER_ACCOUNT,'initial-tenant-workload-account'} and item['kind'] == 'ServiceAccount':
                 if result.get('automountServiceAccountToken') is not False or result.get('imagePullSecrets') or result.get('secrets'):
                     raise ValueError('unexpected tenant workload service account defaults')
@@ -1022,6 +1034,12 @@ def objects(profile):
             raise ValueError('Merchant required origins differ from reviewed scope')
         expected = {'cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-'+platform+'-a-relay'
                     for platform in ('meta', 'youtube', 'instagram', 'tiktok')} | {'cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-relay'}
+    elif profile == DESKTOP_ACCESS:
+        if digest(canonical(docs)) != 'sha256:6052e23cd4614f35960dea74a0390ce03275bc8ca0f99e41b22f9ee61660760e':
+            raise ValueError('Catalog desktop policy or executor authority differs from review')
+        expected = {'cilium.io/CiliumNetworkPolicy/re8ch-desktop/catalog-desktop-isolation',
+                    'rbac.authorization.k8s.io/Role/re8ch-desktop/catalog-desktop-executor',
+                    'rbac.authorization.k8s.io/RoleBinding/re8ch-desktop/catalog-desktop-executor'}
     elif profile == 'initial-vnc-network':
         if digest(canonical(docs)) != 'sha256:3438661d8b6ff64ebec683b2dbc3dc38bf776aae8b2262f211c9829f5fea4fc5':
             raise ValueError('merchant VNC policy differs from reviewed scope')
@@ -1680,6 +1698,27 @@ def siren_settlement_dependencies(executor):
     return bindings
 
 
+def desktop_prerequisites(executor, ownership_ref):
+    if ownership_ref != DESKTOP_WINDOW:
+        raise ValueError('reviewed desktop access window required')
+    def get(*args):
+        return json.loads(executor.command(['kubectl', 'get', *args, '-o', 'json']).stdout)['metadata']
+    ns = get('namespace', DESKTOP_NAMESPACE)
+    sa = get('serviceaccount', 'workload-executor', '-n', 'tenant-infrastructure')
+    if (ns.get('labels', {}).get('tenancy.re8ch.com/tenant') != 're8ch'
+            or any(m.get('deletionTimestamp') or not m.get('uid') for m in (ns, sa))):
+        raise ValueError('desktop namespace or private executor identity unavailable')
+    # The deny policy selects every endpoint. Never install over existing workloads.
+    for resource in ('pods', 'virtualmachines.kubevirt.io', 'virtualmachineinstances.kubevirt.io'):
+        if kubevirt.inventory(executor, resource, '-n', DESKTOP_NAMESPACE):
+            raise ValueError('desktop access requires an idle dedicated namespace')
+    for binding in kubevirt.inventory(executor, 'rolebindings', '-n', DESKTOP_NAMESPACE):
+        ref = binding['roleRef']
+        if ref['kind'] == 'Role' and ref['name'] == 'catalog-desktop-executor':
+            raise ValueError('another binding already references the desktop role')
+    return {'namespaceUID': ns['uid'], 'executorUID': sa['uid']}
+
+
 def vnc_preflight(executor, profile, ownership_ref):
     if ownership_ref != 'audit://re8ch/service-backend/6080/merchant-vnc-window':
         raise ValueError('reviewed merchant VNC window required')
@@ -1779,6 +1818,9 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
           'contractDigest':digest(canonical(value)),'runtimeWriter':('typed-runtime-metadata-projection' if profile==METADATA_PROFILE else 'typed-activation-r3-authority-projection' if profile==R3_PROFILE else 'typed-activation-r2-authority-projection' if profile==R2_PROFILE else 'typed-customer-artifact-projection' if profile==CUSTOMER_ARTIFACT_PROFILE else 'typed-authentication-config-reconciler' if profile in AUTH_PROFILES else 'bounded-cloud-ssa'),
           'publisherRunAttempt':completion['runAttempt'],'publisherReceiptDigest':completion['receiptPredicateDigest'],
           'executionIdentity':'audited-native-owner','ownershipMode':'owner-reviewed-initial-establishment','publisherIdentity':value['spec']['provenance']['signer']}
+    if profile == DESKTOP_ACCESS:
+        body['desktopPrerequisites'] = desktop_prerequisites(executor, ownership_ref)
+        executor.desktop_prerequisites = body['desktopPrerequisites']
     if profile in kubevirt.PROFILES:
         if profile == kubevirt.FOUNDATION and recover_foundation:
             if ownership_ref != kubevirt.WINDOW:
@@ -2007,6 +2049,9 @@ def readback(executor, profile, expected_uids=None, *, reader_successor=False, p
                     raise ValueError('KubeVirt priority must remain non-default')
             if kind == 'Namespace' and live['metadata'].get('labels', {}).get('tenancy.re8ch.com/tenant'):
                 raise ValueError('KubeVirt namespace has a tenant owner')
+        if profile == DESKTOP_ACCESS and (live['metadata'].get('deletionTimestamp')
+                or kind == 'CiliumNetworkPolicy' and (live.get('spec') != desired['spec'] or live.get('specs'))):
+            raise ValueError('desktop isolation or authority changed')
         if profile == MERCHANT_QUOTA and desired['kind'] == 'ClusterPolicy':
             if digest(canonical(live['spec'])) != MERCHANT_QUOTA_TARGET:
                 raise ValueError('quota policy readback differs from the reviewed destination')
