@@ -1,0 +1,43 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-vnc-network
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: re8ch-merchant
+  source:
+    renderer: kustomize
+    revision: sha256:8cbf9726d8739dc0c53e23eeb17f7e87bd1845fb15775d5914c49608027b813b
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/vnc-network.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-vnc-network
+    resources:
+    - cilium.io/CiliumNetworkPolicy
+    - core/ConfigMap
+    objectNames:
+    - merchant-pilot-vnc
+    - ssa-state-platform-root-initial-vnc-network
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:0c1255e9c6ef4438768b186c9397600c420bfa232aaf42fd2521a278718604a5
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

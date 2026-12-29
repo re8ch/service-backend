@@ -1,0 +1,28 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: re8ch-desktop
+  name: merchant-pilot-vnc
+rules:
+- apiGroups:
+  - subresources.kubevirt.io
+  resources:
+  - virtualmachineinstances/vnc
+  resourceNames:
+  - catalog-662f6c7993fb8e3fe5802b98
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: re8ch-desktop
+  name: merchant-pilot-vnc
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: merchant-pilot-vnc
+subjects:
+- kind: ServiceAccount
+  namespace: re8ch-merchant
+  name: merchant-portal
