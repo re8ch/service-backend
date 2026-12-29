@@ -3691,7 +3691,7 @@ spec:
       enabled: false
     tenantPlatform:
       enabled: true
-      image: registry.re8ch.com/image/re8ch-ai-operations@sha256:8eda41ac432a7bfe18b0063f5a0ff5ebf87d603edae5a24e903afc40c040af0e
+      image: registry.re8ch.com/image/re8ch-ai-operations@sha256:7f28adf7fc8b1895ee2368b4e1e069c5b0729026ff01ea5bec3709225f1ad51b
       invocationCredentials:
         enabled: true
       placement:
@@ -3716,7 +3716,7 @@ spec:
         enabled: true
         githubEnterpriseGovernance:
           enabled: true
-        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:8eda41ac432a7bfe18b0063f5a0ff5ebf87d603edae5a24e903afc40c040af0e
+        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:7f28adf7fc8b1895ee2368b4e1e069c5b0729026ff01ea5bec3709225f1ad51b
       provisionerBindings:
         admin:
         - tenant-infrastructure
