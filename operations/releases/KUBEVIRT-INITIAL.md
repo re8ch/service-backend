@@ -60,3 +60,20 @@ data-loss review. Never remove finalizers to force completion.
 If the label landed before a later failure, keep its UID and field-manager
 evidence. Never retry by dropping the existing-label check. Label removal
 requires separately reviewed decommissioning after all consumers have stopped.
+
+### Foundation checkpoint completion
+
+Only the pinned original foundation plan and complete operation can use
+`finalize-plan` and `finalize`. Use the original signed artifact, publisher run,
+source revision and owner references. Supply the independently reviewed clean
+checkout SHA as `--executor-revision`. Check the returned five object identities,
+pilot ownership and `accepted-state-only` mutation before passing its exact
+`--plan-hash` to `finalize`. The node UID comes from the admitted plan and
+the remaining four UIDs from the original apply state. An omitted
+`PriorityClass.globalDefault` reads as false. A true value blocks recovery.
+
+The executor may patch only the existing state ConfigMap guarded by UID
+and resourceVersion. Durable readback precedes the local applied receipt,
+finalization receipt and archival of the original admission. After a lost
+confirmation, obtain a fresh recovery plan. Matching persisted state requires
+no cluster write. Never rerun the original apply.

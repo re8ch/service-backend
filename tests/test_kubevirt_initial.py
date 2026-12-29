@@ -163,3 +163,86 @@ def test_receipts_bound_per_profile_on_same_revision(tmp_path):
         with pytest.raises(ValueError):
             receipt.completed_predicate({**run, "id": run_id + 1}, tmp_path)
     assert len({p["artifactDigest"] for p in proofs}) == len(kv.PROFILES)
+
+
+def test_foundation_recovery_only_persists_original_complete_apply(tmp_path, monkeypatch):
+    import operation_materialize
+
+    profile = kv.FOUNDATION
+    root = tmp_path / profile
+    artifact = tmp_path / "artifact"
+    initial.compile_profile(profile, artifact)
+    operation = "68c00891-c0ef-4b3f-9ffc-252ff15cd814"
+    plan = dict(profile=profile, inventory=[initial.object_identity(d) for d in initial.objects(profile)],
+                kubevirtDependencies={"nodeUID": "uid"},
+                planHash="sha256:2453ec0041c9dd82595b6300f7b7be27002f093bf425326efe02dd349a51c984")
+    monkeypatch.setattr(operation_materialize.uuid, "uuid4", lambda: operation)
+    monkeypatch.setattr(initial, "STATE_ROOT", tmp_path)
+    monkeypatch.setattr(initial, "verified_source", lambda *_: None)
+    monkeypatch.setattr(initial, "prepare", lambda *a, **kw: plan)
+    node = ready_node()
+    node.update(kind="Node", apiVersion="v1")
+    live = {"Node": node}
+    writes = []
+
+    class Fake(initial.Executor):
+        kubevirt_pilot_uid = "uid"
+
+        def command(self, argv, stdin=None, timeout=60):
+            if argv[1:3] == ["get", "nodes"]:
+                return fake([node]).command(argv)
+            if argv[1] == "get":
+                result = live.get("ConfigMap" if argv[2] == "configmap" else argv[2])
+                if result is None:
+                    assert "--ignore-not-found" in argv
+                    return SimpleNamespace(stdout="")
+            elif argv[1:3] == ["patch", "configmap"]:
+                result = live["ConfigMap"]
+                patch = json.loads(Path(argv[-1]).read_text())
+                for key in ("resourceVersion", "uid"):
+                    assert patch["metadata"][key] == result["metadata"][key]
+                assert set(patch["data"]) == {"accepted-state.json", "last-result.json"}
+                result.update(data=patch["data"])
+                writes.append("state")
+            else:
+                assert argv[1] in ("apply", "create")
+                result = json.loads(stdin)
+                kind = result["kind"]
+                if "--dry-run=server" not in argv:
+                    writes.append(kind)
+                    if kind == "Node":
+                        bind(node)
+                    else:
+                        result["metadata"].update(uid="uid-" + kind, resourceVersion="2")
+                        result.pop("globalDefault", None)
+                        live[kind] = result
+            return SimpleNamespace(stdout=json.dumps(result), returncode=0)
+
+    executor = Fake()
+    args = (profile, "sha256:" + "a"*64, "a"*40, "1", initial.EXACT_APPROVALS[profile], kv.WINDOW, artifact)
+    with monkeypatch.context() as patch:
+        def interrupted(*args, **kwargs):
+            raise RuntimeError("interrupted before checkpoint")
+        patch.setattr(initial, "readback", interrupted)
+        with pytest.raises(RuntimeError, match="interrupted"):
+            initial.execute(*args, plan["planHash"], executor=executor)
+    writes.clear()
+
+    def finalize(key=None):
+        return initial.finalization(*args, "b"*40, key, executor=executor)
+
+    live["PriorityClass"]["globalDefault"] = True
+    with pytest.raises(ValueError, match="non-default"):
+        finalize()
+    del live["PriorityClass"]["globalDefault"]
+    recovery = finalize()
+    with pytest.raises(ValueError, match="plan hash"):
+        finalize("wrong")
+    assert not writes
+    finalize(recovery["planHash"])
+    assert writes == ["state"]
+    receipt = json.loads((root / "receipt.json").read_text())
+    assert receipt["outcome"] == "applied" and not receipt["runtimeHealthVerified"]
+    assert len(receipt["objects"]) == 5 and not (root / "in-flight.json").exists()
+    finalize(finalize()["planHash"])
+    assert writes == ["state"]

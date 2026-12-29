@@ -1644,7 +1644,7 @@ def siren_settlement_dependencies(executor):
     return bindings
 
 
-def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor,*,recover_empty=False):
+def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor,*,recover_empty=False, recover_foundation=False):
     if (profile not in PROFILES or not re.fullmatch('sha256:[0-9a-f]{64}',oci_digest)
             or approval_ref!=(EXACT_APPROVALS[profile] if profile in EXACT_APPROVALS else 'issue://re8ch/service-backend/4480' if profile==CUSTOMER_ARTIFACT_PROFILE else 'issue://re8ch/service-backend/4471' if profile==ACTIVATION_PROFILE else 'issue://re8ch/service-backend/4472' if profile=='initial-agent-town-immutable-oidc-subject' else 'issue://re8ch/service-backend/4468' if profile in WORKER_PROFILES else 'issue://re8ch/service-backend/4462' if profile==ROUTE_PROFILE else 'issue://re8ch/service-backend/4459' if profile in AUTH_PROFILES else 'issue://re8ch/service-backend/3797' if profile=='initial-user-hub-access' else 'issue://re8ch/service-backend/4140')
             or not re.fullmatch(r'audit://[A-Za-z0-9/_:-]+',ownership_ref)):
@@ -1672,7 +1672,7 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
         readback(executor, 'initial-siren-payment-guard')
     if profile == SIREN_PROVIDER:
         require_unbound_provider(executor)
-    if (profile in CREATE_ONLY_PROFILES or profile in {'initial-eighti-mailcheck-v1-access', 'initial-eighti-maildiag-v1-access'}) and not (profile == PAYMENT_TARGETS and recover_empty):
+    if (profile in CREATE_ONLY_PROFILES or profile in {'initial-eighti-mailcheck-v1-access', 'initial-eighti-maildiag-v1-access'}) and not (profile == PAYMENT_TARGETS and recover_empty) and not (profile == kubevirt.FOUNDATION and recover_foundation):
         for item in objects(profile):
             if profile == kubevirt.FOUNDATION and item == kubevirt.pilot_identity():
                 continue
@@ -1707,7 +1707,12 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
           'publisherRunAttempt':completion['runAttempt'],'publisherReceiptDigest':completion['receiptPredicateDigest'],
           'executionIdentity':'audited-native-owner','ownershipMode':'owner-reviewed-initial-establishment','publisherIdentity':value['spec']['provenance']['signer']}
     if profile in kubevirt.PROFILES:
-        body['kubevirtDependencies'] = kubevirt.dependencies(executor, profile, ownership_ref, STATE_ROOT, contract, readback)
+        if profile == kubevirt.FOUNDATION and recover_foundation:
+            if ownership_ref != kubevirt.WINDOW:
+                raise ValueError('original KubeVirt owner window required')
+            body['kubevirtDependencies'] = {'nodeUID': kubevirt.pilot(executor)['uid']}
+        else:
+            body['kubevirtDependencies'] = kubevirt.dependencies(executor, profile, ownership_ref, STATE_ROOT, contract, readback)
         executor.kubevirt_pilot_uid = body['kubevirtDependencies']['nodeUID']
     if profile == SIREN_SETTLEMENT:
         body['settlementDependencies'] = siren_settlement_dependencies(executor)
@@ -1919,6 +1924,10 @@ def readback(executor, profile, expected_uids=None, *, reader_successor=False):
         if profile in kubevirt.PROFILES:
             if live['metadata'].get('deletionTimestamp'):
                 raise ValueError('KubeVirt target terminating')
+            # scheduling/v1 omits a false globalDefault on GET.
+            if profile == kubevirt.FOUNDATION and kind == 'PriorityClass':
+                if live.setdefault('globalDefault', False) is not False:
+                    raise ValueError('KubeVirt priority must remain non-default')
             if kind == 'Namespace' and live['metadata'].get('labels', {}).get('tenancy.re8ch.com/tenant'):
                 raise ValueError('KubeVirt namespace has a tenant owner')
         if profile == MERCHANT_QUOTA and desired['kind'] == 'ClusterPolicy':
@@ -2264,17 +2273,18 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
 def finalization(profile, oci_digest, revision, publisher_run, approval_ref, ownership_ref,
                  artifact, executor_revision, recovery_hash=None, *, executor=None):
     """Finalize only a proved complete first apply; never reapply desired objects."""
+    foundation = profile == kubevirt.FOUNDATION
     empty = profile == PAYMENT_TARGETS
     if empty:
         import siren_empty_recovery as repair
-    elif profile != 'initial-agent-town-codex-access':
+    elif not foundation and profile != 'initial-agent-town-codex-access':
         raise ValueError('finalization is limited to the reviewed Codex bootstrap')
     os.environ['KUBECONFIG']=KUBECONFIG
     os.environ.pop('EXECUTOR_AUDIENCE',None)
     verified_source(executor_revision,publisher_run)
     executor=executor or Executor()
     executor.initial_profile=profile
-    plan=prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor,**({"recover_empty":True} if empty else {}))
+    plan=prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref,artifact,executor,**({"recover_empty":True} if empty else {"recover_foundation":True} if foundation else {}))
     root=STATE_ROOT/profile
     with (STATE_ROOT/'native-owner.lock').open('a+') as lock:
         fcntl.flock(lock.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -2325,6 +2335,11 @@ def finalization(profile, oci_digest, revision, publisher_run, approval_ref, own
         original_state=state
         state=json.loads(json.dumps(state))
         recorded_existing={item['object']:item['uid'] for item in plan.get('existingObjects',[])}
+        if foundation:
+            if (plan['planHash'] != 'sha256:2453ec0041c9dd82595b6300f7b7be27002f093bf425326efe02dd349a51c984'
+                    or operation['operationId'] != '68c00891-c0ef-4b3f-9ffc-252ff15cd814'):
+                raise ValueError('only the original KubeVirt foundation operation is recoverable')
+            recorded_existing[object_identity(kubevirt.pilot_identity())] = plan['kubevirtDependencies']['nodeUID']
         refs=state.get('objectRefs',[])
         for ref in refs:
             identity=object_identity({'apiVersion':ref['apiVersion'],'kind':ref['kind'],'metadata':{'name':ref['name'],**({'namespace':ref['namespace']} if 'namespace' in ref else {})}})
@@ -2334,6 +2349,8 @@ def finalization(profile, oci_digest, revision, publisher_run, approval_ref, own
              'metadata':{'name':r['name'],**({'namespace':r['namespace']} if 'namespace' in r else {})}}):r.get('uid') for r in refs}
         if len(refs)!=len(inventory) or set(uids)!=set(inventory) or any(not isinstance(u,str) or not u for u in uids.values()):
             raise ValueError('complete recorded object UID inventory required')
+        if foundation and uids[object_identity(kubevirt.pilot_identity())] != plan['kubevirtDependencies']['nodeUID']:
+            raise ValueError('KubeVirt pilot binding differs')
         if empty:
             if plan['planHash'] != repair.PLAN or operation['operationId'] != repair.OPERATION or archived.exists():
                 raise ValueError('only the original in-flight empty target operation is recoverable')
@@ -2349,11 +2366,22 @@ def finalization(profile, oci_digest, revision, publisher_run, approval_ref, own
         existing=live.get('data',{})
         if empty:
             repair.verify(live,repair.STATE)
-        bindings={} if empty else {EXISTING_TARGETS[profile][0]:getattr(executor,EXISTING_TARGETS[profile][1])}
+        if foundation and (live.get('binaryData') or (existing and (
+                set(existing) != {'accepted-state.json','last-result.json'}
+                or json.loads(existing['accepted-state.json']) != state
+                or json.loads(existing['last-result.json']) != result))):
+            raise ValueError('unexpected KubeVirt foundation state')
+        bindings={} if empty or foundation else {EXISTING_TARGETS[profile][0]:getattr(executor,EXISTING_TARGETS[profile][1])}
         accepted=json.loads(existing.get('accepted-state.json','null'))
         if accepted is not None and (accepted!=state or json.loads(existing.get('last-result.json','null'))!=result
-                or json.loads(existing.get('initial-existing-objects.json','null'))!=bindings):
+                or json.loads(existing.get('initial-existing-objects.json','{}' if foundation else 'null'))!=bindings):
             raise ValueError('finalization refuses another accepted outcome')
+        if foundation:
+            checkpoint={**plan,'outcome':'applied','operationId':operation['operationId'],
+                        'acceptedDigest':oci_digest,'objects':evidence,'consumerVerified':False,
+                        'runtimeHealthVerified':False,'ownershipReturnRequired':True}
+            if (root/'receipt.json').exists() and (accepted is None or json.loads((root/'receipt.json').read_text()) != checkpoint):
+                raise ValueError('conflicting foundation receipt')
         recovery={'schemaVersion':'delivery.re8ch.com/initial-finalization/v1alpha1','profile':profile,
                   'originalPlanHash':plan['planHash'],'executorRevision':executor_revision,
                   'sourceRevision':revision,'artifactDigest':oci_digest,'operationId':operation['operationId'],
@@ -2386,7 +2414,7 @@ def finalization(profile, oci_digest, revision, publisher_run, approval_ref, own
             payload.setdefault('metadata',{})['uid']=live['metadata']['uid']
             payload['metadata']['resourceVersion']=live['metadata']['resourceVersion']
             payload['data']['accepted-state.json']=json.dumps(state,sort_keys=True,separators=(',',':'))
-            if not empty:
+            if not empty and not foundation:
                 payload['data']['initial-existing-objects.json']=json.dumps(bindings,sort_keys=True)
             atomic_json(patch,payload)
             executor.command(['kubectl','patch','configmap',state_name,'-n',namespace,'--type=merge','--patch-file',str(patch)])
@@ -2394,9 +2422,11 @@ def finalization(profile, oci_digest, revision, publisher_run, approval_ref, own
         if (confirmed['metadata']['uid']!=live['metadata']['uid']
                 or json.loads(confirmed.get('data',{}).get('accepted-state.json','null'))!=state
                 or json.loads(confirmed.get('data',{}).get('last-result.json','null'))!=result
-                or json.loads(confirmed.get('data',{}).get('initial-existing-objects.json','{}' if empty else 'null'))!=bindings):
+                or json.loads(confirmed.get('data',{}).get('initial-existing-objects.json','{}' if empty or foundation else 'null'))!=bindings):
             raise ValueError('finalization durable readback differs')
         receipt={**recovery,'outcome':'finalized','ownershipReturnRequired':True}
+        if foundation:
+            atomic_json(root/'receipt.json',checkpoint)
         atomic_json(root/'finalization-receipt.json',receipt)
         if admission.exists():
             admission.replace(archived)
