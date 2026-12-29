@@ -4054,7 +4054,7 @@ spec:
           - re8ch-payments
           - re8ch-comfy-cloud
           defaultNamespace: re8ch-default
-          maxNamespaces: 20
+          maxNamespaces: 21
         nativeAccess: true
         visibility: Private
       - deletionPolicy: RevokeThenDelete
