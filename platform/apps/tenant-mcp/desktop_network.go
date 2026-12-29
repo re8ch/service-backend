@@ -47,12 +47,25 @@ func setDesktopNIC(spec map[string]any, attach bool) {
 	devices["interfaces"] = []any{M{"name": "default", "model": "virtio", "masquerade": M{}}}
 }
 
+func pilotInputDevices(spec map[string]any) map[string]any {
+	guest := object(object(spec["template"])["spec"])
+	return object(object(guest["domain"])["devices"])
+}
+
+func setPilotTablet(spec map[string]any) {
+	pilotInputDevices(spec)["inputs"] = []any{map[string]any{"name": "pointer", "type": "tablet", "bus": "usb"}}
+}
+
 // Match explicit, known KubeVirt defaults only. Never overwrite an unrecognized
 // NIC or accept additional devices, labels, networks or scheduling overrides.
 func pilotTemplate(spec map[string]any, online bool) bool {
 	type M = map[string]any
 	expected := object(desktopGuest(pilotService, pilotVM)["spec"])
 	setDesktopNIC(expected, online)
+	// Legacy templates have no inputs. Reject any other input configuration.
+	if _, present := pilotInputDevices(spec)["inputs"]; present {
+		setPilotTablet(expected)
+	}
 	tmpl := object(spec["template"])
 	target := object(expected["template"])
 	if object(tmpl["metadata"])["annotations"] != nil {
@@ -78,6 +91,10 @@ func pilotTemplate(spec map[string]any, online bool) bool {
 	return reflect.DeepEqual(spec, expected)
 }
 
+func migratedPilotTemplate(spec map[string]any, online bool) bool {
+	return pilotInputDevices(spec)["inputs"] != nil && pilotTemplate(spec, online)
+}
+
 func changeDesktopNetwork(ctx context.Context, api desktopAPI, vm map[string]any, attach bool) (string, error) {
 	meta := object(vm["metadata"])
 	spec := object(vm["spec"])
@@ -94,10 +111,11 @@ func changeDesktopNetwork(ctx context.Context, api desktopAPI, vm map[string]any
 			return "", err
 		}
 	}
-	if pilotTemplate(spec, attach) {
+	if migratedPilotTemplate(spec, attach) {
 		return mode, nil
 	}
 	setDesktopNIC(spec, attach)
+	setPilotTablet(spec)
 	delete(vm, "status")
 	delete(meta, "managedFields")
 	saved, err := api(ctx, "PUT", desktopVMs+"/"+pilotVM, vm)
@@ -106,7 +124,7 @@ func changeDesktopNetwork(ctx context.Context, api desktopAPI, vm map[string]any
 	}
 	identity := object(saved["metadata"])
 	if identity["uid"] != uid || identity["name"] != pilotVM || identity["namespace"] != desktopNS || identity["deletionTimestamp"] != nil ||
-		object(identity["annotations"])[desktopOwner] != pilotService || !pilotTemplate(object(saved["spec"]), attach) {
+		object(identity["annotations"])[desktopOwner] != pilotService || !migratedPilotTemplate(object(saved["spec"]), attach) {
 		return "", errExecutorScope
 	}
 	return mode, nil

@@ -195,7 +195,11 @@ func desktopLifecycle(ctx context.Context, api desktopAPI, ref, name string, a m
 			if phase == "Running" || phase == "Starting" {
 				return reply(uid, phase), nil
 			}
-			online := ref == pilotService && name == pilotVM && pilotTemplate(spec, true)
+			pilot := ref == pilotService && name == pilotVM
+			online := pilot && migratedPilotTemplate(spec, true)
+			if pilot && !online && !pilotTemplate(spec, false) {
+				return nil, errExecutorScope
+			}
 			if phase != "Stopped" || (!online && !desktopTemplateMatches(spec, name)) {
 				return nil, errExecutorScope
 			}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -84,14 +85,29 @@ func TestDesktopNetworkPilot(t *testing.T) {
 			}
 			return
 		}
-		if object(row)["networkMode"] != want || object(row)["phase"] != "Stopped" || !pilotTemplate(spec, want == "google-relay") {
+		if object(row)["networkMode"] != want || object(row)["phase"] != "Stopped" || !migratedPilotTemplate(spec, want == "google-relay") {
 			t.Fatal(row)
 		}
 	}
 	stopped["created"] = true
 	call("network_attach", "deny", 0)
 	delete(stopped, "created")
+	// A legacy disconnected guest can acquire absolute pointing without ingress
+	// or egress, including while the relay is unavailable.
 	valid["status"] = "False"
+	devices := object(domain["devices"])
+	call("network_detach", "offline", 1)
+	call("network_detach", "offline", 0)
+	tablet := []any{M{"name": "pointer", "type": "tablet", "bus": "usb"}}
+	if !reflect.DeepEqual(devices["inputs"], tablet) || devices["interfaces"] != nil || guest["networks"] != nil {
+		t.Fatal(devices)
+	}
+	for _, invalid := range []any{nil, []any{}, []any{M{"name": "pointer", "type": "tablet", "bus": "virtio"}}, []any{tablet[0], tablet[0]}} {
+		devices["inputs"] = invalid
+		call("network_detach", "deny", 0)
+		call("start", "deny", 0)
+	}
+	delete(devices, "inputs")
 	call("network_attach", "deny", 0)
 	valid["status"] = "True"
 	approval["immutable"] = false
@@ -112,10 +128,15 @@ func TestDesktopNetworkPilot(t *testing.T) {
 	call("start", "deny", 0)
 	call("network_detach", "deny", 0)
 	setDesktopNIC(spec, true)
+	delete(devices, "inputs")
+	call("start", "deny", 0)
 	object(policy["metadata"])["uid"] = "other"
 	call("start", "deny", 0)
 	call("network_detach", "offline", 1)
 	call("network_detach", "offline", 0)
+	if !reflect.DeepEqual(devices["inputs"], tablet) {
+		t.Fatal(devices)
+	}
 	object(policy["metadata"])["uid"] = "policy"
 	drift = true
 	call("network_attach", "deny", 1)
