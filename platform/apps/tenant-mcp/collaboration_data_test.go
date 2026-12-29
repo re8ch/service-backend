@@ -177,7 +177,7 @@ func TestCollaborationMailQueryBoundsAndBodyBudget(t *testing.T) {
 		}
 	})
 	ctx := context.Background()
-	result, err := c.MailQuery(ctx, "invoice", "", 0, 2)
+	result, err := c.MailQuery(ctx, "invoice", "", "", "", 0, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestCollaborationMailQueryBoundsAndBodyBudget(t *testing.T) {
 	if collaborationMap(result["items"].([]any)[0])["unexpected"] != nil {
 		t.Fatal("unselected property returned")
 	}
-	if _, err = c.MailQuery(ctx, "", "", 0, 51); err == nil {
+	if _, err = c.MailQuery(ctx, "", "", "", "", 0, 51); err == nil {
 		t.Fatal("limit accepted")
 	}
 	result, err = c.MailRead(ctx, "mail-1")
@@ -506,5 +506,29 @@ func TestCollaborationDAVListedHrefRoundTrip(t *testing.T) {
 	read, err := c.FilesRead(context.Background(), ref)
 	if err != nil || read["text"] != "round trip" {
 		t.Fatalf("read: %#v %v", read, err)
+	}
+}
+
+func TestMailWindowIsAppliedBeforePagination(t *testing.T) {
+	c, _ := collaborationFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		if collaborationSessionFixture(w, r) {
+			return
+		}
+		method, args := collaborationDecodeCall(t, r)
+		filter := collaborationMap(args["filter"])
+		if method != "Email/query" || filter["after"] != "2026-12-29T10:35:00Z" || filter["before"] != "2026-12-29T10:50:00Z" || filter["inMailbox"] != "inbox" || filter["text"] != "hello" || args["position"] != float64(3) {
+			t.Errorf("unexpected %s arguments: %v", method, args)
+		}
+		collaborationMethodResult(w, method, map[string]any{"ids": []string{}})
+	})
+	ctx := context.Background()
+	if _, err := c.MailQuery(ctx, "hello", "inbox", "2026-12-29T18:35:00+08:00", "2026-12-29T10:50:00Z", 3, 4); err != nil {
+		t.Fatal(err)
+	}
+	start := "2026-12-01T00:00:00Z"
+	for _, pair := range [][2]string{{"", start}, {start, ""}, {start, start}, {start, "2026-11-01T00:00:00Z"}, {start, "2027-01-01T00:00:01Z"}, {"bad", start}} {
+		if _, err := c.MailQuery(ctx, "", "", pair[0], pair[1], 0, 2); err == nil {
+			t.Errorf("invalid mail window accepted: %v", pair)
+		}
 	}
 }
