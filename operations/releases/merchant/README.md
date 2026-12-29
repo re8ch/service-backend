@@ -52,3 +52,46 @@ Only the registered service `re8ch/merchant/desktop-a` accepts `network_attach` 
 A successful mutation returns `networkMode` set to `google-relay` or `offline`. If a write has an uncertain outcome, keep the VM halted and repeat the same action with the observed UID. Detachment accepts only a recognized template and remains possible if the relay or policy becomes unavailable. Restore offline isolation before restarting the offline VM.
 
 Both stopped migration actions install one virtual USB tablet named `pointer` for absolute pointer input. To upgrade a legacy disconnected pilot without enabling network access, use `network_detach` while stopped. Expect `offline`, no network or interfaces and exactly one tablet. Repeat the operation to confirm idempotence. Start under the offline policy and verify the VMI device and real Safari clicks before proceeding. Unknown input devices block migration.
+
+## Private Codex owner prerequisites
+
+The [offline renderer](codex_owner.py) targets only the proposed
+`re8ch/merchant/codex-owner` in the dedicated `re8ch-merchant-owner` namespace.
+It emits a closed Pillars policy, an unprivileged service account and a new
+single-writer RBD claim. Reuse the [Centurion private home storage pattern](https://github.com/8iops/agent-gitops/blob/main/runtime/agent-town/native/render.py)
+with a fresh 5 GiB `rbd-r640` volume for Codex only. Browser account profiles
+remain on CephFS. Never reuse a Centurion grant, identity, volume or session.
+Never apply the namespace-wide deny to a shared
+namespace. No workload, route or credential is delivered by this renderer.
+
+Before delivery, verify the Catalog service owner and Ready namespace through
+`check_scope`, deny untrusted pod creation and service-account impersonation,
+and confirm CSI support for ReadWriteOncePod plus actual exclusive mounting.
+Keep the claim private and verify encryption, retention and recovery. The
+[client](https://github.com/8iops/agent-gitops/pull/1875) requires a reviewed
+signed image, a private unlocked Secret Service, a dedicated owner home and
+owner-only stdio transport. Catalog's HTTP workload contract cannot provide
+these bindings. Do not expose the raw App Server or OAuth callback as HTTP.
+
+Only after reviewing the private transport, selectively render
+`enable_identity=True` and verify effective policy, including additive tenant
+grants. Test exact DNS and HTTPS with SNI for PG Identity, its hosted consent page
+at `auth.re8ch.com` and Merchant Portal
+and denial of unrelated destinations. Use the native PG Identity login.
+Optional external sign-in providers remain out of scope. The R640 PublicEdge exception permits only the Portal SNI on node TCP 443.
+Verify denial of other hostnames, ports and traffic without SNI. Stop if
+other public endpoints resolve to node addresses. Model inference requires its
+own reviewed binding. Before accepting delivery, require a real owner OAuth
+round trip, tool discovery, a permitted Stagehand observation and a restart
+test. For rollback stop the private workload, restore the closed policy,
+revoke the owner connection and retain the private claim.
+
+[Catalog's owner profile](https://github.com/biziops/catalog/pull/177)
+requires an additional explicit `enable_console=True` alongside
+`enable_identity=True` for interactive login. Review and apply both policy
+directions before starting the dedicated workload. Permit TCP 5900 from
+the existing merchant Portal service account only. Require encryption in
+transit, owner session enforcement and negative tests from other pods before
+turning on [the Portal entry](https://github.com/8iops/agent-gitops/pull/1884).
+Keep 17747 and App Server private. Disable the Portal entry first on rollback,
+restore the closed policy and remove the dedicated Portal egress policy.
