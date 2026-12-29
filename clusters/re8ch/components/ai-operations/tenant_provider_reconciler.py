@@ -462,10 +462,11 @@ class StalwartAdmin:
             raise RuntimeError("Stalwart JMAP returned an unexpected response")
         return result
 
-    def create_app_password(self, account_id: str, description: str, expires_at: str) -> tuple[str, str]:
+    def create_app_password(self, account_id: str, description: str, expires_at: str,
+                            permissions: dict[str, bool] | None = None) -> tuple[str, str]:
         result = self.jmap("x:AppPassword/set", {"accountId": account_id, "create": {"workload": {
             "description": description, "expiresAt": expires_at, "allowedIps": {},
-            "permissions": {"@type": "Replace", "permissions": STALWART_APP_PASSWORD_PERMISSIONS},
+            "permissions": {"@type": "Replace", "permissions": permissions or STALWART_APP_PASSWORD_PERMISSIONS},
         }}})
         not_created = (result.get("notCreated") or {}).get("workload")
         if isinstance(not_created, dict):
@@ -591,6 +592,49 @@ def stalwart_credential_data(secret: dict[str, Any], instance: dict[str, Any],
     return data
 
 
+# Provider permissions use Stalwart's native object verbs. Calendar/set
+# subscription changes are updates. No calendar create/delete or contact delete.
+STALWART_DIRECTORY_RIGHTS = {
+    "contacts.read": ("jmapAddressBookGet", "jmapContactCardGet", "jmapContactCardQuery"),
+    "contacts.write": ("jmapContactCardCreate", "jmapContactCardUpdate"),
+    "calendar.read": ("jmapCalendarGet",),
+    "calendar.subscribe": ("jmapCalendarUpdate",),
+}
+
+
+def stalwart_directory_grant(instance, data, now):
+    """Read only the current provider-owned grant projection, never tenant input."""
+    baseline = (STALWART_APP_PASSWORD_PERMISSIONS, None)
+    raw = data.get("collaborationGrant")
+    if not raw:
+        return baseline
+    try:
+        grant = json.loads(raw)
+        tenant = instance["spec"]["tenantRef"]
+        subject = instance["spec"]["parameters"]["identityUserRef"]
+        _, credential_id = stalwart_credential_name(instance)
+        expected = {"state": "Ready", "tenant": tenant, "subject": subject,
+                    "workloadSubject": subject, "instanceUID": instance["metadata"]["uid"],
+                    "accountID": data["accountID"],
+                    "providerCredentialRef": f"credential://stalwart/{tenant}/{credential_id}"}
+        if not isinstance(grant, dict) or any(grant.get(k) != v for k, v in expected.items()):
+            return baseline
+        expires = datetime.fromisoformat(grant["expiresAt"].replace("Z", "+00:00"))
+        scopes = grant["scopes"]
+        if (expires.tzinfo is None or expires <= now + timedelta(minutes=1)
+                or not isinstance(scopes, list) or len(set(scopes)) != len(scopes)
+                or not set(scopes) <= set(STALWART_DIRECTORY_RIGHTS) | {"mail.read", "mail.send"}
+                or "contacts.write" in scopes and "contacts.read" not in scopes
+                or "calendar.subscribe" in scopes and "calendar.read" not in scopes):
+            return baseline
+        extra = {name: True for scope in scopes for name in STALWART_DIRECTORY_RIGHTS.get(scope, ())}
+        if extra:
+            return STALWART_APP_PASSWORD_PERMISSIONS | extra, expires.astimezone(timezone.utc)
+    except (KeyError, ValueError, TypeError, AttributeError, OverflowError):
+        pass
+    return baseline
+
+
 def reconcile_stalwart_credential(kube, instance: dict[str, Any], client: StalwartAdmin,
                                   email: str, account_id: str) -> str:
     tenant = instance["spec"]["tenantRef"]
@@ -605,6 +649,8 @@ def reconcile_stalwart_credential(kube, instance: dict[str, Any], client: Stalwa
         if exc.code != 404:
             raise
     prior_id = ""
+    now = datetime.now(timezone.utc)
+    permissions, grant_end = STALWART_APP_PASSWORD_PERMISSIONS, None
     if existing is None:
         # A pod can stop after the provider creates the one-time secret but
         # before Kubernetes persists it. The deterministic description makes
@@ -625,15 +671,24 @@ def reconcile_stalwart_credential(kube, instance: dict[str, Any], client: Stalwa
         except ValueError as exc:
             raise PermissionError("managed Stalwart credential expiry is invalid") from exc
         native = client.app_password(account_id, prior_id) if prior_id else None
-        expected_permissions = {"@type": "Replace", "permissions": STALWART_APP_PASSWORD_PERMISSIONS}
+        permissions, grant_end = stalwart_directory_grant(instance, data, now)
+        expected_permissions = {"@type": "Replace", "permissions": permissions}
+        rotation_due = expires_at <= now + timedelta(days=STALWART_APP_PASSWORD_ROTATE_DAYS)
+        if grant_end:
+            # A short grant ending at the credential deadline must not cause
+            # repeated rotations during the ordinary early renewal window.
+            grant_end = grant_end.replace(microsecond=0)
+            rotation_due = expires_at > grant_end or (rotation_due and expires_at < grant_end)
         if (native is not None and native.get("description") == description
                 and native.get("expiresAt") == data.get("expiresAt")
                 and native.get("permissions") == expected_permissions
-                and expires_at > datetime.now(timezone.utc) + timedelta(days=STALWART_APP_PASSWORD_ROTATE_DAYS)):
+                and not rotation_due):
             return f"credential://stalwart/{tenant}/{credential_ref}"
-    expires = datetime.now(timezone.utc) + timedelta(days=STALWART_APP_PASSWORD_TTL_DAYS)
+    expires = now + timedelta(days=STALWART_APP_PASSWORD_TTL_DAYS)
+    if grant_end:
+        expires = min(expires, grant_end)
     expires_at = expires.isoformat(timespec="seconds").replace("+00:00", "Z")
-    provider_id, password = client.create_app_password(account_id, description, expires_at)
+    provider_id, password = client.create_app_password(account_id, description, expires_at, permissions)
     value = {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": name, "namespace": "credential-broker",
              "labels": labels}, "type": "Opaque", "stringData": {
                  "tenant": tenant, "subject": subject, "origin": STALWART_PUBLIC_URL, "accountID": account_id,
@@ -644,6 +699,9 @@ def reconcile_stalwart_credential(kube, instance: dict[str, Any], client: Stalwa
         if existing is None:
             kube.create("secrets", value, "credential-broker", "api/v1")
         else:
+            # A concurrent custody revocation must win over this rotation.
+            if existing["metadata"].get("resourceVersion"):
+                value["metadata"]["resourceVersion"] = existing["metadata"]["resourceVersion"]
             kube.patch("secrets", name, value, "credential-broker", "api/v1")
     except Exception:
         client.destroy_app_password(account_id, provider_id)
