@@ -13,7 +13,7 @@ RECEIVER = "cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-relay-chrome-a
 EXISTING = {p: (RECEIVER if p == RETIRE else ISOLATION, "pilot_policy_uid") for p in (ONLINE, OFFLINE, RETIRE)}
 POLICY_UID = "cf3ab8f3-1904-4522-ad62-d11de1ecc88c"
 VM_UID = "979a89cd-8ff2-459e-bef1-2df54563a818"
-IMAGE = "ghcr.io/8iops/merchant-relay@sha256:591ac37d5b6f068be9612313602820bdc8eb2ff533fbae3effbcfe24a76b27fd"
+IMAGE = "ghcr.io/8iops/merchant-relay@sha256:dc6231a93b682c592bcb9f6715781be00159b8f0bb25d814584136dde8c52f76"
 
 
 def policy(profile):
