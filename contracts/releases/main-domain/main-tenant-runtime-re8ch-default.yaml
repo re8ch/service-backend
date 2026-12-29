@@ -34,7 +34,7 @@ spec:
   inventory:
     digest: sha256:50fa6643e66ca647d205b2a771ae8bcc5ed2f703a8f7163c4510135588b21722
   lifecycle:
-    prune: true
+    prune: false
     healthTimeoutSeconds: 300
     protectedKinds:
     - Namespace
@@ -42,6 +42,4 @@ spec:
     - PersistentVolume
     - PersistentVolumeClaim
     - StorageClass
-    deletionAllowlist:
-    - apps/Deployment/re8ch-default/social-publisher
-    - core/ConfigMap/re8ch-default/social-publisher-policy
+    deletionAllowlist: []

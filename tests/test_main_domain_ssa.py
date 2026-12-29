@@ -37,6 +37,8 @@ def test_generated_partition_is_current_complete_and_excludes_autonomous_domains
     assert set(cohort["autonomousDomainsExcluded"]) == AUTONOMOUS
     assert cohort["releaseCount"] == 25
     publisher = ROOT / "operations/releases/main-domain-ssa/main-tenant-runtime-re8ch-default/resources.yaml"
+    contract = documents(ROOT / "contracts/releases/main-domain/main-tenant-runtime-re8ch-default.yaml")[0]
+    assert contract["spec"]["lifecycle"]["prune"] is False
     assert {compiler.identity(item) for item in documents(publisher)} == {
         "apps/Deployment/re8ch-default/social-publisher",
         "core/ConfigMap/re8ch-default/social-publisher-policy",

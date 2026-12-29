@@ -1932,7 +1932,6 @@ rules:
   - get
   - patch
   - update
-  - delete
 - apiGroups:
   - ''
   resources:
@@ -1944,7 +1943,6 @@ rules:
   - get
   - patch
   - update
-  - delete
 - apiGroups:
   - ''
   resources:
@@ -1955,7 +1953,6 @@ rules:
   - get
   - patch
   - update
-  - delete
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
