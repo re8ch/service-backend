@@ -95,3 +95,23 @@ transit, owner session enforcement and negative tests from other pods before
 turning on [the Portal entry](https://github.com/8iops/agent-gitops/pull/1884).
 Keep 17747 and App Server private. Disable the Portal entry first on rollback,
 restore the closed policy and remove the dedicated Portal egress policy.
+
+## Existing account Chrome upgrades
+
+[Render](chrome_upgrade.py) one live re8ch A Deployment at a time.
+Never supply the Meta pilot. Metricool requires explicit `allow_metricool=True`
+because it switches from the Selkies session to the standard Chrome desktop.
+Its source is `selkies`. The other sixteen sources are `headed`.
+
+Check free space for a complete second profile and verify the corresponding
+`<deployment>-chrome-keyring` Secret exists before scheduling. Do not log or
+export its contents. Keep the original profile and its backup. Require a
+single writer, stopped automation and no other Pod mounting that claim.
+Recreate serializes the old and new replicas of this Deployment only.
+The initializer copies to a temporary directory on the same claim, then
+renames to `chrome-v1`. Later starts reuse that directory. Never use a
+pre-existing directory of unknown origin. The Secret mounts only in Chrome.
+
+Verify the Portal, CDP observation, proxy and profile persistence separately.
+Existing Chromium cookies may need reauthentication. Roll back with the
+previously reviewed source Deployment while preserving the clone and its keyring.
