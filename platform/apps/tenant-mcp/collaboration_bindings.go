@@ -107,7 +107,7 @@ func collaborationRandom() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(raw), nil
 }
 func collaborationScopes(scopes []string) ([]string, string, error) {
-	allowed := map[string]string{"mail.read": "mail", "mail.send": "mail", "calendar.read": "calendars", "calendar.respond": "calendars", "contacts.read": "contacts", "files.read": "files"}
+	allowed := map[string]string{"mail.read": "mail", "mail.send": "mail", "calendar.read": "calendars", "calendar.respond": "calendars", "contacts.read": "contacts", "contacts.write": "contacts", "calendar.subscribe": "calendars", "files.read": "files"}
 	unique, native := map[string]bool{}, map[string]bool{}
 	for _, scope := range scopes {
 		service, ok := allowed[scope]
@@ -119,6 +119,12 @@ func collaborationScopes(scopes []string) ([]string, string, error) {
 	}
 	if len(unique) == 0 {
 		return nil, "", errors.New("select at least one collaboration scope")
+	}
+	if unique["contacts.write"] && !unique["contacts.read"] {
+		return nil, "", errors.New("contacts.write requires contacts.read")
+	}
+	if unique["calendar.subscribe"] && !unique["calendar.read"] {
+		return nil, "", errors.New("calendar.subscribe requires calendar.read")
 	}
 	if unique["calendar.respond"] && !unique["calendar.read"] {
 		return nil, "", errors.New("calendar.respond requires calendar.read")

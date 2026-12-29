@@ -32,7 +32,7 @@ func toolAnnotations(name string) *mcp.ToolAnnotations {
 		// Additive operations against the configured tenant platform.
 	case "agent_session_describe":
 		// Updates only this caller-owned temporary Agent's public coarse status.
-	case "collaboration_connection", "calendar_respond", "stalwart_mail_send", "stalwart_calendar_respond", "service_instance_invoke":
+	case "collaboration_connection", "calendar_respond", "stalwart_mail_send", "stalwart_calendar_respond", "stalwart_contacts_write", "stalwart_calendar_subscribe", "service_instance_invoke":
 		destructive, openWorld = true, true
 	case "oauth_application_lifecycle_set":
 		destructive = true

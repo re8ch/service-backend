@@ -546,7 +546,7 @@ func TestCollaborationPublicToolPublication(t *testing.T) {
 		for _, tool := range result.Tools {
 			names[tool.Name] = tool
 		}
-		for _, name := range []string{"collaboration_connection", "mail_query", "mail_read", "calendar_query", "calendar_respond", "contacts_query", "files_list", "files_read", "stalwart_mail_query", "stalwart_mail_read", "stalwart_calendar_query", "stalwart_contacts_query"} {
+		for _, name := range []string{"collaboration_connection", "mail_query", "mail_read", "calendar_query", "calendar_respond", "contacts_query", "files_list", "files_read", "stalwart_mail_query", "stalwart_mail_read", "stalwart_calendar_query", "stalwart_contacts_query", "stalwart_contacts_write", "stalwart_calendar_subscribe"} {
 			if (names[name] != nil) != (enabled == "true") {
 				t.Fatalf("incorrect publication of %s with enabled=%s", name, enabled)
 			}

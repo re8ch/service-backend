@@ -72,7 +72,7 @@ func newCollaborationDataClient(id identity, access collaborationDataAccess, con
 	}
 	connect, _ := url.Parse(connectOrigin)
 	for _, scope := range access.Scopes {
-		if scope != "mail.read" && scope != "mail.send" && scope != "calendar.read" && scope != "calendar.respond" && scope != "contacts.read" && scope != "files.read" {
+		if scope != "mail.read" && scope != "mail.send" && scope != "calendar.read" && scope != "calendar.respond" && scope != "contacts.write" && scope != "calendar.subscribe" && scope != "contacts.read" && scope != "files.read" {
 			return nil, errors.New("unsupported collaboration scope")
 		}
 	}
@@ -441,7 +441,7 @@ func (c *collaborationDataClient) MailAttachment(ctx context.Context, emailID, b
 	return content, err
 }
 
-var collaborationCalendarFields = []string{"id", "name", "color", "timeZone", "isDefault", "myRights"}
+var collaborationCalendarFields = []string{"id", "name", "color", "timeZone", "isDefault", "isSubscribed", "myRights"}
 var collaborationEventFields = []string{"id", "uid", "calendarIds", "title", "description", "start", "duration", "timeZone", "utcStart", "utcEnd", "recurrenceId", "participants", "isOrigin", "isDraft"}
 
 var collaborationAddressBookFields = []string{"id", "name", "description", "sortOrder", "isDefault", "isSubscribed", "myRights"}
