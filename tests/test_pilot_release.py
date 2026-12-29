@@ -31,13 +31,13 @@ def test_approved_pair_and_retirement():
 
 @pytest.mark.parametrize("phase", p.PROFILES)
 def test_release_boundary(phase):
-    assert initial.EXACT_APPROVALS[phase] == "issue://re8ch/service-backend/6101"
+    assert initial.EXACT_APPROVALS[phase] == f"issue://re8ch/service-backend/{6101 if phase == p.INGRESS else 6107}"
     assert (phase in initial.CREATE_ONLY_PROFILES) == (phase == p.INGRESS)
     with pytest.raises(ValueError, match="window"):
         p.preflight(None, phase, "audit://another")
     auth = initial.contract(phase)["spec"]["authorization"]
     assert len(auth["objectNames"]) == 2 and not auth["allowClusterScoped"]
-    assert auth["forceConflictObjects"] == ([] if phase == p.INGRESS else [p.EXISTING[phase][0]])
+    assert auth["forceConflictObjects"] == []
     if phase != p.INGRESS:
         assert auth["fieldManager"] == p.manager(phase)
     live = p.policy(phase)
@@ -55,25 +55,74 @@ def test_release_boundary(phase):
 def test_migration_stops_before_stale_fields(monkeypatch, phase):
     current = {"uid": "u", "resourceVersion": "r"}
     monkeypatch.setattr(p, "preflight", lambda *args: current)
-    def server(args, raw):
-        assert "--dry-run=server" in args
-        item = json.loads(raw)
-        assert item["metadata"]["resourceVersion"] == "r"
+    source = p.policy({p.ONLINE: p.SEED, p.OFFLINE: p.ONLINE, p.RETIRE: p.INGRESS}[phase])
+    old = "specs" if phase == p.OFFLINE else "spec"
+    new = "specs" if phase == p.ONLINE else "spec"
+    calls = []
+    def server(args):
+        calls.append(args)
+        assert args[:4] == ["kubectl", "patch", "ciliumnetworkpolicy", source["metadata"]["name"]]
+        assert "--type=json" in args and "--force-conflicts" not in args
+        patch = json.loads(args[args.index("-p") + 1])
+        assert patch[:3] == [
+            {"op": "test", "path": "/metadata/uid", "value": "u"},
+            {"op": "test", "path": "/metadata/resourceVersion", "value": "r"},
+            {"op": "test", "path": "/" + old, "value": source[old]}]
+        assert patch[3:-1] == ([] if phase == p.RETIRE else [{"op": "remove", "path": "/" + old}])
         result = p.policy(phase)
+        assert patch[-1] == {"op": "replace" if phase == p.RETIRE else "add",
+                             "path": "/" + new, "value": result[new]}
         result["metadata"].update(current)
         return SimpleNamespace(stdout=json.dumps(result))
-    executor = SimpleNamespace(pilot_window="", pilot_source=current, pilot_policy_uid="u", command=server)
-    def request():
-        p.guard_patch(executor, phase, p.policy(phase), p.manager(phase), {p.EXISTING[phase][0]})
-    request()
+    executor = initial.Executor()
+    executor.initial_profile = phase
+    executor.pilot_window, executor.pilot_source, executor.pilot_policy_uid = "", current, "u"
+    executor.command = server
+    def request(dry=True, force=None):
+        doc = p.policy(phase)
+        executor.apply([doc], p.manager(phase), dry_run=dry, force_objects=force)
+        return doc
+    assert "uid" not in request()["metadata"]
+    assert "--dry-run=server" in calls[0]
+    assert request(False)["metadata"]["uid"] == "u"
+    assert len(calls) == 2 and "--dry-run=server" not in calls[1]
+    with pytest.raises(ValueError, match="scope"):
+        request(force={p.EXISTING[phase][0]})
     executor.pilot_policy_uid = "changed"
     with pytest.raises(ValueError, match="changed"):
         request()
     executor.pilot_policy_uid = "u"
-    executor.command = lambda args, raw: SimpleNamespace(stdout=json.dumps(
-        {**json.loads(raw), "spec": {"stale": True}}))
+    stale = p.policy(phase)
+    stale["metadata"].update(current)
+    stale[old] = source[old]
+    executor.command = lambda args: SimpleNamespace(stdout=json.dumps(stale))
     with pytest.raises(ValueError, match="exact"):
         request()
+
+
+def test_rollback_requires_both_original_and_latest_receipts(monkeypatch):
+    obj = p.policy(p.ONLINE)
+    release = "platform-root-" + p.SEED
+    obj["metadata"].update(uid=p.POLICY_UID, resourceVersion="r",
+        annotations={"delivery.re8ch.com/release-id": release, "delivery.re8ch.com/artifact-digest": "seed"},
+        managedFields=[{"manager": "re8ch-release/" + release}])
+    def get(executor, ns, kind, name, **kwargs):
+        if kind != "configmap":
+            return obj
+        phase = name.removeprefix("ssa-state-platform-root-")
+        digest = "seed" if phase == p.SEED else "current"
+        state = {"releaseId": "platform-root-" + phase, "clusterRef": "re8ch", "acceptedDigest": digest,
+                 "appliedDigest": digest, "objectRefs": [{"apiVersion": obj["apiVersion"], "kind": obj["kind"],
+                 "namespace": ns, "name": obj["metadata"]["name"], "uid": uids[phase]}]}
+        return {"data": {"accepted-state.json": json.dumps(state)}}
+    monkeypatch.setattr(p, "get", get)
+    uids = {p.SEED: p.POLICY_UID, p.ONLINE: p.POLICY_UID}
+    assert p.accepted(None, p.ONLINE, valid=False)["uid"] == p.POLICY_UID
+    for phase in uids:
+        uids[phase] = "drift"
+        with pytest.raises(ValueError, match="receipt"):
+            p.accepted(None, p.ONLINE, valid=False)
+        uids[phase] = p.POLICY_UID
 
 
 def test_rollback_can_restore_an_invalid_but_unchanged_source(monkeypatch):
@@ -81,7 +130,7 @@ def test_rollback_can_restore_an_invalid_but_unchanged_source(monkeypatch):
     monkeypatch.setattr(p, "halted", lambda executor: seen.append("halted"))
     monkeypatch.setattr(p, "accepted", lambda executor, phase, valid=True: seen.append((phase, valid)))
     for phase in (p.OFFLINE, p.RETIRE):
-        p.preflight(None, phase, f"audit://re8ch/service-backend/6101/{phase}-window")
+        p.preflight(None, phase, f"audit://re8ch/service-backend/6107/{phase}-window")
     assert seen == ["halted", (p.ONLINE, False), "halted", (p.OFFLINE, True), (p.INGRESS, False)]
 
 

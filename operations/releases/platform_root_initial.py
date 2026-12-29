@@ -291,7 +291,8 @@ EXACT_APPROVALS['initial-merchant-origins'] = 'issue://re8ch/service-backend/600
 EXACT_APPROVALS[MERCHANT_QUOTA] = 'issue://re8ch/service-backend/6003'
 EXACT_APPROVALS['initial-merchant-social'] = 'issue://re8ch/service-backend/6005'
 EXACT_APPROVALS['initial-merchant-relay'] = 'issue://re8ch/service-backend/6014'
-EXACT_APPROVALS.update(dict.fromkeys(pilot.PROFILES, 'issue://re8ch/service-backend/6101'))
+EXACT_APPROVALS[pilot.INGRESS] = 'issue://re8ch/service-backend/6101'
+EXACT_APPROVALS.update(dict.fromkeys(pilot.EXISTING, 'issue://re8ch/service-backend/6107'))
 EXACT_APPROVALS[DESKTOP_ACCESS] = 'issue://re8ch/service-backend/6076'
 EXACT_APPROVALS['initial-desktop-bindings'] = 'issue://re8ch/service-backend/6077'
 EXACT_APPROVALS['initial-merchant-metricool'] = 'issue://re8ch/service-backend/6042'
@@ -615,10 +616,11 @@ class Executor(SharedExecutor):
             guarded=[]
             for item in objects:
                 if object_identity(item)==target:
-                    item=json.loads(json.dumps(item))
                     if profile in pilot.EXISTING:
-                        pilot.guard_patch(self, profile, item, field_manager, force_objects)
-                    elif profile == CERT_ZONE:
+                        pilot.guard_patch(self, profile, item, field_manager, force_objects, dry_run=dry_run)
+                        continue
+                    item=json.loads(json.dumps(item))
+                    if profile == CERT_ZONE:
                         if item['spec'] != invocation_spec('eighti-invocation.re8ch.com'):
                             raise ValueError('unexpected invocation certificate destination')
                         item['metadata'].update(invocation_version(self))
@@ -1447,8 +1449,7 @@ def contract(profile):
     if profile in pilot.PROFILES:
         result['spec']['source']['path'] = 'operations/releases/merchant/pilot_release.py'
         if profile in pilot.EXISTING:
-            result['spec']['authorization'].update(fieldManager=pilot.manager(profile),
-                                                   forceConflictObjects=[pilot.EXISTING[profile][0]])
+            result['spec']['authorization']['fieldManager'] = pilot.manager(profile)
     if profile == VNC_NETWORK:
         result['spec']['authorization']['forceConflictObjects'] = sorted(VNC_IDENTITIES)
     if profile in SEED_PROFILES:
