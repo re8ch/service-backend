@@ -75,8 +75,10 @@ these bindings. Do not expose the raw App Server or OAuth callback as HTTP.
 
 Only after reviewing the private transport, selectively render
 `enable_identity=True` and verify effective policy, including additive tenant
-grants. Test exact DNS and HTTPS with SNI for PG Identity and Merchant Portal
-and denial of unrelated destinations. If public endpoints resolve to node
+grants. Test exact DNS and HTTPS with SNI for PG Identity, its hosted consent page
+at `auth.re8ch.com` and Merchant Portal
+and denial of unrelated destinations. Use the native PG Identity login.
+Optional external sign-in providers remain out of scope. If public endpoints resolve to node
 addresses, stop for a separate Pillars review. Model inference requires its
 own reviewed binding. Before accepting delivery, require a real owner OAuth
 round trip, tool discovery, a permitted Stagehand observation and a restart

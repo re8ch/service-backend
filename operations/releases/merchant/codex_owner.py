@@ -6,7 +6,7 @@ from .workspaces import NS, PORTAL, SA, resource
 SERVICE = "re8ch/merchant/codex-owner"
 NAMESPACE = "re8ch-merchant-owner"
 NAME = "catalog-" + sha256(SERVICE.encode()).hexdigest()[:24]
-HOSTS = ("db-rw.re8ch.com", "re8ch-merchant-portal.apps.re8ch.com")
+HOSTS = ("db-rw.re8ch.com", "auth.re8ch.com", "re8ch-merchant-portal.apps.re8ch.com")
 
 
 def render(*, enable_identity=False, enable_console=False):
