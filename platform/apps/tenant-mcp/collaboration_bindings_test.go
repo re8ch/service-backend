@@ -59,11 +59,27 @@ func TestCollaborationConnectOriginAlwaysUsesPublicEdge(t *testing.T) {
 }
 
 func TestCollaborationUserHubSSOIsDefaultAndDeviceRemainsAvailable(t *testing.T) {
+	t.Run("near expiry", func(t *testing.T) { testUserHubRefresh(t, 30) })
+	t.Run("idle past expiry", func(t *testing.T) { testUserHubRefresh(t, -300) })
+}
+func testUserHubRefresh(t *testing.T, remaining int64) {
 	s := testServer(t)
 	ctx := context.Background()
 	id := identity{Tenant: "re8ch", Subject: "owner"}
 
 	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/jmap/" && r.Header.Get("Authorization") == "Bearer auth-hub-access-renewed" {
+			var input struct {
+				Calls [][]json.RawMessage `json:"methodCalls"`
+			}
+			if json.NewDecoder(r.Body).Decode(&input) != nil || len(input.Calls) != 1 || len(input.Calls[0]) != 3 || string(input.Calls[0][0]) != `"Email/query"` {
+				t.Error("expected one authenticated mail query")
+				w.WriteHeader(400)
+				return
+			}
+			writeJSON(w, 200, map[string]any{"methodResponses": []any{[]any{"Email/query", map[string]any{"accountId": "account-1", "ids": []string{}}, "0"}}})
+			return
+		}
 		if r.URL.Path != "/jmap/session" || (r.Header.Get("Authorization") != "Bearer auth-hub-access" && r.Header.Get("Authorization") != "Bearer auth-hub-access-renewed") {
 			t.Errorf("unexpected provider request %s", r.URL.Path)
 			w.WriteHeader(http.StatusUnauthorized)
@@ -71,7 +87,8 @@ func TestCollaborationUserHubSSOIsDefaultAndDeviceRemainsAvailable(t *testing.T)
 		}
 		writeJSON(w, 200, map[string]any{
 			"capabilities": map[string]any{"urn:ietf:params:jmap:mail": map[string]any{}},
-			"accounts":     map[string]any{"account-1": map[string]any{"isPersonal": true}},
+			"apiUrl":       "/jmap/",
+			"accounts":     map[string]any{"account-1": map[string]any{"isPersonal": true, "accountCapabilities": map[string]any{collaborationMail: map[string]any{}}}},
 		})
 	}))
 	defer provider.Close()
@@ -179,14 +196,11 @@ func TestCollaborationUserHubSSOIsDefaultAndDeviceRemainsAvailable(t *testing.T)
 	if err != nil || material["accessToken"] != "auth-hub-access" || material["refreshToken"] != "auth-hub-refresh" || material["oauthState"] != "" || material["codeVerifier"] != "" {
 		t.Fatalf("incorrect broker material: %v %v", material, err)
 	}
-	// Enter the refresh window without racing second-granularity expiration
-	// against a loaded CI runner before resolveCollaboration starts.
-	if _, err := s.db.Exec(`UPDATE collaboration_connections SET expires=? WHERE ref=?`, time.Now().Unix()+30, ref); err != nil {
+	// Simulate the next query before or after access-token expiry.
+	if _, err := s.db.Exec(`UPDATE collaboration_connections SET expires=? WHERE ref=?`, time.Now().Unix()+remaining, ref); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.resolveCollaboration(ctx, id, ref); err != nil {
-		t.Fatalf("refresh failed: %v", err)
-	}
+	checkUserHubMailAliases(t, s, id, ref)
 	c, _ = s.collaborationConnection(ctx, id, ref)
 	_, material, err = collaborationSecret(ctx, id, c)
 	if err != nil || material["accessToken"] != "auth-hub-access-renewed" || material["refreshToken"] != "auth-hub-refresh-rotated" || c.State != "Ready" {
@@ -532,7 +546,7 @@ func TestCollaborationPublicToolPublication(t *testing.T) {
 		for _, tool := range result.Tools {
 			names[tool.Name] = tool
 		}
-		for _, name := range []string{"collaboration_connection", "mail_query", "mail_read", "calendar_query", "calendar_respond", "contacts_query", "files_list", "files_read"} {
+		for _, name := range []string{"collaboration_connection", "mail_query", "mail_read", "calendar_query", "calendar_respond", "contacts_query", "files_list", "files_read", "stalwart_mail_query", "stalwart_mail_read", "stalwart_calendar_query", "stalwart_contacts_query"} {
 			if (names[name] != nil) != (enabled == "true") {
 				t.Fatalf("incorrect publication of %s with enabled=%s", name, enabled)
 			}
@@ -564,5 +578,57 @@ func TestCollaborationCredentialNamespaceIsolation(t *testing.T) {
 				t.Fatalf("got %q, %v; want %q", got, err, want)
 			}
 		})
+	}
+}
+
+// Exercise both MCP names without an invocation issuer or a shadow service.
+func checkUserHubMailAliases(t *testing.T, s *server, id identity, ref string) {
+	t.Helper()
+	id.Role = "viewer"
+	control := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/capabilities" {
+			t.Errorf("unexpected path %s", r.URL.Path)
+			w.WriteHeader(404)
+			return
+		}
+		grant := map[string]any{"consumableRef": "collaboration.stalwart.v1", "roleRef": "viewer", "lifecycle": "Active", "canRequest": false}
+		writeJSON(w, 200, map[string]any{"tenantRef": id.Tenant, "grants": []any{grant}})
+	}))
+	defer control.Close()
+	t.Setenv("TENANT_CONTROL_URL", control.URL)
+	t.Setenv("TENANT_CLAIM_SERVICE_TOKEN", "fixture")
+	ms := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	ms.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
+			return next(context.WithValue(ctx, identityKey{}, id), method, request)
+		}
+	})
+	s.registerCollaborationTools(ms)
+	s.registerStalwartRelayTools(ms)
+	ctx := context.Background()
+	left, right := mcp.NewInMemoryTransports()
+	ss, err := ms.Connect(ctx, left, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ss.Close()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	session, err := client.Connect(ctx, right, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	for _, name := range []string{"stalwart_mail_query", "mail_query"} {
+		res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: map[string]any{"connectionRef": ref, "action": "search"}})
+		if err == nil && res.IsError {
+			t.Fatalf("%s: %s", name, res.Content[0].(*mcp.TextContent).Text)
+		}
+		if err != nil || res.StructuredContent == nil {
+			t.Fatalf("%s failed: %v %+v", name, err, res)
+		}
+		denied, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: map[string]any{"connectionRef": "collaboration://00000000000000000000000000000000"}})
+		if err != nil || !denied.IsError {
+			t.Fatalf("%s failed to reject unrelated binding: %v %+v", name, err, denied)
+		}
 	}
 }

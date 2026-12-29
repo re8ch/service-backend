@@ -1087,7 +1087,7 @@ func (s *server) resolveCollaborationAccess(ctx context.Context, id identity, re
 	if err != nil {
 		return collaborationDataAccess{}, "", err
 	}
-	if c.State != "Ready" || (c.ProviderCredentialRef == "" && c.Expires <= time.Now().Unix()) {
+	if c.State != "Ready" {
 		return collaborationDataAccess{}, "", errors.New("collaboration binding is revoked, expired or not ready")
 	}
 	var data map[string]string
@@ -1104,11 +1104,20 @@ func (s *server) resolveCollaborationAccess(ctx context.Context, id identity, re
 	if err != nil {
 		return collaborationDataAccess{}, "", err
 	}
+	// Ready OAuth connections can outlive the access token while the owner
+	// is idle. Only a successful refresh may supply a replacement bearer.
+	if c.ProviderCredentialRef == "" && bearer == "" && c.Expires <= time.Now().Unix() {
+		return collaborationDataAccess{}, "", errors.New("collaboration binding has expired")
+	}
 	if c.ProviderCredentialRef == "" && bearer != "" && c.Expires <= time.Now().Unix()+60 {
 		c, err = s.refreshCollaboration(ctx, id, c)
 		if err != nil {
 			return collaborationDataAccess{}, "", err
 		}
+		if c.State != "Ready" || c.Expires <= time.Now().Unix() {
+			return collaborationDataAccess{}, "", errors.New("collaboration refresh did not return a ready binding")
+		}
+		expiresAt = time.Unix(c.Expires, 0)
 		_, data, err = collaborationSecret(ctx, id, c)
 		if err != nil {
 			return collaborationDataAccess{}, "", err
