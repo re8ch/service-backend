@@ -112,6 +112,84 @@ func TestAdministrativeProviderAdoptionDerivesOwnerAndBindsActor(t *testing.T) {
 	if err != nil || c.Subject != owner {
 		t.Fatal("administrator replaced mailbox owner")
 	}
+	t.Run("new key recovers exact binding without rotating it", func(t *testing.T) {
+		retry := input
+		retry.IdempotencyKey = "different-request-key"
+		retry.Scopes = []string{"mail.send", "mail.read"}
+		reused, err := s.adoptPlatformCollaboration(ctx, retry)
+		if err != nil || reused["connectionRef"] != c.Ref || reused["expiresAt"] != c.Expires {
+			t.Fatalf("existing binding not recovered: %v", err)
+		}
+		var count int
+		if err := s.db.QueryRow("SELECT count(*) FROM collaboration_connections").Scan(&count); err != nil || count != 1 {
+			t.Fatalf("unexpected row count %d: %v", count, err)
+		}
+		check, err := s.collaborationConnection(ctx, identity{Tenant: c.Tenant, Subject: c.Subject}, c.Ref)
+		if err != nil || check != c {
+			t.Fatal("existing binding was changed")
+		}
+	})
+	for name, mutation := range map[string]string{
+		"wrong owner":      "subject='unrelated'",
+		"wrong account":    "account_id='different'",
+		"wrong credential": "provider_credential_ref='different'",
+		"broader scopes":   `scopes='["mail.read","mail.send","calendar.read"]'`,
+		"narrower scopes":  `scopes='["mail.read"]'`,
+		"expired":          "expires=1",
+		"stale":            "state='ReauthorizationRequired'",
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := testServer(t)
+			if _, err := db.adoptPlatformCollaboration(ctx, input); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.db.Exec("UPDATE collaboration_connections SET " + mutation); err != nil {
+				t.Fatal(err)
+			}
+			before, err := db.collaborationConnectionByRef(ctx, c.Ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range []string{input.IdempotencyKey, "different-request-key"} {
+				retry := input
+				retry.IdempotencyKey = key
+				if out, err := db.adoptPlatformCollaboration(ctx, retry); out != nil || err == nil || err.Error() != "collaboration binding conflict" {
+					t.Fatalf("expected redacted conflict, got %v", err)
+				}
+			}
+			after, err := db.collaborationConnectionByRef(ctx, c.Ref)
+			if err != nil || before != after {
+				t.Fatal("conflicting binding was changed")
+			}
+		})
+	}
+	t.Run("revoked key cannot select a different active row", func(t *testing.T) {
+		db := testServer(t)
+		if _, err := db.adoptPlatformCollaboration(ctx, input); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.db.Exec("UPDATE collaboration_connections SET state='Revoked'"); err != nil {
+			t.Fatal(err)
+		}
+		retry := input
+		retry.IdempotencyKey = "different-request-key"
+		if _, err := db.adoptPlatformCollaboration(ctx, retry); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := db.adoptPlatformCollaboration(ctx, input); out != nil || err == nil {
+			t.Fatal("revoked key reused another row")
+		}
+	})
+	t.Run("database failure is distinct and redacted", func(t *testing.T) {
+		db := testServer(t)
+		if _, err := db.db.Exec(`CREATE TRIGGER fail_binding BEFORE INSERT ON collaboration_connections
+			BEGIN SELECT RAISE(ABORT, 'sensitive database diagnostic'); END`); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := db.adoptPlatformCollaboration(ctx, input); out != nil || err == nil || err.Error() != "collaboration adoption storage write failed" {
+			t.Fatalf("expected sanitized storage error, got %v", err)
+		}
+	})
 	for _, bad := range []identity{{Tenant: "re8ch", Subject: owner}, {Tenant: "admin", Subject: "service", PlatformAdmin: true, Service: true}} {
 		if _, err = s.adoptPlatformCollaboration(context.WithValue(context.Background(), identityKey{}, bad), input); err == nil {
 			t.Fatal("non-human-admin adoption allowed")
