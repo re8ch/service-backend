@@ -198,3 +198,96 @@ def test_actual_api_applied_checkpoint_finalizes_without_object_replay(monkeypat
         assert not writes
     finally:
         e.command(['kubectl','delete','namespace',ns,'--wait=false'])
+
+
+def test_tenant_schema_finalization_only_writes_checkpoint(tmp_path, monkeypatch):
+    import operation_materialize
+
+    cap = initial.tenant_limit
+    profile = cap.SCHEMA
+    artifact = tmp_path / "artifact"
+    initial.compile_profile(profile, artifact)
+    plan = {"profile": profile, "planHash": cap.SCHEMA_PLAN,
+            "existingObjects": [{"object": cap.CRD, "uid": cap.CRD_UID}],
+            "inventory": [object_identity(obj) for obj in initial.objects(profile)]}
+    args = (profile, "sha256:" + "a"*64, "a"*40, "1", initial.EXACT_APPROVALS[profile],
+            "audit://re8ch/service-backend/6113/" + profile, artifact)
+    monkeypatch.setattr(operation_materialize.uuid, "uuid4", lambda: cap.SCHEMA_OPERATION)
+    monkeypatch.setattr(initial, "STATE_ROOT", tmp_path)
+    monkeypatch.setattr(initial, "verified_source", lambda *_: None)
+    monkeypatch.setattr(initial, "prepare", lambda *a, **kw: plan)
+    crd = cap.desired(cap.SCHEMA)
+    crd["metadata"]["resourceVersion"] = "52"
+    crd["status"] = {"conditions": [{"type": c, "status": "True"} for c in ("NamesAccepted", "Established")]}
+    schema = crd["spec"]["versions"][0]["schema"]["openAPIV3Schema"]
+    schema["required"] = ["spec"]
+    before = cap.desired(cap.REVERT)
+    before["spec"]["versions"][0]["schema"]["openAPIV3Schema"]["required"] = ["spec"]
+    monkeypatch.setattr(cap, "SCHEMA_BASE", cap.fingerprint(before["spec"]))
+    writes = []
+    cm = {}
+
+    class Fake(initial.Executor):
+        limit_uid = cap.CRD_UID
+
+        def command(self, argv, stdin=None, timeout=60):
+            if argv[1] == "get":
+                result = crd if argv[2] == "CustomResourceDefinition" else cm
+                if not result:
+                    assert "--ignore-not-found" in argv
+                    return SimpleNamespace(stdout="")
+            elif argv[1] == "apply":
+                result = json.loads(stdin)
+                assert result["kind"] == "ConfigMap"
+                result["metadata"].update(uid=cap.SCHEMA_STATE_UID, resourceVersion="2")
+                if "--dry-run=server" not in argv:
+                    cm.update(result)
+                    writes.append("create")
+            else:
+                assert argv[1:4] == ["patch", "configmap", "ssa-state-platform-root-initial-tenant-schema"]
+                patch = json.loads(Path(argv[-1]).read_text())
+                for field in ("uid", "resourceVersion"):
+                    assert patch["metadata"][field] == cm["metadata"][field]
+                assert set(patch["data"]) == {"accepted-state.json", "last-result.json", "initial-existing-objects.json"}
+                cm.update(data=patch["data"])
+                writes.append("checkpoint")
+                result = cm
+            return SimpleNamespace(stdout=json.dumps(result), returncode=0)
+
+    executor = Fake()
+    with monkeypatch.context() as m:
+        m.setattr(cap, "patch", lambda *_: None)
+        def interrupted(*_):
+            raise RuntimeError("interrupted")
+        m.setattr(initial, "readback", interrupted)
+        with pytest.raises(RuntimeError, match="interrupted"):
+            initial.execute(*args, plan["planHash"], executor=executor)
+    assert writes == ["create"]
+    writes.clear()
+
+    def finalize(key=None):
+        return initial.finalization(*args, "b"*40, key, executor=executor)
+
+    with pytest.raises(ValueError, match="reviewed applied"):
+        finalize()
+    monkeypatch.setattr(cap, "SCHEMA_EVIDENCE", {
+        path: cap.hashlib.sha256((tmp_path / profile / path).read_bytes()).hexdigest()
+        for path in cap.SCHEMA_EVIDENCE})
+    for obj, key, value, reason in [
+        (schema, "required", [], "complete reviewed spec"),
+        (crd["status"], "conditions", [], "not established"),
+        (cm, "data", {"unrelated": "data"}, "checkpoint"),
+        (cm["metadata"], "uid", "replaced", "replaced"),
+    ]:
+        with monkeypatch.context() as m:
+            m.setitem(obj, key, value)
+            with pytest.raises(ValueError, match=reason):
+                finalize()
+    recovery = finalize()
+    with pytest.raises(ValueError, match="plan hash"):
+        finalize("wrong")
+    assert not writes
+    assert finalize(recovery["planHash"])["outcome"] == "finalized"
+    assert json.loads(cm["data"]["initial-existing-objects.json"]) == {cap.CRD: cap.CRD_UID}
+    assert finalize(finalize()["planHash"])["alreadyPersisted"]
+    assert writes == ["checkpoint"]
