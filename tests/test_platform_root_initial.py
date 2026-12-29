@@ -1618,3 +1618,23 @@ def test_direct_relay_is_a_single_port_pair_for_only_direct_workspaces():
                                "ingress": [{"fromEndpoints": [clients], "toPorts": ports}]}
     for deny in web["egressDeny"]:
         assert {p["port"] for group in deny["toPorts"] for p in group["ports"]} == {"80", "443"}
+
+
+def test_meta_wed2c_only_allows_exact_resolver_name_and_tls():
+    profile = 'initial-meta-wed2c'
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/6128'
+    policy, state = initial.objects(profile)
+    assert initial.object_identity(policy) == 'cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-meta-a-wed2c'
+    assert state['metadata']['namespace'] == 're8ch-merchant'
+    web = initial.objects('initial-merchant-web')[0]['spec']
+    dns = copy.deepcopy(web['egress'][0])
+    host = 'business.wed2c.com'
+    dns['toPorts'][0]['rules']['dns'] = [{'matchName': host}]
+    ports = [{'port': '443', 'protocol': 'TCP'}]
+    assert policy['spec'] == {
+        'endpointSelector': {'matchLabels': {'k8s:app': 'merchant-workspace', 'k8s:platform': 'meta',
+                             'k8s:account': 'a', 'k8s:io.cilium.k8s.policy.serviceaccount': 'default'}},
+        'egress': [dns, {'toFQDNs': [{'matchName': host}],
+                         'toPorts': [{'ports': ports, 'serverNames': [host]}]}],
+        'egressDeny': [{**deny, 'toPorts': [{'ports': ports}]} for deny in web['egressDeny']]}

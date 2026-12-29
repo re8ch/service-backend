@@ -107,7 +107,7 @@ VNC_IDENTITIES = {
     'cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-pilot-vnc': '70c260b3-dcae-452e-a7b5-9b81289f2861',
     'core/ConfigMap/re8ch-merchant/ssa-state-platform-root-initial-vnc-network': '6099191b-dbec-4ab8-9ad8-b6f87b407b1e',
 }
-CREATE_ONLY_PROFILES = {'initial-vnc-access', pilot.INGRESS} | (set(kubevirt.PROFILES) - {kubevirt.PLACEMENT}) | {DESKTOP_ACCESS, 'initial-desktop-bindings', 'initial-direct-relay','initial-merchant-web','initial-merchant-metricool', 'initial-merchant-relay', 'initial-merchant-social', 'initial-merchant-origins', 'initial-merchant-assets', 'initial-merchant-signin', 'initial-merchant-workspaces', 'initial-merchant-identity-egress', MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+CREATE_ONLY_PROFILES = {'initial-vnc-access', pilot.INGRESS} | (set(kubevirt.PROFILES) - {kubevirt.PLACEMENT}) | {DESKTOP_ACCESS, 'initial-desktop-bindings', 'initial-direct-relay','initial-meta-wed2c','initial-merchant-web','initial-merchant-metricool', 'initial-merchant-relay', 'initial-merchant-social', 'initial-merchant-origins', 'initial-merchant-assets', 'initial-merchant-signin', 'initial-merchant-workspaces', 'initial-merchant-identity-egress', MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 SEED_PROFILES = CREATE_ONLY_PROFILES | {kubevirt.PLACEMENT}
 PROFILES = {
     **kubevirt.PROFILES,
@@ -182,6 +182,7 @@ PROFILES = {
     **VNC_PROFILES,
     **pilot.PROFILES, **tenant_limit.PROFILES,
     'initial-direct-relay': ('merchant-direct-relay.yaml', 're8ch-merchant'),
+    'initial-meta-wed2c': ('merchant-meta-a-wed2c.yaml', 're8ch-merchant'),
     'initial-merchant-web': ('merchant-direct-web.yaml', 're8ch-merchant'),
     'initial-merchant-metricool': ('merchant-metricool.yaml', 're8ch-merchant'),
     MERCHANT_CLOUD: ('merchant-cloud.yaml', 're8ch-default'),
@@ -299,6 +300,7 @@ EXACT_APPROVALS.update(dict.fromkeys(pilot.EXISTING, 'issue://re8ch/service-back
 EXACT_APPROVALS[DESKTOP_ACCESS] = 'issue://re8ch/service-backend/6076'
 EXACT_APPROVALS['initial-desktop-bindings'] = 'issue://re8ch/service-backend/6077'
 EXACT_APPROVALS['initial-direct-relay'] = 'issue://re8ch/service-backend/6125'
+EXACT_APPROVALS['initial-meta-wed2c'] = 'issue://re8ch/service-backend/6128'
 EXACT_APPROVALS['initial-merchant-web'] = 'issue://re8ch/service-backend/6121'
 EXACT_APPROVALS['initial-merchant-metricool'] = 'issue://re8ch/service-backend/6042'
 EXACT_APPROVALS[MERCHANT_CLOUD] = 'issue://re8ch/service-backend/5969'
@@ -1100,6 +1102,10 @@ def objects(profile):
             raise ValueError('direct merchant relay policy pair changed')
         expected = {'cilium.io/CiliumNetworkPolicy/re8ch-merchant/' + name
                     for name in ('merchant-direct-relay', 'merchant-relay-direct')}
+    elif profile == 'initial-meta-wed2c':
+        if digest(canonical(docs)) != 'sha256:4e4e8f982172febfda161586c5fcb70ded218b756864427a0d149293388b612b':
+            raise ValueError('Meta A WED2C policy changed')
+        expected = {'cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-meta-a-wed2c'}
     elif profile == 'initial-merchant-web':
         if digest(canonical(docs)) != 'sha256:fb9d4534cdacd67563a4ab3217b60a9f2e08265a6e502aff92e86ed573d8e322':
             raise ValueError('direct merchant web policy changed')
@@ -1866,6 +1872,8 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     target=owner_target(executor)
     if profile == 'initial-direct-relay' and ownership_ref != 'audit://re8ch/service-backend/6125/merchant-direct-relay':
         raise ValueError('direct merchant relay requires its own ownership window')
+    if profile == 'initial-meta-wed2c' and ownership_ref != 'audit://re8ch/service-backend/6128/merchant-meta-a-wed2c':
+        raise ValueError('Meta A WED2C requires its own ownership window')
     if profile == 'initial-merchant-web' and ownership_ref != 'audit://re8ch/service-backend/6121/merchant-direct-web':
         raise ValueError('direct merchant policy requires its own ownership window')
     if profile in pilot.PROFILES:
@@ -2178,7 +2186,7 @@ def readback(executor, profile, expected_uids=None, *, reader_successor=False, p
                 raise ValueError('KubeVirt namespace has a tenant owner')
         if profile in tenant_limit.PROFILES and desired['kind'] != 'ConfigMap':
             tenant_limit.verify(live, profile, tenant_limit.LIMITS[profile][1])
-        if profile in {'initial-merchant-web', 'initial-direct-relay'} and kind == 'CiliumNetworkPolicy':
+        if profile in {'initial-meta-wed2c', 'initial-merchant-web', 'initial-direct-relay'} and kind == 'CiliumNetworkPolicy':
             if live.get('spec') != desired['spec'] or live.get('specs') or live['metadata'].get('deletionTimestamp'):
                 raise ValueError('direct merchant web policy readback changed')
         if profile in pilot.PROFILES and kind == 'CiliumNetworkPolicy':
