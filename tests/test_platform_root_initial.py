@@ -1597,3 +1597,24 @@ def test_merchant_direct_public_web_policy():
         assert any(ipaddress.ip_address(address) in net for net in denied)
     for address in ("1.1.1.1", "8.8.8.8", "223.5.5.5"):
         assert not any(ipaddress.ip_address(address) in net for net in denied)
+
+
+def test_direct_relay_is_a_single_port_pair_for_only_direct_workspaces():
+    profile = "initial-direct-relay"
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert initial.EXACT_APPROVALS[profile] == "issue://re8ch/service-backend/6125"
+    outbound, inbound, state = initial.objects(profile)
+    assert [obj["metadata"]["name"] for obj in (outbound, inbound, state)] == [
+        "merchant-direct-relay", "merchant-relay-direct", "ssa-state-platform-root-initial-direct-relay"]
+    assert all(obj["metadata"]["namespace"] == "re8ch-merchant" for obj in (outbound, inbound, state))
+    web = initial.objects("initial-merchant-web")[0]["spec"]
+    clients = web["endpointSelector"]
+    relay = {"matchLabels": {"k8s:app": "merchant-relay",
+                             "k8s:io.cilium.k8s.policy.serviceaccount": "default"}}
+    ports = [{"ports": [{"port": "18082", "protocol": "TCP"}]}]
+    assert outbound["spec"] == {"endpointSelector": clients,
+                                "egress": [{"toEndpoints": [relay], "toPorts": ports}]}
+    assert inbound["spec"] == {"endpointSelector": relay,
+                               "ingress": [{"fromEndpoints": [clients], "toPorts": ports}]}
+    for deny in web["egressDeny"]:
+        assert {p["port"] for group in deny["toPorts"] for p in group["ports"]} == {"80", "443"}

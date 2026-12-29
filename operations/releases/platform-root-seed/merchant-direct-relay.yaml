@@ -1,0 +1,79 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-merchant
+  name: merchant-direct-relay
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-workspace
+      k8s:account: a
+      k8s:io.cilium.k8s.policy.serviceaccount: default
+    matchExpressions:
+    - key: k8s:platform
+      operator: In
+      values:
+      - admitad
+      - amazon
+      - channable
+      - cj
+      - ebay
+      - eprolo
+      - hypersku
+      - jd
+      - litcommerce
+      - sourcinbox
+      - taobao
+      - wed2c
+      - wiio
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:app: merchant-relay
+        k8s:io.cilium.k8s.policy.serviceaccount: default
+    toPorts:
+    - ports:
+      - port: '18082'
+        protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-merchant
+  name: merchant-relay-direct
+  labels:
+    tenancy.re8ch.com/tenant: re8ch
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-relay
+      k8s:io.cilium.k8s.policy.serviceaccount: default
+  ingress:
+  - fromEndpoints:
+    - matchLabels:
+        k8s:app: merchant-workspace
+        k8s:account: a
+        k8s:io.cilium.k8s.policy.serviceaccount: default
+      matchExpressions:
+      - key: k8s:platform
+        operator: In
+        values:
+        - admitad
+        - amazon
+        - channable
+        - cj
+        - ebay
+        - eprolo
+        - hypersku
+        - jd
+        - litcommerce
+        - sourcinbox
+        - taobao
+        - wed2c
+        - wiio
+    toPorts:
+    - ports:
+      - port: '18082'
+        protocol: TCP
