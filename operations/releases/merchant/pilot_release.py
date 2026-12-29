@@ -58,26 +58,37 @@ def get(executor, ns, kind, name, *, fields=False):
     return json.loads(executor.command(args + (["--show-managed-fields"] if fields else [])).stdout)
 
 
+def receipt(executor, phase, ns, name, uid):
+    release = "platform-root-" + phase
+    state = json.loads(get(executor, ns, "configmap", "ssa-state-" + release)["data"]["accepted-state.json"])
+    refs = [r.get("uid") for r in state["objectRefs"] if r.get("kind") == "CiliumNetworkPolicy"
+            and r.get("name") == name and r.get("namespace") == ns and r.get("apiVersion") == "cilium.io/v2"]
+    digest = state["acceptedDigest"]
+    if (refs != [uid] or not digest or state["appliedDigest"] != digest or state["releaseId"] != release
+            or state["clusterRef"] != "re8ch" or state.get("blocked") or state.get("suspended")):
+        raise ValueError("pilot policy receipt drift")
+    return digest
+
+
 def accepted(executor, phase, *, valid=True):
     expected = policy(phase)
     ns, name = (expected["metadata"][k] for k in ("namespace", "name"))
     obj = get(executor, ns, "ciliumnetworkpolicy", name, fields=True)
     exact(obj, expected, valid=valid)
     meta = obj["metadata"]
-    release = "platform-root-" + phase
-    state = json.loads(get(executor, ns, "configmap", "ssa-state-" + release)["data"]["accepted-state.json"])
-    refs = [r.get("uid") for r in state["objectRefs"] if r.get("kind") == "CiliumNetworkPolicy"
-            and r.get("name") == name and r.get("namespace") == ns and r.get("apiVersion") == "cilium.io/v2"]
-    digest = state["acceptedDigest"]
-    owner = "re8ch-release/platform-root-" + (SEED if ns == network.DESKTOP else INGRESS)
+    # Policy transitions leave ownership with the seed. Require both its
+    # original receipt and the current phase receipt for this exact UID.
+    seed = SEED if ns == network.DESKTOP else INGRESS
+    release = "platform-root-" + seed
+    digest = receipt(executor, seed, ns, name, meta["uid"])
+    if phase != seed:
+        receipt(executor, phase, ns, name, meta["uid"])
     fields = [f for f in meta["managedFields"] if not f.get("subresource")]
-    if (not fields or any(f["manager"] != owner for f in fields)
-            or refs != [meta["uid"]] or (ns == network.DESKTOP and meta["uid"] != POLICY_UID)
-            or not digest or state["appliedDigest"] != digest or state["releaseId"] != release
-            or state["clusterRef"] != "re8ch" or state.get("blocked") or state.get("suspended")
+    if (not fields or any(f["manager"] != "re8ch-release/" + release for f in fields)
+            or (ns == network.DESKTOP and meta["uid"] != POLICY_UID)
             or meta["annotations"]["delivery.re8ch.com/release-id"] != release
             or meta["annotations"]["delivery.re8ch.com/artifact-digest"] != digest):
-        raise ValueError("pilot policy ownership or receipt drift")
+        raise ValueError("pilot policy ownership drift")
     return {k: meta[k] for k in ("uid", "resourceVersion")}
 
 
@@ -124,7 +135,8 @@ def relay(executor):
 
 
 def preflight(executor, profile, window):
-    if window != "audit://re8ch/service-backend/6101/" + profile + "-window":
+    issue = 6101 if profile == INGRESS else 6107
+    if window != f"audit://re8ch/service-backend/{issue}/{profile}-window":
         raise ValueError("pilot network window mismatch")
     if profile == INGRESS:
         return accepted(executor, SEED)
@@ -151,26 +163,34 @@ def manager(profile):
     return "re8ch-release/platform-root-" + (INGRESS if profile == RETIRE else SEED)
 
 
-def guard_patch(executor, profile, item, field_manager, force_objects):
+def guard_patch(executor, profile, item, field_manager, force_objects, *, dry_run):
     expected = policy(profile)
-    if (field_manager != manager(profile) or set(force_objects or ()) != {EXISTING[profile][0]}
-            or any(item.get(k) != expected.get(k) for k in ("spec", "specs"))):
+    meta = expected["metadata"]
+    if (field_manager != manager(profile) or force_objects
+            or any(item.get(k) != expected.get(k) for k in ("apiVersion", "kind", "spec", "specs"))
+            or any(item["metadata"].get(k) != v for k, v in meta.items())):
         raise ValueError("pilot network migration scope mismatch")
     current = preflight(executor, profile, executor.pilot_window)
     if current != executor.pilot_source or current["uid"] != executor.pilot_policy_uid:
         raise ValueError("pilot network source changed after preview")
-    item["metadata"].update(current)
-    # Explicitly clear the previous representation. Prove the API server
-    # removed it before allowing the shared executor to commit the patch.
-    if profile == ONLINE:
-        item["spec"] = None
-    elif profile == OFFLINE:
-        item["specs"] = None
-    elif profile == RETIRE:
-        item["spec"]["ingress"] = None
-    preview = executor.command(["kubectl", "apply", "--server-side", "--field-manager=" + field_manager,
-                                "--force-conflicts", "--dry-run=server", "-f", "-", "-o", "json"], json.dumps(item))
-    observed = json.loads(preview.stdout)
+    # SSA omission cannot clear fields created by the seed's Update manager.
+    # Swap representations in a single conditional request, never deleting the policy.
+    source = policy({ONLINE: SEED, OFFLINE: ONLINE, RETIRE: INGRESS}[profile])
+    old = "specs" if profile == OFFLINE else "spec"
+    new = "specs" if profile == ONLINE else "spec"
+    patch = [{"op": "test", "path": "/metadata/uid", "value": current["uid"]},
+             {"op": "test", "path": "/metadata/resourceVersion", "value": current["resourceVersion"]},
+             {"op": "test", "path": "/" + old, "value": source[old]}]
+    if old != new:
+        patch.append({"op": "remove", "path": "/" + old})
+    patch.append({"op": "replace" if old == new else "add", "path": "/" + new, "value": expected[new]})
+    args = ["kubectl", "patch", "ciliumnetworkpolicy", meta["name"], "-n", meta["namespace"],
+            "--type=json", "--field-manager=" + field_manager, "-p", json.dumps(patch), "-o", "json"]
+    if dry_run:
+        args.append("--dry-run=server")
+    observed = json.loads(executor.command(args).stdout)
     exact(observed, expected, valid=False)
     if observed["metadata"]["uid"] != current["uid"]:
-        raise ValueError("pilot policy changed during server preview")
+        raise ValueError("pilot policy changed during transition")
+    if not dry_run:
+        item["metadata"]["uid"] = current["uid"]
