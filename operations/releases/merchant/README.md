@@ -39,7 +39,7 @@ storage, the per-account network policy and a signed-in Agent call.
 Before activation, require all of the following.
 
 - Verify exclusive issuer control of the two launcher labels, the relay selector and Service endpoints. Check effective Cilium policies for additive grants. Reject overlapping permissions or missing label propagation.
-- Verify the approved relay digest and ClusterIP port 18086 enforce an exact Google HTTPS CONNECT allowlist. Test denied destinations including private addresses, unrelated sites and the existing platform proxy ports.
+- Use `relay.render(image, chrome_pilot=True)` only after verifying the approved relay digest supports `MERCHANT_CHROME_PILOT=agent001`. Verify the listener and ClusterIP port 18086 enforce an exact Google HTTPS CONNECT allowlist. Test denied destinations including private addresses, unrelated sites and the existing platform proxy ports.
 - Bind the reviewed policy UID and exact rules in the Catalog executor, including rollback support. Require one pod masquerade NIC and no secondary networks. Prepare guest DHCP, cluster DNS and Chrome proxy settings. Keep the NIC detached during policy delivery.
 - Render with explicit `enable=True` from the unmodified seed. Use reviewed bounded SSA to install relay ingress first, then replace the isolation object's `spec` with `specs` under its existing owner. Stop on ownership drift, stale fields or failed policy validation. Verify namespace ingress denial, denial for unmatched launchers, exact relay DNS and port, and denied direct egress before enabling the guest. Repeat with the real guest before sign-in.
 

@@ -52,3 +52,19 @@ class PilotNetwork(unittest.TestCase):
         self.assertEqual(relay["spec"], {"endpointSelector": {"matchLabels": {"k8s:app": "merchant-relay"}},
             "ingress": [{"fromEndpoints": [{"matchLabels": {ns: "re8ch-desktop", **labels}}],
                          "toPorts": ports}]})
+
+    def test_relay_flag_and_service_are_paired(self):
+        from .relay import render as relay
+        image = "ghcr.io/8iops/merchant-relay@sha256:" + "a" * 64
+        default = relay(image)
+        for value in ("false", 1, None):
+            with self.assertRaises(ValueError):
+                relay(image, chrome_pilot=value)
+        service, deployment = relay(image, chrome_pilot=True)
+        self.assertEqual(service["spec"]["type"], "ClusterIP")
+        self.assertEqual(service["spec"]["ports"].pop(), {
+            "name": "chrome-a", "port": 18086, "targetPort": 18086})
+        container = deployment["spec"]["template"]["spec"]["containers"][0]
+        self.assertEqual(container.pop("env"), [{"name": "MERCHANT_CHROME_PILOT", "value": "agent001"}])
+        self.assertEqual((service, deployment), default)
+        self.assertEqual(relay(image), default)
