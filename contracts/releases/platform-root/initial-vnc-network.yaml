@@ -9,7 +9,7 @@ spec:
     namespace: re8ch-merchant
   source:
     renderer: kustomize
-    revision: sha256:8cbf9726d8739dc0c53e23eeb17f7e87bd1845fb15775d5914c49608027b813b
+    revision: sha256:e030ff5fd29e2826664b0e4a10c7eba85916c09ff0ec1d899188847a4973635d
     repository: re8ch/service-backend
     path: operations/releases/platform-root-seed/vnc-network.yaml
   provenance:
@@ -30,7 +30,9 @@ spec:
     - ssa-state-platform-root-initial-vnc-network
     allowClusterScoped: false
     requireExisting: false
-    forceConflictObjects: []
+    forceConflictObjects:
+    - cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-pilot-vnc
+    - core/ConfigMap/re8ch-merchant/ssa-state-platform-root-initial-vnc-network
   inventory:
     digest: sha256:0c1255e9c6ef4438768b186c9397600c420bfa232aaf42fd2521a278718604a5
   lifecycle:

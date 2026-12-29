@@ -1,3 +1,5 @@
+import json
+from types import SimpleNamespace
 import sys
 from pathlib import Path
 
@@ -11,8 +13,9 @@ import platform_root_initial as initial
 def test_vnc_authority():
     network, access = "initial-vnc-network", "initial-vnc-access"
     for profile in (network, access):
-        assert profile in initial.CREATE_ONLY_PROFILES
-        assert initial.EXACT_APPROVALS[profile] == "issue://re8ch/service-backend/6080"
+        assert (profile in initial.CREATE_ONLY_PROFILES) == (profile == access)
+        issue = 6090 if profile == network else 6080
+        assert initial.EXACT_APPROVALS[profile] == f"issue://re8ch/service-backend/{issue}"
         with pytest.raises(ValueError, match="window"):
             initial.vnc_preflight(None, profile, "audit://another-owner")
     docs = {d["kind"]: d for p in (network, access) for d in initial.objects(p)}
@@ -24,7 +27,7 @@ def test_vnc_authority():
     policy = docs["CiliumNetworkPolicy"]["spec"]
     assert policy["endpointSelector"]["matchLabels"]["k8s:merchant.re8ch.com/vnc-pilot"] == "agent001"
     assert policy["egress"] == [{"toEntities": ["kube-apiserver"], "toPorts": [
-        {"ports": [{"port": "6443", "protocol": "TCP"}], "serverNames": ["kubernetes.default.svc"]}]}]
+        {"ports": [{"port": "6443", "protocol": "TCP"}]}]}]
 
 
 def test_vnc_projection():
@@ -51,3 +54,24 @@ def test_vnc_projection():
     pod["containers"].append(portal)
     with pytest.raises(ValueError):
         render(deployment, image)
+
+
+def test_vnc_revision_readback():
+    profile = initial.VNC_NETWORK
+    auth = initial.contract(profile)["spec"]["authorization"]
+    assert auth["forceConflictObjects"] == sorted(initial.VNC_IDENTITIES)
+    assert not auth["allowClusterScoped"]
+    docs = initial.objects(profile)
+    for doc in docs:
+        doc["metadata"]["uid"] = initial.VNC_IDENTITIES[initial.object_identity(doc)]
+    def get(args):
+        assert args[:2] == ["kubectl", "get"]
+        return SimpleNamespace(stdout=json.dumps(next(d for d in docs if d["kind"] == args[2])))
+    executor = SimpleNamespace(command=get)
+    assert len(initial.readback(executor, profile, initial.VNC_IDENTITIES)) == 2
+    policy = next(d for d in docs if d["kind"] == "CiliumNetworkPolicy")
+    with pytest.raises(ValueError, match="manager or identity"):
+        initial.vnc_version(executor, policy)
+    policy["spec"]["egress"][0]["toPorts"][0]["serverNames"] = ["kubernetes.default.svc"]
+    with pytest.raises(ValueError, match="isolation"):
+        initial.readback(executor, profile, initial.VNC_IDENTITIES)
