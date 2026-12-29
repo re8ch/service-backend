@@ -1535,6 +1535,16 @@ def test_tenant_limit_guarded_transition(profile, monkeypatch):
         with pytest.raises(ValueError):
             cap.source(executor, profile, window)
         receipt["blocked"] = False
+    if profile != cap.SCHEMA:
+        root = schema["spec"]["versions"][0]["schema"]["openAPIV3Schema"]
+        with monkeypatch.context() as patch:
+            patch.delitem(root, "x-kubernetes-validations")
+            with pytest.raises(ValueError, match="other tenant limits"):
+                cap.source(executor, profile, window)
+    if profile in (cap.UNDO, cap.REVERT):
+        removed = rows.pop(1)
+        assert cap.source(executor, profile, window) == executor.limit_source
+        rows.append(removed)
     rows.append({"spec": dict(rows[0]["spec"], namespaceName="re8ch-merchant-owner")})
     with pytest.raises(ValueError):
         cap.patch(executor, profile, item, manager, set(), False)
