@@ -100,7 +100,13 @@ VNC_PROFILES = {
     'initial-vnc-network': ('vnc-network.yaml', 're8ch-merchant'),
     'initial-vnc-access': ('vnc-access.yaml', 're8ch-desktop'),
 }
-CREATE_ONLY_PROFILES = set(VNC_PROFILES) | (set(kubevirt.PROFILES) - {kubevirt.PLACEMENT}) | {DESKTOP_ACCESS, 'initial-desktop-bindings', 'initial-merchant-metricool', 'initial-merchant-relay', 'initial-merchant-social', 'initial-merchant-origins', 'initial-merchant-assets', 'initial-merchant-signin', 'initial-merchant-workspaces', 'initial-merchant-identity-egress', MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+VNC_NETWORK = 'initial-vnc-network'
+VNC_PREDECESSOR = 'sha256:0f038f63c651db1336805df9241f0c3dfbb87eb3b5dcfbca25d4431b7845612b'
+VNC_IDENTITIES = {
+    'cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-pilot-vnc': '70c260b3-dcae-452e-a7b5-9b81289f2861',
+    'core/ConfigMap/re8ch-merchant/ssa-state-platform-root-initial-vnc-network': '6099191b-dbec-4ab8-9ad8-b6f87b407b1e',
+}
+CREATE_ONLY_PROFILES = {'initial-vnc-access'} | (set(kubevirt.PROFILES) - {kubevirt.PLACEMENT}) | {DESKTOP_ACCESS, 'initial-desktop-bindings', 'initial-merchant-metricool', 'initial-merchant-relay', 'initial-merchant-social', 'initial-merchant-origins', 'initial-merchant-assets', 'initial-merchant-signin', 'initial-merchant-workspaces', 'initial-merchant-identity-egress', MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 SEED_PROFILES = CREATE_ONLY_PROFILES | {kubevirt.PLACEMENT}
 PROFILES = {
     **kubevirt.PROFILES,
@@ -263,7 +269,8 @@ PUMP_CUSTODY_PROFILE='initial-agent-town-pump-custody-access'
 PUMP_EGRESS_PROFILE='initial-agent-town-pump-api-egress'
 EXACT_APPROVALS={'initial-merchant-exposure-limit':'issue://re8ch/service-backend/5973',SIREN_PROVIDER:'issue://re8ch/service-backend/5806',WRITER_SPACE:'issue://re8ch/service-backend/5803',WRITER_ACCOUNT:'issue://re8ch/service-backend/5803',PAYMENT_TARGETS:'issue://re8ch/service-backend/5791','initial-input-grant-access':'issue://re8ch/service-backend/5757',INPUT_AUTH:'issue://re8ch/service-backend/5757',NUCLIO_OBSERVER:'issue://re8ch/service-backend/5746','initial-siren-payment-guard':'issue://re8ch/service-backend/5751','initial-personal-database':'issue://re8ch/service-backend/5694','initial-personal-network':'issue://re8ch/service-backend/5659','initial-workload-images-access':'issue://re8ch/service-backend/5639','initial-workload-executor-access':'issue://re8ch/service-backend/5667','initial-centurion-owner-access':'issue://re8ch/service-backend/5577','initial-eighti-inbox-v1-access':'issue://re8ch/service-backend/5558','initial-eighti-peer-v1-access':'issue://re8ch/service-backend/6032','initial-eighti-maildiag-v1-access':'issue://re8ch/service-backend/6038','initial-eighti-mailcheck-v1-access':'issue://re8ch/service-backend/6036',receipts.PROFILE:'issue://re8ch/service-backend/5519',CERT_ZONE:'issue://re8ch/service-backend/5514',RESTORE_GROUP:CATALOG_APPROVAL,RETIRE_GROUP:CATALOG_APPROVAL,GUARD_UPGRADE:CATALOG_APPROVAL,CATALOG_GUARD:'issue://re8ch/service-backend/5472',CATALOG_IMAGE:'issue://re8ch/service-backend/5460',PILLARS:'issue://re8ch/service-backend/5438','initial-invocation-rest-access':'issue://re8ch/service-backend/5309','initial-catalog-approval-access':'issue://re8ch/service-backend/5313','initial-catalog-invocation-access':'issue://re8ch/service-backend/5303','initial-catalog-native-mcp-access':'issue://re8ch/service-backend/5298','initial-eighti-catalog-supplier-access':'issue://re8ch/service-backend/5465','initial-certificate-placement':'issue://re8ch/service-backend/5511','initial-eighti-plugin-route':'issue://re8ch/service-backend/5509','initial-eighti-invocation-tls':'issue://re8ch/service-backend/5506','initial-eighti-openapi-access':'issue://re8ch/service-backend/5682','initial-eighti-metered-access':'issue://re8ch/service-backend/5489','initial-eighti-resolver-access':'issue://re8ch/service-backend/5476','initial-harbor-dispatch-access':'issue://re8ch/service-backend/5271','initial-harbor-session-access':'issue://re8ch/service-backend/5268','initial-harbor-review-access':'issue://re8ch/service-backend/5265','initial-receiver-membership':'issue://re8ch/service-backend/5261','initial-eighti-install-v2-access':'issue://re8ch/service-backend/5257','initial-eighti-install-input':'issue://re8ch/service-backend/5250','initial-eighti-install-access':'issue://re8ch/service-backend/5240','initial-harbor-membership-access':'issue://re8ch/service-backend/5237','initial-eighti-publish-access':'issue://re8ch/service-backend/5231','initial-billing-provider-access':'issue://re8ch/service-backend/5227','initial-agent-channel-access':'issue://re8ch/service-backend/5217','initial-receipt-writer':'issue://re8ch/service-backend/5167','initial-receipt-namespace':'issue://re8ch/service-backend/5167','initial-oauth-client-repair':'issue://re8ch/service-backend/5157','initial-centurion-retire-access':'issue://re8ch/service-backend/5555','initial-agent-enrollment-access':'issue://re8ch/service-backend/5552','initial-node-device-access':'issue://re8ch/service-backend/5709','initial-sign-in-feedback-access':'issue://re8ch/service-backend/5833','initial-resource-tree-access':'issue://re8ch/service-backend/5839','initial-siren-preflight-access':'issue://re8ch/service-backend/5722','initial-agent-key-access':'issue://re8ch/service-backend/5540','initial-tenant-agent-migrations':'issue://re8ch/service-backend/5141','initial-installation-reviewer':'issue://re8ch/service-backend/4863','initial-identity-supplier-transfer':'issue://re8ch/service-backend/4544',EVENT_STATE_PROFILE:'issue://re8ch/service-backend/4526',METADATA_PROFILE:'issue://re8ch/service-backend/4497',EGRESS_PROFILE:'issue://8iops/agent-gitops/827',R2_PROFILE:'issue://8iops/agent-gitops/829',R3_PROFILE:'issue://8iops/agent-gitops/845',PUMP_CUSTODY_PROFILE:'issue://re8ch/service-backend/4514',PUMP_EGRESS_PROFILE:'issue://re8ch/service-backend/4514'}
 
-EXACT_APPROVALS.update(dict.fromkeys(VNC_PROFILES, 'issue://re8ch/service-backend/6080'))
+EXACT_APPROVALS['initial-vnc-access'] = 'issue://re8ch/service-backend/6080'
+EXACT_APPROVALS[VNC_NETWORK] = 'issue://re8ch/service-backend/6090'
 EXACT_APPROVALS[READER_CERT] = 'issue://re8ch/service-backend/5777'
 EXACT_APPROVALS.update(dict.fromkeys((SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS), 'issue://re8ch/service-backend/5843'))
 EXACT_APPROVALS[SOURCE_ENTRY] = 'issue://re8ch/service-backend/5851'
@@ -433,6 +440,12 @@ class Executor(SharedExecutor):
 
     def apply(self, objects, field_manager, dry_run, force_objects=None, require_existing=False):
         profile=getattr(self,'initial_profile',None)
+        if profile == VNC_NETWORK:
+            if (set(force_objects or ()) != set(VNC_IDENTITIES)
+                    or field_manager != 're8ch-release/platform-root-initial-vnc-network'):
+                raise ValueError('merchant VNC migration scope changed')
+            for item in objects:
+                item['metadata'].update(vnc_version(self, item))
         if profile == 'initial-merchant-exposure-limit':
             for item in objects:
                 if item['kind'] != 'Tenant':
@@ -1049,7 +1062,7 @@ def objects(profile):
                     'rbac.authorization.k8s.io/Role/tenant-infrastructure/catalog-desktop-bindings',
                     'rbac.authorization.k8s.io/RoleBinding/tenant-infrastructure/catalog-desktop-bindings'}
     elif profile == 'initial-vnc-network':
-        if digest(canonical(docs)) != 'sha256:3438661d8b6ff64ebec683b2dbc3dc38bf776aae8b2262f211c9829f5fea4fc5':
+        if digest(canonical(docs)) != 'sha256:905ce94b13d0ab78dbf2804bff6450fb6b0f9e2f46f3084de31d490a5d75d3ae':
             raise ValueError('merchant VNC policy differs from reviewed scope')
         expected = {'cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-pilot-vnc'}
     elif profile == 'initial-vnc-access':
@@ -1419,6 +1432,8 @@ def contract(profile):
         result['spec']['source']['path']='operations/releases/merchant/workspaces.py'
     if profile in kubevirt.PROFILES:
         kubevirt.lifecycle(profile, result['spec'])
+    if profile == VNC_NETWORK:
+        result['spec']['authorization']['forceConflictObjects'] = sorted(VNC_IDENTITIES)
     if profile in SEED_PROFILES:
         result['spec']['authorization']['forceConflictObjects'] = [kubevirt.DEPLOYMENT] if profile == kubevirt.PLACEMENT else []
     if profile in CENTURION_GENERATION:
@@ -1727,8 +1742,38 @@ def desktop_prerequisites(executor, ownership_ref):
     return {'namespaceUID': ns['uid'], 'executorUID': sa['uid']}
 
 
+def vnc_version(executor, item):
+    """Migrate only the original create manager to SSA for this one revision."""
+    identity = object_identity(item)
+    meta = item['metadata']
+    obj = json.loads(executor.command(['kubectl', 'get', item['kind'], meta['name'],
+                                       '-n', 're8ch-merchant', '--show-managed-fields', '-o', 'json']).stdout)
+    live = obj['metadata']
+    fields = [{k:v for k,v in entry.items() if k != 'time'}
+              for entry in live.get('managedFields', []) if not entry.get('subresource')]
+    expected = {
+        'CiliumNetworkPolicy': 'sha256:963d6c1c8fe620db02b2b8c1e1e7c3599e1f421d3193e57155aa380f8eab1ee5',
+        'ConfigMap': 'sha256:3504541ca0bf966bd49d2ec2acd00fd40fe602e8d6e965ef59cee9cc2b87dc9b',
+    }
+    if (identity not in VNC_IDENTITIES or object_identity(obj) != identity
+            or live.get('uid') != VNC_IDENTITIES[identity] or live.get('deletionTimestamp')
+            or live.get('annotations', {}).get('delivery.re8ch.com/artifact-digest') != VNC_PREDECESSOR
+            or digest(canonical(fields)) != expected[item['kind']]):
+        raise ValueError('merchant VNC original manager or identity changed')
+    if item['kind'] == 'CiliumNetworkPolicy':
+        if obj.get('specs') or digest(canonical(obj.get('spec'))) != 'sha256:66db5fd4fadadcb21720635c037f9384b20532aa26289901776d92e02fbacb1d':
+            raise ValueError('merchant VNC policy drift')
+    else:
+        state = json.loads(obj['data']['accepted-state.json'])
+        if (state.get('acceptedDigest') != VNC_PREDECESSOR or state.get('appliedDigest') != VNC_PREDECESSOR
+                or state.get('blocked') or state.get('suspended')):
+            raise ValueError('merchant VNC predecessor changed')
+    return {'uid': live['uid'], 'resourceVersion': live['resourceVersion']}
+
+
 def vnc_preflight(executor, profile, ownership_ref):
-    if ownership_ref != 'audit://re8ch/service-backend/6080/merchant-vnc-window':
+    window = ('6090/merchant-vnc-l4-window' if profile == VNC_NETWORK else '6080/merchant-vnc-window')
+    if ownership_ref != 'audit://re8ch/service-backend/' + window:
         raise ValueError('reviewed merchant VNC window required')
 
     def live(kind, name, uid, namespace=None):
@@ -1756,6 +1801,9 @@ def vnc_preflight(executor, profile, ownership_ref):
     pvc = live('pvc', 'catalog-662f6c7993fb8e3fe5802b98-linux', '9d77b2b7-f54a-4412-9c39-46078342ed2d', desktop)
     if pvc['status']['phase'] != 'Bound':
         raise ValueError('merchant VNC disk unavailable')
+    if profile == VNC_NETWORK:
+        for item in objects(profile):
+            vnc_version(executor, item)
     if profile == 'initial-vnc-access':
         readback(executor, 'initial-vnc-network')
 
@@ -2068,7 +2116,7 @@ def readback(executor, profile, expected_uids=None, *, reader_successor=False, p
                     raise ValueError('KubeVirt priority must remain non-default')
             if kind == 'Namespace' and live['metadata'].get('labels', {}).get('tenancy.re8ch.com/tenant'):
                 raise ValueError('KubeVirt namespace has a tenant owner')
-        if profile == DESKTOP_ACCESS and (live['metadata'].get('deletionTimestamp')
+        if profile in {DESKTOP_ACCESS, VNC_NETWORK} and (live['metadata'].get('deletionTimestamp')
                 or kind == 'CiliumNetworkPolicy' and (live.get('spec') != desired['spec'] or live.get('specs'))):
             raise ValueError('desktop isolation or authority changed')
         if profile == MERCHANT_QUOTA and desired['kind'] == 'ClusterPolicy':
@@ -2173,6 +2221,7 @@ def readback(executor, profile, expected_uids=None, *, reader_successor=False, p
 
 # An access revision must name its accepted predecessor in the reviewed change.
 ACCESS_PREDECESSORS = {
+    VNC_NETWORK: VNC_PREDECESSOR,
     'initial-eighti-openapi-access': 'sha256:8c4a17528d432afd580a2c2949145da2bc735fb8f4a6d79f77d380b8ff29ea71',
     'initial-workload-executor-access': 'sha256:04f78bffaeace02059c41c045e3512daa42726baad62e942264cbeb710073d57',
 }
@@ -2208,9 +2257,9 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     os.environ['KUBECONFIG']=KUBECONFIG
     os.environ.pop('EXECUTOR_AUDIENCE',None)
     executor=executor or Executor()
-    if (profile in CENTURION_GENERATION or profile in EXISTING_TARGETS or profile in SEED_PROFILES or profile in {ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES or profile in RUNTIME_PROFILES) and type(executor).apply is not Executor.apply:
+    if (profile in CENTURION_GENERATION or profile in EXISTING_TARGETS or profile in SEED_PROFILES or profile in {VNC_NETWORK,ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES or profile in RUNTIME_PROFILES) and type(executor).apply is not Executor.apply:
         raise ValueError('fixed existing-object executor guard is required')
-    if profile in CENTURION_GENERATION or profile in EXISTING_TARGETS or profile in SEED_PROFILES or profile in {ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES or profile in RUNTIME_PROFILES:
+    if profile in CENTURION_GENERATION or profile in EXISTING_TARGETS or profile in SEED_PROFILES or profile in {VNC_NETWORK,ROUTE_PROFILE,ACTIVATION_PROFILE,EGRESS_PROFILE,R2_PROFILE,R3_PROFILE} or profile in WORKER_PROFILES or profile in RUNTIME_PROFILES:
         executor.initial_profile=profile
     if profile in SEED_PROFILES:
         executor.create_only_uids = {}
@@ -2269,6 +2318,8 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
         original_path=root/'original-state.json';atomic_json(original_path,original)
         accepted_before=json.loads(original.get('data',{}).get('accepted-state.json','null'))
         access_uids = None
+        if profile == VNC_NETWORK and not accepted_before:
+            raise ValueError('VNC revision requires accepted state')
         if profile in CATALOG_PROFILES and not accepted_before:
             raise ValueError('Catalog requires the existing accepted state')
         if accepted_before:
@@ -2293,7 +2344,10 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
             if profile in ACCESS_PREDECESSORS:
                 access_uids = access_revision(profile, accepted_before, oci_digest, plan['inventory'])
             if access_uids:
-                if value['spec']['authorization']['forceConflictObjects']:
+                if profile == VNC_NETWORK:
+                    if access_uids != VNC_IDENTITIES or value['spec']['authorization']['forceConflictObjects'] != sorted(VNC_IDENTITIES):
+                        raise ValueError('merchant VNC revision scope changed')
+                elif value['spec']['authorization']['forceConflictObjects']:
                     raise ValueError('access revisions cannot force ownership')
                 verify_access_uids(executor, profile, access_uids)
             elif profile not in CATALOG_PROFILES or not catalog.advance(profile, original, accepted_before, CATALOG_LOCK):
