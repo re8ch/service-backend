@@ -543,14 +543,16 @@ def test_admin_identity_projects_to_re8ch_operator_in_tenant_publication(monkeyp
     }
 
 
-@pytest.mark.parametrize(("active_names", "requested", "expected"), [
-    (["acme-a", "acme-a"], "acme-b", 202),
-    (["acme-a", "acme-b"], "acme-c", 403),
-    (["acme-a", "acme-b"], "acme-b", 202),
+@pytest.mark.parametrize(("active_names", "requested", "expected", "capacity"), [
+    ([f"acme-{n}" for n in range(199)], "acme-next", 202, 200),
+    ([f"acme-{n}" for n in range(200)], "acme-next", 403, 200),
+    (["acme-a", "acme-a"], "acme-b", 202, 2),
+    (["acme-a", "acme-b"], "acme-c", 403, 2),
+    (["acme-a", "acme-b"], "acme-b", 202, 2),
 ])
-def test_namespace_quota_counts_distinct_present_names_per_tenant(monkeypatch, active_names, requested, expected):
+def test_namespace_quota_counts_distinct_present_names_per_tenant(monkeypatch, active_names, requested, expected, capacity):
     value = tenant("acme")
-    value["spec"]["namespacePolicy"] = {"defaultNamespace": "acme-a", "allowCreate": True, "maxNamespaces": 2}
+    value["spec"]["namespacePolicy"] = {"defaultNamespace": "acme-a", "allowCreate": True, "maxNamespaces": capacity}
     fake = FakeKube([], [value])
     fake.values["tenantnamespaces"] = [
         {"spec": {"tenantRef": "acme", "operation": "EnsurePresent", "namespaceName": name}}

@@ -21,7 +21,7 @@ def test_fixed_initial_profile_roundtrip(profile, tmp_path):
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-kubevirt-foundation','initial-kubevirt-operator','initial-merchant-exposure-limit','initial-source-custody-space','initial-source-broker-access','initial-public-exposure-access','initial-siren-writer-space','initial-siren-payment-guard','initial-siren-placement','initial-merchant-quota','initial-catalog-image-guard-r5','initial-catalog-image-guard','initial-pillars-identity','initial-personal-network','initial-personal-database','initial-receipt-namespace','initial-workload-executor-access','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-kubevirt-foundation','initial-kubevirt-operator','initial-tenant-schema','initial-tenant-revert','initial-tenant-cap','initial-tenant-undo','initial-merchant-exposure-limit','initial-source-custody-space','initial-source-broker-access','initial-public-exposure-access','initial-siren-writer-space','initial-siren-payment-guard','initial-siren-placement','initial-merchant-quota','initial-catalog-image-guard-r5','initial-catalog-image-guard','initial-pillars-identity','initial-personal-network','initial-personal-database','initial-receipt-namespace','initial-workload-executor-access','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -1457,3 +1457,107 @@ def test_mailcheck_publisher_is_retired(monkeypatch):
     monkeypatch.setattr(initial.yaml, 'safe_load_all', lambda _: [docs['Role'], docs['RoleBinding']])
     with pytest.raises(ValueError, match='approved scope'):
         initial.objects(profile)
+
+
+@pytest.mark.parametrize("profile", initial.tenant_limit.PROFILES)
+def test_tenant_limit_guarded_transition(profile, monkeypatch):
+    cap = initial.tenant_limit
+    before, after = cap.LIMITS[profile]
+    is_schema = profile in (cap.SCHEMA, cap.REVERT)
+    item = cap.desired(profile)
+    tenant = cap.desired(cap.UNDO)
+    schema = cap.desired(cap.REVERT)
+    tenant["metadata"]["resourceVersion"] = schema["metadata"]["resourceVersion"] = "81"
+    monkeypatch.setattr(cap, "BASE", cap.fingerprint(tenant["spec"]))
+    monkeypatch.setattr(cap, "SCHEMA_BASE", cap.fingerprint(schema["spec"]))
+    if profile == cap.UNDO:
+        tenant["spec"] = cap.desired(cap.RAISE)["spec"]
+    if profile != cap.SCHEMA:
+        schema["spec"] = cap.desired(cap.SCHEMA)["spec"]
+    live = schema if is_schema else tenant
+    rows = [{"spec": {"tenantRef": "re8ch", "namespaceName": f"re8ch-{i}",
+                      "operation": "EnsurePresent"}} for i in range(20)]
+    rows.append(rows[0])
+    predecessor = cap.RAISE if profile == cap.UNDO else cap.SCHEMA
+    receipt = {"releaseId": "platform-root-" + predecessor, "clusterRef": "re8ch",
+               "acceptedDigest": "accepted", "appliedDigest": "accepted"}
+    patches = []
+
+    def command(args):
+        if args[2] == "configmap":
+            binding = {cap.EXISTING[predecessor][0]: cap.desired(predecessor)["metadata"]["uid"]}
+            result = {"data": {"initial-existing-objects.json": json.dumps(binding),
+                               "accepted-state.json": json.dumps(receipt)}}
+        elif args[2] == "tenantnamespaces.tenancy.re8ch.com":
+            result = {"items": rows}
+        elif args[1] == "get":
+            result = tenant if args[2] == "tenants.tenancy.re8ch.com" else schema
+        else:
+            assert args[1] == "patch" and args[3] == item["metadata"]["name"] and "--type=json" in args
+            path = cap.MAXIMUM if is_schema else cap.PATH
+            operations = json.loads(args[args.index("-p") + 1])
+            assert operations[:4] == [
+                {"op": "test", "path": "/metadata/uid", "value": item["metadata"]["uid"]},
+                {"op": "test", "path": "/metadata/resourceVersion", "value": "81"},
+                {"op": "test", "path": path, "value": before},
+                {"op": "replace", "path": path, "value": after}]
+            if profile == cap.SCHEMA:
+                assert operations[4:] == [{"op": "add", "path": cap.VALIDATIONS, "value": cap.RULE}]
+            elif profile == cap.REVERT:
+                assert operations[4:] == [{"op": "test", "path": cap.VALIDATIONS, "value": cap.RULE},
+                                           {"op": "remove", "path": cap.VALIDATIONS}]
+            else:
+                assert len(operations) == 4
+            patches.append("--dry-run=server" in args)
+            result = copy.deepcopy(item)
+            result["metadata"]["resourceVersion"] = "82"
+        return SimpleNamespace(stdout=json.dumps(result))
+
+    window = "audit://re8ch/service-backend/6113/" + profile
+    executor = SimpleNamespace(command=command, limit_uid=item["metadata"]["uid"], limit_window=window)
+    with pytest.raises(ValueError):
+        cap.source(executor, profile, "unrelated")
+    executor.limit_source = cap.source(executor, profile, window)
+    manager = initial.contract(profile)["spec"]["authorization"]["fieldManager"]
+    for dry_run in (True, False):
+        cap.patch(executor, profile, item, manager, set(), dry_run)
+    for field, value in [("resourceVersion", "82"), ("uid", "other"), ("deletionTimestamp", "now")]:
+        with monkeypatch.context() as patch:
+            patch.setitem(live["metadata"], field, value)
+            with pytest.raises(ValueError):
+                cap.patch(executor, profile, item, manager, set(), False)
+    with pytest.raises(ValueError):
+        cap.patch(executor, profile, item, manager, {cap.TARGET}, False)
+    with pytest.raises(ValueError):
+        cap.verify({**live, "spec": {**live["spec"], "extra": "changed"}}, profile, before)
+    if profile != cap.SCHEMA:
+        receipt["blocked"] = True
+        with pytest.raises(ValueError):
+            cap.source(executor, profile, window)
+        receipt["blocked"] = False
+    if profile != cap.SCHEMA:
+        root = schema["spec"]["versions"][0]["schema"]["openAPIV3Schema"]
+        with monkeypatch.context() as patch:
+            patch.delitem(root, "x-kubernetes-validations")
+            with pytest.raises(ValueError, match="other tenant limits"):
+                cap.source(executor, profile, window)
+    if profile in (cap.UNDO, cap.REVERT):
+        removed = rows.pop(1)
+        assert cap.source(executor, profile, window) == executor.limit_source
+        rows.append(removed)
+    rows.append({"spec": dict(rows[0]["spec"], namespaceName="re8ch-merchant-owner")})
+    with pytest.raises(ValueError):
+        cap.patch(executor, profile, item, manager, set(), False)
+    assert patches == [True, False]
+
+
+def test_tenant_schema_keeps_other_tenants_bounded():
+    import yaml
+    chart = ROOT / 'clusters/re8ch/charts/birfucate-metering/crds/tenancy.re8ch.com.yaml'
+    definition = next(yaml.safe_load_all(chart.read_text()))
+    schema = definition["spec"]["versions"][0]["schema"]["openAPIV3Schema"]
+    assert schema["x-kubernetes-validations"] == initial.tenant_limit.RULE
+    assert schema["x-kubernetes-validations"][0]["rule"] == (
+        "self.metadata.name == 're8ch' || self.spec.namespacePolicy.maxNamespaces <= 100")
+    policy = schema["properties"]["spec"]["properties"]["namespacePolicy"]
+    assert policy["properties"]["maxNamespaces"] == {"type": "integer", "minimum": 1, "maximum": 200}
