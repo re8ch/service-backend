@@ -52,14 +52,14 @@ def test_owner_and_cluster_are_exact(monkeypatch, tmp_path):
                                                       else {'metadata': {'uid': binding['apiServiceRef']['uid']}}))
     assert initial.owner_target(Fake())['clusterRef'] == 're8ch'
     monkeypatch.setattr(initial, 'STATE_ROOT', tmp_path)
-    monkeypatch.setattr(initial.time, 'time', lambda: 1798663300)
+    monkeypatch.setattr(initial.time, 'time', lambda: 1798665700)
     identity['extra']['authentication.kubernetes.io/credential-id'] = [initial.HIVE_OWNER]
-    args = ('initial-eighti-hive-v1-access', initial.HIVE_WINDOW, initial.HIVE_REVISION)
+    args = ('initial-eighti-hive-v2-access', initial.HIVE_WINDOW, initial.HIVE_REVISION)
     assert initial.owner_target(Fake(), *args)['credentialDigest'] == initial.HIVE_OWNER
     for bad in [(), ('initial-eighti-inbox-v1-access', *args[1:]), (args[0], '', args[2]), (*args[:2], '')]:
         with pytest.raises(ValueError, match='native owner'):
             initial.owner_target(Fake(), *bad)
-    monkeypatch.setattr(initial.time, 'time', lambda: 1798666500)
+    monkeypatch.setattr(initial.time, 'time', lambda: 1798669200)
     with pytest.raises(ValueError, match='native owner'):
         initial.owner_target(Fake(), *args)
     identity['extra']['authentication.kubernetes.io/credential-id'] = ['other']
@@ -403,6 +403,7 @@ def test_customer_migration_grant_is_bounded(monkeypatch, profile, names):
     ('initial-eighti-install-access', 'supabase-pg-re8ch', ['billing-eighti-install-v1']),
     ('initial-eighti-inbox-v1-access', 'supabase-pg-re8ch', ['billing-eighti-inbox-v1']),
     ('initial-eighti-hive-v1-access', 'supabase-pg-re8ch', ['billing-eighti-hive-v1']),
+    ('initial-eighti-hive-v2-access', 'supabase-pg-re8ch', ['billing-eighti-hive-v2']),
     ('initial-eighti-mesh-v1-access', 'supabase-pg-re8ch', ['billing-eighti-mesh-v1']),
     ('initial-eighti-renew-v1-access', 'supabase-pg-re8ch', ['billing-eighti-renew-v1']),
     ('initial-eighti-peer-v1-access', 'supabase-pg-re8ch', ['billing-eighti-peer-v1']),
@@ -419,7 +420,7 @@ def test_migration_grant_is_bounded(monkeypatch, profile, namespace, resource_na
         'name': 're8ch:release-executor:identity-access'}]
     assert docs['RoleBinding']['roleRef']['name'] == docs['Role']['metadata']['name']
     assert docs['Role']['rules'] == [
-        {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch', 'create'] if profile in {'initial-eighti-inbox-v1-access','initial-eighti-hive-v1-access','initial-eighti-mesh-v1-access','initial-eighti-renew-v1-access','initial-eighti-peer-v1-access','initial-eighti-maildiag-v1-access','initial-eighti-install-v2-access','initial-eighti-install-access','initial-eighti-publish-access','initial-catalog-approval-access','initial-catalog-invocation-access','initial-catalog-native-mcp-access','initial-eighti-catalog-supplier-access','initial-eighti-openapi-access','initial-eighti-metered-access','initial-eighti-resolver-access','initial-harbor-dispatch-access','initial-harbor-session-access','initial-harbor-review-access','initial-harbor-membership-access'} else ['get', 'patch'],
+        {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch', 'create'] if profile in {'initial-eighti-inbox-v1-access','initial-eighti-hive-v1-access','initial-eighti-hive-v2-access','initial-eighti-mesh-v1-access','initial-eighti-renew-v1-access','initial-eighti-peer-v1-access','initial-eighti-maildiag-v1-access','initial-eighti-install-v2-access','initial-eighti-install-access','initial-eighti-publish-access','initial-catalog-approval-access','initial-catalog-invocation-access','initial-catalog-native-mcp-access','initial-eighti-catalog-supplier-access','initial-eighti-openapi-access','initial-eighti-metered-access','initial-eighti-resolver-access','initial-harbor-dispatch-access','initial-harbor-session-access','initial-harbor-review-access','initial-harbor-membership-access'} else ['get', 'patch'],
          'resourceNames': resource_names}
         for group, resource in [('', 'configmaps'), ('batch', 'cronjobs' if profile == 'initial-eighti-mesh-v1-access' else 'jobs')]]
     assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
