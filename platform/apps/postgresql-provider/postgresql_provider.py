@@ -39,6 +39,7 @@ RE8CH_DATABASE_BINDING = ("re8ch-default", "re8ch-commerce-db-credentials", "re8
 # Reviewed (tenant, instance) -> (namespace, Secret) projections. The empty Secret
 # and a Role naming only it must exist first; the provider cannot create either.
 TENANT_DATABASE_PROJECTIONS = {
+    ("re8ch", "bzops-issuer"): ("re8ch-bzops", "bzops-issuer-db"),
     ("re8ch", "compocv-db"): ("re8ch-compocv", "compocv-db"),
 }
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")

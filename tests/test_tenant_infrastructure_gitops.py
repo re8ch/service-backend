@@ -964,3 +964,18 @@ def test_workload_input_token_is_opt_in_and_scoped_to_tenant_api():
                     assert any(m["mountPath"] == "/var/run/secrets/workload-inputs" and m["readOnly"]
                                for m in pod["containers"][0]["volumeMounts"])
         assert recipients == (["tenant-api"] if enabled else [])
+
+
+def test_bzops_projection_is_empty_and_confined_to_one_secret():
+    docs = tenant_chart_documents(postgresql_provider_enabled=True)
+    targets = {item["kind"]: item for item in docs
+               if item["metadata"].get("namespace") == "re8ch-bzops"}
+    secret = targets["Secret"]
+    assert secret["metadata"]["name"] == "bzops-issuer-db"
+    assert "data" not in secret and "stringData" not in secret
+    assert targets["Role"]["rules"] == [{"apiGroups": [""], "resources": ["secrets"],
+        "resourceNames": ["bzops-issuer-db"], "verbs": ["get", "patch"]}]
+    binding = targets["RoleBinding"]
+    assert binding["roleRef"]["name"] == targets["Role"]["metadata"]["name"]
+    assert binding["subjects"] == [{"kind": "ServiceAccount", "name": "postgresql-provider",
+                                    "namespace": "tenant-infrastructure"}]
