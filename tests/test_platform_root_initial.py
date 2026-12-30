@@ -366,7 +366,7 @@ def test_customer_migration_grant_is_bounded(monkeypatch, profile, names):
     assert docs['Role']['rules'] == [
         {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch'],
          'resourceNames': names}
-        for group, resource in [('', 'configmaps'), ('batch', 'jobs')]]
+        for group, resource in [('', 'configmaps'), ('batch', 'cronjobs' if profile == 'initial-eighti-mesh-v1-access' else 'jobs')]]
     assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
     docs['Role']['rules'][0]['verbs'].append('delete')
     monkeypatch.setattr(initial.yaml, 'safe_load_all', lambda _: [docs['Role'], docs['RoleBinding']])
@@ -391,6 +391,7 @@ def test_customer_migration_grant_is_bounded(monkeypatch, profile, names):
     ('initial-eighti-publish-access', 'supabase-pg-re8ch', ['billing-catalog-eighti-meta-v1', 'billing-catalog-provider-v1', 'billing-eighti-meta-v1']),
     ('initial-eighti-install-access', 'supabase-pg-re8ch', ['billing-eighti-install-v1']),
     ('initial-eighti-inbox-v1-access', 'supabase-pg-re8ch', ['billing-eighti-inbox-v1']),
+    ('initial-eighti-mesh-v1-access', 'supabase-pg-re8ch', ['billing-eighti-mesh-v1']),
     ('initial-eighti-renew-v1-access', 'supabase-pg-re8ch', ['billing-eighti-renew-v1']),
     ('initial-eighti-peer-v1-access', 'supabase-pg-re8ch', ['billing-eighti-peer-v1']),
     ('initial-eighti-maildiag-v1-access', 'supabase-pg-re8ch', ['billing-eighti-maildiag-v1']),
@@ -406,9 +407,9 @@ def test_migration_grant_is_bounded(monkeypatch, profile, namespace, resource_na
         'name': 're8ch:release-executor:identity-access'}]
     assert docs['RoleBinding']['roleRef']['name'] == docs['Role']['metadata']['name']
     assert docs['Role']['rules'] == [
-        {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch', 'create'] if profile in {'initial-eighti-inbox-v1-access','initial-eighti-renew-v1-access','initial-eighti-peer-v1-access','initial-eighti-maildiag-v1-access','initial-eighti-install-v2-access','initial-eighti-install-access','initial-eighti-publish-access','initial-catalog-approval-access','initial-catalog-invocation-access','initial-catalog-native-mcp-access','initial-eighti-catalog-supplier-access','initial-eighti-openapi-access','initial-eighti-metered-access','initial-eighti-resolver-access','initial-harbor-dispatch-access','initial-harbor-session-access','initial-harbor-review-access','initial-harbor-membership-access'} else ['get', 'patch'],
+        {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch', 'create'] if profile in {'initial-eighti-inbox-v1-access','initial-eighti-mesh-v1-access','initial-eighti-renew-v1-access','initial-eighti-peer-v1-access','initial-eighti-maildiag-v1-access','initial-eighti-install-v2-access','initial-eighti-install-access','initial-eighti-publish-access','initial-catalog-approval-access','initial-catalog-invocation-access','initial-catalog-native-mcp-access','initial-eighti-catalog-supplier-access','initial-eighti-openapi-access','initial-eighti-metered-access','initial-eighti-resolver-access','initial-harbor-dispatch-access','initial-harbor-session-access','initial-harbor-review-access','initial-harbor-membership-access'} else ['get', 'patch'],
          'resourceNames': resource_names}
-        for group, resource in [('', 'configmaps'), ('batch', 'jobs')]]
+        for group, resource in [('', 'configmaps'), ('batch', 'cronjobs' if profile == 'initial-eighti-mesh-v1-access' else 'jobs')]]
     assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
     docs['Role']['rules'][0]['verbs'].append('delete')
     monkeypatch.setattr(initial.yaml, 'safe_load_all', lambda _: [docs['Role'], docs['RoleBinding']])
