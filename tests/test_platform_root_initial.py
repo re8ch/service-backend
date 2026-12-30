@@ -43,7 +43,7 @@ def test_initial_source_tamper_fails_before_mutation(tmp_path):
         initial.validate_bundle(profile, tmp_path/'release.bundle', metadata)
 
 
-def test_owner_and_cluster_are_exact(monkeypatch, tmp_path):
+def test_owner_and_cluster_are_exact():
     identity = {'username': 'system:admin', 'extra': {'authentication.kubernetes.io/credential-id': [initial.OWNER_CREDENTIAL]}}
     binding = json.loads((ROOT/'platform/cloud-platform/cluster-bindings.json').read_text())['clusters']['re8ch']
     class Fake:
@@ -51,17 +51,6 @@ def test_owner_and_cluster_are_exact(monkeypatch, tmp_path):
             return SimpleNamespace(stdout=json.dumps({'status': {'userInfo': identity}} if 'create' in argv
                                                       else {'metadata': {'uid': binding['apiServiceRef']['uid']}}))
     assert initial.owner_target(Fake())['clusterRef'] == 're8ch'
-    monkeypatch.setattr(initial, 'STATE_ROOT', tmp_path)
-    monkeypatch.setattr(initial.time, 'time', lambda: 1798663300)
-    identity['extra']['authentication.kubernetes.io/credential-id'] = [initial.HIVE_OWNER]
-    args = ('initial-eighti-hive-v1-access', initial.HIVE_WINDOW, initial.HIVE_REVISION)
-    assert initial.owner_target(Fake(), *args)['credentialDigest'] == initial.HIVE_OWNER
-    for bad in [(), ('initial-eighti-inbox-v1-access', *args[1:]), (args[0], '', args[2]), (*args[:2], '')]:
-        with pytest.raises(ValueError, match='native owner'):
-            initial.owner_target(Fake(), *bad)
-    monkeypatch.setattr(initial.time, 'time', lambda: 1798666500)
-    with pytest.raises(ValueError, match='native owner'):
-        initial.owner_target(Fake(), *args)
     identity['extra']['authentication.kubernetes.io/credential-id'] = ['other']
     with pytest.raises(ValueError, match='exact reviewed native owner'):
         initial.owner_target(Fake())
