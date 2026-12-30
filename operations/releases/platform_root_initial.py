@@ -14,6 +14,7 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 import yaml
@@ -1579,18 +1580,28 @@ def verified_source(revision,publisher_run, *, run=subprocess.run):
         raise ValueError('initializer checkout must be clean at the reviewed source revision')
 
 
-def owner_target(executor):
+HIVE_WINDOW = 'audit://re8ch/service-backend/6148/hive-20261230'
+HIVE_OWNER = 'X509SHA256=c6c6cf8b4dc2c55329557c18b654d4f1e7a6cfd0da560f3761c88e05b4a85c88'
+HIVE_REVISION = 'sha256:2a92bdace89a726022bb14cc6e36bd6a7a7654b07ac017c7db07531af98322b2'
+
+
+def owner_target(executor, profile=None, window=None, source=None):
     review={'apiVersion':'authentication.k8s.io/v1','kind':'SelfSubjectReview'}
     identity=json.loads(executor.command(['kubectl','create','--raw','/apis/authentication.k8s.io/v1/selfsubjectreviews','-f','-'],json.dumps(review)).stdout)['status']['userInfo']
-    if (identity.get('username')!='system:admin'
-            or identity.get('extra',{}).get('authentication.kubernetes.io/credential-id')!=[OWNER_CREDENTIAL]):
+    credentials = identity.get('extra',{}).get('authentication.kubernetes.io/credential-id')
+    # #6148: one signed Hive inventory, until 2026-12-30 21:35 UTC or first receipt.
+    hive = (profile == 'initial-eighti-hive-v1-access' and window == HIVE_WINDOW
+            and source == HIVE_REVISION and 1798663200 <= time.time() < 1798666500
+            and not (STATE_ROOT/profile/'receipt.json').exists())
+    if identity.get('username')!='system:admin' or not (
+            credentials == [OWNER_CREDENTIAL] or (hive and credentials == [HIVE_OWNER])):
         raise ValueError('initial establishment requires the exact reviewed native owner identity')
     binding=json.loads((ROOT/'platform/cloud-platform/cluster-bindings.json').read_text())['clusters']['re8ch']
     service=json.loads(executor.command(['kubectl','get','service','kubernetes','-n','default','-o','json']).stdout)
     if service['metadata']['uid']!=binding['apiServiceRef']['uid']:
         raise ValueError('initial target is not the exact reviewed main cluster')
     return {'clusterRef':'re8ch','apiServiceUID':binding['apiServiceRef']['uid'],
-            'actor':identity['username'],'credentialDigest':OWNER_CREDENTIAL}
+            'actor':identity['username'],'credentialDigest':credentials[0]}
 
 
 def catalog_binding_subjects(profile):
@@ -1887,7 +1898,7 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
         raise ValueError('signature does not bind the fixed initial repository and digest')
     from publisher_receipt import verify_completed_receipt
     completion=verify_completed_receipt(profile,oci_digest,revision,publisher_run,executor.command)
-    target=owner_target(executor)
+    target=owner_target(executor, profile, ownership_ref, value['spec']['source']['revision'])
     if profile == 'initial-direct-relay' and ownership_ref != 'audit://re8ch/service-backend/6125/merchant-direct-relay':
         raise ValueError('direct merchant relay requires its own ownership window')
     if profile == 'initial-meta-wed2c' and ownership_ref != 'audit://re8ch/service-backend/6128/merchant-meta-a-wed2c':
