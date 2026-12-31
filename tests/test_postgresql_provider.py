@@ -5,6 +5,8 @@ import json
 import sys
 import types
 import urllib.error
+
+import pytest
 from pathlib import Path
 
 
@@ -564,10 +566,11 @@ def test_liveness_fails_only_when_the_loop_is_stale(monkeypatch):
     assert probe("/readyz") == 200
 
 
-def test_bzops_issuer_projection_is_scoped_and_idempotent():
+@pytest.mark.parametrize("name", ["bzops-issuer", "bzops-issuer-runtime"])
+def test_bzops_issuer_projection_is_scoped_and_idempotent(name):
     kube = ProjectionKube(PROJECTION_LABELS)
-    kube.destination = ("secrets", "bzops-issuer-db", "re8ch-bzops")
-    instance = reviewed_database("bzops-issuer")
+    kube.destination = ("secrets", name + "-db", "re8ch-bzops")
+    instance = reviewed_database(name)
     instance["metadata"]["uid"] = "uid-bzops"
     for _ in range(2):
         provider.reconcile(kube, instance, FakePigsty)

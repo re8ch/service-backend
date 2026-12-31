@@ -216,11 +216,19 @@ metadata:
   labels: {credentials.re8ch.com/provider: postgresql, credentials.re8ch.com/tenant: re8ch, credentials.re8ch.com/type: tenant-database-projection}
 type: Opaque
 ---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: bzops-issuer-runtime-db
+  namespace: re8ch-bzops
+  labels: {credentials.re8ch.com/provider: postgresql, credentials.re8ch.com/tenant: re8ch, credentials.re8ch.com/type: tenant-database-projection}
+type: Opaque
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata: {name: postgresql-provider-bzops, namespace: re8ch-bzops}
 rules:
-  - {apiGroups: [""], resources: [secrets], resourceNames: [bzops-issuer-db], verbs: [get, patch]}
+  - {apiGroups: [""], resources: [secrets], resourceNames: [bzops-issuer-db, bzops-issuer-runtime-db], verbs: [get, patch]}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
