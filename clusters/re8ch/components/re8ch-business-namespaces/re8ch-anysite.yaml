@@ -249,6 +249,14 @@ spec:
           value: sentinel-1-rtc
         - name: SCALE_ERA5_URL
           value: https://archive-api.open-meteo.com/v1/archive
+        - name: NODE_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.hostIP
+        - name: HTTPS_PROXY
+          value: http://$(NODE_IP):17891
+        - name: NO_PROXY
+          value: 127.0.0.1,localhost,.svc,.svc.cluster.local,.cluster.local,.re8ch.com
         image: ghcr.io/anysiteonearth/scale@sha256:e76551b57671b5f543f9c9a0524a7a6e96a13141523dfc2f8641fbe626f1092c
         imagePullPolicy: IfNotPresent
         name: worker
