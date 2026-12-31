@@ -966,15 +966,16 @@ def test_workload_input_token_is_opt_in_and_scoped_to_tenant_api():
         assert recipients == (["tenant-api"] if enabled else [])
 
 
-def test_bzops_projection_is_empty_and_confined_to_one_secret():
+def test_bzops_projections_are_empty_and_confined_to_two_secrets():
     docs = tenant_chart_documents(postgresql_provider_enabled=True)
     targets = {item["kind"]: item for item in docs
                if item["metadata"].get("namespace") == "re8ch-bzops"}
-    secret = targets["Secret"]
-    assert secret["metadata"]["name"] == "bzops-issuer-db"
-    assert "data" not in secret and "stringData" not in secret
+    secrets = [item for item in docs if item["kind"] == "Secret"
+               and item["metadata"].get("namespace") == "re8ch-bzops"]
+    assert [item["metadata"]["name"] for item in secrets] == ["bzops-issuer-db", "bzops-issuer-runtime-db"]
+    assert all("data" not in item and "stringData" not in item for item in secrets)
     assert targets["Role"]["rules"] == [{"apiGroups": [""], "resources": ["secrets"],
-        "resourceNames": ["bzops-issuer-db"], "verbs": ["get", "patch"]}]
+        "resourceNames": ["bzops-issuer-db", "bzops-issuer-runtime-db"], "verbs": ["get", "patch"]}]
     binding = targets["RoleBinding"]
     assert binding["roleRef"]["name"] == targets["Role"]["metadata"]["name"]
     assert binding["subjects"] == [{"kind": "ServiceAccount", "name": "postgresql-provider",
