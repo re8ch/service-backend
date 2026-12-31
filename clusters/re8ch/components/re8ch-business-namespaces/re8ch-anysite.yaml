@@ -146,7 +146,7 @@ spec:
           value: sentinel-1-rtc
         - name: SCALE_ERA5_URL
           value: https://archive-api.open-meteo.com/v1/archive
-        image: ghcr.io/anysiteonearth/scale@sha256:b482c60d9fe1b11ee69b46ec83426bef35343e78b05b381b07c8e82a01ccb159
+        image: ghcr.io/anysiteonearth/scale@sha256:e76551b57671b5f543f9c9a0524a7a6e96a13141523dfc2f8641fbe626f1092c
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3
@@ -249,7 +249,7 @@ spec:
           value: sentinel-1-rtc
         - name: SCALE_ERA5_URL
           value: https://archive-api.open-meteo.com/v1/archive
-        image: ghcr.io/anysiteonearth/scale@sha256:b482c60d9fe1b11ee69b46ec83426bef35343e78b05b381b07c8e82a01ccb159
+        image: ghcr.io/anysiteonearth/scale@sha256:e76551b57671b5f543f9c9a0524a7a6e96a13141523dfc2f8641fbe626f1092c
         imagePullPolicy: IfNotPresent
         name: worker
         resources:
