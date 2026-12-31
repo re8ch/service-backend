@@ -16,7 +16,7 @@ permissions: {contents: read, id-token: write}
 concurrency: {group: 'studio-toolkit-release-${{ github.event_name }}-${{ github.ref }}', cancel-in-progress: false}
 jobs:
   verify-release:
-    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    runs-on: ubuntu-24.04
     permissions: {contents: read}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
