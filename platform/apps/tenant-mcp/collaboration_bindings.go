@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -105,7 +107,7 @@ func collaborationRandom() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(raw), nil
 }
 func collaborationScopes(scopes []string) ([]string, string, error) {
-	allowed := map[string]string{"mail.read": "mail", "mail.send": "mail", "calendar.read": "calendars", "calendar.respond": "calendars", "contacts.read": "contacts", "files.read": "files"}
+	allowed := map[string]string{"mail.read": "mail", "mail.send": "mail", "calendar.read": "calendars", "calendar.respond": "calendars", "contacts.read": "contacts", "contacts.write": "contacts", "calendar.subscribe": "calendars", "files.read": "files"}
 	unique, native := map[string]bool{}, map[string]bool{}
 	for _, scope := range scopes {
 		service, ok := allowed[scope]
@@ -117,6 +119,12 @@ func collaborationScopes(scopes []string) ([]string, string, error) {
 	}
 	if len(unique) == 0 {
 		return nil, "", errors.New("select at least one collaboration scope")
+	}
+	if unique["contacts.write"] && !unique["contacts.read"] {
+		return nil, "", errors.New("contacts.write requires contacts.read")
+	}
+	if unique["calendar.subscribe"] && !unique["calendar.read"] {
+		return nil, "", errors.New("calendar.subscribe requires calendar.read")
 	}
 	if unique["calendar.respond"] && !unique["calendar.read"] {
 		return nil, "", errors.New("calendar.respond requires calendar.read")
@@ -323,22 +331,35 @@ func (s *server) adoptProviderCollaboration(ctx context.Context, id identity, pr
 		return nil, errors.New("idempotency key must contain 8 to 128 characters")
 	}
 	ref := "collaboration://" + tokenDigest(id.Tenant + "\x00" + id.Subject + "\x00provider\x00" + key)[:32]
-	if existing, existingErr := s.collaborationConnection(ctx, id, ref); existingErr == nil {
-		if existing.RequestHash != planHash || existing.ProviderCredentialRef != providerRef || existing.WorkloadSubject != workloadSubject {
-			return nil, errors.New("idempotency key already belongs to another collaboration adoption")
-		}
-		return existing.public(), nil
-	}
 	selected := plan["scopes"].([]string)
 	encoded, _ := json.Marshal(selected)
-	_, err = s.db.ExecContext(ctx, `INSERT INTO collaboration_connections(ref,tenant,subject,workload_subject,provider_credential_ref,request_hash,scopes,state,account_id,expires) VALUES(?,?,?,?,?,?,?,'Ready',?,?)`,
+	// Let the primary key and the active workload index arbitrate concurrent
+	// requests. A conflict never overwrites or renews the winning binding.
+	_, err = s.db.ExecContext(ctx, `INSERT INTO collaboration_connections(ref,tenant,subject,workload_subject,provider_credential_ref,request_hash,scopes,state,account_id,expires)
+		VALUES(?,?,?,?,?,?,?,'Ready',?,?) ON CONFLICT DO NOTHING`,
 		ref, id.Tenant, id.Subject, workloadSubject, providerRef, planHash, string(encoded), data["accountID"], expiresAt.Unix())
 	if err != nil {
-		return nil, errors.New("workload subject already has an active collaboration binding or the adoption was already attempted")
+		return nil, errors.New("collaboration adoption storage write failed")
 	}
-	connection, err := s.collaborationConnection(ctx, id, ref)
-	if err != nil {
-		return nil, err
+	// An already-used key takes precedence over a different key's active row.
+	connection, err := scanCollaboration(s.db.QueryRowContext(ctx, `SELECT `+collaborationColumns+` FROM collaboration_connections
+		WHERE tenant=? AND subject=? AND (ref=? OR (workload_subject=? AND state<>'Revoked'))
+		ORDER BY CASE WHEN ref=? THEN 0 ELSE 1 END LIMIT 1`, id.Tenant, id.Subject, ref, workloadSubject, ref))
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, errors.New("collaboration adoption storage read failed")
+	}
+	if connection.Ref == ref && connection.RequestHash != planHash {
+		return nil, errors.New("idempotency key already belongs to another collaboration adoption")
+	}
+	var granted []string
+	if err != nil || connection.State != "Ready" || connection.Expires <= time.Now().Unix() ||
+		connection.WorkloadSubject != workloadSubject || connection.ProviderCredentialRef != providerRef ||
+		connection.AccountID != data["accountID"] || json.Unmarshal([]byte(connection.Scopes), &granted) != nil {
+		return nil, errors.New("collaboration binding conflict")
+	}
+	sort.Strings(granted)
+	if !slices.Equal(granted, selected) {
+		return nil, errors.New("collaboration binding conflict")
 	}
 	return connection.public(), nil
 }
@@ -1072,7 +1093,7 @@ func (s *server) resolveCollaborationAccess(ctx context.Context, id identity, re
 	if err != nil {
 		return collaborationDataAccess{}, "", err
 	}
-	if c.State != "Ready" || (c.ProviderCredentialRef == "" && c.Expires <= time.Now().Unix()) {
+	if c.State != "Ready" {
 		return collaborationDataAccess{}, "", errors.New("collaboration binding is revoked, expired or not ready")
 	}
 	var data map[string]string
@@ -1089,11 +1110,20 @@ func (s *server) resolveCollaborationAccess(ctx context.Context, id identity, re
 	if err != nil {
 		return collaborationDataAccess{}, "", err
 	}
+	// Ready OAuth connections can outlive the access token while the owner
+	// is idle. Only a successful refresh may supply a replacement bearer.
+	if c.ProviderCredentialRef == "" && bearer == "" && c.Expires <= time.Now().Unix() {
+		return collaborationDataAccess{}, "", errors.New("collaboration binding has expired")
+	}
 	if c.ProviderCredentialRef == "" && bearer != "" && c.Expires <= time.Now().Unix()+60 {
 		c, err = s.refreshCollaboration(ctx, id, c)
 		if err != nil {
 			return collaborationDataAccess{}, "", err
 		}
+		if c.State != "Ready" || c.Expires <= time.Now().Unix() {
+			return collaborationDataAccess{}, "", errors.New("collaboration refresh did not return a ready binding")
+		}
+		expiresAt = time.Unix(c.Expires, 0)
 		_, data, err = collaborationSecret(ctx, id, c)
 		if err != nil {
 			return collaborationDataAccess{}, "", err

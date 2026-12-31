@@ -1,0 +1,43 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-pilot-offline
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: re8ch-desktop
+  source:
+    renderer: kustomize
+    revision: sha256:0fffbd63e3077c2d0dfad37c3acbc793df83572554058f30dac4590f5bb456ad
+    repository: re8ch/service-backend
+    path: operations/releases/merchant/pilot_release.py
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-catalog-desktop-access
+    resources:
+    - cilium.io/CiliumNetworkPolicy
+    - core/ConfigMap
+    objectNames:
+    - catalog-desktop-isolation
+    - ssa-state-platform-root-initial-pilot-offline
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:ae30f7c239b704c40fa7697e348888934eab78ae460a53664f4a72b116db1477
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

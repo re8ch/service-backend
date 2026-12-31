@@ -444,6 +444,8 @@ def test_tenant_database_sql_needs_no_superuser_attributes():
 
 
 class ProjectionKube:
+    destination = ("secrets", "compocv-db", "re8ch-compocv")
+
     def __init__(self, labels=None, denied=False):
         self.target = None if labels is None else {"metadata": {"labels": dict(labels)}}
         self.denied, self.patches, self.status = denied, 0, None
@@ -452,7 +454,7 @@ class ProjectionKube:
     def get(self, plural, name, namespace=None, api=None):
         if namespace == "credential-broker":
             return self.broker.get(plural, name, namespace, api)
-        assert (plural, name, namespace) == ("secrets", "compocv-db", "re8ch-compocv")
+        assert (plural, name, namespace) == self.destination
         if self.denied or self.target is None:
             raise urllib.error.HTTPError("https://kube", 403 if self.denied else 404, "refused", {}, None)
         return self.target
@@ -461,7 +463,7 @@ class ProjectionKube:
         return self.broker.create(plural, value, namespace, api)
 
     def patch(self, plural, name, value, namespace=None, api=None):
-        assert (plural, name, namespace) == ("secrets", "compocv-db", "re8ch-compocv")
+        assert (plural, name, namespace) == self.destination
         self.patches += 1
         self.target["metadata"]["labels"].update(value["metadata"]["labels"])
         self.target["data"] = {key: base64.b64encode(item.encode()).decode() for key, item in value["stringData"].items()}
@@ -560,3 +562,16 @@ def test_liveness_fails_only_when_the_loop_is_stale(monkeypatch):
     monkeypatch.setattr(provider, "LAST_PASS", now - provider.LOOP_STALE_SECONDS - 1)
     assert probe("/livez") == 503
     assert probe("/readyz") == 200
+
+
+def test_bzops_issuer_projection_is_scoped_and_idempotent():
+    kube = ProjectionKube(PROJECTION_LABELS)
+    kube.destination = ("secrets", "bzops-issuer-db", "re8ch-bzops")
+    instance = reviewed_database("bzops-issuer")
+    instance["metadata"]["uid"] = "uid-bzops"
+    for _ in range(2):
+        provider.reconcile(kube, instance, FakePigsty)
+    assert kube.patches == 1
+    assert kube.status["access"]["projectionReady"] is True
+    assert kube.target["metadata"]["labels"]["credentials.re8ch.com/instance"] == "uid-bzops"
+    assert "uri" in kube.target["data"]

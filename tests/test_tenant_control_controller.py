@@ -498,7 +498,7 @@ def test_claim_reads_return_empty_only_when_runtime_namespace_is_absent(monkeypa
 
 def test_identity_resolves_only_one_active_tenant(monkeypatch):
     monkeypatch.setattr(controller, "KUBE", FakeKube([binding("acme")], [tenant("acme")]))
-    assert controller.resolve("https://dex.service.re8ch.com/", "sha256:" + "a" * 64) == {"tenantRef": "acme", "role": "viewer", "defaultNamespace": "acme", "runtimeNamespaceRef": "acme"}
+    assert controller.resolve("https://dex.service.re8ch.com/", "sha256:" + "a" * 64) == {"tenantRef": "acme", "role": "viewer", "defaultNamespace": "acme"}
 
 
 def test_group_identity_resolves_highest_role_for_one_tenant(monkeypatch):
@@ -508,7 +508,7 @@ def test_group_identity_resolves_highest_role_for_one_tenant(monkeypatch):
     ]
     monkeypatch.setattr(controller, "KUBE", FakeKube(bindings, [tenant("artchais")]))
     result = controller.resolve("https://dex.service.re8ch.com", "", ["Artchais:tenant-viewers", "Artchais:tenant-operators"])
-    assert result == {"tenantRef": "artchais", "role": "operator", "defaultNamespace": "artchais", "runtimeNamespaceRef": "artchais"}
+    assert result == {"tenantRef": "artchais", "role": "operator", "defaultNamespace": "artchais"}
 
 
 def test_tenant_publication_excludes_admin_binding(monkeypatch):
@@ -535,14 +535,47 @@ def test_admin_identity_projects_to_re8ch_operator_in_tenant_publication(monkeyp
         "tenantRef": "re8ch",
         "role": "operator",
         "defaultNamespace": "re8ch",
-        "runtimeNamespaceRef": "re8ch",
     }
     assert controller.resolve("https://dex.service.re8ch.com", "", groups, caller="admin") == {
         "tenantRef": "admin",
         "role": "admin",
         "defaultNamespace": "admin",
-        "runtimeNamespaceRef": "admin",
     }
+
+
+@pytest.mark.parametrize(("active_names", "requested", "expected", "capacity"), [
+    ([f"acme-{n}" for n in range(199)], "acme-next", 202, 200),
+    ([f"acme-{n}" for n in range(200)], "acme-next", 403, 200),
+    (["acme-a", "acme-a"], "acme-b", 202, 2),
+    (["acme-a", "acme-b"], "acme-c", 403, 2),
+    (["acme-a", "acme-b"], "acme-b", 202, 2),
+])
+def test_namespace_quota_counts_distinct_present_names_per_tenant(monkeypatch, active_names, requested, expected, capacity):
+    value = tenant("acme")
+    value["spec"]["namespacePolicy"] = {"defaultNamespace": "acme-a", "allowCreate": True, "maxNamespaces": capacity}
+    fake = FakeKube([], [value])
+    fake.values["tenantnamespaces"] = [
+        {"spec": {"tenantRef": "acme", "operation": "EnsurePresent", "namespaceName": name}}
+        for name in active_names
+    ] + [
+        {"spec": {"tenantRef": "other", "operation": "EnsurePresent", "namespaceName": "other-a"}},
+        {"spec": {"tenantRef": "acme", "operation": "EnsureAbsent", "namespaceName": "acme-old"}},
+    ]
+    fake.create = lambda plural, desired: desired
+    monkeypatch.setattr(controller, "KUBE", fake)
+    monkeypatch.setattr(controller, "CLAIM_SERVICE_TOKEN", "test-token")
+    payload = json.dumps({"namespaceName": requested}).encode()
+    responses = []
+    request = SimpleNamespace(
+        path="/v1/namespaces", rfile=io.BytesIO(payload),
+        headers={"X-Tenant-Caller": "tenant", "X-Tenant-Ref": "acme",
+                 "X-Tenant-Service-Token": "test-token", "Content-Length": str(len(payload))},
+        send_json=lambda status, body: responses.append((status, body)),
+    )
+    controller.Handler.do_POST(request)
+    assert responses[0][0] == expected
+    if expected == 403:
+        assert responses[0][1] == {"error": "tenant namespace quota exceeded"}
 
 
 def test_namespace_policy_rejects_foreign_and_reserved_names(monkeypatch):
@@ -749,7 +782,6 @@ def test_explicit_subject_binding_overrides_group_membership_in_another_tenant(m
         "tenantRef": "re8ch",
         "role": "operator",
         "defaultNamespace": "re8ch",
-        "runtimeNamespaceRef": "re8ch",
     }
 
 

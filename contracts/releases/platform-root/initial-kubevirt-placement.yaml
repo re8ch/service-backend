@@ -1,0 +1,46 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-kubevirt-placement
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: kubevirt
+  source:
+    renderer: kustomize
+    revision: sha256:ea46eee3289745b7e2f60f7aacc2ecd447e4277ce62973428182b52ec7358215
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/kubevirt-placement.json
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-kubevirt-placement
+    resources:
+    - apps/Deployment
+    - core/ConfigMap
+    objectNames:
+    - ssa-state-platform-root-initial-kubevirt-placement
+    - virt-operator
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects:
+    - apps/Deployment/kubevirt/virt-operator
+  inventory:
+    digest: sha256:7e889fede0def5f17c94f646235f4d7e7b887a7a27af7d1bf1744e567d6c8ba5
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
+    manualRollbackKinds:
+    - Deployment

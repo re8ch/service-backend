@@ -157,6 +157,14 @@ func (s *server) executorCall(ctx context.Context, id identity, ref, tool string
 	}
 	name := fmt.Sprintf("catalog-%x", sha256.Sum256([]byte(ref)))[:32]
 	switch tool {
+	case "tenant_desktop_vm":
+		if tenant != "re8ch" || !id.NativeAccess || !desktopArgs(args, ref, name) {
+			return nil, errExecutorScope
+		}
+		if err := readyNamespace(ctx, tenant, desktopNS); err != nil {
+			return nil, err
+		}
+		return desktopLifecycle(ctx, kubeRequest, ref, name, args)
 	case "service_database_query":
 		if err := requireGrantedConsumable(ctx, id, sharedDatabaseClass); err != nil {
 			return nil, err

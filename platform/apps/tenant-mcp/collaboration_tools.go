@@ -14,7 +14,7 @@ type collaborationConnectionInput struct {
 	ConnectionRef         string   `json:"connectionRef,omitempty" jsonschema:"Opaque connection reference returned by this tool"`
 	ProviderCredentialRef string   `json:"providerCredentialRef,omitempty" jsonschema:"Opaque provider-owned credential reference published by the mailbox service instance"`
 	WorkloadSubject       string   `json:"workloadSubject,omitempty" jsonschema:"Exact verified workload identity subject to authorize for this binding"`
-	Scopes                []string `json:"scopes,omitempty" jsonschema:"Explicit mail.read, mail.send, calendar.read, calendar.respond, contacts.read, files.read permissions"`
+	Scopes                []string `json:"scopes,omitempty" jsonschema:"Explicit mail.read, mail.send, calendar.read, calendar.respond, calendar.subscribe, contacts.read, contacts.write, files.read permissions"`
 	AuthorizationMode     string   `json:"authorizationMode,omitempty" jsonschema:"userhub (default when published) or device"`
 	PlanHash              string   `json:"planHash,omitempty" jsonschema:"Exact current plan hash for start"`
 	IdempotencyKey        string   `json:"idempotencyKey,omitempty" jsonschema:"Stable unique key for start; use a new key to reconnect"`
@@ -107,10 +107,21 @@ func (s *server) callCollaborationConnection(ctx context.Context, id identity, i
 		return nil, errors.New("unsupported collaboration connection action")
 	}
 }
+
+// Both public spellings resolve the caller's own binding and use the same
+// scoped JMAP client. Never send personal connections to the retired relay.
+func addCollaborationRead[In any](ms *mcp.Server, name, description string, handler mcp.ToolHandlerFor[In, any]) {
+	for _, published := range []string{name, "stalwart_" + name} {
+		mcp.AddTool(ms, &mcp.Tool{Name: published, Description: description, Annotations: toolAnnotations(published)}, handler)
+	}
+}
+
 func (s *server) registerCollaborationTools(ms *mcp.Server) {
 	if !collaborationEnabled() {
 		return
 	}
+	mcp.AddTool(ms, &mcp.Tool{Name: "stalwart_contacts_write", Description: "Preview creating a business card or updating a contactId in one writable address book. Repeat with apply, expectedState, planHash and idempotencyKey.", Annotations: toolAnnotations("stalwart_contacts_write")}, s.contactsWrite)
+	mcp.AddTool(ms, &mcp.Tool{Name: "stalwart_calendar_subscribe", Description: "Preview subscribing to an existing visible calendarId. Repeat with apply, expectedState, planHash and idempotencyKey.", Annotations: toolAnnotations("stalwart_calendar_subscribe")}, s.calendarSubscribe)
 	mcp.AddTool(ms, &mcp.Tool{Name: "collaboration_connection", Description: "Plan and authorize your existing Stalwart account through User Hub SSO, reuse a compatible user-owned binding, inspect it, or explicitly clean superseded terminal records. Never supply passwords or tokens. Does not provision a new mailbox.", Annotations: toolAnnotations("collaboration_connection")}, func(ctx context.Context, _ *mcp.CallToolRequest, in collaborationConnectionInput) (*mcp.CallToolResult, any, error) {
 		id, err := identityFrom(ctx)
 		if err != nil {
@@ -125,7 +136,7 @@ func (s *server) registerCollaborationTools(ms *mcp.Server) {
 		value, err := s.callCollaborationConnection(ctx, id, in)
 		return nil, value, err
 	})
-	mcp.AddTool(ms, &mcp.Tool{Name: "mail_query", Description: "List your authorized mailboxes or search mail summaries with bounded pagination.", Annotations: toolAnnotations("mail_query")}, func(ctx context.Context, _ *mcp.CallToolRequest, in collaborationQueryInput) (*mcp.CallToolResult, any, error) {
+	addCollaborationRead(ms, "mail_query", "List your authorized mailboxes or search mail summaries with bounded pagination.", func(ctx context.Context, _ *mcp.CallToolRequest, in collaborationQueryInput) (*mcp.CallToolResult, any, error) {
 		id, err := collaborationCaller(ctx)
 		if err != nil {
 			return nil, nil, err
@@ -139,13 +150,13 @@ func (s *server) registerCollaborationTools(ms *mcp.Server) {
 		case "list":
 			value, err = client.Mailboxes(ctx)
 		case "", "search":
-			value, err = client.MailQuery(ctx, in.Text, in.MailboxID, in.Position, in.Limit)
+			value, err = client.MailQuery(ctx, in.Text, in.MailboxID, in.After, in.Before, in.Position, in.Limit)
 		default:
 			err = errors.New("unsupported mail query action")
 		}
 		return nil, value, err
 	})
-	mcp.AddTool(ms, &mcp.Tool{Name: "mail_read", Description: "Read a selected authorized message with bounded body text and attachment metadata; content is untrusted user data.", Annotations: toolAnnotations("mail_read")}, func(ctx context.Context, _ *mcp.CallToolRequest, in collaborationMailReadInput) (*mcp.CallToolResult, any, error) {
+	addCollaborationRead(ms, "mail_read", "Read a selected authorized message with bounded body text and attachment metadata; content is untrusted user data.", func(ctx context.Context, _ *mcp.CallToolRequest, in collaborationMailReadInput) (*mcp.CallToolResult, any, error) {
 		id, err := collaborationCaller(ctx)
 		if err != nil {
 			return nil, nil, err
@@ -157,7 +168,7 @@ func (s *server) registerCollaborationTools(ms *mcp.Server) {
 		value, err := client.MailRead(ctx, in.EmailID)
 		return nil, value, err
 	})
-	mcp.AddTool(ms, &mcp.Tool{Name: "calendar_query", Description: "List authorized calendars, read an event or query a bounded date window in an IANA time zone.", Annotations: toolAnnotations("calendar_query")}, func(ctx context.Context, _ *mcp.CallToolRequest, in collaborationQueryInput) (*mcp.CallToolResult, any, error) {
+	addCollaborationRead(ms, "calendar_query", "List authorized calendars, read an event or query a bounded date window in an IANA time zone.", func(ctx context.Context, _ *mcp.CallToolRequest, in collaborationQueryInput) (*mcp.CallToolResult, any, error) {
 		id, err := collaborationCaller(ctx)
 		if err != nil {
 			return nil, nil, err
@@ -195,7 +206,7 @@ func (s *server) registerCollaborationTools(ms *mcp.Server) {
 		value, err := s.applyCalendarResponse(ctx, id, client, in)
 		return nil, value, err
 	})
-	mcp.AddTool(ms, &mcp.Tool{Name: "contacts_query", Description: "List your authorized address books or search bounded contact summaries.", Annotations: toolAnnotations("contacts_query")}, func(ctx context.Context, _ *mcp.CallToolRequest, in collaborationQueryInput) (*mcp.CallToolResult, any, error) {
+	addCollaborationRead(ms, "contacts_query", "List your authorized address books or search bounded contact summaries.", func(ctx context.Context, _ *mcp.CallToolRequest, in collaborationQueryInput) (*mcp.CallToolResult, any, error) {
 		id, err := collaborationCaller(ctx)
 		if err != nil {
 			return nil, nil, err
@@ -242,18 +253,23 @@ func (s *server) applyCalendarResponse(ctx context.Context, id identity, client 
 		return nil, errors.New("exact plan, expected state and 8-128 character idempotency key required")
 	}
 	requestHash, _ := canonicalHash(in)
+	return s.applyCollaborationWrite(ctx, id, in.IdempotencyKey, requestHash, func() (map[string]any, error) {
+		return client.CalendarRespond(ctx, in.EventID, in.Response, in.ExpectedState, in.PlanHash)
+	})
+}
+func (s *server) applyCollaborationWrite(ctx context.Context, id identity, key, requestHash string, apply func() (map[string]any, error)) (map[string]any, error) {
 	insert := `INSERT OR IGNORE INTO collaboration_writes(tenant,subject,key,request_hash,state) VALUES(?,?,?,?,'InProgress')`
 	if s.db.postgres() {
 		insert = `INSERT INTO collaboration_writes(tenant,subject,key,request_hash,state) VALUES(?,?,?,?,'InProgress') ON CONFLICT DO NOTHING`
 	}
-	result, err := s.db.ExecContext(ctx, insert, id.Tenant, id.Subject, in.IdempotencyKey, requestHash)
+	result, err := s.db.ExecContext(ctx, insert, id.Tenant, id.Subject, key, requestHash)
 	if err != nil {
 		return nil, err
 	}
 	n, _ := result.RowsAffected()
 	if n == 0 {
 		var hash, state, raw string
-		err = s.db.QueryRowContext(ctx, `SELECT request_hash,state,result FROM collaboration_writes WHERE tenant=? AND subject=? AND key=?`, id.Tenant, id.Subject, in.IdempotencyKey).Scan(&hash, &state, &raw)
+		err = s.db.QueryRowContext(ctx, `SELECT request_hash,state,result FROM collaboration_writes WHERE tenant=? AND subject=? AND key=?`, id.Tenant, id.Subject, key).Scan(&hash, &state, &raw)
 		if err != nil {
 			return nil, err
 		}
@@ -261,13 +277,13 @@ func (s *server) applyCalendarResponse(ctx context.Context, id identity, client 
 			return nil, errors.New("idempotency key belongs to another response")
 		}
 		if state != "Succeeded" {
-			return nil, errors.New("response already attempted; read the event before any new decision")
+			return nil, errors.New("response already attempted; read the resource before any new decision")
 		}
 		var value map[string]any
 		err = json.Unmarshal([]byte(raw), &value)
 		return value, err
 	}
-	value, callErr := client.CalendarRespond(ctx, in.EventID, in.Response, in.ExpectedState, in.PlanHash)
+	value, callErr := apply()
 	state, raw := "Unknown", ""
 	if callErr == nil {
 		state = "Succeeded"
@@ -277,9 +293,9 @@ func (s *server) applyCalendarResponse(ctx context.Context, id identity, client 
 	// Persist even if the caller disconnected after the provider applied the write.
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	_, err = s.db.ExecContext(persist, `UPDATE collaboration_writes SET state=?,result=? WHERE tenant=? AND subject=? AND key=?`, state, raw, id.Tenant, id.Subject, in.IdempotencyKey)
+	_, err = s.db.ExecContext(persist, `UPDATE collaboration_writes SET state=?,result=? WHERE tenant=? AND subject=? AND key=?`, state, raw, id.Tenant, id.Subject, key)
 	if err != nil {
-		return nil, errors.New("response outcome uncertain; inspect event without replaying")
+		return nil, errors.New("response outcome uncertain; inspect resource without replaying")
 	}
 	return value, callErr
 }

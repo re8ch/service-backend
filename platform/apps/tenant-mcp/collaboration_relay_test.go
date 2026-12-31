@@ -59,7 +59,7 @@ func TestStalwartRelayToolAnnotationsCoverPublishedSurface(t *testing.T) {
 			t.Fatalf("%s has unsafe annotations: %#v", name, annotations)
 		}
 	}
-	for _, name := range []string{"stalwart_mail_send", "stalwart_calendar_respond"} {
+	for _, name := range []string{"stalwart_mail_send", "stalwart_calendar_respond", "stalwart_contacts_write", "stalwart_calendar_subscribe"} {
 		annotations := toolAnnotations(name)
 		if annotations.ReadOnlyHint || !*annotations.DestructiveHint || !*annotations.OpenWorldHint {
 			t.Fatalf("%s has unsafe annotations: %#v", name, annotations)

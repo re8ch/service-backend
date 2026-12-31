@@ -21,7 +21,7 @@ def test_fixed_initial_profile_roundtrip(profile, tmp_path):
     contract = initial.validate_bundle(profile, tmp_path/'release.bundle', tmp_path/'bundle-metadata.json')
     validate_schema(contract, 'release-contract.schema.json')
     assert contract['spec']['authorization']['requireExisting'] is False
-    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-merchant-exposure-limit','initial-source-custody-space','initial-source-broker-access','initial-public-exposure-access','initial-siren-writer-space','initial-siren-payment-guard','initial-siren-placement','initial-merchant-quota','initial-catalog-image-guard-r5','initial-catalog-image-guard','initial-pillars-identity','initial-personal-network','initial-personal-database','initial-receipt-namespace','initial-workload-executor-access','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
+    assert contract['spec']['authorization']['allowClusterScoped'] is (profile in {'initial-kubevirt-foundation','initial-kubevirt-operator','initial-tenant-schema','initial-tenant-revert','initial-tenant-cap','initial-tenant-undo','initial-merchant-exposure-limit','initial-source-custody-space','initial-source-broker-access','initial-public-exposure-access','initial-siren-writer-space','initial-siren-payment-guard','initial-siren-placement','initial-merchant-quota','initial-catalog-image-guard-r5','initial-catalog-image-guard','initial-pillars-identity','initial-personal-network','initial-personal-database','initial-receipt-namespace','initial-workload-executor-access','initial-installation-reviewer','initial-projection-controller','initial-conformance-crd-handoff','initial-cube-egress-maintenance-access','initial-cube-network-activation-access','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access'})
     assert contract['spec']['lifecycle']['prune'] is False
     assert metadata['payloadDigest'].startswith('sha256:')
     assert profile not in root.PROFILES
@@ -366,7 +366,7 @@ def test_customer_migration_grant_is_bounded(monkeypatch, profile, names):
     assert docs['Role']['rules'] == [
         {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch'],
          'resourceNames': names}
-        for group, resource in [('', 'configmaps'), ('batch', 'jobs')]]
+        for group, resource in [('', 'configmaps'), ('batch', 'cronjobs' if profile == 'initial-eighti-mesh-v1-access' else 'jobs')]]
     assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
     docs['Role']['rules'][0]['verbs'].append('delete')
     monkeypatch.setattr(initial.yaml, 'safe_load_all', lambda _: [docs['Role'], docs['RoleBinding']])
@@ -391,6 +391,10 @@ def test_customer_migration_grant_is_bounded(monkeypatch, profile, names):
     ('initial-eighti-publish-access', 'supabase-pg-re8ch', ['billing-catalog-eighti-meta-v1', 'billing-catalog-provider-v1', 'billing-eighti-meta-v1']),
     ('initial-eighti-install-access', 'supabase-pg-re8ch', ['billing-eighti-install-v1']),
     ('initial-eighti-inbox-v1-access', 'supabase-pg-re8ch', ['billing-eighti-inbox-v1']),
+    ('initial-eighti-hive-v1-access', 'supabase-pg-re8ch', ['billing-eighti-hive-v1']),
+    ('initial-eighti-hive-v2-access', 'supabase-pg-re8ch', ['billing-eighti-hive-v2']),
+    ('initial-eighti-mesh-v1-access', 'supabase-pg-re8ch', ['billing-eighti-mesh-v1']),
+    ('initial-eighti-renew-v1-access', 'supabase-pg-re8ch', ['billing-eighti-renew-v1']),
     ('initial-eighti-peer-v1-access', 'supabase-pg-re8ch', ['billing-eighti-peer-v1']),
     ('initial-eighti-maildiag-v1-access', 'supabase-pg-re8ch', ['billing-eighti-maildiag-v1']),
     ('initial-eighti-install-v2-access', 'supabase-pg-re8ch', ['billing-eighti-install-v2']),
@@ -405,9 +409,9 @@ def test_migration_grant_is_bounded(monkeypatch, profile, namespace, resource_na
         'name': 're8ch:release-executor:identity-access'}]
     assert docs['RoleBinding']['roleRef']['name'] == docs['Role']['metadata']['name']
     assert docs['Role']['rules'] == [
-        {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch', 'create'] if profile in {'initial-eighti-inbox-v1-access','initial-eighti-peer-v1-access','initial-eighti-maildiag-v1-access','initial-eighti-install-v2-access','initial-eighti-install-access','initial-eighti-publish-access','initial-catalog-approval-access','initial-catalog-invocation-access','initial-catalog-native-mcp-access','initial-eighti-catalog-supplier-access','initial-eighti-openapi-access','initial-eighti-metered-access','initial-eighti-resolver-access','initial-harbor-dispatch-access','initial-harbor-session-access','initial-harbor-review-access','initial-harbor-membership-access'} else ['get', 'patch'],
+        {'apiGroups': [group], 'resources': [resource], 'verbs': ['get', 'patch', 'create'] if profile in {'initial-eighti-inbox-v1-access','initial-eighti-hive-v1-access','initial-eighti-hive-v2-access','initial-eighti-mesh-v1-access','initial-eighti-renew-v1-access','initial-eighti-peer-v1-access','initial-eighti-maildiag-v1-access','initial-eighti-install-v2-access','initial-eighti-install-access','initial-eighti-publish-access','initial-catalog-approval-access','initial-catalog-invocation-access','initial-catalog-native-mcp-access','initial-eighti-catalog-supplier-access','initial-eighti-openapi-access','initial-eighti-metered-access','initial-eighti-resolver-access','initial-harbor-dispatch-access','initial-harbor-session-access','initial-harbor-review-access','initial-harbor-membership-access'} else ['get', 'patch'],
          'resourceNames': resource_names}
-        for group, resource in [('', 'configmaps'), ('batch', 'jobs')]]
+        for group, resource in [('', 'configmaps'), ('batch', 'cronjobs' if profile == 'initial-eighti-mesh-v1-access' else 'jobs')]]
     assert initial.contract(profile)['spec']['authorization']['forceConflictObjects'] == []
     docs['Role']['rules'][0]['verbs'].append('delete')
     monkeypatch.setattr(initial.yaml, 'safe_load_all', lambda _: [docs['Role'], docs['RoleBinding']])
@@ -1457,3 +1461,184 @@ def test_mailcheck_publisher_is_retired(monkeypatch):
     monkeypatch.setattr(initial.yaml, 'safe_load_all', lambda _: [docs['Role'], docs['RoleBinding']])
     with pytest.raises(ValueError, match='approved scope'):
         initial.objects(profile)
+
+
+@pytest.mark.parametrize("profile", initial.tenant_limit.PROFILES)
+def test_tenant_limit_guarded_transition(profile, monkeypatch):
+    cap = initial.tenant_limit
+    before, after = cap.LIMITS[profile]
+    is_schema = profile in (cap.SCHEMA, cap.REVERT)
+    item = cap.desired(profile)
+    tenant = cap.desired(cap.UNDO)
+    schema = cap.desired(cap.REVERT)
+    tenant["metadata"]["resourceVersion"] = schema["metadata"]["resourceVersion"] = "81"
+    monkeypatch.setattr(cap, "BASE", cap.fingerprint(tenant["spec"]))
+    monkeypatch.setattr(cap, "SCHEMA_BASE", cap.fingerprint(schema["spec"]))
+    if profile == cap.UNDO:
+        tenant["spec"] = cap.desired(cap.RAISE)["spec"]
+    if profile != cap.SCHEMA:
+        schema["spec"] = cap.desired(cap.SCHEMA)["spec"]
+    live = schema if is_schema else tenant
+    rows = [{"spec": {"tenantRef": "re8ch", "namespaceName": f"re8ch-{i}",
+                      "operation": "EnsurePresent"}} for i in range(20)]
+    rows.append(rows[0])
+    predecessor = cap.RAISE if profile == cap.UNDO else cap.SCHEMA
+    receipt = {"releaseId": "platform-root-" + predecessor, "clusterRef": "re8ch",
+               "acceptedDigest": "accepted", "appliedDigest": "accepted"}
+    patches = []
+
+    def command(args):
+        if args[2] == "configmap":
+            binding = {cap.EXISTING[predecessor][0]: cap.desired(predecessor)["metadata"]["uid"]}
+            result = {"data": {"initial-existing-objects.json": json.dumps(binding),
+                               "accepted-state.json": json.dumps(receipt)}}
+        elif args[2] == "tenantnamespaces.tenancy.re8ch.com":
+            result = {"items": rows}
+        elif args[1] == "get":
+            result = tenant if args[2] == "tenants.tenancy.re8ch.com" else schema
+        else:
+            assert args[1] == "patch" and args[3] == item["metadata"]["name"] and "--type=json" in args
+            path = cap.MAXIMUM if is_schema else cap.PATH
+            operations = json.loads(args[args.index("-p") + 1])
+            assert operations[:4] == [
+                {"op": "test", "path": "/metadata/uid", "value": item["metadata"]["uid"]},
+                {"op": "test", "path": "/metadata/resourceVersion", "value": "81"},
+                {"op": "test", "path": path, "value": before},
+                {"op": "replace", "path": path, "value": after}]
+            if profile == cap.SCHEMA:
+                assert operations[4:] == [{"op": "add", "path": cap.VALIDATIONS, "value": cap.RULE}]
+            elif profile == cap.REVERT:
+                assert operations[4:] == [{"op": "test", "path": cap.VALIDATIONS, "value": cap.RULE},
+                                           {"op": "remove", "path": cap.VALIDATIONS}]
+            else:
+                assert len(operations) == 4
+            patches.append("--dry-run=server" in args)
+            result = copy.deepcopy(item)
+            result["metadata"]["resourceVersion"] = "82"
+        return SimpleNamespace(stdout=json.dumps(result))
+
+    window = "audit://re8ch/service-backend/6113/" + profile
+    executor = SimpleNamespace(command=command, limit_uid=item["metadata"]["uid"], limit_window=window)
+    with pytest.raises(ValueError):
+        cap.source(executor, profile, "unrelated")
+    executor.limit_source = cap.source(executor, profile, window)
+    manager = initial.contract(profile)["spec"]["authorization"]["fieldManager"]
+    for dry_run in (True, False):
+        cap.patch(executor, profile, item, manager, set(), dry_run)
+    for field, value in [("resourceVersion", "82"), ("uid", "other"), ("deletionTimestamp", "now")]:
+        with monkeypatch.context() as patch:
+            patch.setitem(live["metadata"], field, value)
+            with pytest.raises(ValueError):
+                cap.patch(executor, profile, item, manager, set(), False)
+    with pytest.raises(ValueError):
+        cap.patch(executor, profile, item, manager, {cap.TARGET}, False)
+    with pytest.raises(ValueError):
+        cap.verify({**live, "spec": {**live["spec"], "extra": "changed"}}, profile, before)
+    if profile != cap.SCHEMA:
+        receipt["blocked"] = True
+        with pytest.raises(ValueError):
+            cap.source(executor, profile, window)
+        receipt["blocked"] = False
+    if profile != cap.SCHEMA:
+        root = schema["spec"]["versions"][0]["schema"]["openAPIV3Schema"]
+        with monkeypatch.context() as patch:
+            patch.delitem(root, "x-kubernetes-validations")
+            with pytest.raises(ValueError, match="other tenant limits"):
+                cap.source(executor, profile, window)
+    if profile in (cap.UNDO, cap.REVERT):
+        removed = rows.pop(1)
+        assert cap.source(executor, profile, window) == executor.limit_source
+        rows.append(removed)
+    rows.append({"spec": dict(rows[0]["spec"], namespaceName="re8ch-merchant-owner")})
+    with pytest.raises(ValueError):
+        cap.patch(executor, profile, item, manager, set(), False)
+    assert patches == [True, False]
+
+
+def test_tenant_schema_keeps_other_tenants_bounded():
+    import yaml
+    chart = ROOT / 'clusters/re8ch/charts/birfucate-metering/crds/tenancy.re8ch.com.yaml'
+    definition = next(yaml.safe_load_all(chart.read_text()))
+    schema = definition["spec"]["versions"][0]["schema"]["openAPIV3Schema"]
+    assert schema["x-kubernetes-validations"] == initial.tenant_limit.RULE
+    assert schema["x-kubernetes-validations"][0]["rule"] == (
+        "self.metadata.name == 're8ch' || self.spec.namespacePolicy.maxNamespaces <= 100")
+    policy = schema["properties"]["spec"]["properties"]["namespacePolicy"]
+    assert policy["properties"]["maxNamespaces"] == {"type": "integer", "minimum": 1, "maximum": 200}
+
+
+def test_merchant_direct_public_web_policy():
+    import ipaddress
+
+    profile = "initial-merchant-web"
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert initial.EXACT_APPROVALS[profile] == "issue://re8ch/service-backend/6121"
+    policy, state = initial.objects(profile)
+    assert initial.object_identity(policy) == "cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-direct-web"
+    assert state["metadata"]["namespace"] == "re8ch-merchant"
+    spec = policy["spec"]
+    assert set(spec) == {"endpointSelector", "egress", "egressDeny"}
+    assert spec["endpointSelector"] == {
+        "matchLabels": {"k8s:app": "merchant-workspace", "k8s:account": "a",
+                        "k8s:io.cilium.k8s.policy.serviceaccount": "default"},
+        "matchExpressions": [{"key": "k8s:platform", "operator": "In",
+                              "values": "admitad amazon channable cj ebay eprolo hypersku jd litcommerce sourcinbox taobao wed2c wiio".split()}]}
+    dns, public = spec["egress"]
+    assert dns == {"toEndpoints": [{"matchLabels": {
+        "k8s:io.kubernetes.pod.namespace": "kube-system",
+        "k8s:app.kubernetes.io/name": "advanced-fabric-doh"}}],
+        "toPorts": [{"ports": [{"port": "53", "protocol": protocol} for protocol in ("UDP", "TCP")],
+                     "rules": {"dns": [{"matchPattern": "*"}]}}]}
+    ports = [{"ports": [{"port": str(port), "protocol": "TCP"} for port in (80, 443)]}]
+    assert public == {"toEntities": ["world"], "toPorts": ports}
+    cluster, private = spec["egressDeny"]
+    assert cluster == {"toEntities": ["cluster", "host", "remote-node", "kube-apiserver", "ingress"],
+                       "toPorts": ports}
+    assert private["toPorts"] == ports
+    denied = [ipaddress.ip_network(cidr) for cidr in private["toCIDR"]]
+    for address in ("127.0.0.1", "169.254.169.254", "100.100.100.200", "10.43.0.10", "10.250.0.147",
+                    "172.31.255.255", "192.168.0.1", "198.18.1.1", "::1", "fc00::1", "64:ff9b::a00:1"):
+        assert any(ipaddress.ip_address(address) in net for net in denied)
+    for address in ("1.1.1.1", "8.8.8.8", "223.5.5.5"):
+        assert not any(ipaddress.ip_address(address) in net for net in denied)
+
+
+def test_direct_relay_is_a_single_port_pair_for_only_direct_workspaces():
+    profile = "initial-direct-relay"
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert initial.EXACT_APPROVALS[profile] == "issue://re8ch/service-backend/6125"
+    outbound, inbound, state = initial.objects(profile)
+    assert [obj["metadata"]["name"] for obj in (outbound, inbound, state)] == [
+        "merchant-direct-relay", "merchant-relay-direct", "ssa-state-platform-root-initial-direct-relay"]
+    assert all(obj["metadata"]["namespace"] == "re8ch-merchant" for obj in (outbound, inbound, state))
+    web = initial.objects("initial-merchant-web")[0]["spec"]
+    clients = web["endpointSelector"]
+    relay = {"matchLabels": {"k8s:app": "merchant-relay",
+                             "k8s:io.cilium.k8s.policy.serviceaccount": "default"}}
+    ports = [{"ports": [{"port": "18082", "protocol": "TCP"}]}]
+    assert outbound["spec"] == {"endpointSelector": clients,
+                                "egress": [{"toEndpoints": [relay], "toPorts": ports}]}
+    assert inbound["spec"] == {"endpointSelector": relay,
+                               "ingress": [{"fromEndpoints": [clients], "toPorts": ports}]}
+    for deny in web["egressDeny"]:
+        assert {p["port"] for group in deny["toPorts"] for p in group["ports"]} == {"80", "443"}
+
+
+def test_meta_wed2c_only_allows_exact_resolver_name_and_tls():
+    profile = 'initial-meta-wed2c'
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/6128'
+    policy, state = initial.objects(profile)
+    assert initial.object_identity(policy) == 'cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-meta-a-wed2c'
+    assert state['metadata']['namespace'] == 're8ch-merchant'
+    web = initial.objects('initial-merchant-web')[0]['spec']
+    dns = copy.deepcopy(web['egress'][0])
+    host = 'business.wed2c.com'
+    dns['toPorts'][0]['rules']['dns'] = [{'matchName': host}]
+    ports = [{'port': '443', 'protocol': 'TCP'}]
+    assert policy['spec'] == {
+        'endpointSelector': {'matchLabels': {'k8s:app': 'merchant-workspace', 'k8s:platform': 'meta',
+                             'k8s:account': 'a', 'k8s:io.cilium.k8s.policy.serviceaccount': 'default'}},
+        'egress': [dns, {'toFQDNs': [{'matchName': host}],
+                         'toPorts': [{'ports': ports, 'serverNames': [host]}]}],
+        'egressDeny': [{**deny, 'toPorts': [{'ports': ports}]} for deny in web['egressDeny']]}

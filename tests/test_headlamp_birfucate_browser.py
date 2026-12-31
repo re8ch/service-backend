@@ -67,7 +67,7 @@ def test_plugin_renders_the_managed_tenant_contract():
         "/api/v1/namespaces",
     ):
         assert endpoint in source
-    for field in ("hostingMode", "byocAllowed", "businessNamespaces", "OIDC identities"):
+    for field in ("hostingMode", "byocAllowed", "spec.namespacePolicy?.defaultNamespace", "item.status?.managedNamespaces", "OIDC identities"):
         assert field in source
     for field in ("Tenant contracts", "ConsumptionBinding", "quota", "startsAt"):
         assert field in source

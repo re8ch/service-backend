@@ -49,6 +49,10 @@ spec:
     nodeSelector:
       kubernetes.io/hostname: r640
     tenantPlatform:
+      provisionerBindings:
+        admin: [tenant-infrastructure]
+        artchais: [artchais]
+        re8ch: [ledger]
       enabled: true
       invocationCredentials:
         enabled: true
@@ -58,7 +62,7 @@ spec:
         nodeNames: [r640]
       tolerations:
         - {operator: Exists}
-      image: registry.re8ch.com/image/re8ch-ai-operations@sha256:93fb60757de8f79ed503c46751d7a1074ec5688853b1c787e3cb1682265d6248
+      image: registry.re8ch.com/image/re8ch-ai-operations@sha256:7f28adf7fc8b1895ee2368b4e1e069c5b0729026ff01ea5bec3709225f1ad51b
       tenantAPI:
         # Public ownership proof for the existing OpenAI Re8ch draft (not a credential).
         openAIAppsChallengeToken: "6n3O48vy3O89euYVrri4aHJMeUJ_vkofxLpzxv-6TTE"
@@ -86,7 +90,7 @@ spec:
           credentialKey: TENANT_CLAIM_SERVICE_TOKEN
       provider:
         enabled: true
-        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:93fb60757de8f79ed503c46751d7a1074ec5688853b1c787e3cb1682265d6248
+        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:7f28adf7fc8b1895ee2368b4e1e069c5b0729026ff01ea5bec3709225f1ad51b
         githubEnterpriseGovernance:
           enabled: true
         databaseBindings:
@@ -167,7 +171,6 @@ spec:
             allowCreate: false
             allowDelete: false
             bootstrapNamespaces: []
-          runtimeNamespaceRef: tenant-infrastructure
           imagePullSecretRef: harbor-functions-shared-pull
           harborProjectRef: re8ch
           identityBindings:
@@ -197,7 +200,6 @@ spec:
             allowCreate: true
             allowDelete: true
             bootstrapNamespaces: [artchais-default]
-          runtimeNamespaceRef: artchais
           imagePullSecretRef: harbor-functions-shared-pull
           harborProjectRef: artchais
           identityBindings:
@@ -225,11 +227,10 @@ spec:
           namespacePolicy:
             defaultNamespace: re8ch-default
             allowedPrefixes: [re8ch-]
-            maxNamespaces: 20
+            maxNamespaces: 200
             allowCreate: true
             allowDelete: true
             bootstrapNamespaces: [re8ch-default, re8ch-ledger, re8ch-neo4j, re8ch-anysite, re8ch-dataspace, re8ch-anycam, re8ch-compocv, re8ch-farseer, re8ch-incidentrelay, re8ch-payments, re8ch-comfy-cloud]
-          runtimeNamespaceRef: ledger
           imagePullSecretRef: harbor-functions-shared-pull
           harborProjectRef: re8ch
           visibility: Private
@@ -279,7 +280,6 @@ spec:
             bootstrapNamespaces: [tenant-ci-default]
           # Compatibility bridge for clusters whose pre-autonomy Tenant CRD
           # still requires this field while Helm upgrades the CRD in-place.
-          runtimeNamespaceRef: tenant-ci-default
           imagePullSecretRef: harbor-functions-shared-pull
           harborProjectRef: tenant-ci
           identityBindings:

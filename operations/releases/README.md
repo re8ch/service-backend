@@ -88,3 +88,18 @@ source isolation and bounded SSA operations. Live completion requires:
 A successful apply is not proof that every workload is healthy. A stale or
 failed observation becomes `Unknown` rather than inheriting an earlier green
 result.
+
+## KubeVirt bootstrap review
+
+[The lock](kubevirt.lock.json) identifies the upstream operator and installation
+assets, their ordered inventory and component images. To inspect the complete
+cluster role rules and constrained candidate digest offline, download the two
+named YAML files from the [locked release](https://github.com/kubevirt/kubevirt/releases/tag/v1.10.0)
+and run `python operations/releases/kubevirt_scope.py <asset-directory>`.
+This command verifies the checked-in seeds against the reviewed upstream overlay without contacting Kubernetes.
+
+The placement selector requires NodeRestriction and an independently verified
+single pilot node. It restricts scheduling only. The operator can still change
+cluster RBAC, admission webhooks and workloads outside its namespace. See
+[the first-install boundary](KUBEVIRT-INITIAL.md) for authority, phased
+dependencies and recovery. No VM or tenant network grant is part of bootstrap.

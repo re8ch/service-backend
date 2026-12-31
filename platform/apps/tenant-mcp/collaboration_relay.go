@@ -129,28 +129,12 @@ func (s *server) registerStalwartRelayTools(ms *mcp.Server) {
 		value, err := s.callStalwartTool(ctx, "collaboration_capabilities", []string{"mail.read"}, in.ConnectionRef, in)
 		return nil, value, err
 	})
-	mcp.AddTool(ms, &mcp.Tool{Name: "stalwart_mail_query", Description: "List mailboxes or search bounded mail summaries through the Stalwart tool service.", Annotations: toolAnnotations("stalwart_mail_query")}, func(ctx context.Context, _ *mcp.CallToolRequest, in collaborationQueryInput) (*mcp.CallToolResult, any, error) {
-		value, err := s.callStalwartTool(ctx, "mail_query", []string{"mail.read"}, in.ConnectionRef, in)
-		return nil, value, err
-	})
-	mcp.AddTool(ms, &mcp.Tool{Name: "stalwart_mail_read", Description: "Read a selected authorized message through the Stalwart tool service.", Annotations: toolAnnotations("stalwart_mail_read")}, func(ctx context.Context, _ *mcp.CallToolRequest, in collaborationMailReadInput) (*mcp.CallToolResult, any, error) {
-		value, err := s.callStalwartTool(ctx, "mail_read", []string{"mail.read"}, in.ConnectionRef, in)
-		return nil, value, err
-	})
 	mcp.AddTool(ms, &mcp.Tool{Name: "stalwart_mail_send", Description: "Plan or explicitly send mail as the bound user through the Stalwart tool service.", Annotations: toolAnnotations("stalwart_mail_send")}, func(ctx context.Context, _ *mcp.CallToolRequest, in stalwartMailSendInput) (*mcp.CallToolResult, any, error) {
 		value, err := s.callStalwartTool(ctx, "mail_send", []string{"mail.send"}, in.ConnectionRef, in)
 		return nil, value, err
 	})
-	mcp.AddTool(ms, &mcp.Tool{Name: "stalwart_calendar_query", Description: "List calendars, read an event, or query a bounded date window through the Stalwart tool service.", Annotations: toolAnnotations("stalwart_calendar_query")}, func(ctx context.Context, _ *mcp.CallToolRequest, in collaborationQueryInput) (*mcp.CallToolResult, any, error) {
-		value, err := s.callStalwartTool(ctx, "calendar_query", []string{"calendar.read"}, in.ConnectionRef, in)
-		return nil, value, err
-	})
 	mcp.AddTool(ms, &mcp.Tool{Name: "stalwart_calendar_respond", Description: "Plan or explicitly answer an invitation as the bound user through the Stalwart tool service.", Annotations: toolAnnotations("stalwart_calendar_respond")}, func(ctx context.Context, _ *mcp.CallToolRequest, in stalwartRespondInput) (*mcp.CallToolResult, any, error) {
 		value, err := s.callStalwartTool(ctx, "calendar_respond", []string{"calendar.read", "calendar.respond"}, in.ConnectionRef, in)
-		return nil, value, err
-	})
-	mcp.AddTool(ms, &mcp.Tool{Name: "stalwart_contacts_query", Description: "List address books or search bounded contacts through the Stalwart tool service.", Annotations: toolAnnotations("stalwart_contacts_query")}, func(ctx context.Context, _ *mcp.CallToolRequest, in collaborationQueryInput) (*mcp.CallToolResult, any, error) {
-		value, err := s.callStalwartTool(ctx, "contacts_query", []string{"contacts.read"}, in.ConnectionRef, in)
 		return nil, value, err
 	})
 	for _, pair := range []struct{ published, downstream string }{{"stalwart_files_list", "files_list"}, {"stalwart_files_read", "files_read"}} {

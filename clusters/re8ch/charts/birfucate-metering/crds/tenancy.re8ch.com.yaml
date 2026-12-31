@@ -29,6 +29,9 @@ spec:
     schema:
       openAPIV3Schema:
         type: object
+        x-kubernetes-validations:
+        - rule: "self.metadata.name == 're8ch' || self.spec.namespacePolicy.maxNamespaces <= 100"
+          message: Only re8ch may exceed 100 namespaces
         required:
         - spec
         properties:
@@ -55,10 +58,6 @@ spec:
                 enum:
                 - Retain
                 - RevokeThenDelete
-              runtimeNamespaceRef:
-                description: Deprecated compatibility field. New writes use namespacePolicy.defaultNamespace.
-                type: string
-                pattern: ^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$
               namespacePolicy:
                 type: object
                 required: [defaultNamespace, allowedPrefixes, maxNamespaces, allowCreate, allowDelete]
@@ -76,7 +75,7 @@ spec:
                   maxNamespaces:
                     type: integer
                     minimum: 1
-                    maximum: 100
+                    maximum: 200
                   allowCreate: {type: boolean}
                   allowDelete: {type: boolean}
               exposurePolicy:
@@ -156,12 +155,6 @@ spec:
                       items:
                         type: string
                         enum: [read, status, plan, apply]
-              businessNamespaces:
-                description: Deprecated compatibility field. Namespace inventory is reported in status.managedNamespaces.
-                type: array
-                items:
-                  type: string
-                  pattern: ^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$
           status:
             type: object
             properties:

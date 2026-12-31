@@ -11,6 +11,13 @@
     "tenantPlatform": {
       "type": "object", "additionalProperties": false, "required": ["enabled", "image", "provider", "tenantReadinessPath", "placement", "state", "supplyChain", "tenants"],
       "properties": {
+        "provisionerBindings": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array", "uniqueItems": true,
+            "items": {"type": "string", "maxLength": 63, "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"}
+          }
+        },
         "enabled": {"type": "boolean"},
         "image": {"type": "string", "pattern": "@sha256:[a-f0-9]{64}$|IMAGE_REQUIRES_VERIFIED_DIGEST$"},
         "invocationCredentials": {
@@ -111,7 +118,18 @@
           "type": "object", "additionalProperties": false, "required": ["required"],
           "properties": {"required": {"type": "boolean"}}
         },
-        "tenants": {"type": "array", "items": {"type": "object"}}
+        "tenants": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["namespacePolicy"],
+            "properties": {
+              "namespacePolicy": {"type": "object", "required": ["defaultNamespace"]},
+              "runtimeNamespaceRef": false,
+              "businessNamespaces": false
+            }
+          }
+        }
       }
     },
     "prometheus": {

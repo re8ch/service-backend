@@ -1,0 +1,19 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  namespace: re8ch-merchant
+  name: merchant-pilot-vnc
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: merchant-portal
+      k8s:io.cilium.k8s.policy.serviceaccount: merchant-portal
+      k8s:resource_ref: ecd636e33a475cb508d2b81cd09446e8
+      k8s:merchant.re8ch.com/vnc-pilot: agent001
+  egress:
+  - toEntities:
+    - kube-apiserver
+    toPorts:
+    - ports:
+      - protocol: TCP
+        port: "6443"

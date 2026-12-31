@@ -1,0 +1,53 @@
+[
+  {
+    "apiVersion": "kubevirt.io/v1",
+    "kind": "KubeVirt",
+    "metadata": {
+      "name": "kubevirt",
+      "namespace": "kubevirt"
+    },
+    "spec": {
+      "configuration": {
+        "developerConfiguration": {
+          "useEmulation": false,
+          "nodeSelectors": {
+            "kubernetes.io/os": "linux",
+            "kubernetes.io/arch": "amd64",
+            "re8ch.com.node-restriction.kubernetes.io/desktop-pilot": "enabled"
+          }
+        },
+        "imagePullPolicy": "IfNotPresent"
+      },
+      "imagePullPolicy": "IfNotPresent",
+      "uninstallStrategy": "BlockUninstallIfWorkloadsExist",
+      "infra": {
+        "nodePlacement": {
+          "nodeSelector": {
+            "kubernetes.io/os": "linux",
+            "kubernetes.io/arch": "amd64",
+            "re8ch.com.node-restriction.kubernetes.io/desktop-pilot": "enabled"
+          }
+        },
+        "replicas": 1
+      },
+      "workloads": {
+        "nodePlacement": {
+          "nodeSelector": {
+            "kubernetes.io/os": "linux",
+            "kubernetes.io/arch": "amd64",
+            "re8ch.com.node-restriction.kubernetes.io/desktop-pilot": "enabled"
+          }
+        }
+      },
+      "synchronizationPlacement": {
+        "nodePlacement": {
+          "nodeSelector": {
+            "kubernetes.io/os": "linux",
+            "kubernetes.io/arch": "amd64",
+            "re8ch.com.node-restriction.kubernetes.io/desktop-pilot": "enabled"
+          }
+        }
+      }
+    }
+  }
+]

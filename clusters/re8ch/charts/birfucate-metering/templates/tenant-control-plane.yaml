@@ -122,6 +122,8 @@ spec:
             - {secretRef: {name: tenant-claim-internal-auth, optional: true}}
             - {secretRef: {name: tenant-invocation-authority, optional: true}}
           env:
+            - name: PROVISIONER_BINDINGS
+              value: {{ .Values.tenantPlatform.provisionerBindings | default dict | toJson | quote }}
             - {name: LISTEN_PORT, value: "19447"}
             - {name: IMAGE_POLICY_URL, value: "http://harbor-supply-chain.tenant-infrastructure.svc"}
             - {name: IDENTITY_REST_URL, value: "http://supabase-identity-rest.supabase-identity.svc:3000"}
@@ -204,6 +206,26 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata: {name: postgresql-provider-catalog-broker-patch, namespace: credential-broker}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: postgresql-provider-catalog-broker-patch}
+subjects: [{kind: ServiceAccount, name: postgresql-provider, namespace: tenant-infrastructure}]
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: bzops-issuer-db
+  namespace: re8ch-bzops
+  labels: {credentials.re8ch.com/provider: postgresql, credentials.re8ch.com/tenant: re8ch, credentials.re8ch.com/type: tenant-database-projection}
+type: Opaque
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: postgresql-provider-bzops, namespace: re8ch-bzops}
+rules:
+  - {apiGroups: [""], resources: [secrets], resourceNames: [bzops-issuer-db], verbs: [get, patch]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: postgresql-provider-bzops, namespace: re8ch-bzops}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: postgresql-provider-bzops}
 subjects: [{kind: ServiceAccount, name: postgresql-provider, namespace: tenant-infrastructure}]
 ---
 apiVersion: v1

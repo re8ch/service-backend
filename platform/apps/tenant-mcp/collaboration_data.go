@@ -72,7 +72,7 @@ func newCollaborationDataClient(id identity, access collaborationDataAccess, con
 	}
 	connect, _ := url.Parse(connectOrigin)
 	for _, scope := range access.Scopes {
-		if scope != "mail.read" && scope != "mail.send" && scope != "calendar.read" && scope != "calendar.respond" && scope != "contacts.read" && scope != "files.read" {
+		if scope != "mail.read" && scope != "mail.send" && scope != "calendar.read" && scope != "calendar.respond" && scope != "contacts.write" && scope != "calendar.subscribe" && scope != "contacts.read" && scope != "files.read" {
 			return nil, errors.New("unsupported collaboration scope")
 		}
 	}
@@ -305,7 +305,7 @@ func (c *collaborationDataClient) Mailboxes(ctx context.Context) (map[string]any
 	}
 	return collaborationList(r, []string{"id", "name", "parentId", "role", "totalEmails", "unreadEmails", "myRights"}, 50), nil
 }
-func (c *collaborationDataClient) MailQuery(ctx context.Context, text, mailboxID string, position, limit int) (map[string]any, error) {
+func (c *collaborationDataClient) MailQuery(ctx context.Context, text, mailboxID, after, before string, position, limit int) (map[string]any, error) {
 	if err := c.require("mail.read"); err != nil {
 		return nil, err
 	}
@@ -317,6 +317,15 @@ func (c *collaborationDataClient) MailQuery(ctx context.Context, text, mailboxID
 		return nil, errors.New("mail search text too long")
 	}
 	filter := map[string]any{}
+	if after != "" || before != "" {
+		start, errStart := time.Parse(time.RFC3339, after)
+		end, errEnd := time.Parse(time.RFC3339, before)
+		if errStart != nil || errEnd != nil || !end.After(start) || end.Sub(start) > 31*24*time.Hour {
+			return nil, errors.New("mail window requires RFC3339 after and before within 31 days")
+		}
+		filter["after"] = start.UTC().Format(time.RFC3339Nano)
+		filter["before"] = end.UTC().Format(time.RFC3339Nano)
+	}
 	if text != "" {
 		filter["text"] = text
 	}
@@ -432,7 +441,7 @@ func (c *collaborationDataClient) MailAttachment(ctx context.Context, emailID, b
 	return content, err
 }
 
-var collaborationCalendarFields = []string{"id", "name", "color", "timeZone", "isDefault", "myRights"}
+var collaborationCalendarFields = []string{"id", "name", "color", "timeZone", "isDefault", "isSubscribed", "myRights"}
 var collaborationEventFields = []string{"id", "uid", "calendarIds", "title", "description", "start", "duration", "timeZone", "utcStart", "utcEnd", "recurrenceId", "participants", "isOrigin", "isDraft"}
 
 var collaborationAddressBookFields = []string{"id", "name", "description", "sortOrder", "isDefault", "isSubscribed", "myRights"}

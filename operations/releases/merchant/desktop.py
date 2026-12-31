@@ -23,12 +23,14 @@ rm -f headed/SingletonLock headed/SingletonCookie headed/SingletonSocket
 RELAY_PORTS = {"meta": 18081, "youtube": 18082, "instagram": 18083, "tiktok": 18084, "metricool": 18085}
 
 
-def render(platform, account, browser, controller, *, canary=False):
+def render(platform, account, browser, controller, *, canary=False, selkies=None):
     if platform not in PAGES or not re.fullmatch("[a-z][a-z0-9-]{0,15}", account):
         raise ValueError("unknown platform or invalid account")
     for image, suffix in ((browser, "browser"), (controller, "stagehand")):
         if not re.fullmatch(r"ghcr\.io/8iops/merchant-" + suffix + "@sha256:[a-f0-9]{64}", image):
             raise ValueError("require immutable product images")
+    if selkies is not None and not re.fullmatch(r"ghcr\.io/8iops/merchant-selkies@sha256:[a-f0-9]{64}", selkies):
+        raise ValueError("require immutable Selkies image")
     identity = f"merchant-{platform}-{account}"
     name = identity + ("-canary" if canary else "")
     labels = {"app": "merchant-canary" if canary else "merchant-workspace",
@@ -50,6 +52,21 @@ def render(platform, account, browser, controller, *, canary=False):
                              "limits": {"cpu": "2", "memory": "3Gi"}},
                "volumeMounts": [{"name": "profile", "subPath": "headed", "mountPath": "/app/api/user-data-dir"},
                                 {"name": "shm", "mountPath": "/dev/shm"}]}
+    if selkies is not None:
+        # Keep the reviewed profile initializer and the previous browser profile intact.
+        startup["command"][-1] = """set -eu
+cd /profile
+test ! -L selkies
+if [ ! -d selkies ]; then
+  mkdir -m 0700 selkies
+  chown 1000:1000 selkies
+fi
+rm -f selkies/SingletonLock selkies/SingletonCookie selkies/SingletonSocket
+"""
+        desktop["image"] = selkies
+        desktop["volumeMounts"][0]["subPath"] = "selkies"
+        desktop["resources"] = {"requests": {"cpu": "1", "memory": "2Gi"},
+                                "limits": {"cpu": "3", "memory": "4Gi"}}
     if not canary and account == "a" and platform in RELAY_PORTS:
         desktop["env"].extend([
             {"name": "https_proxy", "value": f"http://merchant-relay.re8ch-merchant.svc.cluster.local:{RELAY_PORTS[platform]}"},

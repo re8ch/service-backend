@@ -1,0 +1,43 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-tenant-schema
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: tenant-infrastructure
+  source:
+    renderer: kustomize
+    revision: sha256:68e34ee6105d9092aeba1c1cc59a5c270f2fa6527e62cc922bff7044621e7d80
+    repository: re8ch/service-backend
+    path: operations/releases/merchant/tenant_limit.py
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-tenant-schema
+    resources:
+    - apiextensions.k8s.io/CustomResourceDefinition
+    - core/ConfigMap
+    objectNames:
+    - ssa-state-platform-root-initial-tenant-schema
+    - tenants.tenancy.re8ch.com
+    allowClusterScoped: true
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:3a68baff8d45137a51771cbe5e139a38e5fcbbb8d98026ada9375918c1d5d647
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

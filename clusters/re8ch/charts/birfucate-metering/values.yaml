@@ -20,6 +20,9 @@ browserAPI:
 # CRDs, runtime and metering contract advance as one release. Keep disabled in
 # the reusable chart; production enables it with a verified image digest.
 tenantPlatform:
+  provisionerBindings:
+    admin: [tenant-infrastructure]
+    artchais: [artchais]
   enabled: false
   invocationCredentials:
     enabled: false
@@ -81,7 +84,6 @@ tenantPlatform:
         allowCreate: false
         allowDelete: false
         bootstrapNamespaces: []
-      runtimeNamespaceRef: tenant-infrastructure
       imagePullSecretRef: harbor-functions-shared-pull
       harborProjectRef: re8ch
       identityBindings:
@@ -107,7 +109,6 @@ tenantPlatform:
         allowCreate: true
         allowDelete: true
         bootstrapNamespaces: [artchais-default]
-      runtimeNamespaceRef: artchais
       imagePullSecretRef: harbor-functions-shared-pull
       harborProjectRef: artchais
       identityBindings:

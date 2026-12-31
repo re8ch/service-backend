@@ -32,6 +32,33 @@ class Desktop(unittest.TestCase):
         with self.assertRaises(ValueError):
             render("jd", "a", "latest", images[1])
 
+    def test_selkies_uses_separate_profile_and_existing_pillars_identity(self):
+        browser, controller, image = ["ghcr.io/8iops/merchant-" + name + "@sha256:" + "b"*64
+                                      for name in ("browser", "stagehand", "selkies")]
+        args = ("metricool", "a", browser, controller)
+        for bad in ("", image[:-1], browser, controller, image.split("@")[0] + ":latest"):
+            with self.assertRaises(ValueError):
+                render(*args, selkies=bad)
+        for canary in (True, False):
+            old = render(*args, canary=canary)
+            new = render(*args, canary=canary, selkies=image)
+            base = old["spec"]["template"]
+            template = new["spec"]["template"]
+            self.assertEqual(template["metadata"], base["metadata"])
+            pod = template["spec"]
+            self.assertEqual(pod["volumes"], base["spec"]["volumes"])
+            self.assertEqual(pod["containers"][1], base["spec"]["containers"][1])
+            init = pod["initContainers"][0]
+            self.assertEqual(init["image"], browser)
+            self.assertNotIn("headed", init["command"][-1])
+            self.assertIn("test ! -L selkies", init["command"][-1])
+            desk = pod["containers"][0]
+            self.assertEqual(desk["volumeMounts"][0]["subPath"], "selkies")
+            self.assertEqual(desk["image"], image)
+            self.assertNotIn("ports", desk)
+            for field in ("env", "securityContext", "readinessProbe"):
+                self.assertEqual(desk[field], base["spec"]["containers"][0][field])
+
 class Relay(unittest.TestCase):
     def test_routes_match_policy(self):
         from pathlib import Path

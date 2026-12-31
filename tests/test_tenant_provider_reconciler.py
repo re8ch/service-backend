@@ -256,13 +256,13 @@ def test_stalwart_reconcile_custodies_rotates_and_revokes_native_app_password(mo
         def ensure_oidc_user(self, email, description, quota_bytes):
             self.calls.append((email, description, quota_bytes))
             return "native-account-42"
-        def create_app_password(self, account_id, description, expires_at):
+        def create_app_password(self, account_id, description, expires_at, permissions):
             credential_id = f"app-id-{len(self.created) + 1}"
             password = f"app_secret_{len(self.created) + 1}"
             self.created.append((account_id, description, expires_at, credential_id))
             self.native[credential_id] = {
                 "id": credential_id, "description": description, "expiresAt": expires_at,
-                "permissions": {"@type": "Replace", "permissions": provider.STALWART_APP_PASSWORD_PERMISSIONS},
+                "permissions": {"@type": "Replace", "permissions": permissions},
             }
             return credential_id, password
         def app_password(self, account_id, credential_id):
@@ -361,12 +361,12 @@ def test_stalwart_app_password_rotation_recovers_after_predecessor_revoke_failur
             self.created = 0
             self.fail_revoke = True
             self.native = {}
-        def create_app_password(self, _account_id, description, expires_at):
+        def create_app_password(self, _account_id, description, expires_at, permissions):
             self.created += 1
             credential_id = f"native-{self.created}"
             self.native[credential_id] = {
                 "id": credential_id, "description": description, "expiresAt": expires_at,
-                "permissions": {"@type": "Replace", "permissions": provider.STALWART_APP_PASSWORD_PERMISSIONS},
+                "permissions": {"@type": "Replace", "permissions": permissions},
             }
             return credential_id, f"app_secret_{self.created}"
         def app_password(self, _account_id, credential_id): return self.native.get(credential_id)
@@ -1898,3 +1898,81 @@ def test_catalog_shared_pull_and_revocation(monkeypatch):
     provider.reconcile_instance(kube, value)
     assert kube.status["phase"] == "Suspended"
     assert not kube.status["access"]["pullCredentialVerified"]
+
+
+def test_directory_projection_is_account_bound_rotates_once_and_can_be_withdrawn():
+    class DirectoryProvider:
+        def __init__(self):
+            self.created = []
+            self.native = {}
+
+        def create_app_password(self, account_id, description, expires_at, permissions):
+            ref = str(len(self.created) + 1)
+            self.created.append((account_id, permissions, expires_at))
+            self.native[ref] = {"id": ref, "description": description, "expiresAt": expires_at,
+                                "permissions": {"@type": "Replace", "permissions": permissions}}
+            return ref, "app_unit_" + ref
+
+        def app_password(self, account_id, credential_id):
+            return self.native.get(credential_id)
+
+        def app_passwords(self, account_id):
+            return []
+
+        def destroy_app_password(self, account_id, credential_id):
+            del self.native[credential_id]
+
+    value = instance("collaboration.stalwart.v1", {"identityUserRef": IDENTITY_USER}, "member")
+    other = instance("collaboration.stalwart.v1", {"identityUserRef": IDENTITY_USER}, "member")
+    other["metadata"]["uid"] = "other-instance"
+    client, kube = DirectoryProvider(), FakeKube("collaboration.stalwart.v1")
+
+    def reconcile(item):
+        return provider.reconcile_stalwart_credential(
+            kube, item, client, "bot@acme.example", "account-42")
+
+    def secret(item):
+        return kube.secrets["credential-broker", provider.stalwart_credential_name(item)[0]]
+
+    ref = reconcile(value)
+    reconcile(other)
+    end = (provider.datetime.now(provider.timezone.utc) + provider.timedelta(hours=4)).isoformat(
+        timespec="seconds").replace("+00:00", "Z")
+    grant = {"tenant": "acme", "subject": IDENTITY_USER, "workloadSubject": IDENTITY_USER,
+             "accountID": "account-42", "instanceUID": value["metadata"]["uid"],
+             "providerCredentialRef": ref, "expiresAt": end, "state": "Ready",
+             "scopes": ["mail.read", "contacts.read", "contacts.write", "calendar.read", "calendar.subscribe"]}
+    # Tenant parameters and annotations are not custody-authorized grants.
+    value["spec"]["parameters"]["collaborationGrant"] = grant
+    value["metadata"]["annotations"] = {"collaborationGrant": json.dumps(grant)}
+    reconcile(value)
+    assert len(client.created) == 2
+
+    projection = base64.b64encode(json.dumps(grant).encode()).decode()
+    for item in [value, other]:
+        secret(item)["data"]["collaborationGrant"] = projection
+        reconcile(item)
+        reconcile(item)
+    assert len(client.created) == 3
+    base = provider.STALWART_APP_PASSWORD_PERMISSIONS
+    _, rights, deadline = client.created[-1]
+    assert set(rights) - set(base) == {"jmapContactCardCreate", "jmapContactCardUpdate",
+            "jmapContactCardGet", "jmapContactCardQuery", "jmapAddressBookGet",
+            "jmapCalendarGet", "jmapCalendarUpdate"}
+    assert deadline == end
+    assert client.created[1][1] == base
+    assert set(client.native) == {"2", "3"}
+
+    now = provider.datetime.now(provider.timezone.utc)
+    for patch in [{"state": "Revoked"}, {"accountID": "wrong"}, {"tenant": "other"},
+                  {"subject": "other"}, {"workloadSubject": "other"}, {"instanceUID": "wrong"},
+                  {"providerCredentialRef": "other"}, {"expiresAt": "not-a-date"},
+                  {"expiresAt": "2020-01-01T00:00:00Z"}, {"scopes": ["calendar.subscribe"]},
+                  {"scopes": ["contacts.write"]}, {"scopes": ["contacts.read", "admin"]}]:
+        data = {"accountID": "account-42", "collaborationGrant": json.dumps(grant | patch)}
+        assert provider.stalwart_directory_grant(value, data, now) == (base, None)
+    del secret(value)["data"]["collaborationGrant"]
+    reconcile(value)
+    reconcile(value)
+    assert len(client.created) == 4 and client.created[-1][1] == base
+    assert set(client.native) == {"2", "4"}

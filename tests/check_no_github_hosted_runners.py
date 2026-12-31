@@ -86,13 +86,6 @@ CLOUD_JOBS = {
 
 
 def reviewed_cloud_job(path: Path, job_name: str, job: dict) -> bool:
-    if path == Path(".github/workflows/central-draft.yml") and job_name == "drafts":
-        # App credentials must never land on shared untrusted build workers.
-        # Require review again for any change to events, credentials or commands.
-        import hashlib
-        return (job.get("runs-on") == "ubuntu-24.04"
-                and hashlib.sha256(path.read_bytes()).hexdigest()
-                == "733f9f07ed416f07af19748c93c1c83310f33c3b4d7258cc8ffc90f0d4b65d74")
     if path == Path(".github/workflows/alignment-probe.yml") and job_name == "probe":
         # Never load workspace credentials on shared untrusted build runners.
         doc = yaml.safe_load(path.read_text())
@@ -269,7 +262,7 @@ def isolated_operation_journal(path: Path, job_name: str, document: dict, job: d
         and 'if' not in job
         and set(services) == {'postgres'}
         and set(postgres) <= {'image', 'env', 'ports', 'options'}
-        and postgres.get('image') == 'public.ecr.aws/docker/library/postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73'
+        and postgres.get('image') == 'docker.io/library/postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73'
         and postgres.get('env') == {'POSTGRES_DB': 'journal_test', 'POSTGRES_HOST_AUTH_METHOD': 'trust'}
         and postgres.get('ports') == ['5432/tcp']
         and len(steps) == 3
