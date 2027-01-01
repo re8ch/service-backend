@@ -1406,6 +1406,65 @@ def store_workload_slot(kube, name, current, tenant, uid, plan, values):
         kube.patch("secrets", name, body, "credential-broker", "api/v1")
 
 
+def project_farseer_pull(kube, account_uid, target_uid):
+    """Opt in only after platform admission and both object UIDs have been reviewed."""
+    namespace, name = "re8ch-farseer", "catalog-registry-pull"
+    principal = "re8ch-farseer_farseer-runtime"
+    slot_name = "farseer-api-runtime-pull"
+    if not account_uid or not target_uid:
+        raise PermissionError("Farseer runtime pins required")
+    target = kube.get("secrets", name, namespace, "api/v1")
+    meta = target["metadata"]
+    owner = {"apiVersion": "v1", "kind": "ServiceAccount", "name": "farseer-runtime", "uid": account_uid}
+    if (meta.get("deletionTimestamp") or meta.get("uid") != target_uid
+            or meta.get("name") != name or meta.get("namespace") != namespace
+            or meta.get("ownerReferences") != [owner] or not meta.get("resourceVersion")
+            or target.get("type") != "kubernetes.io/dockerconfigjson"):
+        raise PermissionError("Farseer projection ownership mismatch")
+    host = "workload-images.service.re8ch.com/re8ch/farseer-api"
+    current = json.loads(base64.b64decode(target["data"][".dockerconfigjson"], validate=True))
+    if current != {"auths": {}}:
+        previous = current.get("auths", {}).get(host, {}).get("auth", "")
+        if (current != {"auths": {host: {"auth": previous}}}
+                or not base64.b64decode(previous, validate=True).startswith((principal + ":").encode())):
+            raise PermissionError("Farseer projection is occupied")
+    slot = broker_secret(kube, slot_name)
+    now = int(time.time())
+    expires, password = 0, None
+    if slot is not None:
+        labels = slot["metadata"]["labels"]
+        for key, value in {"tenant": "re8ch", "provider": "harbor", "plan": "farseer-api-pull",
+                           "instance-uid": account_uid}.items():
+            if labels.get("credentials.re8ch.com/" + key) != value:
+                raise PermissionError("Farseer slot ownership mismatch")
+        if slot["metadata"].get("deletionTimestamp") or slot["type"] != "Opaque":
+            raise PermissionError("Farseer slot unavailable")
+        data = slot["data"]
+        if base64.b64decode(data["username"], validate=True) != principal.encode():
+            raise PermissionError("Farseer slot identity mismatch")
+        expires = int(base64.b64decode(data["expires"], validate=True))
+        password = base64.b64decode(data["password"], validate=True).decode("ascii")
+        if len(password) < 32 or expires > now + 86400:
+            raise PermissionError("Farseer slot invalid")
+    if expires <= now + 3600:
+        password = secrets.token_urlsafe(32)
+        store_workload_slot(kube, slot_name, slot, "re8ch", account_uid, "farseer-api-pull",
+                            {"username": principal, "password": password, "expires": str(now + 86400)})
+    auth = base64.b64encode(f"{principal}:{password}".encode()).decode()
+    config = {"auths": {host: {"auth": auth}}}
+    value = base64.b64encode(json.dumps(config).encode()).decode()
+    if target.get("data", {}).get(".dockerconfigjson") == value:
+        return
+    # JSON Patch tests keep a delete/recreate race from writing into a replacement.
+    patch = [{"op": "test", "path": "/metadata/uid", "value": target_uid},
+             {"op": "test", "path": "/metadata/resourceVersion", "value": meta["resourceVersion"]},
+             {"op": "replace", "path": "/data/.dockerconfigjson", "value": value}]
+    path = f"/api/v1/namespaces/{namespace}/secrets/{name}"
+    updated = kube.request("PATCH", path, patch, "application/json-patch+json")
+    if updated.get("data", {}).get(".dockerconfigjson") != value:
+        raise RuntimeError("Farseer pull projection not confirmed")
+
+
 def project_supplier(kube):
     source = kube.get("tenantserviceinstances", "re8ch-build-registry", "re8ch-default")
     meta, spec, status = source["metadata"], source["spec"], source.get("status") or {}
@@ -2221,6 +2280,13 @@ def reconcile_instance(kube, instance: dict[str, Any], harbor_factory=harbor_cli
 
 
 def run_once(kube) -> None:
+    account = os.getenv("FARSEER_RUNTIME_SA_UID")
+    target = os.getenv("FARSEER_PULL_TARGET_UID")
+    if account or target:
+        try:
+            project_farseer_pull(kube, account, target)
+        except Exception:
+            LOG.error("Farseer pull projection unavailable")
     for instance in kube.list("tenantserviceinstances"):
         if instance.get("spec", {}).get("serviceClass") not in control.PROVIDER_SERVICE_CLASSES:
             continue
