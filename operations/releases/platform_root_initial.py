@@ -14,6 +14,7 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 import yaml
@@ -1621,18 +1622,32 @@ def verified_source(revision,publisher_run, *, run=subprocess.run):
         raise ValueError('initializer checkout must be clean at the reviewed source revision')
 
 
-def owner_target(executor):
+# #6192: this Catalog promotion only, until 2027-01-01 10:00 UTC. Each step ends with its receipt.
+CATALOG_WINDOW = 'audit://re8ch/service-backend/6192/catalog-providers-window'
+CATALOG_OWNER = 'X509SHA256=c6c6cf8b4dc2c55329557c18b654d4f1e7a6cfd0da560f3761c88e05b4a85c88'
+CATALOG_OWNER_STEPS = {
+    GUARD_UPGRADE: 'sha256:d2bde214bed1d661889a7c11abb7d9240a2a134741194d928bfcbc6490e44b94',
+    RESTORE_GROUP: 'sha256:cd0f6e6f43a06a2849fd889c81e2027259d1b9db6ac2fd519f8a8cc493c52b11',
+    RETIRE_GROUP: 'sha256:8f2fb3955a8462fbe5986ed294b0ce0e5d9547603d98dfe99cc28b0f5493711f',
+}
+
+
+def owner_target(executor, profile=None, window=None, source=None):
     review={'apiVersion':'authentication.k8s.io/v1','kind':'SelfSubjectReview'}
     identity=json.loads(executor.command(['kubectl','create','--raw','/apis/authentication.k8s.io/v1/selfsubjectreviews','-f','-'],json.dumps(review)).stdout)['status']['userInfo']
-    if (identity.get('username')!='system:admin'
-            or identity.get('extra',{}).get('authentication.kubernetes.io/credential-id')!=[OWNER_CREDENTIAL]):
+    credentials = identity.get('extra',{}).get('authentication.kubernetes.io/credential-id')
+    single_use = (profile in CATALOG_OWNER_STEPS and source == CATALOG_OWNER_STEPS[profile]
+                  and window == CATALOG_WINDOW and 1798780800 <= time.time() < 1798797600
+                  and not (STATE_ROOT/profile/'receipt.json').exists())
+    if identity.get('username')!='system:admin' or not (
+            credentials == [OWNER_CREDENTIAL] or (single_use and credentials == [CATALOG_OWNER])):
         raise ValueError('initial establishment requires the exact reviewed native owner identity')
     binding=json.loads((ROOT/'platform/cloud-platform/cluster-bindings.json').read_text())['clusters']['re8ch']
     service=json.loads(executor.command(['kubectl','get','service','kubernetes','-n','default','-o','json']).stdout)
     if service['metadata']['uid']!=binding['apiServiceRef']['uid']:
         raise ValueError('initial target is not the exact reviewed main cluster')
     return {'clusterRef':'re8ch','apiServiceUID':binding['apiServiceRef']['uid'],
-            'actor':identity['username'],'credentialDigest':OWNER_CREDENTIAL}
+            'actor':identity['username'],'credentialDigest':credentials[0]}
 
 
 def catalog_binding_subjects(profile):
@@ -1955,7 +1970,7 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
         raise ValueError('signature does not bind the fixed initial repository and digest')
     from publisher_receipt import verify_completed_receipt
     completion=verify_completed_receipt(profile,oci_digest,revision,publisher_run,executor.command)
-    target=owner_target(executor)
+    target=owner_target(executor, profile, ownership_ref, value['spec']['source']['revision'])
     if profile == 'initial-direct-relay' and ownership_ref != 'audit://re8ch/service-backend/6125/merchant-direct-relay':
         raise ValueError('direct merchant relay requires its own ownership window')
     if profile == 'initial-meta-wed2c' and ownership_ref != 'audit://re8ch/service-backend/6128/merchant-meta-a-wed2c':
