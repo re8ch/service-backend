@@ -232,6 +232,7 @@ def compile_outputs() -> dict[Path, str]:
         # Keep platform-seeded source revisions available for migration rollback.
         retain_penrose = (domain, namespace) == ("tenant-runtime", "scheduling-system")
         prune = (not cluster and not image_only and not retain_penrose
+                 and (domain, namespace) != ("tenant-runtime", "re8ch-default")
                  and (domain, namespace) not in retained_rbac_namespaces)
         items.sort(key=identity)
         name = release_name(domain, partition)

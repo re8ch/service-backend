@@ -6,3 +6,4 @@ resources:
 - ../../../../../platform/runtime-anatomy
 - ../../../../../platform/scheduling-fabric
 - provider-image.yaml
+- social-publisher.yaml
