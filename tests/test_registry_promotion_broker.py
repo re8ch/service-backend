@@ -395,3 +395,132 @@ def test_harbor_ui_is_not_a_broker(monkeypatch):
     monkeypatch.setattr(CLIENT, "open_request", response)
     with pytest.raises(RuntimeError, match="unavailable"):
         CLIENT.check_broker(CLIENT.AUDIENCE)
+
+
+STAGING = PATH.parent / "staging"
+
+
+def test_staged_registry_service_has_no_grants_or_cross_mounts():
+    import yaml
+
+    pvc, ingress, service_doc, deploy = yaml.safe_load_all((STAGING / "service.yaml").read_text())
+    assert [doc["kind"] for doc in (pvc, ingress, service_doc, deploy)] == [
+        "PersistentVolumeClaim", "NetworkPolicy", "Service", "Deployment"]
+    pod = deploy["spec"]["template"]["spec"]
+    assert deploy["spec"]["replicas"] == 1 and deploy["spec"]["strategy"]["type"] == "Recreate"
+    assert not pod["automountServiceAccountToken"]
+    assert service_doc["spec"]["type"] == "ClusterIP"
+    assert ingress["spec"]["podSelector"]["matchLabels"] == service_doc["spec"]["selector"]
+    peer, = ingress["spec"]["ingress"][0]["from"]
+    assert peer["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"] == "harbor"
+    assert peer["podSelector"]["matchLabels"]["app.kubernetes.io/component"] == "proxy"
+    broker, provider = pod["containers"]
+    assert broker["image"] == provider["image"] and "@sha256:" in broker["image"]
+    assert {v["name"] for v in provider["volumeMounts"]} == {"binding", "socket"}
+    assert {v["name"] for v in broker["volumeMounts"]} == {"approval", "policy", "state", "socket"}
+    assert all(c["securityContext"]["readOnlyRootFilesystem"] for c in (broker, provider))
+    route, patch = yaml.safe_load_all((STAGING / "proxy.yaml").read_text())
+    assert patch["metadata"] == {"name": "harbor-proxy", "namespace": "harbor"}
+    container, = patch["spec"]["template"]["spec"]["containers"]
+    assert set(container) == {"name", "volumeMounts"}
+    mount, = container["volumeMounts"]
+    assert mount["subPath"] in route["data"] and mount["readOnly"]
+    config = route["data"][mount["subPath"]]
+    assert config.count("location ") == 1 and "location ^~ /promotion-executor/" in config
+    assert "proxy_next_upstream off;" in config
+
+
+def test_http_promotion_with_provider_socket_and_exact_approval(tmp_path, monkeypatch):
+    """No cluster, registry, GitHub key or tenant credential is required."""
+    import contextlib
+    import io
+    import subprocess
+    import tempfile
+    import time
+    import urllib.error
+    import urllib.parse
+    import yaml
+
+    approval = tmp_path / "approval.json"
+    policy = BROKER.IdentityPolicy("re8ch/service-backend", WORKFLOW, SHA, approval_path=str(approval))
+    body = request()
+    identity = claims()
+    grant = dict(repository=identity["repository"], workflow=identity["workflow_ref"],
+                 workflowSha=SHA, environment="production", actorId=identity["actor_id"],
+                 runId=identity["run_id"], runAttempt="1", expiresAt=int(time.time()) + 900,
+                 **{key: value for key, value in body.items() if key != "ttlSeconds"})
+    scopes = []
+
+    def harbor(req, timeout):
+        scopes.extend(urllib.parse.parse_qs(urllib.parse.urlsplit(req.full_url).query)["scope"])
+        return io.BytesIO(b'{"token":"isolated-test-registry-bearer","expires_in":120}')
+
+    class SyntheticIdentity:
+        @staticmethod
+        def verify(value):
+            if value != "fixture":
+                raise BROKER.Denied("identity")
+            return identity
+
+    def denied(endpoint, data, code, path="/v1/registry-promotions/plan"):
+        with pytest.raises(urllib.error.HTTPError) as error:
+            CLIENT.call(endpoint, path, "fixture", data)
+        assert error.value.code == 403
+        assert json.load(error.value)["error"] == code
+
+    with contextlib.ExitStack() as cleanup:
+        # Unix socket names are limited to 104 bytes on macOS.
+        folder = cleanup.enter_context(tempfile.TemporaryDirectory(dir="/tmp"))
+        path = Path(folder) / "provider.sock"
+        provider = PROVIDER.HarborScopedTokenExchange(body["bindingRef"], "fixture", "fixture", opener=harbor)
+        socket_server = PROVIDER.SocketServer(path, provider)
+        thread = threading.Thread(target=socket_server.serve, daemon=True)
+        thread.start()
+        for _ in range(100):
+            if path.is_socket():
+                break
+            time.sleep(.01)
+        assert path.is_socket()
+        db = sqlite3.connect(tmp_path / "state.db", check_same_thread=False)
+        cleanup.callback(db.close)
+        server = SERVER.HTTPServer(("127.0.0.1", 0), SERVER.Handler)
+        cleanup.callback(server.server_close)
+        server.verifier = SyntheticIdentity()
+        server.broker = BROKER.PromotionBroker(db, SERVER.SocketRegistryProvider(str(path)), policy)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        cleanup.callback(server.shutdown)
+        endpoint = "http://127.0.0.1:" + str(server.server_port)
+        if nginx := os.getenv("PROMOTION_TEST_NGINX"):
+            route, _ = yaml.safe_load_all((STAGING / "proxy.yaml").read_text())
+            location = route["data"]["harbor.https.promotion.conf"].replace(
+                "http://registry-promotion.tenant-infrastructure.svc.cluster.local:8080/", endpoint + "/")
+            with socket.socket() as listener:
+                listener.bind(("127.0.0.1", 0))
+                port = listener.getsockname()[1]
+            config = tmp_path / "nginx.conf"
+            config.write_text("daemon off; master_process off; pid nginx.pid; error_log stderr; events {} "
+                              "http { access_log off; client_body_temp_path body; proxy_temp_path proxy; "
+                              "fastcgi_temp_path fastcgi; uwsgi_temp_path uwsgi; scgi_temp_path scgi; "
+                              f"server {{ listen 127.0.0.1:{port}; {location} location / {{ return 404; }} }} }}")
+            process = subprocess.Popen([nginx, "-p", str(tmp_path), "-c", str(config), "-e", "stderr"])
+            cleanup.callback(process.wait, timeout=5)
+            cleanup.callback(process.terminate)
+            for _ in range(100):
+                with socket.socket() as probe:
+                    if probe.connect_ex(("127.0.0.1", port)) == 0:
+                        break
+                time.sleep(.01)
+            assert process.poll() is None
+            endpoint = f"http://127.0.0.1:{port}/promotion-executor"
+        monkeypatch.setattr(CLIENT, "AUDIENCE", endpoint)
+        CLIENT.check_broker(endpoint)
+        denied(endpoint, body, "approval_unavailable")
+        approval.write_text(json.dumps(grant))
+        denied(endpoint, dict(body, targetRepository=body["targetRepository"]+"-other"), "approval_mismatch")
+        ref = CLIENT.authorize(endpoint, body, "fixture")
+        exchange = f"/v1/registry-promotions/{ref}/exchange"
+        result = CLIENT.call(endpoint, exchange, "fixture", {})
+        assert result["repository"] == body["targetRepository"]
+        assert result["token"] == "isolated-test-registry-bearer"
+        denied(endpoint, {}, "session_replay", exchange)
+        assert scopes == ["repository:image/re8ch/harbor-supply-chain:pull,push"]

@@ -20,7 +20,7 @@ ISSUER = 'https://token.actions.githubusercontent.com'
 TYPE = 'https://re8ch.com/attestations/platform-root-publisher-result/v1'
 PROFILES = ('initial-pillars-identity','initial-receipt-namespace','initial-receipt-writer','initial-invocation-rest-access','initial-catalog-approval-access','initial-catalog-invocation-access','initial-customer-catalog-access','initial-catalog-image-guard','initial-catalog-image-guard-r5','initial-catalog-group-retire-r2','initial-catalog-group-restore','initial-catalog-native-mcp-access','initial-eighti-catalog-supplier-access','initial-certificate-placement','initial-invocation-certificate','initial-eighti-plugin-route','initial-eighti-receipts','initial-eighti-invocation-tls','initial-eighti-openapi-access','initial-eighti-metered-access','initial-eighti-resolver-access','initial-harbor-dispatch-access','initial-harbor-session-access','initial-harbor-review-access','initial-harbor-membership-access','initial-eighti-publish-access', 'initial-eighti-install-input', 'initial-eighti-inbox-v1-access', 'initial-eighti-hive-v1-access', 'initial-eighti-hive-v2-access','initial-eighti-mesh-v1-access','initial-eighti-renew-v1-access','initial-eighti-peer-v1-access','initial-eighti-maildiag-v1-access','initial-eighti-mailcheck-v1-access', 'initial-eighti-install-v2-access', 'initial-eighti-install-access', 'initial-receiver-membership', 'initial-billing-provider-access', 'initial-agent-channel-access', 'initial-oauth-client-repair','initial-workload-executor-access','initial-workload-images-access','initial-personal-network','initial-merchant-origins','initial-merchant-social','initial-merchant-relay','initial-kubevirt-foundation','initial-kubevirt-operator','initial-kubevirt-placement','initial-kubevirt-install','initial-catalog-desktop-access','initial-desktop-bindings','initial-vnc-network','initial-pilot-ingress','initial-tenant-schema','initial-tenant-revert','initial-tenant-cap','initial-tenant-undo','initial-pilot-online','initial-pilot-offline','initial-pilot-retire','initial-vnc-access','initial-direct-relay','initial-meta-wed2c','initial-merchant-web','initial-merchant-metricool','initial-merchant-assets','initial-merchant-signin','initial-merchant-workspaces','initial-merchant-identity-egress','initial-merchant-exposure-limit','initial-personal-database','initial-centurion-owner-access','initial-centurion-retire-access','initial-agent-enrollment-access','initial-node-device-access','initial-sign-in-feedback-access','initial-resource-tree-access','initial-siren-payment-guard', 'initial-siren-payment-targets', 'initial-siren-writer-space', 'initial-siren-writer-account', 'initial-source-custody-space', 'initial-source-custody-access', 'initial-source-broker-access', 'initial-source-entry-access', 'initial-public-exposure-access','initial-steel-trial-access','initial-merchant-runtime-access','initial-merchant-console-v2','initial-merchant-console-v3','initial-merchant-console-v4','initial-merchant-cloud','initial-steel-trial-runtime','initial-merchant-pair', 'initial-input-auth-egress', 'initial-siren-provider', 'initial-nuclio-observer','initial-input-grant-access','initial-siren-preflight-access','initial-agent-key-access','initial-tenant-agent-migrations','initial-centurion-r640','initial-centurion-image','initial-centurion-proxy','initial-centurion-rpc','initial-penrose-source-r2', 'initial-siren-score', 'initial-siren-placement','initial-merchant-quota', 'initial-siren-proof-v2', 'initial-siren-retire-score', 'initial-siren-retire-capacity', 'initial-siren-controller-source', 'initial-siren-proof', 'initial-siren-capacity', 'initial-siren-admit','initial-tenant-workload-account','initial-eclipse-access','initial-reader-certificate','initial-reader-storage','initial-reader-seed','initial-siren-settlement','initial-reader-runtime','initial-eclipse-create','initial-installation-reviewer', 'initial-identity-supplier-transfer', 'initial-penrose-authentication', 'initial-journal-install', 'initial-projection-consumer',
             'initial-projection-controller', 'initial-broker-network', 'initial-conformance-crd-handoff', 'initial-identity-cli-access', 'initial-user-hub-access','initial-agent-town-codex-access','initial-cube-egress-maintenance-access','initial-authentication-config-handoff','initial-agent-town-immutable-oidc-subject','initial-agent-custody-route-access','initial-tenant-api-cube-access','initial-cube-network-activation-access','initial-network-customer-artifact','initial-tenant-api-aurora-key-read','initial-agent-runtime-metadata-read','initial-agent-town-egress-access','initial-cube-network-activation-r2-access','initial-cube-network-activation-r3-access','initial-agent-town-pump-custody-access','initial-agent-town-pump-api-egress','initial-agent-event-route-state')
-PROFILES += ('initial-compocv-processor-access', 'initial-farseer-access')
+PROFILES += ('initial-registry-promotion', 'initial-compocv-processor-access', 'initial-farseer-access')
 REGISTRY = 'ghcr.io/re8ch/service-backend-release/platform-root-'
 
 from independent_runtime_bootstrap import PROFILES as INDEPENDENT_RUNTIME_PROFILES
@@ -88,6 +88,20 @@ def completed_predicate(run, directory):
         raise ValueError('publication proof does not match completed run/source/profile/digest')
     return {**expected, 'status': 'completed', 'conclusion': 'success',
             'headRepositoryId': REPOSITORY_ID, 'receiptWorkflow': RECEIPT_WORKFLOW}
+
+
+def promotion_policy(run, evidence, branch):
+    proof = completed_predicate(run, evidence)
+    commit = branch.get('commit', {})
+    if (proof['profile'] != 'initial-registry-promotion' or branch.get('name') != 'main'
+            or branch.get('protected') is not True or commit.get('sha') != proof['sourceRevision']
+            or commit.get('commit', {}).get('verification', {}).get('verified') is not True):
+        raise ValueError('a current signed protected main registry publication is required')
+    policy = {'repository': REPOSITORY, 'workflow': '.github/workflows/compocv-processor-promotion.yml',
+              'workflowSha': proof['sourceRevision'], 'environment': 'production'}
+    return {'apiVersion': 'v1', 'kind': 'ConfigMap',
+            'metadata': {'namespace': 'tenant-infrastructure', 'name': 'registry-promotion-policy'},
+            'data': {'policy.json': json.dumps(policy, sort_keys=True)}}
 
 
 def source_signature_args(profile, digest, revision):
@@ -184,7 +198,7 @@ def verify_completed_receipt(profile, oci_digest, revision, publisher_run, comma
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['publication', 'select', 'predicate', 'ensure-signature'])
+    parser.add_argument('command', choices=['publication', 'select', 'predicate', 'ensure-signature', 'promotion-policy'])
     parser.add_argument('--profile', choices=PROFILES)
     parser.add_argument('--digest')
     parser.add_argument('--revision')
@@ -196,6 +210,8 @@ def main():
     args = parser.parse_args()
     if args.command == 'publication':
         value = publication(args.profile, args.digest, args.revision, args.run, args.attempt)
+    elif args.command == 'promotion-policy':
+        value = promotion_policy(json.loads(args.run_file.read_text()), args.evidence, github('/branches/main'))
     elif args.command == 'ensure-signature':
         ensure_source_signature(args.profile, args.digest, args.revision)
         return

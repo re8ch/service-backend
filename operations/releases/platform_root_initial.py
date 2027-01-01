@@ -107,7 +107,9 @@ VNC_IDENTITIES = {
     'cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-pilot-vnc': '70c260b3-dcae-452e-a7b5-9b81289f2861',
     'core/ConfigMap/re8ch-merchant/ssa-state-platform-root-initial-vnc-network': '6099191b-dbec-4ab8-9ad8-b6f87b407b1e',
 }
-CREATE_ONLY_PROFILES = {'initial-vnc-access', pilot.INGRESS} | (set(kubevirt.PROFILES) - {kubevirt.PLACEMENT}) | {DESKTOP_ACCESS, 'initial-desktop-bindings', 'initial-direct-relay','initial-meta-wed2c','initial-merchant-web','initial-merchant-metricool', 'initial-merchant-relay', 'initial-merchant-social', 'initial-merchant-origins', 'initial-merchant-assets', 'initial-merchant-signin', 'initial-merchant-workspaces', 'initial-merchant-identity-egress', MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', 'initial-farseer-access', 'initial-compocv-processor-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+REGISTRY_PROMOTION = 'initial-registry-promotion'
+PROMOTION_SOURCE = 'operations/registry-promotion-broker/staging/service.yaml'
+CREATE_ONLY_PROFILES = {REGISTRY_PROMOTION, 'initial-vnc-access', pilot.INGRESS} | (set(kubevirt.PROFILES) - {kubevirt.PLACEMENT}) | {DESKTOP_ACCESS, 'initial-desktop-bindings', 'initial-direct-relay','initial-meta-wed2c','initial-merchant-web','initial-merchant-metricool', 'initial-merchant-relay', 'initial-merchant-social', 'initial-merchant-origins', 'initial-merchant-assets', 'initial-merchant-signin', 'initial-merchant-workspaces', 'initial-merchant-identity-egress', MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', 'initial-farseer-access', 'initial-compocv-processor-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 SEED_PROFILES = CREATE_ONLY_PROFILES | {kubevirt.PLACEMENT}
 PROFILES = {
     **kubevirt.PROFILES,
@@ -222,6 +224,7 @@ PROFILES = {
     SIREN_SETTLEMENT: ('siren-settlement.yaml', 'supabase-pg-re8ch'),
     READER_CERT: ('reader-certificate.yaml', 'storage-fabric'),
     **{name: (name[8:]+'.yaml', 'storage-fabric') for name in READER_PROFILES},
+    REGISTRY_PROMOTION: (PROMOTION_SOURCE, 'tenant-infrastructure'),
     'initial-compocv-processor-access': ('compocv-processor-access.yaml', 'compocv'),
     'initial-farseer-access': ('farseer-access.yaml', 're8ch-farseer'),
     'initial-eclipse-create': ('eclipse-create.yaml', 're8ch-default'),
@@ -324,6 +327,7 @@ EXACT_APPROVALS.update(dict.fromkeys([SIREN_PLACEMENT, SIREN_PROOF_V2], 'issue:/
 EXACT_APPROVALS[SIREN_PROOF] = 'issue://re8ch/service-backend/5584'
 EXACT_APPROVALS.update(dict.fromkeys(kubevirt.PROFILES, 'issue://re8ch/service-backend/6065'))
 EXACT_APPROVALS[PENROSE_SOURCE] = 'issue://re8ch/service-backend/5578'
+EXACT_APPROVALS[REGISTRY_PROMOTION] = 'issue://re8ch/service-backend/6191'
 EXACT_APPROVALS['initial-compocv-processor-access'] = 'issue://re8ch/service-backend/6183'
 EXACT_APPROVALS['initial-farseer-access'] = 'issue://re8ch/service-backend/6168'
 EXACT_APPROVALS['initial-eclipse-create'] = 'issue://re8ch/service-backend/5604'
@@ -700,7 +704,9 @@ def objects(profile):
     if profile not in PROFILES:
         raise ValueError('unknown fixed initial profile')
     filename, namespace = PROFILES[profile]
-    if profile in pilot.PROFILES:
+    if profile == REGISTRY_PROMOTION:
+        docs = list(yaml.safe_load_all((ROOT / PROMOTION_SOURCE).read_text()))
+    elif profile in pilot.PROFILES:
         docs = [pilot.policy(profile)]
     elif profile in tenant_limit.PROFILES:
         docs = [tenant_limit.desired(profile)]
@@ -1317,6 +1323,13 @@ def objects(profile):
                     'core/ConfigMap/storage-fabric/workload-inputs-reader-a31caf62a8107bed',
                     'core/Service/storage-fabric/workload-inputs-reader',
                     'networking.k8s.io/NetworkPolicy/storage-fabric/workload-inputs-reader'}
+    elif profile == REGISTRY_PROMOTION:
+        expected = {'core/Service/tenant-infrastructure/registry-promotion',
+                    'apps/Deployment/tenant-infrastructure/registry-promotion',
+                    'core/PersistentVolumeClaim/tenant-infrastructure/registry-promotion-state',
+                    'networking.k8s.io/NetworkPolicy/tenant-infrastructure/registry-promotion-ingress'}
+        if digest(canonical(docs)) != 'sha256:0320e4450c4b4a74417a350b504ebe40b4803a63c00ca9cc0324506272779245':
+            raise ValueError('registry promotion private inventory drifted')
     elif profile == 'initial-compocv-processor-access':
         expected = {'core/ConfigMap/compocv/ssa-state-main-delivery-products-compocv-processor',
                     'rbac.authorization.k8s.io/Role/compocv/main-delivery-products-compocv-processor',
@@ -1500,6 +1513,12 @@ def contract(profile):
         result['spec']['lifecycle']['stages'] = [
             {'name': 'runtime', 'kinds': ['ConfigMap', 'PersistentVolumeClaim']},
             {'name': 'health-acceptance', 'kinds': ['Job']}]
+    if profile == REGISTRY_PROMOTION:
+        result['spec']['source']['path'] = PROMOTION_SOURCE
+        result['spec']['lifecycle']['stages'] = [
+            {'name': 'cluster-rbac', 'kinds': ['NetworkPolicy']},
+            {'name': 'runtime', 'kinds': ['ConfigMap', 'PersistentVolumeClaim', 'Service']},
+            {'name': 'health-acceptance', 'kinds': ['Deployment']}]
     if profile == MERCHANT_PAIR:
         result['spec']['lifecycle']['stages'] = [
             {'name': 'cluster-rbac', 'kinds': ['NetworkPolicy', 'CiliumNetworkPolicy']},
@@ -1858,6 +1877,32 @@ def vnc_version(executor, item):
     return {'uid': live['uid'], 'resourceVersion': live['resourceVersion']}
 
 
+def promotion_dependencies(executor, revision):
+    import runtime_projection_metadata as projections
+
+    # Check only provider ownership metadata. The issuer keeps all material.
+    binding = projections.request('registry-promotion-binding')
+    labels = {'provider': 'harbor', 'tenant': 'compocv', 'project': 'compocv', 'type': 'robot',
+              'plan': 'build-push', 'repository': 'processor-compocv-api'}
+    if not binding or any(binding['labels'].get('credentials.re8ch.com/' + key) != value
+                          for key, value in labels.items()):
+        raise ValueError('dedicated CompoCV provider projection required')
+    cmd = ['kubectl', 'get', 'configmap', '-n', 'tenant-infrastructure']
+    if executor.command(cmd + ['registry-promotion-approval', '--ignore-not-found', '-o', 'name']).stdout.strip():
+        raise ValueError('approval must be absent during registry bootstrap')
+    policy = json.loads(executor.command(cmd + ['registry-promotion-policy', '-o', 'json']).stdout)
+    meta = policy['metadata']
+    expected = {'repository': 're8ch/service-backend', 'workflow': '.github/workflows/compocv-processor-promotion.yml',
+                'workflowSha': revision, 'environment': 'production'}
+    if (meta.get('deletionTimestamp') or meta.get('namespace') != 'tenant-infrastructure'
+            or meta.get('name') != 'registry-promotion-policy' or not meta.get('uid')
+            or not meta.get('resourceVersion') or not re.fullmatch('[0-9a-f]{40}', revision)
+            or json.loads(policy['data']['policy.json']) != expected):
+        raise ValueError('registry promotion policy must pin the exact reviewed workflow revision')
+    return {'providerUid': binding['uid'], 'providerVersion': binding['resourceVersion'],
+            'policyUid': meta['uid'], 'policyVersion': meta['resourceVersion']}
+
+
 def vnc_preflight(executor, profile, ownership_ref):
     window = ('6090/merchant-vnc-l4-window' if profile == VNC_NETWORK else '6080/merchant-vnc-window')
     if ownership_ref != 'audit://re8ch/service-backend/' + window:
@@ -2045,6 +2090,8 @@ def prepare(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
         body['receiptBoundary']=receipt_boundary(executor)
     if profile in {RESTORE_GROUP, RETIRE_GROUP}:
         body['catalogDelivery'] = executor.catalog_delivery
+    if profile == REGISTRY_PROMOTION:
+        body['promotionDependencies'] = promotion_dependencies(executor, revision)
     if existing:
         body['existingObjects']=existing
     if profile in {'initial-identity-cli-access','initial-user-hub-access'}:
@@ -2398,6 +2445,8 @@ def execute(profile,oci_digest,revision,publisher_run,approval_ref,ownership_ref
     root.mkdir(parents=True,exist_ok=True,mode=0o700)
     with (STATE_ROOT/'native-owner.lock').open('a+') as lock:
         fcntl.flock(lock.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if profile == REGISTRY_PROMOTION and promotion_dependencies(executor, revision) != plan['promotionDependencies']:
+            raise ValueError('registry promotion ownership changed after preview')
         if profile in kubevirt.PROFILES and kubevirt.dependencies(
                 executor, profile, ownership_ref, STATE_ROOT, contract, readback) != plan['kubevirtDependencies']:
             raise ValueError('KubeVirt dependencies changed after preview')
