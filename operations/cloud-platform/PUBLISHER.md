@@ -22,9 +22,7 @@ and [index-preserving push behavior](https://docs.docker.com/reference/cli/docke
 The classic store cannot preserve attestations. The opt-in
 `TENANT_IMAGE_REQUIRE_ATTESTATIONS=1` mode therefore checks the actual store and
 fails rather than falling back to the classic provenance-disabled path. Existing
-unrelated classic publishers retain their existing behavior. The R640 recovery
-choice does not reconfigure its shared daemon; it must already satisfy the same
-store requirement or fail explicitly.
+unrelated classic publishers retain their existing behavior.
 
 Before emitting an immutable `.image` reference, the publisher reads the remote
 index at its immutable digest, checks its exact content hash, the linux/amd64
