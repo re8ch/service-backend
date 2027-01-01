@@ -74,6 +74,7 @@ CLOUD_JOBS = {
     ".github/workflows/main-domain-release.yml": {"validate", "verify-reuse", "compile-sign", "execute"},
     ".github/workflows/unified-release.yml": {"compile-sign", "execute", "validate", "verify-reuse"},
     ".github/workflows/main-domain-reconcile.yml": {"select", "reconcile"},
+    ".github/workflows/main-domain-auto-release.yml": {"dispatch"},
     ".github/workflows/atlantic-reconcile.yml": {"render", "reconcile"},
     ".github/workflows/commerce-go-release.yml": {"release"},
     ".github/workflows/auth-gateway-image-release.yml": {"release"},
