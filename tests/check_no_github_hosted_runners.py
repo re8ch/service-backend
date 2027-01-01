@@ -185,6 +185,12 @@ def reviewed_cloud_job(path: Path, job_name: str, job: dict) -> bool:
             and job_name == 'release'
             and job.get('runs-on') == "${{ inputs.publisher == 'r640' && fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"r640\",\"untrusted-build\"]') || 'ubuntu-24.04' }}"):
         return True
+    if path == Path(".github/workflows/platform-db.yml") and job_name == "database":
+        # Run untrusted migration SQL only on disposable hosted workers.
+        return (job.get("runs-on") == "ubuntu-24.04"
+                and job.get("permissions") == {"contents": "read"}
+                and "environment" not in job
+                and "secrets." not in str(job).lower())
     return (job_name in CLOUD_JOBS.get(path.as_posix(), set())
             and job.get("runs-on") == "ubuntu-24.04")
 
