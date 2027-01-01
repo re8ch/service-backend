@@ -52,11 +52,6 @@ on:
       - operations/mcp-conformance/cloud-image-transfer.sh
   workflow_dispatch:
     inputs:
-      publisher:
-        description: Explicit recovery path when the cloud runner cannot push to Harbor
-        type: choice
-        options: [cloud, r640]
-        default: cloud
       reuse_run_id:
         description: Resume signing the immutable artifact from a successful release job
         type: string
@@ -218,7 +213,7 @@ jobs:
   release:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && inputs.reuse_run_id == '' && inputs.published_run_id == ''
     needs: validate
-    runs-on: ${{ inputs.publisher == 'r640' && fromJSON('["self-hosted","Linux","X64","r640","untrusted-build"]') || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     environment: production
     permissions:
@@ -227,7 +222,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Set up isolated containerd image store
-        if: inputs.publisher != 'r640'
         uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0
         with:
           version: v29.10.0
@@ -245,16 +239,7 @@ jobs:
         id: buildx
         with:
           driver: docker
-        if: inputs.publisher != 'r640'
-      - if: inputs.publisher != 'r640'
-        run: echo "TENANT_IMAGE_BUILDER=${{ steps.buildx.outputs.name }}" >> "$GITHUB_ENV"
-      - if: inputs.publisher == 'r640'
-        name: Reuse the existing host-proxy builder
-        run: |
-          export BUILDX_CONFIG="$HOME/.docker/buildx"
-          docker buildx inspect r640-mihomos >/dev/null
-          echo "BUILDX_CONFIG=$BUILDX_CONFIG" >> "$GITHUB_ENV"
-          echo 'TENANT_IMAGE_BUILDER=r640-mihomos' >> "$GITHUB_ENV"
+      - run: echo "TENANT_IMAGE_BUILDER=${{ steps.buildx.outputs.name }}" >> "$GITHUB_ENV"
       - name: Validate the reviewed public-source Cloud package before publication
         env:
           GH_TOKEN: ${{ github.token }}

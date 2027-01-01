@@ -15,14 +15,8 @@ def test_native_runtime_release_cannot_publish_unvalidated_pr_or_branch():
     assert jobs['finalize']['needs'] == ['validate', 'release']
     assert jobs['finalize']['permissions']['id-token'] == 'write'
     assert jobs['validate']['runs-on'] == 'ubuntu-24.04'
-    assert "inputs.publisher == 'r640'" in release['runs-on']
-    assert release['runs-on'].endswith("|| 'ubuntu-24.04' }}")
-    dispatch = workflow[True]['workflow_dispatch']['inputs']['publisher']
-    assert dispatch['default'] == 'cloud' and dispatch['options'] == ['cloud', 'r640']
-    fallback = next(step for step in release['steps'] if step.get('name') == 'Reuse the existing host-proxy builder')
-    assert fallback['if'] == "inputs.publisher == 'r640'"
-    assert 'docker buildx inspect r640-mihomos' in fallback['run']
-    assert 'create' not in fallback['run']
+    assert release['runs-on'] == 'ubuntu-24.04'
+    assert 'publisher' not in workflow[True]['workflow_dispatch']['inputs']
     assert jobs['finalize']['runs-on'] == 'ubuntu-24.04'
     assert jobs['finalize']['permissions']['actions'] == 'read'
     assert "inputs.reuse_run_id == ''" in release['if']
@@ -50,7 +44,7 @@ def test_native_runtime_release_cannot_publish_unvalidated_pr_or_branch():
     assert publisher['env']['TENANT_IMAGE_INLINE_AUTH'] == '1'
     assert publisher['env']['TENANT_IMAGE_SKIP_FINALIZE'] == '1'
     docker = next(step for step in release['steps'] if 'docker/setup-docker-action@' in step.get('uses', ''))
-    assert docker['if'] == "inputs.publisher != 'r640'"
+    assert 'if' not in docker
     assert docker['with']['set-host'] is True
     assert 'containerd-snapshotter' in docker['with']['daemon-config']
     buildx = next(step for step in release['steps'] if 'docker/setup-buildx-action@' in step.get('uses', ''))

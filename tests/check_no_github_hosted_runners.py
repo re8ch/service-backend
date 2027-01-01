@@ -14,6 +14,8 @@ ROOTS = (
 )
 
 CLOUD_JOBS = {
+    ".github/workflows/mirror-public-edge.yml": {"mirror"},
+    ".github/workflows/workload-executor-release.yml": {"publish"},
     ".github/workflows/reusable-public-site-browser-gate.yml": {"browser-gate"},
     ".github/workflows/publication-audit.yml": {"audit"},
     ".github/workflows/public-site-runtime-verify.yml": {"plan", "edge", "coverage"},
@@ -29,7 +31,7 @@ CLOUD_JOBS = {
     ".github/workflows/arc-agent-runtime-contract.yml": {"contract"},
     ".github/workflows/conformance-result-proxy.yml": {"boundary"},
     ".github/workflows/public-site-browser-gate-contract.yml": {"contract"},
-    ".github/workflows/session-custody.yml": {"verify"},
+    ".github/workflows/session-custody.yml": {"verify", "publish"},
     ".github/workflows/retired-interfaces.yml": {"check"},
     ".github/workflows/agent-merge-broker.yml": {"merge"},
     ".github/workflows/cloud-release-pages.yml": {"validate", "deploy"},
@@ -90,7 +92,7 @@ CLOUD_JOBS = {
     ".github/workflows/cloud-platform-release.yml": {"validate", "release", "finalize"},
     ".github/workflows/tenant-release.yml": {"release", "finalize", "canary"},
     ".github/workflows/payment-registry-release.yml": {"finalize"},
-    ".github/workflows/studio-toolkit-release.yml": {"verify-release", "publish"},
+    ".github/workflows/studio-toolkit-release.yml": {"verify-release", "build-hosted", "publish"},
     ".github/workflows/workspace-memory-audit.yml": {"audit"},
     ".github/workflows/project-navigation.yml": {"navigation"},
     ".github/workflows/architecture-ledger-publish.yml": {"publish"},
@@ -196,10 +198,6 @@ def reviewed_cloud_job(path: Path, job_name: str, job: dict) -> bool:
                     and job.get('needs') == 'validate'
                     and job.get('if') == "github.event_name == 'workflow_dispatch' && github.repository == 're8ch/service-backend' && github.ref == 'refs/heads/main'")
         return False
-    if (path == Path('.github/workflows/cloud-platform-release.yml')
-            and job_name == 'release'
-            and job.get('runs-on') == "${{ inputs.publisher == 'r640' && fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"r640\",\"untrusted-build\"]') || 'ubuntu-24.04' }}"):
-        return True
     if path == Path(".github/workflows/platform-db.yml") and job_name == "database":
         # Run untrusted migration SQL only on disposable hosted workers.
         return (job.get("runs-on") == "ubuntu-24.04"
