@@ -182,54 +182,6 @@ def alertmanager_observations(payload: dict[str, Any]) -> list[InteractionObserv
     return observations
 
 
-def start_alert_workflow(event: FactEvent) -> bool:
-    severity = str(event.data.get("severity") or "warning")
-    recipient_id = os.environ.get("SECRETARY_NOTIFY_RECIPIENT_ID", "cluster-owner")
-    task = fact(
-        event.incident_id, "task.started", event.subject,
-        actor_kind="system", actor_id="secretary", source="secretary",
-        authority="authenticated_action", strength="authoritative",
-        failure_domain="secretary-system", method="alert-intake",
-        idempotency_key=f"{event.idempotency_key}:task", causation_id=event.event_id,
-        data={
-            "severity": severity,
-            "responsibility_contract": {
-                "objective": str(event.data.get("annotations", {}).get("summary") or event.subject),
-                "assignee_id": recipient_id,
-                "allowed_tools": ["read-only-cluster-observation", "prometheus-query", "kubernetes-logs"],
-                "forbidden_actions": ["cluster-write", "incident-close-without-evidence"],
-                "required_evidence": ["human-ack", "two-independent-recovery-observations"],
-                "deadline_seconds": 3600,
-                "max_model_cost_usd": 1,
-                "max_phone_calls": 0,
-                "escalation_target": recipient_id,
-                "completion_definition": "verified recovery",
-            },
-        },
-    )
-    inserted = db().append(task)
-    if not inserted:
-        task = next(item for item in db().events(event.incident_id) if item.idempotency_key == f"{event.idempotency_key}:task")
-    try:
-        restate_signal(event.incident_id, "run/send", {
-            "severity": severity,
-            "responsibility_contract": task.data["responsibility_contract"],
-            "ack_timeout_seconds": int(os.environ.get("SECRETARY_ACK_TIMEOUT_SECONDS", "900")),
-            "investigation_timeout_seconds": 3600,
-        })
-    except Exception as exc:
-        db().append(fact(
-            event.incident_id, "task.progressed", event.subject,
-            actor_kind="system", actor_id="secretary", source="secretary",
-            authority="tool_observation", strength="supporting",
-            failure_domain="secretary-restate", method="workflow-dispatch",
-            idempotency_key=f"{event.idempotency_key}:workflow-dispatch-failed:{type(exc).__name__}",
-            causation_id=task.event_id,
-            data={"state": "workflow_dispatch_pending", "error_class": type(exc).__name__},
-        ))
-    return inserted
-
-
 def send_email_notification(incident_id: str, body: dict[str, Any]) -> dict[str, Any]:
     request_key = str(body["idempotency_key"])
     recipient_id, recipient_email = str(body["recipient_id"]), str(body["to"])

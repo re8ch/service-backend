@@ -199,7 +199,8 @@ def test_release_materializes_committed_inputs_without_working_files(tmp_path):
     assert publish["working-directory"] == "${{ env.TENANT_BUILD_CONTEXT }}"
     prepare = steps[steps.index(publish) - 1]
     dockerfile = Path("clusters/re8ch/components/ai-operations/Dockerfile")
-    inputs = [dockerfile, Path("operations/mcp-conformance/release-tenant-infrastructure.sh")]
+    inputs = [dockerfile, Path("operations/mcp-conformance/release-tenant-infrastructure.sh"),
+              Path("operations/ci/push-oci-chunked.sh")]
     inputs.extend(Path(line.split()[1]) for line in (ROOT / dockerfile).read_text().splitlines()
                   if line.startswith("COPY "))
     env_file = tmp_path / "env"
@@ -222,3 +223,13 @@ def test_release_materializes_committed_inputs_without_working_files(tmp_path):
     subprocess.run(["bash", "-c", prepare["run"]], cwd=tmp_path, env=env, check=True)
     context = Path(env_file.read_text().strip().split("=", 1)[1])
     assert all((context / path).read_text() == "committed" for path in inputs)
+
+
+def test_hosted_harbor_publishers_upload_in_bounded_chunks():
+    client = (ROOT / "operations/ci/push-oci-chunked.sh").read_text()
+    assert "--blob-max 1048576 --blob-chunk 1048576" in client
+    assert client.index("sha256sum -c -") < client.index("image copy")
+    tenant = (ROOT / ".github/workflows/tenant-release.yml").read_text()
+    assert 'TENANT_IMAGE_CHUNKED_PUSH: "1"' in tenant and "operations/ci/push-oci-chunked.sh \\" in tenant
+    executor = (ROOT / ".github/workflows/workload-executor-release.yml").read_text()
+    assert "push-oci-chunked.sh" in executor and "docker push" not in executor
