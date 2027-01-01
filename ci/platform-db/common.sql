@@ -1,0 +1,15 @@
+create role authenticated;
+create role anon;
+create role service_role;
+create role supabase_admin;
+create role supabase_auth_admin;
+create role payment_app_ro;
+create role payment_app_rw;
+create role re8ch_billing_migrator;
+create role gateway login noinherit;
+grant authenticated, payment_app_ro, anon to gateway;
+create schema api;
+create schema billing authorization re8ch_billing_migrator;
+create schema commerce_api authorization re8ch_billing_migrator;
+create schema payment_api;
+grant usage on schema api, commerce_api, payment_api to authenticated, anon, payment_app_ro;
