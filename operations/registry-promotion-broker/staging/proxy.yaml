@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: harbor-promotion-route, namespace: harbor}
+data:
+  harbor.https.promotion.conf: |-
+    location ^~ /promotion-executor/ {
+        client_max_body_size 16k;
+        proxy_pass http://registry-promotion.tenant-infrastructure.svc.cluster.local:8080/;
+        proxy_set_header Authorization $http_authorization;
+        proxy_set_header Cookie "";
+        proxy_next_upstream off;
+        proxy_cache off;
+        proxy_redirect off;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 15s;
+        access_log off;
+    }
+---
+# SSA fragment for the existing proxy only. Never create a proxy from this fragment.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: harbor-proxy, namespace: harbor}
+spec:
+  template:
+    spec:
+      containers:
+        - name: proxy
+          volumeMounts:
+            - name: promotion-route
+              mountPath: /etc/nginx/conf.d/harbor.https.promotion.conf
+              subPath: harbor.https.promotion.conf
+              readOnly: true
+      volumes:
+        - name: promotion-route
+          configMap: {name: harbor-promotion-route}

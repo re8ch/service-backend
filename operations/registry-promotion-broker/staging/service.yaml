@@ -1,0 +1,100 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: registry-promotion-state, namespace: tenant-infrastructure}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: rbd-r640
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: registry-promotion-ingress, namespace: tenant-infrastructure}
+spec:
+  podSelector: {matchLabels: {app: registry-promotion}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: harbor}}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: harbor-registry
+              app.kubernetes.io/component: proxy
+      ports: [{port: 8080, protocol: TCP}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: registry-promotion, namespace: tenant-infrastructure}
+spec:
+  type: ClusterIP
+  selector: {app: registry-promotion}
+  ports: [{name: http, port: 8080, targetPort: http}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: registry-promotion, namespace: tenant-infrastructure}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: registry-promotion}}
+  template:
+    metadata:
+      labels: {app: registry-promotion, saas.re8ch.com/tenant: platform}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      imagePullSecrets: [{name: harbor-registry-pull}]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: broker
+          image: &image registry.re8ch.com/image/re8ch-ai-operations@sha256:59eef8ef26bfb8cf07f8143d0fbbb637462aa106ecdf8fe1bd60f8a5622f3f74
+          command: [python3, -B, /app/registry-promotion-broker/server.py]
+          securityContext: &restricted
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: &resources
+            requests: {cpu: 25m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          env:
+            - {name: REGISTRY_PROMOTION_POLICY, value: /policy/policy.json}
+            - {name: REGISTRY_PROMOTION_APPROVAL, value: /approval/approval.json}
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+          volumeMounts:
+            - {name: policy, mountPath: /policy, readOnly: true}
+            - {name: approval, mountPath: /approval, readOnly: true}
+            - {name: socket, mountPath: /run/registry-provider}
+            - {name: state, mountPath: /var/lib/registry-promotion}
+        - name: provider
+          image: *image
+          command: [python3, -B, /app/registry-promotion-broker/provider.py]
+          securityContext: *restricted
+          resources: *resources
+          readinessProbe:
+            exec: {command: [test, -S, /run/registry-provider/exchange.sock]}
+          volumeMounts:
+            - {name: socket, mountPath: /run/registry-provider}
+            - {name: binding, mountPath: /var/run/runtime-registry-binding, readOnly: true}
+      volumes:
+        - name: socket
+          emptyDir: {medium: Memory, sizeLimit: 1Mi}
+        - name: state
+          persistentVolumeClaim: {claimName: registry-promotion-state}
+        - name: policy
+          configMap: {name: registry-promotion-policy, items: [{key: policy.json, path: policy.json}]}
+        - name: approval
+          configMap: {name: registry-promotion-approval, optional: true, items: [{key: approval.json, path: approval.json}]}
+        - name: binding
+          secret:
+            secretName: registry-promotion-binding
+            defaultMode: 288
+            items:
+              - {key: binding-ref, path: binding-ref}
+              - {key: username, path: username}
+              - {key: password, path: password}
