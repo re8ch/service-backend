@@ -40,6 +40,7 @@ CLOUD_JOBS = {
     ".github/workflows/github-diagnostics.yml": {"query"},
     ".github/workflows/github-presence.yml": {"presence"},
     ".github/workflows/portfolio-registry-sync.yml": {"sync"},
+    ".github/workflows/product-version-pr.yml": {"open"},
     ".github/workflows/ci.yml": {
         "impact", "contract", "k6-contracts", "schema", "unit", "render",
         "secret-scan", "dependency-review", "supply-chain", "policy",
