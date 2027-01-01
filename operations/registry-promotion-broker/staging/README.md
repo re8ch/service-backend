@@ -42,3 +42,5 @@ The initial consumer is CompoCV. The provider owner must attest the dedicated bi
 | repository | processor-compocv-api |
 
 The policy owner binds `re8ch/service-backend`, `.github/workflows/compocv-processor-promotion.yml`, the exact 40-character publisher source revision and `production`. The approval ConfigMap must be absent during initialization. The owner plan binds provider and policy UIDs and resource versions and rechecks them under the executor lock. Future product bindings need independent review. An initial owner plan cannot authorize any transfer.
+
+After the receipt job verifies the signature and attests completion, it checks the publisher revision against signed, protected main. Its seven-day `registry-promotion-policy-<publisher-run>-<receipt-attempt>` artifact is a review input for the policy owner. It contains only the fixed policy ConfigMap. It carries no transfer approval or robot credential. If main advances before activation, publish the same content-addressed profile at the new revision and review the replacement policy. Verify the protected main SHA again before use.
