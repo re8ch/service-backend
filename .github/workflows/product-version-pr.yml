@@ -33,8 +33,10 @@ jobs:
           if [ "$(gh api "repos/$REPO/git/matching-refs/heads/$BRANCH" --jq "[.[] | select(.ref == \"refs/heads/$BRANCH\")] | length")" = 0 ]; then
             echo "No newer product releases."; exit 0
           fi
-          if [ "$(gh api "repos/$REPO/pulls?state=open&head=${REPO%/*}:$BRANCH" --jq length)" != 0 ]; then
-            echo "Already open."; exit 0
+          # One pull request for each commit: a closed one is an answer, and an open one follows the branch by itself.
+          tip=$(gh api "repos/$REPO/git/ref/heads/$BRANCH" --jq .object.sha)
+          if [ "$(gh api "repos/$REPO/pulls?state=all&per_page=100&head=${REPO%/*}:$BRANCH" --jq "[.[] | select(.state == \"open\" or .head.sha == \"$tip\")] | length")" != 0 ]; then
+            echo "Already proposed."; exit 0
           fi
           gh api "repos/$REPO/compare/main...$BRANCH" > "$RUNNER_TEMP/compare.json"
           changed=$(jq -r '[.files[].filename] | join(" ")' "$RUNNER_TEMP/compare.json")
