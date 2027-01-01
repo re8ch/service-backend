@@ -1,0 +1,60 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-registry-promotion
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: tenant-infrastructure
+  source:
+    renderer: kustomize
+    revision: sha256:26b48dbf148784ae9281f7deb42f46979b482142826a78890b09ba7c8b641635
+    repository: re8ch/service-backend
+    path: operations/registry-promotion-broker/staging/service.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-registry-promotion
+    resources:
+    - apps/Deployment
+    - core/ConfigMap
+    - core/PersistentVolumeClaim
+    - core/Service
+    - networking.k8s.io/NetworkPolicy
+    objectNames:
+    - registry-promotion
+    - registry-promotion-ingress
+    - registry-promotion-state
+    - ssa-state-platform-root-initial-registry-promotion
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:71d47fc1f8402a67862507dff4a3685bb5621709cb17147aeea85296cdcc0ad2
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
+    stages:
+    - name: cluster-rbac
+      kinds:
+      - NetworkPolicy
+    - name: runtime
+      kinds:
+      - ConfigMap
+      - PersistentVolumeClaim
+      - Service
+    - name: health-acceptance
+      kinds:
+      - Deployment

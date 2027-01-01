@@ -1696,3 +1696,69 @@ def test_compocv_processor_promotion_cannot_create_or_change_other_deployments()
     assert {cm['metadata']['name'] for cm in states} == {
         'ssa-state-' + name, 'ssa-state-platform-root-' + profile}
     assert all('data' not in cm for cm in states)
+
+
+def test_registry_promotion_seed_is_private_and_create_only():
+    profile = initial.REGISTRY_PROMOTION
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert initial.EXACT_APPROVALS[profile] == "issue://re8ch/service-backend/6191"
+    docs = initial.objects(profile)
+    assert {doc["metadata"]["namespace"] for doc in docs} == {"tenant-infrastructure"}
+    assert sorted(doc["kind"] for doc in docs) == [
+        "ConfigMap", "Deployment", "NetworkPolicy", "PersistentVolumeClaim", "Service"]
+    assert next(doc for doc in docs if doc["kind"] == "Service")["spec"]["type"] == "ClusterIP"
+    state, = [doc for doc in docs if doc["kind"] == "ConfigMap"]
+    assert "data" not in state and state["metadata"]["name"] == "ssa-state-platform-root-" + profile
+    spec = initial.contract(profile)["spec"]
+    assert spec["authorization"]["forceConflictObjects"] == []
+    assert spec["source"]["path"] == "operations/registry-promotion-broker/staging/service.yaml"
+    assert spec["lifecycle"]["stages"][0]["kinds"] == ["NetworkPolicy"]
+
+
+def test_registry_promotion_metadata_and_no_grant_at_bootstrap(monkeypatch):
+    import runtime_projection_metadata as projections
+
+    name = "registry-promotion-binding"
+    assert name not in projections.NAMES
+    with pytest.raises(ValueError, match="unknown fixed Secret"):
+        projections.request(name, desired={"kind": "Secret"})
+    with pytest.raises(ValueError, match="unknown fixed Secret"):
+        projections.request(name, dry_run=True)
+    labels = {"credentials.re8ch.com/" + key: value for key, value in dict(
+        provider="harbor", tenant="compocv", project="compocv", type="robot", plan="build-push",
+        repository="processor-compocv-api").items()}
+    binding = {"labels": labels, "uid": "p", "resourceVersion": "3"}
+
+    def metadata(target):
+        assert target == name
+        return binding
+
+    monkeypatch.setattr(projections, "request", metadata)
+    policy = dict(repository="re8ch/service-backend", workflow=".github/workflows/compocv-processor-promotion.yml",
+                  workflowSha="a"*40, environment="production")
+    grant = ""
+
+    def command(args):
+        assert args[:5] == ["kubectl", "get", "configmap", "-n", "tenant-infrastructure"]
+        if args[5] == "registry-promotion-approval":
+            assert args[-2:] == ["-o", "name"]
+            return SimpleNamespace(stdout=grant)
+        assert args[5] == "registry-promotion-policy"
+        return SimpleNamespace(stdout=json.dumps({
+            "metadata": {"name": args[5], "namespace": args[4], "uid": "policy", "resourceVersion": "7"},
+            "data": {"policy.json": json.dumps(policy)}}))
+
+    executor = SimpleNamespace(command=command)
+    assert initial.promotion_dependencies(executor, "a"*40) == dict(
+        providerUid="p", providerVersion="3", policyUid="policy", policyVersion="7")
+    with pytest.raises(ValueError, match="exact reviewed workflow"):
+        initial.promotion_dependencies(executor, "b"*40)
+    grant = "configmap/registry-promotion-approval"
+    with pytest.raises(ValueError, match="approval must be absent"):
+        initial.promotion_dependencies(executor, "a"*40)
+    grant = ""
+    for key in list(labels):
+        with monkeypatch.context() as ctx:
+            ctx.setitem(labels, key, "other")
+            with pytest.raises(ValueError, match="dedicated CompoCV"):
+                initial.promotion_dependencies(executor, "a"*40)
