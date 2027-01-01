@@ -9,6 +9,7 @@ persists accepted state, and prunes only explicitly authorized stale objects.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import contextlib
 import datetime as dt
 import fcntl
@@ -38,6 +39,8 @@ from network_ownership import guard_kubectl, NetworkProductOwned
 PROTECTED_KINDS = {"Namespace", "CustomResourceDefinition", "PersistentVolume", "PersistentVolumeClaim", "StorageClass",
                    "CephCluster", "CephFilesystem", "CephBlockPool", "CephFilesystemSubVolumeGroup"}
 READY_KINDS = {"Deployment", "StatefulSet", "DaemonSet", "Job"}
+# Reads and dry-runs only. The public API edge is bounded, and parallel discovery bursts have failed there.
+PREFLIGHT_WORKERS = 3
 Runner = Callable[..., subprocess.CompletedProcess[str]]
 CONTRACT_MIGRATIONS = Path(__file__).with_name("accepted-contract-migrations.json")
 
@@ -454,54 +457,81 @@ class Executor:
             annotations["delivery.re8ch.com/artifact-digest"] = artifact_digest or operation["bundle"]["digest"]
         return annotated
 
-    def with_existing_versions(self, objects: list[dict]) -> list[dict]:
-        bound = []
-        for item in objects:
-            identity = object_identity(item)
+    def preflight(self, objects: list[dict], check: Callable[[dict], object]) -> list:
+        """Run a read or dry-run per object; raise the first failure in object order.
+
+        The first object runs alone so the token, cluster binding and discovery
+        cache exist before parallel calls. Job evidence uses one SQLite connection.
+        """
+        if len(objects) < 3 or self._job_evidence:
+            return [check(item) for item in objects]
+        results = [check(objects[0])]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=PREFLIGHT_WORKERS) as pool:
+            futures = [pool.submit(check, item) for item in objects[1:]]
             try:
-                bound.extend(bind_existing([item], self.command))
-            except Rejected as error:
-                raise error.for_object(identity) from None
-            except ExistingObjectError as error:
-                raise Rejected(str(error), category="not-found",
-                               object_identity=identity) from None
-        return bound
+                results.extend(future.result() for future in futures)
+            except BaseException:
+                pool.shutdown(wait=True, cancel_futures=True)
+                raise
+        return results
+
+    def with_existing_versions(self, objects: list[dict]) -> list[dict]:
+        return self.preflight(objects, self.with_existing_version)
+
+    def with_existing_version(self, item: dict) -> dict:
+        identity = object_identity(item)
+        try:
+            return bind_existing([item], self.command)[0]
+        except Rejected as error:
+            raise error.for_object(identity) from None
+        except ExistingObjectError as error:
+            raise Rejected(str(error), category="not-found",
+                           object_identity=identity) from None
 
     def apply(self, objects: list[dict], field_manager: str, dry_run: bool,
               force_objects: set[str] | None = None, require_existing: bool = False) -> None:
-        for item in objects:
-            argv = ["kubectl", "apply", "--server-side", f"--field-manager={field_manager}"]
-            if object_identity(item) in (force_objects or set()):
-                argv.append("--force-conflicts")
-            if dry_run:
-                argv.append("--dry-run=server")
-            argv += ["-f", "-", "-o", "json"]
-            for attempt in range(3 if require_existing else 1):
-                current = self.with_existing_versions([item])[0] if require_existing else item
-                try:
-                    response = self.command(argv, json.dumps(current), timeout=120)
-                    if not dry_run:
-                        try:
-                            observed = json.loads(response.stdout)
-                            meta = observed["metadata"]
-                            if (observed["apiVersion"] != item["apiVersion"] or observed["kind"] != item["kind"]
-                                or meta.get("name") != item["metadata"]["name"]
-                                or meta.get("namespace") != item["metadata"].get("namespace")
-                                or not isinstance(meta.get("uid"), str) or not meta["uid"]
-                                or (item["metadata"].get("uid") and item["metadata"]["uid"] != meta["uid"])):
-                                raise ValueError()
-                            item["metadata"]["uid"] = meta["uid"]
-                        except (ValueError, KeyError, TypeError):
-                            raise Rejected("SSA returned no matching server object identity") from None
-                    self.record_job_ssa(item, dry_run, "accepted")
-                    break
-                except subprocess.TimeoutExpired:
-                    self.record_job_ssa(item, dry_run, "unknown", "timeout")
-                    raise
-                except Rejected as error:
-                    if not require_existing or attempt == 2 or not resource_version_conflict(str(error)):
-                        self.record_job_ssa(item, dry_run, "rejected", error.category)
-                        raise error.for_object(object_identity(item)) from None
+        def submit(item):
+            self.apply_object(item, field_manager, dry_run, force_objects, require_existing)
+        if dry_run:
+            self.preflight(objects, submit)
+        else:
+            for item in objects:
+                submit(item)
+
+    def apply_object(self, item: dict, field_manager: str, dry_run: bool,
+                     force_objects: set[str] | None, require_existing: bool) -> None:
+        argv = ["kubectl", "apply", "--server-side", f"--field-manager={field_manager}"]
+        if object_identity(item) in (force_objects or set()):
+            argv.append("--force-conflicts")
+        if dry_run:
+            argv.append("--dry-run=server")
+        argv += ["-f", "-", "-o", "json"]
+        for attempt in range(3 if require_existing else 1):
+            current = self.with_existing_version(item) if require_existing else item
+            try:
+                response = self.command(argv, json.dumps(current), timeout=120)
+                if not dry_run:
+                    try:
+                        observed = json.loads(response.stdout)
+                        meta = observed["metadata"]
+                        if (observed["apiVersion"] != item["apiVersion"] or observed["kind"] != item["kind"]
+                            or meta.get("name") != item["metadata"]["name"]
+                            or meta.get("namespace") != item["metadata"].get("namespace")
+                            or not isinstance(meta.get("uid"), str) or not meta["uid"]
+                            or (item["metadata"].get("uid") and item["metadata"]["uid"] != meta["uid"])):
+                            raise ValueError()
+                        item["metadata"]["uid"] = meta["uid"]
+                    except (ValueError, KeyError, TypeError):
+                        raise Rejected("SSA returned no matching server object identity") from None
+                self.record_job_ssa(item, dry_run, "accepted")
+                break
+            except subprocess.TimeoutExpired:
+                self.record_job_ssa(item, dry_run, "unknown", "timeout")
+                raise
+            except Rejected as error:
+                if not require_existing or attempt == 2 or not resource_version_conflict(str(error)):
+                    self.record_job_ssa(item, dry_run, "rejected", error.category)
+                    raise error.for_object(object_identity(item)) from None
 
     def record_job_ssa(self, item, dry_run, state, category=None):
         key = self._job_evidence_keys.get(object_identity(item))
