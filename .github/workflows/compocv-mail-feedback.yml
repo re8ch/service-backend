@@ -11,7 +11,7 @@ concurrency:
 jobs:
   intake:
     if: github.ref == 'refs/heads/main' && vars.COMPOCV_MAIL_FEEDBACK_ENABLED == 'true'
-    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    runs-on: ubuntu-24.04
     environment: compocv-mail-feedback
     timeout-minutes: 10
     env:

@@ -208,7 +208,7 @@ def test_only_unified_protected_compile_execute_use_fixed_cosign_and_existing_wa
     workflow=yaml.safe_load((ROOT/'.github/workflows/unified-release.yml').read_text())
     for name in ['compile-sign','execute']:
         job=workflow['jobs'][name]
-        assert job['runs-on']==['self-hosted','Linux','X64','r640','untrusted-build']
+        assert job['runs-on']=='ubuntu-24.04'
         assert job['environment']=='release-api-conformance'
         assert {'uses':'./.github/actions/setup-cosign'} in job['steps']
     action=yaml.safe_load((ROOT/'.github/actions/setup-cosign/action.yml').read_text())

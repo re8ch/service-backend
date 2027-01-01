@@ -21,7 +21,7 @@ concurrency:
 jobs:
   merge:
     if: github.actor == 'Woomou' && github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: gitops-merge
     steps:
