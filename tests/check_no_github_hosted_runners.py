@@ -212,6 +212,21 @@ def isolated_worker_copy(path: Path, job_name: str, document: dict, job: dict) -
         return False
     dispatch = triggers['workflow_dispatch']
     inputs = dispatch.get('inputs', {}) if isinstance(dispatch, dict) else {}
+    if path == Path('.github/workflows/compocv-processor-promotion.yml'):
+        return (
+            job_name == 'mirror' and job.get('runs-on') == 'ubuntu-24.04'
+            and document.get('permissions') == {}
+            and job.get('permissions') == {'contents': 'read', 'id-token': 'write'}
+            and job.get('environment') == 'production'
+            and job.get('if') == ("github.repository == 're8ch/service-backend' && "
+                                  "github.ref == 'refs/heads/main' && github.ref_protected")
+            and set(inputs) == {'run_id', 'digest', 'publish'}
+            and inputs['publish'].get('type') == 'boolean'
+            and inputs['publish'].get('default') is False
+            and job.get('env', {}).get('DEST') == 'registry.re8ch.com/compocv/processor-compocv-api'
+            and job.get('env', {}).get('SOURCE') == 're8ch/cloud-functions'
+            and job['steps'][-1].get('if') == 'inputs.publish'
+        )
     return (
         path == Path('.github/workflows/harbor-supply-chain-promote.yml')
         and job_name == 'promote'

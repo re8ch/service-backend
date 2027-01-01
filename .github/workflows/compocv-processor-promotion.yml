@@ -1,0 +1,114 @@
+name: Verify and mirror CompoCV processor
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful cloud-functions processor build run
+        type: string
+        required: true
+      digest:
+        description: Approved processor OCI index digest including sha256 prefix
+        type: string
+        required: true
+      publish:
+        description: Exchange a separately approved one-run promotion grant
+        type: boolean
+        default: false
+permissions: {}
+concurrency: compocv-processor-promotion
+jobs:
+  mirror:
+    if: github.repository == 're8ch/service-backend' && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RUN: ${{ inputs.run_id }}
+      DIGEST: ${{ inputs.digest }}
+      SOURCE: re8ch/cloud-functions
+      DEST: registry.re8ch.com/compocv/processor-compocv-api
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Validate fixed request before requesting artifact access
+        run: |
+          set -euo pipefail
+          [[ "$RUN" =~ ^[1-9][0-9]{0,18}$ && "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          if ! command -v skopeo; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends skopeo
+          fi
+          skopeo copy --help | grep -- --dest-registry-token
+          skopeo inspect --help | grep -- --registry-token
+      - id: reader
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
+        with:
+          app-id: ${{ vars.RE8CH_ENTERPRISE_DELIVERY_APP_ID }}
+          private-key: ${{ secrets.RE8CH_ENTERPRISE_DELIVERY_APP_PRIVATE_KEY }}
+          owner: re8ch
+          repositories: cloud-functions
+          permission-actions: read
+          permission-contents: read
+      - name: Verify the signed archive and image index without executing source code
+        env:
+          GH_TOKEN: ${{ steps.reader.outputs.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          api="repos/$SOURCE/actions/runs/$RUN"
+          workflow=.github/workflows/compocv-api-private-oci.yml
+          sha=$(gh api "$api" | jq -er --arg path "$workflow" '
+            select(.conclusion=="success" and .head_branch=="master" and .event=="workflow_dispatch"
+              and .path==$path and .head_repository.full_name==env.SOURCE) | .head_sha')
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          gh api "repos/$SOURCE/commits/$sha" | jq -e '.commit.verification.verified'
+          gh api "$api/artifacts?per_page=100" | jq -e --arg name "compocv-api-linux-amd64-$sha" '
+            [.artifacts[] | select(.name==$name and .expired==false)] | select(length==1) | .[0]' > artifact.json
+          artifact=$(jq -er '.id' artifact.json)
+          hash=$(jq -er '.digest' artifact.json)
+          [[ "$artifact" =~ ^[0-9]+$ && "$hash" =~ ^sha256:[a-f0-9]{64}$ ]]
+          gh api "repos/$SOURCE/actions/artifacts/$artifact/zip" > release.zip
+          echo "${hash#sha256:}  release.zip" | sha256sum -c -
+          unzip -q release.zip compocv-api.oci.tar source.json provenance.jsonl
+          for file in compocv-api.oci.tar source.json; do
+            gh attestation verify "$file" --bundle provenance.jsonl --repo "$SOURCE" \
+              --signer-workflow "$SOURCE/$workflow" --source-ref refs/heads/master --source-digest "$sha"
+          done
+          jq -e --arg sha "$sha" '.revision==$sha and .imageDigest==env.DIGEST and .run==env.RUN
+            and .repository==env.SOURCE and .platform=="linux/amd64"' source.json
+          tar -xOf compocv-api.oci.tar index.json | jq -e '.manifests | length==1 and .[0].digest==env.DIGEST'
+          skopeo inspect --raw oci-archive:compocv-api.oci.tar > manifest
+          echo "${DIGEST#sha256:}  manifest" | sha256sum -c -
+          echo "Verified $SOURCE@$sha run $RUN artifact $artifact digest $DIGEST" >> "$GITHUB_STEP_SUMMARY"
+      - name: Reject missing binding, redirects and HTML fallback
+        env:
+          BINDING: ${{ vars.COMPOCV_PROCESSOR_HARBOR_BINDING_REF }}
+        run: |
+          set -euo pipefail
+          cd operations/releases
+          python3 -c 'import registry_promotion_client as p; p.check_broker(p.AUDIENCE)'
+          [[ "$BINDING" =~ ^credential://harbor/compocv/[a-f0-9]{32}$ ]]
+      - name: Transfer by digest and read back the exact Harbor manifest
+        if: inputs.publish
+        env:
+          BINDING: ${{ vars.COMPOCV_PROCESSOR_HARBOR_BINDING_REF }}
+        run: |
+          set -euo pipefail
+          auth=$(mktemp -d)
+          trap 'rm -rf "$auth"' EXIT
+          python3 operations/releases/registry_promotion_client.py \
+            --endpoint https://registry.re8ch.com/promotion-executor --binding-ref "$BINDING" \
+            --source "ghcr.io/re8ch/processor-compocv-api@$DIGEST" --target-repository "$DEST" \
+            --idempotency-key "promotion-run-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --docker-config "$auth"
+          token=$(jq -er '.auths["registry.re8ch.com"].registrytoken' "$auth/config.json")
+          echo "::add-mask::$token"
+          cd "$RUNNER_TEMP"
+          skopeo copy --all --preserve-digests --dest-registry-token "$token" \
+            oci-archive:compocv-api.oci.tar "docker://$DEST@$DIGEST"
+          skopeo inspect --raw --registry-token "$token" "docker://$DEST@$DIGEST" > readback
+          cmp manifest readback
+          echo "Harbor manifest verified $DEST@$DIGEST" >> "$GITHUB_STEP_SUMMARY"
