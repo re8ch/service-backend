@@ -37,3 +37,12 @@ availability controller; Kubernetes workload controllers remain responsible for
 runtime health.
 
 Native primitives: https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
+
+## Automatic release after merge
+
+`main-domain-auto-release.yml` renders every eligible release before and after a
+push to main and dispatches `main-domain-release.yml` for those that differ. It
+has no cluster identity and only uses `publish`. The Catalog, the platform
+bootstrap admission release, retired releases and releases owned by another
+repository stay manual, as do takeover, reset and artifact reuse. A failed
+release is not retried by later unrelated merges; dispatch it manually.
