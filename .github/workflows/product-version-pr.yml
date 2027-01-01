@@ -1,0 +1,48 @@
+# network-gitops prepares a branch when a product publishes a newer release, but its own token may not open
+# pull requests. This opens that one pull request with the Delivery App. It does not approve or merge.
+name: Product version pull request
+on:
+  schedule:
+    - cron: '47 * * * *'
+  workflow_dispatch:
+permissions: {contents: read}
+concurrency: product-version-pr
+jobs:
+  open:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      REPO: pillars-infra/network-gitops
+      BRANCH: automation/701-product-versions
+      FILE: installer/release/products.json
+    steps:
+      - id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        with:
+          app-id: ${{ vars.RE8CH_ENTERPRISE_DELIVERY_APP_ID }}
+          private-key: ${{ secrets.RE8CH_ENTERPRISE_DELIVERY_APP_PRIVATE_KEY }}
+          owner: pillars-infra
+          repositories: network-gitops
+          permission-contents: read
+          permission-pull-requests: write
+      - name: Open it, if the branch changes the version list and nothing else
+        env: {GH_TOKEN: "${{ steps.app-token.outputs.token }}"}
+        run: |
+          set -euo pipefail
+          if [ "$(gh api "repos/$REPO/git/matching-refs/heads/$BRANCH" --jq "[.[] | select(.ref == \"refs/heads/$BRANCH\")] | length")" = 0 ]; then
+            echo "No newer product releases."; exit 0
+          fi
+          if [ "$(gh api "repos/$REPO/pulls?state=open&head=${REPO%/*}:$BRANCH" --jq length)" != 0 ]; then
+            echo "Already open."; exit 0
+          fi
+          gh api "repos/$REPO/compare/main...$BRANCH" > "$RUNNER_TEMP/compare.json"
+          changed=$(jq -r '[.files[].filename] | join(" ")' "$RUNNER_TEMP/compare.json")
+          # Merged branches stay behind main with nothing left to propose.
+          if [ -z "$changed" ] || [ "$(gh api "repos/$REPO/contents/$FILE?ref=main" --jq .sha)" = "$(gh api "repos/$REPO/contents/$FILE?ref=$BRANCH" --jq .sha)" ]; then
+            echo "Nothing left to propose."; exit 0
+          fi
+          [ "$changed" = "$FILE" ] || { echo "Unexpected files: $changed"; exit 1; }
+          jq -r '"Part of #701.\n\n```\n" + (.commits[-1].commit.message | split("\n")[2:] | join("\n")) + "\n```\n\nOnly the version list changes. The installation tests install these releases on empty clusters."' \
+            "$RUNNER_TEMP/compare.json" > "$RUNNER_TEMP/body"
+          gh api "repos/$REPO/pulls" -f title="Use newer product releases" -f head="$BRANCH" -f base=main -F "body=@$RUNNER_TEMP/body" --jq .html_url
