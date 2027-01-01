@@ -1,0 +1,27 @@
+# Approval input only. This file is outside all Helm and cluster render roots.
+tenant: re8ch
+instance: farseer-db
+databaseIdentity: derive-from-live-instance-uid
+phaseOne:
+  role: farseer_gallery_ro
+  attributes: [NOLOGIN, NOINHERIT, NOCREATEDB, NOCREATEROLE, NOSUPERUSER, NOBYPASSRLS, NOREPLICATION]
+  rejectExistingUnmanagedRole: true
+  rejectExistingSchemas: [farseer, farseer_api]
+phaseTwo:
+  prerequisite: gallery-first-install.sql
+  schema: farseer_api
+  routine: farseer_api.farseer_gallery_list(text,jsonb)
+  loginSuffix: _gallery_reader
+  attributes: [LOGIN, NOINHERIT, NOCREATEDB, NOCREATEROLE, NOSUPERUSER, NOBYPASSRLS, NOREPLICATION]
+  connectionLimit: 4
+  defaults:
+    default_transaction_read_only: 'on'
+    statement_timeout: 5s
+    search_path: pg_catalog
+  memberships: [farseer_gallery_ro]
+  directPrivileges: [CONNECT]
+  requirePrivilegeCheck: verify.sql
+  projection:
+    namespace: re8ch-farseer
+    name: farseer-gallery-reader
+    key: uri
