@@ -93,7 +93,8 @@ def response_metadata(value, name, *, dry_run=False):
 
 
 def request(name, *, desired=None, dry_run=False):
-    if name not in NAMES or type(dry_run) is not bool or (dry_run and desired is None):
+    read_only = name == 'registry-promotion-binding' and desired is None
+    if (name not in NAMES and not read_only) or type(dry_run) is not bool or (dry_run and desired is None):
         raise ValueError('unknown fixed Secret projection')
     path = '/api/v1/namespaces/' + NAMESPACE + '/secrets/' + name
     method, body, target = 'GET', None, path

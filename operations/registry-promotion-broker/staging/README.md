@@ -18,3 +18,27 @@ Run `PROMOTION_TEST_NGINX="$(command -v nginx)" python3 -m pytest -q tests/test_
 2. The [Harbor proxy](../../../clusters/re8ch/components/harbor/harbor-registry-app.yaml) uses Recreate. Schedule a reviewed release window. Validate the existing HTTPS server includes `conf.d/harbor.https.*.conf` and resolves the Service name. Require nginx configuration validation in that context. Reject creation of a new proxy or takeover of existing fields. Review `proxy.yaml` as a separate additive SSA fragment for the existing proxy plus its new route ConfigMap. The TLS passthrough and remaining registry paths stay unchanged.
 3. Verify the public health endpoint returns JSON, normal Harbor pull still works and an unauthenticated plan is refused. The [CompoCV dispatch](../../../.github/workflows/compocv-processor-promotion.yml) accepts `run_id`, `digest` and `publish=false`. It verifies the signed archive, endpoint and target binding without exchanging a token. For other products use the same [client](../../releases/registry_promotion_client.py) from a separately reviewed protected workflow with fixed source and destination. Publication requires a new exact approval and independent digest verification.
 4. To roll back, revoke the approval and retire active grants. Remove only the added mount and volume through the original field manager, verify Harbor availability and then retire the route ConfigMap and backend. Never delete the Service before reverting the nginx mount. Preserve the replay database.
+
+## Private installation profile
+
+Publish only the five private objects and their receipt from a reviewed main revision.
+
+```sh
+gh workflow run platform-root-bootstrap.yml -R re8ch/service-backend --ref main \
+  -f profile=initial-registry-promotion -f execute=false
+```
+
+Follow the [fixed native initializer](../../../docs/releases/fixed-native-initial-establishment.md) for the audited owner plan with `issue://re8ch/service-backend/6191`. The profile refuses existing objects, force or adoption. The signed inventory contains only the NetworkPolicy, PVC, internal Service, Deployment and empty delivery-state ConfigMap. It excludes Harbor, access grants, Secrets, RBAC and external routes.
+
+The initial consumer is CompoCV. The provider owner must attest the dedicated binding using the following `credentials.re8ch.com/` metadata labels. The initializer reads only PartialObjectMetadata. It cannot mint, copy, or update this binding.
+
+| Label | Required value |
+| --- | --- |
+| provider | harbor |
+| tenant | compocv |
+| project | compocv |
+| type | robot |
+| plan | build-push |
+| repository | processor-compocv-api |
+
+The policy owner binds `re8ch/service-backend`, `.github/workflows/compocv-processor-promotion.yml`, the exact 40-character publisher source revision and `production`. The approval ConfigMap must be absent during initialization. The owner plan binds provider and policy UIDs and resource versions and rechecks them under the executor lock. Future product bindings need independent review. An initial owner plan cannot authorize any transfer.
