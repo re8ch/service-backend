@@ -1,0 +1,11 @@
+[Unit]
+Description=Weekly full backup of pg-re8ch
+
+[Timer]
+OnCalendar=Sun *-*-* 01:00:00 UTC
+Persistent=true
+AccuracySec=1min
+Unit=re8ch-postgres-backup@full.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,24 @@
+# Installed on the pg-re8ch host as /etc/systemd/system/re8ch-postgres-backup@.service.
+# The instance name is the pgBackRest backup type: full or diff.
+[Unit]
+Description=pgBackRest %i backup of pg-re8ch
+Documentation=https://github.com/re8ch/service-backend/blob/main/clusters/re8ch/components/pigsty-external/PG-RE8CH-BACKUP.md
+After=patroni.service
+# Without the data volume the start fails and is logged, instead of being skipped.
+AssertPathIsMountPoint=/data/pigsty
+StartLimitIntervalSec=6h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+User=postgres
+Group=postgres
+# Calls the packaged binary directly, so moving the data directory cannot
+# separate the schedule from the program it runs.
+ExecStart=/usr/bin/pgbackrest --stanza=pg-re8ch --type=%i --repo1-retention-full=4 backup
+Restart=on-failure
+RestartSec=10min
+TimeoutStartSec=2h
+Nice=10
+CPUWeight=20
+IOWeight=20

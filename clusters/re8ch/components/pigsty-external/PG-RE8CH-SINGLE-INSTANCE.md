@@ -18,7 +18,8 @@ machine-readable desired topology. The live database is pg-re8ch-1 at
   pg_re8ch_3. Never remove WAL files manually.
 - GitOps owns pg-re8ch-primary and the empty pg-re8ch-replicas EndpointSlice.
   Read-only credentials target the primary Service and retain read-only grants.
-- Keep backup jobs and archives. Reintroducing replicas requires a new approved
+- Keep backup jobs and archives; the schedule is in `PG-RE8CH-BACKUP.md`.
+  Reintroducing replicas requires a new approved
   topology, bandwidth planning, data catch-up/reseed and acceptance testing.
 
 The host-mapped r640-rbd/pigsty-r640 image was expanded online to 256Gi during
