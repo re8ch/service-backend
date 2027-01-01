@@ -13,11 +13,7 @@ def test_pull_projection_cannot_target_app_key_namespace():
 
 
 
-def test_executor_cutover_keeps_only_bootstrap_reconciler():
-    docs = list(yaml.safe_load_all((BASE / "runner-reconciliation.yaml").read_text()))
-    assert len(docs) == 1
-    assert docs[0]["metadata"]["name"] == "api-conformance-runner-bootstrap"
-    assert all(d["spec"]["wait"] is True and d["spec"]["prune"] is False for d in docs)
+def test_executor_cutover_keeps_runner_bootstrap_separate():
     root = yaml.safe_load((BASE / "kustomization.yaml").read_text())
-    assert "runner-reconciliation.yaml" in root["resources"]
-    assert "runner-pull.yaml" not in root["resources"]
+    assert not any(resource.startswith("runner-") for resource in root["resources"])
+    assert (BASE / "runner-bootstrap/resources.yaml").is_file()
