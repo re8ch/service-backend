@@ -27,3 +27,27 @@ metadata:
 spec:
   interval: 144m
   url: https://kyverno.github.io/kyverno/
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: scheduling-governance-controllers, namespace: flux-system}
+spec:
+  interval: 1m
+  path: ./platform/scheduling-fabric/governance/controllers
+  prune: false
+  wait: true
+  timeout: 15m
+  dependsOn: [{name: service-backend}]
+  sourceRef: {kind: GitRepository, name: service-backend}
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: scheduling-governance-policies, namespace: flux-system}
+spec:
+  interval: 1m
+  path: ./platform/scheduling-fabric/governance/policies
+  prune: false
+  wait: true
+  timeout: 5m
+  dependsOn: [{name: scheduling-governance-controllers}]
+  sourceRef: {kind: GitRepository, name: service-backend}
