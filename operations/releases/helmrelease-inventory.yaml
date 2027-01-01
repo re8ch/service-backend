@@ -110,8 +110,6 @@ releases:
   serviceAccountName: null
   declarationSha256: sha256:03ebfcf9d57cdadd49da93a83ee1f157944ffb643f06f52f79a893255f4126f6
   occurrences:
-  - file: clusters/re8ch/domains/delivery-products/resources.yaml
-    document: 25
   - file: platform/adapter/release.yaml
     document: 2
   classification:
@@ -159,8 +157,6 @@ releases:
   serviceAccountName: null
   declarationSha256: sha256:3ecc0f0eb2c99c0b1dd853864d4b7fa4dc5da8f7150e3568220cde061848eb0c
   occurrences:
-  - file: clusters/re8ch/domains/networking/resources.yaml
-    document: 312
   - file: platform/advanced-fabric/release.yaml
     document: 2
   classification:
@@ -209,8 +205,6 @@ releases:
   serviceAccountName: null
   declarationSha256: sha256:8aa62a832de1f8372959034b7a5665617a546220295072e04e59aa29e1e06377
   occurrences:
-  - file: clusters/re8ch/domains/observability-metering/resources.yaml
-    document: 85
   - file: platform/birfucate-metering/release.yaml
     document: 1
   classification:
@@ -348,8 +342,6 @@ releases:
   serviceAccountName: null
   declarationSha256: sha256:0af325dc8b7281fea58e7d890cbbfba980ee9e8f96f97b5d03ee582e7fa2b769
   occurrences:
-  - file: clusters/re8ch/domains/observability-metering/resources.yaml
-    document: 86
   - file: platform/incidentrelay/release.yaml
     document: 2
   classification:
@@ -537,8 +529,6 @@ releases:
   serviceAccountName: null
   declarationSha256: sha256:2ea96f216b4bd081e14469dce17e8bb2499d67aa4329f0e5833192e0fe1b57f7
   occurrences:
-  - file: clusters/re8ch/domains/networking/resources.yaml
-    document: 313
   - file: platform/public-edge-manager/release.yaml
     document: 2
   classification:
@@ -587,8 +577,6 @@ releases:
   serviceAccountName: null
   declarationSha256: sha256:996649046f6bd55163f56d4dce965d2f41eb04b6942a7550cd18365a12571a9d
   occurrences:
-  - file: clusters/re8ch/domains/tenant-runtime/resources.yaml
-    document: 41
   - file: platform/runtime-anatomy/release.yaml
     document: 1
   classification:
@@ -636,8 +624,6 @@ releases:
   occurrences:
   - file: clusters/re8ch/components/toolhive/operator-release.yaml
     document: 2
-  - file: clusters/re8ch/domains/agent-runtime/resources.yaml
-    document: 263
   classification:
     id: helmrelease:flux-system:toolhive-operator
     disposition: retain-helm-lifecycle
@@ -673,8 +659,8 @@ releases:
       crds: null
       cleanupOnFail: false
       remediation:
-        remediateLastFailure: true
         retries: 3
+        remediateLastFailure: true
     rollback: {}
     testsEnabled: false
     postRenderers: false
@@ -683,8 +669,6 @@ releases:
   serviceAccountName: null
   declarationSha256: sha256:5d0f7be5880c918f9c128a1fc91c48ec85edd3b99c87b9f8dc3b0f043631032d
   occurrences:
-  - file: clusters/re8ch/domains/observability-metering/resources.yaml
-    document: 87
   - file: platform/observability/bootstrap/kube-state-metrics.yaml
     document: 2
   classification:
@@ -722,8 +706,8 @@ releases:
       crds: null
       cleanupOnFail: false
       remediation:
-        remediateLastFailure: true
         retries: 3
+        remediateLastFailure: true
     rollback: {}
     testsEnabled: false
     postRenderers: false
@@ -732,8 +716,6 @@ releases:
   serviceAccountName: null
   declarationSha256: sha256:931a1a35ba69f4f38df730bc522e882c8e1ca5749f84b8ffb4d8f9369b6515b6
   occurrences:
-  - file: clusters/re8ch/domains/observability-metering/resources.yaml
-    document: 88
   - file: platform/observability/bootstrap/opentelemetry-operator.yaml
     document: 2
   classification:
@@ -771,8 +753,8 @@ releases:
       crds: CreateReplace
       cleanupOnFail: false
       remediation:
-        remediateLastFailure: true
         retries: 3
+        remediateLastFailure: true
     rollback: {}
     testsEnabled: false
     postRenderers: false
@@ -781,8 +763,6 @@ releases:
   serviceAccountName: null
   declarationSha256: sha256:98f21c5ab3c45598e956a5d31c1004be30f597ec6315096b23f50a685eaaa4e3
   occurrences:
-  - file: clusters/re8ch/domains/observability-metering/resources.yaml
-    document: 89
   - file: platform/observability/bootstrap/victoria-metrics-operator.yaml
     document: 2
   classification:

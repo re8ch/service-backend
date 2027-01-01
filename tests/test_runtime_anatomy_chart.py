@@ -74,8 +74,8 @@ def test_legacy_cephfs_cap_reconciler_restores_minimal_access():
 
 
 def test_snapshot_controller_is_commit_pinned_and_chart_uses_csi_snapshots():
-    source = yaml.safe_load((ROOT / "platform/runtime-anatomy/snapshot-controller-source.yaml").read_text())
-    assert source["spec"]["ref"]["commit"] == "5aab051d1af135e2c852f6fb7fc27fa709d877bf"
+    source = yaml.safe_load((ROOT / "platform/runtime-anatomy/snapshot-controller-source.lock").read_text())
+    assert source["commit"] == "5aab051d1af135e2c852f6fb7fc27fa709d877bf"
     resources = render("--set", "canary.enabled=true")
     snapshot_class = next(item for item in resources if item["kind"] == "VolumeSnapshotClass")
     assert snapshot_class["driver"] == "rook-ceph.cephfs.csi.ceph.com"

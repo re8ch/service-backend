@@ -55,7 +55,7 @@ def test_seed_has_exact_inventory_and_no_secret_payloads():
 
 
 def test_seed_runtime_matches_the_production_chart_render(tmp_path):
-    resources = documents(ROOT / "clusters/re8ch/domains/observability-metering/resources.yaml")
+    resources = documents(ROOT / "platform/birfucate-metering/release.yaml")
     release = next(item for item in resources if item.get("kind") == "HelmRelease"
                    and item["metadata"]["name"] == "birfucate-metering")
     values = tmp_path / "values.yaml"
