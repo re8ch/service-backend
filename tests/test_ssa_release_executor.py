@@ -3,6 +3,8 @@ import importlib.util
 import io
 import json
 import subprocess
+import time
+import threading
 import sys
 import uuid
 from pathlib import Path
@@ -1200,3 +1202,64 @@ def test_repeated_ssa_receipts_cannot_replace_bound_uid():
     with pytest.raises(executor.Rejected,match="server object identity"):
         instance.apply([item],"reviewed",False)
     assert item["metadata"]["uid"]=="first"
+
+
+def preflight_objects(count):
+    return [{"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": f"demo-{index}", "namespace": "demo"}}
+            for index in range(count)]
+
+
+class PreflightRunner:
+    """Tracks how many object applies overlap, and rejects chosen names."""
+    def __init__(self, rejected=()):
+        self.rejected, self.lock = set(rejected), threading.Lock()
+        self.active = self.peak = 0
+        self.order, self.active_at_start = [], []
+
+    def __call__(self, argv, **kwargs):
+        if argv[:2] != ["kubectl", "apply"]:
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        body = json.loads(kwargs["input"])
+        name = body["metadata"]["name"]
+        with self.lock:
+            self.active += 1
+            self.peak = max(self.peak, self.active)
+            self.order.append(name)
+            self.active_at_start.append(self.active)
+        time.sleep(0.05)
+        with self.lock:
+            self.active -= 1
+        if name in self.rejected:
+            return subprocess.CompletedProcess(argv, 1, "", "field manager conflict")
+        body["metadata"]["uid"] = "fixture-uid"
+        return subprocess.CompletedProcess(argv, 0, json.dumps(body), "")
+
+
+def test_dry_run_is_bounded_parallel_after_a_serial_first_object():
+    runner = PreflightRunner()
+    executor.Executor(runner=runner).apply(preflight_objects(8), "fixture-manager", dry_run=True)
+    assert 1 < runner.peak <= executor.PREFLIGHT_WORKERS
+    assert runner.order[0] == "demo-0" and runner.active_at_start[:2] == [1, 1]
+    assert sorted(runner.order) == [f"demo-{index}" for index in range(8)]
+
+
+def test_real_apply_stays_serial_and_ordered():
+    runner = PreflightRunner()
+    executor.Executor(runner=runner).apply(preflight_objects(5), "fixture-manager", dry_run=False)
+    assert runner.peak == 1
+    assert runner.order == [f"demo-{index}" for index in range(5)]
+
+
+def test_parallel_dry_run_reports_first_failure_in_object_order():
+    runner = PreflightRunner(rejected={"demo-2", "demo-3"})
+    with pytest.raises(executor.Rejected) as error:
+        executor.Executor(runner=runner).apply(preflight_objects(8), "fixture-manager", dry_run=True)
+    assert error.value.object_identity == "core/ConfigMap/demo/demo-2"
+
+
+def test_dry_run_with_job_evidence_stays_serial():
+    runner = PreflightRunner()
+    instance = executor.Executor(runner=runner)
+    instance._job_evidence = object()
+    instance.apply(preflight_objects(5), "fixture-manager", dry_run=True)
+    assert runner.peak == 1
