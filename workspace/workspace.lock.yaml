@@ -85,7 +85,7 @@ modules:
     dependencies: []
     repository: https://github.com/re8ch/baozou-ppt-studio.git
   bifurcate:
-    commit: 88380eefc7d7d561105629ba787312c4e56188b9
+    commit: a99066b4d1693614f85b786f954c66c8343b0e2a
     defaultBranch: main
     dependencies: []
     repository: https://github.com/bifurcate-systems/bifurcate.git
