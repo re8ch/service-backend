@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Add a generic enterprise-scoped R640 pool without removing the existing
-# repository-scoped service-backend pool. Run as root with a short-lived token:
+# Install the enterprise-scoped R640 pool for private repositories, copying the
+# runner distribution from the retired base runner. Run as root with a token:
 #   RUNNER_REGISTRATION_TOKEN=... ./install-r640-enterprise-runner-pool.sh
 
 : "${RUNNER_REGISTRATION_TOKEN:?set a short-lived enterprise runner registration token}"

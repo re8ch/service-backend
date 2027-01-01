@@ -1,22 +1,17 @@
 # Self-hosted Actions runners
 
-Portable Linux CI runs on the repository-scoped R640 runner with labels
-`self-hosted`, `Linux`, `X64`, `r640`, and `untrusted-build`. Repository memory audits run on GitHub hosted Linux.
+Jobs in this public repository never use a persistent self-hosted runner. They
+run on GitHub-hosted Linux, or on ephemeral in-cluster runners where a job needs
+the cluster. The former repository-level pool was stopped and disabled on
+2027-01-01; do not register persistent runners to this repository again.
 
-R640 runs an eight-instance repository runner pool. Every instance has its own
+Private GitOps repositories in the enterprise use an enterprise-scoped pool
+installed by `install-r640-enterprise-runner-pool.sh`. Every instance has its own
 registration, credentials, installation directory, `_work`, and temporary
 state; only the locked `github-runner` Unix account and its rootless Podman
-service are shared. The eight-instance enterprise pool is also authorized for
-`service-backend`, providing 16 eligible slots without changing either pool's
-reviewed size. With 80 logical CPUs and 247 GiB RAM, do not raise either pool
-above 16 without a resource and registry-egress review.
-
-GitOps repositories in other enterprise organizations use an additional
-enterprise-scoped pool installed by
-`install-r640-enterprise-runner-pool.sh`. It reuses the same generic host,
-proxy, rootless container, and workflow-installed tool contract; it does not
-add repository-specific tools. Keep the repository pool until the enterprise
-pool is online and cross-organization workflow acceptance succeeds.
+service are shared. The installer copies the runner distribution from the
+retired base directory, so keep that directory. Do not add instances without a
+resource and registry-egress review.
 
 The enterprise runner group is named `GitOps R640`. Repository access is
 explicit rather than enterprise-wide: each authorized organization must also
@@ -25,10 +20,9 @@ machine-readable scope and the boundary between enterprise and repository
 controls live in
 `operations/migrations/github-first-control-plane/enterprise-github-governance.yaml`.
 
-`install-r640-runner-pool.sh` idempotently expands an already configured base
-runner. Generate a short-lived repository registration token outside Git, pass
-it through `RUNNER_REGISTRATION_TOKEN`, and run the script as root on R640. The
-token is used only by `config.sh` and is never written to repository files.
+Generate a short-lived enterprise registration token outside Git, pass it
+through `RUNNER_REGISTRATION_TOKEN`, and run the installer as root. The token is
+used only by `config.sh` and is never written to repository files.
 R640 must provide `python-is-python3` and `python3-pip` because repository
 workflows intentionally use the portable `python -m pip` interface. Project
 tools and Python packages are declared and installed by each workflow; they are
@@ -42,7 +36,7 @@ database are likewise persistent under the locked runner user's home directory.
 Workflows must disable remote `actions/setup-go` caching on R640; downloading a
 large archive is slower than compiling against these local caches. These caches
 are performance state only and are never release evidence or a credential store.
-Both pool installers prewarm the shared tool cache from the existing base runner
+The pool installer prewarms the shared tool cache from the existing base runner
 with `rsync --ignore-existing`, avoiding a simultaneous cold download from all
 new slots.
 
@@ -52,12 +46,9 @@ run on GitHub-hosted Ubuntu 24.04. The tenant Go publisher creates a disposable
 Buildx builder on that worker; it does not load the R640 builder index or a
 Macmini Docker Desktop context.
 Maintenance, audit, regression and unified release jobs also run on GitHub-hosted
-Ubuntu 24.04. Other legacy publishers still have self-hosted declarations pending
-migration.
-Their Docker use is not inherently host-bound: some were placed locally because
-Harbor uploads from the cloud stalled, so cloud registry transfer must be tested
-alongside runner changes. Private-document verification retains its protected
-isolated runner; hardware and mounted-volume audits remain host-bound.
+Ubuntu 24.04.
+Uploads from hosted runners to Harbor are slow per connection, so publishers
+split large layers and use `operations/ci/push-oci-chunked.sh`.
 The control-plane CI policy runs `tests/check_no_github_hosted_runners.py` and
 permits only those reviewed cloud jobs and rejects other undeclared hosted jobs.
 It also rejects any job that runs pull request code on a persistent self-hosted
@@ -140,7 +131,7 @@ sudo -u github-runner env \
   DOCKER_HOST=unix:///run/user/1002/podman/podman.sock \
   BUILDX_BUILDER=r640-mihomos \
   docker buildx inspect r640-mihomos
-sudo systemctl status actions.runner.re8ch-service-backend.r640-service-backend.service
+systemctl list-units 'actions.runner.enterprises-re8ch.*'
 ```
 
 The runner may execute untrusted build and validation code, so workflows using
