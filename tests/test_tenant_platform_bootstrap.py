@@ -75,8 +75,8 @@ def test_bootstrap_profiles_are_exact_and_credential_safe():
         assert binding['subjects'] == [{
             'apiGroup':'rbac.authorization.k8s.io', 'kind':'Group',
             'name':'re8ch:release-executor:agent-runtime'}]
-        assert any(rule['verbs']==['create'] for rule in role['rules'])
         if name != 'doubao-auth-exact-access':
+            assert any(rule['verbs']==['create'] for rule in role['rules'])
             assert all('secrets' not in rule['resources'] for rule in role['rules'])
         else:
             secret = next(item for item in exact if item['kind'] == 'Secret')
@@ -285,7 +285,6 @@ def test_doubao_auth_executor_is_bounded_to_one_secret_and_its_state():
         {'apiGroups': [''], 'resources': ['configmaps'],
          'resourceNames': ['ssa-state-agent-runtime-exact-doubao-auth'],
          'verbs': ['get', 'patch', 'update']},
-        {'apiGroups': [''], 'resources': ['configmaps'], 'verbs': ['create']},
         {'apiGroups': [''], 'resources': ['secrets'],
          'resourceNames': ['tenant-doubao-auth'],
          'verbs': ['get', 'patch', 'update']},

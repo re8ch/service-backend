@@ -35,6 +35,7 @@ ci_metadata_paths:
 
 always_tests:
   - tests/test_incremental_ci.py
+  - tests/test_agent_runtime_reconcile_access.py
 
 # Repository tools that validate or compile desired state but do not own a
 # deployable Kustomize root. Keeping these mappings explicit lets CI run their
