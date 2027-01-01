@@ -19,7 +19,6 @@ resources:
 - ../../../components/mcp-registry/registry.yaml
 - ../../../components/toolhive/directory.yaml
 - ../../../components/toolhive/runtime-child-tolerations.yaml
-- ../../../components/toolhive/retire-legacy-session-redis.yaml
 - ../../../components/toolhive/registry.yaml
 - ../../../components/toolhive/operator-release.yaml
 - ../../../components/ops/github-actions-agent-runtime-executor-rbac.yaml

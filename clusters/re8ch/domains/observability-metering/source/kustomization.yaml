@@ -14,7 +14,6 @@ resources:
 - ../../../secrets/github-enterprise-identity-app.sops.yaml
 - ../../../secrets/github-enterprise-billing-app.sops.yaml
 - ../../../components/opencost/ui-nginx-config.yaml
-- ../../../components/observability/retire-legacy-qianwen-grafana.yaml
 - ../../../components/ops/kube-state-metrics-stable.yaml
 - ../../../components/synthetic-monitoring
 - ../../../../../platform/incidentrelay

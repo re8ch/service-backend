@@ -98,20 +98,15 @@ class SharedGrafanaGitOpsTests(unittest.TestCase):
         self.assertIn('(\"observability-system\", \"re8ch-grafana\")', app)
         self.assertFalse((ROOT / "clusters/re8ch/components/toolhive/platform-restart-rbac.yaml").exists())
 
-    def test_legacy_qwen_grafana_publication_is_retired_without_deleting_backups(self):
-        root = (ROOT / "clusters/re8ch/domains/observability-metering/source/kustomization.yaml").read_text()
-        cleanup_path = "components/observability/retire-legacy-qianwen-grafana.yaml"
-        self.assertIn("../../../" + cleanup_path, root)
-        cleanup = (ROOT / "clusters/re8ch" / cleanup_path).read_text()
-        for resource in (
-            "grafana-dns-authority",
-            "panel-grafana-advfab",
-            "panel-grafana-renderer",
-            "panel-grafana-gateway-origin",
+    def test_retired_cleanup_jobs_and_grants_stay_out_of_rendered_domains(self):
+        cluster = ROOT / "clusters/re8ch"
+        access = (cluster / "components/ops/github-actions-cloud-domains-executor-rbac.yaml").read_text()
+        for domain, name in (
+            ("observability-metering", "retire-legacy-qianwen-grafana"),
+            ("agent-runtime", "retire-toolhive-session-redis"),
         ):
-            self.assertIn(resource, cleanup)
-        self.assertNotIn("persistentvolumeclaim", cleanup.lower())
-        self.assertNotIn("secret", cleanup.lower())
+            self.assertNotIn(name, (cluster / "domains" / domain / "resources.yaml").read_text())
+            self.assertNotIn(name, access)
 
     def test_observe_probes_target_the_shared_monitoring_plane(self):
         app = (ROOT / "clusters/re8ch/components/ops/ops-mcp-server-app.py").read_text()
