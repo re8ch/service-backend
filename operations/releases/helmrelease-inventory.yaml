@@ -507,7 +507,7 @@ releases:
     namespace: null
   values:
     inlinePresent: true
-    inlineSha256: sha256:86efe807888b812e7c470577da7dccc9f945e4f9cb29085061f1217f87fdc904
+    inlineSha256: sha256:a748c6d614a4d4cb3bb0c2b4a6973038f7993eee52a57e1b9cbb0b161f80b166
     references: []
   lifecycle:
     install:
@@ -527,7 +527,7 @@ releases:
     dependsOn: []
   maxHistory: null
   serviceAccountName: null
-  declarationSha256: sha256:2ea96f216b4bd081e14469dce17e8bb2499d67aa4329f0e5833192e0fe1b57f7
+  declarationSha256: sha256:888e842775401d9e409d4dbafc957df25acc8d6a22576e5e3dc3eef8e5d66492
   occurrences:
   - file: platform/public-edge-manager/release.yaml
     document: 2

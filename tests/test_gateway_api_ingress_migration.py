@@ -54,7 +54,6 @@ def test_batch_one_gateway_routes_remain_declared():
     assert {
         ("ai-operations", "steel-browser-public"),
         ("dataspace", "storage-collaborator-public"),
-        ("llm-gateway", "litellm-public"),
         ("opensandbox-system", "opensandbox-public"),
     }.issubset(routes)
 

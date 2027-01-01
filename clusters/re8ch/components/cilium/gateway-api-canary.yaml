@@ -403,45 +403,6 @@ spec:
         - name: homer-ui
           port: 80
 ---
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata:
-  name: litellm-public
-  namespace: llm-gateway
-  annotations:
-    networking.re8ch.com/dns-authority: llm-gateway/litellm-dns-authority
-spec:
-  parentRefs:
-    - name: re8ch-gateway-canary
-      namespace: kube-system
-      sectionName: litellm-https
-  hostnames: [litellm.re8ch.com]
-  rules:
-    - backendRefs:
-        - name: litellm
-          port: 4000
----
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: litellm-dns-authority
-  namespace: llm-gateway
-  labels: {networking.re8ch.com/dns-authority: migrated-to-service-zone}
-  annotations:
-    external-dns.alpha.kubernetes.io/hostname: litellm.re8ch.com
-    external-dns.alpha.kubernetes.io/ttl: "60"
-    external-dns.alpha.kubernetes.io/cloudflare-proxied: "false"
-    networking.re8ch.com/provider: public-edge-manager
-spec:
-  ingressClassName: external-dns-only
-  rules:
-    - host: litellm.re8ch.com
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend: {service: {name: litellm, port: {number: 4000}}}
----
 # Delegated service-zone wave 1. Each route shares the single wildcard TLS
 # listener; PublicEdge publishes its A only after an HTTPS readiness probe.
 apiVersion: gateway.networking.k8s.io/v1
@@ -479,14 +440,6 @@ spec:
   parentRefs: [{name: re8ch-gateway-canary, namespace: kube-system, sectionName: service-wildcard-https}]
   hostnames: [phonycenter.service.re8ch.com]
   rules: [{backendRefs: [{name: homer-ui, port: 80}]}]
----
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata: {name: litellm-service-public, namespace: llm-gateway}
-spec:
-  parentRefs: [{name: re8ch-gateway-canary, namespace: kube-system, sectionName: service-wildcard-https}]
-  hostnames: [litellm.service.re8ch.com]
-  rules: [{backendRefs: [{name: litellm, port: 4000}]}]
 ---
 # Mirror the live tools route table under the delegated service zone. Existing
 # tools.re8ch.com clients remain untouched until OAuth and MCP cutover passes.
