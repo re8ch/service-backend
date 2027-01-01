@@ -113,10 +113,12 @@ use_engine_publish="${TENANT_IMAGE_DOCKER_PUSH:-0}"
 while true; do
   if [[ "${TENANT_IMAGE_CHUNKED_PUSH:-0}" == "1" ]]; then
     # Hosted runners stall on large single-request uploads to Harbor.
+    # Fixed timestamps keep unchanged layers identical, so they are not uploaded again.
     layout=$(mktemp -d "${RUNNER_TEMP:-/tmp}/tenant-layout.XXXXXX")
     run_with_release_timeout "${TENANT_IMAGE_PUSH_TIMEOUT_SECONDS}s" \
       docker buildx build --builder "$TENANT_IMAGE_BUILDER" --platform linux/amd64 --provenance=false \
-        --progress plain --output "type=oci,dest=$layout,tar=false" --metadata-file "$metadata" -f "$dockerfile" .
+        --build-arg SOURCE_DATE_EPOCH=0 --progress plain \
+        --output "type=oci,dest=$layout,tar=false,rewrite-timestamp=true" --metadata-file "$metadata" -f "$dockerfile" .
     built=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["containerimage.digest"])' "$metadata")
     "$(dirname "${BASH_SOURCE[0]}")/../ci/push-oci-chunked.sh" "$layout" "$built" "$image"
     rm -rf "$layout"

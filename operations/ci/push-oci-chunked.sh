@@ -19,8 +19,9 @@ if [[ -z "${REGCTL:-}" ]]; then
 fi
 
 export HOME="$work" GODEBUG=http2client=0
-"$client" registry set "${target%%/*}" --blob-max 1048576 --blob-chunk 1048576 ${CHUNKED_PUSH_TLS:+--tls "$CHUNKED_PUSH_TLS"}
-for budget in 90m 8m 5m; do
+"$client" registry set "${target%%/*}" --blob-max 1048576 --blob-chunk 1048576 --req-concurrent 6 ${CHUNKED_PUSH_TLS:+--tls "$CHUNKED_PUSH_TLS"}
+# Layers that finished stay in Harbor, so a retry only sends the rest.
+for budget in 90m 35m; do
   if timeout --signal=TERM --kill-after=30s "$budget" "$client" image copy "ocidir://$layout@$digest" "$target"; then
     published=$("$client" image digest "$target")
     [[ "$published" == "$digest" ]] || { echo "Published digest differs from the build" >&2; exit 1; }
