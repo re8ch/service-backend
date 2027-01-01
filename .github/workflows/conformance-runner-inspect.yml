@@ -7,7 +7,7 @@ permissions: {contents: read}
 jobs:
   inspect:
     if: github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 10
     steps:

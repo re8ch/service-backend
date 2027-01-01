@@ -32,7 +32,7 @@ jobs:
   recover:
     name: Restore exact infrastructure projections
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.scope == 'recover'
-    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     environment: cluster-observation
     permissions:
@@ -95,7 +95,7 @@ jobs:
     env:
       NODE_USE_ENV_PROXY: '1'
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.scope == 'config'
-    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: cluster-observation
     permissions:
@@ -135,7 +135,7 @@ jobs:
   topology:
     name: Restricted topology diagnostics
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.scope == 'topology'
-    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     environment: cluster-observation
     env:
@@ -180,7 +180,7 @@ jobs:
   observe:
     if: github.ref == 'refs/heads/main' && (github.event.schedule == '17 3 * * *' || (github.event_name == 'workflow_dispatch' && inputs.scope == 'nodes'))
     name: NodeContract live parity
-    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: cluster-observation
     permissions:
@@ -333,7 +333,7 @@ jobs:
     if: always() && needs.observe.result != 'cancelled' && needs.observe.result != 'skipped'
     needs: observe
     environment: cluster-observation
-    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
