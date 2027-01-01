@@ -103,7 +103,7 @@ spec:
       || (object.metadata.namespace == ''tenant-infrastructure'' && object.metadata.name
       == ''agent-runtime-exact-pg-re8ch-mcp'' && object.rules == [ {''apiGroups'':[''''],''resources'':[''configmaps''],''resourceNames'':[''ssa-state-agent-runtime-exact-pg-re8ch-mcp''],''verbs'':[''get'',''patch'',''update'']},
       {''apiGroups'':[''''],''resources'':[''configmaps'',''services'',''serviceaccounts''],''resourceNames'':[''pg-re8ch-mcp'',''pg-re8ch-mcp-modules''],''verbs'':[''get'',''patch'',''update'']},
-      {''apiGroups'':[''''],''resources'':[''configmaps'',''services'',''serviceaccounts''],''verbs'':[''create'']},
+      {''apiGroups'':[''''],''resources'':[''services'',''serviceaccounts''],''verbs'':[''create'']},
       {''apiGroups'':[''apps''],''resources'':[''deployments''],''resourceNames'':[''pg-re8ch-mcp''],''verbs'':[''get'',''patch'',''update'']},
       {''apiGroups'':[''apps''],''resources'':[''deployments''],''verbs'':[''create'']},
       {''apiGroups'':[''policy''],''resources'':[''poddisruptionbudgets''],''resourceNames'':[''pg-re8ch-mcp''],''verbs'':[''get'',''patch'',''update'']},
@@ -144,7 +144,6 @@ spec:
       {''apiGroups'':[''networking.k8s.io''],''resources'':[''networkpolicies''],''resourceNames'':[''tenant-service-api''],''verbs'':[''get'',''patch'',''update'']}])
       || (object.metadata.namespace == ''tenant-infrastructure'' && object.metadata.name
       == ''agent-runtime-exact-doubao-auth'' && object.rules == [ {''apiGroups'':[''''],''resources'':[''configmaps''],''resourceNames'':[''ssa-state-agent-runtime-exact-doubao-auth''],''verbs'':[''get'',''patch'',''update'']},
-      {''apiGroups'':[''''],''resources'':[''configmaps''],''verbs'':[''create'']},
       {''apiGroups'':[''''],''resources'':[''secrets''],''resourceNames'':[''tenant-doubao-auth''],''verbs'':[''get'',''patch'',''update'']}])
       || (object.metadata.namespace == ''tenant-infrastructure'' && object.metadata.name
       == ''agent-runtime-domain-tenant-infrastructure'' && object.rules == [ {''apiGroups'':[''apps''],''resources'':[''daemonsets''],''resourceNames'':[''tenant-runtime-image-cache''],''verbs'':[''get'',''patch'',''update'']},
