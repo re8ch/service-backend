@@ -1642,3 +1642,33 @@ def test_meta_wed2c_only_allows_exact_resolver_name_and_tls():
         'egress': [dns, {'toFQDNs': [{'matchName': host}],
                          'toPorts': [{'ports': ports, 'serverNames': [host]}]}],
         'egressDeny': [{**deny, 'toPorts': [{'ports': ports}]} for deny in web['egressDeny']]}
+
+
+def test_farseer_bootstrap_is_limited_to_the_catalog_and_delivery_state():
+    profile = 'initial-farseer-access'
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/6168'
+    docs = initial.objects(profile)
+    assert len(docs) == 5
+    assert {doc['metadata']['namespace'] for doc in docs} == {'re8ch-farseer'}
+    role, = (obj for obj in docs if obj['kind'] == 'Role')
+    binding, = (obj for obj in docs if obj['kind'] == 'RoleBinding')
+    account, = (obj for obj in docs if obj['kind'] == 'ServiceAccount')
+    assert account['metadata']['name'] == 'farseer-runtime'
+    assert account['automountServiceAccountToken'] is False
+    name = 'main-delivery-products-re8ch-farseer-api'
+    assert role['metadata']['name'] == binding['roleRef']['name'] == name
+    assert binding['subjects'] == [dict(kind='Group', apiGroup='rbac.authorization.k8s.io',
+                                        name='re8ch:release-executor:delivery-products')]
+    assert role['rules'] == [
+        dict(apiGroups=[''], resources=['configmaps'], resourceNames=['ssa-state-' + name],
+             verbs=['get', 'patch']),
+        *[dict(apiGroups=[group], resources=[resource], resourceNames=['farseer-api'],
+               verbs=['get', 'patch', 'create'])
+          for group, resource in [('apps', 'deployments'), ('', 'services'),
+                                  ('gateway.networking.k8s.io', 'httproutes'),
+                                  ('cilium.io', 'ciliumnetworkpolicies')]]]
+    states = [obj for obj in docs if obj['kind'] == 'ConfigMap']
+    assert {cm['metadata']['name'] for cm in states} == {
+        'ssa-state-' + name, 'ssa-state-platform-root-' + profile}
+    assert all('data' not in cm for cm in states)
