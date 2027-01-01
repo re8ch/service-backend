@@ -239,6 +239,26 @@ subjects: [{kind: ServiceAccount, name: postgresql-provider, namespace: tenant-i
 apiVersion: v1
 kind: Secret
 metadata:
+  name: farseer-db
+  namespace: re8ch-farseer
+  labels: {credentials.re8ch.com/provider: postgresql, credentials.re8ch.com/tenant: re8ch, credentials.re8ch.com/type: tenant-database-projection}
+type: Opaque
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: postgresql-provider-farseer, namespace: re8ch-farseer}
+rules:
+  - {apiGroups: [""], resources: [secrets], resourceNames: [farseer-db], verbs: [get, patch]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: postgresql-provider-farseer, namespace: re8ch-farseer}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: postgresql-provider-farseer}
+subjects: [{kind: ServiceAccount, name: postgresql-provider, namespace: tenant-infrastructure}]
+---
+apiVersion: v1
+kind: Secret
+metadata:
   name: mcp-catalog-database
   namespace: tenant-infrastructure
   labels: {credentials.re8ch.com/provider: postgresql, credentials.re8ch.com/type: catalog-runtime-projection}

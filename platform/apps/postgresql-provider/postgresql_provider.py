@@ -43,6 +43,7 @@ TENANT_DATABASE_PROJECTIONS = {
     # A login without ownership of the issuer database, whose owner grants it table access.
     ("re8ch", "bzops-issuer-runtime"): ("re8ch-bzops", "bzops-issuer-runtime-db"),
     ("re8ch", "compocv-db"): ("re8ch-compocv", "compocv-db"),
+    ("re8ch", "farseer-db"): ("re8ch-farseer", "farseer-db"),
 }
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
 EXTENSIONS = {"citext", "pg_trgm", "pgcrypto", "uuid-ossp", "vector"}
