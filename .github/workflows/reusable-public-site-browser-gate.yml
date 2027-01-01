@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   browser-gate:
-    runs-on: [self-hosted, Linux, X64, r640, untrusted-build]
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Check out the pinned browser gate
