@@ -248,7 +248,6 @@ spec:
       opensandbox.service.re8ch.com.: {service: opensandbox-service, class: service-pilot, probePath: /}
       cloud-disk.service.re8ch.com.: {service: cloud-disk-service, class: service-pilot, probePath: /, acceptedStatuses: [302]}
       phonycenter.service.re8ch.com.: {service: phonycenter-service, class: service-pilot, probePath: /}
-      litellm.service.re8ch.com.: {service: litellm-service, class: service-pilot, probePath: /health/readiness}
       # The primary Tenant entry must survive an optional Cloud vMCP outage.
       tools.service.re8ch.com.: {service: tools-service, class: service-pilot, probePath: /.well-known/oauth-protected-resource/tenant-native/mcp, acceptedStatuses: [200]}
       dbgui.service.re8ch.com.: {service: dbgui-service, class: service-pilot, probePath: /}
