@@ -43,7 +43,7 @@ def test_initial_source_tamper_fails_before_mutation(tmp_path):
         initial.validate_bundle(profile, tmp_path/'release.bundle', metadata)
 
 
-def test_owner_and_cluster_are_exact():
+def test_owner_and_cluster_are_exact(monkeypatch, tmp_path):
     identity = {'username': 'system:admin', 'extra': {'authentication.kubernetes.io/credential-id': [initial.OWNER_CREDENTIAL]}}
     binding = json.loads((ROOT/'platform/cloud-platform/cluster-bindings.json').read_text())['clusters']['re8ch']
     class Fake:
@@ -51,6 +51,25 @@ def test_owner_and_cluster_are_exact():
             return SimpleNamespace(stdout=json.dumps({'status': {'userInfo': identity}} if 'create' in argv
                                                       else {'metadata': {'uid': binding['apiServiceRef']['uid']}}))
     assert initial.owner_target(Fake())['clusterRef'] == 're8ch'
+    monkeypatch.setattr(initial, 'STATE_ROOT', tmp_path)
+    monkeypatch.setattr(initial.time, 'time', lambda: 1798780900)
+    identity['extra']['authentication.kubernetes.io/credential-id'] = [initial.CATALOG_OWNER]
+    for profile, source in initial.CATALOG_OWNER_STEPS.items():
+        assert initial.contract(profile)['spec']['source']['revision'] == source
+        args = (profile, initial.CATALOG_WINDOW, source)
+        assert initial.owner_target(Fake(), *args)['credentialDigest'] == initial.CATALOG_OWNER
+        for bad in [(), ('initial-customer-catalog-access', *args[1:]), (profile, '', source), (*args[:2], '')]:
+            with pytest.raises(ValueError, match='native owner'):
+                initial.owner_target(Fake(), *bad)
+        (tmp_path/profile).mkdir()
+        (tmp_path/profile/'receipt.json').touch()
+        with pytest.raises(ValueError, match='native owner'):
+            initial.owner_target(Fake(), *args)
+        (tmp_path/profile/'receipt.json').unlink()
+        for outside in (1798780799, 1798797600):
+            with monkeypatch.context() as clock, pytest.raises(ValueError, match='native owner'):
+                clock.setattr(initial.time, 'time', lambda: outside)
+                initial.owner_target(Fake(), *args)
     identity['extra']['authentication.kubernetes.io/credential-id'] = ['other']
     with pytest.raises(ValueError, match='exact reviewed native owner'):
         initial.owner_target(Fake())
