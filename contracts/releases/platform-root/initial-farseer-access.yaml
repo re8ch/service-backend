@@ -1,0 +1,47 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-farseer-access
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: re8ch-farseer
+  source:
+    renderer: kustomize
+    revision: sha256:5aecf48c369d22e334b7e62217213e4806793bf78fde459cfa9a7cdff79f6857
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/farseer-access.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-farseer-access
+    resources:
+    - core/ConfigMap
+    - core/ServiceAccount
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - farseer-runtime
+    - main-delivery-products-re8ch-farseer-api
+    - ssa-state-main-delivery-products-re8ch-farseer-api
+    - ssa-state-platform-root-initial-farseer-access
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:38f5c001d2a1f53ff7908b1876b8c49b0fcd051ff8c9656dd29f378af903a299
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
