@@ -13,7 +13,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.sha == inputs.revision
     environment: production
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 140
     env:
       IMAGE: registry.re8ch.com/image/re8ch-workload-executor
     steps:
@@ -25,8 +25,6 @@ jobs:
           echo "DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/workload-executor.XXXXXXXX")" >> "$GITHUB_ENV"
       - id: buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-        with:
-          driver: docker
       - id: publish
         env:
           HARBOR_USERNAME: ${{ secrets.TENANT_IMAGE_REGISTRY_USERNAME }}
@@ -39,17 +37,13 @@ jobs:
           test -f "$context/platform/apps/tenant-mcp/Dockerfile.executor"
           cd "$context"
           printf '%s' "$HARBOR_PASSWORD" | docker login registry.re8ch.com -u "$HARBOR_USERNAME" --password-stdin
-          push_log="$RUNNER_TEMP/workload-executor.push"
+          meta="$RUNNER_TEMP/workload-executor.json"
           docker buildx build --builder "${{ steps.buildx.outputs.name }}" --platform linux/amd64 \
             --file platform/apps/tenant-mcp/Dockerfile.executor --provenance=false \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --tag "$IMAGE:$GITHUB_SHA" --load .
-          # Harbor uploads from BuildKit can stall; the Engine push path is the proven one.
-          for attempt in 1 2 3; do
-            timeout 8m docker push "$IMAGE:$GITHUB_SHA" | tee "$push_log" && break
-            [[ "$attempt" != 3 ]] || exit 1
-          done
-          digest=$(sed -nE 's/.*digest: (sha256:[a-f0-9]{64}) size:.*/\1/p' "$push_log")
+            --output "type=oci,dest=$context/layout,tar=false" --metadata-file "$meta" .
+          digest=$(jq -er '."containerimage.digest"' "$meta")
+          "$GITHUB_WORKSPACE/operations/ci/push-oci-chunked.sh" "$context/layout" "$digest" "$IMAGE:$GITHUB_SHA"
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
           docker buildx imagetools inspect "$IMAGE@$digest" >/dev/null
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
