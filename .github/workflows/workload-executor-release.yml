@@ -39,9 +39,9 @@ jobs:
           printf '%s' "$HARBOR_PASSWORD" | docker login registry.re8ch.com -u "$HARBOR_USERNAME" --password-stdin
           meta="$RUNNER_TEMP/workload-executor.json"
           docker buildx build --builder "${{ steps.buildx.outputs.name }}" --platform linux/amd64 \
-            --file platform/apps/tenant-mcp/Dockerfile.executor --provenance=false \
+            --file platform/apps/tenant-mcp/Dockerfile.executor --provenance=false --build-arg SOURCE_DATE_EPOCH=0 \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --output "type=oci,dest=$context/layout,tar=false" --metadata-file "$meta" .
+            --output "type=oci,dest=$context/layout,tar=false,rewrite-timestamp=true" --metadata-file "$meta" .
           digest=$(jq -er '."containerimage.digest"' "$meta")
           "$GITHUB_WORKSPACE/operations/ci/push-oci-chunked.sh" "$context/layout" "$digest" "$IMAGE:$GITHUB_SHA"
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]

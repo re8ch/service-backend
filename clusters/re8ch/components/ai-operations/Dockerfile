@@ -1,6 +1,11 @@
 FROM alpine:3.22
 
-RUN apk add --no-cache python3 py3-pip kubectl helm cosign openssh-client ca-certificates curl github-cli
+# One tool per layer: Harbor uploads run per layer, so these transfer in parallel.
+RUN apk add --no-cache python3 py3-pip openssh-client ca-certificates curl
+RUN apk add --no-cache kubectl
+RUN apk add --no-cache helm
+RUN apk add --no-cache cosign
+RUN apk add --no-cache github-cli
 COPY operations/cloud-platform/requirements-observability.txt /tmp/requirements-observability.txt
 RUN pip3 install --no-cache-dir --target=/app/python -r /tmp/requirements-observability.txt
 ENV PYTHONPATH=/app/python

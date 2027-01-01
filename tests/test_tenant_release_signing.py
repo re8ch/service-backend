@@ -232,4 +232,7 @@ def test_hosted_harbor_publishers_upload_in_bounded_chunks():
     tenant = (ROOT / ".github/workflows/tenant-release.yml").read_text()
     assert 'TENANT_IMAGE_CHUNKED_PUSH: "1"' in tenant and "operations/ci/push-oci-chunked.sh \\" in tenant
     executor = (ROOT / ".github/workflows/workload-executor-release.yml").read_text()
+    publisher = (ROOT / "operations/mcp-conformance/release-tenant-infrastructure.sh").read_text()
+    for build in (publisher, executor):
+        assert "SOURCE_DATE_EPOCH=0" in build and "rewrite-timestamp=true" in build
     assert "push-oci-chunked.sh" in executor and "docker push" not in executor
