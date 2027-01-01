@@ -1,10 +1,12 @@
+import asyncio
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 
-from secretary.api import alert_incident_id, alertmanager_events, alertmanager_observations
+from secretary.api import alertmanager_webhook, alert_incident_id, alertmanager_events, alertmanager_observations
 
 
 class AlertmanagerFactsTest(unittest.TestCase):
@@ -22,6 +24,19 @@ class AlertmanagerFactsTest(unittest.TestCase):
                 "annotations": {"summary": "ledger unavailable"},
             }],
         }
+
+    def test_firing_webhook_records_evidence_without_dispatching_a_task(self):
+        request = AsyncMock()
+        request.json.return_value = self.payload()
+        with patch("secretary.api.db") as db, patch("secretary.api.restate_signal") as signal:
+            ledger = db.return_value
+            ledger.append.return_value = True
+            ledger.append_observation.return_value = (None, True)
+            result = asyncio.run(alertmanager_webhook(request))
+        self.assertEqual(result["adopted"], 1)
+        self.assertEqual(result["inserted"], len(alertmanager_events(self.payload())))
+        self.assertNotIn("task.started", [call.args[0].type for call in ledger.append.call_args_list])
+        signal.assert_not_called()
 
     def test_firing_records_alert_observation_only(self):
         events = alertmanager_events(self.payload())
