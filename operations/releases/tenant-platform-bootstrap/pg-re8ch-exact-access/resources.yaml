@@ -22,7 +22,7 @@ rules:
   resourceNames: [pg-re8ch-mcp, pg-re8ch-mcp-modules]
   verbs: [get, patch, update]
 - apiGroups: [""]
-  resources: [configmaps, services, serviceaccounts]
+  resources: [services, serviceaccounts]
   verbs: [create]
 - apiGroups: [apps]
   resources: [deployments]
