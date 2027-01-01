@@ -111,6 +111,17 @@ push_attempt=1
 push_attempts="${TENANT_IMAGE_PUSH_ATTEMPTS:-3}"
 use_engine_publish="${TENANT_IMAGE_DOCKER_PUSH:-0}"
 while true; do
+  if [[ "${TENANT_IMAGE_CHUNKED_PUSH:-0}" == "1" ]]; then
+    # Hosted runners stall on large single-request uploads to Harbor.
+    layout=$(mktemp -d "${RUNNER_TEMP:-/tmp}/tenant-layout.XXXXXX")
+    run_with_release_timeout "${TENANT_IMAGE_PUSH_TIMEOUT_SECONDS}s" \
+      docker buildx build --builder "$TENANT_IMAGE_BUILDER" --platform linux/amd64 --provenance=false \
+        --progress plain --output "type=oci,dest=$layout,tar=false" --metadata-file "$metadata" -f "$dockerfile" .
+    built=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["containerimage.digest"])' "$metadata")
+    "$(dirname "${BASH_SOURCE[0]}")/../ci/push-oci-chunked.sh" "$layout" "$built" "$image"
+    rm -rf "$layout"
+    break
+  fi
   if [[ "$use_engine_publish" == "1" ]]; then
     # Harbor's BuildKit registry exporter can stall indefinitely on layer
     # uploads. Use Docker Engine's separate publication API; do not assume

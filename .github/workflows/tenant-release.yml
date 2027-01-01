@@ -20,6 +20,7 @@ on:
       - operations/cloud-platform/re8ch_observability.py
       - operations/cloud-platform/native_gitops_auth.py
       - operations/cloud-platform/requirements-observability.txt
+      - operations/ci/push-oci-chunked.sh
       - operations/mcp-conformance/collections/tenant-canary.json
       - operations/mcp-conformance/mcp_collection.py
       - operations/mcp-conformance/openoauth-refresh-token.sh
@@ -36,6 +37,7 @@ jobs:
   release:
     if: inputs.reuse_image == ''
     runs-on: ubuntu-24.04
+    timeout-minutes: 140
     environment: production
     outputs:
       image: ${{ steps.publish.outputs.image }}
@@ -49,8 +51,6 @@ jobs:
           echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
       - id: buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-        with:
-          driver: docker
       - run: echo "TENANT_IMAGE_BUILDER=${{ steps.buildx.outputs.name }}" >> "$GITHUB_ENV"
       - name: Materialize the committed tenant build context
         shell: bash
@@ -58,7 +58,7 @@ jobs:
           set -euo pipefail
           context=$(mktemp -d "$RUNNER_TEMP/tenant-build.XXXXXXXX")
           git archive "$GITHUB_SHA" -- clusters/re8ch/components/ai-operations \
-            operations/mcp-conformance/release-tenant-infrastructure.sh \
+            operations/mcp-conformance/release-tenant-infrastructure.sh operations/ci/push-oci-chunked.sh \
             operations/cloud-platform operations/tenant-broker operations/registry-promotion-broker \
             operations/releases/registry_promotion_client.py | tar -x -C "$context"
           test -x "$context/operations/mcp-conformance/release-tenant-infrastructure.sh"
@@ -73,7 +73,7 @@ jobs:
           HARBOR_PASSWORD: ${{ secrets.TENANT_IMAGE_REGISTRY_PASSWORD }}
           TENANT_IMAGE_INLINE_AUTH: "1"
           TENANT_IMAGE_SKIP_FINALIZE: "1"
-          TENANT_IMAGE_DOCKER_PUSH: "1"
+          TENANT_IMAGE_CHUNKED_PUSH: "1"
           TENANT_IMAGE_PUSH_TIMEOUT_SECONDS: "1800"
           BUILDKIT_NO_CLIENT_TOKEN: "1"
   finalize:
