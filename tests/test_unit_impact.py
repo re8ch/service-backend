@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_known_tools_select_all_declared_consumers_without_global_fallback(path, expected):
     plan = impact.select([path])
     assert not plan["full"] and plan["jobs"]["unit"]
-    assert set(plan["tests"]) == {f"tests/test_{name}.py" for name in expected | {"incremental_ci"}}
+    assert set(plan["tests"]) == {f"tests/test_{name}.py" for name in expected | {"incremental_ci", "agent_runtime_reconcile_access"}}
     assert not plan["risky_unknown"]
     report = unit_catalog.describe(plan)
     assert all(report["units"][test]["reasons"][0]["code"] != "explicit-selection" for test in plan["tests"])

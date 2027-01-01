@@ -608,3 +608,9 @@ validation_units:
     helpers: []
     tools: [python]
     reuse: never
+  tests/test_agent_runtime_reconcile_access.py:
+    sources: []
+    data: [operations/releases/**, clusters/**]
+    helpers: []
+    tools: [python, git]
+    reuse: never
