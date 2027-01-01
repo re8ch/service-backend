@@ -1321,7 +1321,7 @@ def objects(profile):
         expected = {'core/ConfigMap/compocv/ssa-state-main-delivery-products-compocv-processor',
                     'rbac.authorization.k8s.io/Role/compocv/main-delivery-products-compocv-processor',
                     'rbac.authorization.k8s.io/RoleBinding/compocv/main-delivery-products-compocv-processor'}
-        if digest(canonical(docs)) != 'sha256:d2fd69ae87127b5f64d53e4428bc6971c385b130d8688f5517844aec7375a27a':
+        if digest(canonical(docs)) != 'sha256:b8ea2d70eec3f2d4bcda2596ef7eff3484f6e377c6cf2b624ecd4005bd6f81a4':
             raise ValueError('CompoCV processor access drifted')
     elif profile == 'initial-farseer-access':
         expected = {'core/ConfigMap/re8ch-farseer/ssa-state-main-delivery-products-re8ch-farseer-api',

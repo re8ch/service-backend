@@ -1674,7 +1674,7 @@ def test_farseer_bootstrap_is_limited_to_the_catalog_and_delivery_state():
     assert all('data' not in cm for cm in states)
 
 
-def test_compocv_processor_promotion_cannot_create_or_change_other_functions():
+def test_compocv_processor_promotion_cannot_create_or_change_other_deployments():
     profile = 'initial-compocv-processor-access'
     assert profile in initial.CREATE_ONLY_PROFILES
     assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/6183'
@@ -1690,7 +1690,7 @@ def test_compocv_processor_promotion_cannot_create_or_change_other_functions():
     assert role['rules'] == [
         dict(apiGroups=[''], resources=['configmaps'], resourceNames=['ssa-state-' + name],
              verbs=['get', 'patch']),
-        dict(apiGroups=['nuclio.io'], resources=['nucliofunctions'], resourceNames=['compocv-api'],
+        dict(apiGroups=['apps'], resources=['deployments'], resourceNames=['nuclio-compocv-api'],
              verbs=['get', 'patch'])]
     states = [obj for obj in docs if obj['kind'] == 'ConfigMap']
     assert {cm['metadata']['name'] for cm in states} == {

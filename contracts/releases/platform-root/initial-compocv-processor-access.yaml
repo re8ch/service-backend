@@ -9,7 +9,7 @@ spec:
     namespace: compocv
   source:
     renderer: kustomize
-    revision: sha256:1a280cb42181e5f5651850023113c650c63d83a598ebf557f1d744950d382ab5
+    revision: sha256:89ba144adf636ba2d2f360fa4ffe2391d5e1e7ead3243b42d6ff08bd5a4999f4
     repository: re8ch/service-backend
     path: operations/releases/platform-root-seed/compocv-processor-access.yaml
   provenance:

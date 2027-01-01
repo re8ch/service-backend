@@ -17,9 +17,9 @@ rules:
   resources: [configmaps]
   resourceNames: [ssa-state-main-delivery-products-compocv-processor]
   verbs: [get, patch]
-- apiGroups: [nuclio.io]
-  resources: [nucliofunctions]
-  resourceNames: [compocv-api]
+- apiGroups: [apps]
+  resources: [deployments]
+  resourceNames: [nuclio-compocv-api]
   verbs: [get, patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
