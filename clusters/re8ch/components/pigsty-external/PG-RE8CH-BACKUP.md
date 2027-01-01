@@ -16,7 +16,7 @@ A failed run is retried twice, ten minutes apart, and then stays `failed`.
 ## Retention
 
 The units keep four full backups with their differentials and WAL, which gives
-about four weeks of point-in-time recovery. The option is set on the command
+three to four weeks of point-in-time recovery. The option is set on the command
 line and overrides `repo1-retention-full` in `/etc/pgbackrest/pgbackrest.conf`.
 A backup started by hand without `--repo1-retention-full=4` uses the value in
 that file and can expire more than the schedule would.
