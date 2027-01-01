@@ -275,3 +275,13 @@ def test_auto_receipt_selects_only_exact_initial_titles():
     assert 'auth-gateway-runtime-access' not in encoded
     producer=yaml.safe_load((ROOT/'.github/workflows/platform-root-bootstrap.yml').read_text())
     assert producer['run-name']=='platform-root-bootstrap / ${{ inputs.profile }}'
+
+
+def test_fixed_publication_cli_matches_signed_profiles():
+    import platform_root_bootstrap as publisher
+    import platform_root_initial as initial
+    import platform_root_registry as registry
+    profiles = set(publisher.PROFILES) | set(initial.PROFILES)
+    assert set(publisher.PUBLICATION_PROFILES) == profiles
+    assert set(registry.PUBLICATION_PROFILES) == profiles
+    assert len(publisher.PUBLICATION_PROFILES) == len(profiles)
