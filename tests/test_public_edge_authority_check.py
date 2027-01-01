@@ -42,13 +42,9 @@ def test_tcp_success_on_other_server_does_not_excuse_timeout():
     assert check.authority_failures(observations) == ["179.253.231.159: api.re8ch.com SOA udp timeout"]
 
 
-def test_workflow_vantages_run_identical_steps():
+def test_workflow_probes_from_a_disposable_runner():
     import yaml
     workflow = yaml.safe_load((SCRIPT.parents[2] / ".github/workflows/public-edge-authority.yml").read_text())
     jobs = workflow["jobs"]
-    mainland, overseas = jobs["external-dns"], jobs["external-dns-overseas"]
-    assert "r640" in mainland["runs-on"] and overseas["runs-on"] == "ubuntu-24.04"
-    assert mainland["env"]["PUBLIC_EDGE_VANTAGE"] == "r640"
-    assert overseas["env"]["PUBLIC_EDGE_VANTAGE"] == "github-hosted"
-    strip = lambda steps: yaml.safe_dump(steps).replace("r640", "V").replace("github-hosted", "V")
-    assert strip(mainland["steps"]) == strip(overseas["steps"])
+    assert set(jobs) == {"external-dns-overseas"}
+    assert jobs["external-dns-overseas"]["runs-on"] == "ubuntu-24.04"

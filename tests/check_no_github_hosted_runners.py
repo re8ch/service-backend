@@ -51,6 +51,8 @@ CLOUD_JOBS = {
     ".github/workflows/node-contract-observer.yml": {"recover", "config", "topology", "observe", "governance", "runtime", "diagnostics-e2e", "diagnostics", "diagnostics-retention"},
     ".github/workflows/github-diagnostics.yml": {"query"},
     ".github/workflows/github-presence.yml": {"presence"},
+    ".github/workflows/environment-gates.yml": {"gates"},
+    ".github/workflows/github-policy-reviewer.yml": {"review"},
     ".github/workflows/portfolio-registry-sync.yml": {"sync"},
     ".github/workflows/product-version-pr.yml": {"open"},
     ".github/workflows/ci.yml": {
