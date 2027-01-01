@@ -1976,3 +1976,119 @@ def test_directory_projection_is_account_bound_rotates_once_and_can_be_withdrawn
     reconcile(value)
     assert len(client.created) == 4 and client.created[-1][1] == base
     assert set(client.native) == {"2", "4"}
+
+
+@pytest.fixture
+def compocv_robot(monkeypatch):
+    import uuid
+    from unittest.mock import Mock
+
+    uid, source_uid, target_uid = (str(uuid.uuid4()) for _ in range(3))
+    slot = uuid.uuid5(uuid.NAMESPACE_URL, f"harbor:compocv:{uid}:tenant-robot").hex
+    ref = "credential://harbor/compocv/" + slot
+    target = instance("registry.harbor.v1", {"project": "compocv", "quotaGiB": 10, "robotDurationDays": 90},
+                      "build-push")
+    target["metadata"].update(name="compocv-processor-promotion", namespace="compocv-default", uid=uid,
+                              labels={"tenancy.re8ch.com/tenant": "compocv"})
+    target["spec"]["tenantRef"] = "compocv"
+    target["status"] = dict(phase="Ready", observedGeneration=1,
+                            access=dict(credentialVerified=True, robotCredentialRef=ref, robotId=12))
+    pins = dict(instanceUID=uid, sourceUID=source_uid, sourceVersion="35", targetUID=target_uid,
+                targetVersion="19", issuedAt=int(provider.time.time()), expiresAt=int(provider.time.time())+180)
+    labels = {"credentials.re8ch.com/" + key: value for key, value in {
+        "provider": "harbor", "tenant": "compocv", "project": "compocv",
+        "type": "robot", "plan": "build-push", "instance-uid": uid}.items()}
+    origin = dict(uid=source_uid, resourceVersion="35", namespace="credential-broker",
+                  name="harbor-" + slot, labels=labels)
+    data = {k: base64.b64encode(v.encode()).decode() for k, v in {
+        "username": "robot$compocv+fixture", "password": "synthetic", "project": "compocv", "robot_id": "12"}.items()}
+    source = {"type": "Opaque", "metadata": origin, "data": data}
+    kube = Mock()
+    kube.get.return_value = source
+    monkeypatch.setattr(provider, "project_observer", lambda *_: None)
+    kube.list.return_value = [{"metadata": {"name": "compocv"}, "spec": {"lifecycle": "Active"}}]
+    monkeypatch.setattr(provider.control, "KUBE", kube)
+    monkeypatch.setattr(provider, "_promotion_attempt", None)
+    monkeypatch.setenv("COMPOCV_PROMOTION_WINDOW", json.dumps(pins))
+    return kube, target, source, ref, pins
+
+
+def test_compocv_projection_only_after_real_provider_validation(compocv_robot):
+    from unittest.mock import Mock
+    kube, target, source, ref, pins = compocv_robot
+    client = Mock()
+    client.find_project.return_value = {"project_id": 9, "metadata": {"public": False}}
+    actions = [{"resource": r, "action": a} for r, a in provider.ROBOT_ACCESS["build-push"]]
+    client.robot.return_value = dict(id=12, name="robot$compocv+fixture", level="project", disable=False,
+        description="RE8CH tenant-owned robot for " + pins["instanceUID"], expires_at=4102444800,
+        permissions=[{"kind": "project", "namespace": "compocv", "access": actions}])
+    client.probe_robot_credential.side_effect = RuntimeError("probe denied")
+    with pytest.raises(RuntimeError, match="probe denied"):
+        provider.reconcile_harbor_robot(kube, target, client)
+    kube.request.assert_not_called()
+    client.probe_robot_credential.side_effect = None
+    for _ in range(2):
+        access = provider.reconcile_harbor_robot(kube, target, client)
+        assert access["credentialMaterialReturned"] is False and "synthetic" not in json.dumps(access)
+    kube.request.assert_called_once()
+    method, path, patch, media = kube.request.call_args.args
+    assert (method, path, media) == ("PATCH", "/api/v1/namespaces/tenant-infrastructure/secrets/registry-promotion-binding",
+                                     "application/json-patch+json")
+    assert [op["op"] for op in patch] == ["test"]*5 + ["replace"]
+    assert patch[0]["value"] == pins["targetUID"] and patch[1]["value"] == "19"
+    assert patch[2]["value"]["credentials.re8ch.com/repository"] == "processor-compocv-api"
+    assert patch[3]["value"] == "Opaque" and patch[4]["value"] == {"pending": "MQ=="}
+    assert set(patch[5]["value"]) == {"username", "password", "binding-ref"}
+    assert base64.b64decode(patch[5]["value"]["binding-ref"]).decode() == ref
+    assert all(call.args[2] == "credential-broker" for call in kube.get.call_args_list)
+
+
+@pytest.mark.parametrize("change", ["wrong-source", "stale", "pull", "not-ready", "unverified", "human", "moved"])
+def test_compocv_slot_denies_drift(compocv_robot, change):
+    kube, target, source, ref, pins = compocv_robot
+    if change == "wrong-source":
+        source["metadata"]["uid"] = pins["targetUID"]
+    elif change == "stale":
+        source["metadata"]["resourceVersion"] = "36"
+    elif change == "pull":
+        source["metadata"]["labels"]["credentials.re8ch.com/plan"] = "pull"
+    elif change == "not-ready":
+        target["status"]["phase"] = "Suspended"
+    elif change == "unverified":
+        target["status"]["access"]["credentialVerified"] = False
+    elif change == "human":
+        target["spec"]["parameters"]["identityUserRef"] = IDENTITY_USER
+    else:
+        target["metadata"]["uid"] = pins["sourceUID"]
+    with pytest.raises(PermissionError):
+        provider.project_verified_compocv(kube, target, source, ref, 12)
+    kube.request.assert_not_called()
+
+
+def test_compocv_projection_off_by_default_and_no_replay(compocv_robot, monkeypatch):
+    kube, target, source, ref, pins = compocv_robot
+    monkeypatch.delenv("COMPOCV_PROMOTION_WINDOW")
+    provider.project_verified_compocv(kube, target, source, ref, 12)
+    monkeypatch.setenv("COMPOCV_PROMOTION_WINDOW", json.dumps(dict(pins, issuedAt=1, expiresAt=2)))
+    provider.project_verified_compocv(kube, target, source, ref, 12)
+    monkeypatch.setenv("COMPOCV_PROMOTION_WINDOW", json.dumps(pins))
+    target["metadata"]["name"] = "compocv-build"
+    provider.project_verified_compocv(kube, target, source, ref, 12)
+    kube.request.assert_not_called()
+    target["metadata"]["name"] = "compocv-processor-promotion"
+    kube.request.side_effect = RuntimeError("synthetic")
+    with pytest.raises(RuntimeError, match="require owner review") as error:
+        provider.project_verified_compocv(kube, target, source, ref, 12)
+    assert "synthetic" not in str(error.value)
+    provider.project_verified_compocv(kube, target, source, ref, 12)
+    kube.request.assert_called_once()
+
+
+def test_compocv_review_rbac_has_only_one_patch_target():
+    import yaml
+    role, binding = yaml.safe_load_all((ROOT/"operations/tenant-provider-acceptance/compocv/promotion-slot-review.yaml").read_text())
+    assert role["rules"] == [dict(apiGroups=[""], resources=["secrets"], resourceNames=["registry-promotion-binding"],
+                                  verbs=["patch"])]
+    assert role["metadata"] == binding["metadata"] == dict(name="compocv-promotion-slot", namespace="tenant-infrastructure")
+    assert binding["roleRef"]["name"] == role["metadata"]["name"]
+    assert binding["subjects"] == [dict(kind="ServiceAccount", name="tenant-provider-reconciler", namespace="tenant-infrastructure")]

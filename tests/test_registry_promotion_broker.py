@@ -524,3 +524,23 @@ def test_http_promotion_with_provider_socket_and_exact_approval(tmp_path, monkey
         assert result["token"] == "isolated-test-registry-bearer"
         denied(endpoint, {}, "session_replay", exchange)
         assert scopes == ["repository:image/re8ch/harbor-supply-chain:pull,push"]
+
+
+def test_compocv_provider_never_requests_a_neighbor_repository():
+    import io
+    import urllib.parse
+
+    ref = "credential://harbor/compocv/" + "b"*32
+    scopes = []
+
+    def opener(http, timeout):
+        scopes.extend(urllib.parse.parse_qs(urllib.parse.urlsplit(http.full_url).query)["scope"])
+        return io.BytesIO(b'{"token":"synthetic-scope-only","expires_in":60}')
+
+    provider = PROVIDER.HarborScopedTokenExchange(ref, "fixture", "fixture", opener=opener)
+    for path in ("compocv/other", "image/compocv/processor-compocv-api", "compocv/processor-compocv-api/extra"):
+        with pytest.raises(PermissionError, match="provider_target"):
+            provider.exchange(provider_request(binding_ref=ref, target_repository="registry.re8ch.com/" + path))
+    provider.exchange(provider_request(binding_ref=ref,
+                                       target_repository="registry.re8ch.com/compocv/processor-compocv-api"))
+    assert scopes == ["repository:compocv/processor-compocv-api:pull,push"]
