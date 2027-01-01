@@ -1,0 +1,1 @@
+-- Schemas and migrator are provided by common.sql.

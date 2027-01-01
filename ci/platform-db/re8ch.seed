@@ -1,0 +1,2 @@
+insert into billing.org_cluster_bindings(cluster_ref,org_ref,binding_role,lifecycle,binding_digest,operation_key,request_hash,created_by_subject)
+values ('demo','org-a','owner','Ready','sha256:'||repeat('a',64),'op',repeat('a',64),'00000000-0000-4000-8000-000000000001');

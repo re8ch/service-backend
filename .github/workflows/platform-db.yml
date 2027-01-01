@@ -1,0 +1,34 @@
+name: Platform SQL hotcheck
+on:
+  pull_request:
+    paths: ['ci/platform-db/**', '.github/workflows/platform-db.yml', 'operations/supabase-billing/org-cluster-bindings.sql']
+  push:
+    branches: [main]
+    paths: ['ci/platform-db/**', '.github/workflows/platform-db.yml', 'operations/supabase-billing/org-cluster-bindings.sql']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  database:
+    permissions: {contents: read}
+    strategy:
+      fail-fast: false
+      matrix:
+        product: ['re8ch']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify PostgREST binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          archive=postgrest-v16.5-linux-static-x86-64.tar.xz
+          gh release download v16.5 --repo PostgREST/postgrest --pattern "$archive"
+          echo "5099e7ada38f9f6846cd87c14c5f158b7c165f1e9959665ad412e61f4dceba95  $archive" | sha256sum -c -
+          tar -xf "$archive"
+      - name: Replay migrations and exercise live API
+        run: PATH="/usr/lib/postgresql/16/bin:$RUNNER_TEMP:$PATH" bash ci/platform-db/run.sh ${{ matrix.product }}
