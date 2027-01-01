@@ -49,6 +49,7 @@ jobs:
         run-id: ${{ steps.select.outputs.run }}
         github-token: ${{ secrets.GITHUB_TOKEN }}
     - name: Bind original signed subject to the completed run, then attest
+      id: receipt
       run: |
         set -euo pipefail
         python operations/releases/publisher_receipt.py predicate --run-file "$RUNNER_TEMP/publisher-run.json" \
@@ -63,3 +64,20 @@ jobs:
           --certificate-github-workflow-sha "$revision" "$subject" >/dev/null
         cosign attest --yes --type 'https://re8ch.com/attestations/platform-root-publisher-result/v1' \
           --predicate "$RUNNER_TEMP/predicate.json" "$subject"
+
+        echo "profile=$profile" >> "$GITHUB_OUTPUT"
+    - name: Prepare the non-secret policy for separate owner review
+      if: steps.receipt.outputs.profile == 'initial-registry-promotion'
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        python operations/releases/publisher_receipt.py promotion-policy \
+          --run-file "$RUNNER_TEMP/publisher-run.json" --evidence "$RUNNER_TEMP/publication" \
+          --output "$RUNNER_TEMP/registry-promotion-policy.json"
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: steps.receipt.outputs.profile == 'initial-registry-promotion'
+      with:
+        name: registry-promotion-policy-${{ steps.select.outputs.run }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/registry-promotion-policy.json
+        retention-days: 7
+        if-no-files-found: error

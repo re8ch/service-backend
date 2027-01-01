@@ -90,6 +90,20 @@ def completed_predicate(run, directory):
             'headRepositoryId': REPOSITORY_ID, 'receiptWorkflow': RECEIPT_WORKFLOW}
 
 
+def promotion_policy(run, evidence, branch):
+    proof = completed_predicate(run, evidence)
+    commit = branch.get('commit', {})
+    if (proof['profile'] != 'initial-registry-promotion' or branch.get('name') != 'main'
+            or branch.get('protected') is not True or commit.get('sha') != proof['sourceRevision']
+            or commit.get('commit', {}).get('verification', {}).get('verified') is not True):
+        raise ValueError('a current signed protected main registry publication is required')
+    policy = {'repository': REPOSITORY, 'workflow': '.github/workflows/compocv-processor-promotion.yml',
+              'workflowSha': proof['sourceRevision'], 'environment': 'production'}
+    return {'apiVersion': 'v1', 'kind': 'ConfigMap',
+            'metadata': {'namespace': 'tenant-infrastructure', 'name': 'registry-promotion-policy'},
+            'data': {'policy.json': json.dumps(policy, sort_keys=True)}}
+
+
 def source_signature_args(profile, digest, revision):
     bindings(profile, digest, revision, '1')
     return ['cosign', 'verify', '--certificate-identity',
@@ -184,7 +198,7 @@ def verify_completed_receipt(profile, oci_digest, revision, publisher_run, comma
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['publication', 'select', 'predicate', 'ensure-signature'])
+    parser.add_argument('command', choices=['publication', 'select', 'predicate', 'ensure-signature', 'promotion-policy'])
     parser.add_argument('--profile', choices=PROFILES)
     parser.add_argument('--digest')
     parser.add_argument('--revision')
@@ -196,6 +210,8 @@ def main():
     args = parser.parse_args()
     if args.command == 'publication':
         value = publication(args.profile, args.digest, args.revision, args.run, args.attempt)
+    elif args.command == 'promotion-policy':
+        value = promotion_policy(json.loads(args.run_file.read_text()), args.evidence, github('/branches/main'))
     elif args.command == 'ensure-signature':
         ensure_source_signature(args.profile, args.digest, args.revision)
         return

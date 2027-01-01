@@ -285,3 +285,28 @@ def test_fixed_publication_cli_matches_signed_profiles():
     assert set(publisher.PUBLICATION_PROFILES) == profiles
     assert set(registry.PUBLICATION_PROFILES) == profiles
     assert len(publisher.PUBLICATION_PROFILES) == len(profiles)
+
+
+def test_registry_policy_only_for_current_completed_publication(tmp_path):
+    branch = dict(name="main", protected=True, commit={
+        "sha": REVISION, "commit": {"verification": {"verified": True}}})
+    predicate(tmp_path)
+    with pytest.raises(ValueError, match="protected main"):
+        receipt.promotion_policy(run_record(), tmp_path, branch)
+    profile = "initial-registry-promotion"
+    record = run_record()
+    record["display_title"] = "platform-root-bootstrap / " + profile
+    (tmp_path / "publication.json").write_text(json.dumps(
+        receipt.publication(profile, DIGEST, REVISION, RUN, 1)))
+    actual = receipt.promotion_policy(record, tmp_path, branch)
+    assert actual == {"apiVersion": "v1", "kind": "ConfigMap",
+                      "metadata": {"name": "registry-promotion-policy", "namespace": "tenant-infrastructure"},
+                      "data": {"policy.json": json.dumps({
+                          "repository": "re8ch/service-backend",
+                          "workflow": ".github/workflows/compocv-processor-promotion.yml",
+                          "workflowSha": REVISION, "environment": "production"}, sort_keys=True)}}
+    for changed in (dict(branch, protected=False), dict(branch, name="feature"),
+                    dict(branch, commit={**branch["commit"], "sha": "0"*40}),
+                    dict(branch, commit={"sha": REVISION})):
+        with pytest.raises(ValueError, match="protected main"):
+            receipt.promotion_policy(record, tmp_path, changed)
