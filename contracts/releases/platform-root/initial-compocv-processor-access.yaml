@@ -1,0 +1,45 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: platform-root-initial-compocv-processor-access
+spec:
+  authorityDomain: platform-root
+  target:
+    cluster: re8ch
+    namespace: compocv
+  source:
+    renderer: kustomize
+    revision: sha256:1a280cb42181e5f5651850023113c650c63d83a598ebf557f1d744950d382ab5
+    repository: re8ch/service-backend
+    path: operations/releases/platform-root-seed/compocv-processor-access.yaml
+  provenance:
+    repository: re8ch/service-backend
+    workflow: .github/workflows/platform-root-bootstrap.yml
+    ref: refs/heads/main
+    environment: release-executor-platform-root
+    audience: https://kube-api.re8ch.com/release-executor-platform-root
+    signer: https://github.com/re8ch/service-backend/.github/workflows/platform-root-bootstrap.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/platform-root-initial-compocv-processor-access
+    resources:
+    - core/ConfigMap
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - main-delivery-products-compocv-processor
+    - ssa-state-main-delivery-products-compocv-processor
+    - ssa-state-platform-root-initial-compocv-processor-access
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:f7229158415433a227b0d488806d775955e32657b1b266cbf45cae048ea11feb
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

@@ -1672,3 +1672,27 @@ def test_farseer_bootstrap_is_limited_to_the_catalog_and_delivery_state():
     assert {cm['metadata']['name'] for cm in states} == {
         'ssa-state-' + name, 'ssa-state-platform-root-' + profile}
     assert all('data' not in cm for cm in states)
+
+
+def test_compocv_processor_promotion_cannot_create_or_change_other_functions():
+    profile = 'initial-compocv-processor-access'
+    assert profile in initial.CREATE_ONLY_PROFILES
+    assert initial.EXACT_APPROVALS[profile] == 'issue://re8ch/service-backend/6183'
+    docs = initial.objects(profile)
+    assert len(docs) == 4
+    assert {doc['metadata']['namespace'] for doc in docs} == {'compocv'}
+    role, = (obj for obj in docs if obj['kind'] == 'Role')
+    binding, = (obj for obj in docs if obj['kind'] == 'RoleBinding')
+    name = 'main-delivery-products-compocv-processor'
+    assert role['metadata']['name'] == binding['roleRef']['name'] == name
+    assert binding['subjects'] == [dict(kind='Group', apiGroup='rbac.authorization.k8s.io',
+                                        name='re8ch:release-executor:delivery-products')]
+    assert role['rules'] == [
+        dict(apiGroups=[''], resources=['configmaps'], resourceNames=['ssa-state-' + name],
+             verbs=['get', 'patch']),
+        dict(apiGroups=['nuclio.io'], resources=['nucliofunctions'], resourceNames=['compocv-api'],
+             verbs=['get', 'patch'])]
+    states = [obj for obj in docs if obj['kind'] == 'ConfigMap']
+    assert {cm['metadata']['name'] for cm in states} == {
+        'ssa-state-' + name, 'ssa-state-platform-root-' + profile}
+    assert all('data' not in cm for cm in states)
