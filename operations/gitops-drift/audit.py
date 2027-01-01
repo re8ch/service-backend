@@ -44,7 +44,6 @@ def main():
     args = parser.parse_args()
     declared = gitops_namespaces()
     namespaces = run_json("kubectl", "get", "namespaces", "-o", "json")["items"]
-    flux = run_json("kubectl", "get", "kustomizations.kustomize.toolkit.fluxcd.io", "-A", "-o", "json")["items"]
     counts = {key: 0 for key in ("gitops", "tenant-controller", "runtime-controller", "unclassified")}
     findings = []
     for item in namespaces:
@@ -67,11 +66,6 @@ def main():
                     findings.append({"scope": "tenant-boundary", "namespace": name, "tenant": tenant, "reason": "missing-boundary", "resource": f"{kind}/{resource}"})
         else:
             findings.append({"scope": owner, "namespace": name, "reason": "ownership-review"})
-    for item in flux:
-        meta, status = item.get("metadata", {}), item.get("status", {})
-        ready = next((c for c in status.get("conditions", []) if c.get("type") == "Ready"), {})
-        if ready.get("status") != "True":
-            findings.append({"scope": "gitops", "namespace": meta.get("namespace"), "resource": f"Kustomization/{meta.get('name')}", "reason": ready.get("reason", "not-ready"), "message": ready.get("message", "")[:240]})
     report = {"authorityCounts": counts, "gitopsDeclared": len(declared), "findings": findings, "driftCount": len(findings)}
     if args.output == "json":
         print(json.dumps(report, indent=2, sort_keys=True))

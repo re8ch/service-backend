@@ -3,7 +3,6 @@ kind: Kustomization
 resources:
 - crds.yaml
 - runtime.yaml
-- runner-reconciliation.yaml
 - result-runtime.yaml
 - targets.yaml
 - public-acceptance.yaml

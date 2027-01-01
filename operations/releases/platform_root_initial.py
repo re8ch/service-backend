@@ -107,7 +107,7 @@ VNC_IDENTITIES = {
     'cilium.io/CiliumNetworkPolicy/re8ch-merchant/merchant-pilot-vnc': '70c260b3-dcae-452e-a7b5-9b81289f2861',
     'core/ConfigMap/re8ch-merchant/ssa-state-platform-root-initial-vnc-network': '6099191b-dbec-4ab8-9ad8-b6f87b407b1e',
 }
-CREATE_ONLY_PROFILES = {'initial-vnc-access', pilot.INGRESS} | (set(kubevirt.PROFILES) - {kubevirt.PLACEMENT}) | {DESKTOP_ACCESS, 'initial-desktop-bindings', 'initial-direct-relay','initial-meta-wed2c','initial-merchant-web','initial-merchant-metricool', 'initial-merchant-relay', 'initial-merchant-social', 'initial-merchant-origins', 'initial-merchant-assets', 'initial-merchant-signin', 'initial-merchant-workspaces', 'initial-merchant-identity-egress', MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
+CREATE_ONLY_PROFILES = {'initial-vnc-access', pilot.INGRESS} | (set(kubevirt.PROFILES) - {kubevirt.PLACEMENT}) | {DESKTOP_ACCESS, 'initial-desktop-bindings', 'initial-direct-relay','initial-meta-wed2c','initial-merchant-web','initial-merchant-metricool', 'initial-merchant-relay', 'initial-merchant-social', 'initial-merchant-origins', 'initial-merchant-assets', 'initial-merchant-signin', 'initial-merchant-workspaces', 'initial-merchant-identity-egress', MERCHANT_CLOUD, MERCHANT_OPERATOR, MERCHANT_ACTION, MERCHANT_CHAT, MERCHANT_ACCESS, MERCHANT_PAIR, STEEL_RUNTIME, STEEL_ACCESS, SOURCE_SPACE, SOURCE_CUSTODY, SOURCE_ACCESS, SOURCE_ENTRY, EXPOSURE_ACCESS, SIREN_PROVIDER, SIREN_SETTLEMENT, WRITER_SPACE, WRITER_ACCOUNT} | {PAYMENT_TARGETS} | set(READER_PROFILES) | set(SIREN_ACCESS) | {'initial-input-grant-access',INPUT_AUTH, NUCLIO_OBSERVER,'initial-siren-payment-guard','initial-siren-preflight-access', 'initial-eclipse-create', 'initial-eclipse-access', 'initial-farseer-access', SIREN_PROOF_V2, SIREN_CONTROLLER, SIREN_PROOF, PENROSE_SOURCE, CENTURION, receipts.PROFILE, 'initial-certificate-placement', PILLARS, CATALOG_IMAGE, CATALOG_GUARD, 'initial-tenant-workload-account'}
 SEED_PROFILES = CREATE_ONLY_PROFILES | {kubevirt.PLACEMENT}
 PROFILES = {
     **kubevirt.PROFILES,
@@ -222,6 +222,7 @@ PROFILES = {
     SIREN_SETTLEMENT: ('siren-settlement.yaml', 'supabase-pg-re8ch'),
     READER_CERT: ('reader-certificate.yaml', 'storage-fabric'),
     **{name: (name[8:]+'.yaml', 'storage-fabric') for name in READER_PROFILES},
+    'initial-farseer-access': ('farseer-access.yaml', 're8ch-farseer'),
     'initial-eclipse-create': ('eclipse-create.yaml', 're8ch-default'),
     'initial-eclipse-access': ('eclipse-access.yaml', 're8ch-default'),
     'initial-tenant-workload-account': ('tenant-workload-account.yaml', 're8ch-default'),
@@ -322,6 +323,7 @@ EXACT_APPROVALS.update(dict.fromkeys([SIREN_PLACEMENT, SIREN_PROOF_V2], 'issue:/
 EXACT_APPROVALS[SIREN_PROOF] = 'issue://re8ch/service-backend/5584'
 EXACT_APPROVALS.update(dict.fromkeys(kubevirt.PROFILES, 'issue://re8ch/service-backend/6065'))
 EXACT_APPROVALS[PENROSE_SOURCE] = 'issue://re8ch/service-backend/5578'
+EXACT_APPROVALS['initial-farseer-access'] = 'issue://re8ch/service-backend/6168'
 EXACT_APPROVALS['initial-eclipse-create'] = 'issue://re8ch/service-backend/5604'
 EXACT_APPROVALS['initial-eclipse-access'] = 'issue://re8ch/service-backend/5597'
 EXACT_APPROVALS['initial-tenant-workload-account'] = 'issue://re8ch/service-backend/5488'
@@ -1313,6 +1315,13 @@ def objects(profile):
                     'core/ConfigMap/storage-fabric/workload-inputs-reader-a31caf62a8107bed',
                     'core/Service/storage-fabric/workload-inputs-reader',
                     'networking.k8s.io/NetworkPolicy/storage-fabric/workload-inputs-reader'}
+    elif profile == 'initial-farseer-access':
+        expected = {'core/ConfigMap/re8ch-farseer/ssa-state-main-delivery-products-re8ch-farseer-api',
+                    'core/ServiceAccount/re8ch-farseer/farseer-runtime',
+                    'rbac.authorization.k8s.io/Role/re8ch-farseer/main-delivery-products-re8ch-farseer-api',
+                    'rbac.authorization.k8s.io/RoleBinding/re8ch-farseer/main-delivery-products-re8ch-farseer-api'}
+        if digest(canonical(docs)) != 'sha256:4dc1cd2e1fdb4f2b176eb3ba7ca2a42aa4658a1d5cfa907777700f6bd0425c16':
+            raise ValueError('Farseer delivery access drifted')
     elif profile == 'initial-eclipse-create':
         expected = {'rbac.authorization.k8s.io/Role/re8ch-default/main-delivery-products-re8ch-eclipse-create',
                     'rbac.authorization.k8s.io/RoleBinding/re8ch-default/main-delivery-products-re8ch-eclipse-create'}

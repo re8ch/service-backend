@@ -13,15 +13,13 @@ sourceDomains:
 - tenant-runtime
 releaseCount: 24
 objectCount: 176
-legacyObjectCount: 44
+legacyObjectCount: 34
 deferredSSAObjects: []
 remainingCapabilities:
   approved-secret-injection-required: 12
   bootstrap-namespace-executor-profile-required: 2
-  cloud-helm-rendering-required: 2
   external-authority-cluster-bootstrap-required: 2
   platform-owned-rbac-bootstrap: 11
-  replace-flux-lifecycle-reference: 8
   retained-data-no-automatic-mutation: 7
 remainingObjects:
 - domain: commerce-billing
@@ -67,12 +65,6 @@ remainingObjects:
   identity: core/Secret/re8ch-ontology-microscope/ontology-microscope-evaluation
   reason: retained-data-no-automatic-mutation
 - domain: delivery-products
-  identity: helm.toolkit.fluxcd.io/HelmRelease/flux-system/adapter
-  reason: cloud-helm-rendering-required
-- domain: delivery-products
-  identity: source.toolkit.fluxcd.io/OCIRepository/flux-system/adapter
-  reason: replace-flux-lifecycle-reference
-- domain: delivery-products
   identity: tenancy.re8ch.com/TenantNamespace/_/re8ch-ontology-microscope
   reason: retained-data-no-automatic-mutation
 - domain: operations-ui
@@ -115,21 +107,6 @@ remainingObjects:
   identity: rbac.authorization.k8s.io/RoleBinding/headlamp/headlamp-active-elector
   reason: platform-owned-rbac-bootstrap
 - domain: tenant-runtime
-  identity: helm.toolkit.fluxcd.io/HelmRelease/flux-system/runtime-anatomy
-  reason: cloud-helm-rendering-required
-- domain: tenant-runtime
-  identity: kustomize.toolkit.fluxcd.io/Kustomization/flux-system/external-snapshotter-controller
-  reason: replace-flux-lifecycle-reference
-- domain: tenant-runtime
-  identity: kustomize.toolkit.fluxcd.io/Kustomization/flux-system/external-snapshotter-crds
-  reason: replace-flux-lifecycle-reference
-- domain: tenant-runtime
-  identity: kustomize.toolkit.fluxcd.io/Kustomization/flux-system/scheduling-governance-controllers
-  reason: replace-flux-lifecycle-reference
-- domain: tenant-runtime
-  identity: kustomize.toolkit.fluxcd.io/Kustomization/flux-system/scheduling-governance-policies
-  reason: replace-flux-lifecycle-reference
-- domain: tenant-runtime
   identity: rbac.authorization.k8s.io/ClusterRole/_/penrose-controller
   reason: platform-owned-rbac-bootstrap
 - domain: tenant-runtime
@@ -147,15 +124,6 @@ remainingObjects:
 - domain: tenant-runtime
   identity: rbac.authorization.k8s.io/ClusterRoleBinding/_/scheduler-plugins-as-volume-scheduler
   reason: platform-owned-rbac-bootstrap
-- domain: tenant-runtime
-  identity: source.toolkit.fluxcd.io/GitRepository/flux-system/external-snapshotter
-  reason: replace-flux-lifecycle-reference
-- domain: tenant-runtime
-  identity: source.toolkit.fluxcd.io/HelmRepository/flux-system/descheduler-official
-  reason: replace-flux-lifecycle-reference
-- domain: tenant-runtime
-  identity: source.toolkit.fluxcd.io/HelmRepository/flux-system/kyverno-official
-  reason: replace-flux-lifecycle-reference
 omissions: []
 executionProfiles:
 - domain: data-storage
@@ -194,11 +162,11 @@ legacyShards:
 - domain: data-storage
   objects: 6
 - domain: delivery-products
-  objects: 10
+  objects: 8
 - domain: operations-ui
   objects: 13
 - domain: tenant-runtime
-  objects: 14
+  objects: 6
 releases:
 - name: main-commerce-billing-payments
   domain: commerce-billing
