@@ -28,6 +28,8 @@ jobs:
             fi
           }
           reject 'FluxDomainContract|flux-self-service-|/api/platform/status/v1/flux|flux(gitrepositories|kustomizations|helmreleases)' .
-          reject 'fluxcd/flux2/action|flux (push|pull) artifact' .github/workflows
+          reject 'fluxcd/flux2/action|flux ((push|pull) artifact|bootstrap|install|reconcile|resume|create|build)' .github/workflows
+          reject 'apiVersion:.*toolkit[.]fluxcd[.]io/' 'clusters/re8ch/domains/*/resources.yaml' operations/api-conformance
+          reject 'apiVersion:.*(kustomize|notification|image)[.]toolkit[.]fluxcd[.]io/' clusters platform operations/api-conformance
           reject 'runtimeNamespaceRef|businessNamespaces' clusters/re8ch/components/ai-operations/ai_operations_mcp.py
           reject 'flux' .github/workflows/node-contract-observer.yml operations/scripts/runtime-anatomy-canary.py clusters/re8ch/components/ops/ops-mcp-server-app.py

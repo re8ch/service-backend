@@ -128,15 +128,8 @@ def test_controller_releases_are_pinned_and_initially_non_disruptive():
     assert provenance["upstream"]["tag"] == "v0.19.5"
     assert provenance["upstream"]["assetSHA256"] == "1c97fb124bc18e5b9124e2c84292a0ea9045f2e9e1c0d4648494a4d1311048e0"
 
-    child_kustomizations = {
-        item["metadata"]["name"]: item
-        for item in bootstrap
-        if item["kind"] == "Kustomization"
-    }
-    assert child_kustomizations["scheduling-governance-controllers"]["spec"]["wait"] is True
-    assert child_kustomizations["scheduling-governance-policies"]["spec"]["dependsOn"] == [
-        {"name": "scheduling-governance-controllers"}
-    ]
+    assert {item["metadata"]["name"] for item in bootstrap if item["kind"] == "Namespace"} == {"kyverno", "kueue-system"}
+    assert all(item["kind"] != "Kustomization" for item in bootstrap)
 
 
 def test_policies_start_in_audit_and_kueue_is_explicit_opt_in():
