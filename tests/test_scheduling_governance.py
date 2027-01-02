@@ -202,6 +202,22 @@ def test_policies_start_in_audit_and_kueue_is_explicit_opt_in():
         assert namespace_labels[name]["kueue.x-k8s.io/managed"] == "true"
 
 
+def test_platform_constraints_only_report_and_stay_off_the_admission_path():
+    policies = docs(GOVERNANCE / "policies/platform-constraints.yaml")
+    assert {item["metadata"]["name"] for item in policies} == {
+        "audit-platform-resource-bounds",
+        "audit-probe-client-interval",
+        "audit-cluster-wide-write",
+    }
+    for item in policies:
+        assert item["spec"]["validationActions"] == ["Audit"]
+        assert item["spec"]["failurePolicy"] == "Ignore"
+        assert item["spec"]["evaluation"] == {
+            "admission": {"enabled": False},
+            "background": {"enabled": True},
+        }
+
+
 def test_control_plane_reservations_are_declared_without_noexecute():
     configs = {
         name: yaml.safe_load((ROOT / "clusters/re8ch/components/ops" / name).read_text())

@@ -1,0 +1,97 @@
+# Standing constraints for platform workloads, probe clients and broad cluster
+# writes. They report only: admission evaluation is off, so no request ever
+# waits for or is rejected by these policies. The background scan reads
+# controllers, not Pods, to keep the number of policy reports low.
+#
+# Kyverno's resourceFilters skip kube-system and kyverno before any policy is
+# evaluated, so workloads there are not reported by the first two policies.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata: {name: audit-platform-resource-bounds}
+spec:
+  validationActions: [Audit]
+  failurePolicy: Ignore
+  evaluation:
+    admission: {enabled: false}
+    background: {enabled: true}
+  matchConstraints:
+    # audit-workload-resource-bounds skips exactly these namespaces.
+    namespaceSelector:
+      matchLabels: {scheduling.re8ch.com/control-plane-allowed: "true"}
+    resourceRules:
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments, daemonsets, statefulsets]
+  validations:
+    - message: Platform containers must declare CPU and memory requests and limits.
+      expression: >-
+        object.spec.template.spec.containers.all(c,
+          ['cpu', 'memory'].all(r,
+            r in c.?resources.?requests.orValue({}) &&
+            r in c.?resources.?limits.orValue({})))
+---
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata: {name: audit-probe-client-interval}
+spec:
+  validationActions: [Audit]
+  failurePolicy: Ignore
+  evaluation:
+    admission: {enabled: false}
+    background: {enabled: true}
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments, daemonsets]
+  matchConditions:
+    # A name match catches probe clients that do not carry the label yet.
+    - name: is-probe-client
+      expression: >-
+        object.metadata.?labels[?'policy.re8ch.com/probe-client'].orValue('') == 'true' ||
+        (object.metadata.?labels[?'policy.re8ch.com/probe-client'].orValue('') != 'false' &&
+         object.metadata.name.matches('(^|-)(probe|prober|blackbox|scanner)(-|$)|(^|-)(conformance|conformance-controller|sm-agent|public-edge-manager)$'))
+  validations:
+    - message: >-
+        Probe clients must declare policy.re8ch.com/probe-interval-seconds of at
+        least 15. Label a workload policy.re8ch.com/probe-client=false when it
+        does not probe.
+      expression: >-
+        object.metadata.?annotations[?'policy.re8ch.com/probe-interval-seconds'].orValue('').matches('^[0-9]{1,6}$') &&
+        int(object.metadata.annotations['policy.re8ch.com/probe-interval-seconds']) >= 15
+---
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata: {name: audit-cluster-wide-write}
+spec:
+  validationActions: [Audit]
+  failurePolicy: Ignore
+  evaluation:
+    admission: {enabled: false}
+    background: {enabled: true}
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [rbac.authorization.k8s.io]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [clusterroles, clusterrolebindings]
+  matchConditions:
+    - name: not-a-kubernetes-default
+      expression: "!('kubernetes.io/bootstrapping' in object.metadata.?labels.orValue({}))"
+    - name: not-only-aggregated-into-another-role
+      expression: "!object.metadata.?labels.orValue({}).exists(k, k.startsWith('rbac.authorization.k8s.io/aggregate-to-'))"
+  validations:
+    - message: >-
+        Cluster-wide write access to core objects needs a recorded reason in
+        policy.re8ch.com/cluster-write-reason.
+      expression: >-
+        object.metadata.?annotations[?'policy.re8ch.com/cluster-write-reason'].orValue('') != '' ||
+        (object.kind == 'ClusterRoleBinding'
+          ? object.roleRef.name != 'cluster-admin'
+          : !object.?rules.orValue([]).exists(rule,
+              rule.verbs.exists(v, v in ['*', 'create', 'update', 'patch', 'delete', 'deletecollection']) &&
+              size(rule.?resourceNames.orValue([])) == 0 &&
+              rule.?resources.orValue([]).exists(r, r in ['*', 'secrets', 'configmaps', 'nodes', 'pods',
+                'namespaces', 'deployments', 'daemonsets', 'clusterroles', 'clusterrolebindings'])))
