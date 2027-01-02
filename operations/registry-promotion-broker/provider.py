@@ -49,7 +49,8 @@ class HarborScopedTokenExchange:
             raise PermissionError("provider_binding")
         target = str(request["target_repository"])
         match = TARGET_RE.fullmatch(target)
-        if not match or match.group(1) != self.tenant:
+        if (not match or match.group(1) != self.tenant
+                or (self.tenant == "compocv" and target != "registry.re8ch.com/compocv/processor-compocv-api")):
             raise PermissionError("provider_target")
         if not DIGEST_RE.fullmatch(str(request["source_digest"])):
             raise PermissionError("provider_digest")

@@ -1186,6 +1186,75 @@ def verify_observed_project(reader, project, quota):
         raise PermissionError("Harbor project quota differs from the tenant plan")
 
 
+PROMOTION_SLOT = "registry-promotion-binding"
+PROMOTION_PATH = "/api/v1/namespaces/tenant-infrastructure/secrets/" + PROMOTION_SLOT
+_promotion_attempt = None
+
+
+def project_verified_compocv(kube, instance, source, reference, robot_id):
+    """Use only the dedicated robot already verified by the provider in this reconcile."""
+    global _promotion_attempt
+    meta, spec = instance["metadata"], instance["spec"]
+    window = os.environ.get("COMPOCV_PROMOTION_WINDOW")
+    if (not window or _promotion_attempt == window or meta.get("name") != "compocv-processor-promotion"
+            or meta.get("namespace") != "compocv-default" or spec.get("tenantRef") != "compocv"):
+        return
+    pins = json.loads(window)
+    if set(pins) != {"instanceUID", "sourceUID", "sourceVersion", "targetUID", "targetVersion", "issuedAt", "expiresAt"}:
+        raise PermissionError("fixed promotion window required")
+    now = int(time.time())
+    if (type(pins["expiresAt"]) is not int or type(pins["issuedAt"]) is not int
+            or not 0 < pins["expiresAt"] - pins["issuedAt"] <= 600 or pins["issuedAt"] > now):
+        raise PermissionError("invalid promotion window")
+    if pins["expiresAt"] <= now:
+        return
+    for key in ("instanceUID", "sourceUID", "targetUID"):
+        if not isinstance(pins[key], str) or str(uuid.UUID(pins[key])) != pins[key]:
+            raise PermissionError("invalid promotion object identity")
+    for key in ("sourceVersion", "targetVersion"):
+        if not isinstance(pins[key], str) or not re.fullmatch(r"[1-9][0-9]*", pins[key]):
+            raise PermissionError("invalid promotion version")
+    uid = pins["instanceUID"]
+    slot_id = uuid.uuid5(uuid.NAMESPACE_URL, f"harbor:compocv:{uid}:tenant-robot").hex
+    status = instance.get("status") or {}
+    access = status.get("access") or {}
+    if (meta.get("uid") != uid or meta.get("deletionTimestamp")
+            or meta.get("labels", {}).get("tenancy.re8ch.com/tenant") != "compocv"
+            or spec.get("serviceClass") != "registry.harbor.v1" or spec.get("plan") != "build-push"
+            or spec.get("lifecycle") != "Requested" or spec["parameters"].get("project") != "compocv"
+            or "identityUserRef" in spec["parameters"] or status.get("phase") != "Ready"
+            or not meta.get("generation") or status.get("observedGeneration") != meta["generation"]
+            or access.get("credentialVerified") is not True or access.get("robotId") != robot_id
+            or access.get("robotCredentialRef") != reference
+            or reference != "credential://harbor/compocv/" + slot_id):
+        raise PermissionError("dedicated verified CompoCV instance required")
+    owned = {"credentials.re8ch.com/" + key: value for key, value in {
+        "provider": "harbor", "tenant": "compocv", "project": "compocv",
+        "type": "robot", "plan": "build-push", "instance-uid": uid}.items()}
+    origin = source["metadata"]
+    if (origin.get("uid") != pins["sourceUID"] or origin.get("resourceVersion") != pins["sourceVersion"]
+            or origin.get("namespace") != "credential-broker" or origin.get("name") != "harbor-" + slot_id
+            or origin.get("deletionTimestamp") or source.get("type") != "Opaque"
+            or any(origin.get("labels", {}).get(k) != v for k, v in owned.items())):
+        raise PermissionError("promotion source identity changed")
+    # No target GET or create. The owner pins the reviewed slot revision. JSON Patch
+    # tests run atomically before the update, including on a retry after a restart.
+    owned["credentials.re8ch.com/repository"] = "processor-compocv-api"
+    checks = [("/metadata/uid", pins["targetUID"]), ("/metadata/resourceVersion", pins["targetVersion"]),
+              ("/metadata/labels", owned), ("/type", "Opaque"),
+              ("/data", {"pending": "MQ=="})]
+    patch = [{"op": "test", "path": path, "value": value} for path, value in checks]
+    data = {key: source["data"][key] for key in ("username", "password")}
+    data["binding-ref"] = base64.b64encode(reference.encode()).decode()
+    patch.append({"op": "replace", "path": "/data", "value": data})
+    _promotion_attempt = window
+    try:
+        kube.request("PATCH", PROMOTION_PATH, patch, "application/json-patch+json")
+    except Exception:
+        raise RuntimeError("promotion projection not confirmed; require owner review") from None
+    LOG.info("Dedicated CompoCV promotion slot projected")
+
+
 def reconcile_harbor_robot(kube, instance: dict[str, Any], client: HarborClient, *, workload_pull=False) -> dict[str, Any]:
     """Give a tenant build or pull access without binding a human account."""
     spec, meta = instance["spec"], instance["metadata"]
@@ -1286,6 +1355,8 @@ def reconcile_harbor_robot(kube, instance: dict[str, Any], client: HarborClient,
                 if expiry_of(updated) != expiry:
                     raise PermissionError("Harbor robot expiry changed during reconciliation")
             client.probe_robot_credential(username, old_material["password"], project, artifacts=plan == "build-push")
+            if not workload_pull and not repair and plan == "build-push" and expiry != -1:
+                project_verified_compocv(kube, instance, existing, reference, old_id)
             return {"project": project, "robotCredentialRef": reference, "robotId": old_id,
                     "quotaGiB": quota, "credentialVerified": True,
                     "credentialMaterialReturned": False}
