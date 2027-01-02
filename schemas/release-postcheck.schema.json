@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://re8ch.com/schemas/release-postcheck.schema.json",
+  "title": "Private customer release postcheck",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "receiptId", "clusterBindingDigest", "domain", "release", "environment",
+               "scenario", "run", "deploymentSource", "deployedAt", "deploymentKey", "deploymentAccepted",
+               "functional", "sentryDeployRecorded", "posthogAnnotationRecorded"],
+  "properties": {
+    "apiVersion": {"const": "delivery.re8ch.com/postcheck/v1alpha1"},
+    "receiptId": {"$ref": "#/$defs/digest"},
+    "clusterBindingDigest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "domain": {"enum": ["agent-runtime", "identity-access", "networking", "observability-metering", "storage"]},
+    "release": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}@[0-9a-f]{40}$"},
+    "environment": {"$ref": "#/$defs/id"},
+    "scenario": {"$ref": "#/$defs/id"},
+    "run": {"$ref": "#/$defs/id"},
+    "deploymentSource": {"enum": ["cloud-ssa", "preferences-sql"]},
+    "deploymentAccepted": {"type": "boolean"},
+    "functional": {"enum": ["pending", "failed", "verified"]},
+    "sentryDeployRecorded": {"type": "boolean"},
+    "posthogAnnotationRecorded": {"type": "boolean"},
+    "deployedAt": {"type": ["string", "null"], "format": "date-time"},
+    "deploymentKey": {"anyOf": [{"$ref": "#/$defs/digest"}, {"type": "null"}]}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"functional": {"const": "verified"}}},
+      "then": {"properties": {"deploymentAccepted": {"const": true}}}
+    },
+    {
+      "if": {"properties": {"deploymentSource": {"const": "preferences-sql"}}},
+      "then": {"properties": {
+        "domain": {"const": "identity-access"}, "scenario": {"const": "identity.preferences"},
+        "release": {"pattern": "^identity-preferences@"}
+      }}
+    },
+    {
+      "if": {"properties": {"deployedAt": {"type": "null"}}},
+      "then": {"properties": {
+        "deploymentSource": {"const": "preferences-sql"}, "deploymentKey": {"type": "null"},
+        "sentryDeployRecorded": {"const": false}, "posthogAnnotationRecorded": {"const": false}
+      }},
+      "else": {"properties": {"deploymentKey": {"$ref": "#/$defs/digest"}}}
+    }
+  ],
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"}
+  }
+}

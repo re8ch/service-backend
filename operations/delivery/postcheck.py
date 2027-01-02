@@ -84,10 +84,14 @@ def assess(receipt, scope, observations, *, now, window):
     release = f"{scope.component}@{scope.revision}"
     # One deployment can have many scenarios and retries. Never count them as deploys.
     marker = digest(canonical([scope.receipt_id, release, scope.environment]))
-    return {"receiptId": scope.receipt_id, "release": release,
+    report = {"apiVersion": "delivery.re8ch.com/postcheck/v1alpha1",
+            "clusterBindingDigest": receipt["cluster"]["bindingDigest"],
+            "deploymentSource": "cloud-ssa", "receiptId": scope.receipt_id, "release": release,
             "deploymentKey": marker, "deploymentAccepted": accepted,
             "environment": scope.environment, "domain": scope.domain,
             "scenario": scope.scenario, "run": scope.run,
             "deployedAt": finished.astimezone(timezone.utc).isoformat(),
             "functional": status, "sentryDeployRecorded": passed("sentry"),
             "posthogAnnotationRecorded": passed("posthog")}
+    validate_schema(report, "release-postcheck.schema.json")
+    return report

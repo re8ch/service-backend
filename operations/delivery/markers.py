@@ -12,7 +12,7 @@ import sqlite3
 from http.client import HTTPException
 import urllib.request
 
-from operations.releases.unified_bundle import canonical, digest
+from operations.releases.unified_bundle import canonical, digest, validate_schema
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -72,6 +72,15 @@ def _record_one(db, url, token, payload, request):
 
 def record(report, *, component, environment, journal, env, request=_request):
     """Return independent recording confirmations. False means unconfirmed."""
+    from jsonschema import ValidationError
+    try:
+        validate_schema(report, "release-postcheck.schema.json")
+    except ValidationError:
+        raise ValueError("invalid postcheck report") from None
+    source = "preferences-sql" if component == "identity-preferences" else "cloud-ssa"
+    if (report["functional"] != "verified" or report["deploymentSource"] != source
+            or report["deployedAt"] is None):
+        raise ValueError("unverified deployment")
     release = report["release"]
     receipt = report["receiptId"]
     when = _time(report["deployedAt"]).astimezone(timezone.utc).isoformat()
