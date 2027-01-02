@@ -219,3 +219,7 @@ The final WAN masquerade provides symmetric R640 egress. R640 UFW permits
 traffic arriving on `eno2np1` for `192.168.88.251`; service authentication and
 host hardening are therefore mandatory. Add a per-port MikroTik rule only for
 translation, source restriction, or traffic retained by RouterOS.
+
+Ports that only internal callers need are closed on `eno2np1` by
+`operations/network/scripts/r640-public-port-policy.sh`. Add a port there when
+a new host-network service on R640 is not meant to be public.
