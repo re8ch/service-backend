@@ -34,6 +34,7 @@ CLOUD_JOBS = {
     ".github/workflows/session-custody.yml": {"verify", "publish"},
     ".github/workflows/retired-interfaces.yml": {"check"},
     ".github/workflows/agent-merge-broker.yml": {"merge"},
+    ".github/workflows/owner-dispatch.yml": {"coordinator", "test", "publish", "reconcile", "verified_receipt"},
     ".github/workflows/cloud-release-pages.yml": {"validate", "deploy"},
     ".github/workflows/gitops-cli-cache.yml": {"warm"},
     ".github/workflows/secretary-read-tools.yml": {"api"},
