@@ -1976,3 +1976,51 @@ def test_directory_projection_is_account_bound_rotates_once_and_can_be_withdrawn
     reconcile(value)
     assert len(client.created) == 4 and client.created[-1][1] == base
     assert set(client.native) == {"2", "4"}
+
+
+def test_farseer_runtime_pull_is_uid_bound_and_rotates():
+    kube = FakeKube("registry.harbor.v1")
+    owner = {"apiVersion": "v1", "kind": "ServiceAccount", "name": "farseer-runtime", "uid": "account"}
+    target = {"metadata": {"name": "catalog-registry-pull", "namespace": "re8ch-farseer",
+                           "uid": "target", "resourceVersion": "5", "ownerReferences": [owner]},
+              "type": "kubernetes.io/dockerconfigjson", "data": {".dockerconfigjson": "eyJhdXRocyI6e319"}}
+    writes = []
+
+    def request(method, path, patch, media):
+        assert method == "PATCH" and media == "application/json-patch+json"
+        assert path == "/api/v1/namespaces/re8ch-farseer/secrets/catalog-registry-pull"
+        assert patch[:2] == [{"op": "test", "path": "/metadata/uid", "value": "target"},
+                            {"op": "test", "path": "/metadata/resourceVersion", "value": "5"}]
+        assert patch[2]["op"] == "replace" and patch[2]["path"] == "/data/.dockerconfigjson"
+        writes.append(patch[2]["value"])
+        target["data"][".dockerconfigjson"] = writes[-1]
+        return target
+
+    kube.request = request
+    project = lambda: provider.project_farseer_pull(kube, "account", "target")
+    with pytest.raises(urllib.error.HTTPError):
+        project()
+    kube.secrets[("re8ch-farseer", "catalog-registry-pull")] = target
+    for pins in [("other", "target"), ("account", "other"), ("", "")]:
+        with pytest.raises(PermissionError):
+            provider.project_farseer_pull(kube, *pins)
+    assert not writes and len(kube.secrets) == 1
+    project()
+    slot = kube.secrets[("credential-broker", "farseer-api-runtime-pull")]
+    slot["metadata"]["resourceVersion"] = "1"
+    slot["type"] = "Opaque"
+    project()
+    assert len(writes) == 1
+    config = json.loads(base64.b64decode(writes[-1]))
+    host = "workload-images.service.re8ch.com/re8ch/farseer-api"
+    assert list(config["auths"]) == [host]
+    user, password = base64.b64decode(config["auths"][host]["auth"]).split(b":", 1)
+    assert user == b"re8ch-farseer_farseer-runtime"
+    assert len(password) >= 32 and password == base64.b64decode(slot["data"]["password"])
+    slot["data"]["expires"] = base64.b64encode(b"1")
+    project()
+    assert len(writes) == 2 and writes[0] != writes[1]
+    target["data"][".dockerconfigjson"] = base64.b64encode(b'{"auths":{"other":{}}}')
+    with pytest.raises(PermissionError):
+        project()
+    assert len(writes) == 2
