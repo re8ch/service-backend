@@ -20394,6 +20394,15 @@ spec:
         app.kubernetes.io/name: zerotier-planet
         app.kubernetes.io/part-of: re8ch-network
     spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchFields:
+              - key: metadata.name
+                operator: In
+                values:
+                - vm-20-12-ubuntu
       containers:
       - envFrom:
         - secretRef:
@@ -20439,7 +20448,6 @@ spec:
           name: config
       dnsPolicy: ClusterFirstWithHostNet
       hostNetwork: true
-      nodeName: vm-20-12-ubuntu
       terminationGracePeriodSeconds: 60
       volumes:
       - hostPath:
