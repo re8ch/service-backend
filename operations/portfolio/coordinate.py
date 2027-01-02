@@ -97,12 +97,21 @@ def board(org, item):
     return opts.pop() if len(opts) == 1 else None
 
 
+def valid(e):
+    """The event comes from the delivery App, but its names were written by others."""
+    sha = e.get("sha", "")
+    refs = e.get("hub_refs", [])
+    return (e.get("kind") in ("issues", "pull", "commit") and e.get("action") not in ("", None, "deleted", "transferred")
+            and re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", e.get("repo") or "") and e["repo"] not in (".", "..")
+            and (e["kind"] != "commit" or re.fullmatch("[a-f0-9]{40}", sha) and sha != "0" * 40)
+            and isinstance(refs, list) and len(refs) <= 5 and all(type(n) is int and 1 <= n < 10**9 for n in refs))
+
+
 def reconcile(org, rid, n, e):
-    if e.get("action") in ("deleted", "transferred") or not e.get("repo"):
+    """Move the status of a card that is already on the board. Nothing is created and nobody is called."""
+    if not valid(e):
+        print("No board event")
         return
-    board_only = os.environ.get("BOARD_ONLY") == "true"
-    if board_only:
-        print("Workspace credits blocked: existing private board cards only")
     recent = hub(org, 'issues(first:60,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number body}}')
     num = target(org, rid, n, e, recent["issues"]["nodes"])
     if not num:
@@ -110,115 +119,57 @@ def reconcile(org, rid, n, e):
         return
     item = read(org, num)
     if busy(item):
-        print("Defer to existing work or owner", {
-            "association": item["authorAssociation"], "state": item["state"],
-            "assigned": bool(item["assignees"]["totalCount"]), "locked": item["locked"],
-            "open_pr": any(p["state"] == "OPEN" for p in item["closedByPullRequestsReferences"]["nodes"])
-        } if item else "missing")
+        print("Defer to existing work or owner")
         return
-    link = source(org, n, e)
-    direct = rid == HUBS[org] and e["kind"] == "issues"
+    direct = rid == HUBS[org] and e["kind"] == "issues" and e["repo"] == "product-prd"
     progress = e["kind"] in ("pull", "commit")
-    decision = bool(re.search("跨项目依赖|决策分歧|需要讨论|decision needed|cross.project dependency",
-                              item["title"], re.I) or
-                    any(v["name"].lower() in ("needs discussion", "decision needed")
-                        for v in item["labels"]["nodes"]))
-    if not direct and not progress and not decision:
+    # Require a direct hub issue or an exact backlink in trusted issue text.
+    # Never rely on a reference supplied solely by a webhook payload.
+    if not direct and not (progress and re.search(re.escape(source(org, n, e)) + r"(?![a-zA-Z0-9/])", item["body"])):
+        print("No confirmed board source")
         return
-
-    if board_only:
-        # Require a direct hub issue or an exact backlink in trusted issue text.
-        # Never rely on a reference supplied solely by a webhook payload.
-        if not direct and not (progress and re.search(re.escape(link) + r"(?![a-zA-Z0-9/])", item["body"])):
-            print("No confirmed board source")
-            return
-        if direct and e["repo"] != "product-prd":
-            return
-        statuses = {v["name"].lower() for v in item["labels"]["nodes"] if v["name"].lower().startswith("status/")}
-        if statuses - {"status/ready"} or decision or not board(org, item):
-            return
-
-    def current():
-        latest = read(org, num)
-        if busy(latest) or latest != item:
-            raise RuntimeError("State changed, defer to newer event")
-
+    names = {v["name"].lower() for v in item["labels"]["nodes"]}
+    if (names & {"needs discussion", "decision needed"} or {v for v in names if v.startswith("status/")} - {"status/ready"}
+            or re.search("跨项目依赖|决策分歧|需要讨论|decision needed|cross.project dependency", item["title"], re.I)):
+        return
     project = board(org, item)
-    if project:
-        p = gql('''query($o:String!,$n:Int!){organization(login:$o){projectV2(number:$n){
-            id closed public field(name:"Status"){... on ProjectV2SingleSelectField{id options{id name}}}}}}''',
-                o=org, n=project)["organization"]["projectV2"]
-        print("Board eligibility", project, bool(p), bool(p and p["closed"]), bool(p and p["public"]),
-              bool(p and p["field"]))
-        if p and not p["closed"] and not p["public"] and p["field"]:
-            status = "In Progress" if progress else "Todo"
-            option = next((v for v in p["field"]["options"] if v["name"].lower() == status.lower()), None)
-
-            def card(obj):
-                return next((v for v in obj["projectItems"]["nodes"] if v["project"]["url"] ==
-                             f"https://github.com/orgs/{org}/projects/{project}"), None)
-
-            row = card(item)
-            if board_only and not row:
-                print("No existing card")
-                return
-            if not row and option:
-                current()
-                gql('''mutation($p:ID!,$i:ID!){addProjectV2ItemById(input:{projectId:$p,contentId:$i}){item{id}}}''',
-                    p=p["id"], i=item["id"])
-                item = read(org, num)
-                row = card(item)
-            old = ((row or {}).get("fieldValueByName") or {}).get("name")
-            if option and row and (not old or (old.lower() == "todo" and progress)):
-                current()
-                gql('''mutation($p:ID!,$i:ID!,$f:ID!,$s:String!){updateProjectV2ItemFieldValue(input:{
-                    projectId:$p,itemId:$i,fieldId:$f,value:{singleSelectOptionId:$s}}){projectV2Item{id}}}''',
-                    p=p["id"], i=row["id"], f=p["field"]["id"], s=option["id"])
-                item = read(org, num)
-                if (card(item)["fieldValueByName"] or {}).get("name") != option["name"]:
-                    raise RuntimeError("status not confirmed")
-                print("Verified board", project, status)
-
-    if board_only:
+    if not project:
         return
-    issue = f"https://github.com/{org}/product-prd/issues/{num}"
-    discussion = None
-    if decision:
-        doc = hub(org, '''discussionCategories(first:25){nodes{id slug}}
-            discussions(first:100,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{title body url}}''')
-        discussion = next((d["url"] for d in doc["discussions"]["nodes"]
-                           if re.search(re.escape(issue) + r"(?!\d)", d["body"])
-                           or re.search(fr"#{num}\b", d["title"]) or item["title"] in d["title"]), None)
-        cat = next((v for v in doc["discussionCategories"]["nodes"] if v["slug"] == "general"), None)
-        if not discussion and cat and "/discussions/" not in item["body"] and not any(
-                "/discussions/" in c["body"] for c in item["comments"]["nodes"]):
-            current()
-            d = gql('''mutation($r:ID!,$c:ID!,$t:String!,$b:String!){createDiscussion(input:{
-                repositoryId:$r,categoryId:$c,title:$t,body:$b}){discussion{number url}}}''',
-                r=doc["id"], c=cat["id"], t=f"协调 · #{num} · 依赖与验收",
-                b=f"需求 {issue}\n\n请在此确认依赖方、交付边界及验收证据。已认领的工作沿用原负责人，避免重复实施。")
-            created = d["createDiscussion"]["discussion"]
-            discussion = hub(org, 'discussion(number:%d){url}' % created["number"])["discussion"]["url"]
-            print("Verified", discussion)
-    if not discussion and not progress:
+    p = gql('''query($o:String!,$n:Int!){organization(login:$o){projectV2(number:$n){
+        id closed public field(name:"Status"){... on ProjectV2SingleSelectField{id options{id name}}}}}}''',
+            o=org, n=project)["organization"]["projectV2"]
+    if not p or p["closed"] or p["public"] or not p["field"]:
         return
-    msg = "协调讨论 " + discussion if discussion else "关联实现 " + link + (" 已合并，待验收。" if e.get("merged") else "，待核验交付与验收。")
-    if any((discussion or link) in c["body"] for c in item["comments"]["nodes"]):
-        print("Already coordinated")
+
+    def card(obj):
+        return next((v for v in obj["projectItems"]["nodes"] if v["project"]["url"] ==
+                     f"https://github.com/orgs/{org}/projects/{project}"), None)
+
+    row = card(item)
+    if not row:
+        print("No existing card")
         return
-    current()
-    gql('mutation($i:ID!,$b:String!){addComment(input:{subjectId:$i,body:$b}){commentEdge{node{id}}}}',
-        i=item["id"], b=msg)
-    if not any(c["body"] == msg for c in read(org, num)["comments"]["nodes"]):
-        raise RuntimeError("comment not confirmed")
-    print("Verified issue", issue)
+    status = "In Progress" if progress else "Todo"
+    option = next((v for v in p["field"]["options"] if v["name"].lower() == status.lower()), None)
+    old = (row.get("fieldValueByName") or {}).get("name")
+    if not option or (old and not (old.lower() == "todo" and progress)):
+        return
+    latest = read(org, num)
+    if busy(latest) or latest != item:
+        raise RuntimeError("State changed, defer to newer event")
+    gql('''mutation($p:ID!,$i:ID!,$f:ID!,$s:String!){updateProjectV2ItemFieldValue(input:{
+        projectId:$p,itemId:$i,fieldId:$f,value:{singleSelectOptionId:$s}}){projectV2Item{id}}}''',
+        p=p["id"], i=row["id"], f=p["field"]["id"], s=option["id"])
+    if ((card(read(org, num)) or {}).get("fieldValueByName") or {}).get("name") != option["name"]:
+        raise RuntimeError("status not confirmed")
+    print("Verified board", project, status)
 
 
 if __name__ == "__main__":
     env = os.environ
     for attempt in range(3):
         try:
-            reconcile(env["PRODUCT"], int(env["REPO_ID"]), int(env["NUMBER"]), json.loads(env["EVIDENCE"]))
+            reconcile(env["PRODUCT"], int(env["REPO_ID"]), int(env["NUMBER"]), json.loads(env.get("EVIDENCE") or "{}"))
             break
         except (TimeoutError, OSError) as exc:
             if attempt == 2 or getattr(exc, "code", 500) < 500:
