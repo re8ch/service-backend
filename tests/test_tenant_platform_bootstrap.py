@@ -66,8 +66,6 @@ def test_bootstrap_profiles_are_exact_and_credential_safe():
             ('ConfigMap',f'ssa-state-{role_name}'),
             ('Role',role_name),
             ('RoleBinding',role_name)]
-        if name == 'doubao-auth-exact-access':
-            expected.insert(1, ('Secret', 'tenant-doubao-auth'))
         assert [(d['kind'],d['metadata']['name']) for d in exact] == expected
         role = next(item for item in exact if item['kind'] == 'Role')
         binding = next(item for item in exact if item['kind'] == 'RoleBinding')
@@ -78,10 +76,9 @@ def test_bootstrap_profiles_are_exact_and_credential_safe():
         if name != 'doubao-auth-exact-access':
             assert any(rule['verbs']==['create'] for rule in role['rules'])
             assert all('secrets' not in rule['resources'] for rule in role['rules'])
-        else:
-            secret = next(item for item in exact if item['kind'] == 'Secret')
-            assert secret['type'] == 'Opaque'
-            assert 'data' not in secret and 'stringData' not in secret
+        # Admission accepts only an empty Secret, so a profile that carries the
+        # populated credential can never be applied again.
+        assert all(item['kind'] != 'Secret' for item in exact)
         delete_rules=[rule for rule in role['rules'] if 'delete' in rule['verbs']]
         if name == 'eighti-runtime-exact-access':
             assert delete_rules and all(rule.get('resourceNames') == ['eighti-runtime'] for rule in delete_rules)
