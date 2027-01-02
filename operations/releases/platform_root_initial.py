@@ -262,7 +262,7 @@ PROFILES.update({name: ('independent_runtime_bootstrap.py', namespace) for name,
 
 REGISTRY = 'oci://ghcr.io/re8ch/service-backend-release/platform-root-'
 WORKFLOW = '.github/workflows/platform-root-bootstrap.yml'
-OWNER_CREDENTIAL = 'X509SHA256=9606ff2724c7cf23573d0cc9e678193571fa73b3a11c090ba442e458d28701f1'
+OWNER_CREDENTIAL = 'X509SHA256=c6c6cf8b4dc2c55329557c18b654d4f1e7a6cfd0da560f3761c88e05b4a85c88'
 KUBECONFIG = '/etc/rancher/k3s/k3s.yaml'
 STATE_ROOT = Path('/var/lib/re8ch-platform-initial')
 
