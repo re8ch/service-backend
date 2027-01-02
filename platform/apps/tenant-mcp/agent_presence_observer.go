@@ -145,7 +145,7 @@ func publishMCPSessionPresence(ctx context.Context, id identity, update presence
 		}
 		return value
 	}
-	requestCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	requestCtx, cancel := context.WithTimeout(withoutToolDiagnostic(ctx), 2*time.Second)
 	defer cancel()
 	data, err := identityRPC(requestCtx, id, contextRPCURL("upsert_my_session_agent"), map[string]any{
 		"p_session_ref": update.SessionRef, "p_harness": update.Harness,
@@ -194,7 +194,7 @@ func recordMCPActivity(ctx context.Context, id identity, sessionRef, harness, ve
 		ErrorClass: errorClass, LatencyMS: elapsed.Milliseconds(),
 		AttemptSeq: agentActivityAttempts.next(sessionRef, tool), OccurredAt: occurred,
 	})
-	requestCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	requestCtx, cancel := context.WithTimeout(withoutToolDiagnostic(context.WithoutCancel(ctx)), 2*time.Second)
 	defer cancel()
 	_, _ = identityRPC(requestCtx, id, contextRPCURL("record_my_agent_activity"), map[string]any{
 		"p_session_ref": sessionRef, "p_kind": "tool_call", "p_activity_category": activity,
@@ -207,7 +207,7 @@ func endMCPSessionPresence(ctx context.Context, id identity, sessionRef string) 
 	if id.Service || id.Subject == "" || sessionRef == "" {
 		return
 	}
-	requestCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	requestCtx, cancel := context.WithTimeout(withoutToolDiagnostic(ctx), 2*time.Second)
 	defer cancel()
 	_, _ = identityRPC(requestCtx, id, contextRPCURL("end_my_codex_session_agent"), map[string]any{"p_session_ref": sessionRef})
 }

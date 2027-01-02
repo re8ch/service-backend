@@ -1,6 +1,6 @@
 {
-  "issue": 6192,
-  "target": "ghcr.io/biziops/catalog@sha256:88fd97c6aa0eba4de525422dad38712b7931d00eb53f55964ed28ddaa85ab274",
-  "rollback": "ghcr.io/biziops/catalog@sha256:90c78dc30376664aa7ceb03224ecf8149423479c40bb5d070e3c6ddeaec94fae",
-  "previousGuard": "sha256:3275023e6b981fc120a3354885321656e17b0ae3e6b3964c4f1756e8bbec6cf3"
+  "issue": 6254,
+  "target": "ghcr.io/biziops/catalog@sha256:d9da011682f9bbf9e6bfce90b74951ada578ae0e323ec4c6ed28eb8f0f0e0a37",
+  "rollback": "ghcr.io/biziops/catalog@sha256:75d29783def8ce447ea3b6e948aff5cb5355502c28da670560a7e0a3631501fa",
+  "previousGuard": "sha256:7940f3449f89174464d91ff1774ae351ebc755fe7de06cda1e4cec2adc5b5806"
 }

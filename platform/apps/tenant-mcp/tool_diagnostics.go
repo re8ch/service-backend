@@ -118,6 +118,12 @@ func diagnosticState(ctx context.Context) *toolRequestDiagnostic {
 	return v
 }
 
+// Side calls such as the presence heartbeat may fail without affecting the tool
+// result. Hide the request diagnostic so they cannot label the call as failed.
+func withoutToolDiagnostic(ctx context.Context) context.Context {
+	return context.WithValue(ctx, toolDiagnosticKey{}, (*toolRequestDiagnostic)(nil))
+}
+
 // The SDK may restore an initialized session's context. Restore only this
 // request's diagnostic parent, just as its freshly verified identity is restored.
 func restoreToolDiagnostic(ctx context.Context, request mcp.Request) context.Context {
