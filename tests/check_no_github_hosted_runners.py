@@ -105,18 +105,6 @@ CLOUD_JOBS = {
 
 
 def reviewed_cloud_job(path: Path, job_name: str, job: dict) -> bool:
-    if path == Path(".github/workflows/alignment-probe.yml") and job_name == "probe":
-        # Never load workspace credentials on shared untrusted build runners.
-        doc = yaml.safe_load(path.read_text())
-        steps = job.get("steps", [])
-        return (
-            job.get("runs-on") == "ubuntu-24.04"
-            and doc.get("on", doc.get(True)) == "workflow_dispatch"
-            and doc.get("permissions") == {} and job.get("permissions", {}) == {}
-            and job.get("if") == "github.ref == 'refs/heads/main' && github.run_attempt == '1'"
-            and len(steps) == 1 and steps[0].get("shell") == "python"
-            and "uses" not in steps[0] and job.get("timeout-minutes") == 7
-        )
     if path == Path('.github/workflows/secretary-read-tools.yml') and job_name == 'native':
         return (job.get('runs-on') == '${{ matrix.runner }}'
                 and job.get('strategy', {}).get('matrix') == {'include': [
@@ -130,65 +118,24 @@ def reviewed_cloud_job(path: Path, job_name: str, job: dict) -> bool:
                 and job.get('permissions') == {'contents':'read','id-token':'write','packages':'read'}
                 and job.get('needs') == 'select' and job.get('timeout-minutes') == 10
                 and job.get('if') == "inputs.verify_accepted && github.ref == 'refs/heads/main'")
-    if path == Path(".github/workflows/product-alignment.yml") and job_name == "project-thread":
-        # Keep workspace and signing credentials off shared untrusted build runners.
+    if path == Path(".github/workflows/product-alignment.yml") and job_name == "board":
         doc = yaml.safe_load(path.read_text())
         steps = job.get("steps", [])
-        mint = "actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1"
         return (
-            list(doc.get("on", doc.get(True))) == ["workflow_dispatch"]
-            and doc.get("permissions") == {} and job.get("permissions") == {"contents": "read"}
-            and job.get("needs") == "route" and job.get("runs-on") == "ubuntu-24.04"
-            and job.get("timeout-minutes") == 35 and "environment" not in job
-            and len(steps) == 4 and steps[2].get("if") == (
-                "needs.route.outputs.build == 'true' || contains(format(',{0},', vars.AGY_PRIVATE_PRODUCTS), format(',{0},', inputs.product))")
-            and job.get("if") == ("(needs.route.outputs.build == 'true' || needs.route.outputs.consult == 'true') && github.ref == 'refs/heads/main' "
-                                  "&& github.actor == 're8ch-enterprise-delivery[bot]'")
-            and [step.get("uses") for step in steps] == [
-                "actions/checkout@11d5960a326750d5838078e36cf38b85af677262", mint, mint, None]
-            and steps[0].get("with") == {"persist-credentials": False, "sparse-checkout": "operations/project-thread"}
-            and all(step["with"]["owner"] == "${{ inputs.product }}" for step in steps[1:3])
-            and steps[1]["with"]["repositories"] == "product-prd"
-            and steps[2]["with"]["repositories"] == (
-                "${{ inputs.product == 'pillars-infra' && 'hotchecks' || 'storage-gitops-hotcheck' }}")
-            and [{k: v for k, v in step["with"].items() if k.startswith("permission-")}
-                 for step in steps[1:3]] == [{"permission-issues": "write"},
-                                            {"permission-contents": "${{ needs.route.outputs.build == 'true' && 'write' || 'read' }}",
-                                             "permission-pull-requests": "${{ needs.route.outputs.build == 'true' && 'write' || '' }}"}]
-            and steps[3].get("run") == "python3 operations/project-thread/run.py"
-        )
-    if path == Path(".github/workflows/product-alignment.yml") and job_name == "coordinate":
-        steps = job.get("steps", [])
-        return (
-            job.get("needs") == "route" and job.get("runs-on") == "ubuntu-24.04"
+            list(doc.get("on", doc.get(True))) == ["workflow_dispatch"] and doc.get("permissions") == {}
+            and job.get("runs-on") == "ubuntu-24.04" and "environment" not in job
             and job.get("permissions") == {"contents": "read"} and len(steps) == 3
             and job.get("if", "").startswith(
-                "github.ref == 'refs/heads/main' && github.actor == 're8ch-enterprise-delivery[bot]' && "
-                "!cancelled() && (needs.route.result == 'success' || "
-                "(needs.route.result == 'failure' && needs.route.outputs.credits_blocked == 'true')) && ")
-            and steps[2].get("env", {}).get("BOARD_ONLY") == "${{ needs.route.result != 'success' }}"
+                "github.ref == 'refs/heads/main' && github.actor == 're8ch-enterprise-delivery[bot]' && ")
             and steps[0]["uses"] == "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"
             and steps[0]["with"] == {"persist-credentials": False, "sparse-checkout": "operations/portfolio"}
             and steps[1]["uses"] == "actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1"
             and steps[1]["with"] == {
                 "app-id": "${{ vars.RE8CH_ENTERPRISE_COLLABORATION_APP_ID }}",
                 "private-key": "${{ secrets.RE8CH_ENTERPRISE_COLLABORATION_APP_PRIVATE_KEY }}",
-                "owner": "${{ inputs.product }}", "repositories": "product-prd",
-                "permission-issues": "${{ needs.route.result == 'success' && 'write' || 'read' }}",
-                "permission-discussions": "${{ needs.route.result == 'success' && 'write' || 'read' }}",
+                "owner": "${{ inputs.product }}", "repositories": "product-prd", "permission-issues": "read",
                 "permission-organization-projects": "write", "permission-pull-requests": "read"}
             and steps[2]["run"] == "python3 operations/portfolio/coordinate.py"
-        )
-    if path == Path(".github/workflows/product-alignment.yml") and job_name == "route":
-        doc = yaml.safe_load(path.read_text())
-        steps = job.get("steps", [])
-        return (
-            job.get("runs-on") == "ubuntu-24.04"
-            and list(doc.get("on", doc.get(True))) == ["workflow_dispatch"]
-            and doc.get("permissions") == {} and job.get("permissions") == {}
-            and job.get("if") == "github.ref == 'refs/heads/main' && github.actor == 're8ch-enterprise-delivery[bot]'"
-            and len(steps) == 1 and steps[0].get("shell") == "python"
-            and "uses" not in steps[0] and job.get("timeout-minutes") == 7
         )
     if path == Path('.github/workflows/tenant-image-source-inspect.yml'):
         read_only = job.get('permissions') == {'contents': 'read'}
