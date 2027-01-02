@@ -1,5 +1,9 @@
 # Unit validation rollout
 
+Pull requests do not run the unit job by themselves. `main-unit-baseline` runs the
+same selection after merge. To run it earlier, start the `control-plane-ci`
+workflow by hand on the branch.
+
 `validation_units` in the domain catalog drives selection of the first 15 test
 files. Only `test_incremental_ci` stays in always-tests; the other former baseline
 files are selected when their inputs change on PRs. Selected PR units may consume
