@@ -1,0 +1,13 @@
+[Unit]
+Description=Full pgBackRest backup of the R640 RE8CH PostgreSQL primary
+After=re8ch-postgres-stack.service
+ConditionPathIsMountPoint=/data/pigsty
+
+[Service]
+Type=oneshot
+User=postgres
+Group=postgres
+ExecStart=/usr/bin/pgbackrest --stanza=pg-re8ch --type=full --process-max=1 --repo1-retention-full=7 backup
+TimeoutStartSec=2h
+Nice=10
+IOSchedulingClass=idle

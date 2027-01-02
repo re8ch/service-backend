@@ -39,3 +39,44 @@ def test_body_claim():
                 comments=dict(totalCount=0, nodes=[]), labels=dict(nodes=[]), body="Claude 已接手",
                 closedByPullRequestsReferences=dict(nodes=[]))
     assert c.busy(item)
+
+
+def test_only_existing_cards_move(monkeypatch):
+    sha, writes = "a" * 40, []
+    event = dict(repo="app", kind="commit", sha=sha, action="pushed")
+    link = c.source("re8ch", 0, event)
+    url = "https://github.com/orgs/re8ch/projects/13"
+    row = dict(id="card", project=dict(number=13, url=url, closed=False), fieldValueByName=dict(name="Todo"))
+    item = dict(id="i", title="Ship it", state="OPEN", locked=False, authorAssociation="MEMBER", assignees=dict(totalCount=0),
+                comments=dict(totalCount=0, nodes=[]), labels=dict(nodes=[]), body=link,
+                closedByPullRequestsReferences=dict(nodes=[]), projectItems=dict(nodes=[row]))
+
+    def gql(query, **values):
+        if query.startswith("mutation"):
+            assert "updateProjectV2ItemFieldValue" in query
+            writes.append(values["s"])
+            row["fieldValueByName"] = dict(name="In Progress")
+            return {}
+        return dict(organization=dict(projectV2=dict(id="p", closed=False, public=False, field=dict(
+            id="f", options=[dict(id="1", name="Todo"), dict(id="2", name="In Progress")]))))
+
+    monkeypatch.setattr(c, "gql", gql)
+    monkeypatch.setattr(c, "hub", lambda org, fields: dict(issues=dict(nodes=[dict(number=8, body=link)])))
+    monkeypatch.setattr(c, "read", lambda org, n: item)
+    c.reconcile("re8ch", 1, 0, event)
+    c.reconcile("re8ch", 1, 0, event)
+    assert writes == ["2"]
+    row["fieldValueByName"] = dict(name="Todo")
+    item["projectItems"] = dict(nodes=[])
+    item["body"] += " " + url
+    c.reconcile("re8ch", 1, 0, event)
+    assert writes == ["2"], "a missing card is not created"
+
+
+def test_untrusted_event_data():
+    good = dict(repo="app", kind="pull", action="opened")
+    assert c.valid(good)
+    for bad in (dict(repo="../x"), dict(repo=".."), dict(kind="discussions"), dict(action="deleted"), dict(action=""),
+                dict(hub_refs=["1"]), dict(hub_refs=[0]), dict(kind="commit", sha="0" * 40), dict(kind="commit")):
+        assert not c.valid(dict(good, **bad)), bad
+    assert not c.valid({})

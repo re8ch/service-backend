@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily full backup of the R640 RE8CH PostgreSQL primary
+
+[Timer]
+OnCalendar=*-*-* 01:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
