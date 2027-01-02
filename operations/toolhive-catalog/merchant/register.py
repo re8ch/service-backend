@@ -23,7 +23,25 @@ ACTIONS = ("observe", "home", "open")
 
 
 class CatalogError(ValueError):
-    pass
+    def __init__(self, path, status, raw):
+        self.status = status
+        self.reason = None
+        try:
+            reason = json.loads(raw).get("error")
+        except (ValueError, AttributeError, RecursionError):
+            reason = None
+        if isinstance(reason, str) and reason in {
+            "deployment not found", "registered service not found",
+            "expected one verified pull robot for image project",
+            "shared projection not confirmed", "tenant operation rejected",
+            "workload belongs to a different service", "use update for existing deployment",
+            "deployment has drifted from the registered workload",
+            "image does not belong to the requested service", "unexpected replica count",
+            "resume workload before changing revision or exposure", "invalid rollback history",
+        }:
+            self.reason = reason
+        message = f"{path.split('?')[0]} returned HTTP {status}"
+        super().__init__(message + (f" ({self.reason})" if self.reason else ""))
 
 
 def draft(slot):
@@ -75,7 +93,7 @@ def api(token):
                            {"Content-Type": "application/json", "Authorization": b"Bearer " + token})
             res = client.getresponse()
             if res.status not in (200, 201, 202):
-                raise CatalogError(f"{path.split(chr(63))[0]} returned HTTP {res.status}")
+                raise CatalogError(path, res.status, res.read(4096))
             raw = res.read(4194305)
             if len(raw) > 4194304:
                 raise ValueError("oversize response")
