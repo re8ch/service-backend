@@ -44,6 +44,13 @@ timer retries after boot until Ceph can map and mount the dedicated RBD; it
 never promotes either `nofailover` replica. Patroni starts only after the
 expected `PG_VERSION` exists on the mounted filesystem.
 
+`re8ch-postgres-backup.timer` takes a full pgBackRest backup every day at 01:00
+UTC and keeps the last seven. It replaces the Pigsty crontab entry, whose
+`/pg/bin/pg-backup` script is not on this host. The repository is
+`/pg/backup` on the same RBD image as the live data, so it does not protect
+against losing that disk. `sync-pigsty-archives` mirrors
+`/srv/nas/fallback/pigsty`, not this repository.
+
 Fallback is deliberately one-way and single-writer. It is a recovery copy, not
 an automatic dual-writer failover. Install the units in `systemd/` on R640;
 `re8ch-nas-fallback-bind.service` makes the local view private before the CephFS
