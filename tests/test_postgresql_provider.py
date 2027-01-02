@@ -578,3 +578,20 @@ def test_bzops_issuer_projection_is_scoped_and_idempotent(name):
     assert kube.status["access"]["projectionReady"] is True
     assert kube.target["metadata"]["labels"]["credentials.re8ch.com/instance"] == "uid-bzops"
     assert "uri" in kube.target["data"]
+
+
+def test_farseer_projection_is_tenant_scoped_and_idempotent():
+    kube = ProjectionKube(PROJECTION_LABELS)
+    kube.destination = ("secrets", "farseer-db", "re8ch-farseer")
+    instance = reviewed_database("farseer-db")
+    instance["metadata"]["uid"] = "uid-farseer"
+    for _ in range(2):
+        provider.reconcile(kube, instance, FakePigsty)
+    assert kube.patches == 1
+    assert kube.status["access"]["projectionReady"] is True
+    assert set(kube.target["data"]) == {"username", "password", "host", "port", "database", "uri"}
+    assert ("other", "farseer-db") not in provider.TENANT_DATABASE_PROJECTIONS
+    wrong_owner = ProjectionKube({**PROJECTION_LABELS, "credentials.re8ch.com/tenant": "other"})
+    wrong_owner.destination = kube.destination
+    provider.reconcile(wrong_owner, instance, FakePigsty)
+    assert wrong_owner.patches == 0 and wrong_owner.status["access"]["projectionReady"] is False

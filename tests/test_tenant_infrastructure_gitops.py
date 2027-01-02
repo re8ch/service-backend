@@ -980,3 +980,21 @@ def test_bzops_projections_are_empty_and_confined_to_two_secrets():
     assert binding["roleRef"]["name"] == targets["Role"]["metadata"]["name"]
     assert binding["subjects"] == [{"kind": "ServiceAccount", "name": "postgresql-provider",
                                     "namespace": "tenant-infrastructure"}]
+
+
+def test_farseer_projection_is_empty_and_restricted_to_one_named_secret():
+    docs = tenant_chart_documents(postgresql_provider_enabled=True)
+    targets = [item for item in docs if item["metadata"].get("namespace") == "re8ch-farseer"]
+    assert sorted(item["kind"] for item in targets) == ["Role", "RoleBinding", "Secret"]
+    by_kind = {item["kind"]: item for item in targets}
+    secret = by_kind["Secret"]
+    assert secret["metadata"]["name"] == "farseer-db"
+    assert secret["metadata"]["labels"] == {"credentials.re8ch.com/provider": "postgresql",
+        "credentials.re8ch.com/tenant": "re8ch", "credentials.re8ch.com/type": "tenant-database-projection"}
+    assert "data" not in secret and "stringData" not in secret
+    assert by_kind["Role"]["rules"] == [{"apiGroups": [""], "resources": ["secrets"],
+        "resourceNames": ["farseer-db"], "verbs": ["get", "patch"]}]
+    binding = by_kind["RoleBinding"]
+    assert binding["roleRef"]["name"] == by_kind["Role"]["metadata"]["name"] == "postgresql-provider-farseer"
+    assert binding["subjects"] == [{"kind": "ServiceAccount", "name": "postgresql-provider",
+                                    "namespace": "tenant-infrastructure"}]
