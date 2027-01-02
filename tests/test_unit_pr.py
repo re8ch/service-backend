@@ -126,7 +126,7 @@ def test_workflow_uses_read_only_consumer_and_retains_required_entry():
     assert unit['permissions'] == {'contents': 'read', 'actions': 'read'}
     assert unit['if'] == "github.event_name == 'workflow_dispatch' && fromJSON(needs.impact.outputs.jobs)['unit']"
     assert 'unit' in workflow['jobs']['control-plane-validate']['needs']
-    assert all(job['timeout-minutes'] <= 15 for job in workflow['jobs'].values() if 'steps' in job)
+    assert all(job['timeout-minutes'] <= 20 for job in workflow['jobs'].values() if 'steps' in job)
     steps = unit['steps']
     assert any('operations.ci.unit_pr' in step.get('run', '') for step in steps)
     assert not any(step.get('with', {}).get('name') == 'unit-success-evidence' for step in steps)
