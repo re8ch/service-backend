@@ -47,7 +47,7 @@ func (s *server) registerAgentDirectoryTools(ms *mcp.Server) {
 		if err := requireActiveOrganization(ctx, id); err != nil {
 			return nil, nil, err
 		}
-		_, _ = identityRPC(ctx, id, contextRPCURL("prune_expired_codex_session_agents"), map[string]any{})
+		_, _ = identityRPC(withoutToolDiagnostic(ctx), id, contextRPCURL("prune_expired_codex_session_agents"), map[string]any{})
 		data, err := identityRPC(ctx, id, contextRPCURL("my_agent_directory"), map[string]any{})
 		if err != nil {
 			return nil, nil, err

@@ -232,3 +232,24 @@ func TestToolDiagnosticsDoesNotNeedSentryToReturnOperationID(t *testing.T) {
 		t.Fatal("missing local correlation")
 	}
 }
+
+func TestFailedPresenceHeartbeatKeepsSuccessfulToolOutcome(t *testing.T) {
+	authority := httptest.NewServer(http.NotFoundHandler())
+	defer authority.Close()
+	t.Setenv("IDENTITY_REST_URL", authority.URL)
+	t.Setenv("IDENTITY_REST_RW_URL", authority.URL)
+	state := &toolRequestDiagnostic{operationID: "op_fixture", ctx: context.Background()}
+	ctx := context.WithValue(context.Background(), toolDiagnosticKey{}, state)
+	id := identity{Subject: "user-a", Token: "user-token", Tenant: "acme"}
+	if _, err := publishMCPSessionPresence(ctx, id, presenceUpdate{SessionRef: "mcp:fixture"}); err == nil {
+		t.Fatal("fixture heartbeat should fail")
+	}
+	if outcome, category := observedToolOutcome(ctx, &mcp.CallToolResult{}, nil); outcome != "success" || category != "none" {
+		t.Fatalf("outcome=%s category=%s", outcome, category)
+	}
+	// A dependency the tool itself needs must still mark the call.
+	_, _ = identityRPC(ctx, id, authority.URL+"/rpc/my_tenant_runtime_contexts", map[string]any{})
+	if outcome, _ := observedToolOutcome(ctx, &mcp.CallToolResult{}, nil); outcome != "error" {
+		t.Fatal("tool dependency failure was hidden")
+	}
+}
