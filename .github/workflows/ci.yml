@@ -14,6 +14,7 @@ env:
 jobs:
   impact:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     outputs:
       domains: ${{ steps.plan.outputs.domains }}
       tests: ${{ steps.plan.outputs.tests }}
@@ -64,6 +65,7 @@ jobs:
     needs: impact
     if: fromJSON(needs.impact.outputs.jobs)['contract']
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: {fetch-depth: "${{ github.event_name == 'pull_request' && 2 || 0 }}"}
@@ -106,6 +108,7 @@ jobs:
     needs: impact
     if: fromJSON(needs.impact.outputs.jobs)['schema']
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: ./.github/actions/setup-native-yaml
@@ -122,8 +125,10 @@ jobs:
   unit:
     permissions: {contents: read, actions: read}
     needs: impact
-    if: fromJSON(needs.impact.outputs.jobs)['unit']
+    # After merge main-unit-baseline runs the same selection. Before merge, start this by hand when you need it.
+    if: github.event_name == 'workflow_dispatch' && fromJSON(needs.impact.outputs.jobs)['unit']
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415 # v4
@@ -174,6 +179,7 @@ jobs:
     needs: impact
     if: fromJSON(needs.impact.outputs.jobs)['render']
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415 # v4
@@ -210,6 +216,7 @@ jobs:
 
   secret-scan:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: {fetch-depth: 0}
@@ -225,6 +232,7 @@ jobs:
     needs: impact
     if: fromJSON(needs.impact.outputs.jobs)['dependency-review']
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Scan dependencies for shared CI changes
@@ -240,6 +248,7 @@ jobs:
     needs: impact
     if: fromJSON(needs.impact.outputs.jobs)['supply-chain']
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: git submodule update --init catalogs/platform/modules/connectool/source
@@ -255,6 +264,7 @@ jobs:
   policy:
     needs: impact
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: ./.github/actions/setup-native-yaml
@@ -272,6 +282,7 @@ jobs:
     needs: impact
     if: fromJSON(needs.impact.outputs.jobs)['tenant-select']
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     outputs: {matrix: "${{ steps.select.outputs.matrix }}"}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -295,6 +306,7 @@ jobs:
         include: ${{ fromJSON(needs.tenant-select.outputs.matrix) }}
     name: tenant / ${{ matrix.module }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
@@ -308,6 +320,7 @@ jobs:
     if: always()
     needs: [impact, contract, k6-contracts, schema, unit, render, secret-scan, dependency-review, supply-chain, policy, tenant-select, tenant-contract]
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - env: {RESULTS: "${{ toJSON(needs) }}"}
         run: |

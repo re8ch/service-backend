@@ -1,7 +1,7 @@
 name: Agent merge broker
 on:
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '*/30 * * * *'
   workflow_dispatch:
 permissions: {contents: read}
 concurrency:

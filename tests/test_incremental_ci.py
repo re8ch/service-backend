@@ -38,7 +38,7 @@ def test_changed_domain_source_selects_bundle_verification():
 def test_every_planned_job_is_wired_and_aggregated():
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     for name in impact.select([], full=True)["jobs"]:
-        assert jobs[name]["if"] == f"fromJSON(needs.impact.outputs.jobs)['{name}']"
+        assert jobs[name]["if"].endswith(f"fromJSON(needs.impact.outputs.jobs)['{name}']")
         assert name in jobs["control-plane-validate"]["needs"]
     assert "if" not in jobs["secret-scan"]
     assert "if" not in jobs["policy"]

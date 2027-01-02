@@ -5,7 +5,7 @@ GitHub never lets an author approve their own PR. Every `pillars-infra` ruleset
 already requires zero human approvals, so the real gap was that nothing merged
 a green PR. This workflow closes it with the existing Enterprise Delivery App.
 
-Every five minutes, from `main` only, it mints a one-hour
+Every 30 minutes, from `main` only, it mints a one-hour
 `re8ch-enterprise-delivery` installation token for each allowlisted
 organization (every re8ch enterprise organization).
 
